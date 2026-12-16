@@ -46,7 +46,7 @@ a node's address is another device (a reused DHCP lease). A short host name alon
 domain or forest is not `SRV-01` in another. A node without a DNS domain (some Linux agents) is therefore not
 matched to its AD computer object; that row stays in the list - visible, and you can ignore it - rather than a
 device being hidden by a name it only shares. An AD scan links a node to its computer object the same way (full
-DNS name), and rows of several methods are one device by MAC, IPv4 address or full DNS name.
+DNS name), and rows of several methods are one device by stable keys (see [Names and addresses](#names-and-addresses)).
 
 ### One row per device
 
@@ -111,11 +111,52 @@ PTR name), the members and history only for the rows of the page.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.
 
+### Names and addresses
+
+An AD computer has a name but no address, a neighbor hit an address but no name. Octofleet looks both up in the
+background, with the backend's DNS resolver (it has to reach the AD DNS servers): A and AAAA of each AD computer's
+`dNSHostName`, and the PTR record of each neighbor hit. The lookups run in batches, at most 50 queries a second, each
+name once per run; a name is asked again after 12 hours, an address after 7 days, a missing record after a day and a
+failed lookup after an hour. A neighbor that moves to another address loses its old PTR name at once. **Status**
+shows both, with a missing record and a failed lookup counted apart.
+
+With the address, the AD row and the neighbor (or probe) row of one computer become one row. Rows are one device by
+stable keys only, in this order: objectGUID, full DNS name (from AD, or a PTR name when there is nothing stronger,
+case-insensitive), MAC, then an address that the AD computer's own A record gives - never by a short name.
+
+**Two computer accounts, one address.** A real case: OLD-PC (Windows 7, last logon 86 days ago) was replaced by
+NEW-PC (Windows 11, last logon 5 days ago); both still have an A record for the same address, and the PTR record
+names OLD-PC. Octofleet then:
+
+- never merges the two: different objectGUIDs are different computers, and both rows show the shared address as a
+  conflict;
+- gives the address to the name the device reports itself - the agent's host name, or the AD object matched to that
+  node - and otherwise to the enabled object with the most recent `lastLogonTimestamp` / `pwdLastSet`. Only that row
+  gets the address, so the neighbor row of that address merges with it;
+- marks the other one: *its DNS name points to 10.0.0.50, the address of NEW-PC - probably an old computer account
+  (last logon ...)*, with NEW-PC linked (the node by its UUID when it has an agent);
+- treats the PTR name as the weakest name: it never names or merges a row that has a stronger name, and shows it as
+  *also known as*.
+
+Octofleet never changes AD or DNS.
+
+Each row lists what every method saw of the device - *Neighbor: 10.0.0.50, 02:a7:00:00:00:50 - seen by SRV-01
+(Ethernet)*, with the node that reported it linked by its UUID - and the sources as badges (*AD*, *Neighbor*,
+*Probe*).
+
+#### DNS aliases and old computer accounts
+
+A CNAME (`old-pc.example.com CNAME new-pc.example.com`) keeps the address's PTR record on the real name, and the
+alias has no address of its own: discovery sees one computer. Two A records for one address do not: whichever record
+the PTR names, one of the two computer accounts looks like a second device on that address. Use CNAMEs for aliases,
+and remove A records (and computer objects) of computers that are gone; DNS scavenging removes stale dynamic records
+for you.
+
 The old pages **Fleet → Without agent** (`/without-agent`) and **Discovered systems** (`/discovered-systems`)
 redirect to this list (the latter with the PXE filter); their API routes (`/api/v1/without-agent`,
 `/api/v1/discovered-systems`, including the boot scripts' `POST /api/v1/discovered-systems/register`) are
 unchanged. The list's own route is `GET /api/v1/discovered` (`discovery:read`; `source`, `kind`, `os_name`, `ou`,
-`search`, `include_ignored`, `include_stale`, `limit` 1-200, `offset`), and
+`search`, `include_ignored`, `include_stale`, `row` (one row by its UUID), `limit` 1-200, `offset`), and
 `PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`discovery:manage`, body `{"ignored": true}`).
 
 **Export CSV** (Fleet → Discovered) downloads every row that matches the list's filters, not only the page:
@@ -1334,7 +1375,8 @@ person (a personal laptop, a phone in the office network):
 |---|---|---|---|
 | Host name, FQDN, OS, OU, AD object GUID, `lastLogonTimestamp` / `pwdLastSet`, disabled flag and SPN service classes of the computer account | AD | the computer is named after its user (`jdoe-laptop`) | AD sources only for server OUs (base DNs) |
 | IP and MAC address, MAC vendor | neighbor reports, probe | a device is used by one person; a MAC identifies the device even when it is randomised per network | passive discovery only for server groups; probes only of infrastructure subnets; ignore rules |
-| Reverse DNS (PTR) name, SSH banner | probe | the PTR name names a person | as above |
+| Reverse DNS (PTR) name, SSH banner | probe; PTR also for neighbor hits | the PTR name names a person | as above |
+| The addresses of an AD computer's DNS name (A/AAAA) | AD | as the AD row | as the AD row |
 | Page titles, server headers, certificate names, Redfish vendor/product, SNMP sysDescr/sysName | fingerprinting | a certificate or sysName names a person | fingerprint only infrastructure subnets |
 | Push job: target, steps, who queued it | client push | the user who queued it (an administrator: audit purpose) | retention below |
 

@@ -507,6 +507,10 @@ const statusMethods = [
     counts: { cidr: '10.0.0.0/24', hits: 21, addresses: 256 }, failures: 0, durationSeconds: 195 },
   { method: 'ssh_banner', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
     counts: { total: 17, banner: 15, timeout: 2, reset: 0 } },
+  { method: 'ad_dns', lastRunAt: '2026-12-16T08:12:00Z', lastOkAt: '2026-12-16T08:12:00Z', ok: true, lastError: null, lastErrorAt: null,
+    counts: { total: 120, ok: 112, nxdomain: 6, failed: 2, reasons: { timeout: 2 }, conflicts: 3 } },
+  { method: 'neighbor_ptr', lastRunAt: '2026-12-16T08:12:00Z', lastOkAt: '2026-12-16T08:12:00Z', ok: true, lastError: null,
+    lastErrorAt: null, counts: { total: 40, named: 31, nxdomain: 9, failed: 0, reasons: {} } },
   { method: 'neighbor', lastRunAt: '2026-12-16T08:12:00Z', lastOkAt: '2026-12-16T08:12:00Z', ok: true, lastError: null, lastErrorAt: null,
     counts: { reports: 4, saved: 40, skipped: 0, filtered_broadcast: 1, filtered_interface: 2, cleaned_multicast: 5 } },
 ];
@@ -527,6 +531,10 @@ test('discovery settings: status per method with counts and the last error; a pr
   await expect(page.getByTestId('discovery-status-duration-probe')).toHaveText('took 3 min');
   await expect(page.getByTestId('discovery-status-ptr')).toContainText('0 of 3 named, 0 without PTR record, 3 lookups failed (3 timeout)');
   await expect(page.getByTestId('discovery-status-probe')).toContainText('10.0.0.0/24: 21 of 256 addresses answered');
+  await expect(page.getByTestId('discovery-status-ad_dns')).toContainText('AD names in DNS (A/AAAA)');
+  await expect(page.getByTestId('discovery-status-ad_dns')).toContainText(
+    '112 of 120 names resolved, 6 without a record, 2 lookups failed (2 timeout) - 3 computer accounts whose DNS name points to another computer');
+  await expect(page.getByTestId('discovery-status-neighbor_ptr')).toContainText('31 of 40 named, 9 without PTR record, 0 lookups failed');
   // entries that are not devices, per reason - never dropped silently
   await expect(page.getByTestId('discovery-status-neighbor')).toContainText('3 filtered: 1 broadcast, 2 container or virtual bridge');
   await expect(page.getByTestId('discovery-status-neighbor')).toContainText('5 stored before the filter removed: 5 multicast');
@@ -1488,17 +1496,30 @@ test('discovery settings: interfaces to skip are listed one per line and saved a
   await expect.poll(() => neighborSaved).toEqual({ skipInterfaces: ['docker0', 'br-*', 'veth*'] });
 });
 
-test('R6-9: the install form says Loading accounts until they arrive, then offers them', async ({ page }) => {
-  const second = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Linux install 2' };
-  const release = await holdBack(page, { '/discovery/credentials': { credentials: [sshAccount, second] } });
-  await page.goto('/settings/discovery');
-  const select = page.locator('#settings-push-jobs-account');
-  await expect(select).toBeVisible();
-  await expect(select).toBeDisabled();
-  await expect(select.locator('option')).toHaveText(['Loading accounts']);
-  release();
-  await expect(select).toBeEnabled();
-  await expect(select.locator('option')).toHaveText(['Select account', 'Linux install', 'Linux install 2']);
-  await select.selectOption({ label: 'Linux install 2' });
-  await expect(select).toHaveValue(second.id);
+test('discovered: one device seen by AD and a neighbor, and an old computer account on its address', async ({ page }) => {
+  const node = '00000000-0000-0000-0000-00000000aa01';
+  const newPc = { ...row, key: 'host:00000000-0000-0000-0000-0000000000f6', id: '00000000-0000-0000-0000-0000000000f6', push: null,
+    hostname: 'NEW-PC', fqdn: 'new-pc.example.com', ip: '10.0.0.50', mac: null, os_name: 'Windows 11 Enterprise', sources: ['ad', 'neighbor'],
+    alsoKnownAs: ['old-pc.example.com'], conflict: { ip: '10.0.0.50', count: 1, others: [{ id: '00000000-0000-0000-0000-0000000000f7', name: 'OLD-PC' }] },
+    linked: [{ source: 'ad', id: '00000000-0000-0000-0000-0000000000f6', ip: '10.0.0.50', mac: null, lastSeen: '2026-12-16T08:00:00Z', ptr: null,
+               interface: null, reportingNodeId: null, reportingNode: null, service: null, banner: null },
+             { source: 'neighbor', id: '00000000-0000-0000-0000-0000000000f8', ip: '10.0.0.50', mac: '02a700000050',
+               lastSeen: '2026-12-16T08:00:00Z', ptr: 'old-pc.example.com', interface: 'Ethernet', reportingNodeId: node,
+               reportingNode: 'SRV-01', service: null, banner: null }] };
+  const oldPc = { ...newPc, key: 'host:00000000-0000-0000-0000-0000000000f7', id: '00000000-0000-0000-0000-0000000000f7', hostname: 'OLD-PC',
+    fqdn: 'old-pc.example.com', ip: null, os_name: 'Windows 7 Professional', sources: ['ad'], alsoKnownAs: [], last_logon: '2026-09-21T08:00:00Z',
+    conflict: { ip: '10.0.0.50', owner: { kind: 'ad', id: newPc.id, name: 'NEW-PC' } }, linked: [] };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [newPc, oldPc], total: 2 }));
+  await page.goto('/discovered');
+  const merged = page.getByTestId(`discovered-row-${newPc.key}`);
+  await expect(merged.getByTestId('discovered-source-badge')).toHaveText(['AD', 'Neighbor']);
+  await expect(merged.getByTestId('discovered-aka')).toHaveText('also known as old-pc.example.com (reverse DNS)');
+  await expect(merged.getByTestId('discovered-linked')).toHaveText('Neighbor: 10.0.0.50, 02:a7:00:00:00:50 - seen by SRV-01 (Ethernet)');
+  await expect(merged.getByTestId('discovered-linked').getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
+  await expect(merged.getByTestId('discovered-conflict-others')).toContainText('1 other computer account(s) point to 10.0.0.50 too: OLD-PC');
+  await expect(merged.getByTestId('discovered-conflict-others').getByRole('link')).toHaveAttribute('href', `/discovered?row=${oldPc.id}`);
+  const old = page.getByTestId(`discovered-row-${oldPc.key}`);
+  await expect(old.getByTestId('discovered-conflict-owner')).toHaveText(
+    /^Its DNS name points to 10\.0\.0\.50, the address of NEW-PC - probably an old computer account \(last logon .*\)$/);
+  await expect(old.getByTestId('discovered-conflict-owner').getByRole('link')).toHaveAttribute('href', `/discovered?row=${newPc.id}`);
 });

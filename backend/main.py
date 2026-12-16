@@ -69,6 +69,7 @@ import device_notifications
 import discovered
 import discovered_systems
 import discovery_classify
+import discovery_names
 import discovery_data
 import discovery_fingerprint
 import discovery_status
@@ -305,6 +306,8 @@ async def lifespan(app: FastAPI):
     oui_task = asyncio.create_task(oui.worker(db_pool))
     eol_task = asyncio.create_task(os_eol.worker(db_pool))
     classify_task = asyncio.create_task(discovery_classify.worker(db_pool))
+    # forward DNS of AD computers, reverse DNS of neighbor hits, and which AD computer owns a shared address
+    names_task = asyncio.create_task(discovery_names.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
     agent_presence_task = asyncio.create_task(agent_presence.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
@@ -438,6 +441,7 @@ async def lifespan(app: FastAPI):
     oui_task.cancel()
     eol_task.cancel()
     classify_task.cancel()
+    names_task.cancel()
     client_push_task.cancel()
     agent_presence_task.cancel()
     linux_approval_task.cancel()

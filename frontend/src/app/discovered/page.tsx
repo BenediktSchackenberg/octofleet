@@ -23,9 +23,8 @@ import { LostAgents, useLostCount } from "@/components/discovery/agent-presence"
 import { InstallDialog } from "@/components/discovery/install-dialog";
 import { PushHistory, PushState, usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
-import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
-import { useListVersion } from "@/components/discovery/list-version";
-import { countKey } from "@/lib/plural";
+import { KINDS } from "@/components/discovery/kinds";
+import { RowNames, type AddressConflict, type LinkedRow } from "@/components/discovery/row-names";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -49,8 +48,8 @@ export type DiscoveredRow = {
   kind: string | null; kind_confidence: string | null;
   device_type?: string | null; os_family?: string | null; os_confidence?: string | null;
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
-    evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[];
-    osFamily?: { family: string; confidence: string; evidence: { type: string; value: string; why: string }[] } } | null;
+    evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
+  linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null;
 };
 
 const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
@@ -59,23 +58,18 @@ type Account = { id: string; name: string; kind: string; username?: string; scop
 
 const PAGE = 50;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
-const FILTER_KEYS = ["source", "type", "os", "osName", "ou", "search"] as const;
+const FILTER_KEYS = ["source", "kind", "os", "ou", "search", "row"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { ignored: boolean; stale: boolean };
-const EMPTY: Filters = { source: "", type: "", os: "", osName: "", ou: "", search: "", ignored: false, stale: false };
+const EMPTY: Filters = { source: "", kind: "", os: "", ou: "", search: "", row: "", ignored: false, stale: false };
 
 /** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
 
 /** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list. */
-function readFilters(params: URLSearchParams): Filters {
-  // older links: ?kind=linux / windows is the OS, another kind the type; ?os=<text> was the OS name filter
-  const kind = params.get("kind") ?? "";
-  const os = params.get("os") ?? "";
-  const family = (OS_FAMILIES as readonly string[]).includes(os) ? os : (kind === "linux" || kind === "windows" ? kind : "");
-  const type = params.get("type") ?? (kind && kind !== "linux" && kind !== "windows" ? (kind === "computer" ? "pc" : kind) : "");
-  return { source: params.get("source") ?? "", type: (TYPES as readonly string[]).includes(type) ? type : "", os: family,
-    osName: params.get("osName") ?? (os && !(OS_FAMILIES as readonly string[]).includes(os) ? os : ""), ou: params.get("ou") ?? "",
-    search: params.get("search") ?? "", ignored: params.get("ignored") === "1", stale: params.get("stale") === "1" };
+function readFilters(): Filters {
+  const params = new URLSearchParams(window.location.search);
+  return { source: params.get("source") ?? "", kind: params.get("kind") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
+    search: params.get("search") ?? "", row: params.get("row") ?? "", ignored: params.get("ignored") === "1", stale: params.get("stale") === "1" };
 }
 
 /**
@@ -91,6 +85,7 @@ function filterParams(filters: Filters, extra: Record<string, string> = {}): URL
   if (filters.os) params.set("os_name", filters.os);
   if (filters.ou) params.set("ou", filters.ou);
   if (filters.search) params.set("search", filters.search);
+  if (filters.row) params.set("row", filters.row);
   if (filters.ignored) params.set("include_ignored", "true");
   if (filters.stale) params.set("include_stale", "true");
   return params;
@@ -188,7 +183,9 @@ function DiscoveredList() {
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
   const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row)
     && accounts.length > 0 && !(row.push && ["queued", "retry", "running", "awaiting_host_key", "waiting_for_agent"].includes(row.push.status));
-  const name = (row: DiscoveredRow) => row.fqdn || row.hostname || row.ip || (row.mac && formatMac(row.mac)) || row.id;
+  // the strongest name: AD's, else a PTR name (marked as such), else the address
+  const name = (row: DiscoveredRow) => row.fqdn || row.hostname || (row.ptrName && d("ptrNamed", { name: row.ptrName }))
+    || row.ip || (row.mac && formatMac(row.mac)) || row.id;
   // a PXE row can be removed from the registry (it registers again on its next network boot)
   const remove = async (row: DiscoveredRow) => {
     if (!confirm(t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }))) return;
@@ -200,7 +197,8 @@ function DiscoveredList() {
     const fpLines = row.details?.fingerprint ? fingerprintLines(t, row.details.fingerprint) : [];
     const lines: string[] = [];
     const ptr = row.details?.ptr;
-    if (ptr?.status === "name" && ptr.name) lines.push(d("evidence.ptr", { name: ptr.name }));
+    // a PTR name is the row's name or "also known as" (RowNames); here only a missing or failed lookup
+    if (ptr?.status === "name") { /* shown as a name */ }
     else if (ptr?.status === "nxdomain") lines.push(d("evidence.noPtr"));
     else if (ptr?.status === "failed" && !resolverDown) lines.push(d("evidence.ptrFailed", { reason: ptrReason(t, ptr.reason ?? "error") }));
     const ssh = row.details?.ssh;
@@ -286,11 +284,8 @@ function DiscoveredList() {
                     <StateText tone="warn">{t("discovery.presence.removed", { time: formatDateTime(row.agent_removed.at) })}</StateText></div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
-                  {(row.members ?? []).map((member) => <div key={`${member.origin}:${member.id}`} data-testid="discovered-member"
-                    className="break-all font-normal text-xs text-muted-foreground">
-                    {d("member", { source: d(`sources.${member.source}`),
-                      what: [member.fqdn || member.hostname, member.ip, member.mac && formatMac(member.mac)].filter(Boolean).join(", ") })}
-                    {member.ignored && !row.ignored && ` - ${d("memberIgnored")}`}</div>)}
+                  <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} linked={row.linked ?? []}
+                    lastLogon={row.last_logon} source={row.source} />
                 </TableCell>
                 <TableCell className="max-w-64 whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} /></TableCell>
                 <TableCell>

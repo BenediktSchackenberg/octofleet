@@ -8220,7 +8220,9 @@
       "seconds": "{n} s",
       "minutes": "{n} min",
       "hours": "{n} h",
-      "failedInRow": "letzter Lauf fehlgeschlagen ({n} in Folge)"
+      "failedInRow": "letzter Lauf fehlgeschlagen ({n} in Folge)",
+      "ad_dns": "AD-Namen im DNS (A/AAAA)",
+      "neighbor_ptr": "Reverse-DNS der Nachbarn"
     },
     "result": {
       "adFull": "{computers} Computer (Vollscan) von {dc}",
@@ -8236,7 +8238,9 @@
       "snmp": "{ok} von {total} haben geantwortet",
       "discoveryKey": "{secrets} Geheimnisse: {current} mit dem aktuellen Schlüssel, {reencrypted} neu verschlüsselt, {undecryptable} nicht entschlüsselbar",
       "filtered": "{n} gefiltert: {reasons}",
-      "cleaned": "{n} vor dem Filter gespeicherte entfernt: {reasons}"
+      "cleaned": "{n} vor dem Filter gespeicherte entfernt: {reasons}",
+      "adDns": "{ok} von {total} Namen aufgelöst, {nxdomain} ohne Eintrag, {failed} Abfragen fehlgeschlagen",
+      "adDnsConflicts": "{n} Computerkonten, deren DNS-Name auf die Adresse eines anderen Computers zeigt"
     },
     "ptrReason": {
       "timeout": "Zeitüberschreitung",
@@ -8452,6 +8456,13 @@
       "not_private": "keine private Adresse",
       "invalid": "ungültig"
     },
+    "alsoKnownAs": "auch bekannt als {names} (Reverse-DNS)",
+    "conflictOwner": "Sein DNS-Name zeigt auf {ip}, die Adresse von",
+    "probablyOldAccountSince": "vermutlich ein altes Computerkonto (letzte Anmeldung {date})",
+    "probablyOldAccount": "vermutlich ein altes Computerkonto",
+    "conflictOthers": "{n} weitere(s) Computerkonto/-konten zeigen ebenfalls auf {ip}:",
+    "seenBy": "gesehen von",
+    "ptrNamed": "{name} (Reverse-DNS)",
     "example": "z. B. {value}"
   },
   "enrollment": {

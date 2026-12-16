@@ -1457,8 +1457,11 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
                 SELECT 'neighbor:' || n.mac, 'neighbor', n.mac, n.ip, n.details::jsonb
                   FROM unnest($1::text[], $2::text[], $3::text[]) AS n(mac, ip, details)
                 ON CONFLICT (identity_key) DO UPDATE SET
-                    ip = EXCLUDED.ip, details = discovery_hosts.details || EXCLUDED.details, last_seen = now(),
-                    class_version = NULL
+                    ip = EXCLUDED.ip, last_seen = now(), class_version = NULL,
+                    -- a new address: the PTR name of the old one goes (discovery_names looks the new one up)
+                    details = CASE WHEN discovery_hosts.ip IS DISTINCT FROM EXCLUDED.ip
+                                   THEN discovery_hosts.details - 'ptr' ELSE discovery_hosts.details END
+                              || EXCLUDED.details
             """, list(found), [v[0] for v in found.values()], [v[1] for v in found.values()])
         saved = len(found)
         await discovery_status.bump(conn, "neighbor", reports=1, saved=saved,

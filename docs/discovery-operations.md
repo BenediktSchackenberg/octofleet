@@ -34,6 +34,7 @@ All of it starts at the Octofleet backend (or, for neighbor reports, at the agen
 | Active subnet probe | the backend | every address of a queued subnet (minus the exclude list) | TCP 22, 5986; DNS (53) to the server's resolver for each hit's PTR name | when an administrator queues a subnet, in the probe window |
 | Fingerprinting | the backend | hosts the probe found | the ports in its list (default TCP 9100, 631, 515, 443, 80, 445, 3389, 902, 8006, 2049, UDP 623); UDP 161 with an SNMP account | after the probe, opt-in |
 | Active Directory | the backend | the domain controllers | DNS SRV `_ldap._tcp.dc._msdcs.<domain>`, LDAPS TCP 636 (or the source's port) | on each source's schedule |
+| Names and addresses | the backend | its DNS resolver (the AD DNS servers) | DNS 53: A and AAAA of each AD computer's `dNSHostName`, PTR of each neighbor hit | in the background, at most 50 queries a second; a name again after 12 hours, an address after 7 days, a missing record after a day, a failed lookup after an hour |
 | Client push | the backend | the target host | SSH TCP 22 | when someone installs the agent |
 | Reference data | the backend | standards-oui.ieee.org, endoflife.date | HTTPS 443 | weekly, each with its own switch |
 
@@ -46,7 +47,7 @@ keep fragile devices in the exclude list and run them in a window.
 `discovery:read`, `discovery:manage` and `discovery:push` (see [Permissions](agentless-discovery.md#permissions)).
 Every change is in the audit log (**Audit**): `discovery_credential.*` (accounts and keys, never key material or
 passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, settings), `discovery_rule.*`,
-`discovery_ignore_rule.*`, `discovery_trusted_certificate.*`, `discovery_neighbor_policy.update`,
+`discovery_ignore_rule.*`, `discovery_trusted_certificate.*`, `discovery_neighbor_policy.update`, `discovery_neighbor_settings.update` (interfaces to skip, old and new),
 `discovered.ignore`, `discovery_host.ignore`, `discovered.export` (with its filters), `client_push.*`,
 `discovery_fingerprint.*`, `os_eol_override.*` and the reference data switches (`settings.oui_sync`, `settings.os_eol_sync`).
 
@@ -57,6 +58,10 @@ passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, se
   each failing method.
 - **Alerts**: a rule on *Discovery: a method failed 3 times in a row* (`discovery_method_failing`) and on
   *AD discovery: trusted certificate expires within 30 days* sends them to a channel (mail, Teams, Discord ...).
+- **Names and addresses** have statuses of their own: *AD names in DNS* (resolved, without a record, failed -
+  and how many computer accounts point to another computer's address) and *Reverse DNS of neighbors* (named, no
+  PTR record, failed). When every lookup of a run fails, the status says so once (the resolver is down) and the
+  method-failing alert applies to it as to every method.
 - An AD scan that never finishes is ended with a reason (a restart: at once; otherwise after 4 hours); a probe
   that takes longer than its max run time stops and says at which address.
 

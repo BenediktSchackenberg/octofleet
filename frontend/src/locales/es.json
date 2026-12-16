@@ -8220,7 +8220,9 @@
       "seconds": "{n} s",
       "minutes": "{n} min",
       "hours": "{n} h",
-      "failedInRow": "la última ejecución falló ({n} seguidas)"
+      "failedInRow": "la última ejecución falló ({n} seguidas)",
+      "ad_dns": "Nombres de AD en DNS (A/AAAA)",
+      "neighbor_ptr": "DNS inverso de vecinos"
     },
     "result": {
       "adFull": "{computers} equipos (escaneo completo) de {dc}",
@@ -8236,7 +8238,9 @@
       "snmp": "{ok} de {total} respondieron",
       "discoveryKey": "{secrets} secretos: {current} con la clave actual, {reencrypted} recifrados, {undecryptable} no se pueden descifrar",
       "filtered": "{n} filtrados: {reasons}",
-      "cleaned": "{n} guardados antes del filtro eliminados: {reasons}"
+      "cleaned": "{n} guardados antes del filtro eliminados: {reasons}",
+      "adDns": "{ok} de {total} nombres resueltos, {nxdomain} sin registro, {failed} consultas fallidas",
+      "adDnsConflicts": "{n} cuentas de equipo cuyo nombre DNS apunta a la dirección de otro equipo"
     },
     "ptrReason": {
       "timeout": "tiempo agotado",
@@ -8452,6 +8456,13 @@
       "not_private": "no es una dirección privada",
       "invalid": "no válido"
     },
+    "alsoKnownAs": "también conocido como {names} (DNS inverso)",
+    "conflictOwner": "Su nombre DNS apunta a {ip}, la dirección de",
+    "probablyOldAccountSince": "probablemente una cuenta de equipo antigua (último inicio de sesión {date})",
+    "probablyOldAccount": "probablemente una cuenta de equipo antigua",
+    "conflictOthers": "{n} otra(s) cuenta(s) de equipo también apuntan a {ip}:",
+    "seenBy": "visto por",
+    "ptrNamed": "{name} (DNS inverso)",
     "example": "p. ej. {value}"
   },
   "enrollment": {

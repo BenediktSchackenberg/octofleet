@@ -4,18 +4,21 @@ reference data tables; no row, ignore flag or date is lost; a second start chang
 classification work on the old rows. TEST_DATABASE_URL must permit CREATE DATABASE."""
 
 import json
+from datetime import datetime, timedelta, timezone
 import os
 import unittest
 import uuid
 from pathlib import Path
 
 import asyncpg
+import dns.resolver
 
 import agentless_discovery
 import client_push
 import discovered
 import discovered_systems
 import discovery_classify
+import discovery_names
 import discovery_status
 import os_eol
 import oui
@@ -265,3 +268,86 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["fqdn"] for r in listed["rows"]], ["srv-01.example.org"])
         on_address = await self.listing(search="10.77.5.10")
         self.assertEqual([(r["source"], r["mac"]) for r in on_address["rows"]], [("neighbor", "02a700000e99")])
+        # forward DNS: srv-01.example.org has an address of its own, and a neighbor there merges with it (AD +
+        # Neighbor, with the node that saw it); srv-01.example.com points to the agent's address, so its AD row
+        # stays hidden by its objectGUID - never "has an agent" by the address alone
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac, ip, details) VALUES
+                ('neighbor:02a700000e20', 'neighbor', '02a700000e20', '10.77.5.20',
+                 '{"interface": "Ethernet", "reportingNode": "agent-srv-01"}')""")
+        answers = {"srv-01.example.org": ["10.77.5.20"], "srv-01.example.com": ["10.77.5.10"]}
+
+        async def resolve(name):
+            return answers[name]
+        await discovery_names.resolve_ad_names(self.pool, resolve)
+        await discovery_names.assign_addresses(self.pool)
+        merged = (await self.listing(search="srv-01", include_stale=True))["rows"]
+        self.assertEqual([(r["fqdn"], r["ip"], r["sources"]) for r in merged], [("srv-01.example.org", "10.77.5.20", ["ad", "neighbor"])])
+        seen_by = [item for item in merged[0]["linked"] if item["source"] == "neighbor"][0]
+        self.assertEqual((seen_by["reportingNodeId"], seen_by["reportingNode"], seen_by["interface"], seen_by["mac"]),
+                         (str(node), "SRV-01", "Ethernet", "02a700000e20"))
+        self.assertEqual((await self.listing(search="10.77.5.20"))["total"], 1)  # no second row for the neighbor
+
+    async def ad_computer(self, name, os_name, logon_days):
+        async with self.pool.acquire() as conn:
+            source = await conn.fetchval("SELECT id FROM discovery_sources LIMIT 1") or await conn.fetchval(
+                "INSERT INTO discovery_sources (name, host, base_dns, domain) VALUES ('Example', 'dc01.example.com',"
+                " ARRAY['DC=example,DC=com'], 'example.com') RETURNING id")
+            guid = str(uuid.uuid4())
+            logon = datetime.now(timezone.utc) - timedelta(days=logon_days)
+            await agentless_discovery.save_ad_records(conn, source, [{
+                "guid": guid, "hostname": name, "fqdn": f"{name.lower()}.example.com", "os": os_name,
+                "ou": f"CN={name},OU=Workstations,DC=example,DC=com", "last_logon": logon, "pwd_last_set": logon, "usn": 9}])
+        return guid
+
+    async def old_and_new_pc(self):
+        """OLD-PC (Windows 7, last logon 86 days ago) and NEW-PC (Windows 11, 5 days ago): two A records for one
+        address, the PTR of that address names OLD-PC, and a neighbor report saw a device there."""
+        await self.start()
+        await self.ad_computer("OLD-PC", "Windows 7 Professional", 86)
+        new_guid = await self.ad_computer("NEW-PC", "Windows 11 Enterprise", 5)
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac, ip, details) VALUES
+                ('neighbor:02a700000050', 'neighbor', '02a700000050', '10.0.0.50', '{"interface": "Ethernet"}')""")
+
+        async def resolve(name):
+            if name in ("old-pc.example.com", "new-pc.example.com"):
+                return ["10.0.0.50"]
+            raise dns.resolver.NXDOMAIN()
+
+        async def reverse(address):
+            if address == "10.0.0.50":
+                return "old-pc.example.com"
+            raise dns.resolver.NXDOMAIN()
+        await discovery_names.run_once(self.pool, resolve, reverse)
+        return new_guid
+
+    async def test_old_and_new_pc_on_one_address(self):
+        await self.old_and_new_pc()
+        rows = {r["hostname"] or r["ip"]: r for r in (await self.listing(search="-pc", include_stale=True))["rows"]}
+        self.assertEqual(set(rows), {"OLD-PC", "NEW-PC"})  # the neighbor is NEW-PC's: no row of its own
+        new, old = rows["NEW-PC"], rows["OLD-PC"]
+        # (1) two objectGUIDs are never merged; the shared address is a conflict on both rows
+        self.assertEqual((new["ip"], new["sources"]), ("10.0.0.50", ["ad", "neighbor"]))
+        self.assertEqual([o["name"] for o in new["conflict"]["others"]], ["OLD-PC"])
+        # (2) without an agent, the address goes to the most recent logon; the other is probably an old account
+        self.assertEqual((old["ip"], old["sources"]), (None, ["ad"]))
+        self.assertEqual((old["conflict"]["ip"], old["conflict"]["owner"]["kind"], old["conflict"]["owner"]["id"],
+                          old["conflict"]["owner"]["name"]), ("10.0.0.50", "ad", new["id"], "NEW-PC"))
+        # (3) the PTR is the weakest name: it neither names nor merges NEW-PC's row, it is "also known as"
+        self.assertEqual((new["fqdn"], new["alsoKnownAs"]), ("new-pc.example.com", ["old-pc.example.com"]))
+        self.assertEqual(old["alsoKnownAs"], [])
+
+    async def test_old_and_new_pc_when_new_pc_has_an_agent(self):
+        new_guid = await self.old_and_new_pc()
+        async with self.pool.acquire() as conn:
+            node = await conn.fetchval("INSERT INTO nodes (node_id, hostname, ad_object_guid) VALUES ('agent-new-pc', 'NEW-PC', $1)"
+                                       " RETURNING id", new_guid)
+            await conn.execute("INSERT INTO system_current (node_id, domain) VALUES ($1, 'example.com')", node)
+            await conn.execute("""INSERT INTO network_current (node_id, adapters) VALUES ($1, '[{"macAddress": "02-A7-00-00-00-50",
+                                  "ipv4Addresses": [{"address": "10.0.0.50"}]}]')""", node)
+        await discovery_names.assign_addresses(self.pool)
+        rows = (await self.listing(search="-pc", include_stale=True))["rows"]
+        # NEW-PC and its neighbor row are the agent; OLD-PC stays, pointing to the node by its UUID
+        self.assertEqual([r["hostname"] for r in rows], ["OLD-PC"])
+        self.assertEqual(rows[0]["conflict"]["owner"], {"kind": "node", "id": str(node), "name": "NEW-PC"})

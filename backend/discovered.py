@@ -49,6 +49,8 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS client_push_jobs_host_idx ON client_push_jobs (host_id, created_at DESC)",
     # a row's other methods by its full DNS name (never by a short name)
     "CREATE INDEX IF NOT EXISTS discovery_hosts_fqdn_idx ON discovery_hosts (lower(fqdn)) WHERE fqdn IS NOT NULL",
+    # an AD computer's neighbor rows by their PTR name (discovery_names stores it lower case)
+    "CREATE INDEX IF NOT EXISTS discovery_hosts_ptr_idx ON discovery_hosts ((details->'ptr'->>'name')) WHERE details->'ptr'->>'name' IS NOT NULL",
     # admin ignore rules: every condition set must match (CIDR, name pattern, kind, source)
     """CREATE TABLE IF NOT EXISTS discovery_ignore_rules (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -112,13 +114,23 @@ def _no_agent(guid: str, fqdn: str, mac: str, ip: str) -> str:
             f" AND ({mac} IS NOT NULL OR NOT EXISTS (SELECT 1 FROM agent_ip WHERE v = {ip}))")
 
 
+# An AD row's address is what its own A record gives: an agent on that address is the device that reports it, and
+# the AD row is then either that agent's object (matched by GUID or full DNS name) or another computer account whose
+# DNS name points there (discovery_names marks it) - never "has an agent" by the address alone
+AD_NO_IP = "CASE WHEN h.source = 'ad' THEN NULL ELSE h.ip END"
+# an AD computer named by a neighbor's PTR record, when nothing stronger names it (no forward result, no conflict)
+PTR_MATCH = ("lower(ad.fqdn) = h.details->'ptr'->>'name' AND ad.ip IS NULL AND NOT (ad.details ? 'ipConflict')"
+             " AND COALESCE(ad.details->'dns'->>'status', '') <> 'ok'")
+
 # the registry stores MACs as AA:BB:CC:DD:EE:FF; discovery_hosts as aabbccddeeff
 PXE_MAC = "lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g'))"
 
 STALE = """(h.source = 'ad' AND COALESCE(h.last_logon < now() - COALESCE(s.stale_days, 90) * interval '1 day' OR
              h.pwd_last_set < now() - COALESCE(s.stale_days, 90) * interval '1 day', true))"""
 
-# the AD rows that cover a neighbor row (same MAC or IPv4 address, never a name alone): one indexed lookup each
+# the AD rows that cover a neighbor row: the same MAC, the address the AD computer's own A record gives (only the
+# owner of a shared address has it, discovery_names), or - the weakest - the neighbor's PTR name when the AD computer
+# has no forward result and no conflict of its own (a PTR never merges against a stronger name); one indexed lookup each
 AD_COVERS = """(SELECT 1 FROM discovery_hosts ad LEFT JOIN discovery_sources ads ON ads.id = ad.source_id
              WHERE ad.source = 'ad' AND ({match})
                AND (@include_ignored OR NOT ad.ignored)
@@ -132,10 +144,11 @@ ROWS = f"""
            h.kind, h.kind_confidence, h.classification, h.device_type, h.os_family, h.os_confidence, h.os_text
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
-     WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', 'h.ip')}
+     WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', AD_NO_IP)}
        AND (h.source <> 'neighbor' OR (
             (h.mac IS NULL OR NOT EXISTS {AD_COVERS.format(match='ad.mac = h.mac')})
             AND (h.ip IS NULL OR NOT EXISTS {AD_COVERS.format(match='ad.ip = h.ip')})
+            AND (h.details->'ptr'->>'name' IS NULL OR NOT EXISTS {AD_COVERS.format(match=PTR_MATCH)})
             AND (h.mac IS NULL OR NOT EXISTS (SELECT 1 FROM pxe_mac WHERE v = h.mac))))
        AND (h.source <> 'probe' OR NOT EXISTS (
             SELECT 1 FROM discovery_hosts other WHERE other.source IN ('ad', 'neighbor') AND other.ip = h.ip))
@@ -175,17 +188,11 @@ def rows_sql(with_rules: bool) -> str:
                  FROM ({ROWS}) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
 
 
-def os_text_value(text: str | None) -> str | None:
-    """The OS filter's text as discovery_classify.OS_TEXT holds it: lower case, spaces as one, LIKE's wildcards as
-    text ("Ubuntu  16.04" finds "ubuntu 16.04"; "_" is an underscore)"""
-    if not text or not text.strip():
-        return None
-    words = " ".join(text.lower().split())
-    return words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def filters(source, os_name, ou, search, kind=None, device_type=None, os_family=None) -> str:
-    """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything)"""
+def filters(source, os_name, ou, search, kind=None, row=None) -> str:
+    """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything).
+    `row`: one row by its UUID (a link from another row), whatever the other filters say."""
+    if row:
+        return " WHERE r.id = @row"
     conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
     if source:
         conditions.append("r.source = @source")
@@ -208,42 +215,30 @@ def filters(source, os_name, ou, search, kind=None, device_type=None, os_family=
     return " WHERE " + " AND ".join(conditions)
 
 
-# every method that saw the device: the row's own and those of rows with the same MAC, IPv4 address or full DNS name
-SOURCES_OF = """(
-    SELECT array_agg(DISTINCT x ORDER BY x) FROM (
-        SELECT linked.source AS x FROM discovery_hosts linked
-         WHERE (r.origin = 'host' AND linked.id = r.id)
-            OR (r.mac IS NOT NULL AND linked.mac = r.mac)
-            OR (r.ip IS NOT NULL AND linked.ip = r.ip)
-            OR (r.fqdn IS NOT NULL AND lower(linked.fqdn) = lower(r.fqdn))
-        UNION ALL
-        SELECT 'pxe' FROM pxe_mac WHERE r.origin = 'pxe' OR v = r.mac
-    ) found)"""
-# "Agent removed on the device": a node whose agent said goodbye, matched by the keys of every row of the device (the
-# lead may be a manual row with an address only, while its neighbor member has the MAC and its probe member the PTR
-# name): a name (host name, FQDN or PTR name, short or full), a MAC of the node's adapters, or an address of an adapter
-# whose MAC does not contradict the row's. Only nodes with agent_removed_at (a partial index) are looked at.
-REMOVED_OF = """(
-    SELECT jsonb_build_object('at', n.agent_removed_at, 'node', n.id, 'hostname', n.hostname) FROM nodes n
-     WHERE n.agent_removed_at IS NOT NULL AND EXISTS (
-        SELECT 1 FROM (SELECT r.hostname, r.fqdn, r.mac, r.ip, r.details->'ptr'->>'name' AS ptr
-                       UNION ALL
-                       SELECT m.hostname, m.fqdn, m.mac, m.ip, m.details->'ptr'->>'name' FROM discovery_hosts m
-                        WHERE m.id = ANY(r.member_ids) AND m.id <> r.id) k
-         WHERE lower(n.hostname) IN (lower(k.hostname), lower(k.fqdn), lower(split_part(k.fqdn, '.', 1)),
-                                     lower(k.ptr), lower(split_part(k.ptr, '.', 1)))
-            OR ((k.mac IS NOT NULL OR k.ip IS NOT NULL) AND EXISTS (
-                SELECT 1 FROM network_current nc,
-                  LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a
-                 WHERE nc.node_id = n.id
-                   AND (regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac
-                        OR (k.ip IS NOT NULL
-                            AND (k.mac IS NULL OR a->>'macAddress' IS NULL
-                                 OR regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac)
-                            AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array'
-                                                                             THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr
-                                         WHERE addr->>'address' = k.ip))))))
-     ORDER BY n.agent_removed_at DESC LIMIT 1)"""
+# every method that saw the device, with what each saw: the row's own and the rows with the same MAC, address or full
+# DNS name, and for an AD computer the neighbors its PTR name points to (PTR_MATCH, seen from the AD row). The node that
+# reported a neighbor by its UUID (the link) and host name (text). At most LINKED_MAX rows.
+LINKED_MAX = 20
+LINKED_OF = f"""(
+    SELECT jsonb_agg(jsonb_build_object(
+               'source', l.source, 'id', l.id, 'ip', l.ip, 'mac', l.mac, 'lastSeen', l.last_seen,
+               'ptr', CASE WHEN l.details->'ptr'->>'status' = 'name' THEN l.details->'ptr'->>'name' END,
+               'interface', l.details->>'interface', 'reportingNodeId', rn.id, 'reportingNode', rn.hostname,
+               'service', l.details->>'service', 'banner', l.details->'ssh'->>'banner')
+           ORDER BY l.source, l.last_seen DESC)
+      FROM (SELECT * FROM discovery_hosts linked
+             WHERE (r.origin = 'host' AND linked.id = r.id)
+                OR (r.mac IS NOT NULL AND linked.mac = r.mac)
+                OR (r.ip IS NOT NULL AND linked.ip = r.ip)
+                OR (r.fqdn IS NOT NULL AND lower(linked.fqdn) = lower(r.fqdn))
+                OR (r.source = 'ad' AND r.fqdn IS NOT NULL AND r.ip IS NULL AND NOT (r.details ? 'ipConflict')
+                    AND COALESCE(r.details->'dns'->>'status', '') <> 'ok' AND linked.source = 'neighbor'
+                    AND linked.details->'ptr'->>'name' = lower(r.fqdn))
+             ORDER BY linked.last_seen DESC LIMIT {LINKED_MAX}) l
+      LEFT JOIN nodes rn ON rn.node_id = l.details->>'reportingNode')"""
+# the PXE registry saw it too (by MAC)
+PXE_OF = "EXISTS (SELECT 1 FROM pxe_mac WHERE r.origin = 'pxe' OR v = r.mac)"
+LINKS = f"{LINKED_OF} AS linked, {PXE_OF} AS pxe_seen"
 
 DEVICE = (f"{SOURCES_OF} AS sources, {discovered_merge.PUSH_OF} AS push, {discovered_merge.MEMBERS_OF} AS members,"
           f" {discovered_merge.PXE_MEMBERS_OF} AS pxe_members, {discovered_merge.HISTORY_OF} AS history,"
@@ -277,10 +272,32 @@ def _json(value):
     return json.loads(value) if isinstance(value, str) else value
 
 
+def names_of(out: dict, linked: list[dict]) -> None:
+    """What names a row, strongest first (objectGUID and AD's dNSHostName, then a PTR name): a PTR name is only the
+    row's name when it has nothing stronger, and otherwise "also known as" when it differs; the conflict of a shared
+    address (discovery_names) as it was decided."""
+    own = (out.get("fqdn") or "").lower()
+    ptrs = list(dict.fromkeys(item["ptr"] for item in linked if item.get("ptr")))
+    if not own and not out.get("hostname") and ptrs:
+        out["ptrName"] = ptrs[0]
+        ptrs = ptrs[1:]
+    out["alsoKnownAs"] = [name for name in ptrs if name != own][:3]
+    out["conflict"] = (out["details"] or {}).get("ipConflict")
+
+
 def row_out(row) -> dict:
     out = dict(row)
     out.pop("total", None)  # the window count of list_discovered, not a row field
     out["details"] = _json(row["details"]) or {}
+    linked = _json(row["linked"]) or []
+    for item in linked:
+        item["id"] = str(item["id"])
+        if item.get("reportingNodeId"):
+            item["reportingNodeId"] = str(item["reportingNodeId"])
+    out["linked"] = linked
+    out["sources"] = sorted({item["source"] for item in linked} | ({"pxe"} if row["pxe_seen"] else set())) or [row["source"]]
+    out.pop("pxe_seen", None)
+    names_of(out, linked)
     out["push"] = _json(row["push"])
     out["member_ids"] = [str(x) for x in row["member_ids"] or []]
     out["members"] = (_json(row["members"]) or []) + (_json(row["pxe_members"]) or [])
@@ -325,8 +342,7 @@ async def discovered_version(db: asyncpg.Pool = Depends(get_db),
 
 @router.get("/discovered")
 async def list_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
-                          search: str | None = None, kind: str | None = None,
-                          device_type: str | None = None, os_family: str | None = None,
+                          search: str | None = None, kind: str | None = None, row: UUID | None = None,
                           include_ignored: bool = False, include_stale: bool = False,
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                           db: asyncpg.Pool = Depends(get_db),
@@ -349,8 +365,8 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               **discovered_merge.search_values(search),
               "include_ignored": include_ignored, "include_stale": include_stale,
-              "limit": limit, "offset": offset}
-    where = filters(source, values["os"], ou, search, kind, device_type, os_family)
+              "limit": limit, "offset": offset, "row": row}
+    where = filters(source, os_name, ou, search, kind, row)
     async with db.acquire() as conn:
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
     ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
@@ -359,7 +375,7 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
     page_sql, page_args = bind(f"""
         WITH {ctes}, page AS (SELECT r.*, count(*) OVER () AS total FROM ({rows}) r {where}
                                 ORDER BY r.last_seen DESC, r.id LIMIT @limit OFFSET @offset)
-        SELECT r.*, {DEVICE} FROM (SELECT r.*, {discovered_merge.MEMBER_IDS} AS member_ids FROM page r) r
+        SELECT r.*, {LINKS}, {PUSH_OF} AS push FROM page r
          ORDER BY r.last_seen DESC, r.id""", values)
     async with db.acquire() as conn:
         await oui.load(conn)
@@ -435,7 +451,7 @@ async def export_discovered(source: str | None = None, os_name: str | None = Non
             ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
             sql, args = bind(f"""
                 WITH {ctes}, matching AS (SELECT r.* FROM ({rows_sql(with_rules)}) r {where})
-                SELECT r.*, {SOURCES_OF} AS sources, {PUSH_OF} AS push FROM matching r
+                SELECT r.*, {LINKS}, {PUSH_OF} AS push FROM matching r
                  ORDER BY r.last_seen DESC, r.id""", values)
             await oui.load(conn)
             await os_eol.load(conn)

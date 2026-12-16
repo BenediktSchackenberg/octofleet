@@ -1,0 +1,55 @@
+"use client";
+
+import Link from "next/link";
+import { useI18n } from "@/lib/i18n-context";
+import { formatDate } from "@/lib/format";
+import { StateText } from "@/components/ui/facts";
+
+/** What another discovery method saw of the same device (the API's `linked`) */
+export type LinkedRow = { source: string; id: string; ip: string | null; mac: string | null; lastSeen: string;
+  ptr: string | null; interface: string | null; reportingNodeId: string | null; reportingNode: string | null;
+  service: string | null; banner: string | null };
+/** A shared address (discovery_names): the owner lists the others, the others name the owner */
+export type AddressConflict = { ip: string; owner?: { kind: "ad" | "node"; id: string; name: string | null };
+  others?: { id: string; name: string | null; disabled?: boolean }[]; count?: number };
+
+const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
+/** a discovered row by its UUID (the list filtered to that row); a node by its UUID */
+const rowHref = (id: string) => `/discovered?row=${encodeURIComponent(id)}`;
+const nodeHref = (id: string) => `/nodes/${encodeURIComponent(id)}`;
+
+/**
+ * Under a row's name: the PTR names it is also known as (the weakest name, never the row's name when it has a
+ * stronger one), a shared address with the other computer accounts on it, and per method what it saw - "seen by
+ * SRV-01 (Ethernet)" with the reporting node linked by its UUID.
+ */
+export function RowNames({ alsoKnownAs, conflict, linked, lastLogon, source }: { alsoKnownAs: string[]; conflict: AddressConflict | null;
+  linked: LinkedRow[]; lastLogon: string | null; source: string }) {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
+  const others = linked.filter((item) => item.source !== source || item.source === "neighbor");
+  return (
+    <div className="space-y-0.5 font-normal text-xs text-muted-foreground">
+      {alsoKnownAs.length > 0 && <div data-testid="discovered-aka">{d("alsoKnownAs", { names: alsoKnownAs.join(", ") })}</div>}
+      {conflict?.owner && (
+        <div data-testid="discovered-conflict-owner"><StateText tone="warn">{d("conflictOwner", { ip: conflict.ip })}{" "}
+          <Link className="underline hover:text-foreground" href={conflict.owner.kind === "node" ? nodeHref(conflict.owner.id) : rowHref(conflict.owner.id)}>
+            {conflict.owner.name ?? conflict.owner.id}</Link>
+          {" - "}{lastLogon ? d("probablyOldAccountSince", { date: formatDate(lastLogon) }) : d("probablyOldAccount")}</StateText></div>)}
+      {conflict?.others && conflict.others.length > 0 && (
+        <div data-testid="discovered-conflict-others"><StateText tone="warn">{d("conflictOthers", { ip: conflict.ip, n: conflict.count ?? conflict.others.length })}{" "}
+          {conflict.others.map((other, index) => <span key={other.id}>{index > 0 && ", "}
+            <Link className="underline hover:text-foreground" href={rowHref(other.id)}>{other.name ?? other.id}</Link></span>)}</StateText></div>)}
+      {others.map((item) => (
+        <div key={item.id} data-testid="discovered-linked">
+          <span className="font-medium">{d(`sources.${item.source}`)}:</span>{" "}
+          {[item.ip, item.mac && formatMac(item.mac)].filter(Boolean).join(", ")}
+          {item.reportingNodeId && <>{" - "}{d("seenBy")}{" "}
+            <Link className="underline hover:text-foreground" href={nodeHref(item.reportingNodeId)}>{item.reportingNode ?? item.reportingNodeId}</Link>
+            {item.interface && ` (${item.interface})`}</>}
+          {item.banner && <span className="break-all"> - {item.banner}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}

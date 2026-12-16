@@ -8220,7 +8220,9 @@
       "seconds": "{n} s",
       "minutes": "{n} min",
       "hours": "{n} h",
-      "failedInRow": "last run failed ({n} in a row)"
+      "failedInRow": "last run failed ({n} in a row)",
+      "ad_dns": "AD names in DNS (A/AAAA)",
+      "neighbor_ptr": "Reverse DNS of neighbors"
     },
     "result": {
       "adFull": "{computers} computers (full scan) from {dc}",
@@ -8236,7 +8238,9 @@
       "snmp": "{ok} of {total} answered",
       "discoveryKey": "{secrets} secrets: {current} on the current key, {reencrypted} re-encrypted, {undecryptable} cannot be decrypted",
       "filtered": "{n} filtered: {reasons}",
-      "cleaned": "{n} stored before the filter removed: {reasons}"
+      "cleaned": "{n} stored before the filter removed: {reasons}",
+      "adDns": "{ok} of {total} names resolved, {nxdomain} without a record, {failed} lookups failed",
+      "adDnsConflicts": "{n} computer accounts whose DNS name points to another computer's address"
     },
     "ptrReason": {
       "timeout": "timeout",
@@ -8452,6 +8456,13 @@
       "not_private": "not a private address",
       "invalid": "invalid"
     },
+    "alsoKnownAs": "also known as {names} (reverse DNS)",
+    "conflictOwner": "Its DNS name points to {ip}, the address of",
+    "probablyOldAccountSince": "probably an old computer account (last logon {date})",
+    "probablyOldAccount": "probably an old computer account",
+    "conflictOthers": "{n} other computer account(s) point to {ip} too:",
+    "seenBy": "seen by",
+    "ptrNamed": "{name} (reverse DNS)",
     "example": "e.g. {value}"
   },
   "enrollment": {

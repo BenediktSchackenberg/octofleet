@@ -28,7 +28,8 @@ export const ptrReason = (t: Translate, reason: string) =>
 /** The method's name: AD sources by their name (a text; the link is the source's UUID) */
 export function methodName(t: Translate, status: MethodStatus) {
   if (status.method.startsWith("ad:")) return t("discovered.status.ad", { name: status.name ?? status.method.slice(3) });
-  const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "os_eol_sync", "oui_sync", "fingerprint", "snmp", "discovery_key"];
+  const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "os_eol_sync", "oui_sync", "fingerprint", "snmp", "discovery_key",
+    "ad_dns", "neighbor_ptr"];
   return known.includes(status.method) ? t(`discovered.status.${status.method}`) : status.method;
 }
 
@@ -56,6 +57,14 @@ export function methodResult(t: Translate, status: MethodStatus): string {
       return t("discovered.result.probe", { cidr: String(c.cidr ?? "-"), hits: n(c.hits), addresses: n(c.addresses) });
     case "pxe":
       return t("discovered.result.pxe", { registrations: n(c.registrations), new: n(c.new) });
+    case "ad_dns": {
+      const reasons = Object.entries((c.reasons ?? {}) as Record<string, number>)
+        .map(([reason, count]) => `${n(count)} ${ptrReason(t, reason)}`).join(", ");
+      return (c.total === undefined ? "" : t("discovered.result.adDns", { ok: n(c.ok), total: n(c.total), nxdomain: n(c.nxdomain), failed: n(c.failed) })
+        + (reasons ? ` (${reasons})` : ""))
+        + (Number(c.conflicts ?? 0) > 0 ? (c.total === undefined ? "" : " - ") + t("discovered.result.adDnsConflicts", { n: n(c.conflicts) }) : "");
+    }
+    case "neighbor_ptr":
     case "ptr": {
       const reasons = Object.entries((c.reasons ?? {}) as Record<string, number>)
         .map(([reason, count]) => `${n(count)} ${ptrReason(t, reason)}`).join(", ");
