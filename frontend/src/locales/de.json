@@ -7627,6 +7627,7 @@
     "experimental": "Experimentell: AD-Erkennung und Client-Push sind noch nicht gegen eine echte Domäne getestet. Die AD-Erkennung braucht LDAPS auf den Domänencontrollern mit einem Zertifikat einer öffentlichen CA und ein Konto der Form benutzer@domäne. Siehe docs/agentless-discovery.md.",
     "accountsNote": "AD-Lesekonten für die Quellen unten und SSH-Konten für den Client-Push. Kennwörter werden mit OCTOFLEET_DISCOVERY_KEY verschlüsselt und nie wieder angezeigt.",
     "noAccounts": "Noch keine Konten. Fügen Sie unten ein AD-Lesekonto hinzu, um eine AD-Quelle einzurichten.",
+    "loadFailed": "Konnte nicht geladen werden: {error}",
     "scopeColumn": "Geltungsbereich",
     "scopeHelp": "Optional: nur Ziele in diesem DNS-Suffix, CIDR oder ou:DN.",
     "edit": "Bearbeiten",

@@ -15,6 +15,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "@/components/discovery/examples";
+import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 
 type Host = { id: string; source: string; sources: string[]; hostname: string | null; fqdn: string | null;
   ip: string | null; mac: string | null; os_name: string | null; ou: string | null;
@@ -31,10 +32,10 @@ export default function WithoutAgentPage() {
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const { hasPermission } = useAuth();
   const canPush = hasPermission("nodes:push");
-  const [hosts, setHosts] = useState<Host[]>([]);
+  const [hosts, setHosts] = useState<Loaded<Host[]>>(LOADING);
   const [total, setTotal] = useState(0);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [credentials, setCredentials] = useState<Credential[]>([]);
+  const [jobs, setJobs] = useState<Loaded<Job[]>>(LOADING);
+  const [credentials, setCredentials] = useState<Loaded<Credential[]>>(LOADING);
   const [source, setSource] = useState("");
   const [os, setOs] = useState("");
   const [ou, setOu] = useState("");
@@ -54,18 +55,19 @@ export default function WithoutAgentPage() {
     if (showIgnored) params.set("include_ignored", "true");
     if (showStale) params.set("include_stale", "true");
     const [found, queued] = await Promise.all([
-      apiClient.get<{ hosts: Host[]; total: number }>(`/without-agent?${params}`),
-      apiClient.get<{ jobs: Job[] }>("/client-push/jobs", { showErrorToast: false }),
+      load(`/without-agent?${params}`, (r: { hosts: Host[]; total: number }) => r),
+      load("/client-push/jobs", (r: { jobs: Job[] }) => r.jobs),
     ]);
-    if (found) { setHosts(found.hosts); setTotal(found.total); }
-    if (queued) setJobs(queued.jobs);
+    setHosts({ data: found.data?.hosts ?? null, error: found.error });
+    setTotal(found.data?.total ?? 0);
+    setJobs(queued);
   }, [source, os, ou, search, showIgnored, showStale, offset]);
 
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
     if (canPush) {
-      apiClient.get<{ credentials: Credential[] }>("/discovery/credentials", { showErrorToast: false })
-        .then(result => { if (result) setCredentials(result.credentials.filter(c => c.kind === "ssh")); });
+      void load("/discovery/credentials", (r: { credentials: Credential[] }) => r.credentials.filter(c => c.kind === "ssh"))
+        .then(setCredentials);
     }
   }, [canPush]);
 
@@ -74,14 +76,14 @@ export default function WithoutAgentPage() {
     if (await apiClient.patch(`/without-agent/${id}/ignore?ignored=${value}`, {})) await reload();
   };
   const push = async (host: Host) => {
-    const credential = credentials.find(c => c.id === credentialId);
+    const credential = credentials.data?.find(c => c.id === credentialId);
     if (!credential) return;
     if (await apiClient.post(`/without-agent/${host.id}/push`, {
       credentialId: credential.id, transport: credential.kind,
     })) await reload();
   };
   const pushManual = async () => {
-    const credential = credentials.find(item => item.id === credentialId);
+    const credential = credentials.data?.find(item => item.id === credentialId);
     if (credential && await apiClient.post("/client-push/manual", {
       credentialId, transport: credential.kind, target: manualTarget.trim(),
     })) { setManualTarget(""); await reload(); }
@@ -123,7 +125,7 @@ export default function WithoutAgentPage() {
               onChange={ev => { setShowStale(ev.target.checked); setOffset(0); }} />{d("showStale")}</label>
             <Button size="sm" variant="outline" onClick={() => void reload()}>{d("refresh")}</Button>
           </div>
-          {hosts.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="without-agent-empty">{d("noHosts")}</p> : (
+          <LoadedList list={hosts} empty={d("noHosts")} testId="without-agent">{(items) => (
             <Table>
               <TableHeader><TableRow>
                 <TableHead>{d("host")}</TableHead><TableHead>{d("source")}</TableHead><TableHead>{d("os")}</TableHead>
@@ -132,7 +134,7 @@ export default function WithoutAgentPage() {
                 <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {hosts.map(host => (
+                {items.map(host => (
                   <TableRow key={host.id} data-testid={`without-agent-host-${host.id}`}>
                     <TableCell className="font-medium">{host.fqdn || host.hostname || host.ip}
                       {host.stale && <span className="ml-2 text-xs"><StateText tone="warn">{d("stale")}</StateText></span>}
@@ -155,7 +157,7 @@ export default function WithoutAgentPage() {
                 ))}
               </TableBody>
             </Table>
-          )}
+          )}</LoadedList>
           <div className="mt-3 flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">{d("hostsCount", { count: formatNumber(total) })}</span>
             <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{d("previous")}</Button>
@@ -168,11 +170,12 @@ export default function WithoutAgentPage() {
             <p className="mb-4 text-sm text-muted-foreground" data-testid="windows-push-off">{d("windowsPushOff")}</p>
             {canPush && <div className="mb-4 flex flex-wrap items-start gap-4">
               <FormField label={d("installAccount")} htmlFor="push-credential" className="w-64"
-                help={credentials.length ? d("installAccountHelp") : d("noSshAccount")}>
+                help={credentials.error !== null ? d("loadFailed", { error: credentials.error })
+                  : credentials.data?.length === 0 ? d("noSshAccount") : d("installAccountHelp")}>
                 <select id="push-credential" className={`${SELECT_FIELD} w-full`} value={credentialId}
                   onChange={ev => setCredentialId(ev.target.value)}>
                   <option value="">{d("selectAccount")}</option>
-                  {credentials.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {(credentials.data ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </FormField>
               <FormField label={d("manualTarget")} htmlFor="push-target" help={d("manualTargetHelp")} className="w-80">
@@ -182,7 +185,7 @@ export default function WithoutAgentPage() {
               <Button className="mt-6" variant="outline" disabled={!credentialId || !manualTarget.trim()}
                 onClick={() => void pushManual()}>{d("install")}</Button>
             </div>}
-            {jobs.length === 0 ? <p className="text-sm text-muted-foreground">{d("noJobs")}</p> : (
+            <LoadedList list={jobs} empty={d("noJobs")} testId="push-jobs">{(items) => (
               <Table>
                 <TableHeader><TableRow>
                   <TableHead>{d("host")}</TableHead><TableHead>{d("transport")}</TableHead>
@@ -191,7 +194,7 @@ export default function WithoutAgentPage() {
                   <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
-                  {jobs.map(job => (
+                  {items.map(job => (
                     <TableRow key={job.id} data-testid={`push-job-${job.id}`}>
                       <TableCell className="font-medium">{job.hostname || job.ip}</TableCell>
                       <TableCell>{job.transport.toUpperCase()}</TableCell>
@@ -210,7 +213,7 @@ export default function WithoutAgentPage() {
                   ))}
                 </TableBody>
               </Table>
-            )}
+            )}</LoadedList>
           </Section>
       </div>
     </div>

@@ -97,3 +97,92 @@ test('without agent: sections, Windows push note, examples and empty state', asy
   await expect(page.getByTestId('without-agent-empty')).toBeVisible();
   await expect(page.getByText('No install jobs yet.')).toBeVisible();
 });
+
+// Loading states: a list says "Loading" until its own answer arrives - an empty state ("No accounts yet") must never
+// show before the data, and a failed load shows the error, not "empty". The API answers are held back until the test
+// releases them; an observer in the page records every empty state that was ever rendered.
+const group = { id: '00000000-0000-0000-0000-0000000000c1', name: 'Branch office' };
+const probe = { id: '00000000-0000-0000-0000-0000000000d1', cidr: '10.0.0.0/24', status: 'done', found: 3 };
+const token = { id: '00000000-0000-0000-0000-0000000000e1', name: 'Workstations rollout', expiresAt: null, maxUses: 5,
+  currentUses: 1, isActive: true, revokedAt: null, targetGroupId: null };
+const host = { id: '00000000-0000-0000-0000-0000000000f1', source: 'ad', sources: ['ad'], hostname: 'srv-01',
+  fqdn: 'srv-01.example.com', ip: '10.0.0.21', mac: null, os_name: 'Ubuntu 24.04', ou: null,
+  last_seen: '2026-12-15T08:00:00Z', last_logon: null, pwd_last_set: null, stale: false, ignored: false, details: {} };
+const job = { id: '00000000-0000-0000-0000-0000000000f2', hostname: 'srv-01.example.com', ip: null, transport: 'ssh',
+  status: 'done', step: 'done', attempt: 1, error: null, host_fingerprint: null };
+
+async function holdBack(page: import('@playwright/test').Page, answers: Record<string, unknown>) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname.includes('/api/') && Object.keys(answers).some((suffix) => url.pathname.endsWith(suffix)),
+    async (route) => {
+    await gate;
+    const path = new URL(route.request().url()).pathname;
+    const suffix = Object.keys(answers).find((key) => path.endsWith(key))!;
+    return json(route, answers[suffix]);
+  });
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { emptySeen: string[] }).emptySeen = seen;
+    new MutationObserver(() => {
+      document.querySelectorAll('[data-testid$="-empty"]').forEach((el) => {
+        const id = el.getAttribute('data-testid')!;
+        if (!seen.includes(id)) seen.push(id);
+      });
+    }).observe(document, { childList: true, subtree: true });
+  });
+  return release;
+}
+const emptySeen = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (window as unknown as { emptySeen: string[] }).emptySeen);
+
+test('discovery settings: lists load before any empty state, a failed load shows the error', async ({ page }) => {
+  const release = await holdBack(page, {
+    '/discovery/credentials': { credentials: [account] }, '/discovery/sources': { sources: [source] },
+    '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
+    '/discovery/neighbor-groups': { groupIds: [group.id] },
+  });
+  await page.goto('/settings/discovery');
+  for (const list of ['discovery-accounts', 'discovery-sources', 'discovery-groups', 'discovery-probes']) {
+    await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
+  }
+  await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
+  release();
+  await expect(page.getByTestId(`discovery-account-${account.id}`)).toBeVisible();
+  await expect(page.getByTestId(`discovery-source-${source.id}`)).toBeVisible();
+  await expect(page.getByLabel(group.name)).toBeChecked();
+  await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
+  expect(await emptySeen(page)).toEqual([]);
+});
+
+test('discovery settings: a failed load says so instead of "No accounts yet"', async ({ page }) => {
+  await page.route('**/discovery/credentials', (route) => json(route, { detail: 'database unavailable' }, 503));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-accounts-error')).toHaveText('Could not load: database unavailable');
+  await expect(page.getByTestId('discovery-accounts-empty')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-probes-empty')).toBeVisible();
+});
+
+test('enrollment tokens and without agent: lists load before any empty state', async ({ page }) => {
+  const release = await holdBack(page, {
+    '/enrollment-tokens': { tokens: [token] }, '/without-agent': { hosts: [host], total: 1 },
+    '/client-push/jobs': { jobs: [job] },
+  });
+  await page.goto('/settings/enrollment');
+  await expect(page.getByTestId('enrollment-tokens-loading')).toBeVisible();
+  release();
+  await expect(page.getByTestId(`enrollment-token-${token.id}`)).toBeVisible();
+  expect(await emptySeen(page)).toEqual([]);
+
+  await page.goto('/without-agent');
+  await expect(page.getByTestId(`without-agent-host-${host.id}`)).toBeVisible();
+  await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
+  expect(await emptySeen(page)).toEqual([]);
+});
+
+test('without agent: a failed load shows the error, not "no machines"', async ({ page }) => {
+  await page.route((url) => url.pathname.includes('/api/') && url.pathname.endsWith('/without-agent'), (route) => json(route, { detail: 'timeout' }, 504));
+  await page.goto('/without-agent');
+  await expect(page.getByTestId('without-agent-error')).toHaveText('Could not load: timeout');
+  await expect(page.getByTestId('without-agent-empty')).toHaveCount(0);
+});

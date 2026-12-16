@@ -7627,6 +7627,7 @@
     "experimental": "Experimental: el descubrimiento de AD y el envío de cliente aún no se han probado con un dominio real. El descubrimiento de AD necesita LDAPS en los controladores de dominio con un certificado de una CA pública y una cuenta con el formato usuario@dominio. Consulte docs/agentless-discovery.md.",
     "accountsNote": "Cuentas de lectura de AD para los orígenes de abajo y cuentas SSH para el envío de cliente. Las contraseñas se cifran con OCTOFLEET_DISCOVERY_KEY y no se vuelven a mostrar.",
     "noAccounts": "Aún no hay cuentas. Añada abajo una cuenta de lectura de AD para configurar un origen de AD.",
+    "loadFailed": "No se pudo cargar: {error}",
     "scopeColumn": "Ámbito",
     "scopeHelp": "Opcional: solo destinos de este sufijo DNS, CIDR u ou:DN.",
     "edit": "Editar",

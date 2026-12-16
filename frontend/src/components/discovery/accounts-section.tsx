@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "./examples";
+import { LoadedList, type Loaded } from "./loaded";
 
 export type Account = { id: string; name: string; kind: string; username: string; scope: string | null };
 
@@ -21,7 +22,7 @@ const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm
  * it), Edit opens it in the form below (the password field empty keeps the stored password).
  */
 export function AccountsSection({ accounts, canEdit, onChanged }: {
-  accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>;
+  accounts: Loaded<Account[]>; canEdit: boolean; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
@@ -76,9 +77,7 @@ export function AccountsSection({ accounts, canEdit, onChanged }: {
   return (
     <Section title={d("credentials")} icon={KeyRound} testId="discovery-accounts">
       <p className="mb-4 text-sm text-muted-foreground">{d("accountsNote")}</p>
-      {accounts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{d("noAccounts")}</p>
-      ) : (
+      <LoadedList list={accounts} empty={d("noAccounts")} testId="discovery-accounts">{(items) => (
         <Table>
           <TableHeader><TableRow>
             <TableHead>{d("name")}</TableHead><TableHead>{d("type")}</TableHead>
@@ -86,7 +85,7 @@ export function AccountsSection({ accounts, canEdit, onChanged }: {
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {accounts.map((account) => (
+            {items.map((account) => (
               <TableRow key={account.id} data-testid={`discovery-account-${account.id}`}>
                 <TableCell className="font-medium">{account.name}</TableCell>
                 <TableCell>{KIND_LABEL[account.kind] ?? account.kind}</TableCell>
@@ -107,8 +106,8 @@ export function AccountsSection({ accounts, canEdit, onChanged }: {
             ))}
           </TableBody>
         </Table>
-      )}
-      {canEdit && accounts.length > 0 && (
+      )}</LoadedList>
+      {canEdit && !!accounts.data?.length && (
         <div className="mt-4 flex flex-wrap items-end gap-4">
           <FormField label={d("testAgainst")} htmlFor="discovery-test-target" help={d("testAgainstHelp")} className="w-96">
             <Input id="discovery-test-target" value={testTarget} placeholder={EXAMPLES.dc}

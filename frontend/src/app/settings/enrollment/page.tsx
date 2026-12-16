@@ -13,6 +13,7 @@ import { Section, StateText } from "@/components/ui/facts";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type Token = {
@@ -27,7 +28,7 @@ export default function EnrollmentPage() {
   const e = (key: string, vars?: Record<string, string | number>) => t(`enrollment.${key}`, vars);
   const { hasPermission } = useAuth();
   const canEdit = hasPermission("settings:write");
-  const [tokens, setTokens] = useState<Token[]>([]);
+  const [tokens, setTokens] = useState<Loaded<Token[]>>(LOADING);
   const [groups, setGroups] = useState<Group[]>([]);
   const [name, setName] = useState("");
   const [expiry, setExpiry] = useState("");
@@ -37,8 +38,7 @@ export default function EnrollmentPage() {
   const [busy, setBusy] = useState(false);
 
   const reload = async () => {
-    const result = await apiClient.get<{ tokens: Token[] }>("/enrollment-tokens");
-    if (result) setTokens(result.tokens);
+    setTokens(await load("/enrollment-tokens", (r: { tokens: Token[] }) => r.tokens));
   };
   useEffect(() => {
     void reload();
@@ -119,7 +119,7 @@ export default function EnrollmentPage() {
 
         <Section title={e("existing")} icon={ListChecks} testId="enrollment-tokens">
           <p className="mb-4 text-sm text-muted-foreground">{e("existingNote")}</p>
-          {tokens.length === 0 ? <p className="text-sm text-muted-foreground">{e("noTokens")}</p> : (
+          <LoadedList list={tokens} empty={e("noTokens")} testId="enrollment-tokens">{(items) => (
             <Table>
               <TableHeader><TableRow>
                 <TableHead>{e("name")}</TableHead><TableHead>{e("uses")}</TableHead>
@@ -128,7 +128,7 @@ export default function EnrollmentPage() {
                 <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {tokens.map(token => {
+                {items.map(token => {
                   const active = token.isActive && !token.revokedAt;
                   return (
                     <TableRow key={token.id} data-testid={`enrollment-token-${token.id}`}>
@@ -146,7 +146,7 @@ export default function EnrollmentPage() {
                 })}
               </TableBody>
             </Table>
-          )}
+          )}</LoadedList>
         </Section>
       </div>
     </div>

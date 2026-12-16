@@ -7627,6 +7627,7 @@
     "experimental": "Experimental: AD discovery and client push have not been tested against a real domain yet. AD discovery needs LDAPS on the domain controllers with a certificate from a public CA and an account named user@domain. See docs/agentless-discovery.md.",
     "accountsNote": "AD read accounts for the sources below and SSH accounts for client push. Passwords are encrypted with OCTOFLEET_DISCOVERY_KEY and never shown again.",
     "noAccounts": "No accounts yet. Add an AD read account below to set up an AD source.",
+    "loadFailed": "Could not load: {error}",
     "scopeColumn": "Scope",
     "scopeHelp": "Optional: only targets in this DNS suffix, CIDR or ou:DN.",
     "edit": "Edit",

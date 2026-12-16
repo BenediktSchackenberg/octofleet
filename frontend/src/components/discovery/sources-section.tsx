@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Account } from "./accounts-section";
 import { EXAMPLES } from "./examples";
+import { LoadedList, type Loaded } from "./loaded";
 
 export type Source = { id: string; name: string; host: string; base_dns: string[]; enabled: boolean;
   last_run_at: string | null; last_error: string | null; running: boolean };
@@ -22,7 +23,7 @@ export type Source = { id: string; name: string; host: string; base_dns: string[
  * form for a new source; Preview counts the computers a source would find before it is saved or switched on.
  */
 export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
-  sources: Source[]; accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>;
+  sources: Loaded<Source[]>; accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
@@ -77,9 +78,7 @@ export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
   return (
     <Section title={d("adSources")} icon={FolderTree} testId="discovery-sources">
       <p className="mb-4 text-sm text-muted-foreground">{d("adNote")}</p>
-      {sources.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{d("noSources")}</p>
-      ) : (
+      <LoadedList list={sources} empty={d("noSources")} testId="discovery-sources">{(items) => (
         <Table>
           <TableHeader><TableRow>
             <TableHead>{d("name")}</TableHead><TableHead>{d("dcHost")}</TableHead>
@@ -88,7 +87,7 @@ export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {sources.map((source) => (
+            {items.map((source) => (
               <TableRow key={source.id} data-testid={`discovery-source-${source.id}`}>
                 <TableCell className="font-medium">{source.name}</TableCell>
                 <TableCell className="font-mono text-xs">{source.host}</TableCell>
@@ -115,7 +114,7 @@ export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
             ))}
           </TableBody>
         </Table>
-      )}
+      )}</LoadedList>
 
       {canEdit && (
         <div className="mt-10 space-y-4" data-testid="discovery-source-form">
