@@ -234,3 +234,34 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.listing(search="srv"))["total"], (await self.listing(search="srv", limit=1))["total"])
         async with self.pool.acquire() as conn:
             self.assertEqual(await conn.fetchval("SHOW plan_cache_mode"), "auto")
+
+    async def test_two_domains_with_the_same_short_name_and_stable_keys_only(self):
+        """SRV-01 in example.com has an agent, SRV-01 in example.org does not: only the first is linked and hidden.
+        A neighbor row on an agent's IPv4 address with another MAC is another device (shown); a probe row with only
+        that address is the agent (hidden)."""
+        await self.start()
+        async with self.pool.acquire() as conn:
+            sources = [await conn.fetchval("""INSERT INTO discovery_sources (name, host, base_dns, domain)
+                                              VALUES ($1, $2, ARRAY['DC=example'], $3) RETURNING id""", name, f"dc01.{name}", name)
+                       for name in ("example.com", "example.org")]
+            node = await conn.fetchval("INSERT INTO nodes (node_id, hostname) VALUES ('agent-srv-01', 'SRV-01') RETURNING id")
+            await conn.execute("INSERT INTO system_current (node_id, domain) VALUES ($1, 'example.com')", node)
+            await conn.execute("""INSERT INTO network_current (node_id, adapters) VALUES ($1, '[{"macAddress": "02-A7-00-00-0E-01",
+                                  "ipv4Addresses": [{"address": "10.77.5.10"}]}]')""", node)
+        guids = {}
+        for source, domain in zip(sources, ("example.com", "example.org")):
+            guids[domain] = str(uuid.uuid4())
+            async with self.pool.acquire() as conn:
+                await agentless_discovery.save_ad_records(conn, source, [{
+                    "guid": guids[domain], "hostname": "SRV-01", "fqdn": f"srv-01.{domain}", "os": "Windows Server 2022",
+                    "ou": f"CN=SRV-01,DC={domain.split('.')[0]}", "last_logon": None, "pwd_last_set": None, "usn": 7}])
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT ad_object_guid FROM nodes WHERE id = $1", node), guids["example.com"])
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac, ip) VALUES
+                ('neighbor:02a700000e99', 'neighbor', '02a700000e99', '10.77.5.10'),
+                ('probe:10.77.5.10', 'probe', NULL, '10.77.5.10')""")
+            await conn.execute("UPDATE discovery_hosts SET last_logon = now(), pwd_last_set = now() WHERE source = 'ad'")
+        listed = await self.listing(search="srv-01", include_stale=True)
+        self.assertEqual([r["fqdn"] for r in listed["rows"]], ["srv-01.example.org"])
+        on_address = await self.listing(search="10.77.5.10")
+        self.assertEqual([(r["source"], r["mac"]) for r in on_address["rows"]], [("neighbor", "02a700000e99")])

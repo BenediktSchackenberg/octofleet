@@ -910,6 +910,47 @@ async def request_scan(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
     return {"status": "queued"}
 
 
+AD_BATCH = 2000
+
+
+async def save_ad_records(conn, source_id: UUID, records: list[dict]) -> int:
+    """Upsert AD computers by objectGUID, and give an agent node without one the objectGUID of the computer with
+    its full DNS name (host name + the DNS domain it reports): a short name is not unique across domains.
+    Returns how many computers were new."""
+    if not records:
+        return 0
+    added = await conn.fetchval("""
+        WITH saved AS (
+        INSERT INTO discovery_hosts
+            (identity_key, source, source_id, object_guid, hostname, fqdn, os_name, ou, last_logon, pwd_last_set, details)
+        SELECT 'ad:' || r.guid, 'ad', $1, r.guid, r.hostname, r.fqdn, r.os, r.ou, r.last_logon, r.pwd_last_set, r.details::jsonb
+          FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::timestamptz[],
+                      $9::text[]) AS r(guid, hostname, fqdn, os, ou, last_logon, pwd_last_set, details)
+        ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
+            source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
+            fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
+            last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set,
+            details = EXCLUDED.details, last_seen = now()
+        RETURNING (xmax = 0) AS inserted)
+        SELECT count(*) FILTER (WHERE inserted) FROM saved
+    """, source_id, [r["guid"] for r in records], [r["hostname"] for r in records], [r["fqdn"] for r in records],
+        [r["os"] for r in records], [r["ou"] for r in records], [r["last_logon"] for r in records],
+        [r["pwd_last_set"] for r in records],
+        [json.dumps({"usnChanged": r["usn"], "osVersion": r.get("os_version")}) for r in records])
+    await conn.execute("""
+        UPDATE nodes n SET ad_object_guid = r.guid
+          FROM unnest($1::text[], $2::text[]) AS r(guid, fqdn), system_current sc
+         WHERE r.fqdn IS NOT NULL AND n.ad_object_guid IS NULL AND sc.node_id = n.id
+           AND lower(n.hostname || '.' || COALESCE(NULLIF(sc.domain, ''), n.domain)) = lower(r.fqdn)
+    """, [r["guid"] for r in records], [r["fqdn"] for r in records])
+    await conn.execute("""
+        UPDATE nodes n SET ad_object_guid = r.guid
+          FROM unnest($1::text[], $2::text[]) AS r(guid, fqdn)
+         WHERE r.fqdn IS NOT NULL AND n.ad_object_guid IS NULL AND lower(n.hostname) = lower(r.fqdn)
+    """, [r["guid"] for r in records], [r["fqdn"] for r in records])
+    return added
+
+
 async def scan_source(pool, source_id: UUID):
     async with pool.acquire() as conn:
         source_row = await conn.fetchrow("""
@@ -937,26 +978,9 @@ async def scan_source(pool, source_id: UUID):
                                                               full, trusted, skipped)
         added = removed = 0
         async with pool.acquire() as conn, conn.transaction():
-            for record in records:
-                added += await conn.fetchval("""
-                    INSERT INTO discovery_hosts
-                        (identity_key, source, source_id, object_guid, hostname, fqdn, os_name,
-                         ou, last_logon, pwd_last_set, details)
-                    VALUES ($1,'ad',$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
-                    ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
-                        source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
-                        fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
-                        last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set,
-                        details = EXCLUDED.details, last_seen = now()
-                    RETURNING (xmax = 0)::int
-                """, "ad:" + record["guid"], source_id, record["guid"], record["hostname"],
-                    record["fqdn"], record["os"], record["ou"], record["last_logon"],
-                    record["pwd_last_set"], json.dumps({"usnChanged": record["usn"],
-                                                        "osVersion": record.get("os_version")}))
-                await conn.execute("""
-                    UPDATE nodes SET ad_object_guid = $1 WHERE ad_object_guid IS NULL
-                        AND lower(hostname) = lower($2)
-                """, record["guid"], record["hostname"])
+            # in batches of AD_BATCH, one statement each: no round trip per computer (100,000 objects)
+            for start in range(0, len(records), AD_BATCH):
+                added += await save_ad_records(conn, source_id, records[start:start + AD_BATCH])
             if full:
                 deleted = await conn.execute("""
                     DELETE FROM discovery_hosts WHERE source = 'ad' AND source_id = $1

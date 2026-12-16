@@ -44,6 +44,8 @@ SCHEMA = (
     "ALTER TABLE discovery_hosts ALTER COLUMN first_seen SET DEFAULT now()",
     # the newest push job of a host (the row's inline install state)
     "CREATE INDEX IF NOT EXISTS client_push_jobs_host_idx ON client_push_jobs (host_id, created_at DESC)",
+    # a row's other methods by its full DNS name (never by a short name)
+    "CREATE INDEX IF NOT EXISTS discovery_hosts_fqdn_idx ON discovery_hosts (lower(fqdn)) WHERE fqdn IS NOT NULL",
     # admin ignore rules: every condition set must match (CIDR, name pattern, kind, source)
     """CREATE TABLE IF NOT EXISTS discovery_ignore_rules (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -74,12 +76,15 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
 # IPv4 addresses of their adapters. A row matching any of them is a device with an agent and is left out (hash
 # anti-joins: 10,000 nodes with a few adapters each are some 30,000 entries).
 AGENTS = """
-    -- an agent removed on the device (agent_presence) is no agent: the device is listed again
-    agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes
-                                 WHERE ad_object_guid IS NOT NULL AND agent_removed_at IS NULL),
-    agent_name AS MATERIALIZED (
-        SELECT lower(hostname) AS v FROM nodes WHERE hostname IS NOT NULL AND agent_removed_at IS NULL
-        UNION SELECT lower(node_id) FROM nodes WHERE node_id IS NOT NULL AND agent_removed_at IS NULL),
+    agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes WHERE ad_object_guid IS NOT NULL),
+    -- an agent's full DNS name: its host name with the DNS domain it reports (a short name is not unique across
+    -- domains and forests, so it never decides that a device has an agent)
+    agent_fqdn AS MATERIALIZED (
+        SELECT lower(n.hostname || '.' || d.v) AS v FROM nodes n LEFT JOIN system_current sc ON sc.node_id = n.id,
+          LATERAL (SELECT COALESCE(NULLIF(sc.domain, ''), NULLIF(n.domain, '')) AS v) d
+         WHERE n.hostname IS NOT NULL AND n.hostname NOT LIKE '%.%' AND d.v LIKE '%.%'
+        UNION SELECT lower(hostname) FROM nodes WHERE hostname LIKE '%.%'
+        UNION SELECT lower(node_id) FROM nodes WHERE node_id LIKE '%.%'),
     agent_adapter AS MATERIALIZED (
         SELECT a FROM network_current nc JOIN nodes n ON n.id = nc.node_id AND n.agent_removed_at IS NULL,
           LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a),
@@ -94,11 +99,14 @@ AGENTS = """
 """ + discovered_merge.COVERED_HOSTS + "\n"  # the rows another row of their device leads (one row per device)
 
 
-def _no_agent(guid: str, hostname: str, mac: str, ip: str) -> str:
+def _no_agent(guid: str, fqdn: str, mac: str, ip: str) -> str:
+    """A row has an agent by stable keys only: the AD objectGUID, a MAC, the full DNS name; an IPv4 address only when
+    the row has no MAC (with a MAC, another MAC on the agent's address is another device, e.g. a reused DHCP
+    lease). Never by a short host name: SRV-01 in one domain is not SRV-01 in another."""
     return (f"NOT EXISTS (SELECT 1 FROM agent_guid WHERE v = {guid})"
-            f" AND NOT EXISTS (SELECT 1 FROM agent_name WHERE v = lower({hostname}))"
+            f" AND NOT EXISTS (SELECT 1 FROM agent_fqdn WHERE v = lower({fqdn}))"
             f" AND NOT EXISTS (SELECT 1 FROM agent_mac WHERE v = {mac})"
-            f" AND NOT EXISTS (SELECT 1 FROM agent_ip WHERE v = {ip})")
+            f" AND ({mac} IS NOT NULL OR NOT EXISTS (SELECT 1 FROM agent_ip WHERE v = {ip}))")
 
 
 # the registry stores MACs as AA:BB:CC:DD:EE:FF; discovery_hosts as aabbccddeeff
@@ -107,6 +115,13 @@ PXE_MAC = "lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g'))"
 STALE = """(h.source = 'ad' AND COALESCE(h.last_logon < now() - COALESCE(s.stale_days, 90) * interval '1 day' OR
              h.pwd_last_set < now() - COALESCE(s.stale_days, 90) * interval '1 day', true))"""
 
+# the AD rows that cover a neighbor row (same MAC or IPv4 address, never a name alone): one indexed lookup each
+AD_COVERS = """(SELECT 1 FROM discovery_hosts ad LEFT JOIN discovery_sources ads ON ads.id = ad.source_id
+             WHERE ad.source = 'ad' AND ({match})
+               AND (@include_ignored OR NOT ad.ignored)
+               AND (@include_stale OR (ad.last_logon >= now() - COALESCE(ads.stale_days, 90) * interval '1 day'
+                                       AND ad.pwd_last_set >= now() - COALESCE(ads.stale_days, 90) * interval '1 day')))"""
+
 ROWS = f"""
     SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
            h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored, h.details,
@@ -114,17 +129,20 @@ ROWS = f"""
            h.kind, h.kind_confidence, h.classification, h.device_type, h.os_family, h.os_confidence, h.os_text
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
-     WHERE {_no_agent('h.object_guid', 'h.hostname', 'h.mac', 'h.ip')}
-       -- one row per device: a row another row of the same device leads is one of its members (discovered_merge)
-       AND NOT {discovered_merge.covered('h')}
+     WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', 'h.ip')}
+       AND (h.source <> 'neighbor' OR (
+            (h.mac IS NULL OR NOT EXISTS {AD_COVERS.format(match='ad.mac = h.mac')})
+            AND (h.ip IS NULL OR NOT EXISTS {AD_COVERS.format(match='ad.ip = h.ip')})
+            AND (h.mac IS NULL OR NOT EXISTS (SELECT 1 FROM pxe_mac WHERE v = h.mac))))
+       AND (h.source <> 'probe' OR NOT EXISTS (
+            SELECT 1 FROM discovery_hosts other WHERE other.source IN ('ad', 'neighbor') AND other.ip = h.ip))
     UNION ALL
     SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
            false, ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification,
            ds.device_type, ds.os_family, ds.os_confidence, ds.os_text
       FROM discovered_systems ds
-     WHERE {_no_agent('NULL::text', 'ds.hostname', PXE_MAC, 'ds.ip_address')}
-       AND NOT {discovered_merge.PXE_COVERED.format(mac=PXE_MAC)}
+     WHERE {_no_agent('NULL::text', 'NULL::text', PXE_MAC, 'ds.ip_address')}
 """
 
 # an enabled ignore rule that matches the row (all its conditions): the row counts as ignored and names the rule
@@ -187,12 +205,16 @@ def filters(source, os_name, ou, search, kind=None, device_type=None, os_family=
     return " WHERE " + " AND ".join(conditions)
 
 
-# every method that saw the device: the lead's and its members' (discovered_merge.MEMBER_IDS), and PXE
+# every method that saw the device: the row's own and those of rows with the same MAC, IPv4 address or full DNS name
 SOURCES_OF = """(
     SELECT array_agg(DISTINCT x ORDER BY x) FROM (
-        SELECT r.source AS x
-        UNION ALL SELECT h.source FROM discovery_hosts h WHERE h.id = ANY(r.member_ids)
-        UNION ALL SELECT 'pxe' FROM pxe_mac WHERE v IN (SELECT h.mac FROM discovery_hosts h WHERE h.id = ANY(r.member_ids))
+        SELECT linked.source AS x FROM discovery_hosts linked
+         WHERE (r.origin = 'host' AND linked.id = r.id)
+            OR (r.mac IS NOT NULL AND linked.mac = r.mac)
+            OR (r.ip IS NOT NULL AND linked.ip = r.ip)
+            OR (r.fqdn IS NOT NULL AND lower(linked.fqdn) = lower(r.fqdn))
+        UNION ALL
+        SELECT 'pxe' FROM pxe_mac WHERE r.origin = 'pxe' OR v = r.mac
     ) found)"""
 # "Agent removed on the device": a node whose agent said goodbye, matched by the keys of every row of the device (the
 # lead may be a manual row with an address only, while its neighbor member has the MAC and its probe member the PTR
