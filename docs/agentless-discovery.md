@@ -198,7 +198,12 @@ More filter examples: `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` (enabl
 only), `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
 
 Click **Preview** first: it connects, binds, searches and shows how many computers the source
-would find, with the first names - nothing is stored. When the number is right, save the source
+would find, with the first names - nothing is stored.
+
+**Edit** on a source's row opens every field in the same form (Preview checks the changed source
+before **Save source**). A new domain, pinned DC, base DN, scope or filter makes the next scan a
+full one, since the `uSNChanged` cursor belongs to the old target; the change is in the audit log
+with the old and new value of each field (`discovery_source.update`). When the number is right, save the source
 and switch on **Scan on schedule** (or use **Scan now**, which works with the schedule off).
 
 ### How a scan works

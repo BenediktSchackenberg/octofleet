@@ -10,6 +10,8 @@ const account = { id: '00000000-0000-0000-0000-0000000000a1', name: 'AD read acc
 const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example domain', domain: 'example.com', host: null,
   last_dc: 'dc02.example.com',
   base_dns: ['OU=Workstations,DC=example,DC=com'], enabled: true, running: false,
+  credential_id: '00000000-0000-0000-0000-0000000000a1', ldap_filter: '(operatingSystem=Windows*)', search_scope: 'subtree',
+  schedule_minutes: 60, stale_days: 90,
   last_run_at: '2026-12-15T08:00:00Z',
   last_skipped: [{ dc: 'dc03.example.com', reason: 'dc03.example.com:636 closed the TLS handshake - the server has no '
     + 'certificate for LDAPS (a domain controller needs one from a Domain Controller or Kerberos Authentication template '
@@ -21,6 +23,7 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({ stat
 
 let patched: Record<string, unknown> | null = null;
 let posted: Record<string, unknown> | null = null;
+let sourcePatched: Record<string, unknown> | null = null;
 const certificate = { id: '00000000-0000-0000-0000-0000000000c9', kind: 'ca', subject: 'O=Example,CN=Example Issuing CA',
   issuer: 'O=Example,CN=Example Root CA', names: [], notAfter: '2030-06-30T00:00:00Z', fingerprint: 'ab'.repeat(32),
   expiring: false };
@@ -31,6 +34,7 @@ const pinnedCertificate = { id: '00000000-0000-0000-0000-0000000000c8', kind: 's
 test.beforeEach(async ({ page }) => {
   patched = null;
   posted = null;
+  sourcePatched = null;
   await page.addInitScript((account) => {
     localStorage.setItem('token', 'synthetic-review-token');
     localStorage.setItem('user', JSON.stringify(account));
@@ -47,6 +51,10 @@ test.beforeEach(async ({ page }) => {
       return json(route, { ...account, ...patched });
     }
     if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [account] });
+    if (path.endsWith(`/discovery/sources/${source.id}`) && request.method() === 'PATCH') {
+      sourcePatched = request.postDataJSON();
+      return json(route, { status: 'updated', fullScan: true });
+    }
     if (path.endsWith('/discovery/sources')) return json(route, { sources: [source] });
     if (path.endsWith('/discovery/trusted-certificates') && request.method() === 'POST') {
       posted = request.postDataJSON();
@@ -106,6 +114,24 @@ test('discovery account edit keeps the password when the field stays empty', asy
   await page.getByTestId('discovery-ad').getByLabel('Name').first().fill('AD reader');
   await page.getByRole('button', { name: 'Save account' }).click();
   await expect.poll(() => patched).toEqual({ name: 'AD reader', username: account.username, scope: null });
+});
+
+test('an AD source can be edited in full', async ({ page }) => {
+  await page.goto('/settings/discovery');
+  await page.getByTestId(`discovery-source-${source.id}`).getByRole('button', { name: `Edit ${source.name}` }).click();
+  const form = page.getByTestId('discovery-source-form');
+  await expect(form.getByRole('heading', { name: `Edit source ${source.name}` })).toBeVisible();
+  await expect(page.getByTestId('discovery-source-edit-note')).toContainText('next scan a full one');
+  await expect(form.getByLabel('AD domain')).toHaveValue('example.com');
+  await expect(form.getByLabel('Base DNs')).toHaveValue('OU=Workstations,DC=example,DC=com');
+  await expect(form.getByLabel('Additional LDAP filter')).toHaveValue('(operatingSystem=Windows*)');
+  await form.getByLabel('Base DNs').fill('OU=Servers,DC=example,DC=com\nOU=Laptops,DC=example,DC=com');
+  await form.getByLabel('Pin one domain controller').fill('dc02.example.com');
+  await form.getByRole('button', { name: 'Save source' }).click();
+  await expect.poll(() => sourcePatched).toMatchObject({
+    name: source.name, domain: 'example.com', host: 'dc02.example.com', credentialId: source.credential_id,
+    baseDns: ['OU=Servers,DC=example,DC=com', 'OU=Laptops,DC=example,DC=com'], ldapFilter: '(operatingSystem=Windows*)',
+    searchScope: 'subtree', scheduleMinutes: 60, staleDays: 90 });
 });
 
 test('enrollment tokens: back link, sections, example and empty state', async ({ page }) => {

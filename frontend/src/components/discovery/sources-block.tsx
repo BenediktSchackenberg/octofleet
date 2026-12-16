@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -18,7 +18,8 @@ import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
 
 export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
   last_skipped?: SkippedDc[];
-  base_dns: string[]; enabled: boolean;
+  base_dns: string[]; enabled: boolean; credential_id?: string | null; ldap_filter?: string | null;
+  search_scope?: string; schedule_minutes?: number; stale_days?: number;
   last_run_at: string | null; last_error: string | null; running: boolean; certificate_expires?: string | null };
 
 /**
@@ -43,6 +44,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const [preview, setPreview] = useState<{ ok: boolean; text: string; skipped?: SkippedDc[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Source | null>(null);
   const adAccounts = accounts.filter((account) => account.kind === "ad");
 
   const body = () => ({
@@ -62,10 +64,27 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
     setPreview({ ok: true, text: d("previewFound", { count: result.data.count }) + ` (${d("answeredBy", { dc: result.data.dc })})`
       + (names ? ` - ${names}` : ""), skipped: result.data.skipped ?? [] });
   };
-  const create = async () => {
-    const result = await apiClient.richPost("/discovery/sources", body(), { showErrorToast: false });
+  const reset = () => {
+    setEditing(null); setName(""); setDomain(""); setHost(""); setBaseDns(""); setCredentialId(""); setLdapFilter("");
+    setSearchScope("subtree"); setScheduleMinutes("60"); setStaleDays("90"); setEnabled(false); setPreview(null);
+    setSaveError(null);
+  };
+  /** Edit: the form below gets every field of the source; Preview checks it before Save */
+  const edit = (source: Source) => {
+    setEditing(source); setName(source.name); setDomain(source.domain ?? ""); setHost(source.host ?? "");
+    setBaseDns(source.base_dns.join("\n")); setCredentialId(source.credential_id ?? ""); setLdapFilter(source.ldap_filter ?? "");
+    setSearchScope(source.search_scope ?? "subtree"); setScheduleMinutes(String(source.schedule_minutes ?? 60));
+    setStaleDays(String(source.stale_days ?? 90)); setEnabled(source.enabled); setPreview(null); setSaveError(null);
+    document.getElementById("discovery-source-form")?.scrollIntoView?.({ block: "start" });
+  };
+  const save = async () => {
+    const result = editing
+      ? await apiClient.request(`/discovery/sources/${editing.id}`, {
+        method: "PATCH", showErrorToast: false, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body()),
+      })
+      : await apiClient.richPost("/discovery/sources", body(), { showErrorToast: false });
     if (!result.ok) { setSaveError(result.error); return; }
-    setName(""); setDomain(""); setHost(""); setBaseDns(""); setLdapFilter(""); setEnabled(false); setPreview(null); setSaveError(null);
+    reset();
     await onChanged();
   };
   const toggle = async (source: Source) => {
@@ -119,6 +138,8 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                     <Button size="sm" variant="outline" onClick={() => void toggle(source)}>
                       {source.enabled ? d("disable") : d("enable")}</Button>
                     <Button size="sm" variant="outline" disabled={source.running} onClick={() => void scan(source)}>{d("scan")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => edit(source)}
+                      aria-label={d("editNamed", { name: source.name })}><Pencil aria-hidden="true" />{d("edit")}</Button>
                     <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
                       onClick={() => void remove(source)} aria-label={d("deleteNamed", { name: source.name })}>
                       <Trash2 aria-hidden="true" /></Button>
@@ -131,8 +152,9 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
       )}</LoadedList>
 
       {canEdit && (
-        <div className="mt-6 space-y-4" data-testid="discovery-source-form">
-          <h4 className="text-sm font-medium">{d("addSource")}</h4>
+        <div className="mt-6 space-y-4" id="discovery-source-form" data-testid="discovery-source-form">
+          <h4 className="text-sm font-medium">{editing ? d("editSource", { name: editing.name }) : d("addSource")}</h4>
+          {editing && <p className="text-sm text-muted-foreground" data-testid="discovery-source-edit-note">{d("editSourceNote")}</p>}
           <div className="flex flex-wrap gap-4">
             <FormField label={d("name")} htmlFor="discovery-source-name" required className="w-64">
               <Input id="discovery-source-name" value={name} maxLength={255} placeholder={d("ex.sourceName")}
@@ -187,7 +209,9 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" disabled={!ready || busy} onClick={() => void runPreview()}>{d("preview")}</Button>
-            <Button disabled={!ready || !name.trim()} onClick={() => void create()}>{d("addSource")}</Button>
+            <Button disabled={!ready || !name.trim()} onClick={() => void save()}>
+              {editing ? d("saveSource") : d("addSource")}</Button>
+            {editing && <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>}
           </div>
           {preview && <div role="status" className="text-sm" data-testid="discovery-preview-result">
             <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText>

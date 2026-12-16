@@ -409,33 +409,80 @@ async def delete_source(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 
 class SourceUpdate(BaseModel):
+    """Every field of a source; only the fields sent change. A new domain, pinned DC, port, base DN or scope makes
+    the next scan a full one (the uSNChanged cursor belongs to the old target); a new filter does too."""
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    domain: str | None = Field(default=None, max_length=253)
+    host: str | None = Field(default=None, max_length=255)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    credentialId: UUID | None = None
+    baseDns: list[str] | None = Field(default=None, min_length=1, max_length=20)
+    searchScope: str | None = Field(default=None, pattern="^(subtree|onelevel)$")
     enabled: bool | None = None
     scheduleMinutes: int | None = Field(default=None, ge=15, le=10080)
     staleDays: int | None = Field(default=None, ge=1, le=3650)
     ldapFilter: str | None = Field(default=None, max_length=1024)
 
 
+# API field -> column; the fields whose change resets the cursor (next scan full)
+SOURCE_COLUMNS = {"name": "name", "domain": "domain", "host": "host", "port": "port", "credentialId": "credential_id",
+                  "baseDns": "base_dns", "searchScope": "search_scope", "enabled": "enabled",
+                  "scheduleMinutes": "schedule_minutes", "staleDays": "stale_days", "ldapFilter": "ldap_filter"}
+RESETS_CURSOR = {"domain", "host", "port", "baseDns", "searchScope", "ldapFilter"}
+
+
+def audit_value(value):
+    return str(value) if isinstance(value, UUID) else value
+
+
 @router.patch("/discovery/sources/{source_id}")
 async def update_source(source_id: UUID, body: SourceUpdate,
                         db: asyncpg.Pool = Depends(get_db),
                         user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    sent = body.model_fields_set
+    for key in sent - {"domain", "host", "ldapFilter"}:
+        if getattr(body, key) is None:
+            raise HTTPException(400, f"{key} cannot be empty")
     validate_ldap_filter(body.ldapFilter)
+    if body.baseDns is not None:
+        body.baseDns = [dn.strip() for dn in body.baseDns]
+        if any(not dn or len(dn) > 1024 for dn in body.baseDns):
+            raise HTTPException(400, "baseDns contains an invalid DN")
+    if "ldapFilter" in sent:
+        body.ldapFilter = (body.ldapFilter or "").strip() or None
     async with db.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow("""
-            UPDATE discovery_sources SET
-                enabled = COALESCE($2, enabled), schedule_minutes = COALESCE($3, schedule_minutes),
-                stale_days = COALESCE($4, stale_days),
-                ldap_filter = CASE WHEN $5 THEN $6 ELSE ldap_filter END,
-                last_full_at = CASE WHEN $5 THEN NULL ELSE last_full_at END,
-                scan_requested = CASE WHEN $5 THEN true ELSE scan_requested END
-             WHERE id = $1 RETURNING id
-        """, source_id, body.enabled, body.scheduleMinutes, body.staleDays,
-            "ldapFilter" in body.model_fields_set, body.ldapFilter)
-        if not row:
+        old = await conn.fetchrow("SELECT * FROM discovery_sources WHERE id = $1 FOR UPDATE", source_id)
+        if not old:
             raise HTTPException(404, "Source not found")
-        await log_audit(conn, user.id, "discovery_source.update", "discovery_source", str(source_id),
-                        body.model_dump(exclude_unset=True))
-    return {"status": "updated"}
+        if {"domain", "host"} & sent:
+            target = SourceCreate.model_construct(domain=body.domain if "domain" in sent else old["domain"],
+                                                  host=body.host if "host" in sent else old["host"])
+            validate_source_target(target)
+            body.domain, body.host = target.domain, target.host
+        if "credentialId" in sent and not await conn.fetchval(
+                "SELECT 1 FROM discovery_credentials WHERE id = $1 AND kind = 'ad'", body.credentialId):
+            raise HTTPException(400, "AD credential not found")
+        changes = {}
+        for key in sent:
+            column = SOURCE_COLUMNS[key]
+            value = getattr(body, key)
+            if (list(old[column]) if column == "base_dns" else old[column]) != value:
+                changes[key] = value
+        if not changes:
+            return {"status": "unchanged", "fullScan": False}
+        full_scan = bool(RESETS_CURSOR & changes.keys())
+        assignments = [f"{SOURCE_COLUMNS[key]} = ${index}" for index, key in enumerate(changes, start=2)]
+        if full_scan:
+            # the cursor (uSNChanged, per DC) belongs to the old target or result set: the next scan reads everything
+            assignments += ["usn_cursor = NULL", "usn_dc = NULL", "last_full_at = NULL", "scan_requested = true"]
+        await conn.execute(f"UPDATE discovery_sources SET {', '.join(assignments)} WHERE id = $1",
+                           source_id, *changes.values())
+        await log_audit(conn, user.id, "discovery_source.update", "discovery_source", str(source_id), {
+            "changes": {key: {"old": audit_value(list(old[SOURCE_COLUMNS[key]]) if key == "baseDns"
+                                                 else old[SOURCE_COLUMNS[key]]),
+                              "new": audit_value(value)} for key, value in changes.items()},
+            "fullScan": full_scan})
+    return {"status": "updated", "fullScan": full_scan}
 
 
 def filetime(value) -> datetime | None:

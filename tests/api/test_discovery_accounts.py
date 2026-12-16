@@ -118,3 +118,67 @@ def test_a_source_needs_a_domain_or_a_dc(account, target, reason):
         "name": "no target", "credentialId": account, "baseDns": ["DC=example,DC=com"], **target})
     assert r.status_code == 400, r.text
     assert reason in r.json()["detail"]
+
+
+@pytest.fixture
+def source(account):
+    r = requests.post(f"{BASE}/sources", headers=HEADERS, timeout=10, json={
+        "name": f"src-{uuid.uuid4().hex[:8]}", "domain": "example.com", "credentialId": account,
+        "baseDns": ["OU=Workstations,DC=example,DC=com"], "ldapFilter": "(operatingSystem=Windows*)"})
+    assert r.status_code == 201, r.text
+    yield r.json()["id"]
+    requests.delete(f"{BASE}/sources/{r.json()['id']}", headers=HEADERS, timeout=10)
+
+
+def source_row(source_id):
+    r = requests.get(f"{BASE}/sources", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return next(s for s in r.json()["sources"] if s["id"] == source_id)
+
+
+def test_every_field_of_a_source_can_be_edited_and_is_audited(source, account):
+    """Name, domain, pinned DC, account, base DNs, scope, filter, interval and stale days; the audit entry has old ->
+    new for each changed field. A new target or result set makes the next scan a full one."""
+    r = requests.patch(f"{BASE}/sources/{source}", headers=HEADERS, timeout=10, json={
+        "name": "Renamed", "scheduleMinutes": 120, "staleDays": 30})
+    assert r.status_code == 200 and r.json() == {"status": "updated", "fullScan": False}, r.text
+    r = requests.patch(f"{BASE}/sources/{source}", headers=HEADERS, timeout=10, json={
+        "domain": "corp.example.com", "host": "dc02.corp.example.com", "credentialId": account,
+        "baseDns": ["OU=Servers,DC=corp,DC=example,DC=com", "OU=Laptops,DC=corp,DC=example,DC=com"],
+        "searchScope": "onelevel", "ldapFilter": ""})
+    assert r.status_code == 200 and r.json()["fullScan"] is True, r.text
+    row = source_row(source)
+    assert (row["name"], row["domain"], row["host"], row["search_scope"], row["ldap_filter"], row["schedule_minutes"],
+            row["stale_days"]) == ("Renamed", "corp.example.com", "dc02.corp.example.com", "onelevel", None, 120, 30)
+    assert row["base_dns"] == ["OU=Servers,DC=corp,DC=example,DC=com", "OU=Laptops,DC=corp,DC=example,DC=com"]
+    assert row["usn_cursor"] is None and row["last_full_at"] is None and row["scan_requested"] is True
+    r = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, timeout=10,
+                     params={"action": "discovery_source.update", "resource_id": source})
+    changes = [entry["details"]["changes"] for entry in r.json()["entries"]]
+    assert {"old": "example.com", "new": "corp.example.com"} in [c.get("domain") for c in changes]
+    assert [c["name"]["new"] for c in changes if "name" in c] == ["Renamed"]
+    assert all("password" not in str(c) for c in changes)
+    # sending the same values changes nothing and writes no audit entry
+    r = requests.patch(f"{BASE}/sources/{source}", headers=HEADERS, timeout=10, json={"name": "Renamed"})
+    assert r.json() == {"status": "unchanged", "fullScan": False}
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"domain": None, "host": None}, "Enter the AD domain (example.com) or a domain controller"),
+    ({"domain": "not a domain"}, "Enter the AD domain as a DNS name"),
+    ({"name": None}, "name cannot be empty"),
+    ({"baseDns": [" "]}, "baseDns contains an invalid DN"),
+    ({"ldapFilter": "(cn=*"}, "Invalid LDAP filter"),
+    ({"credentialId": str(uuid.uuid4())}, "AD credential not found"),
+])
+def test_a_source_edit_is_validated(source, body, reason):
+    r = requests.patch(f"{BASE}/sources/{source}", headers=HEADERS, timeout=10, json=body)
+    assert r.status_code == 400, r.text
+    assert reason in r.json()["detail"]
+    assert source_row(source)["domain"] == "example.com"
+
+
+def test_a_source_edit_needs_settings_write(source):
+    r = requests.patch(f"{BASE}/sources/{source}", timeout=10, json={"name": "x"},
+                       headers={"X-API-Key": API_KEY or "", "Content-Type": "application/json"})
+    assert r.status_code in (401, 403), r.text
