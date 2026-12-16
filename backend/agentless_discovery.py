@@ -432,8 +432,10 @@ async def update_source(source_id: UUID, body: SourceUpdate,
 
 
 def filetime(value) -> datetime | None:
+    """lastLogonTimestamp / pwdLastSet as a UTC datetime. ldap3 already converts them, with its own UTC tzinfo
+    (OffsetTzInfo): normalised to timezone.utc, so stored and compared values carry one zone."""
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
     try:
         number = int(value)
         if number <= 0:

@@ -571,3 +571,20 @@ def test_the_expiry_alert_is_raised_once_per_certificate(monkeypatch):
     assert first == ["CN=dc01.example.com"] and second == []
     assert sent[0][0] == "discovery_certificate_expiring"
     assert "the pinned certificate of dc01.example.com expires on" in sent[0][1]["message"]
+
+
+# --- AD timestamps -------------------------------------------------------------------------------------------------
+
+def test_filetime_normalises_ldap3s_own_utc_to_timezone_utc():
+    """ldap3 returns lastLogonTimestamp with its OffsetTzInfo (found by the Samba AD test); any zone becomes UTC."""
+    from ldap3.protocol.formatters.formatters import format_ad_timestamp
+    converted = format_ad_timestamp(b"134000000000000000")
+    assert converted.tzinfo is not timezone.utc  # ldap3's own tzinfo
+    value = agentless_discovery.filetime(converted)
+    assert value.tzinfo is timezone.utc and value == converted
+    cet = timezone(timedelta(hours=1))
+    assert agentless_discovery.filetime(datetime(2026, 12, 16, 10, 0, tzinfo=cet)) == \
+        datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)
+    assert agentless_discovery.filetime(datetime(2026, 12, 16, 9, 0)).tzinfo is timezone.utc
+    assert agentless_discovery.filetime("134000000000000000").tzinfo is timezone.utc
+    assert agentless_discovery.filetime("0") is None
