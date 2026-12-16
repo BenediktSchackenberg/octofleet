@@ -500,7 +500,9 @@ answer names the DC that answered.
 
 ## 4. Client push
 
-> **Experimental.** Client push has not been tested on real targets yet.
+Client push installs **Linux** agents over SSH; it has been used against real Linux targets, and CI runs it against
+a real OpenSSH server (`tests/sshpush`). Windows push is not available (it would need NTLM): install Windows agents
+with an enrollment token or the MSI.
 
 Client push needs the discovery key ([step 1 of Active Directory](#step-1-the-discovery-key)). Client push has its
 own switch and requires the `nodes:push` permission. The job runs only for a discovered host. One remote install

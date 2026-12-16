@@ -7638,7 +7638,6 @@
     "activeNote": "Desactivado por defecto. Solo IPv4 privadas hasta /24; máximo diez destinos por segundo.",
     "clientPush": "Instalación remota",
     "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
-    "pushExperimental": "Experimental: aún no probado en destinos reales.",
     "sshAccounts": "Cuentas de instalación (SSH)",
     "sshAccountsNote": "Una cuenta Linux en los destinos que inicia sesión con su propia clave y puede ejecutar el instalador como root. La clave privada se crea y se guarda cifrada en el servidor y nunca se muestra.",
     "noSshAccounts": "Aún no hay cuentas SSH. Añada una abajo para instalar agentes en equipos Linux.",

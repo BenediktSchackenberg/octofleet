@@ -113,6 +113,9 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
   await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Known hosts and host CAs', 'Agent installations']);
+  // Linux push is no longer marked untested; Windows push stays unavailable
+  await expect(page.getByTestId('discovery-push')).not.toContainText('not yet tested');
+  await expect(page.getByTestId('discovery-push')).toContainText('Windows push is not available');
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);

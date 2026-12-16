@@ -7638,7 +7638,6 @@
     "activeNote": "Off by default. Only private IPv4 subnets up to /24; at most ten targets per second.",
     "clientPush": "Client push",
     "pushNote": "Off by default. Requires nodes:push; SSH host keys need explicit approval. Retries hourly for seven days.",
-    "pushExperimental": "Experimental: not yet tested on real targets.",
     "sshAccounts": "Installation accounts (SSH)",
     "sshAccountsNote": "A Linux account on the targets that logs in with its own key and may run the installer as root. The private key is created and kept encrypted on the server and is never shown.",
     "noSshAccounts": "No SSH accounts yet. Add one below to install agents on Linux machines.",

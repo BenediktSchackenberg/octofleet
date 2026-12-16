@@ -7638,7 +7638,6 @@
     "activeNote": "Standardmäßig aus. Nur private IPv4-Subnetze bis /24; höchstens zehn Ziele pro Sekunde.",
     "clientPush": "Client Push",
     "pushNote": "Standardmäßig aus. Benötigt nodes:push; SSH-Hostschlüssel müssen freigegeben werden. Stündliche Wiederholung für sieben Tage.",
-    "pushExperimental": "Experimentell: noch nicht auf echten Zielen getestet.",
     "sshAccounts": "Installationskonten (SSH)",
     "sshAccountsNote": "Ein Linux-Konto auf den Zielen, das sich mit seinem eigenen Schlüssel anmeldet und den Installer als root ausführen darf. Der private Schlüssel wird auf dem Server erzeugt, verschlüsselt gespeichert und nie angezeigt.",
     "noSshAccounts": "Noch keine SSH-Konten. Fügen Sie unten eines hinzu, um Agenten auf Linux-Rechnern zu installieren.",

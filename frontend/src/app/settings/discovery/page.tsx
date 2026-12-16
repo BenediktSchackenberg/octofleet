@@ -219,7 +219,6 @@ export default function DiscoverySettingsPage() {
 
         <Section title={d("clientPush")} icon={Send} testId="discovery-push">
           <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("pushNote")}</p>
-          <p className="mb-2 max-w-4xl text-sm text-muted-foreground" data-testid="discovery-push-experimental">{d("pushExperimental")}</p>
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("windowsPushOff")}</p>
           {push.error !== null
             ? <p role="alert" className="text-sm"><StateText tone="bad">{d("loadFailed", { error: push.error })}</StateText></p>
