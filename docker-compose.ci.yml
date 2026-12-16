@@ -40,6 +40,7 @@ services:
       MSRC_SYNC: "off"
       # discovery reference data: the bundled snapshots, no download in CI
       OUI_SYNC: "off"
+      OS_EOL_SYNC: "off"
       # NVD's API answered by tests/api/fixtures/nvd (no requests to NVD from CI)
       NVD_API_URL: http://nvd-fixture:8000/rest/json
       # automatic scans after inventories: due after a day, so none runs during the tests (tests that need one

@@ -93,6 +93,7 @@ import node_reboot
 import node_ref
 import node_removal
 import node_users
+import os_eol
 import oui
 import package_jobs
 import password_policy
@@ -256,6 +257,7 @@ async def lifespan(app: FastAPI):
     await enrollment_tokens.ensure_schema(db_pool)
     await discovery_status.ensure_schema(db_pool)
     await oui.ensure_schema(db_pool)
+    await os_eol.ensure_schema(db_pool)
     await agentless_discovery.ensure_schema(db_pool)
     await client_push.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
@@ -285,6 +287,7 @@ async def lifespan(app: FastAPI):
     agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
     discovery_task = asyncio.create_task(agentless_discovery.worker(db_pool))
     oui_task = asyncio.create_task(oui.worker(db_pool))
+    eol_task = asyncio.create_task(os_eol.worker(db_pool))
     classify_task = asyncio.create_task(discovery_classify.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
@@ -416,6 +419,7 @@ async def lifespan(app: FastAPI):
     agent_mirror_task.cancel()
     discovery_task.cancel()
     oui_task.cancel()
+    eol_task.cancel()
     classify_task.cancel()
     client_push_task.cancel()
     linux_approval_task.cancel()

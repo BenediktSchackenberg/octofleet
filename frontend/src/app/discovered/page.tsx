@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { EolLine, type Eol } from "@/components/discovery/eol";
 import { formatDate, formatNumber } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StateText } from "@/components/ui/facts";
@@ -29,6 +30,7 @@ export type DiscoveredRow = {
   push: PushJob | null;
   vendor: { vendor?: string; local?: boolean } | null;
   ignored_rule: { id: string; name: string } | null;
+  eol: Eol | null;
   kind: string | null; kind_confidence: string | null;
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
     evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
@@ -216,9 +218,10 @@ export default function DiscoveredPage() {
                   </div>
                   {row.pxe_status && <div className="mt-1 text-xs text-muted-foreground">{t(`discoveredPage.status.${row.pxe_status}`)}</div>}
                 </TableCell>
-                <TableCell>{row.os_name || (row.classification?.os
+                <TableCell className="max-w-64 whitespace-normal">{row.os_name || (row.classification?.os
                   ? [row.classification.os.name, row.classification.os.release].filter(Boolean).join(" ")
-                  : <span className="text-muted-foreground">-</span>)}</TableCell>
+                  : <span className="text-muted-foreground">-</span>)}
+                  {row.eol && <div><EolLine eol={row.eol} /></div>}</TableCell>
                 <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}
                   {row.vendor && <div className="font-sans text-muted-foreground" data-testid="discovered-vendor">
                     {row.vendor.local ? d("localMac") : row.vendor.vendor}</div>}</TableCell>

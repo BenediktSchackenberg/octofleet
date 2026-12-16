@@ -7765,7 +7765,7 @@
       "pxe": "PXE self-registration",
       "ptr": "Reverse DNS",
       "ssh_banner": "SSH banner",
-      "eol_sync": "OS end-of-life data",
+      "os_eol_sync": "OS end-of-life data",
       "oui_sync": "MAC vendor data (IEEE)"
     },
     "result": {
@@ -7776,7 +7776,8 @@
       "pxe": "{registrations} network boots, {new} new systems",
       "ptr": "Reverse DNS: {named} of {total} named, {nxdomain} without PTR record, {failed} lookups failed",
       "ptrDown": "Reverse DNS failed for every hit: {reason}",
-      "ssh": "SSH: {banner} of {total} sent a banner, {timeout} open without a banner (timeout), {reset} closed or reset the connection"
+      "ssh": "SSH: {banner} of {total} sent a banner, {timeout} open without a banner (timeout), {reset} closed or reset the connection",
+      "eol": "{releases} releases of {products} products"
     },
     "ptrReason": {
       "timeout": "timeout",
@@ -7810,6 +7811,12 @@
         "origin": "the IEEE registry",
         "env": "OUI_SYNC=off",
         "note": "Which organisation a MAC address belongs to (its first 24, 28 or 36 bits): evidence for the device kind. Downloads the IEEE's public listing once a week (about 4 MB); no data of this installation is sent."
+      },
+      "eol": {
+        "title": "Operating system end of life (endoflife.date)",
+        "origin": "endoflife.date",
+        "env": "OS_EOL_SYNC=off",
+        "note": "When each release of Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server and macOS leaves standard and extended support: the Discovered list marks devices on an unsupported release. Asks the endoflife.date API (MIT-licensed) once a week, one request per product; only product names are sent."
       }
     },
     "kind": "Kind",
@@ -7900,6 +7907,26 @@
       "ofKind": "kind {kind}",
       "fromSource": "seen by {source}",
       "confirmDelete": "Delete the ignore rule {name}? The devices it hid appear again."
+    },
+    "eol": {
+      "supportedUntil": "{os} - supported until {date}",
+      "supported": "{os} - supported",
+      "extendedUntil": "{os} - extended support only, until {date}",
+      "extended": "{os} - extended support only",
+      "unsupportedSince": "{os} - unsupported since {date}",
+      "unsupported": "{os} - unsupported",
+      "unknownRelease": "{os} - release not in the EOL data",
+      "byOverride": "(admin date)",
+      "overrides": "End-of-life dates set by an admin",
+      "overridesNote": "For a support contract that runs longer (paid extended support), or a release the data does not know. An admin date replaces the downloaded one for that product and release.",
+      "product": "Product",
+      "release": "Release",
+      "eolFrom": "End of support",
+      "eoesFrom": "End of extended support",
+      "note": "Note",
+      "notePlaceholder": "Extended support contract",
+      "save": "Save date",
+      "noOverrides": "No admin dates."
     }
   },
   "enrollment": {

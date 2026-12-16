@@ -7765,7 +7765,7 @@
       "pxe": "Autorregistro PXE",
       "ptr": "DNS inverso",
       "ssh_banner": "Banner SSH",
-      "eol_sync": "Datos de fin de soporte de SO",
+      "os_eol_sync": "Datos de fin de soporte de SO",
       "oui_sync": "Datos de fabricantes MAC (IEEE)"
     },
     "result": {
@@ -7776,7 +7776,8 @@
       "pxe": "{registrations} arranques por red, {new} sistemas nuevos",
       "ptr": "DNS inverso: {named} de {total} con nombre, {nxdomain} sin registro PTR, {failed} consultas fallidas",
       "ptrDown": "El DNS inverso falló para todos los resultados: {reason}",
-      "ssh": "SSH: {banner} de {total} enviaron un banner, {timeout} abiertos sin banner (tiempo agotado), {reset} cerraron o restablecieron la conexión"
+      "ssh": "SSH: {banner} de {total} enviaron un banner, {timeout} abiertos sin banner (tiempo agotado), {reset} cerraron o restablecieron la conexión",
+      "eol": "{releases} versiones de {products} productos"
     },
     "ptrReason": {
       "timeout": "tiempo agotado",
@@ -7810,6 +7811,12 @@
         "origin": "el registro del IEEE",
         "env": "OUI_SYNC=off",
         "note": "A qué organización pertenece una dirección MAC (sus primeros 24, 28 o 36 bits): un indicio del tipo de dispositivo. Descarga la lista pública del IEEE una vez por semana (unos 4 MB); no se envía ningún dato de esta instalación."
+      },
+      "eol": {
+        "title": "Fin de vida de sistemas operativos (endoflife.date)",
+        "origin": "endoflife.date",
+        "env": "OS_EOL_SYNC=off",
+        "note": "Cuándo cada versión de Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server y macOS deja el soporte estándar y el extendido: la lista Descubiertos marca los dispositivos con una versión sin soporte. Consulta la API de endoflife.date (licencia MIT) una vez por semana, una petición por producto; solo se envían nombres de producto."
       }
     },
     "kind": "Tipo",
@@ -7900,6 +7907,26 @@
       "ofKind": "tipo {kind}",
       "fromSource": "visto por {source}",
       "confirmDelete": "¿Eliminar la regla de omisión {name}? Los dispositivos que ocultaba vuelven a aparecer."
+    },
+    "eol": {
+      "supportedUntil": "{os} - con soporte hasta {date}",
+      "supported": "{os} - con soporte",
+      "extendedUntil": "{os} - solo soporte extendido, hasta {date}",
+      "extended": "{os} - solo soporte extendido",
+      "unsupportedSince": "{os} - sin soporte desde {date}",
+      "unsupported": "{os} - sin soporte",
+      "unknownRelease": "{os} - versión no incluida en los datos de fin de vida",
+      "byOverride": "(fecha del administrador)",
+      "overrides": "Fechas de fin de vida fijadas por un administrador",
+      "overridesNote": "Para un contrato de soporte más largo (soporte extendido de pago) o una versión que los datos no conocen. Una fecha del administrador sustituye a la descargada para ese producto y versión.",
+      "product": "Producto",
+      "release": "Versión",
+      "eolFrom": "Fin del soporte",
+      "eoesFrom": "Fin del soporte extendido",
+      "note": "Nota",
+      "notePlaceholder": "Contrato de soporte extendido",
+      "save": "Guardar fecha",
+      "noOverrides": "No hay fechas del administrador."
     }
   },
   "enrollment": {

@@ -18,6 +18,7 @@ import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
 import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
+import { EolOverridesBlock, type EolOverride } from "@/components/discovery/eol";
 import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
@@ -55,11 +56,12 @@ export default function DiscoverySettingsPage() {
   const [status, setStatus] = useState<Loaded<MethodStatus[]>>(LOADING);
   const [dataSources, setDataSources] = useState<Loaded<DataSources>>(LOADING);
   const [rules, setRules] = useState<Loaded<Rules>>(LOADING);
+  const [eolOverrides, setEolOverrides] = useState<Loaded<{ overrides: EolOverride[]; products: string[] }>>(LOADING);
   const [ignoreRules, setIgnoreRules] = useState<Loaded<{ rules: IgnoreRule[] }>>(LOADING);
 
   // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
   const reload = async () => {
-    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList, ignoreList] = await Promise.all([
+    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList, ignoreList, eolList] = await Promise.all([
       load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials),
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
       load("/groups", (r: { groups: Group[] }) => r.groups),
@@ -71,7 +73,9 @@ export default function DiscoverySettingsPage() {
       load("/discovery/data-sources", (r: DataSources) => r),
       load("/discovery/rules", (r: Rules) => r),
       load("/discovery/ignore-rules", (r: { rules: IgnoreRule[] }) => r),
+      load("/discovery/eol-overrides", (r: { overrides: EolOverride[]; products: string[] }) => r),
     ]);
+    setEolOverrides(eolList);
     setRules(ruleList);
     setIgnoreRules(ignoreList);
     setStatus(methods);
@@ -116,7 +120,10 @@ export default function DiscoverySettingsPage() {
         </Section>
 
         <Section title={t("discovered.data.title")} icon={Database} testId="discovery-data">
-          <DataSourcesBlock sources={dataSources} canEdit={canEdit} onChanged={reload} />
+          <div className="space-y-8">
+            <DataSourcesBlock sources={dataSources} canEdit={canEdit} onChanged={reload} />
+            <EolOverridesBlock overrides={eolOverrides} canEdit={canEdit} onChanged={reload} />
+          </div>
         </Section>
 
         <Section title={t("discovered.rules.title")} icon={Tags} testId="discovery-rules-section">

@@ -494,6 +494,31 @@ sent. A failed sync keeps the previous copy and says why (Status: *MAC vendor da
 bit of the first octet: randomised Wi-Fi addresses of phones and laptops, KVM's `52:54:00`, containers) has no
 vendor and says so.
 
+**Operating system end of life (endoflife.date).** When each release of Ubuntu, Debian, RHEL, Rocky Linux,
+AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server and macOS leaves standard support and, where there is one,
+extended support (Ubuntu ESM, Debian ELTS, RHEL ELS). Source: the [endoflife.date](https://endoflife.date) API
+(`https://endoflife.date/api/v1/products/<product>`, MIT-licensed, no documented rate limit), one request per product
+a second apart, once a week, into the table `os_eol_releases`; the image carries a snapshot of 16.12.2026
+(`backend/data/os-eol.json.gz`). Only product names are requested. Off: the switch, or `OS_EOL_SYNC=off`.
+
+A row's operating system comes from its classification (an SSH banner rule names Ubuntu 16.04 or Debian 13) or from
+the AD computer's `operatingSystem` and `operatingSystemVersion` (*Windows 10 Enterprise*, *10.0 (19045)* is Windows
+10 22H2, Enterprise channel). The OS column then says, for example:
+
+| Line | Colour | Meaning |
+|---|---|---|
+| *Ubuntu 24.04 (LTS) - supported until 2029-05* | none | standard support runs |
+| *Debian 11 (Bullseye) - extended support only, until 2031-06* | amber | standard support is over; extended (paid or community) support still runs |
+| *Ubuntu 16.04 (LTS) - unsupported since 2021-04* | red | standard and extended support are over; the date is the end of standard support |
+| *FreeBSD - release not in the EOL data* | none | the product is known, the release is not (a banner without a release, a release the data lacks): add an admin date or a classification rule that names the release |
+
+For Windows and Windows Server, endoflife.date's end of support is the end of security updates (paid Extended
+Security Updates are not counted). **End-of-life dates set by an admin** (same section) replace the downloaded dates
+of one product and release - for a support contract that runs longer, or a release the data does not know; the row
+then says *(admin date)*. Override API: `GET /api/v1/discovery/eol-overrides`, `PUT` with
+`{"product", "release", "eolFrom", "eoesFrom", "note"}`, `DELETE /{product}/{release}` (`settings:read` /
+`settings:write`, audited). Nodes with an agent do not use these dates yet.
+
 **MACs of probe hits.** The probe has no MAC from the network; for a subnet the server is attached to, it reads
 the MAC of each hit from the server's own neighbor table (`/proc/net/arp`, no extra traffic). In a container on a
 bridge network (the default `docker compose` setup) that table only holds the container network, so probe hits
@@ -513,6 +538,8 @@ written once per run or report, never per device.
 | Active subnet probe | *10.0.0.0/24: N of 256 addresses answered* | *RuntimeError: ...* | the run broke off (the reason is the error) | fix the cause, queue the subnet again |
 | Reverse DNS | *N of M named, N without PTR record, N lookups failed (N timeout)* | *every lookup failed: timeout* / *servfail* / *no_resolver* | the server's DNS server does not answer, answers SERVFAIL or refuses, or none is configured | check the server's (container's) DNS configuration; failed lookups are asked again after an hour |
 | SSH banner | *N of M sent a banner, N open without a banner (timeout), N closed or reset* | - | *timeout*: a service on port 22 that is not SSH, or a slow one; *reset*: a server that drops unknown peers | nothing; the row says which |
+| MAC vendor data (IEEE) | *MA-L: N, MA-M: N, MA-S: N* | *timeout reaching https://standards-oui.ieee.org* / *MA-L: HTTP 503 ...* / *MA-L listing has only N rows* | no internet access from the backend, a proxy, an error page instead of the listing | allow the host, or `OUI_SYNC=off` to use the snapshot; the previous copy stays in use |
+| OS end-of-life data | *N releases of 11 products* | *timeout reaching https://endoflife.date* / *debian: HTTP 503 ...* / *debian: no releases in the answer* | as above, or a changed API | as above with `OS_EOL_SYNC=off`; the previous copy stays in use |
 | PXE self-registration | *N network boots, N new systems* | *a registration without mac_address was refused* | a boot script sent no MAC | fix the boot script's register call |
 
 ## Enrollment tokens
@@ -542,6 +569,8 @@ that left the source; ignored entries stay until deleted. Neighbor and probe ent
 until removed - if a machine can be assigned to one person (a personal laptop), its MAC and IP
 address are personal data, so enable passive discovery only for groups that need it and document
 it in your record of processing activities.
+The end-of-life dates and the MAC vendor listings are public reference data; downloading them sends nothing about the
+installation or its devices (only product names and the listing paths).
 MAC addresses of personal devices (a laptop, a phone) can appear in neighbor reports and in the server's neighbor
 table, and identify a person's device even when the MAC is randomised per network: they follow the same retention
 and ignore rules as every row - ignore such devices, or limit passive discovery to server groups. The vendor lookup

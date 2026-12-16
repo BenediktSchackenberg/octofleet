@@ -21,7 +21,7 @@ export const ptrReason = (t: Translate, reason: string) =>
 /** The method's name: AD sources by their name (a text; the link is the source's UUID) */
 export function methodName(t: Translate, status: MethodStatus) {
   if (status.method.startsWith("ad:")) return t("discovered.status.ad", { name: status.name ?? status.method.slice(3) });
-  const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "eol_sync", "oui_sync"];
+  const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "os_eol_sync", "oui_sync"];
   return known.includes(status.method) ? t(`discovered.status.${status.method}`) : status.method;
 }
 
@@ -45,6 +45,8 @@ export function methodResult(t: Translate, status: MethodStatus): string {
       return t("discovered.result.ptr", { named: n(c.named), total: n(c.total), nxdomain: n(c.nxdomain), failed: n(c.failed) })
         + (reasons ? ` (${reasons})` : "");
     }
+    case "os_eol_sync":
+      return c.releases === undefined ? "" : t("discovered.result.eol", { products: n(c.products), releases: n(c.releases) });
     case "ssh_banner":
       return t("discovered.result.ssh", { banner: n(c.banner), total: n(c.total), timeout: n(c.timeout), reset: n(c.reset) });
     default:

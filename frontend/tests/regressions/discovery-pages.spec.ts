@@ -24,6 +24,9 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({ stat
 
 const ouiSnapshot = { enabled: true, envOff: false, source: 'snapshot', rows: 0, snapshotDate: '2026-12-16', syncedAt: null,
   lastRunAt: '2026-12-16T08:00:00Z', lastError: 'timeout reaching https://standards-oui.ieee.org', running: false };
+const eolSynced = { enabled: true, envOff: false, source: 'synced', rows: 288, snapshotDate: '2026-12-16',
+  syncedAt: '2026-12-16T08:30:00Z', lastRunAt: '2026-12-16T08:30:00Z', lastError: null, running: false };
+const eolOverride = { product: 'ubuntu', release: '16.04', eolFrom: '2021-04-02', eoesFrom: '2028-04-30', note: 'Example contract' };
 let patched: Record<string, unknown> | null = null;
 let posted: Record<string, unknown> | null = null;
 let sourcePatched: Record<string, unknown> | null = null;
@@ -71,7 +74,8 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/enrollment-tokens')) return json(route, { tokens: [] });
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [], total: 0 });
     if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
-    if (path.endsWith('/discovery/data-sources')) return json(route, { oui: ouiSnapshot });
+    if (path.endsWith('/discovery/data-sources')) return json(route, { oui: ouiSnapshot, eol: eolSynced });
+    if (path.endsWith('/discovery/eol-overrides')) return json(route, { overrides: [eolOverride], products: ['ubuntu', 'debian'] });
     if (path.endsWith('/discovery/rules')) return json(route, ruleList);
     if (path.endsWith('/discovery/ignore-rules')) return json(route, { rules: [ignoreRule] });
     if (path.endsWith('/groups')) return json(route, { groups: [] });
@@ -92,6 +96,8 @@ test('discovery settings: back link, sections, examples, readable last error', a
   // the snapshot in use, and why: the sync failed
   await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
     /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
+  await expect(page.getByTestId('discovery-data-eol-source')).toHaveText(/^From endoflife\.date, synced .* \(288 entries\)\.$/);
+  await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
   await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Agent installations']);
@@ -202,11 +208,15 @@ const row = { key: 'host:00000000-0000-0000-0000-0000000000f1', origin: 'host', 
   source: 'ad', sources: ['ad', 'neighbor'], hostname: 'srv-01', fqdn: 'srv-01.example.com', ip: '10.0.0.21',
   mac: '02a7000000f1', os_name: 'Ubuntu 24.04', ou: 'OU=Servers,DC=example,DC=com', first_seen: '2026-12-01T08:00:00Z',
   last_seen: '2026-12-15T08:00:00Z', last_logon: null, stale: false, ignored: false, pxe_status: null,
-  manufacturer: null, model: null, details: {}, push: job, kind: 'linux', kind_confidence: 'high',
+  manufacturer: null, model: null, details: {}, push: job, kind: 'linux', kind_confidence: 'high', ignored_rule: null,
+  eol: { product: 'ubuntu', name: 'Ubuntu', release: '24.04', label: "24.04 'Noble Numbat' (LTS)", display: 'Ubuntu 24.04 (LTS)',
+    state: 'supported', eolFrom: '2029-05-31', eoesFrom: '2034-04-25', override: null },
   classification: { kind: 'linux', confidence: 'high', by: 'rules', os: { name: 'Ubuntu', release: '24.04' }, evidence: [
     { type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5',
       rules: [{ name: 'Ubuntu 24.04 OpenSSH package', kind: 'linux', origin: 'shipped' }] }] } };
 const pxeRow = { ...row, kind: 'unknown', kind_confidence: 'low',
+  eol: { product: 'ubuntu', name: 'Ubuntu', release: '16.04', label: "16.04 'Xenial Xerus' (LTS)", display: 'Ubuntu 16.04 (LTS)',
+    state: 'unsupported', eolFrom: '2021-04-02', eoesFrom: '2026-04-02', override: null },
   classification: { kind: 'unknown', confidence: 'low', by: null, os: null, evidence: [{ type: 'pxe_model', value: 'X1' }] }, key: 'pxe:00000000-0000-0000-0000-0000000000f3', origin: 'pxe', id: '00000000-0000-0000-0000-0000000000f3',
   source: 'pxe', sources: ['pxe'], hostname: null, fqdn: null, ip: '10.0.0.30', mac: '02a7000000f3', os_name: null, ou: null,
   pxe_status: 'discovered', manufacturer: 'Example Corp', model: 'X1', push: null };
@@ -312,6 +322,10 @@ test('enrollment tokens and discovered: lists load before any empty state', asyn
   await expect(hostRow.getByTestId('discovered-kind-evidence')).toHaveText('Ubuntu 24.04 OpenSSH package');
   await expect(hostRow.getByTestId('discovered-add-rule')).toHaveCount(0);
   await expect(registryRow.getByTestId('discovered-kind-cell')).toContainText('Unknown low');
+  // end of life: red when unsupported, a plain line when supported
+  await expect(registryRow.getByTestId('discovered-eol')).toHaveText('Ubuntu 16.04 (LTS) - unsupported since 2021-04');
+  await expect(registryRow.getByTestId('discovered-eol').locator('.text-red-500')).toHaveCount(1);
+  await expect(hostRow.getByTestId('discovered-eol')).toHaveText('Ubuntu 24.04 (LTS) - supported until 2029-05');
   await expect(registryRow.getByTestId('discovered-add-rule')).toHaveAttribute('href',
     '/settings/discovery?ruleEvidence=pxe_model&ruleValue=X1#discovery-rules');
   await expect(page.getByTestId('discovered-count')).toHaveText('2 devices');

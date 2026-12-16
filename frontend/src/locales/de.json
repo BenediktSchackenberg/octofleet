@@ -7765,7 +7765,7 @@
       "pxe": "PXE-Selbstregistrierung",
       "ptr": "Reverse-DNS",
       "ssh_banner": "SSH-Banner",
-      "eol_sync": "Betriebssystem-Supportende-Daten",
+      "os_eol_sync": "Betriebssystem-Supportende-Daten",
       "oui_sync": "MAC-Herstellerdaten (IEEE)"
     },
     "result": {
@@ -7776,7 +7776,8 @@
       "pxe": "{registrations} Netzwerkstarts, {new} neue Systeme",
       "ptr": "Reverse-DNS: {named} von {total} mit Namen, {nxdomain} ohne PTR-Eintrag, {failed} Abfragen fehlgeschlagen",
       "ptrDown": "Reverse-DNS schlug für jeden Treffer fehl: {reason}",
-      "ssh": "SSH: {banner} von {total} sandten ein Banner, {timeout} offen ohne Banner (Zeitüberschreitung), {reset} schlossen oder setzten die Verbindung zurück"
+      "ssh": "SSH: {banner} von {total} sandten ein Banner, {timeout} offen ohne Banner (Zeitüberschreitung), {reset} schlossen oder setzten die Verbindung zurück",
+      "eol": "{releases} Versionen von {products} Produkten"
     },
     "ptrReason": {
       "timeout": "Zeitüberschreitung",
@@ -7810,6 +7811,12 @@
         "origin": "der IEEE-Registrierung",
         "env": "OUI_SYNC=off",
         "note": "Welcher Organisation eine MAC-Adresse gehört (ihre ersten 24, 28 oder 36 Bit): ein Hinweis auf die Geräteart. Lädt einmal pro Woche die öffentliche Liste der IEEE (etwa 4 MB); es werden keine Daten dieser Installation gesendet."
+      },
+      "eol": {
+        "title": "Support-Ende von Betriebssystemen (endoflife.date)",
+        "origin": "endoflife.date",
+        "env": "OS_EOL_SYNC=off",
+        "note": "Wann jede Version von Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server und macOS den regulären und den erweiterten Support verlässt: Die Liste Entdeckt markiert Geräte mit einer Version ohne Support. Fragt einmal pro Woche die endoflife.date-API (MIT-Lizenz), eine Anfrage pro Produkt; gesendet werden nur Produktnamen."
       }
     },
     "kind": "Art",
@@ -7900,6 +7907,26 @@
       "ofKind": "Art {kind}",
       "fromSource": "gesehen von {source}",
       "confirmDelete": "Ignorierregel {name} löschen? Die damit ausgeblendeten Geräte erscheinen wieder."
+    },
+    "eol": {
+      "supportedUntil": "{os} - Support bis {date}",
+      "supported": "{os} - mit Support",
+      "extendedUntil": "{os} - nur noch erweiterter Support, bis {date}",
+      "extended": "{os} - nur noch erweiterter Support",
+      "unsupportedSince": "{os} - ohne Support seit {date}",
+      "unsupported": "{os} - ohne Support",
+      "unknownRelease": "{os} - Version nicht in den EOL-Daten",
+      "byOverride": "(Admin-Datum)",
+      "overrides": "Von einem Admin gesetzte Support-Enden",
+      "overridesNote": "Für einen Supportvertrag, der länger läuft (bezahlter erweiterter Support), oder eine Version, die die Daten nicht kennen. Ein Admin-Datum ersetzt das heruntergeladene für dieses Produkt und diese Version.",
+      "product": "Produkt",
+      "release": "Version",
+      "eolFrom": "Support-Ende",
+      "eoesFrom": "Ende des erweiterten Supports",
+      "note": "Notiz",
+      "notePlaceholder": "Vertrag für erweiterten Support",
+      "save": "Datum speichern",
+      "noOverrides": "Keine Admin-Daten."
     }
   },
   "enrollment": {

@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 import discovery_classify
+import os_eol
 import oui
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -218,6 +219,8 @@ def row_out(row) -> dict:
     out["ignored_rule"] = _json(row["ignored_rule"])
     # the MAC's vendor from the IEEE registry (in memory), or {"local": true} for a randomised/virtual MAC
     out["vendor"] = oui.lookup(row["mac"])
+    # end of life of its operating system (endoflife.date, overrides), or None when the OS is not a known product
+    out["eol"] = os_eol.status_of(out)
     out["id"] = str(row["id"])
     out["source_id"] = str(row["source_id"]) if row["source_id"] else None
     out["key"] = f"{row['origin']}:{row['id']}"
@@ -254,6 +257,8 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
          ORDER BY r.last_seen DESC, r.id""", values)
     async with db.acquire() as conn:
         await oui.load(conn)
+        await os_eol.load(conn)
+        await os_eol.load_overrides(conn)
         total = await conn.fetchval(count_sql, *count_args)
         rows = await conn.fetch(page_sql, *page_args)
     return {"total": total, "rows": [row_out(row) for row in rows]}
