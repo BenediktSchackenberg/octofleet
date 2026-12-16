@@ -30,6 +30,7 @@ import asyncio
 import json
 import logging
 import re
+import traceback
 import uuid
 from dataclasses import dataclass, field
 
@@ -615,8 +616,12 @@ async def worker(pool) -> None:
             done = await classify_pending(pool)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            log.exception("discovery classification")
+        except Exception as exc:
+            # the type and where, not the message: a database error quotes the row's values (host names)
+            frame = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+            log.error("discovery classification failed: %s%s at %s:%s", type(exc).__name__,
+                      f" (SQLSTATE {exc.sqlstate})" if getattr(exc, "sqlstate", None) else "",
+                      frame.filename.rsplit("/", 1)[-1] if frame else "?", frame.lineno if frame else "?")
             done = 0
         if done:
             continue
