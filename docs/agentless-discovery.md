@@ -89,6 +89,17 @@ records which fields changed and whether the password did, never the password).
 
 ### Step 3: LDAPS on the domain controllers
 
+Which way fits - decide before running anything on a DC:
+
+| Case | When | In Octofleet | Renewal |
+|------|------|--------------|---------|
+| **(b) Your own AD CS PKI - recommended** | The domain has an Enterprise CA, or you plan one anyway | Paste the CA certificate once: it covers every DC | The DCs renew by autoenrollment |
+| (c) No CA - a workaround | A few DCs, or a test | Paste one self-signed certificate per DC (a pin per DC) | By hand on each DC, every 2 years |
+| (a) Public CA | Rare for DCs | Nothing to do | By your CA's process |
+
+A PKI is a project of its own (see (b)): do not set up a CA just for Octofleet. Without one, (c)
+works for a few DCs.
+
 Octofleet connects to port 636 and checks the DC's certificate: it must be trusted - by a public
 CA in the image's CA list, or by a certificate under **Settings → Discovery → Active Directory →
 Trusted certificates** - and it must name the host Octofleet connects to (a DNS subject alternative
@@ -116,10 +127,22 @@ expires within 30 days* (**Alerts → rules**) is raised once per certificate.
 The DC's certificate was issued by a CA the image trusts (rare for domain controllers). Nothing to
 add; enter the DC names as the certificate carries them.
 
-#### (b) An internal CA (AD CS)
+#### (b) An internal CA (AD CS) - recommended
 
 The better way for the long run: the DCs renew their certificates themselves, and one CA
 certificate in Octofleet covers every DC.
+
+Be honest about the cost: a PKI is a project of its own and must be secure. An Enterprise CA
+belongs on its own hardened server, not on a domain controller; its certificate templates need a
+review, because misconfigured AD CS templates are a known way to take over a domain (Microsoft
+Defender for Identity checks for several of them, named ESC1, ESC2 and so on). If the domain has a CA already, use it; if it
+has none, do not build one only for Octofleet - use (c) until the PKI is a project in its own
+right. Microsoft's guidance:
+[What is AD CS](https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/active-directory-certificate-services-overview),
+[the Certification Authority role](https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/certification-authority-role),
+[Install the Certification Authority](https://learn.microsoft.com/en-us/windows-server/networking/core-network-guide/cncg/server-certs/install-the-certification-authority),
+[Securing PKI](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn786443(v=ws.11))
+and [certificate security posture assessments (misconfigured templates)](https://learn.microsoft.com/en-us/defender-for-identity/security-posture-assessments/certificates).
 
 1. On the CA, publish a certificate template for DCs: *Kerberos Authentication* (or *Domain
    Controller Authentication*), with *Autoenroll* allowed for *Domain Controllers*.
@@ -146,6 +169,8 @@ certificate in Octofleet covers every DC.
    **Trusted certificates** → **Add certificate**.
 
 #### (c) No CA: a self-signed certificate per DC
+
+**A workaround - for production with more than a few DCs, use (b).**
 
 Without a CA, each DC can get a self-signed certificate that Octofleet pins: it trusts exactly that
 certificate for the names in it. On **each DC**, in PowerShell as administrator:

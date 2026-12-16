@@ -17,6 +17,9 @@ import { LoadedList, type Loaded } from "./loaded";
 export type TrustedCertificate = { id: string; kind: "ca" | "server"; subject: string; issuer: string; names: string[];
   notAfter: string; fingerprint: string; expiring: boolean };
 
+/** Docs: step 3, the choice between an own PKI (recommended), pinned self-signed certificates and a public CA */
+const STEP3_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/agentless-discovery.md#step-3-ldaps-on-the-domain-controllers";
+
 const daysLeft = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 
 /** A SHA-256 fingerprint as colon pairs, the form `openssl x509 -fingerprint -sha256` prints */
@@ -60,8 +63,10 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
       <h3 className={SUBHEADING}>{d("certificates")}</h3>
       <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("certificatesNote")}</p>
       <ul className="mb-4 max-w-4xl list-disc space-y-0.5 pl-5 text-sm text-muted-foreground" data-testid="discovery-certificate-cases">
-        <li>{d("casePublic")}</li><li>{d("caseInternal")}</li><li>{d("caseNone")}</li>
+        <li>{d("caseInternal")}</li><li>{d("caseNone")}</li><li>{d("casePublic")}</li>
       </ul>
+      <p className="-mt-2 mb-4 text-sm"><a href={STEP3_DOCS} target="_blank" rel="noreferrer"
+        className="text-primary underline-offset-2 hover:underline" data-testid="discovery-certificate-cases-docs">{d("casesDocs")}</a></p>
       <LoadedList list={certificates} empty={d("noCertificates")} testId="discovery-certificates">{(items) => (
         <Table>
           <TableHeader><TableRow>

@@ -270,7 +270,10 @@ test('discovery settings: three trust cases, a pinned DC certificate that expire
     (route) => json(route, { sources: [{ ...source, last_dc: 'dc02.example.com', certificate_expires: pinnedCertificate.notAfter }] }));
   await page.goto('/settings/discovery');
   await expect(page.getByTestId('discovery-certificate-cases').getByRole('listitem')).toHaveText([
-    'Public CA: nothing to add.', /^Internal CA \(AD CS\): paste the CA certificate/, /^No CA: paste each domain controller's self-signed/]);
+    /^Recommended - your own AD CS PKI: paste the CA certificate/, /^No CA - a workaround for a few DCs or a test/,
+    'Public CA: nothing to add.']);
+  await expect(page.getByTestId('discovery-certificate-cases-docs')).toHaveAttribute(
+    'href', /agentless-discovery\.md#step-3-ldaps-on-the-domain-controllers$/);
   const row = page.getByTestId(`discovery-certificate-${pinnedCertificate.id}`);
   await expect(row).toContainText('Pinned DC certificate');
   await expect(row).toContainText('dc02.example.com, DC02');
