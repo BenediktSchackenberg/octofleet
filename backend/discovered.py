@@ -225,6 +225,13 @@ DEVICE = (f"{SOURCES_OF} AS sources, {discovered_merge.PUSH_OF} AS push, {discov
           f" {REMOVED_OF} AS agent_removed")
 
 
+async def custom_plans(conn) -> None:
+    """Plan the list's statements for their values, every time (inside a transaction). asyncpg prepares each
+    statement, and after five runs PostgreSQL may switch it to a generic plan, which cannot see that a search or a
+    filter selects few rows: measured 160 ms as a custom plan, 32 s as the generic one (55,000 rows, 10,000 agents)."""
+    await conn.execute("SET LOCAL plan_cache_mode = force_custom_plan")
+
+
 def bind(sql: str, values: dict) -> tuple[str, list]:
     """@name placeholders -> $n, in order of first use. Booleans are written into the statement: they decide which
     rows count (ignored, stale), and a prepared statement's generic plan cannot drop the branch they turn off."""
@@ -247,7 +254,7 @@ def _json(value):
 
 def row_out(row) -> dict:
     out = dict(row)
-    out.pop("os_text", None)  # the OS filter's text, not a field of the row
+    out.pop("total", None)  # the window count of list_discovered, not a row field
     out["details"] = _json(row["details"]) or {}
     out["push"] = _json(row["push"])
     out["member_ids"] = [str(x) for x in row["member_ids"] or []]
@@ -323,9 +330,9 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
     ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
     rows = rows_sql(with_rules)
-    count_sql, count_args = bind(f"WITH {ctes} SELECT count(*) FROM ({rows}) r {where}", values)
+    # one pass: the page and, by a window over every matching row, their count
     page_sql, page_args = bind(f"""
-        WITH {ctes}, page AS (SELECT r.* FROM ({rows}) r {where}
+        WITH {ctes}, page AS (SELECT r.*, count(*) OVER () AS total FROM ({rows}) r {where}
                                 ORDER BY r.last_seen DESC, r.id LIMIT @limit OFFSET @offset)
         SELECT r.*, {DEVICE} FROM (SELECT r.*, {discovered_merge.MEMBER_IDS} AS member_ids FROM page r) r
          ORDER BY r.last_seen DESC, r.id""", values)
@@ -333,8 +340,14 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
         await oui.load(conn)
         await os_eol.load(conn)
         await os_eol.load_overrides(conn)
-        total = await conn.fetchval(count_sql, *count_args)
-        rows = await conn.fetch(page_sql, *page_args)
+        async with conn.transaction():
+            await custom_plans(conn)
+            rows = await conn.fetch(page_sql, *page_args)
+            if rows:
+                total = rows[0]["total"]
+            else:  # a page past the end: the count alone
+                count_sql, count_args = bind(f"WITH {ctes} SELECT count(*) FROM ({rows_sql(with_rules)}) r {where}", values)
+                total = await conn.fetchval(count_sql, *count_args)
     return {"total": total, "rows": [row_out(row) for row in rows]}
 
 

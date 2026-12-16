@@ -219,3 +219,18 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
         await discovery_classify.classify_pending(self.pool)
         async with self.pool.acquire() as conn:
             self.assertEqual(await conn.fetchval("SELECT kind FROM discovery_hosts WHERE identity_key = 'neighbor:02a700000001'"), "vm")
+
+    async def test_the_list_counts_in_one_pass_and_plans_every_call_for_its_values(self):
+        """The page carries the count (a window); a page past the end still says how many rows match. The
+        list's statements are planned for their values on every call (SET LOCAL: the setting ends with the call)."""
+        await self.start()
+        await discovery_classify.classify_pending(self.pool)
+        first = await self.listing(limit=2)
+        self.assertEqual((first["total"], len(first["rows"])), (5, 2))
+        self.assertNotIn("total", first["rows"][0])
+        past = await self.listing(limit=2, offset=50)
+        self.assertEqual((past["total"], past["rows"]), (5, []))
+        for _ in range(7):  # past the five runs after which PostgreSQL may switch a prepared statement to a generic plan
+            self.assertEqual((await self.listing(search="srv"))["total"], (await self.listing(search="srv", limit=1))["total"])
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SHOW plan_cache_mode"), "auto")

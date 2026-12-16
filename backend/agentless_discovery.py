@@ -1124,7 +1124,10 @@ async def list_without_agent(source: str | None = None, os_name: str | None = No
           ))
     """
     args = (source, os_name, ou, search, include_ignored, include_stale)
-    async with db.acquire() as conn:
+    async with db.acquire() as conn, conn.transaction():
+        # planned for its values every time: a generic plan of "$1 IS NULL OR ..." reads everything (see
+        # discovered.custom_plans)
+        await conn.execute("SET LOCAL plan_cache_mode = force_custom_plan")
         count = await conn.fetchval("SELECT count(*) " + sql, *args)
         rows = await conn.fetch("""
             SELECT h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn,
