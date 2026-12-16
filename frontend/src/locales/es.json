@@ -8381,7 +8381,7 @@
       "close": "Cerrar",
       "forDevice": "Para {name}",
       "deviceKind": "Ahora: {kind}",
-      "reach": "Clasificaría ahora {n} dispositivos ({m} cambian de tipo):",
+      "reach": "Clasificaría ahora {n} dispositivos ({m} cambian de tipo)",
       "reachUnknown": "Para este patrón no se puede contar cuántos dispositivos clasificaría.",
       "groupCount": "{n} reglas, {admin} propias, {off} desactivadas",
       "search": "Buscar nombre o patrón",

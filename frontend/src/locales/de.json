@@ -8381,7 +8381,7 @@
       "close": "Schließen",
       "forDevice": "Für {name}",
       "deviceKind": "Jetzt: {kind}",
-      "reach": "Würde jetzt {n} Geräte einordnen ({m} ändern ihre Art):",
+      "reach": "Würde jetzt {n} Geräte einordnen ({m} ändern ihre Art)",
       "reachUnknown": "Für dieses Muster lässt sich nicht zählen, wie viele Geräte es einordnen würde.",
       "groupCount": "{n} Regeln, {admin} eigene, {off} aus",
       "search": "Name oder Muster suchen",

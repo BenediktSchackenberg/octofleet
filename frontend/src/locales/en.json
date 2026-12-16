@@ -8381,7 +8381,7 @@
       "close": "Close",
       "forDevice": "For {name}",
       "deviceKind": "Now: {kind}",
-      "reach": "Would classify {n} devices now ({m} change kind):",
+      "reach": "Would classify {n} devices now ({m} change kind)",
       "reachUnknown": "How many devices it would classify cannot be counted for this pattern.",
       "groupCount": "{n} rules, {admin} admin, {off} off",
       "search": "Search name or pattern",

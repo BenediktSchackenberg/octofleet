@@ -331,7 +331,8 @@ function DiscoveredList() {
               <TableRow data-testid={`discovered-row-${row.key}`}>
                 {canWrite && <TableCell><input type="checkbox" aria-label={d("actions.choose", { name: name(row) })}
                   checked={chosen.includes(row.key)} onChange={(ev) => choose(row.key, ev.target.checked)} /></TableCell>}
-                <TableCell className="font-medium">{name(row)}
+                {/* notes under the name (stale reasons, address conflicts, what each method saw) wrap instead of widening the table */}
+                <TableCell className="min-w-[16rem] max-w-[30rem] whitespace-normal font-medium">{name(row)}
                   {row.disabled && <span className="ml-2 text-xs" data-testid="discovered-disabled"><StateText tone="warn">{d("disabledInAd")}</StateText></span>}
                   {row.ignored && <span className="ml-2 text-xs text-muted-foreground" data-testid="discovered-ignored">
                     {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
@@ -440,18 +441,18 @@ function SummaryLine({ summary, view, onView }: { summary: Summary | null; view:
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const count = (name: string) => formatNumber(summary?.views?.[name] ?? 0);
-  const item = (name: View, label: string, tone?: "warn") => (
+  const item = (name: View, label: string, tone?: "warn", inner = false) => (
     <button type="button" key={name} aria-pressed={view === name} data-testid={`discovered-view-${name}`} onClick={() => onView(name)}
-      className={`rounded-md px-2 py-1 text-sm hover:bg-muted ${view === name ? "bg-muted font-semibold" : ""}`}>
+      className={`rounded-md ${inner ? "px-0.5" : "px-2"} py-1 text-sm hover:bg-muted ${view === name ? "bg-muted font-semibold" : ""}`}>
       {tone ? <StateText tone={tone}>{label}</StateText> : label}</button>);
   if (!summary) return <div className="h-8" data-testid="discovered-summary-loading" />;
   return (
     <nav aria-label={d("summary")} className="flex flex-wrap items-center gap-x-1 gap-y-1" data-testid="discovered-summary">
       {item("needs_action", d("view.needs_action", { n: count("needs_action") }))}
-      <span className="text-sm text-muted-foreground">(</span>
-      {item("install", d("view.install", { n: count("install") }))}
-      {item("unknown", d("view.unknown", { n: count("unknown") }))}
-      <span className="text-sm text-muted-foreground">)</span>
+      {/* the two parts of Needs action, in brackets: "(install candidates: 5, unknown: 1)" */}
+      <span className="inline-flex items-center text-sm text-muted-foreground">(
+        {item("install", d("view.install", { n: count("install") }), undefined, true)},{" "}
+        {item("unknown", d("view.unknown", { n: count("unknown") }), undefined, true)})</span>
       <span className="text-muted-foreground" aria-hidden>·</span>
       {item("requested", d("view.requested", { n: count("requested") }))}
       {item("unmanaged", d("view.unmanaged", { n: count("unmanaged") }))}
@@ -481,7 +482,8 @@ function KindCell({ row }: { row: DiscoveredRow }) {
   const deciding = decided.flatMap((e) => e.rules!.filter((r) => r.kind === c.kind).map((r) => ({ rule: r.name, type: e.type, value: e.value })));
   const raw = c.evidence.find((e) => ["ssh_banner", "http_title", "snmp_descr", "redfish", "tls_subject"].includes(e.type)) ?? c.evidence[0];
   return (
-    <div className="space-y-1 text-xs">
+    // wide enough that a written-out kind ("Computer (PC or notebook)") is not broken after every word
+    <div className="min-w-[12rem] max-w-[16rem] space-y-1 text-xs">
       <div className="text-sm"><span className="font-medium">{d(`kinds.${kind}`)}</span>{" "}
         {row.kindSet ? <span className="text-muted-foreground">{d("setByHand")}</span>
           : <ConfidenceInfo kind={kind} confidence={c.confidence} deciding={deciding} toneClass={CONFIDENCE_TONE[c.confidence] ?? ""}

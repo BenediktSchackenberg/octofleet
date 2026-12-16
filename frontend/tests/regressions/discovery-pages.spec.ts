@@ -626,7 +626,7 @@ test('rules page: an old "Add rule from this" link opens the panel with the evid
   await expect(panel.getByLabel('Pattern')).toHaveValue('^SSH-2\\.0-OpenSSH_9\\.9$');
   await expect(panel.getByTestId('discovery-rule-preview')).toContainText('The pattern matches the example.');
   await expect(panel.getByTestId('discovery-rule-preview')).toContainText('No rule matches it now.');
-  await expect(panel.getByTestId('discovery-rule-reach')).toContainText('Would classify 12 devices now (9 change kind):box-01.example.com');
+  await expect(panel.getByTestId('discovery-rule-reach')).toContainText('Would classify 12 devices now (9 change kind)box-01.example.com');
   await panel.getByLabel('Kind', { exact: true }).selectOption('appliance');
   await panel.getByLabel('Name').fill('Example appliances');
   await panel.getByRole('button', { name: 'Add rule' }).click();
@@ -1614,7 +1614,7 @@ test('discovered: the summary line counts are the views, Needs action is grouped
   });
   await page.goto('/discovered');
   await expect(page.getByTestId('discovered-summary')).toContainText(
-    'Needs action: 2(install candidates: 1unknown: 1)·Install requested: 0Unmanaged: 0Not seen recently: 0·Probably stale: 1Disabled in AD: 1Cluster names: 1·Ignored: 0All: 4');
+    'Needs action: 2(install candidates: 1, unknown: 1)·Install requested: 0Unmanaged: 0Not seen recently: 0·Probably stale: 1Disabled in AD: 1Cluster names: 1·Ignored: 0All: 4');
   await expect(page.getByTestId('discovered-view-needs_action')).toHaveAttribute('aria-pressed', 'true');
   expect(asked[0]).toBe('needs_action');
   // install candidates first, then unknown - each kind under its own heading
