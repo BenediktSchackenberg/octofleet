@@ -4,15 +4,15 @@ reference data tables; no row, ignore flag or date is lost; a second start chang
 classification work on the old rows. TEST_DATABASE_URL must permit CREATE DATABASE."""
 
 import json
-from datetime import datetime, timedelta, timezone
 import os
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import asyncpg
 import dns.resolver
-from types import SimpleNamespace
 
 import agentless_discovery
 import client_push

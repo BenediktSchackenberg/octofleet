@@ -67,12 +67,12 @@ import cpu_inventory
 import deployment_report
 import device_notifications
 import discovered
-import discovery_misses
 import discovered_systems
 import discovery_classify
-import discovery_names
 import discovery_data
 import discovery_fingerprint
+import discovery_misses
+import discovery_names
 import discovery_status
 import enrollment_tokens
 import event_counts

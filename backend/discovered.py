@@ -32,12 +32,12 @@ from pydantic import BaseModel, Field
 import alert_notify
 import discovery_classify
 import discovery_misses
-from discovery_misses import NOT_SEEN
 import enrollment_tokens
 import os_eol
 import oui
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
+from discovery_misses import NOT_SEEN
 from provisioning_config import server_url
 
 router = APIRouter(prefix="/api/v1", tags=["Agentless discovery"], dependencies=[Depends(verify_api_key)])
