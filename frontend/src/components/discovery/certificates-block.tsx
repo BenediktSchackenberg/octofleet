@@ -14,15 +14,20 @@ import { SUBHEADING } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 
-export type TrustedCertificate = { id: string; subject: string; issuer: string; notAfter: string; fingerprint: string };
+export type TrustedCertificate = { id: string; kind: "ca" | "server"; subject: string; issuer: string; names: string[];
+  notAfter: string; fingerprint: string; expiring: boolean };
+
+const daysLeft = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 
 /** A SHA-256 fingerprint as colon pairs, the form `openssl x509 -fingerprint -sha256` prints */
 export const fingerprintText = (hex: string) => hex.toUpperCase().match(/../g)?.join(":") ?? hex;
 
 /**
  * Settings -> Discovery -> Active Directory -> Trusted certificates, between the read accounts and the sources:
- * the certificates LDAPS trusts besides the public CAs - the internal CA (AD CS) the DCs' certificates chain to.
- * Pasted as PEM; the server checks each one and answers what it added. The host name is still checked.
+ * the certificates LDAPS trusts besides the public CAs - the internal CA (AD CS) the DCs' certificates chain to, or
+ * in a domain without a CA each DC's self-signed certificate (pinned). Pasted as PEM; the server checks each one
+ * and answers what it added (subject, names, issuer, expiry, fingerprint). The host name is still checked. A
+ * certificate that expires within 30 days is amber here and in the source's status.
  */
 export function CertificatesBlock({ certificates, canEdit, onChanged }: {
   certificates: Loaded<TrustedCertificate[]>; canEdit: boolean; onChanged: () => Promise<void>;
@@ -36,7 +41,10 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
     const answer = await apiClient.richPost<{ added: TrustedCertificate[]; alreadyTrusted: number }>(
       "/discovery/trusted-certificates", { pem }, { showErrorToast: false });
     if (!answer.ok || !answer.data) { setResult({ ok: false, text: answer.error ?? "" }); return; }
-    const added = answer.data.added.map((c) => d("certificateAdded", { subject: c.subject, date: formatDate(c.notAfter) }));
+    const added = answer.data.added.map((c) => c.kind === "server"
+      ? d("certificatePinned", { subject: c.subject, names: c.names.join(", "), date: formatDate(c.notAfter),
+        fingerprint: fingerprintText(c.fingerprint) })
+      : d("certificateAdded", { subject: c.subject, date: formatDate(c.notAfter), fingerprint: fingerprintText(c.fingerprint) }));
     if (answer.data.alreadyTrusted) added.push(d("certificateKnown", { count: answer.data.alreadyTrusted }));
     setResult({ ok: true, text: added.join(" ") });
     setPem("");
@@ -50,20 +58,29 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
   return (
     <div data-testid="discovery-certificates">
       <h3 className={SUBHEADING}>{d("certificates")}</h3>
-      <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("certificatesNote")}</p>
+      <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("certificatesNote")}</p>
+      <ul className="mb-4 max-w-4xl list-disc space-y-0.5 pl-5 text-sm text-muted-foreground" data-testid="discovery-certificate-cases">
+        <li>{d("casePublic")}</li><li>{d("caseInternal")}</li><li>{d("caseNone")}</li>
+      </ul>
       <LoadedList list={certificates} empty={d("noCertificates")} testId="discovery-certificates">{(items) => (
         <Table>
           <TableHeader><TableRow>
-            <TableHead>{d("subject")}</TableHead><TableHead>{d("issuer")}</TableHead>
+            <TableHead>{d("type")}</TableHead><TableHead>{d("subject")}</TableHead><TableHead>{d("certificateNames")}</TableHead>
             <TableHead>{d("validUntil")}</TableHead><TableHead>{d("fingerprint")}</TableHead>
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {items.map((certificate) => (
               <TableRow key={certificate.id} data-testid={`discovery-certificate-${certificate.id}`}>
-                <TableCell className="max-w-80 truncate font-medium" title={certificate.subject}>{certificate.subject}</TableCell>
-                <TableCell className="max-w-64 truncate" title={certificate.issuer}>{certificate.issuer}</TableCell>
-                <TableCell>{formatDate(certificate.notAfter)}</TableCell>
+                <TableCell>{certificate.kind === "server" ? d("kindPinned") : d("kindCa")}</TableCell>
+                <TableCell className="max-w-80 truncate font-medium" title={`${certificate.subject} - ${d("issuer")}: ${certificate.issuer}`}>
+                  {certificate.subject}</TableCell>
+                <TableCell className="max-w-64 truncate font-mono text-xs" title={certificate.names.join(", ")}>
+                  {certificate.names.join(", ") || <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell>{formatDate(certificate.notAfter)}
+                  {certificate.expiring && <div className="text-xs" data-testid="discovery-certificate-expiring">
+                    <StateText tone="warn">{d("expiresInDays", { days: daysLeft(certificate.notAfter) })}</StateText></div>}
+                </TableCell>
                 <TableCell className="max-w-56 truncate font-mono text-xs" title={fingerprintText(certificate.fingerprint)}>
                   {fingerprintText(certificate.fingerprint)}</TableCell>
                 <TableCell className="text-right">

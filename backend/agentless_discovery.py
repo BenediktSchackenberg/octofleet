@@ -96,7 +96,8 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
         # certificates LDAPS trusts besides the image's public CAs: the internal CA the DCs' certificates chain
-        # to. Public certificates, not secrets. Also in schema-full.sql.
+        # to, or a DC's own self-signed certificate (kind 'server', pinned). Public certificates, not secrets.
+        # Also in schema-full.sql.
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS discovery_trusted_certificates (
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(), fingerprint text NOT NULL UNIQUE,
@@ -104,6 +105,11 @@ async def ensure_schema(pool):
                 created_by text, created_at timestamptz NOT NULL DEFAULT now()
             )
         """)
+        # kind: 'ca' or 'server' (a pinned self-signed DC certificate); names: its DNS names;
+        # expiry_alerted_at: when the "expires within 30 days" alert was raised (once per certificate)
+        await conn.execute("ALTER TABLE discovery_trusted_certificates ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'ca'")
+        await conn.execute("ALTER TABLE discovery_trusted_certificates ADD COLUMN IF NOT EXISTS names text[] NOT NULL DEFAULT '{}'")
+        await conn.execute("ALTER TABLE discovery_trusted_certificates ADD COLUMN IF NOT EXISTS expiry_alerted_at timestamptz")
 
 
 async def trusted_pem(conn) -> str | None:
@@ -214,19 +220,21 @@ async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_
     return {"status": "deleted"}
 
 
+CERTIFICATE_COLUMNS = "id, kind, subject, issuer, names, not_after, fingerprint, created_by, created_at"
+
+
 def certificate_row(r) -> dict:
-    return {"id": str(r["id"]), "subject": r["subject"], "issuer": r["issuer"], "notAfter": r["not_after"],
-            "fingerprint": r["fingerprint"], "createdBy": r["created_by"], "createdAt": r["created_at"]}
+    return {"id": str(r["id"]), "kind": r["kind"], "subject": r["subject"], "issuer": r["issuer"],
+            "names": list(r["names"] or []), "notAfter": r["not_after"], "fingerprint": r["fingerprint"],
+            "expiring": discovery_trust.expiring(r["not_after"]), "createdBy": r["created_by"],
+            "createdAt": r["created_at"]}
 
 
 @router.get("/discovery/trusted-certificates")
 async def list_trusted_certificates(db: asyncpg.Pool = Depends(get_db),
                                     _user: CurrentUser = Depends(require_user_permission("settings:read"))):
     async with db.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT id, subject, issuer, not_after, fingerprint, created_by, created_at
-              FROM discovery_trusted_certificates ORDER BY subject
-        """)
+        rows = await conn.fetch(f"SELECT {CERTIFICATE_COLUMNS} FROM discovery_trusted_certificates ORDER BY subject")
     return {"certificates": [certificate_row(r) for r in rows]}
 
 
@@ -237,8 +245,8 @@ class TrustedCertificateCreate(BaseModel):
 @router.post("/discovery/trusted-certificates", status_code=201)
 async def add_trusted_certificates(body: TrustedCertificateCreate, db: asyncpg.Pool = Depends(get_db),
                                    user: CurrentUser = Depends(require_user_permission("settings:write"))):
-    """Adds the CA certificates in a PEM text (one, or a chain); each must be a CA and not expired. A certificate
-    that is already trusted (same SHA-256 fingerprint) is counted, not added twice."""
+    """Adds the certificates in a PEM text: CAs (one, or a chain) or DCs' self-signed certificates (pinned); none
+    may be expired. A certificate that is already trusted (same SHA-256 fingerprint) is counted, not added twice."""
     try:
         certificates = [discovery_trust.describe(c) for c in discovery_trust.parse_certificates(body.pem)]
     except ValueError as error:
@@ -247,14 +255,17 @@ async def add_trusted_certificates(body: TrustedCertificateCreate, db: asyncpg.P
     async with db.acquire() as conn, conn.transaction():
         for cert in certificates:
             row = await conn.fetchrow("""
-                INSERT INTO discovery_trusted_certificates (fingerprint, subject, issuer, not_after, pem, created_by)
-                VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (fingerprint) DO NOTHING
-                RETURNING id, subject, issuer, not_after, fingerprint, created_by, created_at
-            """, cert["fingerprint"], cert["subject"], cert["issuer"], cert["not_after"], cert["pem"], user.username)
+                INSERT INTO discovery_trusted_certificates
+                    (fingerprint, subject, issuer, not_after, pem, created_by, kind, names)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (fingerprint) DO NOTHING
+                RETURNING {CERTIFICATE_COLUMNS}
+            """.replace("{CERTIFICATE_COLUMNS}", CERTIFICATE_COLUMNS), cert["fingerprint"], cert["subject"],
+                cert["issuer"], cert["not_after"], cert["pem"], user.username, cert["kind"], cert["names"])
             if row:
                 added.append(certificate_row(row))
                 await log_audit(conn, user.id, "discovery_trusted_certificate.add", "discovery_trusted_certificate",
-                                str(row["id"]), {"subject": cert["subject"], "fingerprint": cert["fingerprint"]})
+                                str(row["id"]), {"kind": cert["kind"], "subject": cert["subject"],
+                                                 "fingerprint": cert["fingerprint"]})
     return {"added": added, "alreadyTrusted": len(certificates) - len(added)}
 
 
@@ -311,7 +322,17 @@ async def list_sources(db: asyncpg.Pool = Depends(get_db),
                        _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM discovery_sources ORDER BY name")
-    return {"sources": [{**dict(r), "id": str(r["id"]),
+        pinned = await conn.fetch("""
+            SELECT names, not_after FROM discovery_trusted_certificates
+             WHERE kind = 'server' AND not_after <= now() + make_interval(days => $1)
+        """, discovery_trust.EXPIRY_WARNING_DAYS)
+
+    def certificate_expiry(source) -> str | None:
+        """The pinned certificate of the source's DC (the one that answered, or the pinned host) expires soon."""
+        dcs = {(source["last_dc"] or "").lower(), (source["host"] or "").lower()} - {""}
+        dates = [p["not_after"] for p in pinned if dcs & {name.lower() for name in p["names"]}]
+        return min(dates).isoformat() if dates else None
+    return {"sources": [{**dict(r), "id": str(r["id"]), "certificate_expires": certificate_expiry(r),
                          "credential_id": str(r["credential_id"]) if r["credential_id"] else None} for r in rows]}
 
 
@@ -630,8 +651,41 @@ async def scan_source(pool, source_id: UUID):
             """, source_id, message[:500])
 
 
+async def alert_expiring_certificates(pool, now: datetime | None = None) -> list[str]:
+    """Raises discovery_certificate_expiring (an alert rule's event) once for each trusted certificate that expires
+    within discovery_trust.EXPIRY_WARNING_DAYS; a certificate pasted again after renewal is a new row."""
+    import alert_notify
+    now = now or datetime.now(timezone.utc)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            UPDATE discovery_trusted_certificates SET expiry_alerted_at = $1
+             WHERE expiry_alerted_at IS NULL AND not_after <= $1 + make_interval(days => $2)
+            RETURNING kind, subject, names, not_after
+        """, now, discovery_trust.EXPIRY_WARNING_DAYS)
+    for row in rows:
+        what = (f"the pinned certificate of {', '.join(row['names'][:3])}" if row["kind"] == "server"
+                else f"the trusted CA {row['subject']}")
+        try:
+            await alert_notify.trigger_alert(pool, "discovery_certificate_expiring", {
+                "message": f"AD discovery: {what} expires on {row['not_after'].date().isoformat()} - renew it and "
+                           "paste the new certificate under Settings -> Discovery -> Trusted certificates",
+                "subject": row["subject"], "kind": row["kind"], "not_after": row["not_after"].isoformat()})
+        except Exception:
+            pass  # the alert is best effort; the page shows the expiry anyway
+    return [row["subject"] for row in rows]
+
+
 async def worker(pool):
+    next_certificate_check = datetime.min.replace(tzinfo=timezone.utc)
     while True:
+        if datetime.now(timezone.utc) >= next_certificate_check:
+            next_certificate_check = datetime.now(timezone.utc) + timedelta(hours=1)
+            try:
+                await alert_expiring_certificates(pool)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
         try:
             async with pool.acquire() as conn:
                 await conn.execute("""

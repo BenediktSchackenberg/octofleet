@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import { LoadedList, type Loaded } from "./loaded";
 
 export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
   base_dns: string[]; enabled: boolean;
-  last_run_at: string | null; last_error: string | null; running: boolean };
+  last_run_at: string | null; last_error: string | null; running: boolean; certificate_expires?: string | null };
 
 /**
  * Settings -> Discovery -> Active Directory -> Sources, after the read accounts: one table (state, last scan, the last error in words) and the
@@ -106,6 +106,8 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                   : source.enabled ? <StateText tone="good">{d("enabled")}</StateText> : d("disabled")}</TableCell>
                 <TableCell className="max-w-96 whitespace-normal">
                   {source.last_run_at ? formatDateTime(source.last_run_at) : <span className="text-muted-foreground">{d("never")}</span>}
+                  {source.certificate_expires && <div className="text-xs" data-testid="discovery-source-certificate">
+                    <StateText tone="warn">{d("sourceCertificateExpires", { date: formatDate(source.certificate_expires) })}</StateText></div>}
                   {source.last_error && <div className="text-xs" data-testid="discovery-source-error">
                     <StateText tone="bad">{source.last_error}</StateText></div>}
                 </TableCell>

@@ -16,8 +16,12 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({ stat
 
 let patched: Record<string, unknown> | null = null;
 let posted: Record<string, unknown> | null = null;
-const certificate = { id: '00000000-0000-0000-0000-0000000000c9', subject: 'O=Example,CN=Example Issuing CA',
-  issuer: 'O=Example,CN=Example Root CA', notAfter: '2030-06-30T00:00:00Z', fingerprint: 'ab'.repeat(32) };
+const certificate = { id: '00000000-0000-0000-0000-0000000000c9', kind: 'ca', subject: 'O=Example,CN=Example Issuing CA',
+  issuer: 'O=Example,CN=Example Root CA', names: [], notAfter: '2030-06-30T00:00:00Z', fingerprint: 'ab'.repeat(32),
+  expiring: false };
+const pinnedCertificate = { id: '00000000-0000-0000-0000-0000000000c8', kind: 'server', subject: 'CN=dc02.example.com',
+  issuer: 'CN=dc02.example.com', names: ['dc02.example.com', 'DC02'], notAfter: new Date(Date.now() + 20 * 86_400_000).toISOString(),
+  fingerprint: 'cd'.repeat(32), expiring: true };
 
 test.beforeEach(async ({ page }) => {
   patched = null;
@@ -212,11 +216,26 @@ test('without agent: a failed load shows the error, not "no machines"', async ({
 test('discovery settings: an internal CA is added under Trusted certificates and listed', async ({ page }) => {
   await page.goto('/settings/discovery');
   const block = page.getByTestId('discovery-certificates');
-  await expect(block.getByTestId('discovery-certificates-empty')).toHaveText(/Only public CAs are trusted/);
+  await expect(block.getByTestId('discovery-certificates-empty')).toHaveText(/only public CAs are trusted/);
   await expect(block.getByLabel('Certificate (PEM)')).toHaveAttribute('placeholder', /BEGIN CERTIFICATE/);
   await block.getByLabel('Certificate (PEM)').fill('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
   await block.getByRole('button', { name: 'Add certificate' }).click();
-  await expect(block.getByTestId('discovery-certificate-result')).toContainText('Added O=Example,CN=Example Issuing CA');
+  await expect(block.getByTestId('discovery-certificate-result')).toContainText('Added CA O=Example,CN=Example Issuing CA');
   expect(posted).toEqual({ pem: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----' });
   await expect(block.getByTestId(`discovery-certificate-${certificate.id}`)).toContainText('AB:AB:AB');
+});
+
+test('discovery settings: three trust cases, a pinned DC certificate that expires soon is amber', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/trusted-certificates'),
+    (route) => json(route, { certificates: [pinnedCertificate] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'),
+    (route) => json(route, { sources: [{ ...source, last_dc: 'dc02.example.com', certificate_expires: pinnedCertificate.notAfter }] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-certificate-cases').getByRole('listitem')).toHaveText([
+    'Public CA: nothing to add.', /^Internal CA \(AD CS\): paste the CA certificate/, /^No CA: paste each domain controller's self-signed/]);
+  const row = page.getByTestId(`discovery-certificate-${pinnedCertificate.id}`);
+  await expect(row).toContainText('Pinned DC certificate');
+  await expect(row).toContainText('dc02.example.com, DC02');
+  await expect(row.getByTestId('discovery-certificate-expiring')).toHaveText(/expires in (19|20) days/);
+  await expect(page.getByTestId('discovery-source-certificate')).toContainText("The DC's pinned certificate expires on");
 });

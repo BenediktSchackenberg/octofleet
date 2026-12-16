@@ -89,9 +89,13 @@ records which fields changed and whether the password did, never the password).
 Octofleet connects to port 636 and checks the DC's certificate: it must chain to a public CA (the
 image's CA list) or to a certificate under **Settings → Discovery → Active Directory → Trusted
 certificates**, and name the host you enter (subject alternative name). For a domain with its own
-CA (AD CS), paste that CA's certificate there (PEM; a chain of root and issuing CA is fine). Each
-certificate is checked on save (it must be a CA and not expired) and listed with subject, issuer,
-expiry and SHA-256 fingerprint. Check what a DC presents from the Octofleet server:
+CA (AD CS), paste that CA's certificate there (PEM; a chain of root and issuing CA is fine). For a
+domain without a CA, paste each DC's self-signed certificate: it is pinned as that DC's trust
+anchor, and the host name is still checked against its DNS names. Each certificate is checked on
+save (a CA, or self-signed with a DNS name; not expired) and listed with its type, subject, host
+names, expiry and SHA-256 fingerprint. From 30 days before it expires it is shown amber, the source
+whose DC uses a pinned certificate says so, and the alert event *AD discovery: trusted certificate
+expires within 30 days* (**Alerts**) is raised once per certificate. Check what a DC presents from the Octofleet server:
 
 ```bash
 openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -showcerts </dev/null
@@ -157,6 +161,10 @@ A failed Preview, account **Test** or scan says what failed (the scan's message 
 | `LDAPS port 636 not reachable on <host>` | Firewall between server and DC, or LDAPS not listening. |
 | `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS` | The DC has no LDAPS certificate (step 3). |
 | `certificate not trusted (issuer: ...) - add the CA that issued it under Trusted certificates` | The certificate is from an internal CA that is not added yet, or the chain is incomplete: add the issuer named in the message. |
+| `certificate not trusted (self-signed: ...) - paste this DC's certificate under Trusted certificates` | The DC has a self-signed certificate that is not pinned yet, or it was renewed: paste the current one. |
+| `Not a CA and not self-signed: ... (issued by ...) - add the CA that issued it instead` (on save) | A DC certificate from a CA was pasted: add the CA named in the message. |
+| `The self-signed certificate ... names no host` (on save) | The certificate has no DNS name to check the host against: create it with `-DnsName`. |
+| `Expired on <date>: ...` (on save) | Renew the certificate first. |
 | `host name does not match the certificate (...)` | Enter the name the certificate carries (shown in the message), not an IP address or alias. |
 | `certificate expired on ...` | Renew the DC's certificate. |
 | `bind failed: invalid credentials` | Wrong UPN or password; **Edit** the account. |

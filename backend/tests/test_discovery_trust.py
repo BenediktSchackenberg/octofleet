@@ -209,7 +209,7 @@ def test_a_chain_of_two_cas_is_accepted():
 @pytest.mark.parametrize("make_text, refusal", [
     (lambda: "not a certificate", "No certificate found"),
     (lambda: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "cannot be read"),
-    (lambda: pem(make_ca(ca=False)[1]), "Not a CA certificate: O=Example,CN=Example Issuing CA"),
+    (lambda: pem(make_ca(ca=False)[1]), "The self-signed certificate O=Example,CN=Example Issuing CA names no host"),
     (lambda: pem(make_ca(not_after=NOW - timedelta(days=1))[1]), "Expired on"),
 ])
 def test_unusable_certificates_are_refused_with_a_reason(make_text, refusal):
@@ -453,3 +453,121 @@ def test_ad_account_test_without_host_uses_the_domain_dcs(pki, monkeypatch):
         assert dc == "localhost" and looked_up == ["example.com"]
     finally:
         server.close()
+
+
+# --- a domain without a CA: each DC's self-signed certificate, pinned ---------------------------------------------
+
+def make_self_signed(dns_names=("localhost",), not_after=NOW + timedelta(days=730), basic_constraints=False):
+    """Like New-SelfSignedCertificate -DnsName ... with the Server Authentication EKU: RSA, no CA."""
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, dns_names[0] if dns_names else "dc01")])
+    builder = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
+               .serial_number(x509.random_serial_number()).not_valid_before(NOW - timedelta(days=1))
+               .not_valid_after(not_after)
+               .add_extension(x509.ExtendedKeyUsage([x509.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False))
+    if dns_names:
+        builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in dns_names]),
+                                        critical=False)
+    if basic_constraints:
+        builder = builder.add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+    return key, builder.sign(key, hashes.SHA256())
+
+
+@pytest.fixture(scope="module")
+def pinned(tmp_path_factory):
+    key, cert = make_self_signed(("localhost", "DC01"))
+    folder = tmp_path_factory.mktemp("pinned")
+    (folder / "dc.key").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                      serialization.NoEncryption()))
+    (folder / "dc.crt").write_text(pem(cert))
+    return {"pem": pem(cert), "files": (folder / "dc.crt", folder / "dc.key")}
+
+
+@pytest.mark.parametrize("basic_constraints", [False, True])
+def test_a_self_signed_dc_certificate_is_accepted_as_pinned(basic_constraints):
+    _key, cert = make_self_signed(("dc01.example.com", "DC01"), basic_constraints=basic_constraints)
+    described = discovery_trust.describe(discovery_trust.parse_certificates(pem(cert))[0])
+    assert described["kind"] == "server" and described["issuer"] == described["subject"] == "CN=dc01.example.com"
+    assert described["names"] == ["dc01.example.com", "DC01"] and len(described["fingerprint"]) == 64
+
+
+def test_a_ca_is_kind_ca():
+    assert discovery_trust.describe(make_ca()[1])["kind"] == "ca"
+
+
+@pytest.mark.parametrize("make_text, refusal", [
+    (lambda: pem(make_server_cert(*make_ca(), ["dc01.example.com"])[1]),
+     "Not a CA and not self-signed: O=Example,CN=dc01.example.com (issued by O=Example,CN=Example Issuing CA) - "
+     "add the CA that issued it instead"),
+    (lambda: pem(make_self_signed(())[1]), "names no host (no DNS subject alternative name)"),
+    (lambda: pem(make_self_signed(not_after=NOW - timedelta(days=1))[1]), "Expired on"),
+])
+def test_unusable_pinned_certificates_are_refused(make_text, refusal):
+    with pytest.raises(ValueError) as refused:
+        discovery_trust.parse_certificates(make_text())
+    assert refusal in str(refused.value)
+
+
+def test_pinned_self_signed_certificate_works_unpinned_is_not_trusted(pinned):
+    server = Server("ldap", pinned["files"])
+    try:
+        error = failure(agentless_discovery.ldap_records, ldap_source(server.port), "svc-octofleet@example.com",
+                        "wrong", True)
+        assert message(error, port=server.port) == (
+            "certificate not trusted (self-signed: CN=localhost) - paste this DC's certificate under Trusted "
+            "certificates")
+        error = failure(agentless_discovery.ldap_records, ldap_source(server.port), "svc-octofleet@example.com",
+                        "wrong", True, pinned["pem"])
+        assert message(error, port=server.port, trusted=pinned["pem"]) == "bind failed: invalid credentials"
+    finally:
+        server.close()
+
+
+def test_the_host_name_is_checked_against_the_pinned_certificate(pinned):
+    """Pinning trusts the certificate, not any host that presents it: reached by another name it fails."""
+    server = Server("ldap", pinned["files"])
+    try:
+        assert discovery_trust.diagnose_tls("127.0.0.1", server.port, pinned["pem"]) == \
+            "host name does not match the certificate (127.0.0.1; the certificate is for localhost, DC01)"
+    finally:
+        server.close()
+
+
+def test_expiring_is_30_days():
+    assert discovery_trust.expiring(NOW + timedelta(days=29), NOW)
+    assert not discovery_trust.expiring(NOW + timedelta(days=31), NOW)
+
+
+def test_the_expiry_alert_is_raised_once_per_certificate(monkeypatch):
+    import asyncio
+
+    import alert_notify
+    sent = []
+
+    async def trigger_alert(pool, event, data):
+        sent.append((event, data))
+    monkeypatch.setattr(alert_notify, "trigger_alert", trigger_alert)
+    rows = [{"kind": "server", "subject": "CN=dc01.example.com", "names": ["dc01.example.com"],
+             "not_after": NOW + timedelta(days=20)}]
+
+    class Conn:
+        async def fetch(self, sql, now, days):
+            assert "expiry_alerted_at IS NULL" in sql and days == 30
+            found, rows[:] = rows[:], []  # the UPDATE marks them: a second run finds none
+            return found
+
+    class Pool:
+        def acquire(self):
+            class Ctx:
+                async def __aenter__(self):
+                    return Conn()
+
+                async def __aexit__(self, *exc):
+                    return False
+            return Ctx()
+    first = asyncio.run(agentless_discovery.alert_expiring_certificates(Pool(), NOW))
+    second = asyncio.run(agentless_discovery.alert_expiring_certificates(Pool(), NOW))
+    assert first == ["CN=dc01.example.com"] and second == []
+    assert sent[0][0] == "discovery_certificate_expiring"
+    assert "the pinned certificate of dc01.example.com expires on" in sent[0][1]["message"]

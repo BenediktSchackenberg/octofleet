@@ -2,8 +2,10 @@
 
 Domain controllers usually have certificates from an internal CA (AD CS), which the backend's public CA list
 does not contain. An administrator adds the CA certificates they chain to under Settings -> Discovery -> Active
-Directory -> Trusted certificates (stored in discovery_trusted_certificates: public certificates, no secrets);
-every LDAPS connection trusts them in addition to the system CA list, and still checks the host name.
+Directory -> Trusted certificates - or, in a domain without a CA, each DC's self-signed certificate, pinned as
+that DC's trust anchor (stored in discovery_trusted_certificates: public certificates, no secrets). Every LDAPS
+connection trusts them in addition to the system CA list, and still checks the host name against the
+certificate's subject alternative names.
 
 A failed connection is described by what failed - DNS, the port, the TLS handshake, the certificate (with its
 issuer or names), the bind, the base DN - never by the raw exception text, which can carry a bind identity."""
@@ -13,9 +15,10 @@ import random
 import re
 import socket
 import ssl
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 
 MAX_PEM_BYTES = 64 * 1024
@@ -43,8 +46,46 @@ class DiscoveryConnectionError(Exception):
     """A connection failure whose message is safe to show and store: no secret, no bind identity."""
 
 
+EXPIRY_WARNING_DAYS = 30  # a trusted certificate that expires within this is shown amber and raises an alert once
+
+
+def is_self_signed(certificate: x509.Certificate) -> bool:
+    """Issued by itself: the issuer is the subject and its own key verifies the signature."""
+    if certificate.issuer != certificate.subject:
+        return False
+    try:
+        certificate.verify_directly_issued_by(certificate)
+        return True
+    except (ValueError, TypeError, InvalidSignature):
+        return False
+
+
+def dns_names(certificate: x509.Certificate) -> list[str]:
+    try:
+        san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        return []
+    return [str(name) for name in san.get_values_for_type(x509.DNSName)]
+
+
+def certificate_kind(certificate: x509.Certificate) -> str:
+    """'ca': a CA the DCs' certificates chain to. 'server': a DC's own self-signed certificate, pinned as its trust
+    anchor (a domain without a CA). Anything else is refused with what to add instead."""
+    subject = certificate.subject.rfc4514_string() or "(no subject)"
+    if is_ca(certificate):
+        return "ca"
+    if not is_self_signed(certificate):
+        raise ValueError(f"Not a CA and not self-signed: {subject} (issued by {certificate.issuer.rfc4514_string()}) "
+                         "- add the CA that issued it instead")
+    if not dns_names(certificate):
+        raise ValueError(f"The self-signed certificate {subject} names no host (no DNS subject alternative name): "
+                         "the host name cannot be checked against it - create it with -DnsName")
+    return "server"
+
+
 def parse_certificates(pem: str) -> list[x509.Certificate]:
-    """The CA certificates in a PEM text; ValueError with a message for the admin if one is not usable."""
+    """The certificates in a PEM text - CAs, or DCs' self-signed certificates; ValueError with a message for the
+    admin if one is not usable (no PEM, not readable, a server certificate from a CA, no host name, expired)."""
     if len(pem.encode("utf-8")) > MAX_PEM_BYTES:
         raise ValueError(f"The PEM text is larger than {MAX_PEM_BYTES // 1024} KiB")
     if "-----BEGIN CERTIFICATE-----" not in pem:
@@ -58,9 +99,7 @@ def parse_certificates(pem: str) -> list[x509.Certificate]:
     now = datetime.now(timezone.utc)
     for certificate in certificates:
         subject = certificate.subject.rfc4514_string() or "(no subject)"
-        if not is_ca(certificate):
-            raise ValueError(f"Not a CA certificate: {subject} - add the CA that issued the domain controllers' "
-                             "certificates, not a server certificate")
+        certificate_kind(certificate)
         if certificate.not_valid_after_utc < now:
             raise ValueError(f"Expired on {certificate.not_valid_after_utc.date().isoformat()}: {subject}")
     return certificates
@@ -76,12 +115,18 @@ def is_ca(certificate: x509.Certificate) -> bool:
 def describe(certificate: x509.Certificate) -> dict:
     """What the page shows of a trusted certificate (and the PEM the connections use)."""
     return {
+        "kind": certificate_kind(certificate),
         "subject": certificate.subject.rfc4514_string(),
         "issuer": certificate.issuer.rfc4514_string(),
+        "names": dns_names(certificate),
         "not_after": certificate.not_valid_after_utc,
         "fingerprint": certificate.fingerprint(hashes.SHA256()).hex(),
         "pem": certificate.public_bytes(serialization.Encoding.PEM).decode("ascii"),
     }
+
+
+def expiring(not_after: datetime, now: datetime | None = None) -> bool:
+    return not_after - (now or datetime.now(timezone.utc)) <= timedelta(days=EXPIRY_WARNING_DAYS)
 
 
 def system_ca_file() -> str | None:
@@ -158,6 +203,9 @@ def diagnose_tls(host: str, port: int, trusted_pem: str | None, service: str = "
             return f"certificate expired on {certificate.not_valid_after_utc.date().isoformat()}" if certificate \
                 else "certificate expired"
         issuer = certificate.issuer.rfc4514_string() if certificate else "-"
+        if certificate and is_self_signed(certificate):
+            return (f"certificate not trusted (self-signed: {issuer}) - paste this DC's certificate under Trusted "
+                    "certificates")
         return (f"certificate not trusted (issuer: {issuer}) - add the CA that issued it under Trusted "
                 "certificates")
     except (ConnectionResetError, ssl.SSLEOFError, ssl.SSLZeroReturnError):
