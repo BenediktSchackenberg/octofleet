@@ -13,7 +13,8 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AccountsBlock, type Account } from "@/components/discovery/accounts-block";
+import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
+import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
 import { EXAMPLES } from "@/components/discovery/examples";
@@ -161,6 +162,11 @@ export default function DiscoverySettingsPage() {
             </label>}
           <div className="mt-8">
             <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit} onChanged={reload} />
+          </div>
+          <div className="mt-10" data-testid="discovery-push-jobs">
+            <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>
+            <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.installationsNote")}</p>
+            <PushJobsBlock manual testId="settings-push-jobs" />
           </div>
         </Section>
       </div>

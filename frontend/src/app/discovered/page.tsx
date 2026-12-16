@@ -1,0 +1,218 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { apiClient } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n-context";
+import { formatDate, formatNumber } from "@/lib/format";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { StateText } from "@/components/ui/facts";
+import { SELECT_FIELD } from "@/components/ui/form-field";
+import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EXAMPLES } from "@/components/discovery/examples";
+import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
+import { PushState, type PushJob } from "@/components/discovery/push-state";
+
+export type DiscoveredRow = {
+  key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
+  hostname: string | null; fqdn: string | null; ip: string | null; mac: string | null;
+  os_name: string | null; ou: string | null; first_seen: string | null; last_seen: string;
+  last_logon: string | null; stale: boolean; ignored: boolean; pxe_status: string | null;
+  manufacturer: string | null; model: string | null; details: { service?: string };
+  push: PushJob | null;
+};
+type Account = { id: string; name: string; kind: string };
+
+const PAGE = 50;
+const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
+const FILTER_KEYS = ["source", "os", "ou", "search"] as const;
+type Filters = Record<(typeof FILTER_KEYS)[number], string> & { ignored: boolean; stale: boolean };
+const EMPTY: Filters = { source: "", os: "", ou: "", search: "", ignored: false, stale: false };
+
+/** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
+const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
+
+/** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list. */
+function readFilters(): Filters {
+  const params = new URLSearchParams(window.location.search);
+  return { source: params.get("source") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
+    search: params.get("search") ?? "", ignored: params.get("ignored") === "1", stale: params.get("stale") === "1" };
+}
+
+/**
+ * Fleet -> Discovered: every device without an agent, from every method (Active Directory, neighbor reports, the
+ * subnet probe, PXE self-registration, manual push targets) in one list. Nothing here is configuration: the methods,
+ * accounts and switches are in Settings -> Discovery; a row's actions are ignore and install (with its state inline).
+ */
+export default function DiscoveredPage() {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
+  const { hasPermission } = useAuth();
+  const canPush = hasPermission("nodes:push");
+  const canWrite = hasPermission("nodes:write");
+  const [filters, setFilters] = useState<Filters | null>(null);
+  const [rows, setRows] = useState<Loaded<DiscoveredRow[]>>(LOADING);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [choosing, setChoosing] = useState<string | null>(null);
+
+  useEffect(() => { setFilters(readFilters()); }, []);
+
+  const reload = useCallback(async () => {
+    if (!filters) return;
+    const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+    if (filters.source) params.set("source", filters.source);
+    if (filters.os) params.set("os_name", filters.os);
+    if (filters.ou) params.set("ou", filters.ou);
+    if (filters.search) params.set("search", filters.search);
+    if (filters.ignored) params.set("include_ignored", "true");
+    if (filters.stale) params.set("include_stale", "true");
+    const found = await load(`/discovered?${params}`, (r: { rows: DiscoveredRow[]; total: number }) => r);
+    setRows({ data: found.data?.rows ?? null, error: found.error });
+    setTotal(found.data?.total ?? 0);
+  }, [filters, offset]);
+  useEffect(() => { void reload(); }, [reload]);
+
+  useEffect(() => {
+    if (!canPush) return;
+    void load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"))
+      .then((list) => setAccounts(list.data ?? []));
+  }, [canPush]);
+
+  const update = (change: Partial<Filters>) => {
+    const next = { ...(filters ?? EMPTY), ...change };
+    setFilters(next);
+    setOffset(0);
+    const params = new URLSearchParams();
+    for (const key of FILTER_KEYS) if (next[key]) params.set(key, next[key]);
+    if (next.ignored) params.set("ignored", "1");
+    if (next.stale) params.set("stale", "1");
+    window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
+  };
+
+  const ignore = async (row: DiscoveredRow) => {
+    if (await apiClient.patch(`/discovered/${row.origin}/${row.id}/ignore`, { ignored: !row.ignored })) await reload();
+  };
+  // a PXE row: hand it to provisioning (the registry's state "waiting for provisioning")
+  const provision = async (row: DiscoveredRow) => {
+    if (await apiClient.patch(`/discovered-systems/${row.id}`, { status: "pending" })) await reload();
+  };
+  const install = async (row: DiscoveredRow, accountId: string) => {
+    setChoosing(null);
+    if (await apiClient.post(`/without-agent/${row.id}/push`, { credentialId: accountId, transport: "ssh" })) await reload();
+  };
+  const startInstall = (row: DiscoveredRow) => {
+    if (accounts.length === 1) void install(row, accounts[0].id);
+    else setChoosing(row.key);
+  };
+  const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
+  const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row)
+    && accounts.length > 0 && !(row.push && ["queued", "retry", "running", "awaiting_host_key", "waiting_for_agent"].includes(row.push.status));
+  const name = (row: DiscoveredRow) => row.fqdn || row.hostname || row.ip || (row.mac && formatMac(row.mac)) || row.id;
+  // a PXE row can be removed from the registry (it registers again on its next network boot)
+  const remove = async (row: DiscoveredRow) => {
+    if (!confirm(t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }))) return;
+    if (await apiClient.delete(`/discovered-systems/${row.id}`)) await reload();
+  };
+  const f = filters ?? EMPTY;
+  const filtered = FILTER_KEYS.some((key) => f[key]) || f.ignored || f.stale;
+
+  return (
+    <div className="p-6 space-y-6">
+      <PageHeader title={d("title")} description={d("description")}
+        actions={hasPermission("settings:read")
+          ? <Button size="sm" variant="outline" asChild><Link href="/settings/discovery">{d("settings")}</Link></Button>
+          : undefined} />
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput value={f.search} onChange={(value) => update({ search: value })} label={d("search")} className="w-72"
+          testId="discovered-search" />
+        <select aria-label={d("source")} className={SELECT_FIELD} value={f.source} onChange={(ev) => update({ source: ev.target.value })}
+          data-testid="discovered-source">
+          <option value="">{d("allSources")}</option>
+          {SOURCES.map((s) => <option key={s} value={s}>{d(`sources.${s}`)}</option>)}
+        </select>
+        <Input aria-label={d("os")} className="h-9 w-48" placeholder={t("discovery.ex.os")} value={f.os}
+          onChange={(ev) => update({ os: ev.target.value })} />
+        <Input aria-label={d("ou")} className="h-9 w-56" placeholder={EXAMPLES.ou} value={f.ou}
+          onChange={(ev) => update({ ou: ev.target.value })} />
+        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.ignored}
+          onChange={(ev) => update({ ignored: ev.target.checked })} />{d("showIgnored")}</label>
+        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.stale}
+          onChange={(ev) => update({ stale: ev.target.checked })} />{d("showStale")}</label>
+        {filtered && <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground"
+          onClick={() => update(EMPTY)}>{d("resetFilters")}</button>}
+        <Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button>
+      </div>
+      {canPush && accounts.length === 0 &&
+        <p className="text-sm text-muted-foreground" data-testid="discovered-no-account">{d("noInstallAccount")}</p>}
+      <LoadedList list={rows} empty={filtered ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead>{d("device")}</TableHead><TableHead>{d("sourcesColumn")}</TableHead>
+            <TableHead>{d("os")}</TableHead><TableHead>{d("address")}</TableHead><TableHead>{d("ou")}</TableHead>
+            <TableHead>{d("seen")}</TableHead><TableHead>{d("agent")}</TableHead>
+            <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {items.map((row) => (
+              <TableRow key={row.key} data-testid={`discovered-row-${row.key}`}>
+                <TableCell className="font-medium">{name(row)}
+                  {row.stale && <span className="ml-2 text-xs"><StateText tone="warn">{d("stale")}</StateText></span>}
+                  {row.ignored && <span className="ml-2 text-xs text-muted-foreground">{d("ignored")}</span>}
+                  {(row.manufacturer || row.model) &&
+                    <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    {(row.sources?.length ? row.sources : [row.source]).map((s) => (
+                      <span key={s} className="rounded-full border px-2 py-0.5 text-xs" data-testid="discovered-source-badge">
+                        {d(`sources.${s}`)}</span>
+                    ))}
+                  </div>
+                  {row.pxe_status && <div className="mt-1 text-xs text-muted-foreground">{t(`discoveredPage.status.${row.pxe_status}`)}</div>}
+                </TableCell>
+                <TableCell>{row.os_name || <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}</TableCell>
+                <TableCell className="max-w-48 truncate" title={row.ou || ""}>{row.ou || <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell className="text-xs">
+                  <div>{d("lastSeen", { date: formatDate(row.last_seen) })}</div>
+                  {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}
+                </TableCell>
+                <TableCell className="max-w-80 whitespace-normal text-xs">
+                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} /> : <span className="text-muted-foreground">-</span>}
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    {canInstall(row) && (choosing === row.key
+                      ? <select aria-label={d("installWith")} className={SELECT_FIELD} defaultValue=""
+                          onChange={(ev) => ev.target.value && void install(row, ev.target.value)}>
+                          <option value="">{d("installWith")}</option>
+                          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                        </select>
+                      : <Button size="sm" onClick={() => startInstall(row)}>{d("install")}</Button>)}
+                    {canWrite && row.origin === "pxe" && row.pxe_status === "discovered" &&
+                      <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
+                    {canWrite && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
+                      {row.ignored ? d("restore") : d("ignore")}</Button>}
+                    {canWrite && row.origin === "pxe" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
+                      onClick={() => void remove(row)}>{t("common.delete")}</Button>}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}</LoadedList>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground" data-testid="discovered-count">{d("count", { count: formatNumber(total) })}</span>
+        <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t("discovery.previous")}</Button>
+        <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>{t("discovery.next")}</Button>
+      </div>
+    </div>
+  );
+}

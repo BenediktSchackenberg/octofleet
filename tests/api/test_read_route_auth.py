@@ -29,6 +29,7 @@ READABLE = [
     "/provisioning/images",
     "/provisioning/templates",
     "/provisioning/tasks",
+    "/discovered",
 ]
 # Depend on data or on the server's file system (404, 400, 500 without ISO directory/NFS)
 OTHERS = [

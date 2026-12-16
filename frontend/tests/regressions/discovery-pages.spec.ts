@@ -1,6 +1,6 @@
 import { test, expect, type Route } from '@playwright/test';
 
-// Settings -> Discovery, Settings -> Enrollment tokens and Without agent in the house style (docs/UI-STYLE.md):
+// Settings -> Discovery, Settings -> Enrollment tokens and Fleet -> Discovered in the house style (docs/UI-STYLE.md):
 // back link to Settings, sections with a heading, grey examples in the fields, empty states, and an account edit
 // that keeps the stored password when the field stays empty. Every API answer is a fixture.
 
@@ -67,7 +67,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/client-push/settings')) return json(route, { enabled: false });
     if (path.endsWith('/client-push/jobs')) return json(route, { jobs: [] });
     if (path.endsWith('/enrollment-tokens')) return json(route, { tokens: [] });
-    if (path.includes('/without-agent')) return json(route, { hosts: [], total: 0 });
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [], total: 0 });
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
@@ -85,7 +85,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
     ['Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
-  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)']);
+  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Agent installations']);
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
@@ -156,15 +156,24 @@ test('enrollment tokens: back link, sections, example and empty state', async ({
   await expect(page.getByText('No tokens yet.')).toBeVisible();
 });
 
-test('without agent: sections, Windows push note, examples and empty state', async ({ page }) => {
-  await page.goto('/without-agent');
-  await expect(page.getByRole('heading', { level: 1, name: 'Without agent' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Discovered machines' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Client push jobs' })).toBeVisible();
-  await expect(page.getByTestId('windows-push-off')).toContainText('NTLM');
-  await expect(page.getByLabel('Install on (host)')).toHaveAttribute('placeholder', 'srv-01.example.com');
-  await expect(page.getByTestId('without-agent-empty')).toBeVisible();
-  await expect(page.getByText('No install jobs yet.')).toBeVisible();
+test('discovered: old URLs land on the one list with their filter, configuration is in Settings', async ({ page }) => {
+  await page.goto('/without-agent?source=neighbor&search=srv');
+  await expect(page).toHaveURL(/\/discovered\?source=neighbor&search=srv$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Discovered' })).toBeVisible();
+  await expect(page.getByTestId('discovered-source')).toHaveValue('neighbor');
+  await expect(page.getByTestId('discovered-empty')).toHaveText('No device matches the filters.');
+  await page.goto('/discovered-systems');
+  await expect(page).toHaveURL(/\/discovered\?source=pxe$/);
+  await expect(page.getByTestId('discovered-source')).toHaveValue('pxe');
+  await page.getByText('Reset filters').click();
+  await expect(page).toHaveURL(/\/discovered$/);
+  await expect(page.getByTestId('discovered-empty')).toHaveText(/No device without an agent found yet/);
+  // nothing configurable on the list: no account picker, no manual target - those are in Settings -> Discovery
+  await expect(page.getByLabel('Install on (host)')).toHaveCount(0);
+  await expect(page.getByTestId('discovered-no-account')).toContainText('Settings -> Discovery');
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-push-jobs').getByLabel('Install on (host)')).toHaveAttribute('placeholder', 'srv-01.example.com');
+  await expect(page.getByTestId('settings-push-jobs-empty')).toBeVisible();
 });
 
 // Loading states: a list says "Loading" until its own answer arrives - an empty state ("No accounts yet") must never
@@ -176,11 +185,18 @@ const group = { id: '00000000-0000-0000-0000-0000000000c1', name: 'Branch office
 const probe = { id: '00000000-0000-0000-0000-0000000000d1', cidr: '10.0.0.0/24', status: 'done', found: 3 };
 const token = { id: '00000000-0000-0000-0000-0000000000e1', name: 'Workstations rollout', expiresAt: null, maxUses: 5,
   currentUses: 1, isActive: true, revokedAt: null, targetGroupId: null };
-const host = { id: '00000000-0000-0000-0000-0000000000f1', source: 'ad', sources: ['ad'], hostname: 'srv-01',
-  fqdn: 'srv-01.example.com', ip: '10.0.0.21', mac: null, os_name: 'Ubuntu 24.04', ou: null,
-  last_seen: '2026-12-15T08:00:00Z', last_logon: null, pwd_last_set: null, stale: false, ignored: false, details: {} };
-const job = { id: '00000000-0000-0000-0000-0000000000f2', hostname: 'srv-01.example.com', ip: null, transport: 'ssh',
-  status: 'done', step: 'done', attempt: 1, error: null, host_fingerprint: null };
+const job = { id: '00000000-0000-0000-0000-0000000000f2', host_id: '00000000-0000-0000-0000-0000000000f1',
+  hostname: 'srv-01', fqdn: 'srv-01.example.com', ip: null, transport: 'ssh', status: 'awaiting_host_key',
+  step: 'host_key_approval', attempt: 1, error: null, host_fingerprint: 'SHA256:ExampleFingerprint',
+  created_at: '2026-12-15T08:05:00Z', updated_at: '2026-12-15T08:06:00Z' };
+const row = { key: 'host:00000000-0000-0000-0000-0000000000f1', origin: 'host', id: '00000000-0000-0000-0000-0000000000f1',
+  source: 'ad', sources: ['ad', 'neighbor'], hostname: 'srv-01', fqdn: 'srv-01.example.com', ip: '10.0.0.21',
+  mac: '02a7000000f1', os_name: 'Ubuntu 24.04', ou: 'OU=Servers,DC=example,DC=com', first_seen: '2026-12-01T08:00:00Z',
+  last_seen: '2026-12-15T08:00:00Z', last_logon: null, stale: false, ignored: false, pxe_status: null,
+  manufacturer: null, model: null, details: {}, push: job };
+const pxeRow = { ...row, key: 'pxe:00000000-0000-0000-0000-0000000000f3', origin: 'pxe', id: '00000000-0000-0000-0000-0000000000f3',
+  source: 'pxe', sources: ['pxe'], hostname: null, fqdn: null, ip: '10.0.0.30', mac: '02a7000000f3', os_name: null, ou: null,
+  pxe_status: 'discovered', manufacturer: 'Example Corp', model: 'X1', push: null };
 
 async function holdBack(page: import('@playwright/test').Page, answers: Record<string, unknown>) {
   let release!: () => void;
@@ -212,10 +228,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
+    '/client-push/jobs': { jobs: [job] },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes']) {
+    'discovery-groups', 'discovery-probes', 'settings-push-jobs']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -224,6 +241,7 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByTestId(`discovery-source-${source.id}`)).toBeVisible();
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
+  await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
   expect(await emptySeen(page)).toEqual([]);
 });
 
@@ -236,10 +254,10 @@ test('discovery settings: a failed load says so instead of "No accounts yet"', a
   await expect(page.getByTestId('discovery-probes-empty')).toBeVisible();
 });
 
-test('enrollment tokens and without agent: lists load before any empty state', async ({ page }) => {
+test('enrollment tokens and discovered: lists load before any empty state', async ({ page }) => {
   const release = await holdBack(page, {
-    '/enrollment-tokens': { tokens: [token] }, '/without-agent': { hosts: [host], total: 1 },
-    '/client-push/jobs': { jobs: [job] },
+    '/enrollment-tokens': { tokens: [token] }, '/api/v1/discovered': { rows: [row, pxeRow], total: 2 },
+    '/client-push/jobs': { jobs: [job] }, '/discovery/credentials': { credentials: [sshAccount] },
   });
   await page.goto('/settings/enrollment');
   await expect(page.getByTestId('enrollment-tokens-loading')).toBeVisible();
@@ -247,17 +265,57 @@ test('enrollment tokens and without agent: lists load before any empty state', a
   await expect(page.getByTestId(`enrollment-token-${token.id}`)).toBeVisible();
   expect(await emptySeen(page)).toEqual([]);
 
-  await page.goto('/without-agent');
-  await expect(page.getByTestId(`without-agent-host-${host.id}`)).toBeVisible();
-  await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
+  await page.goto('/discovered');
+  // one row per device: a badge per method, first and last seen, the install state inline
+  const hostRow = page.getByTestId(`discovered-row-${row.key}`);
+  await expect(hostRow.getByTestId('discovered-source-badge')).toHaveText(['AD', 'Neighbor']);
+  await expect(hostRow).toContainText('first ');
+  await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('Host key needs approval');
+  await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('SHA256:ExampleFingerprint');
+  await expect(hostRow.getByRole('button', { name: 'Approve SSH host key' })).toBeVisible();
+  // an active installation: no second Install
+  await expect(hostRow.getByRole('button', { name: 'Install agent' })).toHaveCount(0);
+  const registryRow = page.getByTestId(`discovered-row-${pxeRow.key}`);
+  await expect(registryRow.getByTestId('discovered-source-badge')).toHaveText(['PXE']);
+  await expect(registryRow).toContainText('Example Corp X1');
+  await expect(registryRow.getByRole('button', { name: 'Provision' })).toBeVisible();
+  await expect(page.getByTestId('discovered-count')).toHaveText('2 devices');
   expect(await emptySeen(page)).toEqual([]);
+
+  // the installations are on the Jobs page too
+  await page.goto('/jobs');
+  await expect(page.getByTestId('jobs-push-jobs').getByTestId(`push-job-${job.id}`)).toContainText('srv-01.example.com');
 });
 
-test('without agent: a failed load shows the error, not "no machines"', async ({ page }) => {
-  await page.route((url) => url.pathname.includes('/api/') && url.pathname.endsWith('/without-agent'), (route) => json(route, { detail: 'timeout' }, 504));
-  await page.goto('/without-agent');
-  await expect(page.getByTestId('without-agent-error')).toHaveText('Could not load: timeout');
-  await expect(page.getByTestId('without-agent-empty')).toHaveCount(0);
+test('discovered: a failed load shows the error, not "no devices"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { detail: 'timeout' }, 504));
+  await page.goto('/discovered');
+  await expect(page.getByTestId('discovered-error')).toHaveText('Could not load: timeout');
+  await expect(page.getByTestId('discovered-empty')).toHaveCount(0);
+});
+
+test('discovered: ignore a row and install with the chosen account', async ({ page }) => {
+  const calls: string[] = [];
+  const free = { ...row, push: null };
+  await page.route((url) => url.pathname.includes('/api/v1/discovered') || url.pathname.includes('/push')
+    || url.pathname.endsWith('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/discovery/credentials')) {
+      return json(route, { credentials: [sshAccount, { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Second' }] });
+    }
+    if (request.method() !== 'GET') calls.push(`${request.method()} ${path} ${request.postData() ?? ''}`);
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
+    return json(route, { ok: true }, request.method() === 'POST' ? 202 : 200);
+  });
+  await page.goto('/discovered');
+  const line = page.getByTestId(`discovered-row-${free.key}`);
+  await line.getByRole('button', { name: 'Ignore' }).click();
+  await expect.poll(() => calls[0]).toBe(`PATCH /api/v1/discovered/host/${free.id}/ignore {"ignored":true}`);
+  await line.getByRole('button', { name: 'Install agent' }).click();
+  await line.getByLabel('Install with account').selectOption({ label: 'Second' });
+  await expect.poll(() => calls[1]).toBe(
+    `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a3","transport":"ssh"}`);
 });
 
 test('discovery settings: an internal CA is added under Trusted certificates and listed', async ({ page }) => {

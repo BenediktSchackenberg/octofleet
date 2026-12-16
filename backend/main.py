@@ -65,6 +65,7 @@ import cluster_window
 import cpu_inventory
 import deployment_report
 import device_notifications
+import discovered
 import discovered_systems
 import enrollment_tokens
 import event_counts
@@ -251,6 +252,7 @@ async def lifespan(app: FastAPI):
     await enrollment_tokens.ensure_schema(db_pool)
     await agentless_discovery.ensure_schema(db_pool)
     await client_push.ensure_schema(db_pool)
+    await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
     await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
@@ -538,6 +540,7 @@ app.include_router(device_notifications_router)
 app.include_router(nodes_router)
 app.include_router(agentless_discovery.router)
 app.include_router(client_push.router)
+app.include_router(discovered.router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
 app.include_router(dashboard_router)

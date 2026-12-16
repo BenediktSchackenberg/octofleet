@@ -1,0 +1,44 @@
+"use client";
+
+import { apiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime } from "@/lib/format";
+import { StateText } from "@/components/ui/facts";
+import { Button } from "@/components/ui/button";
+
+export type PushJob = { id: string; status: string; step: string; attempt: number; error: string | null;
+  host_fingerprint: string | null; transport: string; updated_at?: string | null };
+
+const PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent", "succeeded", "failed"];
+const TONE: Record<string, "good" | "bad" | "warn" | undefined> = { succeeded: "good", failed: "bad", awaiting_host_key: "warn", retry: "warn" };
+
+/**
+ * A push job's state where the device is listed (Discovered row, Settings -> Discovery, Jobs): the state, its step and
+ * attempt, the error, and the two actions it may need - approve the SSH host key (typed fingerprint) or retry now.
+ */
+export function PushState({ job, canPush, onChanged }: { job: PushJob; canPush: boolean; onChanged: () => void | Promise<void> }) {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
+  const state = PUSH_STATES.includes(job.status) ? d(`push.${job.status}`) : job.status;
+  const trust = async () => {
+    if (!job.host_fingerprint) return;
+    const entered = window.prompt(t("discovery.confirmFingerprint"));
+    if (entered !== job.host_fingerprint) return;
+    if (await apiClient.post(`/client-push/jobs/${job.id}/approve-host-key`, { fingerprint: entered })) await onChanged();
+  };
+  const retry = async () => {
+    if (await apiClient.post(`/client-push/jobs/${job.id}/retry`, {})) await onChanged();
+  };
+  return (
+    <div data-testid={`push-state-${job.id}`} className="space-y-1">
+      <div><StateText tone={TONE[job.status]}>{state}</StateText>
+        <span className="text-muted-foreground"> - {job.step}{job.attempt > 1 ? `, ${d("attempt", { n: job.attempt })}` : ""}</span></div>
+      {job.updated_at && <div className="text-muted-foreground">{formatDateTime(job.updated_at)}</div>}
+      {job.error && <div><StateText tone="bad">{job.error}</StateText></div>}
+      {job.status === "awaiting_host_key" && job.host_fingerprint && <div className="break-all font-mono">{job.host_fingerprint}</div>}
+      {canPush && job.status === "awaiting_host_key" && <Button size="sm" onClick={() => void trust()}>{t("discovery.trustHostKey")}</Button>}
+      {canPush && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" &&
+        <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
+    </div>
+  );
+}
