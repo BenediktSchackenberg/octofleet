@@ -308,15 +308,25 @@ LINKED_OF = f"""(
                'interface', l.details->>'interface', 'reportingNodeId', rn.id, 'reportingNode', rn.hostname,
                'service', l.details->>'service', 'banner', l.details->'ssh'->>'banner')
            ORDER BY l.source, l.last_seen DESC)
-      FROM (SELECT * FROM discovery_hosts linked
-             WHERE (r.origin = 'host' AND linked.id = r.id)
-                OR (r.mac IS NOT NULL AND linked.mac = r.mac)
-                OR (r.ip IS NOT NULL AND linked.ip = r.ip)
-                OR (r.fqdn IS NOT NULL AND lower(linked.fqdn) = lower(r.fqdn))
-                OR (r.source = 'ad' AND r.fqdn IS NOT NULL AND r.ip IS NULL AND NOT (r.details ? 'ipConflict')
-                    AND COALESCE(r.details->'dns'->>'status', '') <> 'ok' AND linked.source = 'neighbor'
-                    AND linked.details->'ptr'->>'name' = lower(r.fqdn))
-             ORDER BY linked.last_seen DESC LIMIT {LINKED_MAX}) l
+      -- one branch per key, each on its own index (id, mac, ip, lower(fqdn), the PTR name): as one OR with ORDER BY
+      -- last_seen LIMIT, PostgreSQL walked the last_seen index and filtered every row, for each row of the page
+      FROM (SELECT * FROM (
+              SELECT DISTINCT ON (u.id) u.* FROM (
+                  SELECT linked.* FROM discovery_hosts linked WHERE r.origin = 'host' AND linked.id = r.id
+                  UNION ALL
+                  SELECT linked.* FROM discovery_hosts linked WHERE r.mac IS NOT NULL AND linked.mac = r.mac
+                  UNION ALL
+                  SELECT linked.* FROM discovery_hosts linked WHERE r.ip IS NOT NULL AND linked.ip = r.ip
+                  UNION ALL
+                  SELECT linked.* FROM discovery_hosts linked
+                   WHERE r.fqdn IS NOT NULL AND linked.fqdn IS NOT NULL AND lower(linked.fqdn) = lower(r.fqdn)
+                  UNION ALL
+                  SELECT linked.* FROM discovery_hosts linked
+                   WHERE r.source = 'ad' AND r.fqdn IS NOT NULL AND r.ip IS NULL AND NOT (r.details ? 'ipConflict')
+                     AND COALESCE(r.details->'dns'->>'status', '') <> 'ok' AND linked.source = 'neighbor'
+                     AND linked.details->'ptr'->>'name' IS NOT NULL AND linked.details->'ptr'->>'name' = lower(r.fqdn)
+              ) u ORDER BY u.id) one
+             ORDER BY one.last_seen DESC LIMIT {LINKED_MAX}) l
       LEFT JOIN nodes rn ON rn.node_id = l.details->>'reportingNode')"""
 # the PXE registry saw it too (by MAC)
 PXE_OF = "EXISTS (SELECT 1 FROM pxe_mac WHERE r.origin = 'pxe' OR v = r.mac)"

@@ -289,6 +289,28 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
                          (str(node), "SRV-01", "Ethernet", "02a700000e20"))
         self.assertEqual((await self.listing(search="10.77.5.20"))["total"], 1)  # no second row for the neighbor
 
+    async def test_an_ad_row_without_an_address_lists_the_neighbor_its_ptr_names(self):
+        """The forward lookup of PTR-PC failed, so its AD row has no address; a neighbor whose PTR names it is listed
+        with it (each key of the linked rows is its own indexed branch - see LINKED_OF)."""
+        await self.start()
+        await self.ad_computer("PTR-PC", "Windows 11 Enterprise", 1)
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac, ip, details) VALUES
+                ('neighbor:02a700000061', 'neighbor', '02a700000061', '10.0.0.61',
+                 '{"interface": "Ethernet", "ptr": {"status": "name", "name": "ptr-pc.example.com"}}'),
+                ('neighbor:02a700000062', 'neighbor', '02a700000062', '10.0.0.62',
+                 '{"interface": "Ethernet", "ptr": {"status": "name", "name": "other-pc.example.com"}}')""")
+
+        async def resolve(name):
+            raise dns.resolver.NXDOMAIN()
+        await discovery_names.resolve_ad_names(self.pool, resolve)
+        rows = (await self.listing(search="ptr-pc", include_stale=True))["rows"]
+        ad = [r for r in rows if r["source"] == "ad"][0]
+        self.assertIsNone(ad["ip"])
+        linked = {(item["source"], item["mac"], item["ptr"]) for item in ad["linked"]}
+        self.assertIn(("neighbor", "02a700000061", "ptr-pc.example.com"), linked)
+        self.assertNotIn("02a700000062", {item["mac"] for item in ad["linked"]})
+
     async def ad_computer(self, name, os_name, logon_days):
         async with self.pool.acquire() as conn:
             source = await conn.fetchval("SELECT id FROM discovery_sources LIMIT 1") or await conn.fetchval(
