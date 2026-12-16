@@ -51,6 +51,8 @@ class RetentionTarget:
     kind: str = "hypertable"
     # kind "rows": the index on time_column the batches use; without it the purge waits
     time_index: str = ""
+    # kind "rows": which rows may go at all (code, never from a request), e.g. finished jobs only
+    where: str = ""
 
 
 TARGETS: dict[str, RetentionTarget] = {t.category: t for t in (
@@ -61,6 +63,18 @@ TARGETS: dict[str, RetentionTarget] = {t.category: t for t in (
     RetentionTarget("hardware_changes", "hardware_changes", "time", 365, None, "node_id", "time DESC", 7),
     RetentionTarget("windows_event_log", "eventlog_entries", "event_time", 90, None, "", "", 0,
                     kind="rows", time_index="idx_eventlog_event_time"),
+    # discovery (docs/agentless-discovery.md#data-protection-gdpr): devices and PXE systems not seen for the
+    # period, finished agent installations and probe runs
+    RetentionTarget("discovered_devices", "discovery_hosts", "last_seen", 180, None, "", "", 0,
+                    kind="rows", time_index="discovery_hosts_last_seen_idx"),
+    RetentionTarget("pxe_systems", "discovered_systems", "last_seen", 180, None, "", "", 0,
+                    kind="rows", time_index="idx_discovered_systems_last_seen",
+                    where="COALESCE(status, 'discovered') NOT IN ('pending', 'provisioning')"),
+    RetentionTarget("agent_installations", "client_push_jobs", "updated_at", 365, None, "", "", 0,
+                    kind="rows", time_index="client_push_jobs_updated_idx", where="status IN ('succeeded', 'failed')"),
+    RetentionTarget("discovery_probe_runs", "discovery_probe_jobs", "created_at", 365, None, "", "", 0,
+                    kind="rows", time_index="discovery_probe_jobs_created_idx",
+                    where="status IN ('completed', 'failed', 'cancelled', 'timed_out')"),
 )}
 
 # Purge of plain tables: rows per DELETE, the pause between batches, the first run after startup
@@ -324,8 +338,10 @@ async def _index_exists(conn, name: str) -> bool:
 
 async def _rows_status(conn, target: RetentionTarget) -> dict:
     """A plain table: its size, its oldest row (through the time index - none read without it) and
-    the last purge"""
-    indexed = await _index_exists(conn, target.time_index)
+    the last purge. A table created by its module at startup (discovery) may not exist yet: then it
+    has no size and no index, and the purge waits for the index like after an upgrade."""
+    exists = await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", f"public.{target.table}")
+    indexed = exists and await _index_exists(conn, target.time_index)
     # identifiers come from TARGETS (code), never from the request
     oldest = await conn.fetchval(
         f"SELECT {target.time_column} FROM {target.table} ORDER BY {target.time_column} LIMIT 1") if indexed else None
@@ -333,7 +349,7 @@ async def _rows_status(conn, target: RetentionTarget) -> dict:
         "SELECT last_purge_at, last_purge_deleted FROM retention_config WHERE category = $1", target.category)
     return {
         "applied": True,
-        "size_bytes": await conn.fetchval("SELECT pg_total_relation_size($1::regclass)", target.table),
+        "size_bytes": await conn.fetchval("SELECT pg_total_relation_size($1::regclass)", target.table) if exists else None,
         "oldest": oldest,
         "jobs": [],
         "index_ready": indexed,
@@ -369,6 +385,7 @@ async def purge_rows(pool, target: RetentionTarget, *, batch: int = PURGE_BATCH,
                     f"""DELETE FROM {target.table} WHERE id IN (
                             SELECT id FROM {target.table}
                             WHERE {target.time_column} < now() - make_interval(days => $1)
+                              {"AND " + target.where if target.where else ""}
                             ORDER BY {target.time_column} LIMIT $2)""",
                     keep, batch)
                 count = int(result.split()[-1]) if result and result.split()[-1].isdigit() else 0

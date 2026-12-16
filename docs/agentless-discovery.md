@@ -1259,29 +1259,47 @@ not understand this property.
 
 ## Data protection (GDPR)
 
-Discovery stores machine data, not personal data: host name, FQDN, OS, OU, AD object GUID,
-`lastLogonTimestamp` / `pwdLastSet` (when the computer account logged on or changed its password,
-not a user), and for neighbors and probes IP and MAC addresses. No user names, no logon history,
-no group memberships. Account passwords are encrypted and never returned or logged; error
-messages never contain the account name or the raw LDAP answer. A full AD scan removes computers
-that left the source; ignored entries stay until deleted. Neighbor and probe entries are kept
-until removed - if a machine can be assigned to one person (a personal laptop), its MAC and IP
-address are personal data, so enable passive discovery only for groups that need it and document
-it in your record of processing activities.
+Discovery stores machine data, not data about people: no user names, no logon history, no group memberships,
+no traffic. Some machine data can still be personal data in the GDPR's sense when a device belongs to one
+person (a personal laptop, a phone in the office network):
+
+| Data | Kept by | Can be personal when | Minimise with |
+|---|---|---|---|
+| Host name, FQDN, OS, OU, AD object GUID, `lastLogonTimestamp` / `pwdLastSet` of the computer account | AD | the computer is named after its user (`jdoe-laptop`) | AD sources only for server OUs (base DNs) |
+| IP and MAC address, MAC vendor | neighbor reports, probe | a device is used by one person; a MAC identifies the device even when it is randomised per network | passive discovery only for server groups; probes only of infrastructure subnets; ignore rules |
+| Reverse DNS (PTR) name, SSH banner | probe | the PTR name names a person | as above |
+| Page titles, server headers, certificate names, Redfish vendor/product, SNMP sysDescr/sysName | fingerprinting | a certificate or sysName names a person | fingerprint only infrastructure subnets |
+| Push job: target, steps, who queued it | client push | the user who queued it (an administrator: audit purpose) | retention below |
+
+**Retention** (Settings → Retention, like every other data type): *Discovered devices* not seen again for 180
+days, *PXE systems* not seen for 180 days (not while being provisioned), finished *Agent installations* and
+*Subnet probe runs* after 365 days are deleted, in batches through a time index once a day. A full AD scan
+also removes computers that left the source the same day. Each period can be changed (1 to 3650 days) or put on
+legal hold. On an upgrade the four categories wait until an administrator activates them on that page (as every
+data type a release adds); on a new installation they apply at once. A row ignored by hand goes with the rest
+when it is not seen for the period and comes back if it appears again; an ignore rule stays.
+
+**A switch per method.** Passive discovery (per agent group), the subnet probe, fingerprinting and SNMP, each AD
+source and client push are separate switches, all off on a new installation; turn on only what your purpose
+needs and document it in your record of processing activities (Art. 30 GDPR). The two reference data downloads
+(public lists, nothing about your devices is sent) are on by default and have their own switches too.
+
+**Who sees it.** Only users with `discovery:read` (see [Permissions](#permissions)); every change (settings,
+accounts, rules, ignoring, probes, pushes) is in the audit log with the user, never with a secret.
+
+**Logs.** The backend log and the method status rows hold counts and error reasons only - never device names,
+MAC or IP addresses of rows, user names, passwords or keys; errors never contain the account name or the raw
+LDAP answer. Account passwords, SSH private keys and the SNMP account are encrypted with the discovery key and
+never returned by the API.
+
+**Works council.** Discovery records which devices exist, not what people do. The *last seen* time of a
+personal device in a neighbor table can still show when it was in the network; in Germany such a technical
+facility can fall under co-determination (§ 87 (1) no. 6 BetrVG). Limit passive discovery to server groups, or
+agree the scope and the retention period with the works council before enabling it for client networks.
+
 The end-of-life dates and the MAC vendor listings are public reference data; downloading them sends nothing about the
-installation or its devices (only product names and the listing paths).
-Fingerprinting stores what devices answer: page titles, server headers, certificate names, Redfish vendor and
-product, and SNMP sysDescr/sysName. A certificate name or sysName can contain a person's name on a personal device;
-fingerprint only subnets of infrastructure, keep client and guest networks out, and use ignore rules for anything
-personal that slips in. Probe rows are kept until removed.
-MAC addresses of personal devices (a laptop, a phone) can appear in neighbor reports and in the server's neighbor
-table, and identify a person's device even when the MAC is randomised per network: they follow the same retention
-and ignore rules as every row - ignore such devices, or limit passive discovery to server groups. The vendor lookup
-happens locally; no MAC leaves the server.
-The subnet probe also keeps each hit's SSH banner (the SSH software and its version) and its reverse DNS name.
-A PTR name can name a person (`jdoe-laptop.example.com`); it comes from your own DNS, is shown only to users
-with `discovery:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts
-and error reasons only, never device names, user names or secrets.
+installation or its devices (only product names and the listing paths). The vendor lookup happens locally; no MAC
+leaves the server.
 
 **Client push keys.** An account stores its key pair (the private key encrypted), its `from=` addresses and who
 created or rotated it (audit log, without key material). A push job stores the target, its steps and whether

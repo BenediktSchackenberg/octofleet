@@ -3224,6 +3224,22 @@
       "windows_event_log": {
         "title": "Windows-Ereignisprotokoll",
         "description": "Fehler, Warnungen und ausgewählte Ereignisse aus den Protokollen System, Anwendung und Sicherheit der Windows-Nodes - Seite Ereignisse"
+      },
+      "discovered_devices": {
+        "title": "Gefundene Geräte",
+        "description": "Ohne Agent gefundene Geräte (AD, Nachbartabellen, Probes), die so lange nicht mehr gesehen wurden: MAC, IP, Namen, Belege - Flotte → Entdeckt"
+      },
+      "pxe_systems": {
+        "title": "PXE-Systeme",
+        "description": "Netzwerkstarts, die so lange nicht mehr gesehen wurden (nicht während einer Bereitstellung) - Flotte → Entdeckt"
+      },
+      "agent_installations": {
+        "title": "Agent-Installationen",
+        "description": "Abgeschlossene Client-Push-Jobs (erfolgreich oder fehlgeschlagen) mit ihren Schritten - Jobs"
+      },
+      "discovery_probe_runs": {
+        "title": "Subnetz-Probe-Läufe",
+        "description": "Fertige, fehlgeschlagene, abgebrochene oder gestoppte Subnetz-Probes mit ihren Zahlen - Discovery-Einstellungen"
       }
     }
   },

@@ -74,6 +74,8 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS client_push_jobs_credential_idx ON client_push_jobs (credential_id);
             CREATE INDEX IF NOT EXISTS client_push_due_idx ON client_push_jobs (next_attempt_at)
                 WHERE status IN ('queued', 'retry', 'waiting_for_agent');
+            -- retention (Settings -> Retention): finished installations by age
+            CREATE INDEX IF NOT EXISTS client_push_jobs_updated_idx ON client_push_jobs (updated_at);
             CREATE TABLE IF NOT EXISTS client_push_host_keys (
                 hostname text PRIMARY KEY, public_key text NOT NULL,
                 fingerprint text NOT NULL, approved_by text, approved_at timestamptz NOT NULL DEFAULT now()

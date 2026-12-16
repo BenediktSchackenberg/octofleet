@@ -3224,6 +3224,22 @@
       "windows_event_log": {
         "title": "Windows Event Log",
         "description": "Errors, warnings and selected events of the Windows nodes' System, Application and Security logs - Events page"
+      },
+      "discovered_devices": {
+        "title": "Discovered devices",
+        "description": "Devices found without an agent (AD, neighbor tables, probes) that were not seen again for this time: MAC, IP, names, evidence - Fleet → Discovered"
+      },
+      "pxe_systems": {
+        "title": "PXE systems",
+        "description": "Network boots that were not seen again for this time (not while provisioning) - Fleet → Discovered"
+      },
+      "agent_installations": {
+        "title": "Agent installations",
+        "description": "Finished client push jobs (succeeded or failed) with their steps - Jobs"
+      },
+      "discovery_probe_runs": {
+        "title": "Subnet probe runs",
+        "description": "Finished, failed, cancelled or stopped subnet probes with their counts - Settings → Discovery"
       }
     }
   },

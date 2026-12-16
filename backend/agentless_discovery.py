@@ -164,6 +164,9 @@ async def ensure_schema(pool):
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS concurrency integer NOT NULL DEFAULT 20;
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS max_run_minutes integer NOT NULL DEFAULT 240;
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS exclude cidr[] NOT NULL DEFAULT '{}';
+            -- retention (Settings -> Retention): devices not seen, probe runs by age
+            CREATE INDEX IF NOT EXISTS discovery_hosts_last_seen_idx ON discovery_hosts (last_seen);
+            CREATE INDEX IF NOT EXISTS discovery_probe_jobs_created_idx ON discovery_probe_jobs (created_at);
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_start time;
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_end time;
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_days integer[];

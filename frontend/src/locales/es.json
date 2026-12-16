@@ -3224,6 +3224,22 @@
       "windows_event_log": {
         "title": "Registro de eventos de Windows",
         "description": "Errores, advertencias y eventos seleccionados de los registros Sistema, Aplicación y Seguridad de los nodos Windows - página Eventos"
+      },
+      "discovered_devices": {
+        "title": "Dispositivos detectados",
+        "description": "Dispositivos encontrados sin agente (AD, tablas de vecinos, sondeos) que no se han vuelto a ver en este tiempo: MAC, IP, nombres, evidencias - Flota → Descubiertos"
+      },
+      "pxe_systems": {
+        "title": "Sistemas PXE",
+        "description": "Arranques por red que no se han vuelto a ver en este tiempo (no durante un aprovisionamiento) - Flota → Descubiertos"
+      },
+      "agent_installations": {
+        "title": "Instalaciones del agente",
+        "description": "Trabajos de instalación remota terminados (correctos o fallidos) con sus pasos - Trabajos"
+      },
+      "discovery_probe_runs": {
+        "title": "Ejecuciones de sondeo de subred",
+        "description": "Sondeos de subred terminados, fallidos, cancelados o detenidos con sus recuentos - Configuración de descubrimiento"
       }
     }
   },
