@@ -98,8 +98,8 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
   await expect(page.getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
-  await expect(page.getByTestId(`discovery-source-result-${source.id}`)).toHaveText(
-    '58 computers - full scan, 10 s, dc02.example.com - 3 new, 1 removed');
+  await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div')).toHaveText(
+    ['58 computers - full scan, 10 s', 'dc02.example.com - 3 new, 1 removed']);
   await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
   // a skipped DC is named with its reason; a DC without a certificate links the no-CA way (docs section (c))
   await expect(page.getByTestId(`discovery-source-skipped-${source.id}`)).toContainText('skipped: dc03.example.com');
@@ -261,6 +261,14 @@ test('discovery settings: an internal CA is added under Trusted certificates and
   await expect(block.getByTestId('discovery-certificate-result')).toContainText('Added CA O=Example,CN=Example Issuing CA');
   expect(posted).toEqual({ pem: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----' });
   await expect(block.getByTestId(`discovery-certificate-${certificate.id}`)).toContainText('AB:AB:AB');
+});
+
+test('discovery settings: a scan under a second reads "<1 s", never "0 s"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
+    { ...source, last_result: { ...source.last_result, full: false, durationSeconds: 0.3 } }] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div').first()).toHaveText(
+    '58 computers - changes only (delta), <1 s');
 });
 
 test('discovery settings: three trust cases, a pinned DC certificate that expires soon is amber', async ({ page }) => {

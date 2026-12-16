@@ -313,10 +313,10 @@ runs only on that DC, and when another DC answers, that scan is a full scan and 
 The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden ones for
 review.
 
-Each source row shows what its last scan did, e.g. *58 computers - full scan, 10 s,
-dc02.example.com - 3 new, 1 removed*: the computers found, full or delta, how long it took, the DC
-that answered, how many were new and how many a full scan removed (a delta scan removes none),
-then the skipped DCs, if any.
+Each source row shows what its last scan did, e.g. *58 computers - full scan, 10 s* and below it
+*dc02.example.com - 3 new, 1 removed*: the computers found, full or delta, how long it took (*<1 s*
+under a second), the DC that answered, how many were new and how many a full scan removed (a delta
+scan removes none), then the skipped DCs, if any.
 
 ### Troubleshooting
 

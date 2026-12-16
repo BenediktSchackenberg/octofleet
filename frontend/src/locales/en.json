@@ -7641,7 +7641,7 @@
     "editSource": "Edit source {name}",
     "saveSource": "Save source",
     "editSourceNote": "Preview checks the changed source before you save. A new domain, pinned DC, base DN, scope or filter makes the next scan a full one.",
-    "scanResult": "{count} computers - {kind}, {seconds} s, {dc}",
+    "scanResult": "{count} computers - {kind}, {duration}",
     "fullScan": "full scan",
     "deltaScan": "changes only (delta)",
     "scanChanges": "{added} new, {removed} removed",

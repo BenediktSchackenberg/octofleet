@@ -29,6 +29,10 @@ export type Source = { id: string; name: string; domain: string | null; host: st
  * Settings -> Discovery -> Active Directory -> Sources, after the read accounts: one table (state, last scan, the last error in words) and the
  * form for a new source; Preview counts the computers a source would find before it is saved or switched on.
  */
+/** A scan's duration as the source row shows it: "<1 s" under a second (never "0 s"), else whole seconds */
+export const scanDuration = (seconds: number | null | undefined) =>
+  seconds == null ? "-" : seconds < 1 ? "<1 s" : `${Math.round(seconds)} s`;
+
 export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   sources: Loaded<Source[]>; accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>;
 }) {
@@ -129,13 +133,21 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                   {source.base_dns.map((dn) => <div key={dn} className="truncate" title={dn}>{dn}</div>)}</TableCell>
                 <TableCell>{source.running ? <StateText tone="warn">{d("running")}</StateText>
                   : source.enabled ? <StateText tone="good">{d("enabled")}</StateText> : d("disabled")}</TableCell>
-                <TableCell className="max-w-96 whitespace-normal">
-                  {source.last_run_at ? formatDateTime(source.last_run_at) : <span className="text-muted-foreground">{d("never")}</span>}
-                  {source.last_result && <div className="text-xs text-muted-foreground" data-testid={`discovery-source-result-${source.id}`}>
-                    {d("scanResult", { count: source.last_result.computers,
-                      kind: source.last_result.full ? d("fullScan") : d("deltaScan"),
-                      seconds: Math.round(source.last_result.durationSeconds), dc: source.last_result.dc })}
-                    {" - "}{d("scanChanges", { added: source.last_result.new, removed: source.last_result.removed })}</div>}
+                {/* the last scan in short lines that do not break inside: when, what (computers, full or delta, how
+                    long), then which DC answered and what changed - a long DC name is cut with its full text on hover */}
+                <TableCell className="max-w-80 whitespace-normal">
+                  <div className="whitespace-nowrap">
+                    {source.last_run_at ? formatDateTime(source.last_run_at) : <span className="text-muted-foreground">{d("never")}</span>}</div>
+                  {source.last_result && (() => {
+                    const result = source.last_result;
+                    const where = `${result.dc ? `${result.dc} - ` : ""}${d("scanChanges", { added: result.new, removed: result.removed })}`;
+                    return (
+                      <div className="text-xs text-muted-foreground" data-testid={`discovery-source-result-${source.id}`}>
+                        <div className="whitespace-nowrap">{d("scanResult", { count: result.computers,
+                          kind: result.full ? d("fullScan") : d("deltaScan"), duration: scanDuration(result.durationSeconds) })}</div>
+                        <div className="truncate" title={where}>{where}</div>
+                      </div>);
+                  })()}
                   {source.certificate_expires && <div className="text-xs" data-testid="discovery-source-certificate">
                     <StateText tone="warn">{d("sourceCertificateExpires", { date: formatDate(source.certificate_expires) })}</StateText></div>}
                   {source.last_error && <div className="text-xs" data-testid="discovery-source-error">

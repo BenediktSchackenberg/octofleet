@@ -7641,7 +7641,7 @@
     "editSource": "Quelle {name} bearbeiten",
     "saveSource": "Quelle speichern",
     "editSourceNote": "Die Vorschau prüft die geänderte Quelle vor dem Speichern. Eine neue Domäne, ein neuer fester DC, Basis-DN, Bereich oder Filter macht den nächsten Scan zu einem vollständigen.",
-    "scanResult": "{count} Computer - {kind}, {seconds} s, {dc}",
+    "scanResult": "{count} Computer - {kind}, {duration}",
     "fullScan": "vollständiger Scan",
     "deltaScan": "nur Änderungen (Delta)",
     "scanChanges": "{added} neu, {removed} entfernt",
