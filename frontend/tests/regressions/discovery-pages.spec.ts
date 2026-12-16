@@ -14,9 +14,13 @@ const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example doma
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
 
 let patched: Record<string, unknown> | null = null;
+let posted: Record<string, unknown> | null = null;
+const certificate = { id: '00000000-0000-0000-0000-0000000000c9', subject: 'O=Example,CN=Example Issuing CA',
+  issuer: 'O=Example,CN=Example Root CA', notAfter: '2030-06-30T00:00:00Z', fingerprint: 'ab'.repeat(32) };
 
 test.beforeEach(async ({ page }) => {
   patched = null;
+  posted = null;
   await page.addInitScript((account) => {
     localStorage.setItem('token', 'synthetic-review-token');
     localStorage.setItem('user', JSON.stringify(account));
@@ -34,6 +38,11 @@ test.beforeEach(async ({ page }) => {
     }
     if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [account] });
     if (path.endsWith('/discovery/sources')) return json(route, { sources: [source] });
+    if (path.endsWith('/discovery/trusted-certificates') && request.method() === 'POST') {
+      posted = request.postDataJSON();
+      return json(route, { added: [certificate], alreadyTrusted: 0 }, 201);
+    }
+    if (path.endsWith('/discovery/trusted-certificates')) return json(route, { certificates: posted ? [certificate] : [] });
     if (path.endsWith('/discovery/neighbor-groups')) return json(route, { groupIds: [] });
     if (path.endsWith('/discovery/probes')) return json(route, { enabled: false, jobs: [] });
     if (path.endsWith('/client-push/settings')) return json(route, { enabled: false });
@@ -56,7 +65,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
     ['Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
-  await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Sources']);
+  await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
   await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)']);
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
@@ -148,10 +157,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
   const release = await holdBack(page, {
     '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
-    '/discovery/neighbor-groups': { groupIds: [group.id] },
+    '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
   });
   await page.goto('/settings/discovery');
-  for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-sources', 'discovery-groups', 'discovery-probes']) {
+  for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
+    'discovery-groups', 'discovery-probes']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -194,4 +204,16 @@ test('without agent: a failed load shows the error, not "no machines"', async ({
   await page.goto('/without-agent');
   await expect(page.getByTestId('without-agent-error')).toHaveText('Could not load: timeout');
   await expect(page.getByTestId('without-agent-empty')).toHaveCount(0);
+});
+
+test('discovery settings: an internal CA is added under Trusted certificates and listed', async ({ page }) => {
+  await page.goto('/settings/discovery');
+  const block = page.getByTestId('discovery-certificates');
+  await expect(block.getByTestId('discovery-certificates-empty')).toHaveText(/Only public CAs are trusted/);
+  await expect(block.getByLabel('Certificate (PEM)')).toHaveAttribute('placeholder', /BEGIN CERTIFICATE/);
+  await block.getByLabel('Certificate (PEM)').fill('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
+  await block.getByRole('button', { name: 'Add certificate' }).click();
+  await expect(block.getByTestId('discovery-certificate-result')).toContainText('Added O=Example,CN=Example Issuing CA');
+  expect(posted).toEqual({ pem: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----' });
+  await expect(block.getByTestId(`discovery-certificate-${certificate.id}`)).toContainText('AB:AB:AB');
 });

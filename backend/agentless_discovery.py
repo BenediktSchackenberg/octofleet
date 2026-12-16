@@ -5,7 +5,6 @@ import ipaddress
 import json
 import os
 import re
-import ssl
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -14,7 +13,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-import discovery_errors
+import discovery_trust
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -90,6 +89,21 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_started_at timestamptz")
         await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
+        # certificates LDAPS trusts besides the image's public CAs: the internal CA the DCs' certificates chain
+        # to. Public certificates, not secrets. Also in schema-full.sql.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discovery_trusted_certificates (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), fingerprint text NOT NULL UNIQUE,
+                subject text NOT NULL, issuer text NOT NULL, not_after timestamptz NOT NULL, pem text NOT NULL,
+                created_by text, created_at timestamptz NOT NULL DEFAULT now()
+            )
+        """)
+
+
+async def trusted_pem(conn) -> str | None:
+    """The trusted certificates as one PEM text for an LDAPS connection; None without any."""
+    rows = await conn.fetch("SELECT pem FROM discovery_trusted_certificates ORDER BY created_at")
+    return "\n".join(row["pem"] for row in rows) or None
 
 
 # An AD read account binds with a simple bind inside LDAPS, by its UPN (svc-octofleet@example.com). NTLM
@@ -194,6 +208,63 @@ async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_
     return {"status": "deleted"}
 
 
+def certificate_row(r) -> dict:
+    return {"id": str(r["id"]), "subject": r["subject"], "issuer": r["issuer"], "notAfter": r["not_after"],
+            "fingerprint": r["fingerprint"], "createdBy": r["created_by"], "createdAt": r["created_at"]}
+
+
+@router.get("/discovery/trusted-certificates")
+async def list_trusted_certificates(db: asyncpg.Pool = Depends(get_db),
+                                    _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, subject, issuer, not_after, fingerprint, created_by, created_at
+              FROM discovery_trusted_certificates ORDER BY subject
+        """)
+    return {"certificates": [certificate_row(r) for r in rows]}
+
+
+class TrustedCertificateCreate(BaseModel):
+    pem: str = Field(min_length=1, max_length=discovery_trust.MAX_PEM_BYTES)
+
+
+@router.post("/discovery/trusted-certificates", status_code=201)
+async def add_trusted_certificates(body: TrustedCertificateCreate, db: asyncpg.Pool = Depends(get_db),
+                                   user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Adds the CA certificates in a PEM text (one, or a chain); each must be a CA and not expired. A certificate
+    that is already trusted (same SHA-256 fingerprint) is counted, not added twice."""
+    try:
+        certificates = [discovery_trust.describe(c) for c in discovery_trust.parse_certificates(body.pem)]
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    added = []
+    async with db.acquire() as conn, conn.transaction():
+        for cert in certificates:
+            row = await conn.fetchrow("""
+                INSERT INTO discovery_trusted_certificates (fingerprint, subject, issuer, not_after, pem, created_by)
+                VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (fingerprint) DO NOTHING
+                RETURNING id, subject, issuer, not_after, fingerprint, created_by, created_at
+            """, cert["fingerprint"], cert["subject"], cert["issuer"], cert["not_after"], cert["pem"], user.username)
+            if row:
+                added.append(certificate_row(row))
+                await log_audit(conn, user.id, "discovery_trusted_certificate.add", "discovery_trusted_certificate",
+                                str(row["id"]), {"subject": cert["subject"], "fingerprint": cert["fingerprint"]})
+    return {"added": added, "alreadyTrusted": len(certificates) - len(added)}
+
+
+@router.delete("/discovery/trusted-certificates/{certificate_id}")
+async def delete_trusted_certificate(certificate_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                                     user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        subject = await conn.fetchval("DELETE FROM discovery_trusted_certificates WHERE id = $1 RETURNING subject",
+                                      certificate_id)
+        if subject is None:
+            raise HTTPException(404, "Certificate not found")
+        await log_audit(conn, user.id, "discovery_trusted_certificate.delete", "discovery_trusted_certificate",
+                        str(certificate_id), {"subject": subject})
+    return {"status": "deleted"}
+
+
 class SourceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     host: str = Field(min_length=1, max_length=255)
@@ -257,6 +328,7 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
                                          body.credentialId)
         if credential is None:
             raise HTTPException(400, "AD credential not found")
+        trusted = await trusted_pem(conn)
     try:
         password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
     except InvalidToken:
@@ -264,10 +336,10 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
     source = {"host": body.host, "port": body.port, "base_dns": body.baseDns,
               "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
     try:
-        records, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True)
+        records, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True, trusted)
     except Exception as exc:
         # what failed in words (DNS, port, certificate and its issuer, bind) - never the raw exception text
-        message = await asyncio.to_thread(discovery_errors.ldap_error_message, exc, body.host, body.port)
+        message = await asyncio.to_thread(discovery_trust.ldap_error_message, exc, body.host, body.port, trusted)
         raise HTTPException(502, f"AD preview failed: {message}") from None
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_source.preview", "discovery_source",
@@ -336,17 +408,19 @@ def paged_entries(connection, base_dn: str, search_filter: str, scope, attribute
         yield from connection.extend.standard.paged_search(base_dn, search_filter, scope, attributes=attributes,
                                                            paged_size=500, generator=True)
     except ldap_errors.LDAPNoSuchObjectResult:
-        raise discovery_errors.DiscoveryConnectionError(f"base DN not found: {base_dn}") from None
+        raise discovery_trust.DiscoveryConnectionError(f"base DN not found: {base_dn}") from None
 
 
-def ldap_records(source: dict, username: str, password: str, full: bool) -> tuple[list[dict], int]:
-    """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key."""
+def ldap_records(source: dict, username: str, password: str, full: bool,
+                 trusted: str | None = None) -> tuple[list[dict], int]:
+    """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key. The DC's certificate must
+    chain to the system CA list or a trusted certificate (`trusted`, PEM) and name the host."""
     from uuid import UUID as ParsedUUID
 
     import ldap3
 
     server = ldap3.Server(source["host"], port=source["port"], use_ssl=True,
-                          tls=ldap3.Tls(validate=ssl.CERT_REQUIRED), connect_timeout=10)
+                          tls=discovery_trust.ldap_tls(trusted), connect_timeout=10)
     check_ad_username(username)
     connection = ldap3.Connection(server, user=username, password=password,
                                   authentication=ldap3.SIMPLE, auto_bind=True,
@@ -410,17 +484,19 @@ async def scan_source(pool, source_id: UUID):
         source = dict(source_row)
         credential = await conn.fetchrow("SELECT username, secret FROM discovery_credentials WHERE id = $1 AND kind = 'ad'",
                                          source["credential_id"])
+        trusted = await trusted_pem(conn)
     try:
         if credential is None:
-            raise discovery_errors.DiscoveryConnectionError("AD credential is missing")
+            raise discovery_trust.DiscoveryConnectionError("AD credential is missing")
         try:
             password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
         except InvalidToken:
-            raise discovery_errors.DiscoveryConnectionError(
+            raise discovery_trust.DiscoveryConnectionError(
                 "Discovery credential cannot be decrypted with the configured key") from None
         full = source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
         scan_started = datetime.now(timezone.utc)
-        records, high_usn = await asyncio.to_thread(ldap_records, source, credential["username"], password, full)
+        records, high_usn = await asyncio.to_thread(ldap_records, source, credential["username"], password, full,
+                                                    trusted)
         async with pool.acquire() as conn, conn.transaction():
             for record in records:
                 await conn.execute("""
@@ -456,7 +532,8 @@ async def scan_source(pool, source_id: UUID):
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
         # stored in words (DNS, port, certificate and its issuer, bind).
-        message = await asyncio.to_thread(discovery_errors.ldap_error_message, exc, source["host"], source["port"])
+        message = await asyncio.to_thread(discovery_trust.ldap_error_message, exc, source["host"], source["port"],
+                                          trusted)
         async with pool.acquire() as conn:
             await conn.execute("""
                 UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),

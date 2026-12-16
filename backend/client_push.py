@@ -6,7 +6,6 @@ import hashlib
 import ipaddress
 import re
 import shlex
-import ssl
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -17,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import agentless_discovery
-import discovery_errors
+import discovery_trust
 import enrollment_tokens
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -267,12 +266,12 @@ class CredentialTest(BaseModel):
 
 
 def test_connection(kind: str, target: str, username: str, password: str,
-                    trusted_key: str | None = None):
+                    trusted_key: str | None = None, trusted_certificates: str | None = None):
     if kind == "ad":
         import ldap3
         agentless_discovery.check_ad_username(username)
         server = ldap3.Server(target, port=636, use_ssl=True,
-                              tls=ldap3.Tls(validate=ssl.CERT_REQUIRED), connect_timeout=10)
+                              tls=discovery_trust.ldap_tls(trusted_certificates), connect_timeout=10)
         connection = ldap3.Connection(server, user=username, password=password,
                                       authentication=ldap3.SIMPLE,
                                       auto_bind=True, receive_timeout=15, raise_exceptions=True)
@@ -295,9 +294,10 @@ def test_connection(kind: str, target: str, username: str, password: str,
         raise RuntimeError(WINDOWS_PUSH_OFF)
 
 
-def connection_error_message(kind: str, error: Exception, target: str) -> str:
+def connection_error_message(kind: str, error: Exception, target: str,
+                             trusted_certificates: str | None = None) -> str:
     if kind == "ad":
-        return discovery_errors.ldap_error_message(error, target, 636)
+        return discovery_trust.ldap_error_message(error, target, 636, trusted_certificates)
     if kind == "winrm":
         return WINDOWS_PUSH_OFF
     if isinstance(error, ValueError) and "host key" in str(error):
@@ -325,15 +325,16 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
         if not in_scope(target, credential["scope"], host_ou):
             raise HTTPException(403, "Target is outside the credential scope")
         trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", target)
+        certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
     try:
         password = agentless_discovery.cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
         await asyncio.to_thread(test_connection, credential["kind"], target,
-                                credential["username"], password, trusted)
+                                credential["username"], password, trusted, certificates)
         result = {"ok": True}
     except Exception as exc:
         # what failed in words: the raw exception text can carry the account name
         result = {"ok": False, "error": await asyncio.to_thread(connection_error_message, credential["kind"],
-                                                                exc, target)}
+                                                                exc, target, certificates)}
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
                         {"target": target, "ok": result["ok"]})

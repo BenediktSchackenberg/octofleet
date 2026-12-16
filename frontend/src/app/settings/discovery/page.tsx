@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AccountsBlock, type Account } from "@/components/discovery/accounts-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
+import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 
@@ -36,6 +37,7 @@ export default function DiscoverySettingsPage() {
   const canEdit = hasPermission("settings:write");
   const [accounts, setAccounts] = useState<Loaded<Account[]>>(LOADING);
   const [sources, setSources] = useState<Loaded<Source[]>>(LOADING);
+  const [certificates, setCertificates] = useState<Loaded<TrustedCertificate[]>>(LOADING);
   const [groups, setGroups] = useState<Loaded<Group[]>>(LOADING);
   const [neighborGroups, setNeighborGroups] = useState<string[]>([]);
   const [probes, setProbes] = useState<Loaded<Probe[]>>(LOADING);
@@ -45,14 +47,16 @@ export default function DiscoverySettingsPage() {
 
   // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
   const reload = async () => {
-    const [creds, src, grp, policy, probe, pushSettings] = await Promise.all([
+    const [creds, src, grp, policy, probe, pushSettings, trusted] = await Promise.all([
       load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials),
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
       load("/groups", (r: { groups: Group[] }) => r.groups),
       load("/discovery/neighbor-groups", (r: { groupIds: string[] }) => r.groupIds),
       load("/discovery/probes", (r: { enabled: boolean; jobs: Probe[] }) => r),
       load("/client-push/settings", (r: { enabled: boolean }) => r.enabled),
+      load("/discovery/trusted-certificates", (r: { certificates: TrustedCertificate[] }) => r.certificates),
     ]);
+    setCertificates(trusted);
     setAccounts(creds);
     setSources(src);
     // the group list is only usable with the policy that says which groups are on
@@ -139,6 +143,7 @@ export default function DiscoverySettingsPage() {
           <p className="mb-6 max-w-4xl text-sm text-muted-foreground" data-testid="discovery-ad-experimental">{d("adExperimental")}</p>
           <div className="space-y-10">
             <AccountsBlock kind="ad" accounts={only(accounts, ["ad"])} canEdit={canEdit} onChanged={reload} />
+            <CertificatesBlock certificates={certificates} canEdit={canEdit} onChanged={reload} />
             <SourcesBlock sources={sources} accounts={accounts.data?.filter((a) => a.kind === "ad") ?? []}
               canEdit={canEdit} onChanged={reload} />
           </div>

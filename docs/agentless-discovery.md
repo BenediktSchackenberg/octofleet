@@ -28,12 +28,10 @@ does not identify the operating system or authorize installation.
 
 ## 3. Active Directory
 
-> **Experimental.** AD discovery and client push have not been tested against a real domain yet.
-> AD discovery currently needs:
+> **Experimental.** AD discovery has not been tested against a real domain yet. It needs:
 >
-> - LDAPS (port 636) on the domain controllers, with a certificate that chains to a **public CA**
->   in the backend container's CA list. Certificates from an internal CA (AD CS) are not trusted
->   yet - in most domains that means AD discovery does not work yet.
+> - LDAPS (port 636) on the domain controllers, with a certificate that chains to a public CA or
+>   to a CA you add under **Trusted certificates** (an internal CA such as AD CS).
 > - A read account named by its UPN (`svc-octofleet@example.com`). NTLM is not supported.
 >
 > A design for AD discovery that needs neither is coming: an agent on a domain-joined Windows
@@ -88,9 +86,12 @@ records which fields changed and whether the password did, never the password).
 
 ### Step 3: LDAPS on the domain controllers
 
-Octofleet connects to port 636 and checks the DC's certificate: it must chain to a CA the backend
-container trusts (today: the public CAs of the image) and name the host you enter (subject
-alternative name). Check what a DC presents from the Octofleet server:
+Octofleet connects to port 636 and checks the DC's certificate: it must chain to a public CA (the
+image's CA list) or to a certificate under **Settings → Discovery → Active Directory → Trusted
+certificates**, and name the host you enter (subject alternative name). For a domain with its own
+CA (AD CS), paste that CA's certificate there (PEM; a chain of root and issuing CA is fine). Each
+certificate is checked on save (it must be a CA and not expired) and listed with subject, issuer,
+expiry and SHA-256 fingerprint. Check what a DC presents from the Octofleet server:
 
 ```bash
 openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -showcerts </dev/null
@@ -100,7 +101,8 @@ openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -sho
   enroll automatically from the *Domain Controller Authentication* or *Kerberos Authentication*
   template once autoenrollment is on; the DC uses it for LDAPS without a restart.
 - *verify error: unable to get local issuer certificate*: the certificate is from an internal CA.
-  Octofleet does not trust internal CAs yet (see the note at the top).
+  Add the CA certificate under **Trusted certificates** (the last certificate `-showcerts` prints is
+  usually the issuing CA; on the CA itself, `certutil -ca.cert ca.cer` exports it).
 
 ### Step 4: the AD source
 
@@ -142,7 +144,7 @@ A failed Preview, account **Test** or scan says what failed (the scan's message 
 | `<host> cannot be resolved (DNS)` | The backend container cannot resolve the name: use the FQDN, check the server's DNS. |
 | `LDAPS port 636 not reachable on <host>` | Firewall between server and DC, or LDAPS not listening. |
 | `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS` | The DC has no LDAPS certificate (step 3). |
-| `certificate not trusted (issuer: ...)` | The certificate is from an internal CA (not supported yet) or the chain is incomplete. |
+| `certificate not trusted (issuer: ...) - add the CA that issued it under Trusted certificates` | The certificate is from an internal CA that is not added yet, or the chain is incomplete: add the issuer named in the message. |
 | `host name does not match the certificate (...)` | Enter the name the certificate carries (shown in the message), not an IP address or alias. |
 | `certificate expired on ...` | Renew the DC's certificate. |
 | `bind failed: invalid credentials` | Wrong UPN or password; **Edit** the account. |

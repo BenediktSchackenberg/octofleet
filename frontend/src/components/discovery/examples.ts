@@ -9,4 +9,5 @@ export const EXAMPLES = {
   cidr: "10.0.0.0/24",
   manualTarget: "srv-01.example.com",
   ou: "OU=Workstations",
+  pem: "-----BEGIN CERTIFICATE-----\nMIIDdzCCAl+gAwIBAgIQ...\n-----END CERTIFICATE-----",
 } as const;

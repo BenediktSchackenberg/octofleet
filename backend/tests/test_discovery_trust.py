@@ -1,10 +1,10 @@
-"""LDAPS failures described in words: DNS, the port, a closed TLS handshake, an untrusted certificate (with its
-issuer), a host name or IP address the certificate does not carry, the bind.
+"""Trusted certificates for LDAPS (an internal CA added by the admin), and failures described in words: DNS, the
+port, a closed TLS handshake, an untrusted certificate (with its issuer), a host name or IP address the certificate
+does not carry, the bind.
 
-The servers here are local stand-ins with certificates from a generated CA: an LDAPS server that answers every
-bind as a domain controller does for a wrong password, a server that closes the TLS handshake (a DC without an
-LDAPS certificate) and a closed port. The backend trusts only the system CA list; a test makes the generated CA
-that list (SSL_CERT_FILE) where it needs a trusted certificate."""
+The servers here are local stand-ins with certificates from a generated internal CA: an LDAPS server that answers
+every bind as a domain controller does for a wrong password, a server that closes the TLS handshake (a DC without
+an LDAPS certificate) and a closed port."""
 
 import socket
 import ssl
@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 import agentless_discovery
-import discovery_errors
+import discovery_trust
 
 NOW = datetime.now(timezone.utc)
 
@@ -155,52 +155,86 @@ def failure(callable_, *args):
     return caught.value
 
 
-def message(error, host="localhost", port=0):
-    return discovery_errors.ldap_error_message(error, host, port)
+def message(error, host="localhost", port=0, trusted=None):
+    return discovery_trust.ldap_error_message(error, host, port, trusted)
 
 
-def test_a_certificate_from_another_ca_is_not_trusted(pki):
+# --- the CA certificates an admin adds ---------------------------------------------------------------------------
+
+def test_a_ca_certificate_is_accepted_with_subject_and_expiry():
+    _key, ca = make_ca()
+    described = discovery_trust.describe(discovery_trust.parse_certificates(pem(ca))[0])
+    assert described["subject"] == "O=Example,CN=Example Issuing CA" and described["issuer"] == described["subject"]
+    assert described["not_after"].date() == ca.not_valid_after_utc.date()
+    assert len(described["fingerprint"]) == 64 and described["pem"].startswith("-----BEGIN CERTIFICATE-----")
+
+
+def test_a_chain_of_two_cas_is_accepted():
+    _k1, root = make_ca("Example Root CA")
+    _k2, issuing = make_ca("Example Issuing CA")
+    assert len(discovery_trust.parse_certificates(pem(root) + "\n" + pem(issuing))) == 2
+
+
+@pytest.mark.parametrize("make_text, refusal", [
+    (lambda: "not a certificate", "No certificate found"),
+    (lambda: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "cannot be read"),
+    (lambda: pem(make_ca(ca=False)[1]), "Not a CA certificate: O=Example,CN=Example Issuing CA"),
+    (lambda: pem(make_ca(not_after=NOW - timedelta(days=1))[1]), "Expired on"),
+])
+def test_unusable_certificates_are_refused_with_a_reason(make_text, refusal):
+    with pytest.raises(ValueError) as refused:
+        discovery_trust.parse_certificates(make_text())
+    assert refusal in str(refused.value)
+
+
+# --- LDAPS -------------------------------------------------------------------------------------------------------
+
+def test_internal_ca_untrusted_then_trusted_gets_to_the_bind(pki):
     server = Server("ldap", pki["files"]["good"])
     try:
         error = failure(agentless_discovery.ldap_records, ldap_source(server.port), "svc-octofleet@example.com",
                         "wrong", True)
         assert message(error, port=server.port) == (
-            "certificate not trusted (issuer: O=Example,CN=Example Issuing CA) - the DC's certificate must chain "
-            "to a public CA; certificates from an internal CA are not supported yet")
+            "certificate not trusted (issuer: O=Example,CN=Example Issuing CA) - add the CA that issued it under "
+            "Trusted certificates")
+        # with the CA trusted the TLS handshake succeeds and the DC's answer to the bind is what fails
+        error = failure(agentless_discovery.ldap_records, ldap_source(server.port), "svc-octofleet@example.com",
+                        "wrong", True, pki["ca"])
+        assert message(error, port=server.port, trusted=pki["ca"]) == "bind failed: invalid credentials"
+        assert discovery_trust.diagnose_tls("localhost", server.port, pki["ca"]) is None
     finally:
         server.close()
 
 
-def test_a_trusted_certificate_gets_to_the_bind(pki, monkeypatch):
-    monkeypatch.setenv("SSL_CERT_FILE", pki["ca_file"])  # the generated CA as the system CA list
+def test_the_system_ca_list_stays_trusted(pki, monkeypatch):
+    """A trusted certificate is added to the system CA list, it does not replace it."""
+    monkeypatch.setattr(discovery_trust, "system_ca_file", lambda: pki["ca_file"])
+    _other_key, other_ca = make_ca("Example Other CA")
     server = Server("ldap", pki["files"]["good"])
     try:
         error = failure(agentless_discovery.ldap_records, ldap_source(server.port), "svc-octofleet@example.com",
-                        "wrong", True)
+                        "wrong", True, pem(other_ca))
         assert message(error, port=server.port) == "bind failed: invalid credentials"
-        assert discovery_errors.diagnose_tls("localhost", server.port) is None
     finally:
         server.close()
 
 
-def test_host_name_mismatch(pki, monkeypatch):
-    monkeypatch.setenv("SSL_CERT_FILE", pki["ca_file"])
+def test_host_name_mismatch(pki):
     server = Server("ldap", pki["files"]["other"])
     try:
         error = failure(agentless_discovery.ldap_records, ldap_source(server.port), "svc-octofleet@example.com",
-                        "wrong", True)
-        assert message(error, port=server.port) == \
+                        "wrong", True, pki["ca"])
+        assert message(error, port=server.port, trusted=pki["ca"]) == \
             "host name does not match the certificate (localhost; the certificate is for dc01.example.com)"
     finally:
         server.close()
 
 
-def test_ip_address_mismatch(pki, monkeypatch):
+def test_ip_address_mismatch(pki):
     """A DC reached by its IP address: OpenSSL reports that with its own code, not as an untrusted certificate."""
-    monkeypatch.setenv("SSL_CERT_FILE", pki["ca_file"])
     server = Server("ldap", pki["files"]["good"])
     try:
-        assert discovery_errors.diagnose_tls("127.0.0.1", server.port) == \
+        assert discovery_trust.diagnose_tls("127.0.0.1", server.port, pki["ca"]) == \
             "host name does not match the certificate (127.0.0.1; the certificate is for localhost)"
     finally:
         server.close()
@@ -209,7 +243,7 @@ def test_ip_address_mismatch(pki, monkeypatch):
 def test_a_dc_without_certificate_closes_the_handshake():
     server = Server("reset")
     try:
-        assert discovery_errors.diagnose_tls("localhost", server.port).startswith(
+        assert discovery_trust.diagnose_tls("localhost", server.port, None).startswith(
             f"localhost:{server.port} closed the TLS handshake - the server has no certificate for LDAPS")
     finally:
         server.close()
@@ -225,7 +259,7 @@ def test_port_not_reachable():
 
 
 def test_unknown_host_is_a_dns_failure():
-    assert discovery_errors.diagnose_tls("dc01.invalid", 636, timeout=3) == "dc01.invalid cannot be resolved (DNS)"
+    assert discovery_trust.diagnose_tls("dc01.invalid", 636, None, timeout=3) == "dc01.invalid cannot be resolved (DNS)"
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -236,7 +270,7 @@ def test_unknown_host_is_a_dns_failure():
     ("invalidCredentials", "bind failed: invalid credentials"),
 ])
 def test_ad_bind_reasons(text, expected):
-    assert discovery_errors.bind_failure(text) == expected
+    assert discovery_trust.bind_failure(text) == expected
 
 
 def test_a_message_never_carries_the_account_name():

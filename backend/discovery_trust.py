@@ -1,15 +1,24 @@
-"""Error texts for the LDAPS connections of AD discovery.
+"""Trust and error texts for the LDAPS connections of AD discovery.
+
+Domain controllers usually have certificates from an internal CA (AD CS), which the backend's public CA list
+does not contain. An administrator adds the CA certificates they chain to under Settings -> Discovery -> Active
+Directory -> Trusted certificates (stored in discovery_trusted_certificates: public certificates, no secrets);
+every LDAPS connection trusts them in addition to the system CA list, and still checks the host name.
 
 A failed connection is described by what failed - DNS, the port, the TLS handshake, the certificate (with its
-issuer or names), the bind, the base DN - never by the raw exception text, which can carry a bind identity.
-The DC's certificate must chain to the backend's system CA list (the image's public CAs); a certificate from an
-internal CA is reported as not trusted."""
+issuer or names), the bind, the base DN - never by the raw exception text, which can carry a bind identity."""
 
+import os
 import re
 import socket
 import ssl
+from datetime import datetime, timezone
 
 from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+
+MAX_PEM_BYTES = 64 * 1024
+MAX_CERTIFICATES = 20
 
 # OpenSSL's X509_V_ERR_* codes in ssl.SSLCertVerificationError.verify_code
 CERT_HAS_EXPIRED = 10
@@ -31,6 +40,71 @@ AD_BIND_REASONS = {
 
 class DiscoveryConnectionError(Exception):
     """A connection failure whose message is safe to show and store: no secret, no bind identity."""
+
+
+def parse_certificates(pem: str) -> list[x509.Certificate]:
+    """The CA certificates in a PEM text; ValueError with a message for the admin if one is not usable."""
+    if len(pem.encode("utf-8")) > MAX_PEM_BYTES:
+        raise ValueError(f"The PEM text is larger than {MAX_PEM_BYTES // 1024} KiB")
+    if "-----BEGIN CERTIFICATE-----" not in pem:
+        raise ValueError("No certificate found: paste the certificate in PEM format (-----BEGIN CERTIFICATE-----)")
+    try:
+        certificates = x509.load_pem_x509_certificates(pem.encode("utf-8"))
+    except ValueError:
+        raise ValueError("The certificate cannot be read: paste it in PEM format (Base-64 encoded X.509)") from None
+    if len(certificates) > MAX_CERTIFICATES:
+        raise ValueError(f"At most {MAX_CERTIFICATES} certificates at a time")
+    now = datetime.now(timezone.utc)
+    for certificate in certificates:
+        subject = certificate.subject.rfc4514_string() or "(no subject)"
+        if not is_ca(certificate):
+            raise ValueError(f"Not a CA certificate: {subject} - add the CA that issued the domain controllers' "
+                             "certificates, not a server certificate")
+        if certificate.not_valid_after_utc < now:
+            raise ValueError(f"Expired on {certificate.not_valid_after_utc.date().isoformat()}: {subject}")
+    return certificates
+
+
+def is_ca(certificate: x509.Certificate) -> bool:
+    try:
+        return certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+    except x509.ExtensionNotFound:
+        return False
+
+
+def describe(certificate: x509.Certificate) -> dict:
+    """What the page shows of a trusted certificate (and the PEM the connections use)."""
+    return {
+        "subject": certificate.subject.rfc4514_string(),
+        "issuer": certificate.issuer.rfc4514_string(),
+        "not_after": certificate.not_valid_after_utc,
+        "fingerprint": certificate.fingerprint(hashes.SHA256()).hex(),
+        "pem": certificate.public_bytes(serialization.Encoding.PEM).decode("ascii"),
+    }
+
+
+def system_ca_file() -> str | None:
+    """The CA list the backend trusts anyway (the image's ca-certificates)."""
+    paths = ssl.get_default_verify_paths()
+    for candidate in (paths.cafile, paths.openssl_cafile, "/etc/ssl/certs/ca-certificates.crt"):
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def ssl_context(trusted_pem: str | None) -> ssl.SSLContext:
+    """The system CA list plus the trusted certificates, host names checked."""
+    context = ssl.create_default_context()
+    if trusted_pem:
+        context.load_verify_locations(cadata=trusted_pem)
+    return context
+
+
+def ldap_tls(trusted_pem: str | None):
+    """ldap3's TLS settings: both CA lists. ldap3 loads only the CA locations it is given (no default list
+    then), so the system list is passed as a file next to the trusted certificates."""
+    import ldap3
+    return ldap3.Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=system_ca_file(), ca_certs_data=trusted_pem or None)
 
 
 def peer_certificate(host: str, port: int, timeout: float = 10) -> x509.Certificate | None:
@@ -60,7 +134,8 @@ def certificate_names(certificate: x509.Certificate) -> list[str]:
     return [str(name) for name in names]
 
 
-def diagnose_tls(host: str, port: int, service: str = "LDAPS", timeout: float = 10) -> str | None:
+def diagnose_tls(host: str, port: int, trusted_pem: str | None, service: str = "LDAPS",
+                 timeout: float = 10) -> str | None:
     """What fails when connecting to host:port with TLS, in words; None when the handshake and the certificate
     are fine (then the failure was later, e.g. the bind)."""
     try:
@@ -69,7 +144,7 @@ def diagnose_tls(host: str, port: int, service: str = "LDAPS", timeout: float = 
         return f"{host} cannot be resolved (DNS)"
     except OSError:
         return f"{service} port {port} not reachable on {host}"
-    context = ssl.create_default_context()
+    context = ssl_context(trusted_pem)
     try:
         with sock, context.wrap_socket(sock, server_hostname=host):
             return None
@@ -82,8 +157,8 @@ def diagnose_tls(host: str, port: int, service: str = "LDAPS", timeout: float = 
             return f"certificate expired on {certificate.not_valid_after_utc.date().isoformat()}" if certificate \
                 else "certificate expired"
         issuer = certificate.issuer.rfc4514_string() if certificate else "-"
-        return (f"certificate not trusted (issuer: {issuer}) - the DC's certificate must chain to a public CA; "
-                "certificates from an internal CA are not supported yet")
+        return (f"certificate not trusted (issuer: {issuer}) - add the CA that issued it under Trusted "
+                "certificates")
     except (ConnectionResetError, ssl.SSLEOFError, ssl.SSLZeroReturnError):
         return (f"{host}:{port} closed the TLS handshake - the server has no certificate for {service} "
                 "(a domain controller needs one from a Domain Controller or Kerberos Authentication template)")
@@ -105,7 +180,7 @@ def bind_failure(text: str) -> str:
     return "bind failed: invalid credentials"
 
 
-def ldap_error_message(error: Exception, host: str, port: int) -> str:
+def ldap_error_message(error: Exception, host: str, port: int, trusted_pem: str | None) -> str:
     """A failed LDAPS connection, bind or search in words (the Preview's and account Test's answer, the source's
     last error)."""
     from ldap3.core import exceptions as ldap_errors
@@ -129,5 +204,5 @@ def ldap_error_message(error: Exception, host: str, port: int) -> str:
         return f"LDAP search failed ({getattr(error, 'description', None) or 'error'})"
     if isinstance(error, (ldap_errors.LDAPCommunicationError, ldap_errors.LDAPCertificateError,
                           ldap_errors.LDAPSSLConfigurationError, ssl.SSLError, OSError)):
-        return diagnose_tls(host, port) or f"LDAPS connection to {host}:{port} failed"
+        return diagnose_tls(host, port, trusted_pem) or f"LDAPS connection to {host}:{port} failed"
     return f"AD connection failed ({type(error).__name__})"
