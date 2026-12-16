@@ -8179,7 +8179,8 @@
       "os_eol_sync": "Betriebssystem-Supportende-Daten",
       "oui_sync": "MAC-Herstellerdaten (IEEE)",
       "fingerprint": "Fingerprinting",
-      "snmp": "SNMP (Fingerprinting)"
+      "snmp": "SNMP (Fingerprinting)",
+      "discovery_key": "Discovery-Schlüssel"
     },
     "result": {
       "adFull": "{computers} Computer (Vollscan) von {dc}",
@@ -8192,7 +8193,8 @@
       "ssh": "SSH: {banner} von {total} sandten ein Banner, {timeout} offen ohne Banner (Zeitüberschreitung), {reset} schlossen oder setzten die Verbindung zurück",
       "eol": "{releases} Versionen von {products} Produkten",
       "fingerprint": "{hosts} Adressen mit offenen Ports ({ports})",
-      "snmp": "{ok} von {total} haben geantwortet"
+      "snmp": "{ok} von {total} haben geantwortet",
+      "discoveryKey": "{secrets} Geheimnisse: {current} mit dem aktuellen Schlüssel, {reencrypted} neu verschlüsselt, {undecryptable} nicht entschlüsselbar"
     },
     "ptrReason": {
       "timeout": "Zeitüberschreitung",

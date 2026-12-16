@@ -12,7 +12,7 @@ from datetime import datetime, time, timedelta, timezone
 from uuid import UUID
 
 import asyncpg
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -38,14 +38,71 @@ def normal_mac(value: str | None) -> str | None:
     return compact if MAC.fullmatch(compact) and compact != "0" * 12 else None
 
 
-def cipher() -> Fernet:
+def _fernet(key: str, name: str) -> Fernet:
+    try:
+        return Fernet(key.strip().encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        raise HTTPException(503, f"{name} must be a Fernet key") from None
+
+
+def cipher() -> MultiFernet:
+    """The discovery key: OCTOFLEET_DISCOVERY_KEY encrypts; it and the keys in OCTOFLEET_DISCOVERY_KEY_PREVIOUS
+    (comma-separated, during a rotation) decrypt"""
     key = os.environ.get("OCTOFLEET_DISCOVERY_KEY")
     if not key:
         raise HTTPException(503, "OCTOFLEET_DISCOVERY_KEY is required for discovery credentials")
+    previous = [value for value in os.environ.get("OCTOFLEET_DISCOVERY_KEY_PREVIOUS", "").split(",") if value.strip()]
+    return MultiFernet([_fernet(key, "OCTOFLEET_DISCOVERY_KEY")]
+                       + [_fernet(value, "OCTOFLEET_DISCOVERY_KEY_PREVIOUS") for value in previous])
+
+
+# every column that holds a secret encrypted with the discovery key: (table, key column, secret column)
+ENCRYPTED = (("discovery_credentials", "id", "secret"), ("discovery_credentials", "id", "key_passphrase"),
+             ("discovery_fingerprint_settings", "id", "snmp_secret"))
+KEY_LOCK = 0x0C70D15C1
+
+
+async def reencrypt_secrets(pool) -> dict | None:
+    """Rotation: re-encrypt every stored secret with the current OCTOFLEET_DISCOVERY_KEY (decrypting with it or a
+    previous key), one row at a time under its row lock, by one process (advisory lock). Counts and the failure
+    reason go to the method status "discovery_key" - never a secret, never which account. None without a key."""
+    if not os.environ.get("OCTOFLEET_DISCOVERY_KEY"):
+        return None
     try:
-        return Fernet(key.encode("ascii"))
-    except (ValueError, UnicodeEncodeError):
-        raise HTTPException(503, "OCTOFLEET_DISCOVERY_KEY must be a Fernet key") from None
+        keys = cipher()
+    except HTTPException as error:
+        async with pool.acquire() as conn:
+            await discovery_status.record(conn, "discovery_key", counts={}, error=str(error.detail))
+        return None
+    current = _fernet(os.environ["OCTOFLEET_DISCOVERY_KEY"], "OCTOFLEET_DISCOVERY_KEY")
+    counts = {"secrets": 0, "current": 0, "reencrypted": 0, "undecryptable": 0}
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if not await conn.fetchval("SELECT pg_try_advisory_xact_lock($1)", KEY_LOCK):
+                return None  # another process is at it
+            for table, key, column in ENCRYPTED:
+                if not await conn.fetchval("""SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                                                  AND table_name = $1 AND column_name = $2""", table, column):
+                    continue
+                for row in await conn.fetch(f"SELECT {key} AS id, {column} AS secret FROM {table} WHERE {column} IS NOT NULL FOR UPDATE"):
+                    counts["secrets"] += 1
+                    token = bytes(row["secret"])
+                    try:
+                        current.decrypt(token)
+                        counts["current"] += 1
+                        continue
+                    except InvalidToken:
+                        pass
+                    try:
+                        await conn.execute(f"UPDATE {table} SET {column} = $2 WHERE {key} = $1", row["id"], keys.rotate(token))
+                        counts["reencrypted"] += 1
+                    except InvalidToken:
+                        counts["undecryptable"] += 1
+            await discovery_status.record(conn, "discovery_key", counts=counts, error=(
+                f"{counts['undecryptable']} of {counts['secrets']} stored secrets cannot be decrypted with "
+                "OCTOFLEET_DISCOVERY_KEY or OCTOFLEET_DISCOVERY_KEY_PREVIOUS: set the old key as previous key, "
+                "or enter those accounts again" if counts["undecryptable"] else None))
+    return counts
 
 
 async def ensure_schema(pool):

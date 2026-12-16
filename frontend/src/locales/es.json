@@ -8179,7 +8179,8 @@
       "os_eol_sync": "Datos de fin de soporte de SO",
       "oui_sync": "Datos de fabricantes MAC (IEEE)",
       "fingerprint": "Huella activa",
-      "snmp": "SNMP (huella activa)"
+      "snmp": "SNMP (huella activa)",
+      "discovery_key": "Clave de detección"
     },
     "result": {
       "adFull": "{computers} equipos (escaneo completo) de {dc}",
@@ -8192,7 +8193,8 @@
       "ssh": "SSH: {banner} de {total} enviaron un banner, {timeout} abiertos sin banner (tiempo agotado), {reset} cerraron o restablecieron la conexión",
       "eol": "{releases} versiones de {products} productos",
       "fingerprint": "{hosts} direcciones con puertos abiertos ({ports})",
-      "snmp": "{ok} de {total} respondieron"
+      "snmp": "{ok} de {total} respondieron",
+      "discoveryKey": "{secrets} secretos: {current} con la clave actual, {reencrypted} recifrados, {undecryptable} no se pueden descifrar"
     },
     "ptrReason": {
       "timeout": "tiempo agotado",

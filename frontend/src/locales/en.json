@@ -8179,7 +8179,8 @@
       "os_eol_sync": "OS end-of-life data",
       "oui_sync": "MAC vendor data (IEEE)",
       "fingerprint": "Fingerprinting",
-      "snmp": "SNMP (fingerprinting)"
+      "snmp": "SNMP (fingerprinting)",
+      "discovery_key": "Discovery key"
     },
     "result": {
       "adFull": "{computers} computers (full scan) from {dc}",
@@ -8192,7 +8193,8 @@
       "ssh": "SSH: {banner} of {total} sent a banner, {timeout} open without a banner (timeout), {reset} closed or reset the connection",
       "eol": "{releases} releases of {products} products",
       "fingerprint": "{hosts} addresses with open ports ({ports})",
-      "snmp": "{ok} of {total} answered"
+      "snmp": "{ok} of {total} answered",
+      "discoveryKey": "{secrets} secrets: {current} on the current key, {reencrypted} re-encrypted, {undecryptable} cannot be decrypted"
     },
     "ptrReason": {
       "timeout": "timeout",

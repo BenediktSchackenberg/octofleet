@@ -286,7 +286,30 @@ Put it into `.env` as `OCTOFLEET_DISCOVERY_KEY=<key>` and restart the backend
 (`docker compose up -d backend`). Back the key up with the database backup, but store it
 separately: the database alone does not reveal the passwords, the two together do. Keep it stable:
 with a new key the stored passwords cannot be read, and every account must get its password again
-(**Edit**, enter the password).
+(**Edit**, enter the password) - unless you rotate it as below.
+
+#### Rotating the key
+
+The key encrypts every account's password or SSH private key (with an imported key's passphrase) and the SNMP
+account of fingerprinting. To replace it (a yearly rotation, a key that may have leaked, a person with access who
+left):
+
+1. Generate a new key as above.
+2. In `.env`, set `OCTOFLEET_DISCOVERY_KEY=<new key>` and `OCTOFLEET_DISCOVERY_KEY_PREVIOUS=<old key>` (several
+   old keys comma-separated), then `docker compose up -d backend`.
+3. At the start the backend re-encrypts every stored secret with the new key (one process, row by row in one
+   transaction). **Settings → Discovery → Status → Discovery key** shows *N secrets: N on the current key, N
+   re-encrypted, N cannot be decrypted*; the old key keeps decrypting meanwhile, so nothing stops working.
+4. When it shows *0 cannot be decrypted* and every secret on the current key, remove
+   `OCTOFLEET_DISCOVERY_KEY_PREVIOUS` and restart. Destroy the old key with the backups that hold it: a database
+   backup from before the rotation is still readable with it.
+
+If a secret cannot be decrypted with any key, the status says how many (never which account or what) and the
+accounts concerned show *cannot be decrypted with the configured key*: enter them again. Rotating the key
+does not change the passwords themselves; if the key leaked together with a database copy, change the
+accounts' passwords in AD and rotate the SSH keys (**Rotate key**) as well. Like ConfigMgr's site server
+key and Intune's certificate connectors, the key is the root of the stored secrets: keep it out of the
+database backup set.
 
 ### Step 2: the AD read account
 
