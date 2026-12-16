@@ -170,6 +170,8 @@ def credential_out(row) -> dict:
         out["removeAfterInstall"] = row["remove_after_install"]
         if row["auth"] == "key" and row["public_key"]:
             line = push_keys.authorized_line(row["public_key"], row["id"], row["key_from"])
+            # from= entries in the backend container's own networks: the targets never see those addresses
+            out["fromInContainer"] = push_keys.container_entries(row["key_from"], push_keys.container_networks())
             out.update(keyFrom=row["key_from"] or [], keyLine=line, keyCreatedAt=row["key_created_at"],
                        setupCommand=push_keys.setup_command(line),
                        previousKeyLine=push_keys.authorized_line(row["previous_public_key"], row["id"], row["key_from"])

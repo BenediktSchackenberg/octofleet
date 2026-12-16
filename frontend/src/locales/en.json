@@ -7712,9 +7712,9 @@
       "copyNamed": "Copy {name}",
       "setupNote": "They create the user octofleet-push, add the key line and a sudoers line that lets it start the staged installer (~/octofleet-stage/install.sh) as root. Whoever controls that account can become root: see Documentation - Client push.",
       "from": "from= (addresses the targets see)",
-      "fromHelp": "IP addresses or networks, comma-separated. The default is this server's own outbound address; behind NAT, a proxy or the container network the targets see a different one - enter that. Empty: no from= (any address).",
+      "fromHelp": "IP addresses or networks, comma-separated: the address the targets see this server connect from (behind NAT or Docker, the host's address - Test shows it). The default is OCTOFLEET_PUSH_FROM, else empty (no from=).",
       "saveFrom": "Save from=",
-      "noFrom": "No from=: the key works from any address. Add the addresses the targets see this server connect from.",
+      "noFrom": "No from=: the key works from any address. Run Test against a target: it shows the address the target sees this server connect from, and offers it for from=.",
       "removeAfter": "Remove access after install",
       "removeAfterHelp": "After the agent checked in, the server logs in once more and removes only this account's key line (by its comment); the job shows the result. Remove the user and its sudoers line yourself when you no longer push to that host.",
       "rotate": "Rotate key",
@@ -7724,7 +7724,11 @@
       "previousDone": "Removed from the targets",
       "switch": "Switch to a key",
       "passwordWarning": "This account logs in with a password (created before keys). It keeps working, but a key is safer: it is limited to this server's addresses and can be removed after the install.",
-      "confirmSwitch": "Switch {name} to a key? The stored password is deleted; pushes need the key line on the targets from now on."
+      "confirmSwitch": "Switch {name} to a key? The stored password is deleted; pushes need the key line on the targets from now on.",
+      "containerFrom": "from= names {addresses} - an address of the backend container's own network. Targets never see it: the key cannot log in from there. Run Test to see the address they do see.",
+      "seenFrom": "The target sees this server as {address} - use it for from=?",
+      "useSeen": "Use it",
+      "seenSaved": "from= now allows {address}. Update the key line on the targets."
     }
   },
   "discovered": {

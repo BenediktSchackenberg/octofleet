@@ -750,6 +750,30 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   await expect(form).toContainText('A new SSH account gets its own Ed25519 key pair');
 });
 
+test('client push from=: never the container address - Test shows what the target sees and offers it', async ({ page }) => {
+  const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a5', name: 'Linux push key', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['172.18.0.2'], fromInContainer: ['172.18.0.2'], removeAfterInstall: true,
+    keyLine: 'from="172.18.0.2",no-agent-forwarding ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a5',
+    setupCommand: 'id octofleet-push' };
+  const patches: unknown[] = [];
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') { patches.push(request.postDataJSON()); return json(route, keyAccount); }
+    if (request.url().endsWith('/test')) return json(route, { ok: true, seenFrom: '203.0.113.5', seenFromAllowed: false });
+    return json(route, { credentials: [keyAccount], outboundAddresses: [] });
+  });
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`discovery-key-container-from-${keyAccount.id}`)).toContainText(
+    "from= names 172.18.0.2 - an address of the backend container's own network");
+  await page.getByLabel('Test against (host)').last().fill('srv-01.example.com');
+  await page.getByTestId(`discovery-account-${keyAccount.id}`).getByRole('button', { name: 'Test' }).click();
+  const offer = page.getByTestId('discovery-ssh-seen-from');
+  await expect(offer).toContainText('The target sees this server as 203.0.113.5 - use it for from=?');
+  await offer.getByRole('button', { name: 'Use it' }).click();
+  await expect.poll(() => patches[0]).toEqual({ keyFrom: ['203.0.113.5'] });
+  await expect(page.getByTestId('discovery-ssh-test-result')).toContainText('from= now allows 203.0.113.5');
+});
+
 test('copy over plain HTTP: the SSH key line copies without navigator.clipboard, a failed copy says so and selects the text', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'maps a LAN name with a Chromium switch');
   // a LAN name, not localhost: the page is not a secure context and has no navigator.clipboard

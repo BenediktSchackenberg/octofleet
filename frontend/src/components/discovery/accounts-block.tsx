@@ -18,7 +18,7 @@ import { SshKeyPanel } from "./ssh-key-panel";
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
 
 export type Account = { id: string; name: string; kind: string; username: string; scope: string | null;
-  auth?: "key" | "password"; keyLine?: string; keyFrom?: string[]; setupCommand?: string; previousKeyLine?: string | null;
+  auth?: "key" | "password"; keyLine?: string; keyFrom?: string[]; fromInContainer?: string[]; setupCommand?: string; previousKeyLine?: string | null;
   removeAfterInstall?: boolean };
 
 const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm: "WinRM" }; // i18n-ignore: protocol names
@@ -43,6 +43,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
   const [scope, setScope] = useState("");
   const [testTarget, setTestTarget] = useState("");
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  // the address a target saw an SSH test come from ($SSH_CLIENT), offered for a key account's from=
+  const [seen, setSeen] = useState<{ account: Account; address: string } | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -68,13 +70,30 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
   const test = async (account: Account) => {
     setTesting(account.id);
     setTestResult(null);
-    const result = await apiClient.richPost<{ ok: boolean; error?: string; dc?: string }>(
+    setSeen(null);
+    const result = await apiClient.richPost<{ ok: boolean; error?: string; dc?: string; seenFrom?: string;
+      seenFromAllowed?: boolean }>(
       `/discovery/credentials/${account.id}/test`, { target: testTarget.trim() || null }, { showErrorToast: false });
     setTesting(null);
     if (!result.ok || !result.data) setTestResult({ ok: false, text: `${account.name}: ${result.error ?? ""}` });
     else setTestResult(result.data.ok
       ? { ok: true, text: `${account.name}: ${d("testPassed")}${result.data.dc ? ` (${d("answeredBy", { dc: result.data.dc })})` : ""}` }
       : { ok: false, text: `${account.name}: ${d("testFailed")} - ${result.data.error ?? ""}` });
+    const address = result.data?.ok ? result.data.seenFrom : undefined;
+    if (address && account.auth === "key" && (!account.keyFrom?.length || !result.data?.seenFromAllowed
+      || account.fromInContainer?.length)) setSeen({ account, address });
+  };
+  const applySeen = async () => {
+    if (!seen) return;
+    // the target's view replaces addresses of the container's own networks, which no target ever sees
+    const keep = (seen.account.keyFrom ?? []).filter((entry) => !(seen.account.fromInContainer ?? []).includes(entry));
+    const result = await apiClient.request(`/discovery/credentials/${seen.account.id}`, {
+      method: "PATCH", showErrorToast: false, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keyFrom: [...keep.filter((entry) => entry !== seen.address), seen.address] }) });
+    if (!result.ok) { setSaveError(result.error); return; }
+    setSeen(null);
+    setTestResult({ ok: true, text: d("key.seenSaved", { address: seen.address }) });
+    await onChanged();
   };
   const remove = async (account: Account) => {
     if (!window.confirm(d("confirmDeleteAccount", { name: account.name }))) return;
@@ -136,6 +155,11 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
       {testResult && <p role="status" className="mt-2 text-sm" data-testid={`discovery-${newKind}-test-result`}>
         <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText>
         {!testResult.ok && <NoCaDocsLink text={testResult.text} />}</p>}
+      {seen && canEdit && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="discovery-ssh-seen-from">
+        <span>{d("key.seenFrom", { address: seen.address })}</span>
+        <Button size="sm" onClick={() => void applySeen()}>{d("key.useSeen")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setSeen(null)}>{t("common.cancel")}</Button>
+      </div>}
 
       {newKind === "ssh" && !!accounts.data?.some((a) => a.kind === "ssh") && (
         <div className="mt-6 space-y-3">

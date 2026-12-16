@@ -8,7 +8,6 @@ forwarding. After a successful install the server can remove exactly that line a
 import ipaddress
 import os
 import shlex
-import socket
 from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
@@ -78,27 +77,83 @@ def authorized_line(public_key: str, account_id: UUID | str, addresses: list[str
 
 
 def outbound_addresses() -> list[str]:
-    """The addresses targets will most likely see: OCTOFLEET_PUSH_FROM if set, else the server's own source
-    addresses towards two private ranges and the default route (no packet is sent: a UDP connect only picks the
-    route; 192.0.2.1 is a documentation address, so it takes the default route). Behind NAT -
-    a container network included - the targets see the NAT address instead: the admin edits the list."""
+    """The default from= of a new key: OCTOFLEET_PUSH_FROM, else nothing (from= left out, and the account warns).
+    Never a guess from this server's own addresses: in the standard install the backend runs in a container, and
+    the targets see the Docker host's address, never the container's - a line limited to that could never log in.
+    The account's Test reads the address the target really sees ($SSH_CLIENT) and offers it."""
     configured = os.getenv("OCTOFLEET_PUSH_FROM", "").strip()
-    if configured:
-        try:
-            return check_from(configured.split(","))
-        except ValueError:
-            return []
+    if not configured:
+        return []
+    try:
+        return check_from(configured.split(","))
+    except ValueError:
+        return []
+
+
+def in_container() -> bool:
+    """Whether this process runs in a container (Docker, containerd, Kubernetes, Podman)."""
+    if os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv"):
+        return True
+    try:
+        with open("/proc/1/cgroup", encoding="ascii", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return False
+    return any(word in text for word in ("docker", "containerd", "kubepods", "libpod"))
+
+
+def container_networks(route_file: str = "/proc/net/route", contained: bool | None = None) -> list[str]:
+    """The IPv4 networks this container is attached to (its directly connected routes): addresses there are the
+    container's own, which targets outside never see. Empty when not in a container."""
+    if not (in_container() if contained is None else contained):
+        return []
     found: list[str] = []
-    for probe in ("10.255.255.254", "172.31.255.254", "192.0.2.1"):
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-                sock.connect((probe, 9))
-                address = sock.getsockname()[0]
-        except OSError:
-            continue
-        if not address.startswith("127.") and address not in found:
-            found.append(address)
+    try:
+        with open(route_file, encoding="ascii") as handle:
+            lines = handle.read().splitlines()[1:]
+    except OSError:
+        return []
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 8 or fields[2] != "00000000" or fields[1] == "00000000":
+            continue  # only directly connected networks, not the default route
+        address = ipaddress.IPv4Address(int(fields[1], 16).to_bytes(4, "little"))
+        mask = ipaddress.IPv4Address(int(fields[7], 16).to_bytes(4, "little"))
+        network = str(ipaddress.IPv4Network(f"{address}/{mask}", strict=False))
+        if network not in found:
+            found.append(network)
     return found
+
+
+def container_entries(entries: list[str] | None, networks: list[str]) -> list[str]:
+    """The from= entries that lie in (or contain) one of the container's own networks."""
+    nets = [ipaddress.ip_network(n) for n in networks]
+    hits = []
+    for entry in entries or []:
+        try:
+            value = ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            continue
+        if any(value.version == n.version and (value.subnet_of(n) or n.subnet_of(value)) for n in nets):
+            hits.append(entry)
+    return hits
+
+
+def allows(entries: list[str] | None, address: str) -> bool:
+    """Whether a from= list lets `address` in (an empty list: any address)."""
+    if not entries:
+        return True
+    value = ipaddress.ip_address(address)
+    return any(value in ipaddress.ip_network(entry, strict=False) for entry in entries)
+
+
+def seen_from(ssh_client: str) -> str | None:
+    """The address in $SSH_CLIENT ("<address> <port> <port>"): the one the target saw this connection come from."""
+    first = (ssh_client or "").strip().split(" ")[0]
+    try:
+        return str(ipaddress.ip_address(first))
+    except ValueError:
+        return None
 
 
 def setup_command(line: str, user: str = PUSH_USER) -> str:

@@ -342,7 +342,7 @@ def test_connection(kind: str, target: str | None, username: str, password: "str
                     trusted_key: str | None = None, trusted_certificates: str | None = None,
                     ad_domain: str | None = None) -> str | None:
     """Connects and logs on once; for AD returns the DC that answered (the target, or the first DC of ad_domain
-    from DNS SRV that answers)."""
+    from DNS SRV that answers), for SSH the address the target saw the login come from ($SSH_CLIENT)."""
     if kind == "ad":
         candidates = [target] if target else discovery_trust.domain_controllers(ad_domain)
         connection, dc = agentless_discovery.connect_any_dc(candidates, LDAPS_PORT, username, password,
@@ -355,6 +355,11 @@ def test_connection(kind: str, target: str | None, username: str, password: "str
         client = pinned_client(target, trusted_key)
         try:
             ssh_connect(client, target, username, password)
+            # the address the target saw this login come from: what from= has to allow
+            _, stdout, _ = client.exec_command('printf %s "$SSH_CLIENT"', timeout=15)
+            seen = push_keys.seen_from(stdout.read(256).decode("ascii", "replace"))
+            stdout.channel.recv_exit_status()
+            return seen
         finally:
             client.close()
     else:
@@ -380,7 +385,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                           db: asyncpg.Pool = Depends(get_db),
                           user: CurrentUser = Depends(require_user_permission("settings:write"))):
     async with db.acquire() as conn:
-        credential = await conn.fetchrow("SELECT kind, username, secret, scope, auth FROM discovery_credentials WHERE id = $1", credential_id)
+        credential = await conn.fetchrow("SELECT kind, username, secret, scope, auth, key_from FROM discovery_credentials WHERE id = $1",
+                                         credential_id)
         if not credential:
             raise HTTPException(404, "Credential not found")
         target = (body.target or "").strip() or None
@@ -412,9 +418,15 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
     try:
         secret = agentless_discovery.cipher().decrypt(bytes(credential["secret"]))
         login = Login(credential["auth"], secret) if credential["kind"] == "ssh" else secret.decode("utf-8")
-        dc = await asyncio.to_thread(test_connection, credential["kind"], target,
-                                     credential["username"], login, trusted, certificates, ad_domain)
-        result = {"ok": True, **({"dc": dc} if dc else {})}
+        answer = await asyncio.to_thread(test_connection, credential["kind"], target,
+                                         credential["username"], login, trusted, certificates, ad_domain)
+        if credential["kind"] == "ssh":
+            # the target's view of this server's address: offered for from= when the line does not name it yet
+            result = {"ok": True, **({"seenFrom": answer, "seenFromAllowed": push_keys.allows(credential["key_from"], answer),
+                                      "seenFromContainer": bool(push_keys.container_entries(
+                                          [answer], push_keys.container_networks()))} if answer else {})}
+        else:
+            result = {"ok": True, **({"dc": answer} if answer else {})}
     except Exception as exc:
         # what failed in words: the raw exception text can carry the account name
         if credential["kind"] == "ssh" and not (isinstance(exc, ValueError) and "host key" in str(exc)):
@@ -425,7 +437,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
         result = {"ok": False, "error": message}
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
-                        {"target": target or ad_domain, "dc": result.get("dc"), "ok": result["ok"]})
+                        {"target": target or ad_domain, "dc": result.get("dc"), "seenFrom": result.get("seenFrom"),
+                         "ok": result["ok"]})
     return result
 
 

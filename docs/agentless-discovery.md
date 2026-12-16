@@ -561,11 +561,16 @@ so put the new line on the targets first). A key account never sends a password,
 ### from=: the addresses the targets see
 
 `from=` limits the key to the addresses the targets see the Octofleet server connect from; a stolen private key is
-useless from anywhere else. The default is the server's own outbound address (or `OCTOFLEET_PUSH_FROM`, a
-comma-separated list, if set). Behind NAT, an outbound proxy, or the default `docker compose` network the targets
-see a different address - the Docker host's, or the NAT gateway's: enter that, one address or network per entry,
-comma-separated. An empty list leaves out `from=` (any address) and the account shows a warning. When the server
-moves to another address, update `from=` and the line on the targets before the next push.
+useless from anywhere else. The default is `OCTOFLEET_PUSH_FROM` (a comma-separated list) if set, else empty:
+Octofleet never guesses from its own addresses. With the standard `docker compose` install the backend runs in a
+container, and the targets see the Docker host's address (or a NAT gateway's), never the container's - a line
+limited to the container's address (such as 172.18.0.2) could never log in.
+
+The account's **Test** logs in to a target and reads `$SSH_CLIENT` there - the address the target really sees - and
+offers *The target sees 203.0.113.5 - use it for from=?*; **Use it** puts it into `from=` (replacing any address of
+the container's own networks). An empty list leaves out `from=` (any address) and the account shows a warning; a
+`from=` with an address of the backend container's own networks shows another one. When the server moves to
+another address, update `from=` and the line on the targets before the next push.
 
 ### Removing access after the install
 

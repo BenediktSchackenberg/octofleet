@@ -7712,9 +7712,9 @@
       "copyNamed": "{name} kopieren",
       "setupNote": "Sie legen den Benutzer octofleet-push an, tragen die Schlüsselzeile ein und eine sudoers-Zeile, mit der er den bereitgestellten Installer (~/octofleet-stage/install.sh) als root starten darf. Wer dieses Konto kontrolliert, kann root werden: siehe Dokumentation - Client-Push.",
       "from": "from= (Adressen, die die Ziele sehen)",
-      "fromHelp": "IP-Adressen oder Netze, durch Komma getrennt. Standard ist die ausgehende Adresse dieses Servers; hinter NAT, einem Proxy oder dem Container-Netz sehen die Ziele eine andere - trage diese ein. Leer: kein from= (jede Adresse).",
+      "fromHelp": "IP-Adressen oder Netze, durch Komma getrennt: die Adresse, von der die Ziele diesen Server verbinden sehen (hinter NAT oder Docker die Adresse des Hosts - der Test zeigt sie). Standard ist OCTOFLEET_PUSH_FROM, sonst leer (kein from=).",
       "saveFrom": "from= speichern",
-      "noFrom": "Kein from=: Der Schlüssel gilt von jeder Adresse. Trage die Adressen ein, von denen die Ziele diesen Server kommen sehen.",
+      "noFrom": "Kein from=: der Schlüssel gilt von jeder Adresse. Teste gegen ein Ziel: der Test zeigt die Adresse, die das Ziel von diesem Server sieht, und bietet sie für from= an.",
       "removeAfter": "Zugang nach der Installation entfernen",
       "removeAfterHelp": "Nachdem sich der Agent gemeldet hat, meldet sich der Server noch einmal an und entfernt nur die Schlüsselzeile dieses Kontos (anhand ihres Kommentars); der Job zeigt das Ergebnis. Den Benutzer und seine sudoers-Zeile entfernst du selbst, wenn du auf diesen Host nicht mehr pushst.",
       "rotate": "Schlüssel erneuern",
@@ -7724,7 +7724,11 @@
       "previousDone": "Auf den Zielen entfernt",
       "switch": "Auf Schlüssel umstellen",
       "passwordWarning": "Dieses Konto meldet sich mit Passwort an (vor den Schlüsseln angelegt). Es funktioniert weiter, aber ein Schlüssel ist sicherer: Er gilt nur von den Adressen dieses Servers und kann nach der Installation entfernt werden.",
-      "confirmSwitch": "{name} auf Schlüssel umstellen? Das gespeicherte Passwort wird gelöscht; Pushes brauchen ab jetzt die Schlüsselzeile auf den Zielen."
+      "confirmSwitch": "{name} auf Schlüssel umstellen? Das gespeicherte Passwort wird gelöscht; Pushes brauchen ab jetzt die Schlüsselzeile auf den Zielen.",
+      "containerFrom": "from= nennt {addresses} - eine Adresse des eigenen Netzes des Backend-Containers. Ziele sehen sie nie: der Schlüssel kann sich damit nicht anmelden. Teste, um die Adresse zu sehen, die sie sehen.",
+      "seenFrom": "Das Ziel sieht diesen Server als {address} - für from= übernehmen?",
+      "useSeen": "Übernehmen",
+      "seenSaved": "from= erlaubt jetzt {address}. Aktualisiere die Schlüsselzeile auf den Zielen."
     }
   },
   "discovered": {

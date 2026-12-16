@@ -55,6 +55,41 @@ def test_outbound_addresses_prefer_the_setting(monkeypatch):
     assert push_keys.outbound_addresses() == []  # a wrong setting: no guess, the UI shows "no from="
 
 
+def test_without_the_setting_from_is_empty_never_an_own_address(monkeypatch):
+    # the standard install runs the backend in a container: its own address (172.18.0.2) is never what targets see
+    monkeypatch.delenv("OCTOFLEET_PUSH_FROM", raising=False)
+    assert push_keys.outbound_addresses() == []
+
+
+ROUTES = """Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
+eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0
+eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0
+eth1\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
+"""
+
+
+def test_the_container_networks_are_its_connected_routes(tmp_path):
+    routes = tmp_path / "route"
+    routes.write_text(ROUTES)
+    assert push_keys.container_networks(str(routes), contained=True) == ["172.18.0.0/16", "192.168.0.0/24"]
+    # not in a container: the connected networks are the LAN, nothing to warn about
+    assert push_keys.container_networks(str(routes), contained=False) == []
+
+
+def test_from_entries_in_a_container_network_are_named():
+    networks = ["172.18.0.0/16"]
+    assert push_keys.container_entries(["172.18.0.2", "203.0.113.5", "172.16.0.0/12"], networks) == ["172.18.0.2", "172.16.0.0/12"]
+    assert push_keys.container_entries([], networks) == []
+
+
+def test_the_address_the_target_sees():
+    assert push_keys.seen_from("203.0.113.5 51234 22") == "203.0.113.5"
+    assert push_keys.seen_from("2001:db8::5 51234 22") == "2001:db8::5"
+    assert push_keys.seen_from("") is None and push_keys.seen_from("junk 1 2") is None
+    assert push_keys.allows(["203.0.113.0/24"], "203.0.113.5") and not push_keys.allows(["172.18.0.2"], "203.0.113.5")
+    assert push_keys.allows([], "203.0.113.5")  # no from=: any address
+
+
 def test_the_setup_commands_name_the_staged_installer():
     script = push_keys.setup_command(push_keys.authorized_line("ssh-ed25519 AAAAC3Example", ACCOUNT, ["192.0.2.10"]))
     assert "useradd --create-home --shell /bin/sh octofleet-push" in script

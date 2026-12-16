@@ -68,7 +68,8 @@ def account(tmp_path, monkeypatch):
 
 
 def test_the_key_logs_in_and_a_password_does_not(account):
-    assert client_push.test_connection("ssh", TARGET, push_keys.PUSH_USER, account["login"], host_key()) is None
+    # Test reads $SSH_CLIENT on the target: the address it really sees, offered for from=
+    assert client_push.test_connection("ssh", TARGET, push_keys.PUSH_USER, account["login"], host_key()) == own_address()
     client = client_push.pinned_client(TARGET, host_key())
     with pytest.raises(paramiko.AuthenticationException):
         try:
@@ -140,7 +141,7 @@ def test_a_wrong_host_key_fails_readably(account):
 
 def test_a_password_account_from_before_keys_still_works():
     login = client_push.Login("password", b"octo-test-legacy-password")
-    assert client_push.test_connection("ssh", TARGET, "legacy-push", login, host_key()) is None
+    assert client_push.test_connection("ssh", TARGET, "legacy-push", login, host_key()) == own_address()
     with pytest.raises(paramiko.AuthenticationException) as refused:
         client_push.test_connection("ssh", TARGET, "legacy-push", client_push.Login("password", b"wrong"), host_key())
     assert "password login" in client_push.ssh_error_message(refused.value, TARGET, "password")

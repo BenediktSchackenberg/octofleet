@@ -7712,9 +7712,9 @@
       "copyNamed": "Copiar {name}",
       "setupNote": "Crean el usuario octofleet-push, añaden la línea de clave y una línea de sudoers que le permite iniciar el instalador preparado (~/octofleet-stage/install.sh) como root. Quien controle esa cuenta puede convertirse en root: vea Documentación - Client push.",
       "from": "from= (direcciones que ven los destinos)",
-      "fromHelp": "Direcciones IP o redes separadas por comas. Por defecto, la dirección de salida de este servidor; detrás de NAT, un proxy o la red de contenedores los destinos ven otra: introdúzcala. Vacío: sin from= (cualquier dirección).",
+      "fromHelp": "Direcciones IP o redes, separadas por comas: la dirección desde la que los destinos ven conectar este servidor (tras NAT o Docker, la del host; la prueba la muestra). Por defecto OCTOFLEET_PUSH_FROM, si no vacío (sin from=).",
       "saveFrom": "Guardar from=",
-      "noFrom": "Sin from=: la clave vale desde cualquier dirección. Añada las direcciones desde las que los destinos ven conectar a este servidor.",
+      "noFrom": "Sin from=: la clave funciona desde cualquier dirección. Pruebe contra un destino: muestra la dirección que el destino ve de este servidor y la ofrece para from=.",
       "removeAfter": "Quitar el acceso tras la instalación",
       "removeAfterHelp": "Cuando el agente se ha registrado, el servidor inicia sesión una vez más y quita solo la línea de clave de esta cuenta (por su comentario); el trabajo muestra el resultado. Quite usted el usuario y su línea de sudoers cuando ya no instale en ese equipo.",
       "rotate": "Renovar clave",
@@ -7724,7 +7724,11 @@
       "previousDone": "Quitada de los destinos",
       "switch": "Cambiar a clave",
       "passwordWarning": "Esta cuenta inicia sesión con contraseña (creada antes de las claves). Sigue funcionando, pero una clave es más segura: solo vale desde las direcciones de este servidor y puede quitarse tras la instalación.",
-      "confirmSwitch": "¿Cambiar {name} a clave? La contraseña guardada se elimina; desde ahora las instalaciones necesitan la línea de clave en los destinos."
+      "confirmSwitch": "¿Cambiar {name} a clave? La contraseña guardada se elimina; desde ahora las instalaciones necesitan la línea de clave en los destinos.",
+      "containerFrom": "from= incluye {addresses}, una dirección de la red propia del contenedor del backend. Los destinos nunca la ven: la clave no puede iniciar sesión así. Pruebe para ver la dirección que sí ven.",
+      "seenFrom": "El destino ve este servidor como {address}: ¿usarla para from=?",
+      "useSeen": "Usarla",
+      "seenSaved": "from= permite ahora {address}. Actualice la línea de clave en los destinos."
     }
   },
   "discovered": {

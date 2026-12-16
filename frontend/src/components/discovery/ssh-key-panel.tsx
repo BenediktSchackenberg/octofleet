@@ -73,7 +73,10 @@ export function SshKeyPanel({ account, canEdit, onChanged }: { account: Account;
     <div className="space-y-3 rounded border p-3" data-testid={`discovery-key-${account.id}`}>
       <div className="text-sm font-medium">{account.name}</div>
       {account.keyLine && <CopyBlock text={account.keyLine} label={d("line")} testId={`discovery-key-line-${account.id}`} />}
-      {!account.keyFrom?.length && <p className="text-sm"><StateText tone="warn">{d("noFrom")}</StateText></p>}
+      {!account.keyFrom?.length && <p className="text-sm" data-testid={`discovery-key-no-from-${account.id}`}>
+        <StateText tone="warn">{d("noFrom")}</StateText></p>}
+      {!!account.fromInContainer?.length && <p className="text-sm" data-testid={`discovery-key-container-from-${account.id}`}>
+        <StateText tone="warn">{d("containerFrom", { addresses: account.fromInContainer.join(", ") })}</StateText></p>}
       {account.setupCommand && <CopyBlock text={account.setupCommand} label={d("setup")} testId={`discovery-key-setup-${account.id}`} />}
       <p className="max-w-4xl text-sm text-muted-foreground">{d("setupNote")}</p>
       {canEdit && (
