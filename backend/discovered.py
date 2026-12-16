@@ -96,8 +96,8 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
 
 
 # What the fleet's agents are, read once per request (not per row): their AD object GUIDs, names, and the MACs and
-# IPv4 addresses of their adapters. A row matching any of them is a device with an agent and is left out (hash
-# anti-joins: 10,000 nodes with a few adapters each are some 30,000 entries).
+# IPv4 addresses of their adapters. A row matching any of them is a device with an agent and is left out (hashed
+# subplans: 10,000 nodes with a few adapters each are some 30,000 entries). No set holds a NULL (see _no_agent).
 AGENTS = """
     agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes WHERE ad_object_guid IS NOT NULL),
     -- an agent's full DNS name: its host name with the DNS domain it reports (a short name is not unique across
@@ -112,10 +112,12 @@ AGENTS = """
         SELECT a FROM network_current nc JOIN nodes n ON n.id = nc.node_id AND n.agent_removed_at IS NULL,
           LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a),
     agent_mac AS MATERIALIZED (
-        SELECT DISTINCT regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') AS v FROM agent_adapter),
+        SELECT DISTINCT regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') AS v FROM agent_adapter
+         WHERE a->>'macAddress' IS NOT NULL),
     agent_ip AS MATERIALIZED (
         SELECT DISTINCT addr->>'address' AS v FROM agent_adapter,
-          LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array' THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr),
+          LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array' THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr
+         WHERE addr->>'address' IS NOT NULL),
     -- the registry's MACs in discovery_hosts' notation, converted once (not a regex per discovery_hosts row)
     pxe_mac AS MATERIALIZED (
         SELECT lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) AS v FROM discovered_systems),
@@ -125,11 +127,16 @@ AGENTS = """
 def _no_agent(guid: str, fqdn: str, mac: str, ip: str) -> str:
     """A row has an agent by stable keys only: the AD objectGUID, a MAC, the full DNS name; an IPv4 address only when
     the row has no MAC (with a MAC, another MAC on the agent's address is another device, e.g. a reused DHCP
-    lease). Never by a short host name: SRV-01 in one domain is not SRV-01 in another."""
-    return (f"NOT EXISTS (SELECT 1 FROM agent_guid WHERE v = {guid})"
-            f" AND NOT EXISTS (SELECT 1 FROM agent_fqdn WHERE v = lower({fqdn}))"
-            f" AND NOT EXISTS (SELECT 1 FROM agent_mac WHERE v = {mac})"
-            f" AND ({mac} IS NOT NULL OR NOT EXISTS (SELECT 1 FROM agent_ip WHERE v = {ip}))")
+    lease). Never by a short host name: SRV-01 in one domain is not SRV-01 in another.
+
+    Written as `x IS NULL OR x NOT IN (set)`, which PostgreSQL always runs as a hashed subplan, built once: NOT EXISTS
+    becomes an anti-join whose method follows the row estimates, and those are guesses here (the sets are CTEs, the
+    rows pass computed filters) - with a few hundred rows guessed, it chose a nested loop that compared 50,000 rows
+    with 20,000 MACs one by one (78 s for one page). The same answer as NOT EXISTS, because no set holds a NULL."""
+    return (f"({guid} IS NULL OR {guid} NOT IN (SELECT v FROM agent_guid))"
+            f" AND ({fqdn} IS NULL OR lower({fqdn}) NOT IN (SELECT v FROM agent_fqdn))"
+            f" AND ({mac} IS NULL OR {mac} NOT IN (SELECT v FROM agent_mac))"
+            f" AND ({mac} IS NOT NULL OR {ip} IS NULL OR {ip} NOT IN (SELECT v FROM agent_ip))")
 
 
 # An AD row's address is what its own A record gives: an agent on that address is the device that reports it, and
