@@ -16,8 +16,11 @@ import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
 
+/** What the last successful scan did */
+export type ScanResult = { computers: number; new: number; removed: number; full: boolean; dc: string; durationSeconds: number };
+
 export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
-  last_skipped?: SkippedDc[];
+  last_skipped?: SkippedDc[]; last_result?: ScanResult | null;
   base_dns: string[]; enabled: boolean; credential_id?: string | null; ldap_filter?: string | null;
   search_scope?: string; schedule_minutes?: number; stale_days?: number;
   last_run_at: string | null; last_error: string | null; running: boolean; certificate_expires?: string | null };
@@ -128,6 +131,11 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                   : source.enabled ? <StateText tone="good">{d("enabled")}</StateText> : d("disabled")}</TableCell>
                 <TableCell className="max-w-96 whitespace-normal">
                   {source.last_run_at ? formatDateTime(source.last_run_at) : <span className="text-muted-foreground">{d("never")}</span>}
+                  {source.last_result && <div className="text-xs text-muted-foreground" data-testid={`discovery-source-result-${source.id}`}>
+                    {d("scanResult", { count: source.last_result.computers,
+                      kind: source.last_result.full ? d("fullScan") : d("deltaScan"),
+                      seconds: Math.round(source.last_result.durationSeconds), dc: source.last_result.dc })}
+                    {" - "}{d("scanChanges", { added: source.last_result.new, removed: source.last_result.removed })}</div>}
                   {source.certificate_expires && <div className="text-xs" data-testid="discovery-source-certificate">
                     <StateText tone="warn">{d("sourceCertificateExpires", { date: formatDate(source.certificate_expires) })}</StateText></div>}
                   {source.last_error && <div className="text-xs" data-testid="discovery-source-error">

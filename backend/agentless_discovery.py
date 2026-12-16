@@ -95,6 +95,8 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE discovery_sources ALTER COLUMN host DROP NOT NULL")
         # the DCs the last successful scan skipped or found unusable: [{dc, reason}], reasons in words
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_skipped jsonb NOT NULL DEFAULT '[]'::jsonb")
+        # what the last successful scan did: {computers, new, removed, full, dc, durationSeconds}
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_result jsonb")
         await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
         # certificates LDAPS trusts besides the image's public CAs: the internal CA the DCs' certificates chain
@@ -338,6 +340,7 @@ async def list_sources(db: asyncpg.Pool = Depends(get_db),
         return json.loads(value) if isinstance(value, str) else (value or [])
     return {"sources": [{**dict(r), "id": str(r["id"]), "certificate_expires": certificate_expiry(r),
                          "last_skipped": stored(r["last_skipped"]),
+                         "last_result": json.loads(r["last_result"]) if r["last_result"] else None,
                          "credential_id": str(r["credential_id"]) if r["credential_id"] else None} for r in rows]}
 
 
@@ -692,9 +695,10 @@ async def scan_source(pool, source_id: UUID):
         skipped: list[tuple[str, str]] = []
         records, high_usn, dc, full = await asyncio.to_thread(ldap_records, source, credential["username"], password,
                                                               full, trusted, skipped)
+        added = removed = 0
         async with pool.acquire() as conn, conn.transaction():
             for record in records:
-                await conn.execute("""
+                added += await conn.fetchval("""
                     INSERT INTO discovery_hosts
                         (identity_key, source, source_id, object_guid, hostname, fqdn, os_name,
                          ou, last_logon, pwd_last_set, details)
@@ -704,6 +708,7 @@ async def scan_source(pool, source_id: UUID):
                         fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
                         last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set,
                         details = EXCLUDED.details, last_seen = now()
+                    RETURNING (xmax = 0)::int
                 """, "ad:" + record["guid"], source_id, record["guid"], record["hostname"],
                     record["fqdn"], record["os"], record["ou"], record["last_logon"],
                     record["pwd_last_set"], json.dumps({"usnChanged": record["usn"],
@@ -713,18 +718,21 @@ async def scan_source(pool, source_id: UUID):
                         AND lower(hostname) = lower($2)
                 """, record["guid"], record["hostname"])
             if full:
-                await conn.execute("""
+                deleted = await conn.execute("""
                     DELETE FROM discovery_hosts WHERE source = 'ad' AND source_id = $1
                         AND last_seen < $2
                 """, source_id, scan_started)
+                removed = int(deleted.split()[-1])
             await conn.execute("""
                 UPDATE discovery_sources SET running = false, running_started_at = NULL,
                     last_run_at = now(), last_error = NULL, last_dc = $4, usn_dc = $4,
                     last_full_at = CASE WHEN $2 THEN now() ELSE last_full_at END,
                     usn_cursor = CASE WHEN $2 THEN $3 ELSE GREATEST(COALESCE(usn_cursor, 0), $3) END,
-                    last_skipped = $5::jsonb
+                    last_skipped = $5::jsonb, last_result = $6::jsonb
                  WHERE id = $1
-            """, source_id, full, high_usn, dc, json.dumps(skipped_out(skipped)))
+            """, source_id, full, high_usn, dc, json.dumps(skipped_out(skipped)), json.dumps({
+                "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
+                "durationSeconds": round((datetime.now(timezone.utc) - scan_started).total_seconds(), 1)}))
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
         # stored in words (DNS, port, certificate and its issuer, bind).

@@ -12,6 +12,7 @@ const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example doma
   base_dns: ['OU=Workstations,DC=example,DC=com'], enabled: true, running: false,
   credential_id: '00000000-0000-0000-0000-0000000000a1', ldap_filter: '(operatingSystem=Windows*)', search_scope: 'subtree',
   schedule_minutes: 60, stale_days: 90,
+  last_result: { computers: 58, new: 3, removed: 1, full: true, dc: 'dc02.example.com', durationSeconds: 10.2 },
   last_run_at: '2026-12-15T08:00:00Z',
   last_skipped: [{ dc: 'dc03.example.com', reason: 'dc03.example.com:636 closed the TLS handshake - the server has no '
     + 'certificate for LDAPS (a domain controller needs one from a Domain Controller or Kerberos Authentication template '
@@ -97,6 +98,8 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
   await expect(page.getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
+  await expect(page.getByTestId(`discovery-source-result-${source.id}`)).toHaveText(
+    '58 computers - full scan, 10 s, dc02.example.com - 3 new, 1 removed');
   await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
   // a skipped DC is named with its reason; a DC without a certificate links the no-CA way (docs section (c))
   await expect(page.getByTestId(`discovery-source-skipped-${source.id}`)).toContainText('skipped: dc03.example.com');
