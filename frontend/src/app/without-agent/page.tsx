@@ -111,9 +111,9 @@ export default function WithoutAgentPage() {
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <SearchInput value={search} onChange={filter(setSearch)} label={d("search")} className="w-72" testId="without-agent-search" />
             <select aria-label={d("source")} className={SELECT_FIELD} value={source} onChange={ev => filter(setSource)(ev.target.value)}>
-              <option value="">{d("allSources")}</option><option value="ad">{d("sourceAd")}</option>
+              <option value="">{d("allSources")}</option>
               <option value="neighbor">{d("neighbor")}</option><option value="probe">{d("probe")}</option>
-              <option value="manual">{d("manual")}</option>
+              <option value="ad">{d("sourceAd")}</option><option value="manual">{d("manual")}</option>
             </select>
             <Input aria-label={d("os")} className="h-9 w-48" placeholder={d("ex.os")} value={os}
               onChange={ev => filter(setOs)(ev.target.value)} />

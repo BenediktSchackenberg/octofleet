@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Network, Radar, Send } from "lucide-react";
+import { FolderTree, Network, Radar, Send } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -13,14 +13,22 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AccountsSection, type Account } from "@/components/discovery/accounts-section";
-import { SourcesSection, type Source } from "@/components/discovery/sources-section";
+import { AccountsBlock, type Account } from "@/components/discovery/accounts-block";
+import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 
 type Group = { id: string; name: string };
 type Probe = { id: string; cidr: string; status: string; found: number; created_at?: string };
 
+const only = (list: Loaded<Account[]>, kinds: string[]): Loaded<Account[]> =>
+  ({ data: list.data?.filter((account) => kinds.includes(account.kind)) ?? null, error: list.error });
+
+/**
+ * Settings -> Discovery, the painless methods first: passive neighbor discovery and the subnet probe need nothing
+ * but a switch; Active Directory (its read accounts, then its sources) and client push (its SSH accounts) need
+ * setup. Each method keeps its own accounts - no shared list of AD and SSH accounts.
+ */
 export default function DiscoverySettingsPage() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
@@ -76,11 +84,8 @@ export default function DiscoverySettingsPage() {
         <PageHeader title={d("settingsTitle")} description={d("settingsDescription")}
           actions={<Button size="sm" variant="outline" onClick={() => void reload()}>{d("refresh")}</Button>} />
       </div>
-      <p className="max-w-4xl text-sm text-muted-foreground" data-testid="discovery-experimental">{d("experimental")}</p>
+      <p className="max-w-4xl text-sm text-muted-foreground" data-testid="discovery-intro">{d("intro")}</p>
       <div className="space-y-8">
-        <AccountsSection accounts={accounts} canEdit={canEdit} onChanged={reload} />
-        <SourcesSection sources={sources} accounts={accounts.data ?? []} canEdit={canEdit} onChanged={reload} />
-
         <Section title={d("passive")} icon={Network} testId="discovery-neighbors">
           <p className="mb-4 text-sm text-muted-foreground">{d("passiveNote")}</p>
           <LoadedList list={groups} empty={d("noGroups")} testId="discovery-groups">{(items) => (
@@ -129,15 +134,29 @@ export default function DiscoverySettingsPage() {
           )}</LoadedList>
         </Section>
 
+        <Section title={d("adTitle")} icon={FolderTree} testId="discovery-ad">
+          <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("adNote")}</p>
+          <p className="mb-6 max-w-4xl text-sm text-muted-foreground" data-testid="discovery-ad-experimental">{d("adExperimental")}</p>
+          <div className="space-y-10">
+            <AccountsBlock kind="ad" accounts={only(accounts, ["ad"])} canEdit={canEdit} onChanged={reload} />
+            <SourcesBlock sources={sources} accounts={accounts.data?.filter((a) => a.kind === "ad") ?? []}
+              canEdit={canEdit} onChanged={reload} />
+          </div>
+        </Section>
+
         <Section title={d("clientPush")} icon={Send} testId="discovery-push">
-          <p className="mb-2 text-sm text-muted-foreground">{d("pushNote")}</p>
-          <p className="mb-4 text-sm text-muted-foreground">{d("windowsPushOff")}</p>
+          <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("pushNote")}</p>
+          <p className="mb-2 max-w-4xl text-sm text-muted-foreground" data-testid="discovery-push-experimental">{d("pushExperimental")}</p>
+          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("windowsPushOff")}</p>
           {push.error !== null
             ? <p role="alert" className="text-sm"><StateText tone="bad">{d("loadFailed", { error: push.error })}</StateText></p>
             : <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" disabled={!canEdit || push.data === null} checked={!!push.data}
                 onChange={(e) => void setPush(e.target.checked)} />{d("pushEnabled")}
             </label>}
+          <div className="mt-8">
+            <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit} onChanged={reload} />
+          </div>
         </Section>
       </div>
     </div>

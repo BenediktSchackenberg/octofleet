@@ -1,33 +1,38 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { Section, StateText } from "@/components/ui/facts";
-import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
+import { StateText } from "@/components/ui/facts";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 
+/** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
+export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
+
 export type Account = { id: string; name: string; kind: string; username: string; scope: string | null };
 
 const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm: "WinRM" }; // i18n-ignore: protocol names
 
 /**
- * Settings -> Discovery -> Accounts: the AD read accounts and SSH installation accounts, one table; a row's Test
- * tries the account against the host in "Test against" (an AD account without a host: the DC of a source that uses
- * it), Edit opens it in the form below (the password field empty keeps the stored password).
+ * The accounts of one discovery method, inside that method's section: the AD read accounts in Active Directory,
+ * the SSH installation accounts (and WinRM accounts stored before Windows push was switched off) in Client push.
+ * A row's Test tries the account against the host in "Test against" (an AD account without a host: the DC of a
+ * source that uses it), Edit opens it in the form below (the password field empty keeps the stored password).
+ * `accounts` holds this method's accounts only; a new account gets `kind`.
  */
-export function AccountsSection({ accounts, canEdit, onChanged }: {
-  accounts: Loaded<Account[]>; canEdit: boolean; onChanged: () => Promise<void>;
+export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
+  kind: "ad" | "ssh"; accounts: Loaded<Account[]>; canEdit: boolean; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [editing, setEditing] = useState<Account | null>(null);
-  const [kind, setKind] = useState("ad");
+  const [kind, setKind] = useState<string>(newKind);
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -38,7 +43,7 @@ export function AccountsSection({ accounts, canEdit, onChanged }: {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const reset = () => {
-    setEditing(null); setKind("ad"); setName(""); setUsername(""); setPassword(""); setScope(""); setSaveError(null);
+    setEditing(null); setKind(newKind); setName(""); setUsername(""); setPassword(""); setScope(""); setSaveError(null);
   };
   const edit = (account: Account) => {
     setEditing(account); setKind(account.kind); setName(account.name); setUsername(account.username);
@@ -75,22 +80,24 @@ export function AccountsSection({ accounts, canEdit, onChanged }: {
   const isAd = kind === "ad";
   const canSave = name.trim() && username.trim() && (editing || password);
   return (
-    <Section title={d("credentials")} icon={KeyRound} testId="discovery-accounts">
-      <p className="mb-4 text-sm text-muted-foreground">{d("accountsNote")}</p>
-      <LoadedList list={accounts} empty={d("noAccounts")} testId="discovery-accounts">{(items) => (
+    <div data-testid={`discovery-${newKind}-accounts`}>
+      <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
+      <p className="mb-4 text-sm text-muted-foreground">{newKind === "ad" ? d("adAccountsNote") : d("sshAccountsNote")}</p>
+      <LoadedList list={accounts} empty={newKind === "ad" ? d("noAdAccounts") : d("noSshAccounts")}
+        testId={`discovery-${newKind}-accounts`}>{(items) => (
         <Table>
           <TableHeader><TableRow>
-            <TableHead>{d("name")}</TableHead><TableHead>{d("type")}</TableHead>
-            <TableHead>{d("username")}</TableHead><TableHead>{d("scopeColumn")}</TableHead>
+            <TableHead>{d("name")}</TableHead>{newKind === "ssh" && <TableHead>{d("type")}</TableHead>}
+            <TableHead>{d("username")}</TableHead>{newKind === "ssh" && <TableHead>{d("scopeColumn")}</TableHead>}
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {items.map((account) => (
               <TableRow key={account.id} data-testid={`discovery-account-${account.id}`}>
                 <TableCell className="font-medium">{account.name}</TableCell>
-                <TableCell>{KIND_LABEL[account.kind] ?? account.kind}</TableCell>
+                {newKind === "ssh" && <TableCell>{KIND_LABEL[account.kind] ?? account.kind}</TableCell>}
                 <TableCell className="font-mono text-xs">{account.username}</TableCell>
-                <TableCell>{account.scope || <span className="text-muted-foreground">-</span>}</TableCell>
+                {newKind === "ssh" && <TableCell>{account.scope || <span className="text-muted-foreground">-</span>}</TableCell>}
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
                     {canEdit && account.kind !== "winrm" && <Button size="sm" variant="outline" disabled={testing === account.id}
@@ -109,55 +116,51 @@ export function AccountsSection({ accounts, canEdit, onChanged }: {
       )}</LoadedList>
       {canEdit && !!accounts.data?.length && (
         <div className="mt-4 flex flex-wrap items-end gap-4">
-          <FormField label={d("testAgainst")} htmlFor="discovery-test-target" help={d("testAgainstHelp")} className="w-96">
-            <Input id="discovery-test-target" value={testTarget} placeholder={EXAMPLES.dc}
+          <FormField label={d("testAgainst")} htmlFor={`discovery-${newKind}-test-target`}
+            help={newKind === "ad" ? d("testAgainstHelp") : d("sshTestAgainstHelp")} className="w-96">
+            <Input id={`discovery-${newKind}-test-target`} value={testTarget}
+              placeholder={newKind === "ad" ? EXAMPLES.dc : EXAMPLES.manualTarget}
               onChange={(e) => setTestTarget(e.target.value)} />
           </FormField>
         </div>
       )}
-      {testResult && <p role="status" className="mt-2 text-sm" data-testid="discovery-test-result">
+      {testResult && <p role="status" className="mt-2 text-sm" data-testid={`discovery-${newKind}-test-result`}>
         <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText></p>}
 
       {canEdit && (
-        <div className="mt-10 space-y-4" data-testid="discovery-account-form">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {editing ? d("editAccount", { name: editing.name }) : d("addAccount")}</h3>
+        <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>
+          <h4 className="text-sm font-medium">
+            {editing ? d("editAccount", { name: editing.name }) : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</h4>
           <div className="flex flex-wrap gap-4">
-            <FormField label={d("type")} htmlFor="discovery-account-kind" className="w-44">
-              <select id="discovery-account-kind" className={`${SELECT_FIELD} w-full`} value={kind} disabled={!!editing}
-                onChange={(e) => setKind(e.target.value)}>
-                <option value="ad">{KIND_LABEL.ad}</option><option value="ssh">{KIND_LABEL.ssh}</option>
-                {editing?.kind === "winrm" && <option value="winrm">{KIND_LABEL.winrm}</option>}
-              </select>
-            </FormField>
-            <FormField label={d("name")} htmlFor="discovery-account-name" required className="w-64">
-              <Input id="discovery-account-name" value={name} maxLength={255}
+            <FormField label={d("name")} htmlFor={`discovery-${newKind}-account-name`} required className="w-64">
+              <Input id={`discovery-${newKind}-account-name`} value={name} maxLength={255}
                 placeholder={isAd ? d("ex.adAccountName") : d("ex.sshAccountName")} onChange={(e) => setName(e.target.value)} />
             </FormField>
-            <FormField label={d("username")} htmlFor="discovery-account-user" required className="w-80"
+            <FormField label={d("username")} htmlFor={`discovery-${newKind}-account-user`} required className="w-80"
               help={isAd ? d("usernameHelp") : d("sshUsernameHelp")}>
-              <Input id="discovery-account-user" value={username} autoComplete="off"
+              <Input id={`discovery-${newKind}-account-user`} value={username} autoComplete="off"
                 placeholder={isAd ? EXAMPLES.upn : EXAMPLES.sshUser} onChange={(e) => setUsername(e.target.value)} />
             </FormField>
-            <FormField label={d("password")} htmlFor="discovery-account-password" required={!editing} className="w-64"
+            <FormField label={d("password")} htmlFor={`discovery-${newKind}-account-password`} required={!editing} className="w-64"
               help={editing ? d("passwordKeep") : d("passwordHelp")}>
-              <Input id="discovery-account-password" type="password" value={password} autoComplete="new-password"
+              <Input id={`discovery-${newKind}-account-password`} type="password" value={password} autoComplete="new-password"
                 placeholder={editing ? d("passwordKeepShort") : ""} onChange={(e) => setPassword(e.target.value)} />
             </FormField>
             {!isAd && (
-              <FormField label={d("scopeColumn")} htmlFor="discovery-account-scope" help={d("scopeHelp")} className="w-96">
-                <Input id="discovery-account-scope" value={scope} placeholder={EXAMPLES.scope}
+              <FormField label={d("scopeColumn")} htmlFor={`discovery-${newKind}-account-scope`} help={d("scopeHelp")} className="w-96">
+                <Input id={`discovery-${newKind}-account-scope`} value={scope} placeholder={EXAMPLES.scope}
                   onChange={(e) => setScope(e.target.value)} />
               </FormField>
             )}
           </div>
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
           <div className="flex gap-2">
-            <Button disabled={!canSave} onClick={() => void save()}>{editing ? d("saveAccount") : d("addAccount")}</Button>
+            <Button disabled={!canSave} onClick={() => void save()}>
+              {editing ? d("saveAccount") : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>
             {editing && <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>}
           </div>
         </div>
       )}
-    </Section>
+    </div>
   );
 }

@@ -1,17 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { FolderTree, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
-import { Section, StateText } from "@/components/ui/facts";
+import { StateText } from "@/components/ui/facts";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { Account } from "./accounts-section";
+import { SUBHEADING, type Account } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 
@@ -19,10 +19,10 @@ export type Source = { id: string; name: string; host: string; base_dns: string[
   last_run_at: string | null; last_error: string | null; running: boolean };
 
 /**
- * Settings -> Discovery -> Active Directory sources: one table (state, last scan, the last error in words) and the
+ * Settings -> Discovery -> Active Directory -> Sources, after the read accounts: one table (state, last scan, the last error in words) and the
  * form for a new source; Preview counts the computers a source would find before it is saved or switched on.
  */
-export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
+export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   sources: Loaded<Source[]>; accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -76,8 +76,9 @@ export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
 
   const ready = host.trim() && baseDns.trim() && credentialId;
   return (
-    <Section title={d("adSources")} icon={FolderTree} testId="discovery-sources">
-      <p className="mb-4 text-sm text-muted-foreground">{d("adNote")}</p>
+    <div data-testid="discovery-sources">
+      <h3 className={SUBHEADING}>{d("adSources")}</h3>
+      <p className="mb-4 text-sm text-muted-foreground">{d("adSourcesNote")}</p>
       <LoadedList list={sources} empty={d("noSources")} testId="discovery-sources">{(items) => (
         <Table>
           <TableHeader><TableRow>
@@ -117,8 +118,8 @@ export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
       )}</LoadedList>
 
       {canEdit && (
-        <div className="mt-10 space-y-4" data-testid="discovery-source-form">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{d("addSource")}</h3>
+        <div className="mt-6 space-y-4" data-testid="discovery-source-form">
+          <h4 className="text-sm font-medium">{d("addSource")}</h4>
           <div className="flex flex-wrap gap-4">
             <FormField label={d("name")} htmlFor="discovery-source-name" required className="w-64">
               <Input id="discovery-source-name" value={name} maxLength={255} placeholder={d("ex.sourceName")}
@@ -175,6 +176,6 @@ export function SourcesSection({ sources, accounts, canEdit, onChanged }: {
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
         </div>
       )}
-    </Section>
+    </div>
   );
 }

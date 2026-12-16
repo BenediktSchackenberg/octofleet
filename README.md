@@ -52,7 +52,7 @@ The [release history](https://github.com/BenediktSchackenberg/octofleet/releases
 | **Find risk** | MSRC, NVD and OSV vulnerability checks, CISA KEV badges, scan coverage and feed health, verified mitigations, security events, posture, baselines and evidence. |
 | **Act on a node** | Remote jobs, browser-based shell, Windows screen sessions, services, remediation, software deployments and agent activity. |
 | **Provision systems** | PXE and OS image workflows, discovery, configurable addresses and storage paths under **Settings → Provisioning**. |
-| **Find machines without an agent** | Optional AD (experimental), passive neighbor and active subnet discovery, one-use enrollment tokens, and optional SSH client push (experimental). See [setup](docs/agentless-discovery.md#setting-up-ad-discovery). |
+| **Find machines without an agent** | Passive neighbor and active subnet discovery, optional AD (experimental), one-use enrollment tokens, and optional SSH client push (experimental). See [setup](docs/agentless-discovery.md). |
 | **Answer fleet questions** | Query engine, dashboards, reports, exports, software metering and license tracking. |
 | **Manage agents** | Signed Windows ZIP and MSI releases, local server packages, a verified GitHub release mirror and self-updates where the deployment method allows them. |
 

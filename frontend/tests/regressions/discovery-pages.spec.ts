@@ -52,12 +52,18 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await page.goto('/settings/discovery');
   await expect(page.getByRole('heading', { level: 1, name: 'Discovery settings' })).toBeVisible();
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
-  for (const section of ['Accounts', 'Active Directory sources', 'Passive neighbor discovery', 'Active subnet probe', 'Client push']) {
-    await expect(page.getByRole('heading', { level: 2, name: section })).toBeVisible();
-  }
-  await expect(page.getByTestId('discovery-experimental')).toContainText('Experimental');
-  await expect(page.getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
-  await expect(page.getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
+  // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(
+    ['Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+  await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
+  await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Sources']);
+  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)']);
+  await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
+  await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
+  await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
+  await expect(page.getByTestId('discovery-ad').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
+  await expect(page.getByTestId('discovery-ad').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
+  await expect(page.getByTestId('discovery-push').getByLabel('Username')).toHaveAttribute('placeholder', 'octo-install');
   await expect(page.getByLabel('Domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
@@ -72,7 +78,7 @@ test('discovery account edit keeps the password when the field stays empty', asy
   await page.goto('/settings/discovery');
   await page.getByRole('button', { name: `Edit ${account.name}` }).click();
   await expect(page.getByText('Leave empty to keep the stored password.')).toBeVisible();
-  await page.getByLabel('Name').first().fill('AD reader');
+  await page.getByTestId('discovery-ad').getByLabel('Name').first().fill('AD reader');
   await page.getByRole('button', { name: 'Save account' }).click();
   await expect.poll(() => patched).toEqual({ name: 'AD reader', username: account.username, scope: null });
 });
@@ -101,6 +107,8 @@ test('without agent: sections, Windows push note, examples and empty state', asy
 // Loading states: a list says "Loading" until its own answer arrives - an empty state ("No accounts yet") must never
 // show before the data, and a failed load shows the error, not "empty". The API answers are held back until the test
 // releases them; an observer in the page records every empty state that was ever rendered.
+const sshAccount = { id: '00000000-0000-0000-0000-0000000000a2', name: 'Linux install', kind: 'ssh',
+  username: 'octo-install', scope: '*.example.com' };
 const group = { id: '00000000-0000-0000-0000-0000000000c1', name: 'Branch office' };
 const probe = { id: '00000000-0000-0000-0000-0000000000d1', cidr: '10.0.0.0/24', status: 'done', found: 3 };
 const token = { id: '00000000-0000-0000-0000-0000000000e1', name: 'Workstations rollout', expiresAt: null, maxUses: 5,
@@ -138,12 +146,12 @@ const emptySeen = (page: import('@playwright/test').Page) =>
 
 test('discovery settings: lists load before any empty state, a failed load shows the error', async ({ page }) => {
   const release = await holdBack(page, {
-    '/discovery/credentials': { credentials: [account] }, '/discovery/sources': { sources: [source] },
+    '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] },
   });
   await page.goto('/settings/discovery');
-  for (const list of ['discovery-accounts', 'discovery-sources', 'discovery-groups', 'discovery-probes']) {
+  for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-sources', 'discovery-groups', 'discovery-probes']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -158,8 +166,9 @@ test('discovery settings: lists load before any empty state, a failed load shows
 test('discovery settings: a failed load says so instead of "No accounts yet"', async ({ page }) => {
   await page.route('**/discovery/credentials', (route) => json(route, { detail: 'database unavailable' }, 503));
   await page.goto('/settings/discovery');
-  await expect(page.getByTestId('discovery-accounts-error')).toHaveText('Could not load: database unavailable');
-  await expect(page.getByTestId('discovery-accounts-empty')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-ad-accounts-error')).toHaveText('Could not load: database unavailable');
+  await expect(page.getByTestId('discovery-ssh-accounts-error')).toBeVisible();
+  await expect(page.getByTestId('discovery-ad-accounts-empty')).toHaveCount(0);
   await expect(page.getByTestId('discovery-probes-empty')).toBeVisible();
 });
 

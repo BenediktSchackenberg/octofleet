@@ -1,8 +1,32 @@
 # Agentless discovery and client push
 
-Open **Fleet → Without agent** for machines found through Active Directory, passive neighbor
-reports or an explicit subnet probe. Open **Settings → Discovery** to configure sources and
-installation accounts. All three discovery sources and client push start disabled.
+Open **Fleet → Without agent** for machines found without an agent, and **Settings → Discovery**
+to set the methods up. Every method and client push start disabled. The page and this guide go
+from the methods that need nothing to the ones that need setup:
+
+| Method | Needs | Finds |
+|--------|-------|-------|
+| [1. Passive neighbor discovery](#1-passive-neighbor-discovery) | Nothing: a switch per group | Machines in the neighbor (ARP) tables of agents |
+| [2. Active subnet probe](#2-active-subnet-probe) | Nothing: a switch and a subnet | Addresses that answer on SSH or WinRM HTTPS |
+| [3. Active Directory](#3-active-directory) | The discovery key, a read account, LDAPS on the domain controllers | Computer objects in AD |
+| [4. Client push](#4-client-push) | The discovery key, an SSH account on the targets | - (installs the Linux agent on what was found) |
+
+## 1. Passive neighbor discovery
+
+In **Settings → Discovery → Passive neighbor discovery**, select groups to opt their agents in.
+Agents ask the server for the policy before reading `Get-NetNeighbor` (Windows) or `ip neigh` (Linux). Only private
+IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the group policy is
+off. The list combines these observations with AD entries and excludes known nodes by hostname,
+IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
+
+## 2. Active subnet probe
+
+Active probing is a separate switch. An administrator must enable it and submit an RFC 1918
+IPv4 CIDR of at most 256 addresses. The server checks SSH (22) and WinRM HTTPS (5986), starts
+at most ten targets per second and records responding addresses as candidates. An open port
+does not identify the operating system or authorize installation.
+
+## 3. Active Directory
 
 > **Experimental.** AD discovery and client push have not been tested against a real domain yet.
 > AD discovery currently needs:
@@ -17,25 +41,9 @@ installation accounts. All three discovery sources and client push start disable
 > ADSI / System.DirectoryServices - no stored password, no LDAPS certificate, no NTLM, and deltas
 > bound to one DC (like ConfigMgr's AD discovery on its site server).
 
-## Enrollment tokens
+Setting it up takes four steps.
 
-**Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
-count and static target group. The raw token appears only in the creation response; the database
-stores its SHA-256 digest. Revoking it stops new registrations. The Add Device dialog can create
-a one-use token valid for one hour. The token replaces the fleet API key in the Windows and Linux
-installation commands. Agents register with `X-Enrollment-Token`, receive a one-time registration
-secret, fetch their configuration and then discard both secrets. Their agent key is protected by
-DPAPI on Windows or a root-only config file on Linux. An optional target group is assigned after
-the first inventory push.
-
-The MSI accepts `SERVER_URL=https://octofleet.example.com ENROLL_TOKEN=...`. `ENROLL_TOKEN` is a
-secure, hidden MSI property; it and its deferred custom action data are omitted from MSI logs.
-Windows client push requires a newly built MSI (v0.11.1 or later). Existing v0.11.0 packages do
-not understand this property.
-
-## Setting up AD discovery
-
-### 1. The discovery key
+### Step 1: the discovery key
 
 Account passwords are stored encrypted with a Fernet key from `OCTOFLEET_DISCOVERY_KEY`. Without
 it, accounts cannot be saved (the API answers 503). Generate one on the server:
@@ -50,7 +58,7 @@ separately: the database alone does not reveal the passwords, the two together d
 with a new key the stored passwords cannot be read, and every account must get its password again
 (**Edit**, enter the password).
 
-### 2. The AD read account
+### Step 2: the AD read account
 
 Create a dedicated, ordinary domain user, e.g. `svc-octofleet` in its own OU for service accounts:
 
@@ -65,7 +73,7 @@ Create a dedicated, ordinary domain user, e.g. `svc-octofleet` in its own OU for
 - A gMSA does not work: the Octofleet server is not a domain member and cannot retrieve its
   password.
 
-In **Settings → Discovery → Accounts**, add it as type *AD / LDAPS* with its **UPN**
+In **Settings → Discovery → Active Directory → Read accounts**, add it with its **UPN**
 (`svc-octofleet@example.com`, the account's `userPrincipalName`). It binds with a simple bind
 inside LDAPS. `EXAMPLE\svc-octofleet` (down-level logon name) and a bare `svc-octofleet` are
 refused: they would need NTLM, which Octofleet does not support - Microsoft is deprecating it, it
@@ -78,7 +86,7 @@ a new one replaces it. The type cannot change. The API never returns a password.
 editing and deleting accounts, source changes, token use and push actions are audited (an edit
 records which fields changed and whether the password did, never the password).
 
-### 3. LDAPS on the domain controllers
+### Step 3: LDAPS on the domain controllers
 
 Octofleet connects to port 636 and checks the DC's certificate: it must chain to a CA the backend
 container trusts (today: the public CAs of the image) and name the host you enter (subject
@@ -94,9 +102,9 @@ openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -sho
 - *verify error: unable to get local issuer certificate*: the certificate is from an internal CA.
   Octofleet does not trust internal CAs yet (see the note at the top).
 
-### 4. The AD source
+### Step 4: the AD source
 
-In **Settings → Discovery → Active Directory sources**:
+In **Settings → Discovery → Active Directory → Sources**:
 
 | Field | Example | Notes |
 |-------|---------|-------|
@@ -147,23 +155,12 @@ A failed Preview, account **Test** or scan says what failed (the scan's message 
 The account **Test** connects to the host in *Test against (host)*; for an AD account that a
 source uses, the field may stay empty and the source's DC is tested.
 
-## Passive and active discovery
+## 4. Client push
 
-Select groups in **Passive neighbor discovery** to opt their agents in. Agents ask the server
-for the policy before reading `Get-NetNeighbor` (Windows) or `ip neigh` (Linux). Only private
-IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the group policy is
-off. The list combines these observations with AD entries and excludes known nodes by hostname,
-IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
+> **Experimental.** Client push has not been tested on real targets yet.
 
-Active probing is a separate switch. An administrator must enable it and submit an RFC 1918
-IPv4 CIDR of at most 256 addresses. The server checks SSH (22) and WinRM HTTPS (5986), starts
-at most ten targets per second and records responding addresses as candidates. An open port
-does not identify the operating system or authorize installation.
-
-## Client push
-
-Client push has its own switch and requires the `nodes:push` permission. Assign a separate
-SSH account, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
+Client push needs the discovery key ([step 1 of Active Directory](#step-1-the-discovery-key)). Client push has its own switch and requires the `nodes:push` permission. Add a separate
+SSH account in **Settings → Discovery → Client push → Installation accounts (SSH)**, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
 discovered host and never returns the password. One remote install runs at a time per backend
 process; failed jobs retry hourly for up to seven days. The job list shows its step and error.
 You can also enter a hostname or IPv4 address beside the installation account to queue a
@@ -184,6 +181,22 @@ token (the MSI's `ENROLL_TOKEN`, see above); Kerberos over WinRM HTTPS is planne
 
 Deployment prerequisites differ between environments. Test the AD source and SSH account
 on a small lab group before enabling broad discovery or client push.
+
+## Enrollment tokens
+
+**Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
+count and static target group. The raw token appears only in the creation response; the database
+stores its SHA-256 digest. Revoking it stops new registrations. The Add Device dialog can create
+a one-use token valid for one hour. The token replaces the fleet API key in the Windows and Linux
+installation commands. Agents register with `X-Enrollment-Token`, receive a one-time registration
+secret, fetch their configuration and then discard both secrets. Their agent key is protected by
+DPAPI on Windows or a root-only config file on Linux. An optional target group is assigned after
+the first inventory push.
+
+The MSI accepts `SERVER_URL=https://octofleet.example.com ENROLL_TOKEN=...`. `ENROLL_TOKEN` is a
+secure, hidden MSI property; it and its deferred custom action data are omitted from MSI logs.
+Windows client push requires a newly built MSI (v0.11.1 or later). Existing v0.11.0 packages do
+not understand this property.
 
 ## Data protection (GDPR)
 
