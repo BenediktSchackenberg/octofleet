@@ -1,0 +1,146 @@
+"""SSH push with keys against a real OpenSSH server (tests/sshpush/run.sh sets SSH_TARGET; skipped without it).
+
+The admin's part is done the documented way: octo-test-admin (password, sudo) runs the account's setup commands
+as root. Then the server's part with the backend's own code: key login, the staged install through the sudoers
+line, removing only our line, from=, host key pinning, the password account from before keys. Test-only accounts.
+"""
+import base64
+import io
+import os
+import socket
+import uuid
+
+import paramiko
+import pytest
+
+import client_push
+import push_keys
+from routers import agent_releases
+
+TARGET = os.getenv("SSH_TARGET")
+pytestmark = pytest.mark.skipif(not TARGET, reason="needs the OpenSSH test container (tests/sshpush/run.sh)")
+ADMIN = ("octo-test-admin", "octo-test-admin-password")
+
+
+def host_key() -> str:
+    public, _ = client_push.ssh_host_key(TARGET)
+    return public
+
+
+def as_admin(command: str) -> tuple[int, str]:
+    """Run a command on the target as the admin (with sudo inside the command where it needs root)."""
+    client = client_push.pinned_client(TARGET, host_key())
+    try:
+        client_push.ssh_connect(client, TARGET, ADMIN[0], ADMIN[1])
+        _, stdout, stderr = client.exec_command(command, timeout=60)
+        status = stdout.channel.recv_exit_status()
+        return status, stdout.read().decode() + stderr.read().decode()
+    finally:
+        client.close()
+
+
+def own_address() -> str:
+    """The address the target sees this test connect from."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect((TARGET, 22))
+        return sock.getsockname()[0]
+
+
+@pytest.fixture
+def account(tmp_path, monkeypatch):
+    """A key account set up on the target with the account's own setup commands (run as root by the admin)."""
+    account_id = uuid.uuid4()
+    private, public = push_keys.generate()
+    line = push_keys.authorized_line(public, account_id, [own_address()])
+    script = push_keys.setup_command(line)
+    status, output = as_admin("echo " + base64.b64encode(script.encode()).decode() + " | base64 -d | sudo sh -e")
+    assert status == 0, output
+    # stand-in agent files: install.sh records that it ran as root, with which arguments, from where
+    files = tmp_path / "linux-agent"
+    files.mkdir()
+    (files / "install.sh").write_text('#!/usr/bin/env bash\nset -e\n'
+                                      'echo "uid=$(id -u) dir=$(cd "$(dirname "$0")" && pwd) args=$*" > /root/octo-install-test\n')
+    (files / "agent.sh").write_text("#!/usr/bin/env bash\n")
+    (files / "octofleet-agent.service").write_text("[Unit]\n")
+    monkeypatch.setattr(agent_releases, "LINUX_AGENT_DIR", files)
+    yield {"id": account_id, "login": client_push.Login("key", private), "public": public, "line": line}
+    as_admin("sudo userdel -r octofleet-push >/dev/null 2>&1; sudo rm -f /etc/sudoers.d/octofleet-push /root/octo-install-test")
+
+
+def test_the_key_logs_in_and_a_password_does_not(account):
+    assert client_push.test_connection("ssh", TARGET, push_keys.PUSH_USER, account["login"], host_key()) is None
+    client = client_push.pinned_client(TARGET, host_key())
+    with pytest.raises(paramiko.AuthenticationException):
+        try:
+            client_push.ssh_connect(client, TARGET, push_keys.PUSH_USER, "any-password")
+        finally:
+            client.close()
+
+
+def test_the_installer_runs_as_root_through_the_sudoers_line_and_the_stage_is_removed(account):
+    client_push.run_ssh(TARGET, push_keys.PUSH_USER, account["login"], host_key(), "https://octofleet.example.com",
+                        "test-token-1")
+    status, output = as_admin("sudo cat /root/octo-install-test")
+    assert status == 0, output
+    assert output.strip() == ("uid=0 dir=/home/octofleet-push/octofleet-stage "
+                              "args=--api-url https://octofleet.example.com --enroll-token test-token-1")
+    status, _ = as_admin("sudo test -e /home/octofleet-push/octofleet-stage")
+    assert status != 0  # staged files removed
+
+
+def test_the_sudoers_line_allows_only_the_staged_installer(account):
+    client = client_push.pinned_client(TARGET, host_key())
+    try:
+        client_push.ssh_connect(client, TARGET, push_keys.PUSH_USER, account["login"])
+        _, stdout, _ = client.exec_command("sudo -n /bin/true", timeout=30)
+        assert stdout.channel.recv_exit_status() != 0
+    finally:
+        client.close()
+
+
+def test_removal_removes_only_our_line(account):
+    other = push_keys.authorized_line(push_keys.generate()[1], uuid.uuid4(), None)
+    own = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample admin@example.com"
+    mention = f"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExampl2 note-{push_keys.comment(account['id'])}-x"
+    keys = "/home/octofleet-push/.ssh/authorized_keys"
+    extra = "\n".join([other, own, mention]) + "\n"
+    status, output = as_admin("echo " + base64.b64encode(extra.encode()).decode() + f" | base64 -d | sudo tee -a {keys} >/dev/null")
+    assert status == 0, output
+    removed = client_push.remove_access(TARGET, push_keys.PUSH_USER, account["login"], host_key(), account["id"])
+    assert removed == 1
+    status, output = as_admin(f"sudo cat {keys}; sudo stat -c '%U %a' {keys}")
+    lines = output.strip().splitlines()
+    assert lines[:-1] == [other, own, mention] and lines[-1] == "octofleet-push 600"
+    # and the key no longer logs in, with a message that says why
+    with pytest.raises(paramiko.AuthenticationException) as refused:
+        client_push.test_connection("ssh", TARGET, push_keys.PUSH_USER, account["login"], host_key())
+    assert "key line is missing" in client_push.ssh_error_message(refused.value, TARGET, "key")
+
+
+def test_from_limits_the_key_to_the_listed_addresses(account):
+    elsewhere = push_keys.authorized_line(account["public"], account["id"], ["192.0.2.1"])
+    keys = "/home/octofleet-push/.ssh/authorized_keys"
+    status, output = as_admin("echo " + base64.b64encode((elsewhere + "\n").encode()).decode() + f" | base64 -d | sudo tee {keys} >/dev/null")
+    assert status == 0, output
+    with pytest.raises(paramiko.AuthenticationException) as refused:
+        client_push.test_connection("ssh", TARGET, push_keys.PUSH_USER, account["login"], host_key())
+    assert "from= does not allow" in client_push.ssh_error_message(refused.value, TARGET, "key")
+
+
+def test_a_wrong_host_key_fails_readably(account):
+    wrong = paramiko.Ed25519Key.from_private_key(io.StringIO(push_keys.generate()[0].decode()))
+    pinned = f"{wrong.get_name()} {wrong.get_base64()}"
+    with pytest.raises(paramiko.BadHostKeyException) as mismatch:
+        client_push.run_ssh(TARGET, push_keys.PUSH_USER, account["login"], pinned, "https://octofleet.example.com", "t")
+    message = client_push.ssh_error_message(mismatch.value, TARGET)
+    assert "does not match the approved key" in message
+    status, _ = as_admin("sudo test -e /root/octo-install-test")
+    assert status != 0  # nothing ran
+
+
+def test_a_password_account_from_before_keys_still_works():
+    login = client_push.Login("password", b"octo-test-legacy-password")
+    assert client_push.test_connection("ssh", TARGET, "legacy-push", login, host_key()) is None
+    with pytest.raises(paramiko.AuthenticationException) as refused:
+        client_push.test_connection("ssh", TARGET, "legacy-push", client_push.Login("password", b"wrong"), host_key())
+    assert "password login" in client_push.ssh_error_message(refused.value, TARGET, "password")
