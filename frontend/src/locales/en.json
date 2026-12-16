@@ -7557,7 +7557,6 @@
     "next": "Next",
     "trustHostKey": "Approve SSH host key",
     "retryNow": "Retry now",
-    "confirmFingerprint": "Compare this fingerprint with the target through a trusted channel, then type it exactly to approve:",
     "settingsTitle": "Discovery settings",
     "settingsDescription": "Find machines without an agent: Active Directory, neighbor tables of agents and optional subnet probes; optionally install the agent over SSH.",
     "intro": "Passive neighbor discovery and the subnet probe need nothing but a switch. Active Directory needs a read account and LDAPS on the domain controllers; client push needs an SSH account on the targets.",
@@ -7730,6 +7729,16 @@
       "useSeen": "Use it",
       "seenSaved": "from= now allows {address}. Update the key line on the targets.",
       "fromSaved": "Saved. Update the key line on the targets."
+    },
+    "hostKey": {
+      "title": "Approve the SSH host key",
+      "titleNamed": "Approve the SSH host key of {target}",
+      "intro": "Octofleet connects only to a host whose key you approved. Compare the fingerprint below with the one the target itself shows.",
+      "received": "Fingerprint this server received",
+      "onTarget": "Copy the fingerprint from the target (console or an existing session), not from this page:",
+      "enter": "Fingerprint from the target",
+      "mismatch": "Does not match the fingerprint this server received - do not approve.",
+      "approve": "Approve"
     }
   },
   "discovered": {

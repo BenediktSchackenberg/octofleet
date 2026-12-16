@@ -7557,7 +7557,6 @@
     "next": "Weiter",
     "trustHostKey": "SSH-Hostschlüssel freigeben",
     "retryNow": "Jetzt erneut versuchen",
-    "confirmFingerprint": "Fingerprint über einen vertrauenswürdigen Weg mit dem Zielrechner vergleichen und zur Freigabe exakt eingeben:",
     "settingsTitle": "Discovery-Einstellungen",
     "settingsDescription": "Rechner ohne Agent finden: Active Directory, Nachbartabellen der Agents und optionale Subnetz-Scans; optional den Agent über SSH installieren.",
     "intro": "Passive Nachbarerkennung und die Subnetz-Prüfung brauchen nur einen Schalter. Active Directory braucht ein Lesekonto und LDAPS auf den Domänencontrollern; Client Push braucht ein SSH-Konto auf den Zielen.",
@@ -7730,6 +7729,16 @@
       "useSeen": "Übernehmen",
       "seenSaved": "from= erlaubt jetzt {address}. Aktualisiere die Schlüsselzeile auf den Zielen.",
       "fromSaved": "Gespeichert. Aktualisiere die Schlüsselzeile auf den Zielen."
+    },
+    "hostKey": {
+      "title": "SSH-Host-Schlüssel freigeben",
+      "titleNamed": "SSH-Host-Schlüssel von {target} freigeben",
+      "intro": "Octofleet verbindet sich nur mit einem Host, dessen Schlüssel du freigegeben hast. Vergleiche den Fingerabdruck unten mit dem, den das Ziel selbst zeigt.",
+      "received": "Fingerabdruck, den dieser Server erhalten hat",
+      "onTarget": "Kopiere den Fingerabdruck vom Ziel (Konsole oder eine bestehende Sitzung), nicht von dieser Seite:",
+      "enter": "Fingerabdruck vom Ziel",
+      "mismatch": "Passt nicht zum Fingerabdruck, den dieser Server erhalten hat - nicht freigeben.",
+      "approve": "Freigeben"
     }
   },
   "discovered": {

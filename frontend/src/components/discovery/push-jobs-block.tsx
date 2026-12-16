@@ -92,7 +92,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
                     {job.fqdn || job.hostname || job.ip}</Link></TableCell>
                 <TableCell>{job.transport.toUpperCase()}</TableCell>
                 <TableCell>{formatDateTime(job.created_at)}</TableCell>
-                <TableCell className="max-w-96 whitespace-normal text-xs"><PushState job={job} canPush={canPush} onChanged={reload} /></TableCell>
+                <TableCell className="max-w-96 whitespace-normal text-xs"><PushState job={job} canPush={canPush} onChanged={reload}
+                  target={job.fqdn || job.hostname || job.ip || undefined} /></TableCell>
               </TableRow>
             ))}
           </TableBody>

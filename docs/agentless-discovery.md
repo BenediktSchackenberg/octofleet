@@ -523,8 +523,11 @@ An SSH login on the target that can run the installer as root: `root` itself, an
 packages where supported. Add the account in **Settings → Discovery → Client push → Installation accounts
 (SSH)**, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`).
 
-For each job the server first shows the target's SSH host key fingerprint. Compare it with the target through a
-trusted channel and type it to approve; the key is pinned, and a changed key stops every later job on that host
+For each job the server first shows the target's SSH host key fingerprint. **Approve SSH host key** opens a dialog
+with the fingerprint the server received and the command that shows the target's own fingerprints
+(`for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done`, with **Copy**). Run it on the target through a
+channel you trust (its console, an existing session) and type or paste the fingerprint from there - not from this
+page; **Approve** is enabled only on an exact match. The key is pinned, and a changed key stops every later job on that host
 (*The SSH host key of ... does not match the approved key*). The worker then transfers the Linux installer,
 agent and systemd unit over SFTP into `~/octofleet-stage` of the account (a fixed path in a directory only that
 account can write), checks their SHA-256 hashes on the target, runs `~/octofleet-stage/install.sh` as root (or

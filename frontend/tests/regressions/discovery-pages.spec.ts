@@ -814,6 +814,34 @@ test('copy over plain HTTP: the SSH key line copies without navigator.clipboard,
   }
 });
 
+test('the host key is approved in a dialog: the fingerprint typed from the target, exactly; the command to show it', async ({ page }) => {
+  let approved: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));
+  await page.route((url) => url.pathname.endsWith('/approve-host-key'), (route) => {
+    approved = route.request().postDataJSON();
+    return json(route, { status: 'queued' });
+  });
+  let prompted = false;
+  page.on('dialog', (dialog) => { prompted = true; void dialog.dismiss(); });
+  await page.goto('/settings/discovery');
+  await page.getByTestId(`push-state-${job.id}`).getByTestId('push-approve-host-key').click();
+  const dialog = page.getByTestId('push-host-key-dialog');
+  await expect(dialog.getByRole('heading')).toHaveText('Approve the SSH host key of srv-01.example.com');
+  await expect(dialog.getByTestId('push-host-key-received')).toHaveText('SHA256:ExampleFingerprint');
+  await expect(dialog).toContainText('Copy the fingerprint from the target (console or an existing session), not from this page:');
+  await expect(dialog).toContainText('ssh-keygen -lf');
+  const approve = dialog.getByTestId('push-host-key-approve');
+  await expect(approve).toBeDisabled();
+  await dialog.getByTestId('push-host-key-input').fill('SHA256:ExampleFingerprinX');
+  await expect(dialog.getByTestId('push-host-key-mismatch')).toBeVisible();
+  await expect(approve).toBeDisabled();
+  await dialog.getByTestId('push-host-key-input').fill('SHA256:ExampleFingerprint');
+  await approve.click();
+  await expect.poll(() => approved).toEqual({ fingerprint: 'SHA256:ExampleFingerprint' });
+  await expect(dialog).toHaveCount(0);
+  expect(prompted).toBe(false); // no browser prompt
+});
+
 test('a push job shows that access was removed, or why not', async ({ page }) => {
   const removed = { ...job, status: 'succeeded', step: 'access_removed', access_removal: 'removed', access_error: null };
   const failed = { ...job, id: '00000000-0000-0000-0000-0000000000f4', status: 'succeeded', step: 'access_removal_failed',

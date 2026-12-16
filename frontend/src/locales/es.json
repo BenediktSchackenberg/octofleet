@@ -7557,7 +7557,6 @@
     "next": "Siguiente",
     "trustHostKey": "Aprobar clave SSH",
     "retryNow": "Reintentar ahora",
-    "confirmFingerprint": "Compare la huella con el equipo por un canal de confianza y escríbala exactamente para aprobar:",
     "settingsTitle": "Configuración de descubrimiento",
     "settingsDescription": "Encontrar equipos sin agente: Active Directory, tablas de vecinos de los agentes y sondeos de subred opcionales; opcionalmente instalar el agente por SSH.",
     "intro": "El descubrimiento pasivo de vecinos y el sondeo de subred solo necesitan un interruptor. Active Directory necesita una cuenta de lectura y LDAPS en los controladores de dominio; la instalación remota necesita una cuenta SSH en los destinos.",
@@ -7730,6 +7729,16 @@
       "useSeen": "Usarla",
       "seenSaved": "from= permite ahora {address}. Actualice la línea de clave en los destinos.",
       "fromSaved": "Guardado. Actualice la línea de clave en los destinos."
+    },
+    "hostKey": {
+      "title": "Aprobar la clave de host SSH",
+      "titleNamed": "Aprobar la clave de host SSH de {target}",
+      "intro": "Octofleet solo se conecta a un host cuya clave haya aprobado. Compare la huella de abajo con la que muestra el propio destino.",
+      "received": "Huella que recibió este servidor",
+      "onTarget": "Copie la huella desde el destino (consola o una sesión existente), no desde esta página:",
+      "enter": "Huella del destino",
+      "mismatch": "No coincide con la huella que recibió este servidor: no la apruebe.",
+      "approve": "Aprobar"
     }
   },
   "discovered": {

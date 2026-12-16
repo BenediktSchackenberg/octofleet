@@ -11,6 +11,7 @@ export const EXAMPLES = {
   manualTarget: "srv-01.example.com",
   ou: "Workstations",
   keyFrom: "192.0.2.10, 198.51.100.0/24",
+  hostFingerprint: "SHA256:...",
   fingerprintPort: "8443/tcp",
   snmpUser: "octo-read",
   eolRelease: "16.04",
