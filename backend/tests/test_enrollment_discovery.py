@@ -14,7 +14,12 @@ from starlette.requests import Request
 
 import agentless_discovery
 import client_push
+import discovery_classify
+import discovery_fingerprint
+import discovery_status
 import enrollment_tokens
+import os_eol
+import oui
 import pending_registration
 from auth import CurrentUser
 from routers import nodes
@@ -45,8 +50,10 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
             """)
         await pending_registration.ensure_schema(pool)
         await enrollment_tokens.ensure_schema(pool)
-        await agentless_discovery.ensure_schema(pool)
-        await client_push.ensure_schema(pool)
+        # the discovery schema steps in main.py's order
+        for module in (discovery_status, oui, os_eol, agentless_discovery, discovery_fingerprint, client_push,
+                       discovery_classify):
+            await module.ensure_schema(pool)
         raw, digest = enrollment_tokens.issue()
         async with pool.acquire() as conn:
             await conn.execute("INSERT INTO enrollment_tokens (token, name, max_uses) VALUES ($1, 'test', 1)", digest)
@@ -105,7 +112,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 
         ad_credential = await agentless_discovery.create_credential(
             agentless_discovery.CredentialCreate(name="lab-ad", kind="ad",
-                username="reader", password="ad-test-password"), pool, user)
+                username="reader@example.test", password="ad-test-password"), pool, user)
         ad_source = await agentless_discovery.create_source(
             agentless_discovery.SourceCreate(name="lab", host="dc.example.test",
                 credentialId=UUID(ad_credential["id"]), baseDns=["DC=example,DC=test"]), pool, user)
@@ -154,14 +161,14 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 
         probe_id = uuid4()
         async with pool.acquire() as conn:
-            await conn.execute("INSERT INTO discovery_probe_jobs (id, cidr, status) VALUES ($1, '192.168.10.8/30', 'running')", probe_id)
-        monkeypatch.setattr(agentless_discovery, "probe_address",
-                            lambda address: asyncio.sleep(0, result="ssh" if address.endswith(".9") else None))
-        await agentless_discovery.run_probe(pool, probe_id, "192.168.10.8/30")
+            await conn.execute("INSERT INTO discovery_probe_jobs (id, cidr, status) VALUES ($1, '10.77.10.8/30', 'running')", probe_id)
+        async def fake_probe(address):  # probe_address is run_probe's default argument: passed, not patched
+            return ("ssh", {}) if address.endswith(".9") else None
+        await agentless_discovery.run_probe(pool, probe_id, "10.77.10.8/30", resolve="no_resolver", probe=fake_probe)
         async with pool.acquire() as conn:
             probe = await conn.fetchrow("SELECT status, found FROM discovery_probe_jobs WHERE id = $1", probe_id)
             assert probe["status"] == "completed" and probe["found"] == 1
-            assert await conn.fetchval("SELECT 1 FROM discovery_hosts WHERE identity_key = 'probe:192.168.10.9'") == 1
+            assert await conn.fetchval("SELECT 1 FROM discovery_hosts WHERE identity_key = 'probe:10.77.10.9'") == 1
 
         group_id = uuid4()
         group_host = "group-agent-" + uuid4().hex[:8]
