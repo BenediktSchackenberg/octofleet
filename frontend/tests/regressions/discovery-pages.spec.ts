@@ -1593,6 +1593,21 @@ test('discovered: one device seen by AD and a neighbor, and an old computer acco
   await expect(old.getByTestId('discovered-conflict-owner').getByRole('link')).toHaveAttribute('href', `/discovered?row=${newPc.id}`);
 });
 
+test('discovered: a failover cluster name keeps its floating address, currently on the node that holds it', async ({ page }) => {
+  const node1 = '00000000-0000-0000-0000-00000000aa01';
+  const cno = { ...row, key: 'host:00000000-0000-0000-0000-0000000000c1', id: '00000000-0000-0000-0000-0000000000c1', push: null,
+    kind: 'cluster', hostname: 'CLU-01', fqdn: 'clu-01.example.com', ip: '10.0.0.25', mac: null, sources: ['ad'], alsoKnownAs: [],
+    conflict: null, linked: [], stale_reasons: [],
+    clusterHosts: [{ ip: '10.0.0.25', node: { id: node1, name: 'SRV-01' } }, { ip: '10.0.1.25', node: null }] };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [cno], total: 1 }));
+  await page.goto('/discovered');
+  const cluster = page.getByTestId(`discovered-row-${cno.key}`);
+  await expect(cluster.getByTestId('discovered-cluster-host')).toHaveText([
+    'Cluster address 10.0.0.25, currently on SRV-01', 'Cluster address 10.0.1.25 - no agent reports it now']);
+  await expect(cluster.getByTestId('discovered-cluster-host').first().getByRole('link')).toHaveAttribute('href', `/nodes/${node1}`);
+  await expect(cluster.getByTestId('discovered-conflict-owner')).toHaveCount(0);
+});
+
 test('discovered: the summary line counts are the views, Needs action is grouped by kind, stale rows say why', async ({ page }) => {
   const asked: string[] = [];
   const windows = { ...row, key: 'host:00000000-0000-0000-0000-0000000000a5', id: '00000000-0000-0000-0000-0000000000a5', push: null,

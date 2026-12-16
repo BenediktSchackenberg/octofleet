@@ -36,10 +36,16 @@ class Database(unittest.IsolatedAsyncioTestCase):
         await self.pool.close()
         await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
 
-    async def ad(self, name, *, logon_days, address="10.0.0.50", disabled=False) -> tuple[str, str]:
-        """An AD row as a scan and a forward lookup leave it; returns (row id, objectGUID)"""
+    async def ad(self, name, *, logon_days, address="10.0.0.50", disabled=False, addresses=None,
+                 cluster=False) -> tuple[str, str]:
+        """An AD row as a scan and a forward lookup leave it; returns (row id, objectGUID). `cluster`: a failover
+        cluster name object (CNO/VCO), marked by its MSClusterVirtualServer SPN as the scan stores it."""
         guid = str(uuid.uuid4())
-        dns = {"status": "ok", "addresses": [address], "at": NOW.isoformat()} if address else None
+        addresses = addresses or ([address] if address else [])
+        dns = {"status": "ok", "addresses": addresses, "at": NOW.isoformat()} if addresses else None
+        details = {"dns": dns} if dns else {}
+        if cluster:
+            details["spnClasses"] = ["HOST", "MSClusterVirtualServer"]
         async with self.pool.acquire() as conn:
             row = await conn.fetchval("""
                 INSERT INTO discovery_hosts (identity_key, source, object_guid, hostname, fqdn, os_name, last_logon,
@@ -47,16 +53,17 @@ class Database(unittest.IsolatedAsyncioTestCase):
                 VALUES ($1, 'ad', $2, $3, $4, $5, $6, $6, $7, $8::jsonb) RETURNING id""",
                 "ad:" + guid, guid, name, name.lower() + ".example.com",
                 "Windows 7 Professional" if name == "OLD-PC" else "Windows 11 Enterprise",
-                NOW - timedelta(days=logon_days), disabled, json.dumps({"dns": dns} if dns else {}))
+                NOW - timedelta(days=logon_days), disabled, json.dumps(details))
         return str(row), guid
 
-    async def node(self, hostname, address, guid=None) -> str:
+    async def node(self, hostname, address, guid=None, *, more=()) -> str:
+        """An agent node with its address (and `more` addresses on the same adapter, such as a cluster IP)"""
         async with self.pool.acquire() as conn:
             node = await conn.fetchval("INSERT INTO nodes (node_id, hostname, ad_object_guid) VALUES ($1, $1, $2) RETURNING id",
                                        hostname, guid)
             await conn.execute("INSERT INTO system_current (node_id, domain) VALUES ($1, 'example.com')", node)
             await conn.execute("INSERT INTO network_current (node_id, adapters) VALUES ($1, $2::jsonb)", node, json.dumps(
-                [{"macAddress": "02-A7-00-00-00-01", "ipv4Addresses": [{"address": address}]}]))
+                [{"macAddress": "02-A7-00-00-00-01", "ipv4Addresses": [{"address": a} for a in (address, *more)]}]))
         return str(node)
 
     async def row(self, row_id):
@@ -240,3 +247,100 @@ class MovedNeighbor(Database):
 
 async def _named(name):
     return name
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
+class ClusterNames(Database):
+    """A failover cluster name's address floats: the node that holds the cluster IP resource reports it as its own
+    too. The cluster name keeps it ("currently on" that node), the node keeps its own row and address."""
+
+    async def hosts(self, row_id):
+        async with self.pool.acquire() as conn:
+            found = await conn.fetchrow("SELECT ip, details FROM discovery_hosts WHERE id = $1", uuid.UUID(row_id))
+        details = json.loads(found["details"])
+        return found["ip"], details.get("ipConflict"), details.get("clusterHosts")
+
+    async def move(self, node_id, addresses, *, later=True):
+        """The node's next inventory: these addresses (a failover moved the cluster IP)"""
+        async with self.pool.acquire() as conn:
+            await conn.execute("""UPDATE network_current SET adapters = $2::jsonb,
+                                  updated_at = now() + CASE WHEN $3 THEN interval '1 minute' ELSE interval '0' END
+                                  WHERE node_id = $1""", uuid.UUID(node_id), json.dumps(
+                [{"macAddress": "02-A7-00-00-00-01", "ipv4Addresses": [{"address": a} for a in addresses]}]), later)
+
+    async def two_nodes(self):
+        _, guid1 = await self.ad("SRV-01", logon_days=1, address="10.0.0.21")
+        _, guid2 = await self.ad("SRV-02", logon_days=1, address="10.0.0.22")
+        node1 = await self.node("SRV-01", "10.0.0.21", guid1, more=("10.0.0.25", "10.0.0.230"))
+        node2 = await self.node("SRV-02", "10.0.0.22", guid2)
+        return node1, node2
+
+    async def test_a_cno_and_a_vco_keep_their_address_on_the_node_that_holds_it(self):
+        node1, _ = await self.two_nodes()
+        cno, _ = await self.ad("CLU-01", logon_days=2, address="10.0.0.25", cluster=True)
+        vco, _ = await self.ad("FS-ROLE", logon_days=2, address="10.0.0.230", cluster=True)
+        await discovery_names.assign_addresses(self.pool)
+        on = {"id": node1, "name": "SRV-01"}
+        self.assertEqual(await self.hosts(cno), ("10.0.0.25", None, [{"ip": "10.0.0.25", "node": on}]))
+        self.assertEqual(await self.hosts(vco), ("10.0.0.230", None, [{"ip": "10.0.0.230", "node": on}]))
+        async with self.pool.acquire() as conn:  # the node keeps its own row and address, no conflict anywhere
+            self.assertEqual(await conn.fetchval("SELECT ip FROM discovery_hosts WHERE hostname = 'SRV-01'"), "10.0.0.21")
+            self.assertEqual(await conn.fetchval(
+                "SELECT count(*) FROM discovery_hosts WHERE details ? 'ipConflict'"), 0)
+        # the node page's line: the cluster addresses it holds now, the cluster names by row UUID
+        import discovered
+        found = await discovered.cluster_addresses(uuid.UUID(node1), db=self.pool, _user=None)
+        self.assertEqual(found, {"addresses": [{"ip": "10.0.0.25", "id": cno, "name": "CLU-01"},
+                                               {"ip": "10.0.0.230", "id": vco, "name": "FS-ROLE"}]})
+        self.assertEqual((await discovery_names.assign_addresses(self.pool))["changed"], 0)
+
+    async def test_failover_moves_currently_on_to_the_other_node(self):
+        node1, node2 = await self.two_nodes()
+        cno, _ = await self.ad("CLU-01", logon_days=2, address="10.0.0.25", cluster=True)
+        await discovery_names.assign_addresses(self.pool)
+        # failover: SRV-02 reports the cluster address; SRV-01 has not sent its next inventory yet (still lists it)
+        await self.move(node2, ["10.0.0.22", "10.0.0.25"])
+        result = await discovery_names.assign_addresses(self.pool)
+        self.assertEqual(result, {"changed": 1, "conflicts": 0})
+        self.assertEqual(await self.hosts(cno), ("10.0.0.25", None, [{"ip": "10.0.0.25", "node": {"id": node2, "name": "SRV-02"}}]))
+        # the cluster stopped: no node reports it, the cluster name keeps its address
+        await self.move(node1, ["10.0.0.21"])
+        await self.move(node2, ["10.0.0.22"])
+        await discovery_names.assign_addresses(self.pool)
+        self.assertEqual(await self.hosts(cno), ("10.0.0.25", None, [{"ip": "10.0.0.25", "node": None}]))
+
+    async def test_a_cluster_name_with_several_addresses(self):
+        _, node2 = await self.two_nodes()
+        await self.move(node2, ["10.0.0.22", "10.0.1.230"])  # a multi-subnet cluster: one address per subnet
+        vco, _ = await self.ad("FS-ROLE", logon_days=2, addresses=["10.0.0.230", "10.0.1.230"], cluster=True)
+        await discovery_names.assign_addresses(self.pool)
+        ip, conflict, hosts = await self.hosts(vco)
+        self.assertEqual((ip, conflict), ("10.0.0.230", None))
+        self.assertEqual([h["ip"] for h in hosts], ["10.0.0.230", "10.0.1.230"])
+        self.assertEqual(hosts[1]["node"], {"id": node2, "name": "SRV-02"})
+        self.assertEqual(hosts[0]["node"]["name"], "SRV-01")
+
+    async def test_a_computer_account_on_a_cluster_address_is_the_old_one(self):
+        await self.two_nodes()
+        cno, _ = await self.ad("CLU-01", logon_days=2, address="10.0.0.25", cluster=True)
+        old, _ = await self.ad("OLD-PC", logon_days=1, address="10.0.0.25")
+        await discovery_names.assign_addresses(self.pool)
+        self.assertEqual((await self.hosts(cno))[:2], ("10.0.0.25", None))
+        ip, conflict, hosts = await self.hosts(old)
+        self.assertEqual((ip, hosts), (None, None))
+        self.assertEqual(conflict, {"ip": "10.0.0.25", "owner": {"kind": "ad", "id": cno, "name": "CLU-01"}})
+
+    async def test_an_admin_kind_decides_and_a_plain_conflict_stays_a_conflict(self):
+        await self.two_nodes()
+        cno, _ = await self.ad("CLU-01", logon_days=2, address="10.0.0.25", cluster=True)
+        async with self.pool.acquire() as conn:  # set to another kind by hand: no cluster name here either
+            await conn.execute("UPDATE discovery_hosts SET kind_override = 'windows' WHERE id = $1", uuid.UUID(cno))
+        await discovery_names.assign_addresses(self.pool)
+        ip, conflict, hosts = await self.hosts(cno)
+        self.assertEqual((ip, hosts, conflict["owner"]["name"]), (None, None, "SRV-01"))
+        # OLD-PC / NEW-PC without a cluster: still a conflict
+        old, _ = await self.ad("OLD-PC", logon_days=86, address="10.0.0.50")
+        new, _ = await self.ad("NEW-PC", logon_days=5, address="10.0.0.50")
+        await discovery_names.assign_addresses(self.pool)
+        self.assertEqual((await self.hosts(old))[1]["owner"]["id"], new)
+        self.assertEqual((await self.hosts(new))[0], "10.0.0.50")

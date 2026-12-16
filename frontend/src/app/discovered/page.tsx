@@ -29,7 +29,7 @@ import { BulkBar, InstallPanel, PushPrerequisites, RowDecisions, UNMANAGED_KINDS
   from "@/components/discovery/row-actions";
 import { ConfidenceInfo, ConfidenceLegend, KIND_HINTS } from "@/components/discovery/confidence";
 import { missSummary, type MissSettings } from "@/components/discovery/miss-settings-block";
-import { RowNames, type AddressConflict, type LinkedRow } from "@/components/discovery/row-names";
+import { RowNames, type AddressConflict, type ClusterHost, type LinkedRow } from "@/components/discovery/row-names";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -54,7 +54,7 @@ export type DiscoveredRow = {
   device_type?: string | null; os_family?: string | null; os_confidence?: string | null;
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
     evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
-  linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null;
+  linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null; clusterHosts?: ClusterHost[];
   disabled: boolean; stale_reasons: string[]; clusterId?: string | null;
   installRequest: InstallRequest | null; unmanaged: boolean; unmanagedBy: Decision | null;
   kindSet: (Decision & { kind: string }) | null;
@@ -363,7 +363,7 @@ function DiscoveredList() {
                     })()}</div>}
                   <RowDecisions rowId={row.id} install={row.installRequest ?? null} unmanaged={row.unmanagedBy ?? null}
                     kindSet={row.kindSet ?? null} canPush={canPush} canWrite={canWrite} onChanged={reload} />
-                  <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} linked={row.linked ?? []}
+                  <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} clusterHosts={row.clusterHosts ?? []} linked={row.linked ?? []}
                     lastLogon={row.last_logon} source={row.source} />
                 </TableCell>
                 <TableCell className="max-w-64 whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} /></TableCell>

@@ -23,6 +23,13 @@ ago) and its replacement (NEW-PC) both have an A record for the same address, an
 - The others keep no address and get `details.ipConflict.owner` (the AD row or the node, by UUID, its name as text):
   "its DNS name points to the address of NEW-PC - probably an old computer account".
 - PTR is the weakest name: it never decides ownership, and never merges a row that has a forward result of its own.
+
+Failover cluster names (CNO and VCO, `IS_CLUSTER`) are the exception: their address floats, so the node that holds
+the cluster IP resource reports it as its own too. A cluster name keeps the address of its own A record (the first;
+`details.clusterHosts` lists every IPv4 address with the node that reports it now, by UUID, its name as text:
+"currently on SRV-01"). This is never a conflict and never "taken over". After a failover the next pass names the
+other node. The node keeps its own row and address; another computer account on a cluster name's address gets the
+cluster name as owner.
 """
 from __future__ import annotations
 
@@ -266,17 +273,30 @@ async def resolve_neighbor_ptrs(pool, resolve=None, now: datetime | None = None,
     return counts
 
 
+# A failover cluster's name object (CNO or VCO): the MSClusterVirtualServer SPN, the cluster's own description, or
+# the kind cluster (an admin's kind wins: set to another kind, the row is no cluster name here either)
+IS_CLUSTER = """(CASE WHEN h.kind_override IS NOT NULL THEN h.kind_override = 'cluster'
+                     ELSE COALESCE(h.details->'spnClasses' ? 'MSClusterVirtualServer', false) OR h.details->>'clusterDescription' IS NOT NULL
+                          OR COALESCE(h.kind = 'cluster', false) END)"""
+# an AD row's IPv4 addresses from its forward lookup, in the order DNS gave them
+DNS_V4 = """(SELECT array_agg(a ORDER BY o) FROM jsonb_array_elements_text(
+                 CASE WHEN h.details->'dns'->>'status' = 'ok' AND jsonb_typeof(h.details->'dns'->'addresses') = 'array'
+                      THEN h.details->'dns'->'addresses' ELSE '[]'::jsonb END) WITH ORDINALITY x(a, o)
+              WHERE a NOT LIKE '%:%')"""
+
 # One statement for all AD rows: each address that forward DNS gave goes to one owner (see the module's text). Only
-# rows whose address or conflict changes are written. Agents' addresses are read for the candidate addresses only.
-ASSIGN = """
-WITH cand AS (
+# rows whose address, conflict or cluster hosts change are written. Agents' addresses are read for the candidate
+# addresses only; of two agents reporting one address the one whose network data came in last counts (after a
+# failover the old node may report it until its next inventory).
+ASSIGN = f"""
+WITH ad AS (
     SELECT h.id, h.object_guid, h.hostname, lower(h.fqdn) AS fqdn, h.disabled,
-           GREATEST(h.last_logon, h.pwd_last_set) AS seen,
-           (SELECT a FROM jsonb_array_elements_text(CASE WHEN h.details->'dns'->>'status' = 'ok'
-                                                          AND jsonb_typeof(h.details->'dns'->'addresses') = 'array'
-                                                         THEN h.details->'dns'->'addresses' ELSE '[]'::jsonb END) a
-             WHERE a NOT LIKE '%:%' LIMIT 1) AS addr
+           GREATEST(h.last_logon, h.pwd_last_set) AS seen, {IS_CLUSTER} AS is_cluster, {DNS_V4} AS addrs
       FROM discovery_hosts h WHERE h.source = 'ad'),
+cand AS (SELECT id, object_guid, hostname, fqdn, disabled, seen, addrs[1] AS addr FROM ad WHERE NOT is_cluster),
+-- every address of every cluster name: a floating address, its own whatever node holds it now
+clus AS (SELECT ad.id, ad.hostname, x.addr, x.o FROM ad, unnest(ad.addrs) WITH ORDINALITY x(addr, o) WHERE ad.is_cluster),
+clus_owner AS (SELECT DISTINCT ON (addr) addr, id, hostname FROM clus ORDER BY addr, id),
 node_ip AS (
     SELECT DISTINCT ON (addr.v) addr.v AS ip, n.id, n.hostname, n.ad_object_guid,
            lower(CASE WHEN n.hostname LIKE '%.%' THEN n.hostname
@@ -285,8 +305,8 @@ node_ip AS (
       LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a,
       LATERAL (SELECT x->>'address' AS v FROM jsonb_array_elements(
                   CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array' THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) x) addr
-     WHERE addr.v IN (SELECT addr FROM cand WHERE addr IS NOT NULL)
-     ORDER BY addr.v, n.last_seen DESC NULLS LAST),
+     WHERE addr.v IN (SELECT addr FROM cand WHERE addr IS NOT NULL UNION ALL SELECT addr FROM clus)
+     ORDER BY addr.v, nc.updated_at DESC NULLS LAST, n.last_seen DESC NULLS LAST),
 ranked AS (
     SELECT c.*, ni.id AS node_id, ni.hostname AS node_name,
            (ni.id IS NOT NULL AND (c.object_guid = ni.ad_object_guid OR c.fqdn = ni.fqdn)) AS is_node,
@@ -304,22 +324,40 @@ groups AS (
            bool_or(is_node) AS node_has_object
       FROM ranked WHERE sharing > 1 OR node_id IS NOT NULL GROUP BY addr),
 decided AS (
+    -- a computer account on a cluster name's address: the cluster name owns it
+    SELECT r.id, NULL::text AS new_ip,
+           jsonb_build_object('ip', r.addr, 'owner', jsonb_build_object('kind', 'ad', 'id', co.id, 'name', co.hostname)) AS conflict,
+           NULL::jsonb AS hosts
+      FROM ranked r JOIN clus_owner co ON co.addr = r.addr
+    UNION ALL
     SELECT r.id,
-           CASE WHEN r.rank = 1 AND (r.node_id IS NULL OR r.is_node) THEN r.addr END AS new_ip,
+           CASE WHEN r.rank = 1 AND (r.node_id IS NULL OR r.is_node) THEN r.addr END,
            CASE WHEN r.rank = 1 AND (r.node_id IS NULL OR r.is_node) THEN
                     CASE WHEN r.sharing > 1 THEN jsonb_build_object('ip', r.addr, 'others', g.others, 'count', r.sharing - 1) END
                 ELSE jsonb_build_object('ip', r.addr, 'owner',
                     CASE WHEN r.node_id IS NOT NULL THEN jsonb_build_object('kind', 'node', 'id', r.node_id, 'name', r.node_name)
                          ELSE jsonb_build_object('kind', 'ad', 'id', g.first_id, 'name', g.first_name) END)
-           END AS conflict
+           END,
+           NULL::jsonb
       FROM ranked r LEFT JOIN groups g ON g.addr = r.addr
+     WHERE NOT EXISTS (SELECT 1 FROM clus_owner co WHERE co.addr = r.addr)
     UNION ALL
-    SELECT c.id, NULL, NULL FROM cand c WHERE c.addr IS NULL)
+    -- a cluster name keeps the address of its own A record (the first, as DNS gave them); each address says which
+    -- node reports it now ("currently on"), never a conflict
+    SELECT c.id, max(c.addr) FILTER (WHERE c.o = 1), NULL::jsonb,
+           jsonb_agg(jsonb_build_object('ip', c.addr, 'node',
+                     CASE WHEN ni.id IS NOT NULL THEN jsonb_build_object('id', ni.id, 'name', ni.hostname) END) ORDER BY c.o)
+      FROM clus c LEFT JOIN node_ip ni ON ni.ip = c.addr GROUP BY c.id
+    UNION ALL
+    SELECT ad.id, NULL, NULL, NULL FROM ad WHERE ad.addrs IS NULL)
 UPDATE discovery_hosts h SET ip = d.new_ip,
-       details = CASE WHEN d.conflict IS NULL THEN h.details - 'ipConflict' ELSE jsonb_set(h.details, '{ipConflict}', d.conflict) END,
+       details = CASE WHEN d.conflict IS NULL THEN h.details - 'ipConflict' ELSE jsonb_set(h.details, '{{ipConflict}}', d.conflict) END
+                 - CASE WHEN d.hosts IS NULL THEN 'clusterHosts' ELSE '' END
+                 || CASE WHEN d.hosts IS NULL THEN '{{}}'::jsonb ELSE jsonb_build_object('clusterHosts', d.hosts) END,
        class_version = CASE WHEN h.ip IS DISTINCT FROM d.new_ip THEN NULL ELSE h.class_version END
   FROM decided d
- WHERE h.id = d.id AND (h.ip IS DISTINCT FROM d.new_ip OR h.details->'ipConflict' IS DISTINCT FROM d.conflict)
+ WHERE h.id = d.id AND (h.ip IS DISTINCT FROM d.new_ip OR h.details->'ipConflict' IS DISTINCT FROM d.conflict
+                        OR h.details->'clusterHosts' IS DISTINCT FROM d.hosts)
 RETURNING h.id
 """
 

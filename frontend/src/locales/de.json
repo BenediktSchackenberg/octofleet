@@ -1818,7 +1818,8 @@
       "version": "Version",
       "all": "Alle {count} anzeigen",
       "hint": "Updates von Produkten mit eigenem Setup (SQL Server, Exchange, Visual Studio). Windows und DISM führen sie nicht; ihr Eintrag in den installierten Programmen schon: installiert, solange er da ist."
-    }
+    },
+    "clusterAddresses": "Hält auch die Failovercluster-Adresse"
   },
   "navGroups": {
     "fleet": "Flotte",
@@ -8512,6 +8513,8 @@
       "invalid": "ungültig"
     },
     "alsoKnownAs": "auch bekannt als {names} (Reverse-DNS)",
+    "clusterOn": "Clusteradresse {ip}, derzeit auf",
+    "clusterNoNode": "Clusteradresse {ip} - kein Agent meldet sie gerade",
     "conflictOwner": "Sein DNS-Name zeigt auf {ip}, die Adresse von",
     "probablyOldAccountSince": "vermutlich ein altes Computerkonto (letzte Anmeldung {date})",
     "probablyOldAccount": "vermutlich ein altes Computerkonto",

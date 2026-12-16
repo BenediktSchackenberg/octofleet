@@ -367,7 +367,7 @@ def _json(value):
 def names_of(out: dict, linked: list[dict]) -> None:
     """What names a row, strongest first (objectGUID and AD's dNSHostName, then a PTR name): a PTR name is only the
     row's name when it has nothing stronger, and otherwise "also known as" when it differs; the conflict of a shared
-    address (discovery_names) as it was decided."""
+    address (discovery_names) as it was decided, and where a cluster name's addresses are now."""
     own = (out.get("fqdn") or "").lower()
     ptrs = list(dict.fromkeys(item["ptr"] for item in linked if item.get("ptr")))
     if not own and not out.get("hostname") and ptrs:
@@ -375,6 +375,9 @@ def names_of(out: dict, linked: list[dict]) -> None:
         ptrs = ptrs[1:]
     out["alsoKnownAs"] = [name for name in ptrs if name != own][:3]
     out["conflict"] = (out["details"] or {}).get("ipConflict")
+    # a failover cluster name's floating addresses, each with the node that reports it now (discovery_names)
+    hosts = (out["details"] or {}).get("clusterHosts")
+    out["clusterHosts"] = hosts if isinstance(hosts, list) else []
 
 
 def decisions_of(out: dict) -> None:
@@ -499,6 +502,21 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
         out = [row_out(row) for row in rows]
         await cluster_links(conn, out)
     return {"total": total, "rows": out}
+
+
+@router.get("/discovered/cluster-addresses")
+async def cluster_addresses(node: UUID, db: asyncpg.Pool = Depends(get_db),
+                            _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    """The failover cluster addresses a node reports now (it holds the cluster IP resource): for the node page's
+    "also holds cluster address 10.0.0.25 (CLU-01)". The cluster name by its row UUID, the name as text."""
+    async with db.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT h.id, h.hostname, e->>'ip' AS ip
+              FROM discovery_hosts h, jsonb_array_elements(h.details->'clusterHosts') e
+             WHERE h.source = 'ad' AND jsonb_typeof(h.details->'clusterHosts') = 'array'
+               AND e->'node'->>'id' = $1::text
+             ORDER BY h.hostname, e->>'ip'""", str(node))
+    return {"addresses": [{"ip": r["ip"], "id": str(r["id"]), "name": r["hostname"]} for r in rows]}
 
 
 @router.get("/discovered/summary")

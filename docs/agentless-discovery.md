@@ -170,6 +170,16 @@ Octofleet never changes AD or DNS. **Review in AD** on such a row says what to c
 object (and delete it after your waiting period), or, if the second name is meant as an alias, replace its extra A
 record with a CNAME.
 
+**Failover cluster names are not a conflict.** A cluster name (CNO) or a role's name (VCO) has a floating address:
+the node that holds the cluster IP resource reports that address as its own too, and a failover moves it to another
+node. A row of kind *Cluster name* therefore keeps the address of its own A record (with several addresses, as for
+a multi-subnet cluster, the first, and each address is listed). It shows *Cluster address 10.0.0.25, currently on
+SRV-01*, with the node linked by its UUID. This is never a conflict and never a *probably stale* reason. The node
+keeps its own row and address; its page says *Also holds the failover cluster address 10.0.0.25 (CLU-01)*. After a
+failover, the next ownership pass (at most 10 minutes after the node's next inventory) names the other node. Another
+computer account whose A record points to a cluster address gets the cluster name as owner. A kind set by hand
+decides: a cluster name set to another kind is treated as a computer again.
+
 Each row lists what every method saw of the device - *Neighbor: 10.0.0.50, 02:a7:00:00:00:50 - seen by SRV-01
 (Ethernet)*, with the node that reported it linked by its UUID - and the sources as badges (*AD*, *Neighbor*,
 *Probe*).
