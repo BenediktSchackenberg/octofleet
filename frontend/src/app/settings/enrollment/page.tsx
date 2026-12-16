@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api-client";
 import { copyText } from "@/lib/clipboard";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 
@@ -77,7 +78,7 @@ export default function EnrollmentPage() {
     </section>}
     <section className="space-y-2 max-w-3xl"><h2 className="font-semibold">{t("enrollment.existing")}</h2>
       {tokens.map(token => <div key={token.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
-        <div><strong>{token.name}</strong><p className="text-muted-foreground">{token.currentUses}/{token.maxUses ?? "∞"} · {token.expiresAt ? new Date(token.expiresAt).toLocaleString() : t("enrollment.noExpiry")} · {token.isActive && !token.revokedAt ? t("enrollment.active") : t("enrollment.revoked")}</p></div>
+        <div><strong>{token.name}</strong><p className="text-muted-foreground">{token.currentUses}/{token.maxUses ?? "∞"} · {token.expiresAt ? formatDateTime(token.expiresAt) : t("enrollment.noExpiry")} · {token.isActive && !token.revokedAt ? t("enrollment.active") : t("enrollment.revoked")}</p></div>
         {hasPermission("settings:write") && token.isActive && !token.revokedAt && <Button variant="outline" size="sm" onClick={() => void revoke(token.id)}>{t("enrollment.revoke")}</Button>}
       </div>)}
     </section>

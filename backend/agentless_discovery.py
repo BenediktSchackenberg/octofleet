@@ -7,16 +7,15 @@ import os
 import re
 import ssl
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import asyncpg
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
-
 
 router = APIRouter(prefix="/api/v1", tags=["Agentless discovery"], dependencies=[Depends(verify_api_key)])
 MAC = re.compile(r"^[0-9a-f]{12}$")
@@ -265,8 +264,9 @@ def filetime(value) -> datetime | None:
 
 def ldap_records(source: dict, username: str, password: str, full: bool) -> tuple[list[dict], int]:
     """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key."""
-    import ldap3
     from uuid import UUID as ParsedUUID
+
+    import ldap3
 
     server = ldap3.Server(source["host"], port=source["port"], use_ssl=True,
                           tls=ldap3.Tls(validate=ssl.CERT_REQUIRED), connect_timeout=10)

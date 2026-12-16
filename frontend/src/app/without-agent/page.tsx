@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 
@@ -111,12 +112,12 @@ export default function WithoutAgentPage() {
       }}>{t("discovery.install")}</Button>
     </div>}
     <div className="overflow-x-auto rounded border"><table className="w-full text-sm">
-      <thead><tr className="border-b bg-muted/40 text-left"><th className="p-2">{t("discovery.host")}</th><th className="p-2">{t("discovery.source")}</th><th className="p-2">{t("discovery.os")}</th><th className="p-2">IP / MAC</th><th className="p-2">OU</th><th className="p-2">{t("discovery.lastLogon")}</th><th className="p-2">{t("discovery.pwdLastSet")}</th><th className="p-2">{t("discovery.actions")}</th></tr></thead>
+      <thead><tr className="border-b bg-muted/40 text-left"><th className="p-2">{t("discovery.host")}</th><th className="p-2">{t("discovery.source")}</th><th className="p-2">{t("discovery.os")}</th><th className="p-2">IP / MAC</th><th className="p-2">OU</th><th className="p-2">{t("discovery.lastLogon")}</th><th className="p-2">{t("discovery.pwdLastSet")}</th><th className="p-2">{t("discovery.actions")}</th></tr>{/* i18n-ignore: IP / MAC and OU are technical terms */}</thead>
       <tbody>{hosts.map(host => <tr key={host.id} className="border-b"><td className="p-2 font-medium">{host.fqdn || host.hostname || host.ip}{host.stale && <span className="ml-2 text-amber-500">{t("discovery.stale")}</span>}</td>
-        <td className="p-2">{host.sources?.join(", ") || host.source}</td><td className="p-2">{host.os_name || "—"}</td>
-        <td className="p-2 font-mono text-xs">{host.ip || "—"}<br />{host.mac || ""}</td><td className="p-2 max-w-48 truncate" title={host.ou || ""}>{host.ou || "—"}</td>
-        <td className="p-2 text-xs">{host.last_logon ? new Date(host.last_logon).toLocaleDateString() : "—"}</td>
-        <td className="p-2 text-xs">{host.pwd_last_set ? new Date(host.pwd_last_set).toLocaleDateString() : "—"}</td>
+        <td className="p-2">{host.sources?.join(", ") || host.source}</td><td className="p-2">{host.os_name || "-"}</td>
+        <td className="p-2 font-mono text-xs">{host.ip || "-"}<br />{host.mac || ""}</td><td className="p-2 max-w-48 truncate" title={host.ou || ""}>{host.ou || "-"}</td>
+        <td className="p-2 text-xs">{formatDate(host.last_logon)}</td>
+        <td className="p-2 text-xs">{formatDate(host.pwd_last_set)}</td>
         <td className="p-2 space-x-2"><Button size="sm" variant="outline" onClick={() => void ignore(host.id, !host.ignored)}>{host.ignored ? t("discovery.restore") : t("discovery.ignore")}</Button>
           {hasPermission("nodes:push") && credentialId && credentials.find(c => c.id === credentialId)?.kind === (host.os_name?.toLowerCase().includes("windows") || host.details?.service === "winrm" ? "winrm" : "ssh") &&
             <Button size="sm" onClick={() => void push(host)}>{t("discovery.install")}</Button>}

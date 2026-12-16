@@ -20,8 +20,12 @@ from auth import CurrentUser
 from routers import nodes
 
 
-@pytest.mark.asyncio
-async def test_real_schema_and_atomic_token_limit(monkeypatch):
+def test_real_schema_and_atomic_token_limit(monkeypatch):
+    # CI has no pytest-asyncio: a plain test that runs the coroutine
+    asyncio.run(_test_real_schema_and_atomic_token_limit(monkeypatch))
+
+
+async def _test_real_schema_and_atomic_token_limit(monkeypatch):
     url = os.environ.get("OCTOFLEET_TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set OCTOFLEET_TEST_DATABASE_URL to run the PostgreSQL integration test")

@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api-client";
 import { API_BASE } from "@/lib/api-config";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime } from "@/lib/format";
 import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -202,7 +203,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
 
   const createOneTimeToken = async () => {
     const result = await apiClient.post<IssuedToken>("/enrollment-tokens", {
-      name: `Add device ${new Date().toLocaleString()}`,
+      name: t("onboarding.oneTimeTokenName", { date: formatDateTime(new Date()) }),
       maxUses: 1,
       expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     });
