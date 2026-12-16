@@ -69,7 +69,7 @@ def test_one_row_per_device_with_every_method(seen):
     assert rows[compact(seen["pxe"])]["sources"] == ["pxe"]
     for row in rows.values():
         assert row["first_seen"] and row["last_seen"] and row["key"] == f"{row['origin']}:{row['id']}"
-        assert row["push"] is None
+        assert row["push"] is None and isinstance(row["details"], dict)
 
 
 def test_filters_and_paging(seen):
@@ -115,3 +115,27 @@ def test_the_old_routes_still_answer(seen):
     registry = requests.get(f"{API}/discovered-systems", headers=HEADERS, timeout=10, params={"limit": 500})
     assert registry.status_code == 200
     assert seen["pxe"].upper() in {s["mac_address"] for s in registry.json()["systems"]}
+
+
+def test_a_rows_install_state_is_inline(seen):
+    """Install agent on a neighbor row: the row carries its newest installation (state, step) as an object."""
+    r = requests.post(f"{API}/discovery/credentials", headers=HEADERS, timeout=10, json={
+        "name": f"ssh-{uuid.uuid4().hex[:8]}", "kind": "ssh", "username": "octo-install", "password": "x"})
+    if r.status_code == 503:
+        pytest.skip("OCTOFLEET_DISCOVERY_KEY is not set in this stack")
+    account = r.json()["id"]
+    before = requests.get(f"{API}/client-push/settings", headers=HEADERS, timeout=10).json()["enabled"]
+    requests.put(f"{API}/client-push/settings", headers=HEADERS, timeout=10, json={"enabled": True})
+    try:
+        row = next(x for x in rows_of(seen) if x["mac"] == compact(seen["neighbor"]))
+        queued = requests.post(f"{API}/without-agent/{row['id']}/push", headers=HEADERS, timeout=10,
+                               json={"credentialId": account, "transport": "ssh"})
+        assert queued.status_code == 202, queued.text
+        row = next(x for x in rows_of(seen) if x["mac"] == compact(seen["neighbor"]))
+        assert row["push"]["id"] == queued.json()["id"]
+        assert row["push"]["transport"] == "ssh" and row["push"]["status"] in ("queued", "running", "retry", "awaiting_host_key")
+        jobs = requests.get(f"{API}/client-push/jobs", headers=HEADERS, timeout=10).json()["jobs"]
+        assert queued.json()["id"] in {j["id"] for j in jobs}  # the Jobs page and Settings list it too
+    finally:
+        requests.put(f"{API}/client-push/settings", headers=HEADERS, timeout=10, json={"enabled": before})
+        requests.delete(f"{API}/discovery/credentials/{account}", headers=HEADERS, timeout=10)

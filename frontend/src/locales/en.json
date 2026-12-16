@@ -7747,7 +7747,51 @@
     },
     "installations": "Agent installations",
     "installationsNote": "Every installation started in Fleet -> Discovered or on an address entered here, with its state. The Jobs page lists them too.",
-    "installationsTitle": "Agent installations (client push)"
+    "installationsTitle": "Agent installations (client push)",
+    "status": {
+      "title": "Status",
+      "note": "What each method did last: when it ran, what it found, and the last error with its reason. A method whose last run failed is also named above Fleet -> Discovered.",
+      "none": "No method has run yet.",
+      "method": "Method",
+      "lastRun": "Last run",
+      "result": "Result",
+      "lastError": "Last error",
+      "failed": "last run failed",
+      "failedLine": "{method} failed: {error}",
+      "seeSettings": "see Settings -> Discovery",
+      "ad": "AD source {name}",
+      "neighbor": "Passive neighbor discovery",
+      "probe": "Active subnet probe",
+      "pxe": "PXE self-registration",
+      "ptr": "Reverse DNS",
+      "ssh_banner": "SSH banner",
+      "eol_sync": "OS end-of-life data",
+      "oui_sync": "MAC vendor data (IEEE)"
+    },
+    "result": {
+      "adFull": "{computers} computers (full scan) from {dc}",
+      "adDelta": "{computers} changed computers from {dc}",
+      "neighbor": "{reports} reports, {saved} neighbors saved, {skipped} skipped (not private IPv4 or no MAC)",
+      "probe": "{cidr}: {hits} of {addresses} addresses answered",
+      "pxe": "{registrations} network boots, {new} new systems",
+      "ptr": "Reverse DNS: {named} of {total} named, {nxdomain} without PTR record, {failed} lookups failed",
+      "ptrDown": "Reverse DNS failed for every hit: {reason}",
+      "ssh": "SSH: {banner} of {total} sent a banner, {timeout} open without a banner (timeout), {reset} closed or reset the connection"
+    },
+    "ptrReason": {
+      "timeout": "timeout",
+      "servfail": "server failure (SERVFAIL or refused)",
+      "no_resolver": "no DNS server configured on the Octofleet server",
+      "error": "error"
+    },
+    "evidence": {
+      "ptr": "PTR: {name}",
+      "noPtr": "no PTR record",
+      "ptrFailed": "PTR lookup failed ({reason})",
+      "banner": "SSH banner: {banner}",
+      "noBanner": "SSH port open, no banner (timeout)",
+      "reset": "SSH connection closed or reset before a banner"
+    }
   },
   "enrollment": {
     "title": "Enrollment tokens",

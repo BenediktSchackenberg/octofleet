@@ -16,13 +16,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { PushState, type PushJob } from "@/components/discovery/push-state";
+import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
   hostname: string | null; fqdn: string | null; ip: string | null; mac: string | null;
   os_name: string | null; ou: string | null; first_seen: string | null; last_seen: string;
   last_logon: string | null; stale: boolean; ignored: boolean; pxe_status: string | null;
-  manufacturer: string | null; model: string | null; details: { service?: string };
+  manufacturer: string | null; model: string | null;
+  details: { service?: string; ptr?: { status: string; name?: string; reason?: string };
+    ssh?: { status: string; banner?: string } };
   push: PushJob | null;
 };
 type Account = { id: string; name: string; kind: string };
@@ -60,6 +63,7 @@ export default function DiscoveredPage() {
   const [offset, setOffset] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [choosing, setChoosing] = useState<string | null>(null);
+  const [methods, setMethods] = useState<MethodStatus[]>([]);
 
   useEffect(() => { setFilters(readFilters()); }, []);
 
@@ -75,6 +79,8 @@ export default function DiscoveredPage() {
     const found = await load(`/discovered?${params}`, (r: { rows: DiscoveredRow[]; total: number }) => r);
     setRows({ data: found.data?.rows ?? null, error: found.error });
     setTotal(found.data?.total ?? 0);
+    const status = await load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods);
+    setMethods(status.data ?? []);
   }, [filters, offset]);
   useEffect(() => { void reload(); }, [reload]);
 
@@ -119,6 +125,20 @@ export default function DiscoveredPage() {
     if (!confirm(t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }))) return;
     if (await apiClient.delete(`/discovered-systems/${row.id}`)) await reload();
   };
+  // a resolver that is down is one line above the list, not a failure in every row
+  const resolverDown = methods.some((m) => m.method === "ptr" && !m.ok);
+  const evidence = (row: DiscoveredRow) => {
+    const lines: string[] = [];
+    const ptr = row.details?.ptr;
+    if (ptr?.status === "name" && ptr.name) lines.push(d("evidence.ptr", { name: ptr.name }));
+    else if (ptr?.status === "nxdomain") lines.push(d("evidence.noPtr"));
+    else if (ptr?.status === "failed" && !resolverDown) lines.push(d("evidence.ptrFailed", { reason: ptrReason(t, ptr.reason ?? "error") }));
+    const ssh = row.details?.ssh;
+    if (ssh?.status === "banner" && ssh.banner) lines.push(d("evidence.banner", { banner: ssh.banner }));
+    else if (ssh?.status === "timeout") lines.push(d("evidence.noBanner"));
+    else if (ssh?.status === "reset") lines.push(d("evidence.reset"));
+    return lines;
+  };
   const f = filters ?? EMPTY;
   const filtered = FILTER_KEYS.some((key) => f[key]) || f.ignored || f.stale;
 
@@ -148,6 +168,7 @@ export default function DiscoveredPage() {
           onClick={() => update(EMPTY)}>{d("resetFilters")}</button>}
         <Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button>
       </div>
+      <MethodFailures list={methods} />
       {canPush && accounts.length === 0 &&
         <p className="text-sm text-muted-foreground" data-testid="discovered-no-account">{d("noInstallAccount")}</p>}
       <LoadedList list={rows} empty={filtered ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
@@ -166,6 +187,8 @@ export default function DiscoveredPage() {
                   {row.ignored && <span className="ml-2 text-xs text-muted-foreground">{d("ignored")}</span>}
                   {(row.manufacturer || row.model) &&
                     <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
+                  {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
+                    data-testid="discovered-evidence">{line}</div>)}
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">

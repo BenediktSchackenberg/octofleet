@@ -68,6 +68,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/client-push/jobs')) return json(route, { jobs: [] });
     if (path.endsWith('/enrollment-tokens')) return json(route, { tokens: [] });
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [], total: 0 });
+    if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
@@ -82,7 +83,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
   // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+    ['Status', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
   await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Agent installations']);
@@ -228,11 +229,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
-    '/client-push/jobs': { jobs: [job] },
+    '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes', 'settings-push-jobs']) {
+    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -242,7 +243,8 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
   await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
-  expect(await emptySeen(page)).toEqual([]);
+  // no method has run yet: that is a real empty state, shown only after the answer
+  expect(await emptySeen(page)).toEqual(['discovery-status-empty']);
 });
 
 test('discovery settings: a failed load says so instead of "No accounts yet"', async ({ page }) => {
@@ -374,4 +376,58 @@ test('discovery settings: three trust cases, a pinned DC certificate that expire
   await expect(row).toContainText('dc02.example.com, DC02');
   await expect(row.getByTestId('discovery-certificate-expiring')).toHaveText(/expires in (19|20) days/);
   await expect(page.getByTestId('discovery-source-certificate')).toContainText("The DC's pinned certificate expires on");
+});
+
+// No silent gaps: every method's last run, counts and last error in Settings; a failed method is one line above the
+// Discovered list; a row names its reverse DNS and SSH banner outcome - but not a resolver failure the method line
+// already reports.
+const statusMethods = [
+  { method: `ad:${source.id}`, sourceId: source.id, name: 'Example domain', enabled: true, lastRunAt: '2026-12-16T08:00:00Z',
+    lastOkAt: '2026-12-15T08:00:00Z', counts: {}, ok: false, lastErrorAt: '2026-12-16T08:00:00Z',
+    lastError: "certificate not trusted (self-signed: CN=dc01.example.com) - paste this DC's certificate under Trusted certificates" },
+  { method: 'ptr', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: null, ok: false, lastErrorAt: '2026-12-16T08:10:00Z',
+    lastError: 'every lookup failed: timeout', counts: { total: 3, named: 0, nxdomain: 0, failed: 3, reasons: { timeout: 3 }, resolverDown: 'timeout' } },
+  { method: 'probe', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
+    counts: { cidr: '10.0.0.0/24', hits: 21, addresses: 256 } },
+  { method: 'ssh_banner', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
+    counts: { total: 17, banner: 15, timeout: 2, reset: 0 } },
+];
+
+test('discovery settings: status per method with counts and the last error; a probe run says what it found', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: statusMethods }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probes'), (route) => json(route, { enabled: true, jobs: [
+    { id: probe.id, cidr: '10.0.0.0/24', status: 'completed', found: 21, created_at: '2026-12-16T08:00:00Z', error: null,
+      stats: { addresses: 256, hits: 21, ptr: { total: 21, named: 18, nxdomain: 2, failed: 1, reasons: { timeout: 1 } },
+        ssh: { total: 17, banner: 15, timeout: 2, reset: 0 } } }] }));
+  await page.goto('/settings/discovery');
+  const ad = page.getByTestId(`discovery-status-ad:${source.id}`);
+  await expect(ad).toContainText('AD source Example domain');
+  await expect(ad).toContainText('last run failed');
+  await expect(ad).toContainText('certificate not trusted');
+  await expect(page.getByTestId('discovery-status-ptr')).toContainText('0 of 3 named, 0 without PTR record, 3 lookups failed (3 timeout)');
+  await expect(page.getByTestId('discovery-status-probe')).toContainText('10.0.0.0/24: 21 of 256 addresses answered');
+  await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
+    'Reverse DNS: 18 of 21 named, 2 without PTR record, 1 lookups failed (1 timeout)');
+  await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
+    'SSH: 15 of 17 sent a banner, 2 open without a banner (timeout), 0 closed or reset the connection');
+});
+
+test('discovered: a failed method is one line, rows name their evidence', async ({ page }) => {
+  const probeRow = { ...row, key: 'host:00000000-0000-0000-0000-0000000000f4', id: '00000000-0000-0000-0000-0000000000f4',
+    source: 'probe', sources: ['probe'], hostname: null, fqdn: null, os_name: null, ou: null, push: null,
+    details: { service: 'ssh', ssh: { status: 'banner', banner: 'SSH-2.0-mpSSH_0.2.1' }, ptr: { status: 'failed', reason: 'timeout' } } };
+  const silentRow = { ...probeRow, key: 'host:00000000-0000-0000-0000-0000000000f5', id: '00000000-0000-0000-0000-0000000000f5', ip: '10.0.0.40',
+    details: { service: 'ssh', ssh: { status: 'timeout' }, ptr: { status: 'nxdomain' } } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [probeRow, silentRow], total: 2 }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: statusMethods }));
+  await page.goto('/discovered');
+  const failures = page.getByTestId('discovered-method-failures');
+  await expect(failures.getByRole('paragraph')).toHaveText([
+    /^AD source Example domain failed: certificate not trusted .* see Settings -> Discovery$/,
+    /^Reverse DNS failed: every lookup failed: timeout see Settings -> Discovery$/]);
+  await expect(failures.getByRole('link').first()).toHaveAttribute('href', '/settings/discovery');
+  // the resolver is down: the rows do not repeat it
+  await expect(page.getByTestId(`discovered-row-${probeRow.key}`).getByTestId('discovered-evidence')).toHaveText(['SSH banner: SSH-2.0-mpSSH_0.2.1']);
+  await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-evidence')).toHaveText(
+    ['no PTR record', 'SSH port open, no banner (timeout)']);
 });

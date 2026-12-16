@@ -11,6 +11,7 @@ import asyncpg
 from cryptography.fernet import Fernet
 
 import agentless_discovery
+import discovery_status
 
 USER = mock.Mock(id=None)
 
@@ -33,7 +34,8 @@ class ScanResult(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=3)
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
-        await agentless_discovery.ensure_schema(self.pool)
+        for module in (discovery_status, agentless_discovery):
+            await module.ensure_schema(self.pool)
         async with self.pool.acquire() as conn:
             credential = await conn.fetchval("""
                 INSERT INTO discovery_credentials (name, kind, username, secret)

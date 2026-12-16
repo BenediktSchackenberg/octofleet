@@ -55,8 +55,24 @@ IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
 
 Active probing is a separate switch. An administrator must enable it and submit an RFC 1918
 IPv4 CIDR of at most 256 addresses. The server checks SSH (22) and WinRM HTTPS (5986), starts
-at most ten targets per second and records responding addresses as candidates. An open port
-does not identify the operating system or authorize installation.
+at most ten targets per second (twenty outstanding) and records responding addresses as candidates.
+An open port does not identify the operating system or authorize installation.
+
+For each hit the probe also keeps, without logging in:
+
+- **The SSH banner**: an SSH server sends its identification line first (`SSH-2.0-OpenSSH_9.9`). The probe
+  reads it on the connection it opened anyway - at most 255 bytes within 3 seconds, no key exchange, no login,
+  then it closes. An open port that sends nothing within 3 seconds is *SSH port open, no banner (timeout)*; a
+  server that closes or resets the connection first is *closed or reset before a banner*.
+- **The reverse DNS name** (PTR), one query per hit through the server's DNS configuration: a name, *no PTR
+  record* (NXDOMAIN or no PTR answer), or *lookup failed* with the reason (timeout, server failure, no DNS server
+  configured). Failed lookups are asked again after an hour, missing records after a week. If every lookup of a run
+  fails for one reason, the run says so once and the rows do not repeat it. The PTR name is a hint only: it is
+  shown and searchable, but never used to decide that a device has an agent (a stale PTR record would hide it).
+
+Each run in **Settings → Discovery → Active subnet probe** shows its result, e.g. *Reverse DNS: 18 of 21 named, 2
+without PTR record, 1 lookups failed (1 timeout)* and *SSH: 15 of 17 sent a banner, 2 open without a banner
+(timeout), 0 closed or reset the connection*; a failed run shows why.
 
 ## 3. Active Directory
 
@@ -415,6 +431,22 @@ token (the MSI's `ENROLL_TOKEN`, see above); Kerberos over WinRM HTTPS is planne
 Deployment prerequisites differ between environments. Test the AD source and SSH account
 on a small lab group before enabling broad discovery or client push.
 
+## Status and failure messages
+
+No method fails silently. **Settings → Discovery → Status** lists each method with its last run, what that run
+found and the last error with its reason; **Fleet → Discovered** shows one line for each method whose last run
+failed (*AD source Example domain failed: certificate not trusted ... - see Settings → Discovery*). Run counts are
+written once per run or report, never per device.
+
+| Method | Result shown | Message | Cause | Fix |
+|---|---|---|---|---|
+| AD source | *N computers (full scan) from dc01.example.com* | the scan's error, e.g. *certificate not trusted* | see [Troubleshooting](#troubleshooting) | see there |
+| Passive neighbor discovery | *N reports, N neighbors saved, N skipped* | - | *skipped*: the agent reported a public or IPv6 address, or no MAC | nothing; only private IPv4 neighbors are kept |
+| Active subnet probe | *10.0.0.0/24: N of 256 addresses answered* | *RuntimeError: ...* | the run broke off (the reason is the error) | fix the cause, queue the subnet again |
+| Reverse DNS | *N of M named, N without PTR record, N lookups failed (N timeout)* | *every lookup failed: timeout* / *servfail* / *no_resolver* | the server's DNS server does not answer, answers SERVFAIL or refuses, or none is configured | check the server's (container's) DNS configuration; failed lookups are asked again after an hour |
+| SSH banner | *N of M sent a banner, N open without a banner (timeout), N closed or reset* | - | *timeout*: a service on port 22 that is not SSH, or a slow one; *reset*: a server that drops unknown peers | nothing; the row says which |
+| PXE self-registration | *N network boots, N new systems* | *a registration without mac_address was refused* | a boot script sent no MAC | fix the boot script's register call |
+
 ## Enrollment tokens
 
 **Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
@@ -442,3 +474,7 @@ that left the source; ignored entries stay until deleted. Neighbor and probe ent
 until removed - if a machine can be assigned to one person (a personal laptop), its MAC and IP
 address are personal data, so enable passive discovery only for groups that need it and document
 it in your record of processing activities.
+The subnet probe also keeps each hit's SSH banner (the SSH software and its version) and its reverse DNS name.
+A PTR name can name a person (`jdoe-laptop.example.com`); it comes from your own DNS, is shown only to users
+with `nodes:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts
+and error reasons only, never device names, user names or secrets.

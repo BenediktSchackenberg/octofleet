@@ -67,6 +67,7 @@ import deployment_report
 import device_notifications
 import discovered
 import discovered_systems
+import discovery_status
 import enrollment_tokens
 import event_counts
 import event_recurring
@@ -250,6 +251,7 @@ async def lifespan(app: FastAPI):
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
     await enrollment_tokens.ensure_schema(db_pool)
+    await discovery_status.ensure_schema(db_pool)
     await agentless_discovery.ensure_schema(db_pool)
     await client_push.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
@@ -541,6 +543,7 @@ app.include_router(nodes_router)
 app.include_router(agentless_discovery.router)
 app.include_router(client_push.router)
 app.include_router(discovered.router)
+app.include_router(discovery_status.router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
 app.include_router(dashboard_router)
@@ -4069,6 +4072,9 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
     """
     mac = data.get("mac_address", "").upper().replace("-", ":").strip()
     if not mac:
+        async with db.acquire() as conn:
+            await discovery_status.record(conn, "pxe", merge=True,
+                                          error="a registration without mac_address was refused (check the boot script)")
         raise HTTPException(status_code=400, detail="mac_address is required")
     
     async with db.acquire() as conn:
@@ -4100,6 +4106,7 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
                 json.dumps(data.get("disk_info")) if data.get("disk_info") else None,
                 data.get("boot_mode"))
             
+            await discovery_status.bump(conn, "pxe", registrations=1)
             return {"status": "updated", "id": str(existing["id"]), "boot_count": existing["boot_count"] + 1}
         else:
             # Insert new
@@ -4115,6 +4122,7 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
                 json.dumps(data.get("disk_info")) if data.get("disk_info") else None,
                 data.get("boot_mode"))
             
+            await discovery_status.bump(conn, "pxe", registrations=1, new=1)
             return {"status": "created", "id": str(row["id"]), "boot_count": 1}
 
 @app.patch("/api/v1/discovered-systems/{system_id}", tags=["Provisioning"], dependencies=[Depends(require_user_permission("nodes:write"))])

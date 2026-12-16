@@ -7747,7 +7747,51 @@
     },
     "installations": "Agent-Installationen",
     "installationsNote": "Jede Installation aus Fleet -> Entdeckt oder auf einer hier eingegebenen Adresse, mit ihrem Zustand. Die Jobs-Seite listet sie auch.",
-    "installationsTitle": "Agent-Installationen (Client Push)"
+    "installationsTitle": "Agent-Installationen (Client Push)",
+    "status": {
+      "title": "Status",
+      "note": "Was jede Methode zuletzt getan hat: wann sie lief, was sie fand, und der letzte Fehler mit Grund. Eine Methode, deren letzter Lauf fehlschlug, wird auch über Fleet -> Entdeckt genannt.",
+      "none": "Noch keine Methode ist gelaufen.",
+      "method": "Methode",
+      "lastRun": "Letzter Lauf",
+      "result": "Ergebnis",
+      "lastError": "Letzter Fehler",
+      "failed": "letzter Lauf fehlgeschlagen",
+      "failedLine": "{method} fehlgeschlagen: {error}",
+      "seeSettings": "siehe Einstellungen -> Discovery",
+      "ad": "AD-Quelle {name}",
+      "neighbor": "Passive Nachbar-Erkennung",
+      "probe": "Aktive Subnetz-Probe",
+      "pxe": "PXE-Selbstregistrierung",
+      "ptr": "Reverse-DNS",
+      "ssh_banner": "SSH-Banner",
+      "eol_sync": "Betriebssystem-Supportende-Daten",
+      "oui_sync": "MAC-Herstellerdaten (IEEE)"
+    },
+    "result": {
+      "adFull": "{computers} Computer (Vollscan) von {dc}",
+      "adDelta": "{computers} geänderte Computer von {dc}",
+      "neighbor": "{reports} Meldungen, {saved} Nachbarn gespeichert, {skipped} übersprungen (keine private IPv4 oder keine MAC)",
+      "probe": "{cidr}: {hits} von {addresses} Adressen antworteten",
+      "pxe": "{registrations} Netzwerkstarts, {new} neue Systeme",
+      "ptr": "Reverse-DNS: {named} von {total} mit Namen, {nxdomain} ohne PTR-Eintrag, {failed} Abfragen fehlgeschlagen",
+      "ptrDown": "Reverse-DNS schlug für jeden Treffer fehl: {reason}",
+      "ssh": "SSH: {banner} von {total} sandten ein Banner, {timeout} offen ohne Banner (Zeitüberschreitung), {reset} schlossen oder setzten die Verbindung zurück"
+    },
+    "ptrReason": {
+      "timeout": "Zeitüberschreitung",
+      "servfail": "Serverfehler (SERVFAIL oder abgelehnt)",
+      "no_resolver": "kein DNS-Server auf dem Octofleet-Server eingerichtet",
+      "error": "Fehler"
+    },
+    "evidence": {
+      "ptr": "PTR: {name}",
+      "noPtr": "kein PTR-Eintrag",
+      "ptrFailed": "PTR-Abfrage fehlgeschlagen ({reason})",
+      "banner": "SSH-Banner: {banner}",
+      "noBanner": "SSH-Port offen, kein Banner (Zeitüberschreitung)",
+      "reset": "SSH-Verbindung vor einem Banner geschlossen oder zurückgesetzt"
+    }
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

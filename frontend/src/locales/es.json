@@ -7747,7 +7747,51 @@
     },
     "installations": "Instalaciones del agente",
     "installationsNote": "Cada instalación iniciada en Flota -> Descubiertos o en una dirección introducida aquí, con su estado. La página de trabajos también las muestra.",
-    "installationsTitle": "Instalaciones del agente (instalación remota)"
+    "installationsTitle": "Instalaciones del agente (instalación remota)",
+    "status": {
+      "title": "Estado",
+      "note": "Lo que hizo cada método por última vez: cuándo se ejecutó, qué encontró y el último error con su causa. Un método cuya última ejecución falló también se indica sobre Flota -> Descubiertos.",
+      "none": "Aún no se ha ejecutado ningún método.",
+      "method": "Método",
+      "lastRun": "Última ejecución",
+      "result": "Resultado",
+      "lastError": "Último error",
+      "failed": "la última ejecución falló",
+      "failedLine": "{method} falló: {error}",
+      "seeSettings": "ver Configuración -> Descubrimiento",
+      "ad": "Origen de AD {name}",
+      "neighbor": "Descubrimiento pasivo de vecinos",
+      "probe": "Sondeo activo de subred",
+      "pxe": "Autorregistro PXE",
+      "ptr": "DNS inverso",
+      "ssh_banner": "Banner SSH",
+      "eol_sync": "Datos de fin de soporte de SO",
+      "oui_sync": "Datos de fabricantes MAC (IEEE)"
+    },
+    "result": {
+      "adFull": "{computers} equipos (escaneo completo) de {dc}",
+      "adDelta": "{computers} equipos modificados de {dc}",
+      "neighbor": "{reports} informes, {saved} vecinos guardados, {skipped} omitidos (sin IPv4 privada o sin MAC)",
+      "probe": "{cidr}: respondieron {hits} de {addresses} direcciones",
+      "pxe": "{registrations} arranques por red, {new} sistemas nuevos",
+      "ptr": "DNS inverso: {named} de {total} con nombre, {nxdomain} sin registro PTR, {failed} consultas fallidas",
+      "ptrDown": "El DNS inverso falló para todos los resultados: {reason}",
+      "ssh": "SSH: {banner} de {total} enviaron un banner, {timeout} abiertos sin banner (tiempo agotado), {reset} cerraron o restablecieron la conexión"
+    },
+    "ptrReason": {
+      "timeout": "tiempo agotado",
+      "servfail": "fallo del servidor (SERVFAIL o rechazado)",
+      "no_resolver": "no hay servidor DNS configurado en el servidor de Octofleet",
+      "error": "error"
+    },
+    "evidence": {
+      "ptr": "PTR: {name}",
+      "noPtr": "sin registro PTR",
+      "ptrFailed": "falló la consulta PTR ({reason})",
+      "banner": "Banner SSH: {banner}",
+      "noBanner": "Puerto SSH abierto, sin banner (tiempo agotado)",
+      "reset": "Conexión SSH cerrada o restablecida antes de un banner"
+    }
   },
   "enrollment": {
     "title": "Tokens de inscripción",

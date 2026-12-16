@@ -17,6 +17,7 @@ left out too, and the covering row lists every method that saw the device (`sour
 """
 from __future__ import annotations
 
+import json
 import re
 from uuid import UUID
 
@@ -122,7 +123,7 @@ def filters(source, os_name, ou, search) -> str:
         conditions.append("r.ou ILIKE '%' || @ou || '%'")
     if search:
         conditions.append("""(r.hostname ILIKE '%' || @search || '%' OR r.fqdn ILIKE '%' || @search || '%'
-            OR r.ip ILIKE '%' || @search || '%'
+            OR r.ip ILIKE '%' || @search || '%' OR r.details->'ptr'->>'name' ILIKE '%' || @search || '%'
             OR (@search_mac <> '' AND r.mac LIKE '%' || @search_mac || '%'))""")
     return " WHERE " + " AND ".join(conditions)
 
@@ -162,8 +163,15 @@ def bind(sql: str, values: dict) -> tuple[str, list]:
     return re.sub(r"@(\w+)", number, sql), [values[n] for n in names]
 
 
+def _json(value):
+    """asyncpg returns json/jsonb as text"""
+    return json.loads(value) if isinstance(value, str) else value
+
+
 def row_out(row) -> dict:
     out = dict(row)
+    out["details"] = _json(row["details"]) or {}
+    out["push"] = _json(row["push"])
     out["id"] = str(row["id"])
     out["source_id"] = str(row["source_id"]) if row["source_id"] else None
     out["key"] = f"{row['origin']}:{row['id']}"
