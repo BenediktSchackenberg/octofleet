@@ -7634,6 +7634,7 @@
     "domainColumn": "Dominio / DC",
     "pinnedDc": "fijo: {dc}",
     "answeredBy": "respondió {dc}",
+    "skippedDc": "omitido: {dc}",
     "baseDns": "DN base",
     "preview": "Vista previa",
     "previewCount": "Equipos encontrados",

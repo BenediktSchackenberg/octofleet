@@ -93,6 +93,8 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_dc text")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS usn_dc text")
         await conn.execute("ALTER TABLE discovery_sources ALTER COLUMN host DROP NOT NULL")
+        # the DCs the last successful scan skipped or found unusable: [{dc, reason}], reasons in words
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_skipped jsonb NOT NULL DEFAULT '[]'::jsonb")
         await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
         # certificates LDAPS trusts besides the image's public CAs: the internal CA the DCs' certificates chain
@@ -332,7 +334,10 @@ async def list_sources(db: asyncpg.Pool = Depends(get_db),
         dcs = {(source["last_dc"] or "").lower(), (source["host"] or "").lower()} - {""}
         dates = [p["not_after"] for p in pinned if dcs & {name.lower() for name in p["names"]}]
         return min(dates).isoformat() if dates else None
+    def stored(value):
+        return json.loads(value) if isinstance(value, str) else (value or [])
     return {"sources": [{**dict(r), "id": str(r["id"]), "certificate_expires": certificate_expiry(r),
+                         "last_skipped": stored(r["last_skipped"]),
                          "credential_id": str(r["credential_id"]) if r["credential_id"] else None} for r in rows]}
 
 
@@ -375,9 +380,10 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
         raise HTTPException(503, "Discovery credential cannot be decrypted with the configured key") from None
     source = {"host": body.host, "domain": body.domain, "port": body.port, "base_dns": body.baseDns,
               "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
+    skipped: list[tuple[str, str]] = []
     try:
         records, _, dc, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True,
-                                                    trusted)
+                                                    trusted, skipped)
     except Exception as exc:
         # what failed in words (DNS, port, certificate and its issuer, bind) - never the raw exception text
         message = await asyncio.to_thread(discovery_trust.ldap_error_message, exc, body.host or body.domain,
@@ -385,9 +391,10 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
         raise HTTPException(502, f"AD preview failed: {message}") from None
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_source.preview", "discovery_source",
-                        details={"domain": body.domain, "host": body.host, "dc": dc, "count": len(records)})
-    return {"count": len(records), "dc": dc, "sample": [{"hostname": r["hostname"], "fqdn": r["fqdn"]}
-                                               for r in records[:10]]}
+                        details={"domain": body.domain, "host": body.host, "dc": dc, "count": len(records),
+                                 "skipped": [name for name, _ in skipped]})
+    return {"count": len(records), "dc": dc, "skipped": skipped_out(skipped),
+            "sample": [{"hostname": r["hostname"], "fqdn": r["fqdn"]} for r in records[:10]]}
 
 
 @router.delete("/discovery/sources/{source_id}")
@@ -509,12 +516,38 @@ def paged_entries(connection, base_dn: str, search_filter: str, scope, attribute
         raise discovery_trust.DiscoveryConnectionError(f"base DN not found: {base_dn}") from None
 
 
+MAX_DC_CHECKS = 10  # the other DCs of a domain checked after a scan (one TLS handshake each, no bind)
+
+
+def other_dc_problems(candidates: list[str], answered: str, port: int, trusted: str | None,
+                      known: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The DCs of the source that were not tried (another one answered first) and fail the TLS handshake or the
+    certificate check, with the reason in words. One handshake per DC and no bind, so a wrong password is never
+    repeated; without it a DC without a certificate stays unnoticed whenever the SRV order or the last answering DC
+    puts a good one first."""
+    from concurrent.futures import ThreadPoolExecutor
+    tried = {dc.lower() for dc, _ in known} | {answered.lower()}
+    others = [dc for dc in candidates if dc.lower() not in tried][:MAX_DC_CHECKS]
+    if not others:
+        return []
+    with ThreadPoolExecutor(max_workers=len(others)) as pool:
+        reasons = list(pool.map(lambda dc: discovery_trust.diagnose_tls(dc, port, trusted, timeout=5), others))
+    return [(dc, reason) for dc, reason in zip(others, reasons) if reason]
+
+
+def skipped_out(failures: list[tuple[str, str]]) -> list[dict]:
+    """Skipped DCs for the API and the stored last result: name and reason in words (never a raw exception)."""
+    return [{"dc": dc, "reason": reason[:300]} for dc, reason in failures]
+
+
 def ldap_records(source: dict, username: str, password: str, full: bool,
-                 trusted: str | None = None) -> tuple[list[dict], int, str, bool]:
+                 trusted: str | None = None, skipped: list | None = None) -> tuple[list[dict], int, str, bool]:
     """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key. Tries the source's DCs
     in turn; a DC that fails before or during the search is skipped, so one DC that is down does not stop the scan.
     uSNChanged is per DC: a delta scan runs only on the DC the cursor came from, any other DC gets a full scan.
-    Returns (records, highest uSNChanged, the DC that answered, whether it was a full scan)."""
+    Returns (records, highest uSNChanged, the DC that answered, whether it was a full scan). With `skipped` (a
+    list), it gets the DCs that failed, (dc, reason) each - also those not tried because another DC answered first
+    but whose TLS handshake fails (other_dc_problems)."""
     from uuid import UUID as ParsedUUID
 
     import ldap3
@@ -522,7 +555,7 @@ def ldap_records(source: dict, username: str, password: str, full: bool,
 
     candidates = source_dcs(source)
     cursor_dc = source.get("usn_dc") or source.get("host")
-    failures: list[tuple[str, str]] = []
+    failures: list[tuple[str, str]] = [] if skipped is None else skipped
     remaining = list(candidates)
     while remaining:
         connection, dc = connect_any_dc(remaining, source["port"], username, password, trusted,
@@ -570,6 +603,8 @@ def ldap_records(source: dict, username: str, password: str, full: bool,
                 connection.unbind()
             except Exception:
                 pass
+        if skipped is not None:
+            failures.extend(other_dc_problems(candidates, dc, source["port"], trusted, failures))
         return list(records.values()), high_usn, dc, not delta
     raise no_dc_answered(failures)
 
@@ -607,8 +642,9 @@ async def scan_source(pool, source_id: UUID):
                 "Discovery credential cannot be decrypted with the configured key") from None
         full = source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
         scan_started = datetime.now(timezone.utc)
+        skipped: list[tuple[str, str]] = []
         records, high_usn, dc, full = await asyncio.to_thread(ldap_records, source, credential["username"], password,
-                                                              full, trusted)
+                                                              full, trusted, skipped)
         async with pool.acquire() as conn, conn.transaction():
             for record in records:
                 await conn.execute("""
@@ -638,9 +674,10 @@ async def scan_source(pool, source_id: UUID):
                 UPDATE discovery_sources SET running = false, running_started_at = NULL,
                     last_run_at = now(), last_error = NULL, last_dc = $4, usn_dc = $4,
                     last_full_at = CASE WHEN $2 THEN now() ELSE last_full_at END,
-                    usn_cursor = CASE WHEN $2 THEN $3 ELSE GREATEST(COALESCE(usn_cursor, 0), $3) END
+                    usn_cursor = CASE WHEN $2 THEN $3 ELSE GREATEST(COALESCE(usn_cursor, 0), $3) END,
+                    last_skipped = $5::jsonb
                  WHERE id = $1
-            """, source_id, full, high_usn, dc)
+            """, source_id, full, high_usn, dc, json.dumps(skipped_out(skipped)))
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
         # stored in words (DNS, port, certificate and its issuer, bind).

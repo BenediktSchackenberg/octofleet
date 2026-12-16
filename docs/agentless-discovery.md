@@ -211,6 +211,13 @@ search starts again on the next. A failed bind, a missing base DN or a bad filte
 every DC answers them alike, and repeated wrong passwords can lock the account. The source shows
 which DC answered (*answered by ...*).
 
+A skipped DC is never silent: the source row and the Preview name each one with its reason, e.g.
+*answered by dc02.example.com; skipped: dc01.example.com - closed the TLS handshake*. Because the
+DC that answered last is tried first, and DCs with equal SRV priority and weight come in random
+order, a broken DC would often not be tried at all; so after a scan or Preview the domain's other
+DCs (up to 10) get one TLS handshake each - no bind, so a wrong password is never repeated - and
+those that fail it are listed the same way.
+
 The first scan and one scan a day read everything and remove AD entries that are no longer in the
 source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
 `uSNChanged` is counted per DC, so the source remembers the DC its cursor came from: a delta scan

@@ -7634,6 +7634,7 @@
     "domainColumn": "Domäne / DC",
     "pinnedDc": "fest: {dc}",
     "answeredBy": "Antwort von {dc}",
+    "skippedDc": "übersprungen: {dc}",
     "baseDns": "Basis-DNs",
     "preview": "Vorschau",
     "previewCount": "Gefundene Computer",

@@ -119,6 +119,7 @@ class Server:
     def __init__(self, mode: str, cert_files=None, address: str = "127.0.0.1", port: int = 0):
         self.mode = mode
         self.connections = 0
+        self.binds = 0
         self.listener = socket.socket()
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.listener.bind((address, port))
@@ -166,6 +167,7 @@ class Server:
                         if not data:
                             return
                         if data[0] == 0x30:
+                            self.binds += 1
                             tls.sendall(bind_response(ber_message_id(data)))
         except (OSError, ssl.SSLError, AssertionError):
             pass
@@ -387,6 +389,46 @@ def test_a_dc_whose_certificate_names_another_host_is_skipped(pki, monkeypatch):
     finally:
         wrong.close()
         right.close()
+
+
+@pytest.mark.parametrize("order", [["127.0.0.2", "localhost"], ["localhost", "127.0.0.2"]])
+def test_a_dc_without_certificate_is_named_in_either_srv_order(pki, monkeypatch, order):
+    """Two DCs with equal SRV priority and weight are tried in random order (RFC 2782). Whichever comes first, the
+    DC that closes the TLS handshake is named with its reason, and the scan is answered by the other one."""
+    port = free_port()
+    broken = Server("reset", address="127.0.0.2", port=port)
+    good = Server("ldap-ok", pki["files"]["good"], port=port)
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: list(order))
+    skipped: list = []
+    try:
+        _, _, dc, _ = agentless_discovery.ldap_records(domain_source(port), "svc-octofleet@example.com", "x",
+                                                       True, pki["ca"], skipped)
+        assert dc == "localhost"
+        assert [name for name, _ in skipped] == ["127.0.0.2"]
+        assert skipped[0][1].startswith(f"127.0.0.2:{port} closed the TLS handshake")
+        assert agentless_discovery.skipped_out(skipped)[0]["dc"] == "127.0.0.2"
+    finally:
+        broken.close()
+        good.close()
+
+
+def test_the_other_dcs_are_checked_without_a_bind(pki, monkeypatch):
+    """A DC that was not tried is checked with one TLS handshake only: a bind there could repeat a wrong password."""
+    port = free_port()
+    good = Server("ldap-ok", pki["files"]["good"], port=port)
+    other = Server("ldap", pki["files"]["other"], address="127.0.0.2", port=port)
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: ["localhost", "127.0.0.2"])
+    skipped: list = []
+    try:
+        agentless_discovery.ldap_records(domain_source(port), "svc-octofleet@example.com", "x", True, pki["ca"],
+                                         skipped)
+        # the other DC's certificate names another host: reported, and it never saw a bind
+        assert [name for name, _ in skipped] == ["127.0.0.2"]
+        assert skipped[0][1].startswith("host name does not match the certificate")
+        assert other.binds == 0
+    finally:
+        good.close()
+        other.close()
 
 
 def test_no_dc_answers(monkeypatch):

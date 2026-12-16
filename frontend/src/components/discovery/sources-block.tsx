@@ -15,7 +15,11 @@ import { SUBHEADING, type Account } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 
+/** A DC a scan or Preview skipped (it failed before another answered) or found unusable, with the reason in words */
+export type SkippedDc = { dc: string; reason: string };
+
 export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
+  last_skipped?: SkippedDc[];
   base_dns: string[]; enabled: boolean;
   last_run_at: string | null; last_error: string | null; running: boolean; certificate_expires?: string | null };
 
@@ -38,7 +42,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const [scheduleMinutes, setScheduleMinutes] = useState("60");
   const [staleDays, setStaleDays] = useState("90");
   const [enabled, setEnabled] = useState(false);
-  const [preview, setPreview] = useState<{ ok: boolean; text: string } | null>(null);
+  const [preview, setPreview] = useState<{ ok: boolean; text: string; skipped?: SkippedDc[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const adAccounts = accounts.filter((account) => account.kind === "ad");
@@ -52,13 +56,13 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const runPreview = async () => {
     setBusy(true);
     setPreview(null);
-    const result = await apiClient.richPost<{ count: number; dc: string; sample: { hostname: string | null; fqdn: string | null }[] }>(
-      "/discovery/sources/preview", body(), { showErrorToast: false });
+    const result = await apiClient.richPost<{ count: number; dc: string; skipped?: SkippedDc[];
+      sample: { hostname: string | null; fqdn: string | null }[] }>("/discovery/sources/preview", body(), { showErrorToast: false });
     setBusy(false);
     if (!result.ok || !result.data) { setPreview({ ok: false, text: result.error ?? "" }); return; }
     const names = result.data.sample.slice(0, 5).map((s) => s.fqdn || s.hostname).filter(Boolean).join(", ");
     setPreview({ ok: true, text: d("previewFound", { count: result.data.count }) + ` (${d("answeredBy", { dc: result.data.dc })})`
-      + (names ? ` - ${names}` : "") });
+      + (names ? ` - ${names}` : ""), skipped: result.data.skipped ?? [] });
   };
   const create = async () => {
     const result = await apiClient.richPost("/discovery/sources", body(), { showErrorToast: false });
@@ -99,6 +103,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                   {source.domain && source.host && <div className="text-muted-foreground">{d("pinnedDc", { dc: source.host })}</div>}
                   {source.last_dc && <div className="text-muted-foreground" data-testid="discovery-source-dc">
                     {d("answeredBy", { dc: source.last_dc })}</div>}
+                  <SkippedDcs skipped={source.last_skipped} testId={`discovery-source-skipped-${source.id}`} />
                 </TableCell>
                 <TableCell className="max-w-72 font-mono text-xs">
                   {source.base_dns.map((dn) => <div key={dn} className="truncate" title={dn}>{dn}</div>)}</TableCell>
@@ -186,11 +191,29 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
             <Button variant="outline" disabled={!ready || busy} onClick={() => void runPreview()}>{d("preview")}</Button>
             <Button disabled={!ready || !name.trim()} onClick={() => void create()}>{d("addSource")}</Button>
           </div>
-          {preview && <p role="status" className="text-sm" data-testid="discovery-preview-result">
-            <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText></p>}
+          {preview && <div role="status" className="text-sm" data-testid="discovery-preview-result">
+            <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText>
+            <SkippedDcs skipped={preview.skipped} testId="discovery-preview-skipped" /></div>}
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The DCs a scan or Preview skipped, each with its reason in words (amber: the scan still worked, another DC answered).
+ * A DC without an LDAPS certificate gets the link to the docs section for a self-signed certificate.
+ */
+export function SkippedDcs({ skipped, testId }: { skipped?: SkippedDc[]; testId: string }) {
+  const { t } = useI18n();
+  if (!skipped?.length) return null;
+  return (
+    <ul className="mt-1 space-y-0.5 whitespace-normal font-sans text-xs" data-testid={testId}>
+      {skipped.map((item) => (
+        <li key={item.dc}><StateText tone="warn">{t("discovery.skippedDc", { dc: item.dc })}</StateText>{" "}
+          <span className="text-muted-foreground">{item.reason}</span></li>
+      ))}
+    </ul>
   );
 }
