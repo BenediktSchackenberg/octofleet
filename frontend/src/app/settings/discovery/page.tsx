@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
 import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { KnownHostsBlock } from "@/components/discovery/known-hosts-block";
+import { InstallWays } from "@/components/discovery/install-ways";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
 import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
@@ -218,6 +219,7 @@ export default function DiscoverySettingsPage() {
         </Section>
 
         <Section title={d("clientPush")} icon={Send} testId="discovery-push">
+          <div className="mb-6"><InstallWays /></div>
           <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("pushNote")}</p>
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("windowsPushOff")}</p>
           {push.error !== null

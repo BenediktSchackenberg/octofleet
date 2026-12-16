@@ -112,10 +112,25 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
-  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Known hosts and host CAs', 'Agent installations']);
+  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Known hosts and host CAs', 'Agent installations']);
   // Linux push is no longer marked untested; Windows push stays unavailable
   await expect(page.getByTestId('discovery-push')).not.toContainText('not yet tested');
   await expect(page.getByTestId('discovery-push')).toContainText('Windows push is not available');
+  // the Client push section starts with which way to install agents; the account form repeats it in one line
+  const ways = page.getByTestId('discovery-install-ways');
+  await expect(ways.getByRole('heading')).toHaveText('Which way to install agents');
+  await expect(ways.getByTestId('discovery-install-ways-few')).toContainText('A few hosts, by hand');
+  await expect(ways.getByTestId('discovery-install-ways-tool')).toContainText('Ansible, Puppet, Salt, Intune, ConfigMgr, GPO or cloud-init');
+  await expect(ways.getByTestId('discovery-install-ways-push')).toContainText('Never worth preparing hosts one by one');
+  // two columns of sentences: they wrap, nothing is cut off at 1280 px
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await ways.locator('table').evaluate((table) => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
+  const firstBox = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+  expect(await firstBox('discovery-install-ways')).toBeLessThan(await firstBox('discovery-ssh-accounts'));
+  const hint = page.getByTestId('discovery-ssh-account-form').getByTestId('discovery-install-ways-hint');
+  await expect(hint).toContainText('Client push pays off only when an account already exists on the targets');
+  await hint.getByRole('link', { name: 'Which way to install agents' }).click();
+  await expect(page).toHaveURL(/#discovery-install-ways$/);
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);

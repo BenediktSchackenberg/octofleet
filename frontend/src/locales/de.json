@@ -7786,6 +7786,20 @@
       "replace": "Schlüssel ersetzen",
       "replaceSave": "Neuen Schlüssel speichern",
       "replaced": "Schlüssel ersetzt; der alte ist gelöscht."
+    },
+    "installWays": {
+      "title": "Wie Agents installiert werden",
+      "have": "Sie haben",
+      "use": "Agents installieren mit",
+      "fewHave": "Einige Hosts, von Hand",
+      "fewUse": "dem Einzeiler aus Gerät hinzufügen:",
+      "fewLink": "Flotte - Geräte",
+      "toolHave": "Ansible, Puppet, Salt, Intune, ConfigMgr, GPO oder cloud-init",
+      "toolUse": "diesem Werkzeug: den Einzeiler mit Enrollment-Token (Linux) oder das MSI (Windows) damit verteilen.",
+      "toolLink": "Enrollment-Tokens",
+      "pushHave": "Ein Konto, das es auf den Zielen schon gibt: ein vorhandenes Automatisierungskonto oder eines, das Ihr Konfigurationsmanagement oder Golden Image dort angelegt hat",
+      "pushUse": "Client-Push (unten). Dafür Hosts einzeln vorzubereiten lohnt sich nie: das ist mehr Arbeit als der Einzeiler.",
+      "hint": "Client-Push lohnt sich nur, wenn es auf den Zielen schon ein Konto gibt - sonst den Einzeiler oder Ihr Verteilwerkzeug verwenden:"
     }
   },
   "discovered": {

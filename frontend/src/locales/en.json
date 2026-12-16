@@ -7786,6 +7786,20 @@
       "replace": "Replace key",
       "replaceSave": "Save new key",
       "replaced": "Key replaced; the old one is deleted."
+    },
+    "installWays": {
+      "title": "Which way to install agents",
+      "have": "You have",
+      "use": "Install agents with",
+      "fewHave": "A few hosts, by hand",
+      "fewUse": "the one-line command from Add device:",
+      "fewLink": "Fleet - Devices",
+      "toolHave": "Ansible, Puppet, Salt, Intune, ConfigMgr, GPO or cloud-init",
+      "toolUse": "that tool: roll out the enrollment-token one-liner (Linux) or the MSI (Windows) with it.",
+      "toolLink": "Enrollment tokens",
+      "pushHave": "An account that already exists on the targets: an existing automation account, or one your configuration management or golden image put there",
+      "pushUse": "client push (below). Never worth preparing hosts one by one for it: that is more work than the one-liner.",
+      "hint": "Client push pays off only when an account already exists on the targets - otherwise use the one-liner or your rollout tool:"
     }
   },
   "discovered": {

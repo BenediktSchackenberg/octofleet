@@ -2,7 +2,26 @@
 
 This page moved to [docs/discovery](discovery/README.md), one page per method. The sections that were here:
 
-| Section | Now in |
+| Method | Needs | Finds |
+|--------|-------|-------|
+| [1. Passive neighbor discovery](#1-passive-neighbor-discovery) | Nothing: a switch per group | Machines in the neighbor (ARP) tables of agents |
+| [2. Active subnet probe](#2-active-subnet-probe) | Nothing: a switch and a subnet | Addresses that answer on SSH or WinRM HTTPS |
+| [3. Active Directory](#3-active-directory) | The discovery key, a read account, LDAPS on the domain controllers | Computer objects in AD |
+| [4. Client push](#4-client-push) | The discovery key, an SSH account that already exists on the targets ([which way to install agents](#which-way-to-install-agents)) | - (installs the Linux agent on what was found) |
+
+## The Discovered list
+
+**Fleet → Discovered** is one list of every device without an agent, whichever method saw it: Active
+Directory, neighbor reports, the subnet probe, PXE self-registration (machines that booted from the network,
+**Provisioning**) and manual push targets. A device that several methods saw is **one row** with a badge per
+method. Each row shows when it was first and last seen. Rows that match a node (AD object GUID, host name, or a MAC or IPv4
+address of the node's adapters) are left out.
+
+### One row per device
+
+Every method keeps rows of its own; the list joins the rows of one device by stable keys, across all sources:
+
+| Key | Joins when |
 |---|---|
 | the same MAC | always |
 | the same IP address | no MAC contradicts (two rows with different MACs on one address are two devices: a reused DHCP lease) and both were seen within 7 days of each other |
@@ -499,6 +518,28 @@ stay empty: then the DCs of the account's domain (the part after `@`) are found 
 answer names the DC that answered.
 
 ## 4. Client push
+
+### Which way to install agents
+
+Read this before you set up client push:
+
+| You have | Install agents with |
+|---|---|
+| (a) A few hosts, by hand | the one-line command from **Fleet → Devices → Add device** ([Agent setup](AGENT-SETUP.md#quick-install-one-liner)) |
+| (b) Ansible, Puppet, Salt, Intune, ConfigMgr, GPO or cloud-init | that tool: roll out the [enrollment-token](#enrollment-tokens) one-liner (Linux) or the [MSI](AGENT-SETUP.md#msi-gpo-intune-configmgr) (Windows) with it |
+| (c) An account that already exists on the targets | client push - with [an existing automation account's key](#using-an-existing-automation-accounts-key), or an account your configuration management or golden image already put on every host |
+
+Client push is only worth it in case (c). It needs an SSH account with root rights on every target; creating that
+account host by host is more work than running the one-liner there, so never prepare hosts one by one for client
+push. The **Client push** page starts with the same table, and says so in one line above the account form.
+
+**When client push pays off:** many Linux hosts that discovery already finds, an account that already logs in on
+all of them, and either no rollout tool for the one-liner or the wish that a newly found host gets its agent
+without anyone starting a run: discovery finds the host, the job installs over SSH, the host key is pre-approved
+from [known_hosts or a host CA](#approving-host-keys-at-scale-known_hosts-and-host-cas). Without such an account,
+(a) or (b) is less work and needs no account that is root on every host.
+
+### How client push works
 
 Client push installs **Linux** agents over SSH; it has been used against real Linux targets, and CI runs it against
 a real OpenSSH server (`tests/sshpush`). Windows push is not available (it would need NTLM): install Windows agents

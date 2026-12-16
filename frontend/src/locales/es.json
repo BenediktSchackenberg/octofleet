@@ -7786,6 +7786,20 @@
       "replace": "Reemplazar clave",
       "replaceSave": "Guardar clave nueva",
       "replaced": "Clave reemplazada; la anterior se ha eliminado."
+    },
+    "installWays": {
+      "title": "Cómo instalar los agentes",
+      "have": "Tiene",
+      "use": "Instale los agentes con",
+      "fewHave": "Unos pocos hosts, a mano",
+      "fewUse": "el comando de una línea de Añadir dispositivo:",
+      "fewLink": "Flota - Dispositivos",
+      "toolHave": "Ansible, Puppet, Salt, Intune, ConfigMgr, GPO o cloud-init",
+      "toolUse": "esa herramienta: distribuya con ella el comando con token de inscripción (Linux) o el MSI (Windows).",
+      "toolLink": "Tokens de inscripción",
+      "pushHave": "Una cuenta que ya existe en los destinos: una cuenta de automatización existente, o una que su gestión de configuración o imagen base puso allí",
+      "pushUse": "client push (abajo). Nunca vale la pena preparar hosts uno a uno para ello: es más trabajo que el comando de una línea.",
+      "hint": "El client push solo compensa si ya existe una cuenta en los destinos; si no, use el comando de una línea o su herramienta de despliegue:"
     }
   },
   "discovered": {

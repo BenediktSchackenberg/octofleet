@@ -13,6 +13,7 @@ import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink } from "./dc-messages";
 import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
+import { InstallWaysHint } from "./install-ways";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
@@ -183,6 +184,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
 
       {canEdit && (
         <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>
+          {newKind === "ssh" && !editing && <InstallWaysHint />}
           <h4 className="text-sm font-medium">
             {editing ? d("editAccount", { name: editing.name }) : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</h4>
           <div className="flex flex-wrap gap-4">
