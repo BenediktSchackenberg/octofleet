@@ -7728,7 +7728,8 @@
       "containerFrom": "from= incluye {addresses}, una dirección de la red propia del contenedor del backend. Los destinos nunca la ven: la clave no puede iniciar sesión así. Pruebe para ver la dirección que sí ven.",
       "seenFrom": "El destino ve este servidor como {address}: ¿usarla para from=?",
       "useSeen": "Usarla",
-      "seenSaved": "from= permite ahora {address}. Actualice la línea de clave en los destinos."
+      "seenSaved": "from= permite ahora {address}. Actualice la línea de clave en los destinos.",
+      "fromSaved": "Guardado. Actualice la línea de clave en los destinos."
     }
   },
   "discovered": {

@@ -750,7 +750,7 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   await expect(form).toContainText('A new SSH account gets its own Ed25519 key pair');
 });
 
-test('client push from=: never the container address - Test shows what the target sees and offers it', async ({ page }) => {
+test('client push from=: never the container address - Test shows what the target sees and offers it; Save from= says Saved', async ({ page }) => {
   const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a5', name: 'Linux push key', username: 'octofleet-push',
     auth: 'key', keyFrom: ['172.18.0.2'], fromInContainer: ['172.18.0.2'], removeAfterInstall: true,
     keyLine: 'from="172.18.0.2",no-agent-forwarding ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a5',
@@ -772,6 +772,10 @@ test('client push from=: never the container address - Test shows what the targe
   await offer.getByRole('button', { name: 'Use it' }).click();
   await expect.poll(() => patches[0]).toEqual({ keyFrom: ['203.0.113.5'] });
   await expect(page.getByTestId('discovery-ssh-test-result')).toContainText('from= now allows 203.0.113.5');
+  const panel = page.getByTestId(`discovery-key-${keyAccount.id}`);
+  await panel.getByLabel('from= (addresses the targets see)').fill('203.0.113.5, 198.51.100.0/24');
+  await panel.getByRole('button', { name: 'Save from=' }).click();
+  await expect(panel.getByTestId(`discovery-key-from-saved-${keyAccount.id}`)).toHaveText('Saved. Update the key line on the targets.');
 });
 
 test('copy over plain HTTP: the SSH key line copies without navigator.clipboard, a failed copy says so and selects the text', async ({ browserName }) => {

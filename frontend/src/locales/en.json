@@ -7728,7 +7728,8 @@
       "containerFrom": "from= names {addresses} - an address of the backend container's own network. Targets never see it: the key cannot log in from there. Run Test to see the address they do see.",
       "seenFrom": "The target sees this server as {address} - use it for from=?",
       "useSeen": "Use it",
-      "seenSaved": "from= now allows {address}. Update the key line on the targets."
+      "seenSaved": "from= now allows {address}. Update the key line on the targets.",
+      "fromSaved": "Saved. Update the key line on the targets."
     }
   },
   "discovered": {

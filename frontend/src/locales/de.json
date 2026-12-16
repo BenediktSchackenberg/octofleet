@@ -7728,7 +7728,8 @@
       "containerFrom": "from= nennt {addresses} - eine Adresse des eigenen Netzes des Backend-Containers. Ziele sehen sie nie: der Schlüssel kann sich damit nicht anmelden. Teste, um die Adresse zu sehen, die sie sehen.",
       "seenFrom": "Das Ziel sieht diesen Server als {address} - für from= übernehmen?",
       "useSeen": "Übernehmen",
-      "seenSaved": "from= erlaubt jetzt {address}. Aktualisiere die Schlüsselzeile auf den Zielen."
+      "seenSaved": "from= erlaubt jetzt {address}. Aktualisiere die Schlüsselzeile auf den Zielen.",
+      "fromSaved": "Gespeichert. Aktualisiere die Schlüsselzeile auf den Zielen."
     }
   },
   "discovered": {

@@ -36,6 +36,7 @@ export function SshKeyPanel({ account, canEdit, onChanged }: { account: Account;
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.key.${key}`, vars);
   const [from, setFrom] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
 
   const newKey = async (confirmText: string) => {
     if (!window.confirm(confirmText)) return;
@@ -53,7 +54,7 @@ export function SshKeyPanel({ account, canEdit, onChanged }: { account: Account;
   };
   const saveFrom = async () => {
     if (from === null) return;
-    if (await patch({ keyFrom: from.split(",").map((x) => x.trim()).filter(Boolean) })) setFrom(null);
+    if (await patch({ keyFrom: from.split(",").map((x) => x.trim()).filter(Boolean) })) { setFrom(null); setSaved(true); }
   };
   const dismissPrevious = async () => {
     if (await apiClient.delete(`/discovery/credentials/${account.id}/previous-key`)) await onChanged();
@@ -83,9 +84,11 @@ export function SshKeyPanel({ account, canEdit, onChanged }: { account: Account;
         <div className="flex flex-wrap items-start gap-2">
           <FormField label={d("from")} htmlFor={`discovery-key-from-${account.id}`} help={d("fromHelp")} className="w-96">
             <Input id={`discovery-key-from-${account.id}`} value={from ?? (account.keyFrom ?? []).join(", ")} placeholder={EXAMPLES.keyFrom}
-              onChange={(e) => setFrom(e.target.value)} />
+              onChange={(e) => { setFrom(e.target.value); setSaved(false); }} />
           </FormField>
           <Button className="mt-6" variant="outline" disabled={from === null} onClick={() => void saveFrom()}>{d("saveFrom")}</Button>
+          {saved && <p role="status" className="mt-8 text-sm" data-testid={`discovery-key-from-saved-${account.id}`}>
+            <StateText tone="good">{d("fromSaved")}</StateText></p>}
         </div>
       )}
       <label className="flex items-center gap-2 text-sm">

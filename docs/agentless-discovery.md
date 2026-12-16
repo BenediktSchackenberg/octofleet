@@ -569,8 +569,8 @@ limited to the container's address (such as 172.18.0.2) could never log in.
 The account's **Test** logs in to a target and reads `$SSH_CLIENT` there - the address the target really sees - and
 offers *The target sees 203.0.113.5 - use it for from=?*; **Use it** puts it into `from=` (replacing any address of
 the container's own networks). An empty list leaves out `from=` (any address) and the account shows a warning; a
-`from=` with an address of the backend container's own networks shows another one. When the server moves to
-another address, update `from=` and the line on the targets before the next push.
+`from=` with an address of the backend container's own networks shows another one. **Save from=** confirms with
+*Saved*. When the server moves to another address, update `from=` and the line on the targets before the next push.
 
 ### Removing access after the install
 
