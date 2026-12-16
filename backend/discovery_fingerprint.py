@@ -28,6 +28,7 @@ type), ConfigMgr network discovery (SNMP device discovery with read-only communi
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import re
 import ssl
@@ -100,6 +101,10 @@ async def load_settings(conn, with_secret: bool = False) -> dict:
     return out
 
 
+# errors that mean this server ran out of sockets or buffers, not that a port is closed
+OUT_OF_RESOURCES = {errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM}
+
+
 class Limiter:
     """At most `rate` connection attempts or packets a second, across a whole run"""
 
@@ -126,7 +131,9 @@ async def tcp_open(address: str, port: int, limiter: Limiter, timeout: float = C
         _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), timeout=timeout)
     except asyncio.TimeoutError:
         return "filtered"
-    except OSError:
+    except OSError as error:
+        if error.errno in OUT_OF_RESOURCES:
+            raise  # our side ran out (sockets, buffers): not an answer of the target
         return "closed"
     writer.close()
     try:

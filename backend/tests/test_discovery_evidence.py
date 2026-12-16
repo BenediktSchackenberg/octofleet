@@ -188,7 +188,7 @@ def test_a_run_stores_evidence_and_says_what_failed(tmp_path):
     assert stored["10.9.0.1"]["ptr"]["name"] == "bmc-01.example.com"
     assert stored["10.9.0.2"]["ssh"] == {"status": "timeout"}
     assert stored["10.9.0.2"]["ptr"]["reason"] == "timeout"
-    (job, found, stats), = pool.statements("UPDATE discovery_probe_jobs SET status = 'completed'")
+    (job, owner, found, stats), = pool.statements("UPDATE discovery_probe_jobs SET status = 'completed'")
     stats = json.loads(stats)
     assert found == 2 and stats["ptr"] == {"total": 2, "named": 1, "nxdomain": 0, "failed": 1, "reasons": {"timeout": 1}}
     assert stats["ssh"] == {"total": 2, "banner": 1, "timeout": 1, "reset": 0} and stats["macs"] == 1
@@ -212,7 +212,7 @@ def test_a_failed_run_keeps_its_reason():
         raise RuntimeError("socket table full")
     pool = Recorder()
     asyncio.run(agentless_discovery.run_probe(pool, "job-3", "10.9.0.0/30", resolve="no_resolver", probe=broken_probe))
-    (job, found, error), = pool.statements("UPDATE discovery_probe_jobs SET status = 'failed'")
+    (job, owner, found, error), = pool.statements("UPDATE discovery_probe_jobs SET status = 'failed'")
     assert error == "RuntimeError: socket table full"
     methods = {args[0]: args for args in pool.statements("INSERT INTO discovery_method_status")}
     assert methods["probe"][3] == "RuntimeError: socket table full"

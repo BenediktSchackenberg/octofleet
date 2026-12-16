@@ -2,12 +2,13 @@
 
 import asyncio
 import base64
+import errno
 import hashlib
 import ipaddress
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from uuid import UUID
 
 import asyncpg
@@ -99,6 +100,29 @@ async def ensure_schema(pool):
         # a run's counts (hits, reverse DNS and SSH banner outcomes) and, when it failed, why
         await conn.execute("ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS stats jsonb")
         await conn.execute("ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS error text")
+        # scale and etiquette: rate, concurrency, max run time, an exclude list and a time window; a job's progress
+        # (next address), its lease (owner, heartbeat) and its running time, so a run resumes after a restart
+        await conn.execute("""
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS rate integer NOT NULL DEFAULT 10;
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS concurrency integer NOT NULL DEFAULT 20;
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS max_run_minutes integer NOT NULL DEFAULT 240;
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS exclude cidr[] NOT NULL DEFAULT '{}';
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_start time;
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_end time;
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_days integer[];
+            ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_tz text NOT NULL DEFAULT 'UTC';
+            ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS next_index integer NOT NULL DEFAULT 0;
+            ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS addresses integer;
+            ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS owner text;
+            ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS heartbeat_at timestamptz;
+            ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS started_at timestamptz;
+            ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS run_seconds double precision NOT NULL DEFAULT 0;
+            ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS created_by text;
+            CREATE INDEX IF NOT EXISTS discovery_probe_jobs_active_idx ON discovery_probe_jobs (created_at)
+                WHERE status IN ('queued', 'running', 'paused');
+        """)
+        # a run that was 'running' in a release without leases has no owner: it resumes from the start
+        await conn.execute("UPDATE discovery_probe_jobs SET status = 'queued' WHERE status = 'running' AND owner IS NULL")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS scan_requested boolean NOT NULL DEFAULT false")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_started_at timestamptz")
         # a source names its domain (DCs from DNS SRV) or pins one DC (host); sources from v0.12.0 have a host.
@@ -1077,13 +1101,7 @@ async def worker(pool):
                 await scan_source(pool, source_id)
             else:
                 async with pool.acquire() as conn:
-                    enabled = await conn.fetchval("SELECT enabled FROM discovery_probe_settings WHERE id")
-                    probe = await conn.fetchrow("""
-                        UPDATE discovery_probe_jobs SET status = 'running'
-                         WHERE id = (SELECT id FROM discovery_probe_jobs WHERE status = 'queued'
-                                      ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-                        RETURNING id, cidr
-                    """) if enabled else None
+                    probe = await claim_probe(conn)
                 if probe:
                     await run_probe(pool, probe["id"], probe["cidr"])
                 else:
@@ -1264,31 +1282,148 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
     return {"saved": saved}
 
 
+def probe_settings_out(settings: dict) -> dict:
+    return {"enabled": settings["enabled"], "rate": settings["rate"], "concurrency": settings["concurrency"],
+            "maxRunMinutes": settings["max_run_minutes"], "exclude": [str(net) for net in settings["exclude"]],
+            "window": None if settings["window_start"] is None else {
+                "start": settings["window_start"].strftime("%H:%M"), "end": settings["window_end"].strftime("%H:%M"),
+                "days": settings["window_days"] or [1, 2, 3, 4, 5, 6, 7], "timezone": settings["window_tz"]},
+            "inWindow": in_window(settings), "maxAddresses": MAX_PROBE_ADDRESSES}
+
+
 @router.get("/discovery/probes")
 async def list_probes(db: asyncpg.Pool = Depends(get_db),
                       _user: CurrentUser = Depends(require_user_permission("settings:read"))):
     async with db.acquire() as conn:
-        enabled = await conn.fetchval("SELECT enabled FROM discovery_probe_settings WHERE id")
-        rows = await conn.fetch("SELECT * FROM discovery_probe_jobs ORDER BY created_at DESC LIMIT 50")
-    return {"enabled": enabled, "jobs": [{**dict(row), "id": str(row["id"])} for row in rows]}
+        settings = await probe_settings(conn)
+        rows = await conn.fetch("""SELECT id, cidr, status, found, created_at, completed_at, stats, error, next_index,
+                                          addresses, started_at, run_seconds, heartbeat_at, created_by
+                                     FROM discovery_probe_jobs ORDER BY created_at DESC LIMIT 50""")
+    jobs = []
+    for row in rows:
+        job = {**dict(row), "id": str(row["id"])}
+        job["stats"] = json.loads(row["stats"]) if isinstance(row["stats"], str) else row["stats"]
+        job["progress"] = {"done": min(row["next_index"], row["addresses"] or 0), "of": row["addresses"]} if row["addresses"] else None
+        jobs.append(job)
+    return {**probe_settings_out(settings), "jobs": jobs}
+
+
+class ProbeWindow(BaseModel):
+    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    days: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5, 6, 7], min_length=1, max_length=7)
+    timezone: str = Field(default="UTC", max_length=64)
 
 
 class ProbeSettings(BaseModel):
     enabled: bool
+    rate: int | None = Field(default=None, ge=1, le=2000)
+    concurrency: int | None = Field(default=None, ge=1, le=2000)
+    maxRunMinutes: int | None = Field(default=None, ge=1, le=10080)
+    exclude: list[str] | None = Field(default=None, max_length=500)
+    window: ProbeWindow | None = None
 
 
 @router.put("/discovery/probes/settings")
 async def set_probe_settings(body: ProbeSettings, db: asyncpg.Pool = Depends(get_db),
                              user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """The switch, and when given: rate (new targets a second), concurrency, max run time, exclude list (never
+    probed), window (start-end in a time zone, on ISO weekdays; null: any time)."""
+    fields = body.model_fields_set
+    exclude = None
+    if body.exclude is not None:
+        try:
+            exclude = sorted({str(ipaddress.ip_network(value.strip(), strict=False)) for value in body.exclude if value.strip()})
+        except ValueError as error:
+            raise HTTPException(400, f"exclude: {error}") from None
+    window = body.window
+    if window is not None:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            ZoneInfo(window.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(400, f"window: unknown time zone {window.timezone!r}") from None
+        if any(day < 1 or day > 7 for day in window.days) or window.start == window.end:
+            raise HTTPException(400, "window: days are 1 (Monday) to 7 (Sunday), and start differs from end")
     async with db.acquire() as conn, conn.transaction():
-        await conn.execute("UPDATE discovery_probe_settings SET enabled = $1 WHERE id", body.enabled)
+        await conn.execute("""
+            UPDATE discovery_probe_settings SET enabled = $1, rate = COALESCE($2, rate), concurrency = COALESCE($3, concurrency),
+                   max_run_minutes = COALESCE($4, max_run_minutes), exclude = COALESCE($5::cidr[], exclude)
+             WHERE id
+        """, body.enabled, body.rate, body.concurrency, body.maxRunMinutes, exclude)
+        if "window" in fields:
+            await conn.execute("""UPDATE discovery_probe_settings SET window_start = $1::time, window_end = $2::time,
+                                   window_days = $3, window_tz = COALESCE($4, 'UTC') WHERE id""",
+                               time.fromisoformat(window.start) if window else None,
+                               time.fromisoformat(window.end) if window else None,
+                               sorted(set(window.days)) if window else None, window.timezone if window else None)
         await log_audit(conn, user.id, "discovery_probe.settings", "discovery_probe",
-                        details={"enabled": body.enabled})
-    return {"enabled": body.enabled}
+                        details={key: value for key, value in body.model_dump().items() if key in fields})
+        settings = await probe_settings(conn)
+    return probe_settings_out(settings)
 
 
 class ProbeCreate(BaseModel):
     cidr: str
+
+
+MAX_PROBE_ADDRESSES = 65536  # a /16
+OPEN_FILES_RESERVE = 512     # file descriptors the rest of the backend keeps while a probe runs
+
+
+def raise_open_file_limit(ceiling: int = 65536) -> int:
+    """Raise this process's soft open file limit to its hard limit (at most `ceiling`); returns the soft limit"""
+    import resource
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = min(hard, ceiling) if hard != resource.RLIM_INFINITY else ceiling
+    if soft < wanted:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+            soft = wanted
+        except (ValueError, OSError):
+            pass
+    return soft
+PROBE_CHUNK = 256            # addresses per step: progress, hits and the lease are written after each
+PROBE_LEASE = timedelta(seconds=90)
+PROBE_HEARTBEAT_SECONDS = 20
+PROBE_LOCK = 0x0C70D15C0     # one claim at a time across backend processes
+# this process: the owner of the runs it claims (another process takes a run over only after its lease ran out)
+OWNER = f"{os.uname().nodename}:{os.getpid()}:{os.urandom(4).hex()}"
+ACTIVE = ("queued", "running", "paused")
+
+
+def probe_hosts(cidr: str) -> list:
+    network = ipaddress.ip_network(cidr)
+    return list(network.hosts()) if network.num_addresses > 2 else list(network)
+
+
+async def probe_settings(conn) -> dict:
+    row = await conn.fetchrow("SELECT * FROM discovery_probe_settings WHERE id")
+    settings = {"enabled": False, "rate": 10, "concurrency": 20, "max_run_minutes": 240, "exclude": [],
+                "window_start": None, "window_end": None, "window_days": None, "window_tz": "UTC"}
+    if row is not None:
+        settings.update({key: row[key] for key in settings if key in row.keys()})
+    settings["exclude"] = [ipaddress.ip_network(str(net)) for net in settings["exclude"] or []]
+    return settings
+
+
+def in_window(settings: dict, now: datetime | None = None) -> bool:
+    """Inside the probe window? No window: always. Days are ISO weekdays (1 Monday .. 7 Sunday) of the window's start;
+    a window past midnight (22:00-05:00) belongs to the day it starts."""
+    start, end = settings.get("window_start"), settings.get("window_end")
+    if start is None or end is None:
+        return True
+    from zoneinfo import ZoneInfo
+    local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(settings.get("window_tz") or "UTC"))
+    days = settings.get("window_days") or [1, 2, 3, 4, 5, 6, 7]
+    clock = local.time().replace(tzinfo=None)
+    if start <= end:
+        return start <= clock < end and local.isoweekday() in days
+    if clock >= start:
+        return local.isoweekday() in days
+    if clock < end:
+        return (local - timedelta(days=1)).isoweekday() in days
+    return False
 
 
 @router.post("/discovery/probes", status_code=202)
@@ -1298,110 +1433,314 @@ async def create_probe(body: ProbeCreate, db: asyncpg.Pool = Depends(get_db),
         subnet = ipaddress.ip_network(body.cidr, strict=True)
     except ValueError:
         raise HTTPException(400, "Invalid CIDR") from None
-    if subnet.version != 4 or subnet.num_addresses > 256 or not any(subnet.subnet_of(net) for net in PRIVATE_NETWORKS):
-        raise HTTPException(400, "Only private IPv4 subnets of at most 256 addresses are allowed")
+    if subnet.version != 4 or subnet.num_addresses > MAX_PROBE_ADDRESSES or not any(subnet.subnet_of(net) for net in PRIVATE_NETWORKS):
+        raise HTTPException(400, "Only private IPv4 subnets of at most 65,536 addresses (a /16) are allowed")
     async with db.acquire() as conn, conn.transaction():
-        if not await conn.fetchval("SELECT enabled FROM discovery_probe_settings WHERE id"):
+        settings = await probe_settings(conn)
+        if not settings["enabled"]:
             raise HTTPException(409, "Active subnet probing is disabled")
-        row = await conn.fetchrow("INSERT INTO discovery_probe_jobs (cidr) VALUES ($1) RETURNING id", str(subnet))
+        covering = next((str(net) for net in settings["exclude"] if subnet.subnet_of(net)), None)
+        if covering:
+            raise HTTPException(400, f"{subnet} is inside the exclude list ({covering}): nothing would be probed")
+        overlapping = await conn.fetchval("""
+            SELECT cidr FROM discovery_probe_jobs WHERE status = ANY($2::text[]) AND cidr::cidr && $1::cidr LIMIT 1
+        """, str(subnet), list(ACTIVE))
+        if overlapping:
+            raise HTTPException(409, f"{overlapping} is already queued or running and overlaps {subnet}: "
+                                     "one probe of a range at a time")
+        row = await conn.fetchrow("""INSERT INTO discovery_probe_jobs (cidr, addresses, created_by) VALUES ($1, $2, $3)
+                                     RETURNING id""", str(subnet), len(probe_hosts(str(subnet))), user.username)
         await log_audit(conn, user.id, "discovery_probe.queue", "discovery_probe", str(row["id"]),
                         {"cidr": str(subnet)})
     return {"id": str(row["id"]), "status": "queued"}
 
 
+@router.post("/discovery/probes/{job_id}/cancel")
+async def cancel_probe(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Stop a queued, paused or running probe; a running one stops after its current step of 256 addresses."""
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""UPDATE discovery_probe_jobs SET status = 'cancelled', completed_at = now(),
+                                       error = 'cancelled by ' || $2 WHERE id = $1 AND status = ANY($3::text[]) RETURNING cidr""",
+                                  job_id, user.username, list(ACTIVE))
+        if row is None:
+            raise HTTPException(409, "Only a queued, paused or running probe can be cancelled")
+        await log_audit(conn, user.id, "discovery_probe.cancel", "discovery_probe", str(job_id), {"cidr": row["cidr"]})
+    return {"status": "cancelled"}
+
+
+@router.post("/discovery/probes/{job_id}/resume", status_code=202)
+async def resume_probe(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Continue a probe that stopped (max run time, failure, cancelled) from the address it reached, with a new
+    running-time budget."""
+    async with db.acquire() as conn, conn.transaction():
+        job = await conn.fetchrow("SELECT cidr, status FROM discovery_probe_jobs WHERE id = $1 FOR UPDATE", job_id)
+        if job is None:
+            raise HTTPException(404, "Probe not found")
+        if job["status"] not in ("timed_out", "failed", "cancelled"):
+            raise HTTPException(409, "Only a probe that stopped can be resumed")
+        if await conn.fetchval("""SELECT 1 FROM discovery_probe_jobs WHERE id <> $1 AND status = ANY($3::text[])
+                                   AND cidr::cidr && $2::cidr""", job_id, job["cidr"], list(ACTIVE)):
+            raise HTTPException(409, "Another probe of an overlapping range is queued or running")
+        await conn.execute("""UPDATE discovery_probe_jobs SET status = 'queued', error = NULL, completed_at = NULL,
+                               run_seconds = 0, owner = NULL WHERE id = $1""", job_id)
+        await log_audit(conn, user.id, "discovery_probe.resume", "discovery_probe", str(job_id), {"cidr": job["cidr"]})
+    return {"status": "queued"}
+
+
+async def claim_probe(conn, owner: str = OWNER, now: datetime | None = None):
+    """The next probe this process may run: queued or paused (or running with a lease that ran out, or owned by an
+    earlier start of this same process - its owner is gone), no live run of an overlapping range, inside the probe
+    window. One claim at a time (advisory lock)."""
+    async with conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock($1)", PROBE_LOCK)
+        settings = await probe_settings(conn)
+        if not settings["enabled"] or not in_window(settings, now):
+            return None
+        return await conn.fetchrow("""
+            UPDATE discovery_probe_jobs SET status = 'running', owner = $1, heartbeat_at = now(),
+                   started_at = COALESCE(started_at, now())
+             WHERE id = (
+                SELECT c.id FROM discovery_probe_jobs c
+                 WHERE (c.status IN ('queued', 'paused') OR (c.status = 'running' AND c.heartbeat_at < now() - $2::interval)
+                        -- the same host and process number with another start token: this process restarted, the
+                        -- run's owner is gone (no wait for its lease)
+                        OR (c.status = 'running' AND c.owner <> $1
+                            AND split_part(c.owner, ':', 1) || ':' || split_part(c.owner, ':', 2)
+                                = split_part($1, ':', 1) || ':' || split_part($1, ':', 2)))
+                   AND NOT EXISTS (SELECT 1 FROM discovery_probe_jobs o
+                                    WHERE o.id <> c.id AND o.status = 'running' AND o.heartbeat_at >= now() - $2::interval
+                                      AND o.cidr::cidr && c.cidr::cidr)
+                 ORDER BY c.created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+            RETURNING id, cidr
+        """, owner, PROBE_LEASE)
+
+
 async def probe_address(address: str, banner_timeout: float = discovery_evidence.BANNER_TIMEOUT,
                         ports: tuple = ((22, "ssh"), (5986, "winrm"))) -> tuple[str, dict] | None:
-    """The first open port of SSH (22) and WinRM HTTPS (5986), and on SSH the banner the server sends first (read on
-    the same connection, no login): (kind, {"ssh": {...}}) or None when both are closed or filtered."""
-    for port, kind in ports:
+    """The first open port of SSH (22) and WinRM HTTPS (5986), in that order, and on SSH the banner the server sends
+    first (read on the same connection, no login): (kind, {"ssh": {...}}) or None when both are closed or filtered.
+    Both ports are tried at once: an unused address costs one timeout, not one per port."""
+    async def attempt(port):
         try:
-            reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port), timeout=1.5)
-        except (OSError, asyncio.TimeoutError):
-            continue
-        evidence: dict = {}
-        try:
-            if kind == "ssh":
-                evidence["ssh"] = await discovery_evidence.read_banner(reader, banner_timeout)
-        finally:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except OSError:
-                pass
-        return kind, evidence
-    return None
+            return await asyncio.wait_for(asyncio.open_connection(address, port), timeout=1.5)
+        except asyncio.TimeoutError:
+            return None
+        except OSError as error:
+            if error.errno in discovery_fingerprint.OUT_OF_RESOURCES:
+                return error  # this server ran out of sockets: no answer about the target
+            return None
+
+    connections = await asyncio.gather(*(attempt(port) for port, _ in ports))
+    if any(isinstance(conn, OSError) for conn in connections):
+        for conn in connections:
+            if conn and not isinstance(conn, OSError):
+                conn[1].close()
+        raise next(conn for conn in connections if isinstance(conn, OSError))
+    chosen = next(((kind, conn) for (_, kind), conn in zip(ports, connections) if conn), None)
+    evidence: dict = {}
+    try:
+        if chosen and chosen[0] == "ssh":
+            evidence["ssh"] = await discovery_evidence.read_banner(chosen[1][0], banner_timeout)
+    finally:
+        for conn in connections:
+            if conn:
+                conn[1].close()
+                try:
+                    await conn[1].wait_closed()
+                except OSError:
+                    pass
+    return (chosen[0], evidence) if chosen else None
+
+
+def merge_counts(total: dict, part: dict) -> dict:
+    """Add a step's counters to a run's (numbers add up, nested counters too; text: the newer)"""
+    for key, value in part.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float, dict)):
+            total[key] = value
+        elif isinstance(value, dict):
+            total[key] = merge_counts(dict(total.get(key) or {}), value)
+        else:
+            total[key] = (total.get(key) or 0) + value
+    return total
+
+
+def lost(result) -> bool:
+    """An UPDATE ... WHERE owner = me that changed nothing: another process took the run over (or it was
+    cancelled); a test pool without a status string counts as not lost."""
+    return isinstance(result, str) and result.endswith(" 0")
 
 
 async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_address,
-                    arp_path: str = discovery_evidence.ARP_TABLE, fingerprinter=None):
-    """Probe a subnet (at most ten new targets per second, twenty outstanding), look up each hit's PTR name, store
-    the hits with their evidence and the run's counts (discovery_probe_jobs.stats, and the methods probe, ptr and
-    ssh_banner in discovery_method_status). With fingerprinting on (discovery_fingerprint.py), every address is also
-    asked on the admin's port list, and each address with an open port is a hit with its fingerprint."""
-    hits: list[tuple[str, str, dict]] = []
-    tasks: dict = {}
+                    arp_path: str = discovery_evidence.ARP_TABLE, fingerprinter=None, owner: str = OWNER,
+                    now=None):
+    """Probe a subnet in steps of PROBE_CHUNK addresses: at most `rate` new targets per second and `concurrency`
+    outstanding, the exclude list skipped; each hit gets its PTR name and is stored with its evidence after its step,
+    and the run's progress (next address), counts and running time are written with it, under this process's lease
+    (a heartbeat every PROBE_HEARTBEAT_SECONDS). A restarted backend resumes the run where it stopped. Outside the
+    probe window the run pauses; past the max run time it stops and says so. The counts end in
+    discovery_probe_jobs.stats and the methods probe, ptr and ssh_banner (and fingerprint, snmp) of
+    discovery_method_status. With fingerprinting on (discovery_fingerprint.py), every address is also asked on the
+    admin's port list, and each address with an open port is a hit with its fingerprint."""
     async with pool.acquire() as conn:
         fp_settings = await discovery_fingerprint.load_settings(conn, with_secret=True)
+        settings = await probe_settings(conn)
+        job = await conn.fetchrow("SELECT next_index, stats, found, run_seconds FROM discovery_probe_jobs WHERE id = $1", job_id)
+    hosts = probe_hosts(cidr)
+    position = min(job["next_index"], len(hosts)) if job else 0
+    totals = (json.loads(job["stats"]) if isinstance(job["stats"], str) else dict(job["stats"])) if job and job["stats"] else {}
+    totals.pop("stopped", None)
+    found = job["found"] if job else 0
+    budget = settings["max_run_minutes"] * 60 - (job["run_seconds"] if job else 0)
+    limiter = discovery_fingerprint.Limiter(max(1, int(settings["rate"])))
+    excluded = settings["exclude"]
+    # sockets: each address has 2 (SSH and WinRM at once), with fingerprinting also its TCP port list at once; the
+    # process's open file limit (raised to its hard limit first) caps the concurrency, with room for the rest of
+    # the backend - past it, connects fail with "too many open files" and a host would look closed
+    per_address = 2 + (len([p for p in fp_settings.get("ports", []) if p.get("proto") == "tcp"]) if fp_settings["enabled"] else 0)
+    open_files = raise_open_file_limit()
+    concurrency = max(1, min(int(settings["concurrency"]), (open_files - OPEN_FILES_RESERVE) // per_address))
+    if concurrency < int(settings["concurrency"]):
+        totals["limited"] = {"concurrency": concurrency, "openFileLimit": open_files}
+    gate = asyncio.Semaphore(concurrency)
+    # a step waits for its slowest address: at least as many addresses as may be open at once
+    step = PROBE_CHUNK * max(1, -(-concurrency // PROBE_CHUNK))
     if fp_settings["enabled"]:
         fingerprinter = fingerprinter or discovery_fingerprint.fingerprint
-        limiter = discovery_fingerprint.Limiter(fp_settings["rate"])
+        fp_limiter = discovery_fingerprint.Limiter(fp_settings["rate"])
         base_probe = probe
 
         async def probe(address):  # noqa: F811 - the probe with the fingerprint
             found = await base_probe(address)
             known = {22: "ssh"} if found and found[0] == "ssh" else {5986: "winrm"} if found else None
-            result = await fingerprinter(address, fp_settings, limiter, known)
+            result = await fingerprinter(address, fp_settings, fp_limiter, known)
             if found is None and not result["openPorts"]:
                 return None
             kind, evidence = found if found else ("fingerprint", {})
             evidence["fingerprint"] = result
             return kind, evidence
-    try:
 
-        async def collect(done):
-            for task in done:
-                ip = tasks.pop(task)
-                result = task.result()
-                if result:
-                    hits.append((ip, result[0], result[1]))
+    async def one(address: str):
+        async with gate:
+            await limiter.acquire()
+            try:
+                return address, await probe(address)
+            except OSError as error:
+                if error.errno not in discovery_fingerprint.OUT_OF_RESOURCES:
+                    raise
+                return address, error
 
-        for address in ipaddress.ip_network(cidr).hosts():
-            tasks[asyncio.create_task(probe(str(address)))] = str(address)
-            if len(tasks) >= 20:
-                done, _ = await asyncio.wait(tasks.keys(), return_when=asyncio.FIRST_COMPLETED)
-                await collect(done)
-            await asyncio.sleep(0.1)
-        if tasks:
-            done, _ = await asyncio.wait(tasks.keys())
-            await collect(done)
-        resolve = resolve if resolve is not None else discovery_evidence.default_resolver()
-        # the server's own neighbor table: the MACs of hits in a subnet it is directly attached to (read, no traffic)
-        macs = discovery_evidence.arp_table(arp_path)
-        ptrs = []
-        for ip, kind, evidence in hits:
-            evidence["ptr"] = await discovery_evidence.reverse(ip, resolve)
-            ptrs.append(evidence["ptr"])
-            mac = normal_mac(macs.get(ip))
-            if mac:
-                evidence["macSource"] = "server_arp"
-            await store_probe_host(pool, ip, kind, evidence, mac)
-        ptr = discovery_evidence.ptr_summary(ptrs)
-        ssh = discovery_evidence.banner_summary([e["ssh"] for _, _, e in hits if "ssh" in e])
-        stats = {"addresses": ipaddress.ip_network(cidr).num_addresses, "hits": len(hits), "ptr": ptr, "ssh": ssh,
-                 "macs": sum(1 for ip, _, _ in hits if normal_mac(macs.get(ip)))}
-        fp = None
-        if fp_settings["enabled"]:
-            fp = discovery_fingerprint.summary([e["fingerprint"] for _, _, e in hits if "fingerprint" in e])
-            stats["fingerprint"] = fp
+    async def release(status: str, error: str | None = None, completed: bool = False):
         async with pool.acquire() as conn:
-            await conn.execute("""UPDATE discovery_probe_jobs SET status = 'completed', found = $2, stats = $3::jsonb,
-                                   completed_at = now() WHERE id = $1""", job_id, len(hits), json.dumps(stats))
-            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "addresses": stats["addresses"], "hits": len(hits)})
+            await conn.execute(f"""UPDATE discovery_probe_jobs SET status = $3, error = $4, owner = NULL, heartbeat_at = NULL
+                                    {', completed_at = now()' if completed else ''} WHERE id = $1 AND owner = $2""",
+                               job_id, owner, status, error)
+
+    stop = asyncio.Event()
+
+    async def heartbeat():
+        while not stop.is_set():
+            await asyncio.sleep(PROBE_HEARTBEAT_SECONDS)
+            async with pool.acquire() as conn:
+                if lost(await conn.execute("""UPDATE discovery_probe_jobs SET heartbeat_at = now()
+                                               WHERE id = $1 AND owner = $2 AND status = 'running'""", job_id, owner)):
+                    stop.set()
+
+    beating = asyncio.create_task(heartbeat())
+    resolve = resolve if resolve is not None else discovery_evidence.default_resolver()
+    macs = discovery_evidence.arp_table(arp_path)
+    tasks: list = []
+    try:
+        while position < len(hosts):
+            if stop.is_set():
+                return  # cancelled, or another process holds the run now: it writes the rest
+            if not in_window(settings, now):
+                await release("paused")
+                return
+            if budget <= 0:
+                message = (f"stopped after the max run time ({settings['max_run_minutes']} min) at address "
+                           f"{position} of {len(hosts)} ({hosts[position]}); Resume continues from there")
+                async with pool.acquire() as conn:
+                    totals["stopped"] = "max_run_time"
+                    await conn.execute("UPDATE discovery_probe_jobs SET stats = $2::jsonb WHERE id = $1", job_id, json.dumps(totals))
+                    await discovery_status.record(conn, "probe", counts={"cidr": cidr, "addresses": len(hosts),
+                                                                         "done": position, "hits": found}, error=message)
+                await release("timed_out", message, completed=True)
+                return
+            step_start = asyncio.get_running_loop().time()
+            chunk = [str(a) for a in hosts[position:position + step] if not any(a in net for net in excluded)]
+            tasks = [asyncio.create_task(one(address)) for address in chunk]
+            results = await asyncio.gather(*tasks)
+            tasks = []
+            # addresses this server could not ask (out of sockets): again, a few at a time; what still fails is
+            # counted and named, never taken for "nothing there"
+            starved = [ip for ip, r in results if isinstance(r, OSError)]
+            unprobed: dict = {}
+            if starved:
+                retried = []
+                for ip in starved:
+                    try:
+                        retried.append((ip, await probe(ip)))
+                    except OSError as error:
+                        if error.errno not in discovery_fingerprint.OUT_OF_RESOURCES:
+                            raise
+                        name = errno.errorcode.get(error.errno, str(error.errno))
+                        unprobed[name] = unprobed.get(name, 0) + 1
+                results = [(ip, r) for ip, r in results if not isinstance(r, OSError)] + retried
+            hits = [(ip, r[0], r[1]) for ip, r in results if r]
+            ptrs = []
+            for ip, kind, evidence in hits:
+                evidence["ptr"] = await discovery_evidence.reverse(ip, resolve)
+                ptrs.append(evidence["ptr"])
+                mac = normal_mac(macs.get(ip))
+                if mac:
+                    evidence["macSource"] = "server_arp"
+                await store_probe_host(pool, ip, kind, evidence, mac)
+            step_size = len(hosts[position:position + step])
+            part = {"addresses": step_size, "excluded": step_size - len(chunk), "retried": len(starved),
+                    "unprobed": unprobed,
+                    "hits": len(hits), "ptr": discovery_evidence.ptr_summary(ptrs),
+                    "ssh": discovery_evidence.banner_summary([e["ssh"] for _, _, e in hits if "ssh" in e]),
+                    "macs": sum(1 for ip, _, _ in hits if normal_mac(macs.get(ip)))}
+            if fp_settings["enabled"]:
+                part["fingerprint"] = discovery_fingerprint.summary([e["fingerprint"] for _, _, e in hits if "fingerprint" in e])
+            totals = merge_counts(totals, part)
+            position += step
+            found += len(hits)
+            spent = asyncio.get_running_loop().time() - step_start
+            budget -= spent
+            async with pool.acquire() as conn:
+                if lost(await conn.execute("""
+                        UPDATE discovery_probe_jobs SET next_index = $3, found = $4, stats = $5::jsonb,
+                               run_seconds = run_seconds + $6, heartbeat_at = now()
+                         WHERE id = $1 AND owner = $2 AND status = 'running'""",
+                        job_id, owner, min(position, len(hosts)), found, json.dumps(totals), spent)):
+                    return
+        ptr = totals.get("ptr") or discovery_evidence.ptr_summary([])
+        ptr.pop("resolverDown", None)
+        if ptr.get("total") and ptr.get("failed") == ptr["total"] and len(ptr.get("reasons") or {}) == 1:
+            ptr["resolverDown"] = next(iter(ptr["reasons"]))
+        totals["ptr"] = ptr
+        ssh = totals.get("ssh") or discovery_evidence.banner_summary([])
+        stats = {**totals, "addresses": len(hosts), "hits": found}
+        fp = totals.get("fingerprint") if fp_settings["enabled"] else None
+        async with pool.acquire() as conn:
+            if lost(await conn.execute("""UPDATE discovery_probe_jobs SET status = 'completed', found = $3, stats = $4::jsonb,
+                                           completed_at = now(), owner = NULL, heartbeat_at = NULL
+                                           WHERE id = $1 AND owner = $2 AND status = 'running'""",
+                                       job_id, owner, found, json.dumps(stats))):
+                return
+            unprobed = sum((totals.get("unprobed") or {}).values())
+            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "addresses": len(hosts), "hits": found},
+                                          error=(f"{unprobed} addresses of {cidr} could not be probed: this server ran out of "
+                                                 f"sockets ({', '.join(totals['unprobed'])}); lower the concurrency"
+                                                 if unprobed else None))
             if ptr["total"]:
                 down = ptr.get("resolverDown")
                 await discovery_status.record(conn, "ptr", counts=ptr, error=(
                     f"every lookup failed: {down}" if down else None))
-            if ssh["total"]:
+            if ssh.get("total"):
                 await discovery_status.record(conn, "ssh_banner", counts=ssh)
             if fp is not None:
                 errors = [f"{name}: {error}" for name in ("tls", "http", "https", "redfish", "ipmi")
@@ -1420,9 +1759,13 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
         await asyncio.gather(*tasks, return_exceptions=True)
         reason = f"{type(exc).__name__}: {str(exc)[:200]}"
         async with pool.acquire() as conn:
-            await conn.execute("""UPDATE discovery_probe_jobs SET status = 'failed', found = $2, error = $3,
-                                   completed_at = now() WHERE id = $1""", job_id, len(hits), reason)
-            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "hits": len(hits)}, error=reason)
+            await conn.execute("""UPDATE discovery_probe_jobs SET status = 'failed', found = $3, error = $4,
+                                   completed_at = now(), owner = NULL WHERE id = $1 AND owner = $2""", job_id, owner, found, reason)
+            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "hits": found}, error=reason)
+    finally:
+        stop.set()
+        beating.cancel()
+        await asyncio.gather(beating, return_exceptions=True)
 
 
 async def store_probe_host(pool, ip: str, kind: str, evidence: dict | None = None, mac: str | None = None):

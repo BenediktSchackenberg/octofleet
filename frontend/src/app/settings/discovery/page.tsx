@@ -23,6 +23,7 @@ import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-
 import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
 import { EolOverridesBlock, type EolOverride } from "@/components/discovery/eol";
 import { FingerprintBlock, type FingerprintSettings } from "@/components/discovery/fingerprint-block";
+import { ProbeSettingsBlock, type ProbeSettings } from "@/components/discovery/probe-settings-block";
 import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
@@ -31,10 +32,13 @@ import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/l
 
 type Group = { id: string; name: string };
 type Probe = { id: string; cidr: string; status: string; found: number; created_at?: string; error?: string | null;
+  progress?: { done: number; of: number } | null;
   stats?: { addresses: number; hits: number;
     ptr: { total: number; named: number; nxdomain: number; failed: number; reasons: Record<string, number>; resolverDown?: string };
     ssh: { total: number; banner: number; timeout: number; reset: number };
     fingerprint?: { hosts: number; ports?: Record<string, number> } } | null };
+
+const PROBE_STATES = ["queued", "running", "paused", "completed", "failed", "timed_out", "cancelled"];
 
 const only = (list: Loaded<Account[]>, kinds: string[]): Loaded<Account[]> =>
   ({ data: list.data?.filter((account) => kinds.includes(account.kind)) ?? null, error: list.error });
@@ -56,6 +60,7 @@ export default function DiscoverySettingsPage() {
   const [neighborGroups, setNeighborGroups] = useState<string[]>([]);
   const [probes, setProbes] = useState<Loaded<Probe[]>>(LOADING);
   const [probeEnabled, setProbeEnabled] = useState<boolean | null>(null);
+  const [probeSettings, setProbeSettings] = useState<ProbeSettings | null>(null);
   const [push, setPushState] = useState<Loaded<boolean>>(LOADING);
   const [cidr, setCidr] = useState("");
   const [status, setStatus] = useState<Loaded<MethodStatus[]>>(LOADING);
@@ -72,7 +77,7 @@ export default function DiscoverySettingsPage() {
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
       load("/groups", (r: { groups: Group[] }) => r.groups),
       load("/discovery/neighbor-groups", (r: { groupIds: string[] }) => r.groupIds),
-      load("/discovery/probes", (r: { enabled: boolean; jobs: Probe[] }) => r),
+      load("/discovery/probes", (r: ProbeSettings & { jobs: Probe[] }) => r),
       load("/client-push/settings", (r: { enabled: boolean }) => r.enabled),
       load("/discovery/trusted-certificates", (r: { certificates: TrustedCertificate[] }) => r.certificates),
       load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods),
@@ -96,6 +101,7 @@ export default function DiscoverySettingsPage() {
     if (policy.data) setNeighborGroups(policy.data);
     setProbes({ data: probe.data?.jobs ?? null, error: probe.error });
     setProbeEnabled(probe.data?.enabled ?? null);
+    setProbeSettings(probe.data ?? null);
     setPushState(pushSettings);
   };
   useEffect(() => { void reload(); }, []);
@@ -108,6 +114,9 @@ export default function DiscoverySettingsPage() {
   };
   const setProbe = async (enabled: boolean) => {
     if (await apiClient.put("/discovery/probes/settings", { enabled })) await reload();
+  };
+  const probeAction = async (id: string, action: "cancel" | "resume") => {
+    if (await apiClient.post(`/discovery/probes/${id}/${action}`, {})) await reload();
   };
   const queueProbe = async () => {
     if (await apiClient.post("/discovery/probes", { cidr: cidr.trim() })) { setCidr(""); await reload(); }
@@ -184,7 +193,15 @@ export default function DiscoverySettingsPage() {
                 {items.map((probe) => (
                   <TableRow key={probe.id}>
                     <TableCell className="font-mono text-xs">{probe.cidr}</TableCell>
-                    <TableCell>{probe.status}</TableCell>
+                    <TableCell data-testid={`discovery-probe-state-${probe.id}`}>
+                      <div>{PROBE_STATES.includes(probe.status) ? d(`probe.state.${probe.status}`) : probe.status}</div>
+                      {probe.progress && probe.status !== "completed" && <div className="text-xs text-muted-foreground">
+                        {d("probe.progress", { done: probe.progress.done, of: probe.progress.of })}</div>}
+                      {canEdit && ["queued", "running", "paused"].includes(probe.status) &&
+                        <Button size="sm" variant="outline" onClick={() => void probeAction(probe.id, "cancel")}>{d("probe.cancel")}</Button>}
+                      {canEdit && ["timed_out", "failed", "cancelled"].includes(probe.status) && (probe.progress?.done ?? 0) < (probe.progress?.of ?? 0) &&
+                        <Button size="sm" variant="outline" onClick={() => void probeAction(probe.id, "resume")}>{d("probe.resume")}</Button>}
+                    </TableCell>
                     <TableCell>{probe.found}</TableCell>
                     <TableCell>{probe.created_at ? formatDateTime(probe.created_at) : "-"}</TableCell>
                     <TableCell className="max-w-md whitespace-normal text-xs" data-testid={`discovery-probe-result-${probe.id}`}>
@@ -205,6 +222,7 @@ export default function DiscoverySettingsPage() {
               </TableBody>
             </Table>
           )}</LoadedList>
+          <div className="mt-8"><ProbeSettingsBlock settings={probeSettings} canEdit={canEdit} onChanged={reload} /></div>
           <div className="mt-8"><FingerprintBlock settings={fingerprint} canEdit={canEdit} onChanged={reload} /></div>
         </Section>
 

@@ -521,6 +521,44 @@ test('discovery settings: status per method with counts and the last error; a pr
     'SSH: 15 of 17 sent a banner, 2 open without a banner (timeout), 0 closed or reset the connection');
 });
 
+test('discovery settings: probe limits, window and exclude list are saved; a run shows progress, Cancel and Resume', async ({ page }) => {
+  let saved: Record<string, unknown> | null = null;
+  const actions: string[] = [];
+  const running = { id: probe.id, cidr: '10.40.0.0/16', status: 'running', found: 2, created_at: '2026-12-16T08:00:00Z', error: null,
+    progress: { done: 4096, of: 65534 } };
+  const stopped = { id: '00000000-0000-0000-0000-0000000000d2', cidr: '10.41.0.0/24', status: 'timed_out', found: 0,
+    created_at: '2026-12-16T07:00:00Z', progress: { done: 128, of: 254 },
+    error: 'stopped after the max run time (1 min) at address 128 of 254 (10.41.0.129); Resume continues from there' };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probes'), (route) => json(route, {
+    enabled: true, rate: 10, concurrency: 20, maxRunMinutes: 240, exclude: ['10.40.9.0/24'], maxAddresses: 65536,
+    window: { start: '22:00', end: '05:00', days: [1, 2, 3, 4, 5], timezone: 'UTC' }, inWindow: false, jobs: [running, stopped] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probes/settings'), (route) => {
+    saved = route.request().postDataJSON();
+    return json(route, saved);
+  });
+  await page.route((url) => /\/discovery\/probes\/[^/]+\/(cancel|resume)$/.test(url.pathname), (route) => {
+    actions.push(new URL(route.request().url()).pathname.split('/').slice(-2).join(' '));
+    return json(route, { status: 'queued' });
+  });
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-probe-window-state')).toContainText('Outside the probe window now');
+  await expect(page.getByLabel('Exclude list')).toHaveValue('10.40.9.0/24');
+  await expect(page.getByLabel('New targets per second')).toHaveValue('10');
+  await expect(page.getByText('A /16 takes at least 110 min at this rate.')).toBeVisible();
+  await expect(page.getByTestId(`discovery-probe-state-${running.id}`)).toContainText('Running');
+  await expect(page.getByTestId(`discovery-probe-state-${running.id}`)).toContainText('4096 of 65534 addresses');
+  await expect(page.getByTestId(`discovery-probe-state-${stopped.id}`)).toContainText('Stopped (max run time)');
+  await page.getByTestId(`discovery-probe-state-${running.id}`).getByRole('button', { name: 'Cancel' }).click();
+  await page.getByTestId(`discovery-probe-state-${stopped.id}`).getByRole('button', { name: 'Resume' }).click();
+  await expect.poll(() => actions).toEqual([`${running.id} cancel`, `${stopped.id} resume`]);
+  await page.getByLabel('New targets per second').fill('200');
+  await page.getByLabel('Exclude list').fill('10.40.9.0/24\n10.40.10.5');
+  await page.getByLabel('Sat').check();
+  await page.getByRole('button', { name: 'Save limits and schedule' }).click();
+  await expect.poll(() => saved).toEqual({ enabled: true, rate: 200, concurrency: 20, maxRunMinutes: 240, exclude: ['10.40.9.0/24', '10.40.10.5'],
+    window: { start: '22:00', end: '05:00', days: [1, 2, 3, 4, 5, 6], timezone: 'UTC' } });
+});
+
 test('discovered: a failed method is one line, rows name their evidence', async ({ page }) => {
   const probeRow = { ...row, key: 'host:00000000-0000-0000-0000-0000000000f4', id: '00000000-0000-0000-0000-0000000000f4',
     source: 'probe', sources: ['probe'], hostname: null, fqdn: null, os_name: null, ou: null, push: null,
