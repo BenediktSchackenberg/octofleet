@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 import agentless_discovery
 import discovered_merge
+import discovery_misses
 import discovery_trust
 import enrollment_tokens
 import log_command
@@ -358,6 +359,8 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
             raise HTTPException(409, "The computer account is disabled in AD: no agent to install")
         if host["kind"] == "cluster":
             raise HTTPException(409, "A failover cluster name (CNO/VCO): install the agent on the cluster's nodes instead")
+        if await discovery_misses.not_seen(conn, host["source"], host["misses"]):
+            raise HTTPException(409, "The device was not seen recently: check that it still exists first")
         os_name = (host["os_name"] or "").lower()
         if body.transport == "winrm" or "windows" in os_name:
             raise HTTPException(409, WINDOWS_PUSH_OFF)

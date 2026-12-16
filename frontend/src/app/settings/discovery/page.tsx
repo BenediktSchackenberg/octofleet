@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import { Activity, Database, EyeOff, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Activity, Clock, Database, EyeOff, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -25,6 +25,7 @@ import { EolOverridesBlock, type EolOverride } from "@/components/discovery/eol"
 import { FingerprintBlock, type FingerprintSettings } from "@/components/discovery/fingerprint-block";
 import { ProbeSettingsBlock, type ProbeSettings } from "@/components/discovery/probe-settings-block";
 import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
+import { MissSettingsBlock } from "@/components/discovery/miss-settings-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { NeighborSettingsBlock } from "@/components/discovery/neighbor-settings-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
@@ -153,6 +154,10 @@ export default function DiscoverySettingsPage() {
         <Section title={t("discovered.ignoreRules.title")} icon={EyeOff} testId="discovery-ignore-rules-section">
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.ignoreRules.note")}</p>
           <IgnoreRulesBlock rules={ignoreRules} canEdit={canEdit} onChanged={reload} />
+        </Section>
+
+        <Section id="discovery-misses" title={d("misses.title")} icon={Clock} testId="discovery-misses">
+          <MissSettingsBlock canEdit={canEdit} />
         </Section>
 
         <Section title={d("passive")} icon={Network} testId="discovery-neighbors">

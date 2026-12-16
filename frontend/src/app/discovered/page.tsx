@@ -27,6 +27,7 @@ import { MethodFailures, ptrReason, type MethodStatus } from "@/components/disco
 import { KINDS } from "@/components/discovery/kinds";
 import { BulkBar, InstallPanel, PushPrerequisites, RowDecisions, UNMANAGED_KINDS, type Decision, type InstallRequest }
   from "@/components/discovery/row-actions";
+import { missSummary, type MissSettings } from "@/components/discovery/miss-settings-block";
 import { RowNames, type AddressConflict, type LinkedRow } from "@/components/discovery/row-names";
 
 export type DiscoveredRow = {
@@ -56,6 +57,7 @@ export type DiscoveredRow = {
   disabled: boolean; stale_reasons: string[]; clusterId?: string | null;
   installRequest: InstallRequest | null; unmanaged: boolean; unmanagedBy: Decision | null;
   kindSet: (Decision & { kind: string }) | null;
+  misses: number; not_seen: boolean;
 };
 
 const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
@@ -65,11 +67,11 @@ type Account = { id: string; name: string; kind: string; username?: string; scop
 const PAGE = 50;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
 /** The list's views, in the summary line's order (discovered.VIEWS on the server) */
-const VIEWS = ["needs_action", "requested", "unmanaged", "stale", "disabled", "cluster", "ignored", "all"] as const;
+const VIEWS = ["needs_action", "requested", "unmanaged", "not_seen", "stale", "disabled", "cluster", "ignored", "all"] as const;
 type View = (typeof VIEWS)[number] | "install" | "unknown";
 const FILTER_KEYS = ["source", "kind", "os", "ou", "search", "row"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { view: View; sort: string };
-type Summary = { views: Record<string, number>; staleReasons: Record<string, number> };
+type Summary = { views: Record<string, number>; staleReasons: Record<string, number>; missSettings?: MissSettings };
 
 /** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
@@ -199,7 +201,7 @@ function DiscoveredList() {
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
   // no agent belongs on a disabled computer account or a failover cluster's name object
   const noAgent = (row: DiscoveredRow) => row.disabled || row.kind === "cluster";
-  const open = (row: DiscoveredRow) => row.origin === "host" && !row.ignored && !noAgent(row) && !row.unmanaged
+  const open = (row: DiscoveredRow) => row.origin === "host" && !row.ignored && !noAgent(row) && !row.unmanaged && !row.not_seen
     && !row.installRequest?.pending;
   const pushing = (row: DiscoveredRow) => !!row.push && ["queued", "retry", "running", "awaiting_host_key", "waiting_for_agent"].includes(row.push.status);
   // Linux and other non-Windows candidates: SSH push with an installation account (without one, what it needs)
@@ -337,6 +339,13 @@ function DiscoveredList() {
                     <StateText tone="warn">{t("discovery.presence.removed", { time: formatDateTime(row.agent_removed.at) })}</StateText></div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
+                  {row.misses > 0 && <div className="text-xs font-normal" data-testid="discovered-missed">
+                    {(() => {
+                      const text = row.source === "neighbor"
+                        ? d("missedNeighbor", { date: formatDate(row.last_seen), days: row.misses * (summary?.missSettings?.neighborDays ?? 7) })
+                        : d("missedProbe", { date: formatDate(row.last_seen), n: row.misses });
+                      return row.not_seen ? <StateText tone="warn">{text}</StateText> : <span className="text-muted-foreground">{text}</span>;
+                    })()}</div>}
                   <RowDecisions rowId={row.id} install={row.installRequest ?? null} unmanaged={row.unmanagedBy ?? null}
                     kindSet={row.kindSet ?? null} canPush={canPush} canWrite={canWrite} onChanged={reload} />
                   <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} linked={row.linked ?? []}
@@ -430,6 +439,9 @@ function SummaryLine({ summary, view, onView }: { summary: Summary | null; view:
       <span className="text-muted-foreground" aria-hidden>·</span>
       {item("requested", d("view.requested", { n: count("requested") }))}
       {item("unmanaged", d("view.unmanaged", { n: count("unmanaged") }))}
+      {item("not_seen", d("view.not_seen", { n: count("not_seen") }))}
+      {summary.missSettings && <Link href="/settings/discovery#discovery-misses" data-testid="discovered-miss-settings"
+        className="text-xs text-muted-foreground underline hover:text-foreground">{missSummary(t, summary.missSettings)}</Link>}
       <span className="text-muted-foreground" aria-hidden>·</span>
       {item("stale", d("view.stale", { n: count("stale") }), (summary.views?.stale ?? 0) > 0 ? "warn" : undefined)}
       {item("disabled", d("view.disabled", { n: count("disabled") }))}

@@ -49,7 +49,8 @@ Every change is in the audit log (**Audit**): `discovery_credential.*` (accounts
 passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, settings), `discovery_rule.*`,
 `discovery_ignore_rule.*`, `discovery_trusted_certificate.*`, `discovery_neighbor_policy.update`, `discovery_neighbor_settings.update` (interfaces to skip, old and new),
 `discovered.ignore`, `discovery_host.ignore`, `discovered.export` (with its filters or the number of chosen rows),
-`discovered.unmanaged`, `discovered.kind`, `discovered.bulk.*` (count and keys), `discovered.install_request`
+`discovered.unmanaged`, `discovered.kind`, `discovery_miss_settings.update` (old and new),
+`discovered.remove_missed` (method and count, only with the optional removal on), `discovered.bulk.*` (count and keys), `discovered.install_request`
 (and `.cancel`; the enrollment token's id, never the token), `client_push.*`,
 `discovery_fingerprint.*`, `os_eol_override.*` and the reference data switches (`settings.oui_sync`, `settings.os_eol_sync`).
 

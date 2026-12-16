@@ -112,7 +112,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
   // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Status', 'Reference data', 'Classification rules', 'Ignore rules', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+    ['Status', 'Reference data', 'Classification rules', 'Ignore rules', 'Devices no longer found', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   // the snapshot in use, and why: the sync failed
   await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
     /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
@@ -1545,7 +1545,7 @@ test('discovered: the summary line counts are the views, Needs action is grouped
   });
   await page.goto('/discovered');
   await expect(page.getByTestId('discovered-summary')).toContainText(
-    'Needs action: 2(install candidates: 1unknown: 1)·Install requested: 0Unmanaged: 0·Probably stale: 1Disabled in AD: 1Cluster names: 1·Ignored: 0All: 4');
+    'Needs action: 2(install candidates: 1unknown: 1)·Install requested: 0Unmanaged: 0Not seen recently: 0·Probably stale: 1Disabled in AD: 1Cluster names: 1·Ignored: 0All: 4');
   await expect(page.getByTestId('discovered-view-needs_action')).toHaveAttribute('aria-pressed', 'true');
   expect(asked[0]).toBe('needs_action');
   // install candidates first, then unknown - each kind under its own heading
@@ -1619,3 +1619,35 @@ test('discovered: the actions per kind - Windows install command, Linux push nee
   await expect.poll(() => bulk).toEqual({ keys: [windows.key, sw.key], action: 'kind', kind: 'switch' });
   await expect(page.getByTestId('discovered-bulk')).toHaveCount(0);
 });
+
+test('devices no longer found: the row says since when and why, the summary shows the settings, Settings saves them', async ({ page }) => {
+  let saved: unknown = null;
+  const missed = { ...row, key: 'host:00000000-0000-0000-0000-0000000000c1', id: '00000000-0000-0000-0000-0000000000c1', source: 'probe',
+    sources: ['probe'], push: null, misses: 3, not_seen: true, disabled: false, stale_reasons: [], installRequest: null, unmanaged: false,
+    unmanagedBy: null, kindSet: null, last_seen: '2026-12-01T08:00:00Z' };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [missed], total: 1 }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered/summary'), (route) => json(route, {
+    views: { needs_action: 0, not_seen: 1, all: 1 }, staleReasons: {}, missSettings: { misses: 3, neighborDays: 7, removeAfter: null } }));
+  await page.route((url) => url.pathname.endsWith('/discovery/miss-settings'), (route) => {
+    if (route.request().method() === 'PUT') { saved = route.request().postDataJSON(); return json(route, saved); }
+    return json(route, { misses: 3, neighborDays: 7, removeAfter: null });
+  });
+  await page.goto('/discovered?view=not_seen');
+  const cell = page.getByTestId(`discovered-row-${missed.key}`);
+  await expect(cell.getByTestId('discovered-missed')).toHaveText(/^Not seen since .+ \(missed 3 probes\)\.$/);
+  await expect(cell.getByRole('button', { name: 'Install agent' })).toHaveCount(0);
+  await expect(page.getByTestId('discovered-view-not_seen')).toHaveText('Not seen recently: 1');
+  await expect(page.getByTestId('discovered-miss-settings')).toHaveText(
+    'Not seen recently after 3 missed probes or 7 days without a neighbor report. Never removed for misses.');
+  await page.getByTestId('discovered-miss-settings').click();
+  await expect(page).toHaveURL(/\/settings\/discovery#discovery-misses$/);
+  const block = page.getByTestId('discovery-miss-settings');
+  await block.getByLabel('Missed probes before "not seen recently"').fill('5');
+  await block.getByLabel(/Remove probe and neighbor rows/).check();
+  await block.getByLabel('Remove after misses').fill('12');
+  await block.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved).toEqual({ misses: 5, neighborDays: 7, removeAfter: 12 });
+  await expect(page.getByTestId('discovery-miss-current')).toHaveText(
+    'Not seen recently after 5 missed probes or 7 days without a neighbor report. Removed after 12 misses.');
+});
+

@@ -7821,6 +7821,22 @@
     "saveSkipInterfaces": "Save patterns",
     "defaultSkipInterfaces": "Use the defaults",
     "skipInterfacesSaved": "Saved - agents use the patterns from their next report.",
+    "misses": {
+      "title": "Devices no longer found",
+      "note": "A device that a method no longer finds stays in the list - an offline laptop or a switched-off device must not disappear. A probe run that asked its address without an answer counts one miss; a neighbor row is missed for each period in which the agent that reported it keeps reporting without it. AD rows follow the directory and are never missed. A device seen again starts from 0. After the misses below it is \"not seen recently\": out of Needs action and not offered for install. Retention (Settings -> Retention) still deletes rows not seen for its period.",
+      "current": "Not seen recently after {misses} missed probes or {days} days without a neighbor report.",
+      "removeOn": "Removed after {n} misses.",
+      "removeOff": "Never removed for misses.",
+      "missesField": "Missed probes before \"not seen recently\"",
+      "missesHelp": "1 to 100, default 3",
+      "daysField": "Days per missed neighbor period",
+      "daysHelp": "1 to 365, default 7",
+      "removeField": "Remove probe and neighbor rows after a number of misses (off by default; never AD rows; each removal is audited)",
+      "removeAfterField": "Remove after misses",
+      "removeAfterHelp": "At least the misses above, at most 1000",
+      "save": "Save",
+      "saved": "Saved."
+    },
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
     "installMissingHost": "Enter a host",
@@ -8488,7 +8504,8 @@
       "ignored": "Ignored: {n}",
       "all": "All: {n}",
       "requested": "Install requested: {n}",
-      "unmanaged": "Unmanaged: {n}"
+      "unmanaged": "Unmanaged: {n}",
+      "not_seen": "Not seen recently: {n}"
     },
     "actions": {
       "installIntro": "Creates an enrollment token for this one computer (one use, valid 24 hours) and its install command. Run the command in an elevated PowerShell on the computer. The row shows \"install requested\" until the agent checks in.",
@@ -8520,6 +8537,8 @@
       "addAccount": "Add an account",
       "docs": "What it needs"
     },
+    "missedProbe": "Not seen since {date} (missed {n} probes).",
+    "missedNeighbor": "Not seen since {date} (its neighbors have reported without it for {days} days).",
     "example": "e.g. {value}"
   },
   "enrollment": {

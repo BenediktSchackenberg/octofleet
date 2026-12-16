@@ -7821,6 +7821,22 @@
     "saveSkipInterfaces": "Guardar patrones",
     "defaultSkipInterfaces": "Usar los predeterminados",
     "skipInterfacesSaved": "Guardado - los agentes usan los patrones desde su próximo informe.",
+    "misses": {
+      "title": "Dispositivos que ya no se encuentran",
+      "note": "Un dispositivo que un método ya no encuentra sigue en la lista: un portátil apagado o un dispositivo desconectado no debe desaparecer. Un sondeo que preguntó su dirección sin respuesta cuenta un fallo; una fila de vecino cuenta uno por cada periodo en que el agente que la informó sigue informando sin ella. Las filas de AD siguen al directorio y nunca cuentan fallos. Un dispositivo visto de nuevo empieza en 0. Tras los fallos indicados abajo queda \"sin ver recientemente\": fuera de Requiere acción y sin ofrecer instalación. La retención (Configuración -> Retención) sigue borrando las filas no vistas durante su plazo.",
+      "current": "Sin ver recientemente tras {misses} sondeos sin respuesta o {days} días sin informe de vecinos.",
+      "removeOn": "Se eliminan tras {n} fallos.",
+      "removeOff": "Nunca se eliminan por fallos.",
+      "missesField": "Sondeos sin respuesta hasta \"sin ver recientemente\"",
+      "missesHelp": "1 a 100, por defecto 3",
+      "daysField": "Días por periodo de vecino fallido",
+      "daysHelp": "1 a 365, por defecto 7",
+      "removeField": "Eliminar filas de sondeo y de vecinos tras un número de fallos (desactivado por defecto; nunca filas de AD; cada eliminación se audita)",
+      "removeAfterField": "Eliminar tras fallos",
+      "removeAfterHelp": "Al menos los fallos de arriba, como máximo 1000",
+      "save": "Guardar",
+      "saved": "Guardado."
+    },
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",
     "installMissingHost": "Introduzca un host",
@@ -8488,7 +8504,8 @@
       "ignored": "Ignorados: {n}",
       "all": "Todos: {n}",
       "requested": "Instalación solicitada: {n}",
-      "unmanaged": "No administrados: {n}"
+      "unmanaged": "No administrados: {n}",
+      "not_seen": "Sin ver recientemente: {n}"
     },
     "actions": {
       "installIntro": "Crea un token de inscripción solo para este equipo (un uso, válido 24 horas) y su comando de instalación. Ejecute el comando en un PowerShell con privilegios de administrador en el equipo. La fila muestra \"instalación solicitada\" hasta que el agente se registre.",
@@ -8520,6 +8537,8 @@
       "addAccount": "Añadir una cuenta",
       "docs": "Qué necesita"
     },
+    "missedProbe": "Sin ver desde {date} ({n} sondeos sin respuesta).",
+    "missedNeighbor": "Sin ver desde {date} (sus vecinos informan sin él desde hace {days} días).",
     "example": "p. ej. {value}"
   },
   "enrollment": {

@@ -7821,6 +7821,22 @@
     "saveSkipInterfaces": "Muster speichern",
     "defaultSkipInterfaces": "Standard verwenden",
     "skipInterfacesSaved": "Gespeichert - Agents verwenden die Muster ab ihrem nächsten Bericht.",
+    "misses": {
+      "title": "Nicht mehr gefundene Geräte",
+      "note": "Ein Gerät, das eine Methode nicht mehr findet, bleibt in der Liste - ein ausgeschalteter Laptop oder ein abgeschaltetes Gerät darf nicht verschwinden. Ein Scan, der seine Adresse ohne Antwort abgefragt hat, zählt eine Verfehlung; eine Nachbarzeile zählt eine je Zeitraum, in dem der Agent, der sie gemeldet hat, weiter ohne sie meldet. AD-Zeilen folgen dem Verzeichnis und werden nie gezählt. Ein wieder gesehenes Gerät beginnt bei 0. Nach den Verfehlungen unten gilt es als \"länger nicht gesehen\": nicht mehr unter Handlungsbedarf und ohne Installationsangebot. Die Aufbewahrung (Einstellungen -> Aufbewahrung) löscht weiterhin Zeilen, die ihre Frist lang nicht gesehen wurden.",
+      "current": "Länger nicht gesehen nach {misses} Scans ohne Antwort oder {days} Tagen ohne Nachbarmeldung.",
+      "removeOn": "Entfernt nach {n} Verfehlungen.",
+      "removeOff": "Nie wegen Verfehlungen entfernt.",
+      "missesField": "Scans ohne Antwort bis \"länger nicht gesehen\"",
+      "missesHelp": "1 bis 100, Standard 3",
+      "daysField": "Tage je verfehltem Nachbarzeitraum",
+      "daysHelp": "1 bis 365, Standard 7",
+      "removeField": "Scan- und Nachbarzeilen nach einer Zahl von Verfehlungen entfernen (standardmäßig aus; nie AD-Zeilen; jedes Entfernen wird protokolliert)",
+      "removeAfterField": "Entfernen nach Verfehlungen",
+      "removeAfterHelp": "Mindestens die Verfehlungen oben, höchstens 1000",
+      "save": "Speichern",
+      "saved": "Gespeichert."
+    },
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",
     "installMissingHost": "Gib einen Host ein",
@@ -8488,7 +8504,8 @@
       "ignored": "Ignoriert: {n}",
       "all": "Alle: {n}",
       "requested": "Installation angefordert: {n}",
-      "unmanaged": "Nicht verwaltet: {n}"
+      "unmanaged": "Nicht verwaltet: {n}",
+      "not_seen": "Länger nicht gesehen: {n}"
     },
     "actions": {
       "installIntro": "Erstellt ein Registrierungstoken für genau diesen Computer (eine Verwendung, 24 Stunden gültig) und den Installationsbefehl. Führen Sie den Befehl in einer PowerShell als Administrator auf dem Computer aus. Die Zeile zeigt \"Installation angefordert\", bis sich der Agent meldet.",
@@ -8520,6 +8537,8 @@
       "addAccount": "Konto hinzufügen",
       "docs": "Was es braucht"
     },
+    "missedProbe": "Nicht gesehen seit {date} ({n} Scans ohne Antwort).",
+    "missedNeighbor": "Nicht gesehen seit {date} (seine Nachbarn melden seit {days} Tagen ohne ihn).",
     "example": "z. B. {value}"
   },
   "enrollment": {

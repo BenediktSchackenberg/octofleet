@@ -31,6 +31,8 @@ from pydantic import BaseModel, Field
 
 import alert_notify
 import discovery_classify
+import discovery_misses
+from discovery_misses import NOT_SEEN
 import enrollment_tokens
 import os_eol
 import oui
@@ -175,7 +177,8 @@ ROWS = f"""
            {STALE_REASONS} AS stale_reasons, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
            h.kind, h.kind_confidence, h.classification, h.disabled,
            h.install_requested_at, h.install_requested_by, h.unmanaged_at IS NOT NULL AS unmanaged, h.unmanaged_at,
-           h.unmanaged_by, h.kind_override, h.kind_set_at, h.kind_set_by, h.ignored_at, h.ignored_by
+           h.unmanaged_by, h.kind_override, h.kind_set_at, h.kind_set_by, h.ignored_at, h.ignored_by,
+           h.misses, h.missed_at
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', AD_NO_IP)}
@@ -191,7 +194,7 @@ ROWS = f"""
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
            '{{}}'::text[], ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification, false,
            NULL::timestamptz, NULL::text, false, NULL::timestamptz, NULL::text, NULL::text, NULL::timestamptz, NULL::text,
-           NULL::timestamptz, NULL::text
+           NULL::timestamptz, NULL::text, 0, NULL::timestamptz
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'NULL::text', PXE_MAC, 'ds.ip_address')}
 """
@@ -213,7 +216,7 @@ IGNORE_RULES = """ignore_rule AS MATERIALIZED (
 
 # the list's own columns on top of ROWS: stale (any reason) and the rank of "Needs action" (install candidates, then
 # unknown, then the other kinds that still need a decision)
-RANKED = f"""SELECT r.*, cardinality(r.stale_reasons) > 0 AS stale,
+RANKED = f"""SELECT r.*, cardinality(r.stale_reasons) > 0 AS stale, {NOT_SEEN} AS not_seen,
         CASE WHEN COALESCE(r.kind, 'unknown') IN ({", ".join(f"'{k}'" for k in INSTALLABLE)}) THEN 0
              WHEN COALESCE(r.kind, 'unknown') = 'unknown' THEN 1 ELSE 2 END AS rank"""
 
@@ -230,8 +233,8 @@ def rows_sql(with_rules: bool) -> str:
 INSTALL_WAIT_DAYS = 7  # an install request waits this long for the agent, then the row says "not installed yet"
 PENDING = f"COALESCE(r.install_requested_at > now() - interval '{INSTALL_WAIT_DAYS} days', false)"
 # every row without a decision: not ignored, not stale or disabled, not a kind no agent belongs on, not kept as an
-# unmanaged device, no install requested in the last INSTALL_WAIT_DAYS days
-OPEN = (f"NOT r.ignored AND NOT r.stale AND NOT r.unmanaged AND NOT {PENDING}"
+# unmanaged device, no install requested in the last INSTALL_WAIT_DAYS days, not "not seen recently" (discovery_misses)
+OPEN = (f"NOT r.ignored AND NOT r.stale AND NOT r.unmanaged AND NOT {PENDING} AND NOT r.not_seen"
         f" AND COALESCE(r.kind, '') NOT IN ({', '.join(repr(k) for k in NO_AGENT_KINDS)})")
 VIEWS = {
     "needs_action": OPEN,
@@ -240,6 +243,7 @@ VIEWS = {
     "requested": "NOT r.ignored AND r.install_requested_at IS NOT NULL",
     "unmanaged": "NOT r.ignored AND r.unmanaged",
     "stale": "NOT r.ignored AND r.stale",
+    "not_seen": "NOT r.ignored AND r.not_seen",
     "disabled": "NOT r.ignored AND r.disabled",
     "cluster": "NOT r.ignored AND r.kind = 'cluster'",
     "ignored": "r.ignored",
@@ -491,7 +495,8 @@ async def discovered_summary(db: asyncpg.Pool = Depends(get_db),
             sql, args = bind(f"WITH {ctes} SELECT {counts}, {reasons} FROM ({rows_sql(with_rules)}) r",
                              {"include_ignored": True, "include_stale": True})
             found = await conn.fetchrow(sql, *args)
-    return {"views": {name: found[name] for name in VIEWS},
+        misses = discovery_misses.settings_out(await discovery_misses.load_settings(conn))
+    return {"views": {name: found[name] for name in VIEWS}, "missSettings": misses,
             "staleReasons": {"no_logon": found["no_logon"], "taken_over": found["taken_over"], "os_eol": found["os_eol"],
                              "disabled": found["disabled"]}}
 
@@ -530,7 +535,7 @@ async def refresh_eol_states(pool) -> int:
 # the CSV export's columns: what the list shows, flat (one row per device), no evidence details
 EXPORT_COLUMNS = ("key", "origin", "sources", "kind", "kind_confidence", "hostname", "fqdn", "ip", "mac", "vendor",
                   "os_name", "os_detected", "os_eol_state", "os_eol_from", "ou", "first_seen", "last_seen", "last_logon", "stale",
-                  "stale_reasons", "disabled", "ignored", "ignored_by_rule", "manufacturer", "model", "push_status")
+                  "stale_reasons", "disabled", "not_seen", "misses", "ignored", "ignored_by_rule", "manufacturer", "model", "push_status")
 EXPORT_BATCH = 2000
 # a cell starting with one of these is a formula in a spreadsheet; names come from AD, DNS and devices
 _FORMULA = ("=", "+", "-", "@", "\t", "\r")
@@ -778,11 +783,13 @@ async def install_request(row_id: UUID, body: InstallRequestBody, request: Reque
     if body.platform not in ("windows", "linux"):
         raise HTTPException(400, "platform: windows or linux")
     async with db.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow("SELECT id, hostname, fqdn, ip, disabled, kind FROM discovery_hosts WHERE id = $1", row_id)
+        row = await conn.fetchrow("SELECT id, hostname, fqdn, ip, disabled, kind, source, misses FROM discovery_hosts WHERE id = $1", row_id)
         if row is None:
             raise HTTPException(404, "Discovered device not found")
         if row["disabled"] or row["kind"] in NO_AGENT_KINDS:
             raise HTTPException(409, "No agent belongs on a disabled computer account or a cluster name")
+        if await discovery_misses.not_seen(conn, row["source"], row["misses"]):
+            raise HTTPException(409, "The device was not seen recently: check that it still exists first")
         token, token_hash = enrollment_tokens.issue()
         expires = datetime.now(timezone.utc) + timedelta(hours=INSTALL_TOKEN_HOURS)
         label = (row["fqdn"] or row["hostname"] or row["ip"] or str(row_id))[:200]

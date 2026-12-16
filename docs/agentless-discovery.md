@@ -49,9 +49,10 @@ device being hidden by a name it only shares. An AD scan links a node to its com
 DNS name), and rows of several methods are one device by stable keys (see [Names and addresses](#names-and-addresses)).
 
 **The summary line** on top counts the list's views, and each count opens its view: *Needs action* (with its
-*install candidates* and *unknown* devices), *Probably stale*, *Disabled in AD*, *Cluster names*, *Ignored* and
-*All*. The default view is **Needs action**: every device nobody has decided about yet - not ignored, not probably
-stale, not a cluster name - grouped by kind, install candidates first (Windows, Linux, computer, virtual machine),
+*install candidates* and *unknown* devices), *Install requested*, *Unmanaged*, *Not seen recently*, *Probably
+stale*, *Disabled in AD*, *Cluster names*, *Ignored* and *All*. The default view is **Needs action**: every device
+nobody has decided about yet - not ignored, not kept unmanaged, no install requested in the last 7 days, not
+probably stale, not seen recently, not a cluster name - grouped by kind, install candidates first (Windows, Linux, computer, virtual machine),
 then unknown devices, then the other kinds (network devices, printers, storage ...). An AD computer is therefore
 never buried behind pages of neighbor rows that were seen more recently; **Sort** switches to *Last seen first*.
 Views, filters, sort and paging run on the server (one query per page and one for the summary line), and the view
@@ -106,6 +107,34 @@ names (CNO/VCO) offer no install.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.
 
+### Devices no longer found
+
+A device that a method no longer finds stays in the list: a laptop that is off for the holidays or a device that
+is switched off must not disappear. What changes is that the miss is visible:
+
+| Method | One miss is | Back to 0 |
+|---|---|---|
+| Subnet probe | a run that asked the device's address (its subnet covered, the address not excluded, this server could ask it) without an answer; counted in the step's own batch statement | the next answer |
+| Neighbor reports | a full period of *days per missed neighbor period* in which the agent that last reported the device kept sending neighbor reports without it (checked every 10 minutes in one statement); an agent that stopped reporting altogether proves nothing, so its rows are not missed | the next report with it |
+| Active Directory | never: AD rows follow the directory (a full scan removes deleted computers, disabled ones are marked) | - |
+
+The row says *Not seen since 1 Dec 2026 (missed 3 probes)* or *(its neighbors have reported without it for 14
+days)*. After **Missed probes before "not seen recently"** (default 3) misses, or one missed neighbor period
+(default 7 days), the row is *not seen recently*: out of **Needs action**, no install or push offered (the API
+refuses it too), still in the list - view and summary count **Not seen recently**, next to the current values.
+
+**Settings → Discovery → Devices no longer found** sets the two values (1-100 misses, 1-365 days) and the
+optional **remove after n misses** (off by default; at least the misses before "not seen recently", at most
+1000). When it is on, a probe run removes its rows missed that often at its end, and the neighbor check its own;
+each removal is counted per run (probe run statistics, method status) and in the audit log with the method and
+the count, never with names or addresses. AD rows are never removed for misses. Changes are audited (old and
+new). API: `GET`/`PUT /api/v1/discovery/miss-settings` (`discovery:read` / `discovery:manage`; `{"misses": 3,
+"neighborDays": 7, "removeAfter": null}`).
+
+**Misses and retention are different.** Retention (Settings → Retention, *Discovered devices*, 180 days) deletes
+a row that no method has seen for its period, whatever the misses; misses only show that a method looked and
+did not find it, and remove nothing unless the removal above is switched on.
+
 ### Names and addresses
 
 An AD computer has a name but no address, a neighbor hit an address but no name. Octofleet looks both up in the
@@ -154,7 +183,8 @@ The old pages **Fleet → Without agent** (`/without-agent`) and **Discovered sy
 redirect to this list (the latter with the PXE filter); their API routes (`/api/v1/without-agent`,
 `/api/v1/discovered-systems`, including the boot scripts' `POST /api/v1/discovered-systems/register`) are
 unchanged. The list's own route is `GET /api/v1/discovered` (`discovery:read`; `source`, `kind`, `os_name`, `ou`,
-`search`, `view` (`needs_action`, `install`, `unknown`, `stale`, `disabled`, `cluster`, `ignored`, `all`), `sort`
+`search`, `view` (`needs_action`, `install`, `unknown`, `requested`, `unmanaged`, `not_seen`, `stale`,
+`disabled`, `cluster`, `ignored`, `all`), `sort`
 (`kind` - the default with a view - or `last_seen`), `row` (one row by its UUID), `limit` 1-200, `offset`; without
 `view`, the list as before: newest first, ignored and stale rows only with `include_ignored` / `include_stale`),
 `GET /api/v1/discovered/summary` (the summary line's counts, and the stale reasons counted),
@@ -163,7 +193,7 @@ unchanged. The list's own route is `GET /api/v1/discovered` (`discovery:read`; `
 `null` gives it back to the rules), `POST /api/v1/discovered/bulk` (`{"keys": ["host:<uuid>", ...], "action":
 "kind"|"unmanaged"|"managed"|"ignore"|"restore", "kind": ...}`, `discovery:manage`) and
 `POST`/`DELETE /api/v1/discovered/host/{id}/install-request` (`discovery:push`; the answer holds the token and the
-one-liners once). The views also include `requested` and `unmanaged`.
+one-liners once).
 
 **Export CSV** (Fleet → Discovered) downloads every row that matches the list's filters, not only the page:
 `GET /api/v1/discovered/export` with the same query parameters, or `keys=host:<uuid>,...` for chosen rows
@@ -1400,7 +1430,8 @@ person (a personal laptop, a phone in the office network):
 **Retention** (Settings → Retention, like every other data type): *Discovered devices* not seen again for 180
 days, *PXE systems* not seen for 180 days (not while being provisioned), finished *Agent installations* and
 *Subnet probe runs* after 365 days are deleted, in batches through a time index once a day. A full AD scan
-also removes computers that left the source the same day. Each period can be changed (1 to 3650 days) or put on
+also removes computers that left the source the same day. Misses (see [Devices no longer
+found](#devices-no-longer-found)) delete nothing unless an administrator switches the removal on. Each period can be changed (1 to 3650 days) or put on
 legal hold. On an upgrade the four categories wait until an administrator activates them on that page (as every
 data type a release adds); on a new installation they apply at once. A row ignored by hand goes with the rest
 when it is not seen for the period and comes back if it appears again; an ignore rule stays.

@@ -67,6 +67,7 @@ import cpu_inventory
 import deployment_report
 import device_notifications
 import discovered
+import discovery_misses
 import discovered_systems
 import discovery_classify
 import discovery_names
@@ -581,6 +582,7 @@ app.include_router(push_host_keys.router)
 app.include_router(push_waiting.router)
 app.include_router(agent_presence.router)
 app.include_router(discovered.router)
+app.include_router(discovery_misses.router)
 app.include_router(discovery_status.router)
 app.include_router(discovery_data.router)
 app.include_router(discovery_fingerprint.router)

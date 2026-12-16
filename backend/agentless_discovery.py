@@ -20,6 +20,7 @@ import discovery_classify
 import discovery_evidence
 import discovery_fingerprint
 import discovery_junk
+import discovery_misses
 import discovery_status
 import discovery_trust
 import push_keys
@@ -222,6 +223,8 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE discovery_trusted_certificates ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'ca'")
         await conn.execute("ALTER TABLE discovery_trusted_certificates ADD COLUMN IF NOT EXISTS names text[] NOT NULL DEFAULT '{}'")
         await conn.execute("ALTER TABLE discovery_trusted_certificates ADD COLUMN IF NOT EXISTS expiry_alerted_at timestamptz")
+        # misses per method and "not seen recently" (discovery_misses)
+        await conn.execute(discovery_misses.SCHEMA)
 
 
 async def trusted_pem(conn) -> str | None:
@@ -1207,7 +1210,10 @@ async def worker(pool):
             next_ptr_retry = datetime.now(timezone.utc) + timedelta(minutes=10)
             try:
                 await retry_reverse_dns(pool)
-                await read_missing_banners(pool)
+                missed = await discovery_misses.mark_neighbor_misses(pool)
+                if missed["removed"]:
+                    async with pool.acquire() as conn:
+                        await discovery_status.bump(conn, "neighbor", removed_missed=missed["removed"])
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -1457,13 +1463,16 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
                 SELECT 'neighbor:' || n.mac, 'neighbor', n.mac, n.ip, n.details::jsonb
                   FROM unnest($1::text[], $2::text[], $3::text[]) AS n(mac, ip, details)
                 ON CONFLICT (identity_key) DO UPDATE SET
-                    ip = EXCLUDED.ip, last_seen = now(), class_version = NULL,
+                    ip = EXCLUDED.ip, last_seen = now(), class_version = NULL, misses = 0, missed_at = NULL,
                     -- a new address: the PTR name of the old one goes (discovery_names looks the new one up)
                     details = CASE WHEN discovery_hosts.ip IS DISTINCT FROM EXCLUDED.ip
                                    THEN discovery_hosts.details - 'ptr' ELSE discovery_hosts.details END
                               || EXCLUDED.details
             """, list(found), [v[0] for v in found.values()], [v[1] for v in found.values()])
         saved = len(found)
+        # this agent reports neighbors: a row it stops reporting counts as missed (discovery_misses)
+        await conn.execute("""INSERT INTO discovery_neighbor_reporters (node_id, last_report) VALUES ($1, now())
+                              ON CONFLICT (node_id) DO UPDATE SET last_report = now()""", body.nodeId)
         await discovery_status.bump(conn, "neighbor", reports=1, saved=saved,
                                     skipped=len(body.neighbors) - saved - sum(filtered.values()),
                                     **{f"filtered_{name}": count for name, count in filtered.items()})
@@ -1916,6 +1925,8 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
                         unprobed[name] = unprobed.get(name, 0) + 1
                 results = [(ip, r) for ip, r in results if not isinstance(r, OSError)] + retried
             hits = [(ip, r[0], r[1]) for ip, r in results if r]
+            # asked and no answer: one miss for a probe row of that address (one statement for the step)
+            silent = [ip for ip, r in results if not r and not isinstance(r, OSError)]
             ptrs = []
             for ip, kind, evidence in hits:
                 evidence["ptr"] = await discovery_evidence.reverse(ip, resolve)
@@ -1932,6 +1943,8 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
                     "macs": sum(1 for ip, _, _ in hits if normal_mac(macs.get(ip)))}
             if fp_settings["enabled"]:
                 part["fingerprint"] = discovery_fingerprint.summary([e["fingerprint"] for _, _, e in hits if "fingerprint" in e])
+            async with pool.acquire() as conn:
+                part["missed"] = await discovery_misses.count_probe_misses(conn, silent)
             totals = merge_counts(totals, part)
             position += step
             found += len(hits)
@@ -1950,6 +1963,12 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
             ptr["resolverDown"] = next(iter(ptr["reasons"]))
         totals["ptr"] = ptr
         ssh = totals.get("ssh") or discovery_evidence.banner_summary([])
+        totals["removed"] = 0
+        async with pool.acquire() as conn:
+            miss_settings = await discovery_misses.load_settings(conn)
+            if miss_settings["remove_after"] is not None:  # the optional removal, with its audit entry
+                async with conn.transaction():
+                    totals["removed"] = await discovery_misses.remove_missed(conn, "probe", miss_settings)
         stats = {**totals, "addresses": len(hosts), "hits": found}
         fp = totals.get("fingerprint") if fp_settings["enabled"] else None
         async with pool.acquire() as conn:
@@ -1959,7 +1978,8 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
                                        job_id, owner, found, json.dumps(stats))):
                 return
             unprobed = sum((totals.get("unprobed") or {}).values())
-            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "addresses": len(hosts), "hits": found},
+            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "addresses": len(hosts), "hits": found,
+                                                                 "missed": totals.get("missed", 0), "removed": totals["removed"]},
                                           duration=settings["max_run_minutes"] * 60 - budget,
                                           error=(f"{unprobed} addresses of {cidr} could not be probed: this server ran out of "
                                                  f"sockets ({', '.join(totals['unprobed'])}); lower the concurrency"
@@ -2002,7 +2022,7 @@ async def store_probe_host(pool, ip: str, kind: str, evidence: dict | None = Non
             INSERT INTO discovery_hosts (identity_key, source, ip, mac, details)
             VALUES ($1, 'probe', $2, $4, $3::jsonb)
             ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now(),
-                mac = COALESCE(EXCLUDED.mac, discovery_hosts.mac), class_version = NULL
+                mac = COALESCE(EXCLUDED.mac, discovery_hosts.mac), class_version = NULL, misses = 0, missed_at = NULL
         """, "probe:" + ip, ip, json.dumps({"service": kind, **(evidence or {})}), mac)
 
 
