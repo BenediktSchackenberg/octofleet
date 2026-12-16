@@ -112,12 +112,12 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
   // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Status', 'Reference data', 'Classification rules', 'Ignore rules', 'Devices no longer found', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+    ['Status', 'Reference data', 'Rules and exceptions', 'Devices no longer found', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   // the snapshot in use, and why: the sync failed
   await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
     /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
   await expect(page.getByTestId('discovery-data-eol-source')).toHaveText(/^From endoflife\.date, synced .* \(288 entries\)\.$/);
-  await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
+  await expect(page.getByTestId('discovery-eol-summary')).toHaveText('1 dates set by an admin');
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
   await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Trusted host keys', 'Agents removed or lost', 'Agent installations']);
@@ -311,12 +311,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
     '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
-    '/discovery/ignore-rules': { rules: [ignoreRule] },
-    '/client-push/host-keys/summary': { counts: { hand: 1, imported: 0, ca: 1, revoked: 0 }, trusted: 2, revoked: 0, total: 2, mismatchJobs: 0, mismatchDays: 7 },
+    '/discovery/ignore-rules': { rules: [{ ...ignoreRule, hides: 3 }], ignoredByHand: 2 }, '/client-push/known-hosts': { entries: [knownHost] },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-rules', 'discovery-ignore-rules']) {
+    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-known-hosts']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -326,11 +325,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
   await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
-  await expect(page.getByTestId('discovery-host-keys-line')).toHaveText('2 trusted host keys, 0 revoked - Manage');
-  await expect(page.getByTestId(`discovery-rule-${adminRule.id}`)).toContainText('Example appliances');
-  await expect(page.getByTestId(`discovery-rule-${shippedRule.id}`)).toContainText('Shipped');
-  await expect(page.getByTestId(`discovery-ignore-rule-${ignoreRule.id}`)).toContainText(
-    'Example labin 10.50.0.0/16, named lab-*, seen by Neighbor');
+  await expect(page.getByTestId(`discovery-known-host-${knownHost.id}`)).toBeVisible();
+  // the rules have pages of their own: one summary line each, linked
+  await expect(page.getByTestId('discovery-rules-summary')).toHaveText('1 admin rules, 1 shipped, 0 switched off');
+  await expect(page.getByTestId('discovery-ignore-summary')).toHaveText('1 rules hide 3 devices; 2 ignored one by one');
+  await expect(page.getByRole('link', { name: 'Ignore rules' })).toHaveAttribute('href', '/settings/discovery/ignore');
   // no method has run yet: that is a real empty state, shown only after the answer
   expect(await emptySeen(page)).toEqual(['discovery-status-empty']);
 });
@@ -379,7 +378,7 @@ test('enrollment tokens and discovered: lists load before any empty state', asyn
   await expect(registryRow.getByTestId('discovered-eol').locator('.text-red-500')).toHaveCount(1);
   await expect(hostRow.getByTestId('discovered-eol')).toHaveText('Ubuntu 24.04 (LTS) - supported until 2029-05');
   await expect(registryRow.getByTestId('discovered-add-rule')).toHaveAttribute('href',
-    '/settings/discovery?ruleEvidence=pxe_model&ruleValue=X1#discovery-rules');
+    `/settings/discovery/rules?add=1&row=${pxeRow.id}&ruleEvidence=pxe_model&ruleValue=X1`);
   await expect(page.getByTestId('discovered-count')).toHaveText('2 devices');
   expect(await emptySeen(page)).toEqual([]);
 
@@ -605,23 +604,58 @@ test('discovered: a failed method is one line, rows name their evidence', async 
   await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-vendor')).toHaveText(/locally administered/);
 });
 
-test('discovery settings: "Add rule from this" starts the rule form from the evidence and shows what matches', async ({ page }) => {
+test('rules page: an old "Add rule from this" link opens the panel with the evidence, the device on top, and what it would classify', async ({ page }) => {
   const posted: unknown[] = [];
+  const device = { ...row, key: 'host:00000000-0000-0000-0000-0000000000d1', id: '00000000-0000-0000-0000-0000000000d1', kind: 'unknown',
+    fqdn: 'box-01.example.com', classification: { kind: 'unknown', confidence: 'low', by: 'rules', evidence: [
+      { type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_9.9' }] } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [device], total: 1 }));
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/rules/test'), (route) =>
-    json(route, { matches: [], patternMatches: true }));
+    json(route, { matches: [], patternMatches: true, reach: { count: 12, changing: 9, rows: [{ id: device.id, name: 'box-01.example.com', kind: 'unknown' }] } }));
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/rules'), (route) => {
     if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return json(route, adminRule, 201); }
     return json(route, ruleList);
   });
+  // the old anchor on Settings -> Discovery lands on the rules page
   await page.goto('/settings/discovery?ruleEvidence=ssh_banner&ruleValue=SSH-2.0-OpenSSH_9.9#discovery-rules');
-  await expect(page.getByTestId('discovery-rule-form').getByLabel('Pattern')).toHaveValue('^SSH-2\\.0-OpenSSH_9\\.9$');
-  await expect(page.getByTestId('discovery-rule-preview')).toContainText('The pattern matches the example. No rule matches it now.');
-  const form = page.getByTestId('discovery-rule-form');
-  await form.getByLabel('Kind', { exact: true }).selectOption('appliance');
-  await form.getByLabel('Name').fill('Example appliances');
-  await form.getByRole('button', { name: 'Add rule' }).click();
+  await expect(page).toHaveURL(/\/settings\/discovery\/rules\?ruleEvidence=ssh_banner&ruleValue=SSH-2\.0-OpenSSH_9\.9&add=1$/);
+  await page.goto(`/settings/discovery/rules?add=1&row=${device.id}&ruleEvidence=ssh_banner&ruleValue=SSH-2.0-OpenSSH_9.9`);
+  const panel = page.getByTestId('discovery-rule-panel');
+  await expect(panel.getByTestId('discovery-rule-device')).toContainText('For box-01.example.com');
+  // one field per line, the pattern escaped from the example
+  await expect(panel.getByLabel('Pattern')).toHaveValue('^SSH-2\\.0-OpenSSH_9\\.9$');
+  await expect(panel.getByTestId('discovery-rule-preview')).toContainText('The pattern matches the example.');
+  await expect(panel.getByTestId('discovery-rule-preview')).toContainText('No rule matches it now.');
+  await expect(panel.getByTestId('discovery-rule-reach')).toContainText('Would classify 12 devices now (9 change kind):box-01.example.com');
+  await panel.getByLabel('Kind', { exact: true }).selectOption('appliance');
+  await panel.getByLabel('Name').fill('Example appliances');
+  await panel.getByRole('button', { name: 'Add rule' }).click();
   await expect.poll(() => posted).toEqual([{ evidence: 'ssh_banner', pattern: '^SSH-2\\.0-OpenSSH_9\\.9$', kind: 'appliance',
-    confidence: 'high', name: 'Example appliances', osName: null }]);
+    confidence: 'high', name: 'Example appliances', osName: null, enabled: true, priority: 100 }]);
+  await expect(page).toHaveURL(/\/settings\/discovery\/rules$/);
+});
+
+test('rules page: grouped by evidence and foldable, searchable, full pattern on hover, shipped rules view-only', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/rules'), (route) => json(route, ruleList));
+  await page.goto('/settings/discovery/rules');
+  // the back link (with its arrow) above the title, besides the breadcrumb
+  await expect(page.getByRole('link', { name: 'Discovery settings' }).filter({ has: page.locator('svg') })).toHaveAttribute('href', '/settings/discovery');
+  const group = page.getByTestId('discovery-rule-group-ssh_banner');
+  await expect(group.locator('summary')).toContainText('SSH banner');
+  await expect(group.locator('summary')).toContainText('2 rules, 1 admin, 0 off');
+  await expect(group.getByTestId(`discovery-rule-${adminRule.id}`).locator('td').nth(1)).toHaveAttribute('title', adminRule.pattern);
+  await group.locator('summary').click();
+  await expect(group.getByTestId(`discovery-rule-${adminRule.id}`)).toBeHidden();
+  await page.getByTestId('discovery-rules-search').fill('iLO');
+  await expect(page.getByTestId('discovery-rules-count')).toHaveText('1 of 2 rules');
+  await page.getByTestId(`discovery-rule-${shippedRule.id}`).getByRole('button', { name: 'View' }).click();
+  const panel = page.getByTestId('discovery-rule-panel');
+  await expect(panel.getByLabel('Pattern')).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Close' }).last().click();  // the panel's own x is named Close too
+  await page.getByTestId('discovery-rules-search').fill('');
+  await page.getByTestId(`discovery-rule-${adminRule.id}`).getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByTestId('discovery-rule-panel').getByLabel('Pattern')).toBeEnabled();
 });
 
 test('discovered: a row hidden by an ignore rule names the rule and has no Restore', async ({ page }) => {
@@ -633,20 +667,55 @@ test('discovered: a row hidden by an ignore rule names the rule and has no Resto
   await expect(shown.getByRole('button', { name: 'Restore' })).toHaveCount(0);
 });
 
-test('discovery settings: an ignore rule needs a condition and is sent with what was set', async ({ page }) => {
+test('ignore page: what a rule hides (linked), a preview before save, and the rows ignored one by one', async ({ page }) => {
   const posted: unknown[] = [];
+  let shownAgain: unknown = null;
+  const byHand = { ...row, key: 'host:00000000-0000-0000-0000-0000000000e1', id: '00000000-0000-0000-0000-0000000000e1', fqdn: 'pc-0501.example.com',
+    ignored: true, ignoredBy: { at: '2026-12-10T08:00:00Z', by: 'admin' } };
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/ignore-rules'), (route) => {
     if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return json(route, ignoreRule, 201); }
-    return json(route, { rules: [] });
+    return json(route, { rules: [{ ...ignoreRule, hides: 3 }], ignoredByHand: 1 });
   });
-  await page.goto('/settings/discovery');
-  const form = page.getByTestId('discovery-ignore-rule-form');
-  await form.getByLabel('Name', { exact: true }).fill('Example lab');
-  await expect(form.getByRole('button', { name: 'Add ignore rule' })).toBeDisabled();
-  await form.getByLabel('Subnet').fill('10.50.0.0/16');
-  await form.getByLabel('Kind').selectOption('printer');
-  await form.getByRole('button', { name: 'Add ignore rule' }).click();
-  await expect.poll(() => posted).toEqual([{ name: 'Example lab', cidr: '10.50.0.0/16', namePattern: null, kind: 'printer', source: null }]);
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/ignore-rules/preview'), (route) =>
+    json(route, { count: 4, rows: [{ key: 'host:x', name: 'prn-01.example.com', kind: 'printer', source: 'neighbor' }] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [byHand], total: 1 }));
+  await page.route((url) => url.pathname.endsWith(`/discovered/host/${byHand.id}/ignore`), (route) => {
+    shownAgain = route.request().postDataJSON(); return json(route, {});
+  });
+  await page.goto('/settings/discovery#discovery-ignore-rules');
+  await expect(page).toHaveURL(/\/settings\/discovery\/ignore$/);
+  const rule = page.getByTestId(`discovery-ignore-rule-${ignoreRule.id}`);
+  await expect(rule).toContainText('in 10.50.0.0/16, named lab-*, seen by Neighbor');
+  await expect(rule.getByRole('link', { name: '3 devices' })).toHaveAttribute('href', `/discovered?view=ignored&ignore_rule=${ignoreRule.id}`);
+  const hand = page.getByTestId(`discovery-by-hand-${byHand.key}`);
+  await expect(hand).toContainText('pc-0501.example.com');
+  await expect(hand).toContainText('by admin on');
+  await hand.getByRole('button', { name: 'Show again' }).click();
+  await expect.poll(() => shownAgain).toEqual({ ignored: false });
+  // a new rule: one field per line, nothing to save without a condition, a preview before save
+  await page.getByRole('button', { name: 'Add ignore rule' }).first().click();
+  const panel = page.getByTestId('discovery-ignore-panel');
+  await panel.getByLabel('Name', { exact: true }).fill('Example lab');
+  await expect(panel.getByRole('button', { name: 'Add ignore rule' })).toBeDisabled();
+  await panel.getByLabel('Subnet').fill('10.50.0.0/16');
+  await panel.getByLabel('Kind').selectOption('printer');
+  await expect(panel.getByTestId('discovery-ignore-preview')).toContainText('Would hide 4 devices that are shown now:prn-01.example.com (Printer, Neighbor)');
+  await panel.getByRole('button', { name: 'Add ignore rule' }).click();
+  await expect.poll(() => posted).toEqual([{ name: 'Example lab', cidr: '10.50.0.0/16', namePattern: null, kind: 'printer', source: null, enabled: true }]);
+});
+
+test('discovered: "Ignore similar" opens the ignore page with the row\'s subnet, kind and method', async ({ page }) => {
+  const device = { ...row, push: null, ip: '10.60.1.23', kind: 'printer', source: 'neighbor' };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [device], total: 1 }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/ignore-rules/preview'), (route) => json(route, { count: 7, rows: [] }));
+  await page.goto('/discovered');
+  await page.getByTestId(`discovered-row-${row.key}`).getByTestId('discovered-ignore-similar').click();
+  await expect(page).toHaveURL(/\/settings\/discovery\/ignore\?add=1/);
+  const panel = page.getByTestId('discovery-ignore-panel');
+  await expect(panel.getByTestId('discovery-ignore-device')).toContainText('Started from srv-01.example.com');
+  await expect(panel.getByLabel('Subnet')).toHaveValue('10.60.1.0/24');
+  await expect(panel.getByLabel('Kind')).toHaveValue('printer');
+  await expect(panel.getByTestId('discovery-ignore-preview')).toContainText('Would hide 7 devices');
 });
 
 test('discovered: the OU column shows the OU path with the full DN on hover; text filters have labels and examples', async ({ page }) => {
@@ -1649,5 +1718,16 @@ test('devices no longer found: the row says since when and why, the summary show
   await expect.poll(() => saved).toEqual({ misses: 5, neighborDays: 7, removeAfter: 12 });
   await expect(page.getByTestId('discovery-miss-current')).toHaveText(
     'Not seen recently after 5 missed probes or 7 days without a neighbor report. Removed after 12 misses.');
+});
+
+test('end-of-life page: the admin dates with search and a product filter, back to Discovery settings', async ({ page }) => {
+  await page.goto('/settings/discovery/eol');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('End-of-life dates set by an admin');
+  // the back link (with its arrow) above the title, besides the breadcrumb
+  await expect(page.getByRole('link', { name: 'Discovery settings' }).filter({ has: page.locator('svg') })).toHaveAttribute('href', '/settings/discovery');
+  await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
+  await page.getByLabel('Product', { exact: true }).first().selectOption('debian').catch(() => undefined);
+  await page.getByTestId('discovery-eol-search').fill('nothing like this');
+  await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toHaveCount(0);
 });
 

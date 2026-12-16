@@ -7837,6 +7837,10 @@
       "save": "Speichern",
       "saved": "Gespeichert."
     },
+    "rulesTitle": "Regeln und Ausnahmen",
+    "rulesSummary": "{admin} eigene Regeln, {shipped} mitgelieferte, {off} ausgeschaltet",
+    "ignoreSummary": "{rules} Regeln blenden {hidden} Geräte aus; {byHand} einzeln ignoriert",
+    "eolSummary": "{n} Daten von einem Admin gesetzt",
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",
     "installMissingHost": "Gib einen Host ein",
@@ -8366,7 +8370,22 @@
       "off": "aus",
       "switchOff": "Ausschalten",
       "switchOn": "Einschalten",
-      "confirmDelete": "Regel {name} löschen? Die damit eingeordneten Geräte werden neu eingeordnet."
+      "confirmDelete": "Regel {name} löschen? Die damit eingeordneten Geräte werden neu eingeordnet.",
+      "view": "Ansehen",
+      "edit": "Bearbeiten",
+      "save": "Speichern",
+      "close": "Schließen",
+      "forDevice": "Für {name}",
+      "deviceKind": "Jetzt: {kind}",
+      "reach": "Würde jetzt {n} Geräte einordnen ({m} ändern ihre Art):",
+      "reachUnknown": "Für dieses Muster lässt sich nicht zählen, wie viele Geräte es einordnen würde.",
+      "groupCount": "{n} Regeln, {admin} eigene, {off} aus",
+      "search": "Name oder Muster suchen",
+      "anyOrigin": "Eigene und mitgelieferte",
+      "state": "Zustand",
+      "anyState": "An und aus",
+      "on": "an",
+      "shown": "{n} von {total} Regeln"
     },
     "ignoredByRule": "ignoriert durch Regel {name}",
     "ignoreRules": {
@@ -8388,7 +8407,23 @@
       "named": "Name {pattern}",
       "ofKind": "Art {kind}",
       "fromSource": "gesehen von {source}",
-      "confirmDelete": "Ignorierregel {name} löschen? Die damit ausgeblendeten Geräte erscheinen wieder."
+      "confirmDelete": "Ignorierregel {name} löschen? Die damit ausgeblendeten Geräte erscheinen wieder.",
+      "edit": "Ignorierregel bearbeiten",
+      "rulesTitle": "Regeln",
+      "fromDevice": "Ausgehend von {name}: sein Subnetz, seine Art und Methode. Vor dem Speichern enger oder weiter fassen.",
+      "cidrHelp": "IPv4- oder IPv6-Subnetz; leer: jede Adresse",
+      "needCondition": "Mindestens eine Bedingung setzen: Subnetz, Namensmuster, Art oder Methode.",
+      "wouldHide": "Würde {n} Geräte ausblenden, die jetzt angezeigt werden:",
+      "hidesColumn": "Blendet jetzt aus",
+      "hides": "{n} Geräte",
+      "search": "Name oder Bedingung suchen",
+      "byHandTitle": "Einzeln ignoriert",
+      "byHandNote": "Zeilen, die jemand unter Fleet -> Entdeckt ignoriert hat, mit wer und wann. \"Wieder anzeigen\" holt eine Zeile in die Liste zurück.",
+      "byHandNone": "Keine Zeile ist einzeln ignoriert.",
+      "ignoredByColumn": "Ignoriert",
+      "ignoredBy": "von {by} am {date}",
+      "ignoredBefore": "vor diesem Release (ohne Angabe, von wem)",
+      "showAgain": "Wieder anzeigen"
     },
     "eol": {
       "supportedUntil": "{os} - Support bis {date}",
@@ -8408,7 +8443,9 @@
       "note": "Notiz",
       "notePlaceholder": "Vertrag für erweiterten Support",
       "save": "Datum speichern",
-      "noOverrides": "Keine Admin-Daten."
+      "noOverrides": "Keine Admin-Daten.",
+      "search": "Produkt, Release oder Notiz suchen",
+      "anyProduct": "Alle Produkte"
     },
     "fingerprint": {
       "title": "Fingerprinting (nur nach Einschalten)",
@@ -8539,6 +8576,7 @@
     },
     "missedProbe": "Nicht gesehen seit {date} ({n} Scans ohne Antwort).",
     "missedNeighbor": "Nicht gesehen seit {date} (seine Nachbarn melden seit {days} Tagen ohne ihn).",
+    "ignoreSimilar": "Ähnliche ignorieren",
     "example": "z. B. {value}"
   },
   "enrollment": {

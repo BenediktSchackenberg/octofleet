@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, Clock, Database, EyeOff, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Activity, Clock, Database, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -20,11 +22,11 @@ import { AgentPresenceSetting } from "@/components/discovery/agent-presence";
 import { InstallWays } from "@/components/discovery/install-ways";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
-import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
-import { EolOverridesBlock, type EolOverride } from "@/components/discovery/eol";
+import { type Rules } from "@/components/discovery/rules-block";
+import { type EolOverride } from "@/components/discovery/eol";
 import { FingerprintBlock, type FingerprintSettings } from "@/components/discovery/fingerprint-block";
 import { ProbeSettingsBlock, type ProbeSettings } from "@/components/discovery/probe-settings-block";
-import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
+import { type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { MissSettingsBlock } from "@/components/discovery/miss-settings-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { NeighborSettingsBlock } from "@/components/discovery/neighbor-settings-block";
@@ -70,7 +72,7 @@ export default function DiscoverySettingsPage() {
   const [rules, setRules] = useState<Loaded<Rules>>(LOADING);
   const [fingerprint, setFingerprint] = useState<Loaded<FingerprintSettings>>(LOADING);
   const [eolOverrides, setEolOverrides] = useState<Loaded<{ overrides: EolOverride[]; products: string[] }>>(LOADING);
-  const [ignoreRules, setIgnoreRules] = useState<Loaded<{ rules: IgnoreRule[] }>>(LOADING);
+  const [ignoreRules, setIgnoreRules] = useState<Loaded<{ rules: IgnoreRule[]; ignoredByHand?: number }>>(LOADING);
 
   // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
   const reload = async () => {
@@ -85,7 +87,7 @@ export default function DiscoverySettingsPage() {
       load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods),
       load("/discovery/data-sources", (r: DataSources) => r),
       load("/discovery/rules", (r: Rules) => r),
-      load("/discovery/ignore-rules", (r: { rules: IgnoreRule[] }) => r),
+      load("/discovery/ignore-rules", (r: { rules: IgnoreRule[]; ignoredByHand?: number }) => r),
       load("/discovery/eol-overrides", (r: { overrides: EolOverride[]; products: string[] }) => r),
       load("/discovery/fingerprint", (r: FingerprintSettings) => r),
     ]);
@@ -106,7 +108,19 @@ export default function DiscoverySettingsPage() {
     setProbeSettings(probe.data ?? null);
     setPushState(pushSettings);
   };
-  useEffect(() => { void reload(); }, []);
+  // the first load: reload sets state only after its requests answer (never during the effect itself)
+  useEffect(() => { void Promise.resolve().then(reload); }, []);
+  // the rules, ignore rules and end-of-life dates moved to pages of their own: old links (anchors) land there
+  const router = useRouter();
+  useEffect(() => {
+    const moved: Record<string, string> = { "#discovery-rules": "/settings/discovery/rules",
+      "#discovery-ignore-rules": "/settings/discovery/ignore", "#discovery-eol": "/settings/discovery/eol" };
+    const target = moved[window.location.hash];
+    if (!target) return;
+    const query = new URLSearchParams(window.location.search);
+    if (target.endsWith("/rules") && query.get("ruleEvidence")) query.set("add", "1");
+    router.replace(`${target}${query.size ? `?${query}` : ""}`);
+  }, [router]);
 
   const setPolicy = async (groupId: string, enabled: boolean) => {
     if (await apiClient.put(`/discovery/neighbor-groups/${groupId}?enabled=${enabled}`, {})) await reload();
@@ -141,19 +155,25 @@ export default function DiscoverySettingsPage() {
         <Section title={t("discovered.data.title")} icon={Database} testId="discovery-data">
           <div className="space-y-8">
             <DataSourcesBlock sources={dataSources} canEdit={canEdit} onChanged={reload} />
-            <EolOverridesBlock overrides={eolOverrides} canEdit={canEdit} onChanged={reload} />
           </div>
         </Section>
 
-        <Section title={t("discovered.rules.title")} icon={Tags} testId="discovery-rules-section">
-          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.rules.note")}</p>
-          {/* useSearchParams (the "Add rule from this" link) needs a Suspense boundary */}
-          <Suspense fallback={null}><RulesBlock rules={rules} canEdit={canEdit} onChanged={reload} /></Suspense>
-        </Section>
-
-        <Section title={t("discovered.ignoreRules.title")} icon={EyeOff} testId="discovery-ignore-rules-section">
-          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.ignoreRules.note")}</p>
-          <IgnoreRulesBlock rules={ignoreRules} canEdit={canEdit} onChanged={reload} />
+        <Section title={d("rulesTitle")} icon={Tags} testId="discovery-rules-section">
+          <ul className="space-y-2 text-sm" data-testid="discovery-rule-links">
+            <li><Link className="font-medium underline hover:text-foreground" href="/settings/discovery/rules">{t("discovered.rules.title")}</Link>
+              {" - "}<span className="text-muted-foreground" data-testid="discovery-rules-summary">{rules.data
+                ? d("rulesSummary", { admin: rules.data.rules.filter((r) => r.origin === "admin").length,
+                    shipped: rules.data.rules.filter((r) => r.origin === "shipped").length, off: rules.data.rules.filter((r) => !r.enabled).length })
+                : rules.error ?? t("common.loading")}</span></li>
+            <li><Link className="font-medium underline hover:text-foreground" href="/settings/discovery/ignore">{t("discovered.ignoreRules.title")}</Link>
+              {" - "}<span className="text-muted-foreground" data-testid="discovery-ignore-summary">{ignoreRules.data
+                ? d("ignoreSummary", { rules: ignoreRules.data.rules.length,
+                    hidden: ignoreRules.data.rules.reduce((sum, r) => sum + (r.hides ?? 0), 0), byHand: ignoreRules.data.ignoredByHand ?? 0 })
+                : ignoreRules.error ?? t("common.loading")}</span></li>
+            <li><Link className="font-medium underline hover:text-foreground" href="/settings/discovery/eol">{t("discovered.eol.overrides")}</Link>
+              {" - "}<span className="text-muted-foreground" data-testid="discovery-eol-summary">{eolOverrides.data
+                ? d("eolSummary", { n: eolOverrides.data.overrides.length }) : eolOverrides.error ?? t("common.loading")}</span></li>
+          </ul>
         </Section>
 
         <Section id="discovery-misses" title={d("misses.title")} icon={Clock} testId="discovery-misses">

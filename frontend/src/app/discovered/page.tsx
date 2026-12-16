@@ -69,9 +69,25 @@ const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
 /** The list's views, in the summary line's order (discovered.VIEWS on the server) */
 const VIEWS = ["needs_action", "requested", "unmanaged", "not_seen", "stale", "disabled", "cluster", "ignored", "all"] as const;
 type View = (typeof VIEWS)[number] | "install" | "unknown";
-const FILTER_KEYS = ["source", "kind", "os", "ou", "search", "row"] as const;
+const FILTER_KEYS = ["source", "kind", "os", "ou", "search", "row", "ignore_rule"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { view: View; sort: string };
 type Summary = { views: Record<string, number>; staleReasons: Record<string, number>; missSettings?: MissSettings };
+
+/** "Add rule from this" / "Set kind": the rules page with its add panel, the row's evidence and the device on top */
+const ruleHref = (rowId: string, raw?: { type: string; value: string }) => {
+  const query = new URLSearchParams({ add: "1", row: rowId });
+  if (raw) { query.set("ruleEvidence", raw.type); query.set("ruleValue", raw.value); }
+  return `/settings/discovery/rules?${query}`;
+};
+
+/** "Ignore similar": the ignore page with its add panel, from the row's subnet (/24), kind and method */
+const ignoreHref = (row: { id: string; ip: string | null; kind: string | null; source: string; fqdn: string | null; hostname: string | null }) => {
+  const query = new URLSearchParams({ add: "1", row: row.id, device: row.fqdn || row.hostname || row.ip || row.id });
+  if (row.ip && /^\d+\.\d+\.\d+\.\d+$/.test(row.ip)) query.set("cidr", `${row.ip.split(".").slice(0, 3).join(".")}.0/24`);
+  if (row.kind && row.kind !== "unknown") query.set("kind", row.kind);
+  query.set("source", row.source);
+  return `/settings/discovery/ignore?${query}`;
+};
 
 /** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
@@ -84,7 +100,7 @@ function readFilters(params: URLSearchParams): Filters {
     : params.get("stale") === "1" ? "stale" : params.get("ignored") === "1" ? "ignored"
     : params.get("row") || params.get("source") || params.get("search") ? "all" : "needs_action") as View;
   return { source: params.get("source") ?? "", kind: params.get("kind") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
-    search: params.get("search") ?? "", row: params.get("row") ?? "", view, sort: params.get("sort") === "last_seen" ? "last_seen" : "kind" };
+    search: params.get("search") ?? "", row: params.get("row") ?? "", ignore_rule: params.get("ignore_rule") ?? "", view, sort: params.get("sort") === "last_seen" ? "last_seen" : "kind" };
 }
 
 /** The list's filters as the API's query (the list and the CSV export use the same) */
@@ -98,6 +114,7 @@ function filterParams(filters: Filters, extra: Record<string, string> = {}): URL
   if (filters.ou) params.set("ou", filters.ou);
   if (filters.search) params.set("search", filters.search);
   if (filters.row) params.set("row", filters.row);
+  if (filters.ignore_rule) params.set("ignore_rule", filters.ignore_rule);
   return params;
 }
 
@@ -221,9 +238,7 @@ function DiscoveredList() {
   const setKindHref = (row: DiscoveredRow) => {
     const raw = row.classification?.evidence.find((e) => ["ssh_banner", "http_title", "snmp_descr", "redfish", "tls_subject"].includes(e.type))
       ?? row.classification?.evidence[0];
-    const query = new URLSearchParams();
-    if (raw) { query.set("ruleEvidence", raw.type); query.set("ruleValue", raw.value); }
-    return `/settings/discovery?${query}#discovery-rules`;
+    return ruleHref(row.id, raw);
   };
   const remove = async (row: DiscoveredRow) => {
     if (!confirm(t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }))) return;
@@ -285,7 +300,7 @@ function DiscoveredList() {
         </select>
         {(filtered || filters.view !== "needs_action" || filters.sort !== "kind") &&
           <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground"
-            onClick={() => update({ source: "", kind: "", os: "", ou: "", search: "", row: "", view: "needs_action", sort: "kind" })}>
+            onClick={() => update({ source: "", kind: "", os: "", ou: "", search: "", row: "", ignore_rule: "", view: "needs_action", sort: "kind" })}>
             {d("resetFilters")}</button>}
         <Button size="sm" variant="outline" onClick={reload}>{t("common.refresh")}</Button>
       </div>
@@ -393,6 +408,8 @@ function DiscoveredList() {
                       <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
                     {canWrite && !row.ignored_rule && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
                       {row.ignored ? d("restore") : d("ignore")}</Button>}
+                    {canWrite && !row.ignored && row.origin === "host" && <Button size="sm" variant="ghost" asChild>
+                      <Link href={ignoreHref(row)} data-testid="discovered-ignore-similar">{d("ignoreSimilar")}</Link></Button>}
                     {canWrite && row.origin === "pxe" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
                       onClick={() => void remove(row)}>{t("common.delete")}</Button>}
                   </div>
@@ -474,7 +491,7 @@ function KindCell({ row }: { row: DiscoveredRow }) {
         {c.osFamily.evidence[0] && <span className="text-muted-foreground"> - {c.osFamily.evidence[0].why}</span>}</div>}
       {c.kind === "unknown" && raw && (
         <Link className="underline hover:text-foreground" data-testid="discovered-add-rule"
-          href={`/settings/discovery?ruleEvidence=${encodeURIComponent(raw.type)}&ruleValue=${encodeURIComponent(raw.value)}#discovery-rules`}>
+          href={ruleHref(row.id, raw)}>
           {d("addRule")}</Link>)}
     </div>
   );

@@ -7837,6 +7837,10 @@
       "save": "Save",
       "saved": "Saved."
     },
+    "rulesTitle": "Rules and exceptions",
+    "rulesSummary": "{admin} admin rules, {shipped} shipped, {off} switched off",
+    "ignoreSummary": "{rules} rules hide {hidden} devices; {byHand} ignored one by one",
+    "eolSummary": "{n} dates set by an admin",
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
     "installMissingHost": "Enter a host",
@@ -8366,7 +8370,22 @@
       "off": "off",
       "switchOff": "Switch off",
       "switchOn": "Switch on",
-      "confirmDelete": "Delete the rule {name}? The devices it classified are classified again."
+      "confirmDelete": "Delete the rule {name}? The devices it classified are classified again.",
+      "view": "View",
+      "edit": "Edit",
+      "save": "Save",
+      "close": "Close",
+      "forDevice": "For {name}",
+      "deviceKind": "Now: {kind}",
+      "reach": "Would classify {n} devices now ({m} change kind):",
+      "reachUnknown": "How many devices it would classify cannot be counted for this pattern.",
+      "groupCount": "{n} rules, {admin} admin, {off} off",
+      "search": "Search name or pattern",
+      "anyOrigin": "Admin and shipped",
+      "state": "State",
+      "anyState": "On and off",
+      "on": "on",
+      "shown": "{n} of {total} rules"
     },
     "ignoredByRule": "ignored by rule {name}",
     "ignoreRules": {
@@ -8388,7 +8407,23 @@
       "named": "named {pattern}",
       "ofKind": "kind {kind}",
       "fromSource": "seen by {source}",
-      "confirmDelete": "Delete the ignore rule {name}? The devices it hid appear again."
+      "confirmDelete": "Delete the ignore rule {name}? The devices it hid appear again.",
+      "edit": "Edit ignore rule",
+      "rulesTitle": "Rules",
+      "fromDevice": "Started from {name}: its subnet, kind and method. Narrow or widen it before you save.",
+      "cidrHelp": "IPv4 or IPv6 subnet; empty: any address",
+      "needCondition": "Set at least one condition: subnet, name pattern, kind or method.",
+      "wouldHide": "Would hide {n} devices that are shown now:",
+      "hidesColumn": "Hides now",
+      "hides": "{n} devices",
+      "search": "Search name or condition",
+      "byHandTitle": "Ignored one by one",
+      "byHandNote": "Rows someone ignored on Fleet -> Discovered, with who and when. \"Show again\" puts a row back in the list.",
+      "byHandNone": "No row is ignored one by one.",
+      "ignoredByColumn": "Ignored",
+      "ignoredBy": "by {by} on {date}",
+      "ignoredBefore": "before this release (no record of who)",
+      "showAgain": "Show again"
     },
     "eol": {
       "supportedUntil": "{os} - supported until {date}",
@@ -8408,7 +8443,9 @@
       "note": "Note",
       "notePlaceholder": "Extended support contract",
       "save": "Save date",
-      "noOverrides": "No admin dates."
+      "noOverrides": "No admin dates.",
+      "search": "Search product, release or note",
+      "anyProduct": "Every product"
     },
     "fingerprint": {
       "title": "Fingerprinting (opt-in)",
@@ -8539,6 +8576,7 @@
     },
     "missedProbe": "Not seen since {date} (missed {n} probes).",
     "missedNeighbor": "Not seen since {date} (its neighbors have reported without it for {days} days).",
+    "ignoreSimilar": "Ignore similar",
     "example": "e.g. {value}"
   },
   "enrollment": {

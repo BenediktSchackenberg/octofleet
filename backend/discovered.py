@@ -244,6 +244,8 @@ VIEWS = {
     "unmanaged": "NOT r.ignored AND r.unmanaged",
     "stale": "NOT r.ignored AND r.stale",
     "not_seen": "NOT r.ignored AND r.not_seen",
+    # Settings -> Discovery -> Ignore: the rows ignored one by one (who, when, "Show again")
+    "ignored_by_hand": "r.own_ignored",
     "disabled": "NOT r.ignored AND r.disabled",
     "cluster": "NOT r.ignored AND r.kind = 'cluster'",
     "ignored": "r.ignored",
@@ -253,7 +255,7 @@ SORTS = {"kind": "r.rank, COALESCE(r.kind, 'unknown'), lower(COALESCE(r.fqdn, r.
          "last_seen": "r.last_seen DESC, r.id"}
 
 
-def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=None) -> str:
+def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=None, ignore_rule=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything).
     `row`: one row by its UUID (a link from another row), whatever the other filters say. `view`: one of VIEWS;
     without one, the list as before (ignored and stale rows only when asked for)."""
@@ -265,6 +267,8 @@ def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=No
         conditions = [VIEWS[view]]
     else:
         conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
+    if ignore_rule:  # the rows one ignore rule hides (its "hides N devices now" link)
+        conditions.append("r.ignored_rule->>'id' = @ignore_rule")
     if source:
         conditions.append("r.source = @source")
     if kind:
@@ -434,7 +438,7 @@ async def cluster_links(conn, rows: list[dict]) -> None:
 async def list_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
                           search: str | None = None, kind: str | None = None, row: UUID | None = None,
                           include_ignored: bool = False, include_stale: bool = False,
-                          view: str | None = None, sort: str | None = None,
+                          view: str | None = None, sort: str | None = None, ignore_rule: UUID | None = None,
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                           db: asyncpg.Pool = Depends(get_db),
                           _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
@@ -448,10 +452,10 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               **discovered_merge.search_values(search),
               "include_ignored": include_ignored, "include_stale": include_stale,
-              "limit": limit, "offset": offset, "row": row}
+              "limit": limit, "offset": offset, "row": row, "ignore_rule": str(ignore_rule) if ignore_rule else None}
     if view:  # a neighbor always merges with its AD row, stale or ignored: one device, one row, in that row's view
         values.update(include_ignored=True, include_stale=True)
-    where = filters(source, os_name, ou, search, kind, row, view)
+    where = filters(source, os_name, ou, search, kind, row, view, None, values["ignore_rule"])
     order = SORTS[sort or ("kind" if view else "last_seen")]
     async with db.acquire() as conn:
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
@@ -905,9 +909,51 @@ def check_ignore_rule(body: IgnoreRuleBody) -> dict:
 @router.get("/discovery/ignore-rules")
 async def list_ignore_rules(db: asyncpg.Pool = Depends(get_db),
                             _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    """The rules, each with how many devices it hides now (the first enabled rule that matches a row names it), and
+    how many rows are ignored one by one - one pass over the list's rows"""
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM discovery_ignore_rules ORDER BY created_at")
-    return {"rules": [ignore_rule_out(r) for r in rows]}
+        hides: dict[str, int] = {}
+        by_hand = 0
+        async with conn.transaction():
+            await custom_plans(conn)
+            with_rules = any(r["enabled"] for r in rows)
+            ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
+            sql, args = bind(f"""WITH {ctes} SELECT r.ignored_rule->>'id' AS rule, count(*) FILTER (WHERE NOT r.own_ignored) AS hidden,
+                                         count(*) FILTER (WHERE r.own_ignored) AS by_hand
+                                    FROM ({rows_sql(with_rules)}) r WHERE r.ignored GROUP BY 1""",
+                             {"include_ignored": True, "include_stale": True})
+            for found in await conn.fetch(sql, *args):
+                if found["rule"]:
+                    hides[found["rule"]] = found["hidden"]
+                by_hand += found["by_hand"]
+    return {"rules": [{**ignore_rule_out(r), "hides": hides.get(str(r["id"]), 0)} for r in rows], "ignoredByHand": by_hand}
+
+
+PREVIEW_MAX = 5
+
+
+@router.post("/discovery/ignore-rules/preview")
+async def preview_ignore_rule(body: IgnoreRuleBody, db: asyncpg.Pool = Depends(get_db),
+                              _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    """What a rule being written would hide now (rows not ignored yet), with the first rows - before it is saved"""
+    values = check_ignore_rule(body)
+    draft = """ignore_rule AS MATERIALIZED (
+        SELECT gen_random_uuid() AS id, 'draft'::text AS name, @cidr::cidr AS cidr, @kind::text AS kind,
+               @source::text AS source, now() AS created_at,
+               replace(replace(replace(replace(replace(lower(@pattern::text), '\\', '\\\\'), '%', '\\%'), '_', '\\_'), '*', '%'), '?', '_') AS name_like)"""
+    async with db.acquire() as conn, conn.transaction():
+        await custom_plans(conn)
+        sql, args = bind(f"""WITH {AGENTS}, {draft}
+            SELECT r.id, r.origin, COALESCE(r.fqdn, r.hostname, r.ip) AS name, r.kind, r.source, count(*) OVER () AS total
+              FROM ({rows_sql(True)}) r WHERE r.ignored_rule IS NOT NULL AND NOT r.own_ignored
+             ORDER BY r.last_seen DESC LIMIT {PREVIEW_MAX}""",
+            {"include_ignored": True, "include_stale": True, "cidr": values["cidr"], "kind": values["kind"],
+             "source": values["source"], "pattern": values["name_pattern"]})
+        found = await conn.fetch(sql, *args)
+    return {"count": found[0]["total"] if found else 0,
+            "rows": [{"key": f"{r['origin']}:{r['id']}", "name": r["name"], "kind": r["kind"] or "unknown", "source": r["source"]}
+                     for r in found]}
 
 
 @router.post("/discovery/ignore-rules", status_code=201)

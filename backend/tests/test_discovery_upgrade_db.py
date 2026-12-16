@@ -120,7 +120,7 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
 
     async def listing(self, **kwargs):
         args = dict(source=None, os_name=None, ou=None, search=None, kind=None, include_ignored=False,
-                    include_stale=False, limit=50, offset=0, row=None, view=None, sort=None)
+                    include_stale=False, limit=50, offset=0, row=None, view=None, sort=None, ignore_rule=None)
         args.update(kwargs)
         return await discovered.list_discovered(**args, db=self.pool, _user=None)
 
@@ -533,3 +533,26 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent[0][0], "discovery_new_device")
         self.assertIn("pc-0202.example.com", sent[0][1]["message"])
 
+
+    async def test_ignore_rules_say_what_they_hide_and_a_draft_is_previewed(self):
+        await self.start()
+        for name in ("LAB-01", "LAB-02", "PC-0401"):
+            await self.ad_computer(name, "Windows 11 Enterprise", 1)
+        user = SimpleNamespace(id=None, username="admin")
+        draft = discovered.IgnoreRuleBody(name="Lab", namePattern="lab-*")
+        preview = await discovered.preview_ignore_rule(draft, db=self.pool, _user=None)
+        self.assertEqual(preview["count"], 2)
+        self.assertEqual(sorted(r["name"] for r in preview["rows"]), ["lab-01.example.com", "lab-02.example.com"])
+        rule = await discovered.create_ignore_rule(draft, db=self.pool, user=user)
+        async with self.pool.acquire() as conn:
+            pc = await conn.fetchval("SELECT id FROM discovery_hosts WHERE hostname = 'PC-0401'")
+        await discovered.bulk_rows(discovered.BulkBody(keys=[f"host:{pc}"], action="ignore"), db=self.pool, user=user)
+        listed = await discovered.list_ignore_rules(db=self.pool, _user=None)
+        self.assertEqual(([r["hides"] for r in listed["rules"] if r["id"] == rule["id"]], listed["ignoredByHand"] >= 1), ([2], True))
+        hidden = await self.listing(view="ignored", ignore_rule=uuid.UUID(rule["id"]))
+        self.assertEqual(sorted(r["hostname"] for r in hidden["rows"]), ["LAB-01", "LAB-02"])
+        by_hand = [r["hostname"] for r in (await self.listing(view="ignored_by_hand"))["rows"]]
+        self.assertIn("PC-0401", by_hand)
+        self.assertNotIn("LAB-01", by_hand)
+        # the preview counts what the draft matches, whatever other rules hide
+        self.assertEqual((await discovered.preview_ignore_rule(draft, db=self.pool, _user=None))["count"], 2)

@@ -7837,6 +7837,10 @@
       "save": "Guardar",
       "saved": "Guardado."
     },
+    "rulesTitle": "Reglas y excepciones",
+    "rulesSummary": "{admin} reglas propias, {shipped} incluidas, {off} desactivadas",
+    "ignoreSummary": "{rules} reglas ocultan {hidden} dispositivos; {byHand} ignorados uno a uno",
+    "eolSummary": "{n} fechas fijadas por un administrador",
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",
     "installMissingHost": "Introduzca un host",
@@ -8366,7 +8370,22 @@
       "off": "desactivada",
       "switchOff": "Desactivar",
       "switchOn": "Activar",
-      "confirmDelete": "¿Eliminar la regla {name}? Los dispositivos que clasificó se vuelven a clasificar."
+      "confirmDelete": "¿Eliminar la regla {name}? Los dispositivos que clasificó se vuelven a clasificar.",
+      "view": "Ver",
+      "edit": "Editar",
+      "save": "Guardar",
+      "close": "Cerrar",
+      "forDevice": "Para {name}",
+      "deviceKind": "Ahora: {kind}",
+      "reach": "Clasificaría ahora {n} dispositivos ({m} cambian de tipo):",
+      "reachUnknown": "Para este patrón no se puede contar cuántos dispositivos clasificaría.",
+      "groupCount": "{n} reglas, {admin} propias, {off} desactivadas",
+      "search": "Buscar nombre o patrón",
+      "anyOrigin": "Propias e incluidas",
+      "state": "Estado",
+      "anyState": "Activadas y desactivadas",
+      "on": "activada",
+      "shown": "{n} de {total} reglas"
     },
     "ignoredByRule": "ignorado por la regla {name}",
     "ignoreRules": {
@@ -8388,7 +8407,23 @@
       "named": "nombre {pattern}",
       "ofKind": "tipo {kind}",
       "fromSource": "visto por {source}",
-      "confirmDelete": "¿Eliminar la regla de omisión {name}? Los dispositivos que ocultaba vuelven a aparecer."
+      "confirmDelete": "¿Eliminar la regla de omisión {name}? Los dispositivos que ocultaba vuelven a aparecer.",
+      "edit": "Editar regla de exclusión",
+      "rulesTitle": "Reglas",
+      "fromDevice": "A partir de {name}: su subred, tipo y método. Ajústela antes de guardar.",
+      "cidrHelp": "Subred IPv4 o IPv6; vacío: cualquier dirección",
+      "needCondition": "Indique al menos una condición: subred, patrón de nombre, tipo o método.",
+      "wouldHide": "Ocultaría {n} dispositivos que ahora se muestran:",
+      "hidesColumn": "Oculta ahora",
+      "hides": "{n} dispositivos",
+      "search": "Buscar nombre o condición",
+      "byHandTitle": "Ignorados uno a uno",
+      "byHandNote": "Filas que alguien ignoró en Flota -> Descubiertos, con quién y cuándo. \"Mostrar de nuevo\" devuelve la fila a la lista.",
+      "byHandNone": "Ninguna fila está ignorada una a una.",
+      "ignoredByColumn": "Ignorado",
+      "ignoredBy": "por {by} el {date}",
+      "ignoredBefore": "antes de esta versión (sin registro de quién)",
+      "showAgain": "Mostrar de nuevo"
     },
     "eol": {
       "supportedUntil": "{os} - con soporte hasta {date}",
@@ -8408,7 +8443,9 @@
       "note": "Nota",
       "notePlaceholder": "Contrato de soporte extendido",
       "save": "Guardar fecha",
-      "noOverrides": "No hay fechas del administrador."
+      "noOverrides": "No hay fechas del administrador.",
+      "search": "Buscar producto, versión o nota",
+      "anyProduct": "Todos los productos"
     },
     "fingerprint": {
       "title": "Huella activa (opcional)",
@@ -8539,6 +8576,7 @@
     },
     "missedProbe": "Sin ver desde {date} ({n} sondeos sin respuesta).",
     "missedNeighbor": "Sin ver desde {date} (sus vecinos informan sin él desde hace {days} días).",
+    "ignoreSimilar": "Ignorar similares",
     "example": "p. ej. {value}"
   },
   "enrollment": {

@@ -74,7 +74,10 @@ names (CNO/VCO) offer no install.
   on hover; the OU filter matches any part of it.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
   *ignored*.
-- **Ignore rules** (**Settings → Discovery → Ignore rules**) hide every row that matches all the conditions a rule
+- **Ignore similar** on a row opens **Settings → Discovery → Ignore rules** with a new rule started from the row:
+  its /24 subnet, kind and method, and the device named on top - narrow or widen it, the panel shows how many
+  devices it would hide before you save.
+- **Ignore rules** (**Settings → Discovery → Ignore rules**, a page of its own) hide every row that matches all the conditions a rule
   sets: a subnet (`10.50.0.0/16`), a name pattern (`lab-*`, `?` one character, case-insensitive; matched against
   host name, FQDN and reverse DNS name), a kind and the method that saw the row. Use them for a lab network, guest
   Wi-Fi, printers, or medical and OT equipment nobody should install on. In the **Ignored** view such a row says
@@ -1268,6 +1271,29 @@ manufacturer and model, and - weakly - the reverse DNS name. A device that sever
 the evidence of all its rows (same MAC or IPv4 address; an address more than 8 rows share, such as a PXE boot
 address, links nothing).
 
+**Settings → Discovery → Rules and exceptions** has one summary line each for the three pages below
+(*4 admin rules, 120 shipped, 3 switched off*; *2 rules hide 340 devices; 12 ignored one by one*; *3 dates set by an
+admin*). Each page has a back link to Discovery settings, the breadcrumb, a search and filters; old links to the
+sections (`/settings/discovery#discovery-rules`, `#discovery-ignore-rules`) land on the pages.
+
+- **Classification rules** (`/settings/discovery/rules`): the rules grouped by evidence type, each group foldable
+  (groups with admin rules open; a search opens all), filters for admin/shipped, kind and on/off; a long pattern
+  shows in full on hover and in the panel. **Add rule**, **Edit** (admin rules) and **View** (shipped rules: shown,
+  only switched on or off) open a side panel with one field per line and grey examples, and a live preview:
+  whether the pattern matches the example, which rules match it now, and *would classify N devices now (M change
+  kind)* with the first of them (counted over the stored evidence in one SQL pass, PostgreSQL's case-insensitive
+  regular expressions; a pattern PostgreSQL cannot read is not counted). **Add rule from this** and **Set kind**
+  on a row open it with the row's evidence as an exact pattern and the device on top.
+- **Ignore rules** (`/settings/discovery/ignore`): each rule with *hides N devices now*, linked to those rows
+  (`/discovered?view=ignored&ignore_rule=<uuid>`); add and edit in a side panel with a preview of what the rule
+  would hide before it is saved; and apart from the rules, the rows **ignored one by one**, with who and when and
+  **Show again** (paged, searchable).
+- **End-of-life dates** (`/settings/discovery/eol`): the dates an admin set, with search and a product filter.
+
+API: `GET /api/v1/discovery/ignore-rules` also returns `hides` per rule and `ignoredByHand`;
+`POST /api/v1/discovery/ignore-rules/preview` (a rule's body: `count` and the first 5 rows it would hide now,
+`discovery:read`); `POST /api/v1/discovery/rules/test` takes `kind` and returns `reach` ({count, changing, rows}).
+
 **Rules** (**Settings → Discovery → Classification rules**) map evidence to a kind: evidence type, a
 case-insensitive regular expression, the kind, a confidence (high, medium, low) and optionally an operating system
 (name, release - which may use the expression's groups, `\1` - and its [endoflife.date](https://endoflife.date)
@@ -1294,8 +1320,8 @@ matching rule votes for its kind with its confidence (high 3, medium 2, low 1); 
 a tie goes to the more specific kind (a BMC runs Linux: *BMC* beats *Linux*), and the confidence is high from 3,
 medium from 2, low below - one level lower when another kind has as many votes. A rule on the reverse DNS name
 counts as low whatever it says: a name like `rack4-bmc` is a hint, a vendor MAC behind it makes it certain. No
-match: *Unknown*, with the raw evidence and **Add rule from this**, which opens the rule form with that evidence
-as an exact pattern; the form shows whether the pattern matches and which rules match the example now.
+match: *Unknown*, with the raw evidence and **Add rule from this**, which opens the rule panel with that evidence
+as an exact pattern (see the rules page above).
 
 Classification runs in the background: a row that changed (a new banner, a new report) is classified within
 seconds, in batches of 500 rows with one read and one write each; a rule change or a vendor-data sync classifies
@@ -1341,7 +1367,7 @@ the AD computer's `operatingSystem` and `operatingSystemVersion` (*Windows 10 En
 | *FreeBSD - release not in the EOL data* | none | the product is known, the release is not (a banner without a release, a release the data lacks): add an admin date or a classification rule that names the release |
 
 For Windows and Windows Server, endoflife.date's end of support is the end of security updates (paid Extended
-Security Updates are not counted). **End-of-life dates set by an admin** (same section) replace the downloaded dates
+Security Updates are not counted). **End-of-life dates set by an admin** (**Settings → Discovery → End-of-life dates**) replace the downloaded dates
 of one product and release - for a support contract that runs longer, or a release the data does not know; the row
 then says *(admin date)*. Override API: `GET /api/v1/discovery/eol-overrides`, `PUT` with
 `{"product", "release", "eolFrom", "eoesFrom", "note"}`, `DELETE /{product}/{release}` (`discovery:read` /
