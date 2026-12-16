@@ -57,6 +57,31 @@ def test_read_sees_manage_changes_settings_and_nodes_do_not_reach_discovery():
     assert requests.put(f"{API}/discovery/probes/settings", headers=manager, timeout=10, json=body).status_code == 200
 
 
+def test_row_actions_and_their_settings_need_manage_and_an_install_command_needs_push():
+    """discovery:read sees the summary, the miss settings and the ignore-rule preview, but changes nothing on a row;
+    discovery:manage changes rows but cannot create an install command (an enrollment token); discovery:push can.
+    An unknown row is 404 after the permission check, never a 403 for those who may."""
+    row = uuid.uuid4()
+    reader = user_with(["discovery:read"])
+    manager = user_with(["discovery:read", "discovery:manage"])
+    pusher = user_with(["discovery:read", "discovery:push"])
+    assert requests.get(f"{API}/discovered/summary", headers=reader, timeout=10).status_code == 200
+    settings = requests.get(f"{API}/discovery/miss-settings", headers=reader, timeout=10)
+    assert settings.status_code == 200
+    assert requests.post(f"{API}/discovery/ignore-rules/preview", headers=reader, timeout=10,
+                         json={"cidr": "10.231.6.0/24"}).status_code == 200
+    writes = [("put", "/discovery/miss-settings", settings.json()), ("post", "/discovered/bulk", {"keys": [f"host:{row}"], "action": "unmanaged"}),
+              ("patch", f"/discovered/host/{row}/unmanaged", {"unmanaged": True}), ("patch", f"/discovered/host/{row}/kind", {"kind": "printer"})]
+    for method, path, body in writes:
+        assert getattr(requests, method)(f"{API}{path}", headers=reader, timeout=10, json=body).status_code == 403, path
+        assert getattr(requests, method)(f"{API}{path}", headers=manager, timeout=10, json=body).status_code != 403, path
+    for who, expected in ((reader, True), (manager, True), (pusher, False)):
+        r = requests.post(f"{API}/discovered/host/{row}/install-request", headers=who, timeout=10, json={"platform": "windows"})
+        assert (r.status_code == 403) == expected, r.status_code
+        r = requests.delete(f"{API}/discovered/host/{row}/install-request", headers=who, timeout=10)
+        assert (r.status_code == 403) == expected, r.status_code
+
+
 @pytest.fixture
 def probing():
     before = requests.get(f"{API}/discovery/probes", headers=ADMIN, timeout=10).json()
