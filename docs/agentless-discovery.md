@@ -30,14 +30,17 @@ does not identify the operating system or authorize installation.
 
 > **Experimental.** AD discovery has not been tested against a real domain yet. It needs:
 >
-> - LDAPS (port 636) on the domain controllers, with a certificate that chains to a public CA or
->   to a CA you add under **Trusted certificates** (an internal CA such as AD CS).
+> - LDAPS (port 636) on the domain controllers, with a certificate Octofleet trusts.
 > - A read account named by its UPN (`svc-octofleet@example.com`). NTLM is not supported.
 >
-> A design for AD discovery that needs neither is coming: an agent on a domain-joined Windows
-> machine reads the directory with its computer account, Kerberos-signed and sealed through
-> ADSI / System.DirectoryServices - no stored password, no LDAPS certificate, no NTLM, and deltas
-> bound to one DC (like ConfigMgr's AD discovery on its site server).
+> The domain controllers can present a certificate from a public CA, from an internal CA (AD CS)
+> or a self-signed one per DC - see [step 3](#step-3-ldaps-on-the-domain-controllers).
+>
+> A design for AD discovery that needs neither LDAPS nor a stored password is proposed in
+> https://github.com/BenediktSchackenberg/octofleet/issues/610: an agent on a domain-joined
+> Windows machine reads the directory with its computer account, Kerberos-signed and sealed
+> through ADSI / System.DirectoryServices - no stored password, no LDAPS certificate, no NTLM, and
+> deltas bound to one DC (like ConfigMgr's AD discovery on its site server).
 
 Setting it up takes four steps.
 
@@ -86,27 +89,95 @@ records which fields changed and whether the password did, never the password).
 
 ### Step 3: LDAPS on the domain controllers
 
-Octofleet connects to port 636 and checks the DC's certificate: it must chain to a public CA (the
-image's CA list) or to a certificate under **Settings → Discovery → Active Directory → Trusted
-certificates**, and name the host you enter (subject alternative name). For a domain with its own
-CA (AD CS), paste that CA's certificate there (PEM; a chain of root and issuing CA is fine). For a
-domain without a CA, paste each DC's self-signed certificate: it is pinned as that DC's trust
-anchor, and the host name is still checked against its DNS names. Each certificate is checked on
-save (a CA, or self-signed with a DNS name; not expired) and listed with its type, subject, host
-names, expiry and SHA-256 fingerprint. From 30 days before it expires it is shown amber, the source
-whose DC uses a pinned certificate says so, and the alert event *AD discovery: trusted certificate
-expires within 30 days* (**Alerts**) is raised once per certificate. Check what a DC presents from the Octofleet server:
+Octofleet connects to port 636 and checks the DC's certificate: it must be trusted - by a public
+CA in the image's CA list, or by a certificate under **Settings → Discovery → Active Directory →
+Trusted certificates** - and it must name the host Octofleet connects to (a DNS subject alternative
+name). Find out which case your domain is from the Octofleet server:
 
 ```bash
 openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -showcerts </dev/null
 ```
 
-- *Connection reset / no peer certificate*: the DC has no certificate for LDAPS. With AD CS, DCs
-  enroll automatically from the *Domain Controller Authentication* or *Kerberos Authentication*
-  template once autoenrollment is on; the DC uses it for LDAPS without a restart.
-- *verify error: unable to get local issuer certificate*: the certificate is from an internal CA.
-  Add the CA certificate under **Trusted certificates** (the last certificate `-showcerts` prints is
-  usually the issuing CA; on the CA itself, `certutil -ca.cert ca.cer` exports it).
+| What `openssl s_client` shows | Case |
+|-------------------------------|------|
+| `Verify return code: 0 (ok)` | (a) public CA - nothing to add |
+| `unable to get local issuer certificate`, issuer is your CA | (b) internal CA (AD CS) |
+| `self-signed certificate` (`verify error:num=18`), issuer = subject | (c) no CA - pin each DC's certificate |
+| `Connection reset by peer`, `no peer certificate available` | The DC has no LDAPS certificate yet: set up (b) or (c) |
+
+Each certificate you paste is checked on save - a CA, or a self-signed certificate with at least
+one DNS name; not expired - and listed with its type, subject, host names, expiry and SHA-256
+fingerprint. From 30 days before it expires it is shown amber, a source whose DC uses an expiring
+pinned certificate says so in its status, and the alert event *AD discovery: trusted certificate
+expires within 30 days* (**Alerts → rules**) is raised once per certificate.
+
+#### (a) A public CA
+
+The DC's certificate was issued by a CA the image trusts (rare for domain controllers). Nothing to
+add; enter the DC names as the certificate carries them.
+
+#### (b) An internal CA (AD CS)
+
+The better way for the long run: the DCs renew their certificates themselves, and one CA
+certificate in Octofleet covers every DC.
+
+1. On the CA, publish a certificate template for DCs: *Kerberos Authentication* (or *Domain
+   Controller Authentication*), with *Autoenroll* allowed for *Domain Controllers*.
+2. Turn on autoenrollment by group policy for the DCs: *Computer Configuration → Policies →
+   Windows Settings → Security Settings → Public Key Policies → Certificate Services Client -
+   Auto-Enrollment*: *Enabled*, with *Renew expired certificates...* and *Update certificates that
+   use certificate templates* ticked. After `gpupdate /force` (or the next refresh) each DC enrolls
+   and uses the certificate for LDAPS without a restart.
+3. Export the issuing CA's certificate - on the CA:
+
+   ```powershell
+   certutil -ca.cert ca.cer
+   certutil -encode ca.cer ca.pem
+   ```
+
+   or from the chain a DC presents (the last certificate `-showcerts` prints is usually the issuing
+   CA; with a root and an issuing CA, paste both):
+
+   ```bash
+   openssl s_client -connect dc01.example.com:636 -showcerts </dev/null
+   ```
+
+4. Paste the PEM text (`-----BEGIN CERTIFICATE-----` ... `-----END CERTIFICATE-----`) under
+   **Trusted certificates** → **Add certificate**.
+
+#### (c) No CA: a self-signed certificate per DC
+
+Without a CA, each DC can get a self-signed certificate that Octofleet pins: it trusts exactly that
+certificate for the names in it. On **each DC**, in PowerShell as administrator:
+
+```powershell
+$fqdn = ("$env:COMPUTERNAME.$env:USERDNSDOMAIN").ToLower()
+$cert = New-SelfSignedCertificate -DnsName $fqdn, $env:COMPUTERNAME -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(2) -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.1")
+Export-Certificate -Cert $cert -FilePath "C:\Windows\Temp\$fqdn.cer" | Out-Null
+Import-Certificate -FilePath "C:\Windows\Temp\$fqdn.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+certutil -encode "C:\Windows\Temp\$fqdn.cer" "C:\Windows\Temp\$fqdn.pem"
+"dn:`nchangetype: modify`nadd: renewServerCertificate`nrenewServerCertificate: 1`n-" | Set-Content C:\Windows\Temp\renew.ldf
+ldifde -i -f C:\Windows\Temp\renew.ldf
+```
+
+What it does: a certificate for the DC's FQDN and short name with the *Server Authentication*
+purpose and a private key that cannot be exported, valid two years; the DC trusts it itself (its
+*Trusted Root* store, which LDAPS needs to pick it), `C:\Windows\Temp\<fqdn>.pem` is the public
+part to paste, and `renewServerCertificate` makes the DC use it for LDAPS without a restart.
+
+Then paste the content of `<fqdn>.pem` under **Trusted certificates** (one per DC). Octofleet shows
+the DC names, issuer = subject (self-signed), expiry and fingerprint; compare the fingerprint with
+`certutil -dump C:\Windows\Temp\<fqdn>.cer` (*Cert Hash(sha256)*) on the DC.
+
+Check from the Octofleet server: `openssl s_client -connect dc01.example.com:636 -showcerts
+</dev/null` now shows the DC's name as subject and issuer and `self-signed certificate`; a
+**Preview** of the source then gets to the bind.
+
+**Renewal**: before the certificate expires (Octofleet warns from 30 days before), run the same
+script on the DC again, paste the new `<fqdn>.pem`, check a Preview, then delete the old
+certificate in Octofleet and on the DC (`Cert:\LocalMachine\My` and `Cert:\LocalMachine\Root`,
+by its thumbprint). Pinned certificates are the workaround for a domain without a CA: with more
+than a few DCs, or for the long run, set up (b) - one CA certificate, renewal by autoenrollment.
 
 ### Step 4: the AD source
 
@@ -159,16 +230,21 @@ A failed Preview, account **Test** or scan says what failed (the scan's message 
 | `no domain controller answered (dc01: ...; dc02: ...)` | Every DC failed; the reason per DC follows the same rows as below. |
 | `<host> cannot be resolved (DNS)` | The backend container cannot resolve the name: use the FQDN, check the server's DNS. |
 | `LDAPS port 636 not reachable on <host>` | Firewall between server and DC, or LDAPS not listening. |
-| `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS` | The DC has no LDAPS certificate (step 3). |
+| `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS` | The DC has no LDAPS certificate: step 3 (b) or (c). |
 | `certificate not trusted (issuer: ...) - add the CA that issued it under Trusted certificates` | The certificate is from an internal CA that is not added yet, or the chain is incomplete: add the issuer named in the message. |
 | `certificate not trusted (self-signed: ...) - paste this DC's certificate under Trusted certificates` | The DC has a self-signed certificate that is not pinned yet, or it was renewed: paste the current one. |
 | `Not a CA and not self-signed: ... (issued by ...) - add the CA that issued it instead` (on save) | A DC certificate from a CA was pasted: add the CA named in the message. |
 | `The self-signed certificate ... names no host` (on save) | The certificate has no DNS name to check the host against: create it with `-DnsName`. |
 | `Expired on <date>: ...` (on save) | Renew the certificate first. |
 | `host name does not match the certificate (...)` | Enter the name the certificate carries (shown in the message), not an IP address or alias. |
-| `certificate expired on ...` | Renew the DC's certificate. |
+| `certificate expired on ...` | Renew the DC's certificate (step 3 (b): autoenrollment; (c): run the script again and paste the new one). |
+| `TLS handshake with <host>:636 timed out` / `failed (...)` | Something between server and DC (a TLS-inspecting firewall) or an old TLS version on the DC. |
 | `bind failed: invalid credentials` | Wrong UPN or password; **Edit** the account. |
 | `bind failed: the account is locked out / disabled / password has expired` | Fix the account in AD. |
+| `bind failed: the domain controller requires a stronger authentication (signing or channel binding)` | LDAP channel binding is set to *Always* on the DC and the TLS session does not carry it: set *Domain controller: LDAP server channel binding token requirements* to *When supported*. |
+| `the account may not read this base DN` | The read account lacks read access there (a restricted OU): grant *Read* on it. |
+| `LDAP search failed (...)` | The DC refused the search for another reason (named in brackets). |
+| `AD credential is missing` | The source's read account was deleted: add one and pick it in the source. |
 | `base DN not found: <DN>` | Typo in a base DN, or it is in another domain. |
 | `invalid LDAP filter` | Check brackets and operators of the additional filter. |
 | `Use user@domain ...; NTLM (EXAMPLE\user) is not supported` | Enter the account's UPN. |
