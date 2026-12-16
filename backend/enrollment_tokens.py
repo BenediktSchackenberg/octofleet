@@ -5,7 +5,6 @@ import secrets
 
 from fastapi import HTTPException
 
-
 HEADER = "X-Enrollment-Token"
 
 

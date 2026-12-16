@@ -132,6 +132,8 @@ async def update_role(
             raise HTTPException(400, "Cannot modify system roles")
         _check_role_permissions(role, user)
         if data.name in ROLE_PERMISSIONS:
+            if not user.is_superuser:
+                raise HTTPException(403, "Cannot claim a built-in role name")
             raise HTTPException(409, "A built-in role has this name")
         _check_role_permissions({
             "name": data.name if data.name is not None else role["name"],
@@ -204,8 +206,6 @@ async def create_scope(
     target_uuid = parse_uuid(data.user_id, "user_id")
     group_uuid = parse_uuid(data.group_id, "group_id") if data.group_id else None
     async with db.acquire() as conn, conn.transaction():
-        if not await _scopes_available(conn):
-            raise HTTPException(501, SCOPES_UNAVAILABLE)
         role = await conn.fetchrow(
             "SELECT name, permissions FROM roles WHERE id = $1 FOR UPDATE", role_uuid
         )
@@ -213,6 +213,8 @@ async def create_scope(
             raise HTTPException(404, "Role not found")
         _check_role_permissions(role, user)
         await assert_manageable_user(conn, target_uuid, user)
+        if not await _scopes_available(conn):
+            raise HTTPException(501, SCOPES_UNAVAILABLE)
         try:
             row = await conn.fetchrow(
                 """INSERT INTO role_scopes (user_id, role_id, group_id, created_by)
@@ -244,14 +246,14 @@ async def delete_scope(
     role_uuid = parse_uuid(role_id, "role_id")
     scope_uuid = parse_uuid(scope_id, "scope_id")
     async with db.acquire() as conn, conn.transaction():
-        if not await _scopes_available(conn):
-            raise HTTPException(501, SCOPES_UNAVAILABLE)
         role = await conn.fetchrow(
             "SELECT name, permissions FROM roles WHERE id = $1 FOR UPDATE", role_uuid
         )
         if not role:
             raise HTTPException(404, "Role not found")
         _check_role_permissions(role, user)
+        if not await _scopes_available(conn):
+            raise HTTPException(501, SCOPES_UNAVAILABLE)
         target = await conn.fetchval(
             "SELECT user_id FROM role_scopes WHERE id = $1 AND role_id = $2 FOR UPDATE",
             scope_uuid, role_uuid

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 
@@ -97,7 +98,7 @@ export default function DiscoverySettingsPage() {
       <div className="grid gap-3 md:grid-cols-2">
         {field(t("discovery.name"), name, setName)}
         <label className="text-sm">{t("discovery.type")}<select className="mt-1 w-full rounded border bg-background p-2" value={kind} onChange={e => setKind(e.target.value)}>
-          <option value="ad">AD / LDAPS</option><option value="ssh">SSH</option><option value="winrm">WinRM HTTPS</option>
+          <option value="ad">AD / LDAPS</option><option value="ssh">SSH</option><option value="winrm">WinRM HTTPS</option>{/* i18n-ignore: protocol names */}
         </select></label>
         {field(t("discovery.username"), username, setUsername)}
         {field(t("discovery.password"), password, setPassword, "password")}
@@ -137,7 +138,7 @@ export default function DiscoverySettingsPage() {
         {previewCount !== null && <span className="text-sm" role="status">{t("discovery.previewCount")}: {previewCount}</span>}</div>
       {sources.map(s => <div key={s.id} className="flex flex-wrap justify-between gap-2 border-t pt-2 text-sm">
         <div><strong>{s.name}</strong> · {s.host} · {s.enabled ? t("discovery.enabled") : t("discovery.disabled")}
-          <p className="text-muted-foreground">{s.base_dns.join(", ")} · {s.running ? t("discovery.running") : s.last_run_at ? new Date(s.last_run_at).toLocaleString() : t("discovery.never")}{s.last_error && ` · ${s.last_error}`}</p></div>
+          <p className="text-muted-foreground">{s.base_dns.join(", ")} · {s.running ? t("discovery.running") : s.last_run_at ? formatDateTime(s.last_run_at) : t("discovery.never")}{s.last_error && ` · ${s.last_error}`}</p></div>
         <div className="flex gap-2"><Button size="sm" variant="outline" onClick={async () => { if (await apiClient.patch(`/discovery/sources/${s.id}`, { enabled: !s.enabled })) await reload(); }}>{s.enabled ? t("discovery.disable") : t("discovery.enable")}</Button>
           <Button size="sm" variant="outline" onClick={async () => { if (await apiClient.post(`/discovery/sources/${s.id}/scan`, {})) await reload(); }}>{t("discovery.scan")}</Button>
           <Button size="sm" variant="outline" onClick={async () => { if (await apiClient.delete(`/discovery/sources/${s.id}`)) await reload(); }}>{t("discovery.delete")}</Button></div>
