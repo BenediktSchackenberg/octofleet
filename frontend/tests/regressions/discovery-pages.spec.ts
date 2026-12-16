@@ -73,6 +73,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
     if (path.endsWith('/discovery/data-sources')) return json(route, { oui: ouiSnapshot });
     if (path.endsWith('/discovery/rules')) return json(route, ruleList);
+    if (path.endsWith('/discovery/ignore-rules')) return json(route, { rules: [ignoreRule] });
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
@@ -87,7 +88,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
   // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Status', 'Reference data', 'Classification rules', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+    ['Status', 'Reference data', 'Classification rules', 'Ignore rules', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   // the snapshot in use, and why: the sync failed
   await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
     /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
@@ -105,7 +106,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
-  await expect(page.getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
+  await expect(page.locator('section[data-testid="discovery-probes"]').getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
   await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div')).toHaveText(
     ['58 computers - full scan, 10 s', 'dc02.example.com - 3 new, 1 removed']);
   await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
@@ -215,6 +216,8 @@ const adminRule = { id: '00000000-0000-0000-0000-0000000000a1', origin: 'admin',
   osProduct: null, osRelease: null };
 const shippedRule = { ...adminRule, id: '00000000-0000-0000-0000-0000000000a2', origin: 'shipped', pattern: '^SSH-2\\.0-mpSSH',
   kind: 'bmc', name: 'HPE iLO (mpSSH)' };
+const ignoreRule = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example lab', enabled: true, cidr: '10.50.0.0/16',
+  namePattern: 'lab-*', kind: null, source: 'neighbor' };
 const ruleList = { rules: [adminRule, shippedRule], kinds: ['linux', 'appliance', 'bmc', 'unknown'], evidence: ['ssh_banner', 'pxe_model'] };
 
 async function holdBack(page: import('@playwright/test').Page, answers: Record<string, unknown>) {
@@ -248,10 +251,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
     '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
+    '/discovery/ignore-rules': { rules: [ignoreRule] },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-rules']) {
+    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-rules', 'discovery-ignore-rules']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -263,6 +267,8 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
   await expect(page.getByTestId(`discovery-rule-${adminRule.id}`)).toContainText('Example appliances');
   await expect(page.getByTestId(`discovery-rule-${shippedRule.id}`)).toContainText('Shipped');
+  await expect(page.getByTestId(`discovery-ignore-rule-${ignoreRule.id}`)).toContainText(
+    'Example labin 10.50.0.0/16, named lab-*, seen by Neighbor');
   // no method has run yet: that is a real empty state, shown only after the answer
   expect(await emptySeen(page)).toEqual(['discovery-status-empty']);
 });
@@ -480,4 +486,29 @@ test('discovery settings: "Add rule from this" starts the rule form from the evi
   await form.getByRole('button', { name: 'Add rule' }).click();
   await expect.poll(() => posted).toEqual([{ evidence: 'ssh_banner', pattern: '^SSH-2\\.0-OpenSSH_9\\.9$', kind: 'appliance',
     confidence: 'high', name: 'Example appliances', osName: null }]);
+});
+
+test('discovered: a row hidden by an ignore rule names the rule and has no Restore', async ({ page }) => {
+  const byRule = { ...row, push: null, ignored: true, ignored_rule: { id: ignoreRule.id, name: 'Example lab' } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [byRule], total: 1 }));
+  await page.goto('/discovered?ignored=1');
+  const shown = page.getByTestId(`discovered-row-${row.key}`);
+  await expect(shown.getByTestId('discovered-ignored')).toHaveText('ignored by rule Example lab');
+  await expect(shown.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+});
+
+test('discovery settings: an ignore rule needs a condition and is sent with what was set', async ({ page }) => {
+  const posted: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/ignore-rules'), (route) => {
+    if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return json(route, ignoreRule, 201); }
+    return json(route, { rules: [] });
+  });
+  await page.goto('/settings/discovery');
+  const form = page.getByTestId('discovery-ignore-rule-form');
+  await form.getByLabel('Name', { exact: true }).fill('Example lab');
+  await expect(form.getByRole('button', { name: 'Add ignore rule' })).toBeDisabled();
+  await form.getByLabel('Subnet').fill('10.50.0.0/16');
+  await form.getByLabel('Kind').selectOption('printer');
+  await form.getByRole('button', { name: 'Add ignore rule' }).click();
+  await expect.poll(() => posted).toEqual([{ name: 'Example lab', cidr: '10.50.0.0/16', namePattern: null, kind: 'printer', source: null }]);
 });

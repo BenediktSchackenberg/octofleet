@@ -28,6 +28,7 @@ export type DiscoveredRow = {
     ssh?: { status: string; banner?: string } };
   push: PushJob | null;
   vendor: { vendor?: string; local?: boolean } | null;
+  ignored_rule: { id: string; name: string } | null;
   kind: string | null; kind_confidence: string | null;
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
     evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
@@ -198,7 +199,8 @@ export default function DiscoveredPage() {
               <TableRow key={row.key} data-testid={`discovered-row-${row.key}`}>
                 <TableCell className="font-medium">{name(row)}
                   {row.stale && <span className="ml-2 text-xs"><StateText tone="warn">{d("stale")}</StateText></span>}
-                  {row.ignored && <span className="ml-2 text-xs text-muted-foreground">{d("ignored")}</span>}
+                  {row.ignored && <span className="ml-2 text-xs text-muted-foreground" data-testid="discovered-ignored">
+                    {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
                   {(row.manufacturer || row.model) &&
                     <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
@@ -239,7 +241,7 @@ export default function DiscoveredPage() {
                       : <Button size="sm" onClick={() => startInstall(row)}>{d("install")}</Button>)}
                     {canWrite && row.origin === "pxe" && row.pxe_status === "discovered" &&
                       <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
-                    {canWrite && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
+                    {canWrite && !row.ignored_rule && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
                       {row.ignored ? d("restore") : d("ignore")}</Button>}
                     {canWrite && row.origin === "pxe" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
                       onClick={() => void remove(row)}>{t("common.delete")}</Button>}

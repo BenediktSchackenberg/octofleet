@@ -41,6 +41,17 @@ SCHEMA = (
     "ALTER TABLE discovery_hosts ALTER COLUMN first_seen SET DEFAULT now()",
     # the newest push job of a host (the row's inline install state)
     "CREATE INDEX IF NOT EXISTS client_push_jobs_host_idx ON client_push_jobs (host_id, created_at DESC)",
+    # admin ignore rules: every condition set must match (CIDR, name pattern, kind, source)
+    """CREATE TABLE IF NOT EXISTS discovery_ignore_rules (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        name text NOT NULL DEFAULT '',
+        enabled boolean NOT NULL DEFAULT true,
+        cidr cidr,
+        name_pattern text,
+        kind text,
+        source text,
+        created_by text, created_at timestamptz NOT NULL DEFAULT now(),
+        CHECK (cidr IS NOT NULL OR name_pattern IS NOT NULL OR kind IS NOT NULL OR source IS NOT NULL))""",
 )
 
 
@@ -115,6 +126,32 @@ ROWS = f"""
      WHERE {_no_agent('NULL::text', 'ds.hostname', PXE_MAC, 'ds.ip_address')}
 """
 
+# an enabled ignore rule that matches the row (all its conditions): the row counts as ignored and names the rule
+IGNORE_RULE = """(
+    SELECT jsonb_build_object('id', ir.id, 'name', ir.name) FROM ignore_rule ir
+     WHERE (ir.cidr IS NULL OR (pg_input_is_valid(r.ip, 'inet') AND r.ip::inet <<= ir.cidr))
+       AND (ir.name_like IS NULL OR lower(r.hostname) LIKE ir.name_like OR lower(r.fqdn) LIKE ir.name_like
+            OR lower(r.details->'ptr'->>'name') LIKE ir.name_like)
+       AND (ir.kind IS NULL OR COALESCE(r.kind, 'unknown') = ir.kind)
+       AND (ir.source IS NULL OR r.source = ir.source)
+     ORDER BY ir.created_at LIMIT 1)"""
+IGNORE_RULES = """ignore_rule AS MATERIALIZED (
+        SELECT id, name, cidr, kind, source, created_at,
+               replace(replace(replace(replace(replace(lower(name_pattern), '\\', '\\\\'), '%', '\\%'), '_', '\\_'), '*', '%'), '?', '_') AS name_like
+          FROM discovery_ignore_rules WHERE enabled)"""
+
+
+def rows_sql(with_rules: bool) -> str:
+    """The rows, ignored by their own flag or by an ignore rule; the rules are only looked at when there are any"""
+    if not with_rules:
+        return f"SELECT r.*, NULL::jsonb AS ignored_rule FROM ({ROWS}) r"
+    return f"""SELECT r.origin, r.id, r.source, r.source_id, r.object_guid, r.hostname, r.fqdn, r.mac, r.ip, r.os_name,
+                      r.ou, r.last_logon, r.pwd_last_set, r.first_seen, r.last_seen,
+                      r.ignored OR m.rule IS NOT NULL AS ignored, r.details, r.stale, r.pxe_status, r.manufacturer,
+                      r.model, r.kind, r.kind_confidence, r.classification, m.rule AS ignored_rule
+                 FROM ({ROWS}) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
+
+
 def filters(source, os_name, ou, search, kind=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything)"""
     conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
@@ -178,6 +215,7 @@ def row_out(row) -> dict:
     out["details"] = _json(row["details"]) or {}
     out["push"] = _json(row["push"])
     out["classification"] = _json(row["classification"])
+    out["ignored_rule"] = _json(row["ignored_rule"])
     # the MAC's vendor from the IEEE registry (in memory), or {"local": true} for a randomised/virtual MAC
     out["vendor"] = oui.lookup(row["mac"])
     out["id"] = str(row["id"])
@@ -204,9 +242,13 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset}
     where = filters(source, os_name, ou, search, kind)
-    count_sql, count_args = bind(f"WITH {AGENTS} SELECT count(*) FROM ({ROWS}) r {where}", values)
+    async with db.acquire() as conn:
+        with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
+    ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
+    rows = rows_sql(with_rules)
+    count_sql, count_args = bind(f"WITH {ctes} SELECT count(*) FROM ({rows}) r {where}", values)
     page_sql, page_args = bind(f"""
-        WITH {AGENTS}, page AS (SELECT r.* FROM ({ROWS}) r {where}
+        WITH {ctes}, page AS (SELECT r.* FROM ({rows}) r {where}
                                 ORDER BY r.last_seen DESC, r.id LIMIT @limit OFFSET @offset)
         SELECT r.*, {SOURCES_OF} AS sources, {PUSH_OF} AS push FROM page r
          ORDER BY r.last_seen DESC, r.id""", values)
@@ -242,6 +284,89 @@ async def ignore_row(origin: str, row_id: UUID, body: IgnoreBody, db: asyncpg.Po
         await log_audit(conn, user.id, "discovered.ignore", "discovered", f"{origin}:{row_id}",
                         {"ignored": body.ignored})
     return {"key": f"{origin}:{row_id}", "ignored": body.ignored}
+
+
+# --- ignore rules (Settings -> Discovery -> Ignore rules) ------------------------------------------------------------
+
+def ignore_rule_out(row) -> dict:
+    return {"id": str(row["id"]), "name": row["name"], "enabled": row["enabled"], "cidr": str(row["cidr"]) if row["cidr"] else None,
+            "namePattern": row["name_pattern"], "kind": row["kind"], "source": row["source"],
+            "createdBy": row["created_by"], "createdAt": row["created_at"]}
+
+
+class IgnoreRuleBody(BaseModel):
+    name: str = Field(default="", max_length=200)
+    cidr: str | None = Field(default=None, max_length=50)
+    namePattern: str | None = Field(default=None, max_length=200)
+    kind: str | None = None
+    source: str | None = None
+    enabled: bool = True
+
+
+def check_ignore_rule(body: IgnoreRuleBody) -> dict:
+    import ipaddress
+    values = {"cidr": (body.cidr or "").strip() or None, "name_pattern": (body.namePattern or "").strip() or None,
+              "kind": body.kind or None, "source": body.source or None}
+    if not any(values.values()):
+        raise HTTPException(400, "Set at least one condition: subnet, name pattern, kind or source")
+    if values["cidr"]:
+        try:
+            values["cidr"] = str(ipaddress.ip_network(values["cidr"], strict=False))
+        except ValueError:
+            raise HTTPException(400, "cidr: a subnet such as 10.20.0.0/16") from None
+    if values["kind"] and values["kind"] not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if values["source"] and values["source"] not in SOURCES:
+        raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
+    return values
+
+
+@router.get("/discovery/ignore-rules")
+async def list_ignore_rules(db: asyncpg.Pool = Depends(get_db),
+                            _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM discovery_ignore_rules ORDER BY created_at")
+    return {"rules": [ignore_rule_out(r) for r in rows]}
+
+
+@router.post("/discovery/ignore-rules", status_code=201)
+async def create_ignore_rule(body: IgnoreRuleBody, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    values = check_ignore_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            INSERT INTO discovery_ignore_rules (name, enabled, cidr, name_pattern, kind, source, created_by)
+            VALUES ($1, $2, $3::cidr, $4, $5, $6, $7) RETURNING *""",
+            body.name, body.enabled, values["cidr"], values["name_pattern"], values["kind"], values["source"], user.username)
+        await log_audit(conn, user.id, "discovery_ignore_rule.create", "discovery_ignore_rule", str(row["id"]),
+                        {k: v for k, v in values.items() if v})
+    return ignore_rule_out(row)
+
+
+@router.put("/discovery/ignore-rules/{rule_id}")
+async def update_ignore_rule(rule_id: UUID, body: IgnoreRuleBody, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    values = check_ignore_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            UPDATE discovery_ignore_rules SET name = $2, enabled = $3, cidr = $4::cidr, name_pattern = $5, kind = $6, source = $7
+             WHERE id = $1 RETURNING *""",
+            rule_id, body.name, body.enabled, values["cidr"], values["name_pattern"], values["kind"], values["source"])
+        if row is None:
+            raise HTTPException(404, "Ignore rule not found")
+        await log_audit(conn, user.id, "discovery_ignore_rule.update", "discovery_ignore_rule", str(rule_id),
+                        {**{k: v for k, v in values.items() if v}, "enabled": body.enabled})
+    return ignore_rule_out(row)
+
+
+@router.delete("/discovery/ignore-rules/{rule_id}")
+async def delete_ignore_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        if await conn.fetchval("DELETE FROM discovery_ignore_rules WHERE id = $1 RETURNING id", rule_id) is None:
+            raise HTTPException(404, "Ignore rule not found")
+        await log_audit(conn, user.id, "discovery_ignore_rule.delete", "discovery_ignore_rule", str(rule_id), {})
+    return {"deleted": str(rule_id)}
 
 
 # --- classification rules (Settings -> Discovery -> Classification rules) ------------------------------------------

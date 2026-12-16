@@ -7878,6 +7878,28 @@
       "switchOff": "Switch off",
       "switchOn": "Switch on",
       "confirmDelete": "Delete the rule {name}? The devices it classified are classified again."
+    },
+    "ignoredByRule": "ignored by rule {name}",
+    "ignoreRules": {
+      "title": "Ignore rules",
+      "note": "Devices that match every condition of a rule count as ignored in Fleet → Discovered: hidden unless \"Show ignored\", where they name the rule. Use them for networks and devices nobody should install on or be asked about: a lab subnet, guest Wi-Fi, printers, or medical and OT equipment.",
+      "add": "Add ignore rule",
+      "name": "Name",
+      "namePlaceholder": "Lab network",
+      "cidr": "Subnet",
+      "pattern": "Name pattern",
+      "patternHelp": "Host name, FQDN or reverse DNS name; * any text, ? one character.",
+      "anyKind": "Any kind",
+      "anySource": "Any source",
+      "addButton": "Add ignore rule",
+      "none": "No ignore rules.",
+      "conditions": "Conditions",
+      "unnamed": "(no name)",
+      "inSubnet": "in {cidr}",
+      "named": "named {pattern}",
+      "ofKind": "kind {kind}",
+      "fromSource": "seen by {source}",
+      "confirmDelete": "Delete the ignore rule {name}? The devices it hid appear again."
     }
   },
   "enrollment": {

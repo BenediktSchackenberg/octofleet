@@ -7878,6 +7878,28 @@
       "switchOff": "Ausschalten",
       "switchOn": "Einschalten",
       "confirmDelete": "Regel {name} löschen? Die damit eingeordneten Geräte werden neu eingeordnet."
+    },
+    "ignoredByRule": "ignoriert durch Regel {name}",
+    "ignoreRules": {
+      "title": "Ignorierregeln",
+      "note": "Geräte, die alle Bedingungen einer Regel erfüllen, gelten in Fleet → Entdeckt als ignoriert: ausgeblendet außer bei \"Ignorierte zeigen\", wo sie die Regel nennen. Für Netze und Geräte, auf denen niemand installieren oder nach denen niemand gefragt werden soll: ein Labornetz, Gäste-WLAN, Drucker oder Medizin- und OT-Geräte.",
+      "add": "Ignorierregel hinzufügen",
+      "name": "Name",
+      "namePlaceholder": "Labornetz",
+      "cidr": "Subnetz",
+      "pattern": "Namensmuster",
+      "patternHelp": "Hostname, FQDN oder Reverse-DNS-Name; * beliebiger Text, ? ein Zeichen.",
+      "anyKind": "Jede Art",
+      "anySource": "Jede Quelle",
+      "addButton": "Ignorierregel hinzufügen",
+      "none": "Keine Ignorierregeln.",
+      "conditions": "Bedingungen",
+      "unnamed": "(ohne Namen)",
+      "inSubnet": "in {cidr}",
+      "named": "Name {pattern}",
+      "ofKind": "Art {kind}",
+      "fromSource": "gesehen von {source}",
+      "confirmDelete": "Ignorierregel {name} löschen? Die damit ausgeblendeten Geräte erscheinen wieder."
     }
   },
   "enrollment": {

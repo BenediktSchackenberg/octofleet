@@ -27,6 +27,14 @@ address of the node's adapters) are left out.
   entries. The filters are kept in the URL.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
   *ignored*.
+- **Ignore rules** (**Settings → Discovery → Ignore rules**) hide every row that matches all the conditions a rule
+  sets: a subnet (`10.50.0.0/16`), a name pattern (`lab-*`, `?` one character, case-insensitive; matched against
+  host name, FQDN and reverse DNS name), a kind and the method that saw the row. Use them for a lab network, guest
+  Wi-Fi, printers, or medical and OT equipment nobody should install on. Under **Show ignored** such a row says
+  *ignored by rule Example lab* and has no **Restore** (switch the rule off or delete it). The rules hide rows; they
+  do not stop a method from seeing the devices. The list only looks at the rules when one is enabled; with three
+  rules a page of 55,000 rows takes about 0.15 s longer. API: `GET`/`POST /api/v1/discovery/ignore-rules`,
+  `PUT`/`DELETE /{id}` (`settings:read` / `settings:write`, changes audited).
 - **Install agent** (client push, `nodes:push`) queues an installation with an SSH installation account
   (with several accounts, pick one). The row shows the installation's state, step, attempt and error inline,
   with **Approve SSH host key** and **Retry now** where they apply. A PXE row has **Provision** instead.

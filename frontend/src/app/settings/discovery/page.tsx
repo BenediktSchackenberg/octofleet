@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, Database, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
+import { Activity, Database, EyeOff, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -18,6 +18,7 @@ import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
 import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
+import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
 import { EXAMPLES } from "@/components/discovery/examples";
@@ -54,10 +55,11 @@ export default function DiscoverySettingsPage() {
   const [status, setStatus] = useState<Loaded<MethodStatus[]>>(LOADING);
   const [dataSources, setDataSources] = useState<Loaded<DataSources>>(LOADING);
   const [rules, setRules] = useState<Loaded<Rules>>(LOADING);
+  const [ignoreRules, setIgnoreRules] = useState<Loaded<{ rules: IgnoreRule[] }>>(LOADING);
 
   // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
   const reload = async () => {
-    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList] = await Promise.all([
+    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList, ignoreList] = await Promise.all([
       load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials),
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
       load("/groups", (r: { groups: Group[] }) => r.groups),
@@ -68,8 +70,10 @@ export default function DiscoverySettingsPage() {
       load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods),
       load("/discovery/data-sources", (r: DataSources) => r),
       load("/discovery/rules", (r: Rules) => r),
+      load("/discovery/ignore-rules", (r: { rules: IgnoreRule[] }) => r),
     ]);
     setRules(ruleList);
+    setIgnoreRules(ignoreList);
     setStatus(methods);
     setDataSources(data);
     setCertificates(trusted);
@@ -118,6 +122,11 @@ export default function DiscoverySettingsPage() {
         <Section title={t("discovered.rules.title")} icon={Tags} testId="discovery-rules-section">
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.rules.note")}</p>
           <RulesBlock rules={rules} canEdit={canEdit} onChanged={reload} />
+        </Section>
+
+        <Section title={t("discovered.ignoreRules.title")} icon={EyeOff} testId="discovery-ignore-rules-section">
+          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.ignoreRules.note")}</p>
+          <IgnoreRulesBlock rules={ignoreRules} canEdit={canEdit} onChanged={reload} />
         </Section>
 
         <Section title={d("passive")} icon={Network} testId="discovery-neighbors">

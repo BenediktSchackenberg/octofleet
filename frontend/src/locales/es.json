@@ -7878,6 +7878,28 @@
       "switchOff": "Desactivar",
       "switchOn": "Activar",
       "confirmDelete": "¿Eliminar la regla {name}? Los dispositivos que clasificó se vuelven a clasificar."
+    },
+    "ignoredByRule": "ignorado por la regla {name}",
+    "ignoreRules": {
+      "title": "Reglas de omisión",
+      "note": "Los dispositivos que cumplen todas las condiciones de una regla se consideran ignorados en Flota → Descubiertos: ocultos salvo con \"Mostrar ignorados\", donde indican la regla. Úselas para redes y dispositivos en los que nadie debe instalar ni ser consultado: una red de laboratorio, Wi-Fi de invitados, impresoras o equipos médicos y OT.",
+      "add": "Añadir regla de omisión",
+      "name": "Nombre",
+      "namePlaceholder": "Red de laboratorio",
+      "cidr": "Subred",
+      "pattern": "Patrón de nombre",
+      "patternHelp": "Nombre de host, FQDN o nombre DNS inverso; * cualquier texto, ? un carácter.",
+      "anyKind": "Cualquier tipo",
+      "anySource": "Cualquier origen",
+      "addButton": "Añadir regla de omisión",
+      "none": "No hay reglas de omisión.",
+      "conditions": "Condiciones",
+      "unnamed": "(sin nombre)",
+      "inSubnet": "en {cidr}",
+      "named": "nombre {pattern}",
+      "ofKind": "tipo {kind}",
+      "fromSource": "visto por {source}",
+      "confirmDelete": "¿Eliminar la regla de omisión {name}? Los dispositivos que ocultaba vuelven a aparecer."
     }
   },
   "enrollment": {
