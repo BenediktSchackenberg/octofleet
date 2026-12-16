@@ -6,6 +6,8 @@ Evidence (all collected without extra traffic, or by the opt-in fingerprint):
   oui_vendor   the MAC's vendor from the IEEE registry ("Super Micro Computer, Inc.")
   mac_prefix   the MAC's first 6 hex digits ("005056"), also for locally administered MACs (KVM's 525400)
   ad_os        the AD computer object's operatingSystem ("Windows Server 2019 Standard")
+  ad_spn       the service classes of its servicePrincipalName values ("HOST", "MSClusterVirtualServer")
+  ad_description  its description, kept only when it is a failover cluster's own text (agentless_discovery.ad_flags)
   service      what answered the probe ("ssh", "winrm")
   pxe_vendor / pxe_model   what a PXE-booted system reported (manufacturer, model)
   (fingerprint, Part of the opt-in fingerprinting: open_port, http_title, http_server, redfish, tls_subject,
@@ -38,11 +40,17 @@ import oui
 
 log = logging.getLogger("octofleet.discovery_classify")
 
-KINDS = ("linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "computer", "unknown")
+KINDS = ("linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "computer",
+         "cluster", "unknown")
 # the more specific kind wins a tie
-SPECIFIC = ("vm", "bmc", "printer", "switch", "storage", "hypervisor", "windows", "linux", "computer", "appliance", "unknown")
-EVIDENCE = ("ssh_banner", "ptr", "oui_vendor", "mac_prefix", "ad_os", "service", "pxe_vendor", "pxe_model",
-            "open_port", "http_title", "http_server", "redfish", "tls_subject", "tls_issuer", "snmp_descr", "snmp_object_id")
+SPECIFIC = ("cluster", "vm", "bmc", "printer", "switch", "storage", "hypervisor", "windows", "linux", "computer",
+            "appliance", "unknown")
+# a kind that a shipped high-confidence rule decides on its own, whatever else votes: a failover cluster's name object
+# (CNO/VCO) runs no operating system of its own, so "AD: Windows Server" must not outvote it
+DECISIVE = ("cluster",)
+EVIDENCE = ("ssh_banner", "ptr", "oui_vendor", "mac_prefix", "ad_os", "ad_spn", "ad_description", "service",
+            "pxe_vendor", "pxe_model", "open_port", "http_title", "http_server", "redfish", "tls_subject", "tls_issuer",
+            "snmp_descr", "snmp_object_id")
 WEIGHT = {"high": 3, "medium": 2, "low": 1}
 LEVEL = {3: "high", 2: "medium", 1: "low"}
 BATCH = 500
@@ -121,6 +129,10 @@ SHIPPED: list[Rule] = [
     _shipped("ad-windows", "ad_os", r"^Windows (7|8|10|11)", "windows", "high", "AD: Windows client", "Windows", "windows"),
     _shipped("ad-linux", "ad_os", r"Linux|Ubuntu|Red Hat|CentOS|Rocky|AlmaLinux|SUSE|Debian", "linux", "high", "AD: Linux"),
     _shipped("ad-netapp", "ad_os", r"NetApp|Data ONTAP|OnTap", "storage", "high", "AD: NetApp storage"),
+    _shipped("ad-cluster-spn", "ad_spn", r"^MSClusterVirtualServer$", "cluster", "high",
+             "AD: failover cluster name object (CNO/VCO), MSClusterVirtualServer SPN"),
+    _shipped("ad-cluster-description", "ad_description", r"Failover cluster virtual network name", "cluster", "high",
+             "AD: failover cluster virtual network name (VCO), its description"),
     # MAC prefixes of virtual NICs
     *[_shipped(f"mac-vm-{prefix}", "mac_prefix", f"^{prefix}$", "vm", "high", f"{name} virtual NIC") for prefix, name in VM_PREFIXES.items()],
     # MAC vendors
@@ -440,9 +452,9 @@ def evidence_of(rows: list[dict]) -> list[dict]:  # noqa: C901
             _add(items, "service", details.get("service"))
         if row.get("source") == "ad":
             _add(items, "ad_os", row.get("os_name"))
-        for name in (row.get("hostname"), row.get("fqdn")):
-            _add(items, "name", name.lower() if isinstance(name, str) else None)
-        _add(items, "ttl", details.get("ttl"))
+            for spn_class in details.get("spnClasses") or []:
+                _add(items, "ad_spn", spn_class)
+            _add(items, "ad_description", details.get("clusterDescription"))
         if row.get("manufacturer"):
             _add(items, "pxe_vendor", row.get("manufacturer"))
         if row.get("model"):
@@ -483,8 +495,11 @@ def classify(evidence: list[dict], rules: list[Rule]) -> dict:
             votes[rule.kind] = votes.get(rule.kind, 0) + WEIGHT[weight_name(rule, item)]
     if admin is not None:
         rule, _, match = admin
-        return _with_type_os({"kind": rule.kind, "confidence": rule.confidence, "os": os_of(rule, match, matched),
-                              "evidence": out_evidence, "by": "admin"}, evidence)
+        return {"kind": rule.kind, "confidence": rule.confidence, "os": os_of(rule, match, matched),
+                "evidence": out_evidence, "by": "admin"}
+    decisive = next((rule for rule, _, _ in matched if rule.kind in DECISIVE and rule.confidence == "high"), None)
+    if decisive is not None:
+        return {"kind": decisive.kind, "confidence": "high", "os": None, "evidence": out_evidence, "by": "rules"}
     if not votes:
         return _with_type_os({"kind": "unknown", "confidence": "low", "os": None, "evidence": out_evidence, "by": None}, evidence)
     kind = sorted(votes, key=lambda k: (-votes[k], SPECIFIC.index(k)))[0]

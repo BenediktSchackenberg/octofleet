@@ -80,3 +80,28 @@ class ScanResult(unittest.IsolatedAsyncioTestCase):
         row = await self.scan([record(third, "WKS-03")], full=False)
         assert {k: row["last_result"][k] for k in ("computers", "new", "removed", "full")} == \
             {"computers": 1, "new": 0, "removed": 0, "full": False}
+
+    async def test_disabled_flag_follows_the_directory(self):
+        guid = str(uuid.uuid4())
+        await self.scan([record(guid, "WKS-04")])
+        await self.scan([{**record(guid, "WKS-04"), "disabled": True}], full=False)
+        async with self.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT disabled FROM discovery_hosts WHERE object_guid = $1", guid) is True
+        await self.scan([{**record(guid, "WKS-04"), "disabled": False}], full=False)
+        async with self.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT disabled FROM discovery_hosts WHERE object_guid = $1", guid) is False
+
+    async def test_a_source_scanned_before_the_new_attributes_gets_one_full_scan(self):
+        asked = []
+
+        def fake(source, username, password, want_full, trusted=None, out=None):
+            asked.append(want_full)
+            return [], 10, "dc02.example.com", want_full
+        async with self.pool.acquire() as conn:
+            # as after the upgrade: a recent full scan, but with the attributes of version 1
+            await conn.execute("UPDATE discovery_sources SET last_full_at = now(), usn_cursor = 5, usn_dc = 'dc02.example.com',"
+                               " attributes_version = 1 WHERE id = $1", self.source)
+        with mock.patch.object(agentless_discovery, "ldap_records", fake):
+            await agentless_discovery.scan_source(self.pool, self.source)
+            await agentless_discovery.scan_source(self.pool, self.source)
+        assert asked == [True, False]

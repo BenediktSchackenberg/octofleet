@@ -200,6 +200,11 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_skipped jsonb NOT NULL DEFAULT '[]'::jsonb")
         # what the last successful scan did: {computers, new, removed, full, dc, durationSeconds}
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_result jsonb")
+        # disabled in AD (userAccountControl ACCOUNTDISABLE): listed, but not something to install an agent on
+        await conn.execute("ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS disabled boolean NOT NULL DEFAULT false")
+        # the AD attributes the last full scan read (AD_ATTRIBUTES_VERSION): a source scanned with fewer gets a full
+        # scan next (scan_source) - a delta scan returns changed objects only, so older rows would keep lacking them
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS attributes_version integer NOT NULL DEFAULT 0")
         await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
         # certificates LDAPS trusts besides the image's public CAs: the internal CA the DCs' certificates chain
@@ -893,6 +898,8 @@ def paged_entries(connection, base_dn: str, search_filter: str, scope, attribute
         raise discovery_trust.DiscoveryConnectionError(f"base DN not found: {base_dn}") from None
 
 
+# 1: name, OS, OU, logon times; 2: userAccountControl (disabled), SPN classes and the cluster description
+AD_ATTRIBUTES_VERSION = 2
 MAX_DC_CHECKS = 10  # the other DCs of a domain checked after a scan (one TLS handshake each, no bind)
 
 
@@ -910,6 +917,29 @@ def other_dc_problems(candidates: list[str], answered: str, port: int, trusted: 
     with ThreadPoolExecutor(max_workers=len(others)) as pool:
         reasons = list(pool.map(lambda dc: discovery_trust.diagnose_tls(dc, port, trusted, timeout=5), others))
     return [(dc, reason) for dc, reason in zip(others, reasons) if reason]
+
+
+ACCOUNTDISABLE = 0x2  # userAccountControl: the account is disabled
+SPN_CLASSES_MAX = 10
+# the text Windows gives the computer objects a failover cluster creates for its roles (VCOs)
+CLUSTER_DESCRIPTION = re.compile(r"Failover cluster virtual network name account", re.IGNORECASE)
+
+
+def ad_flags(uac, spns, description) -> dict:
+    """What a computer object's account says beyond its name: disabled in AD (userAccountControl ACCOUNTDISABLE),
+    the service classes of its SPNs (MSClusterVirtualServer marks a failover cluster's name object, CNO or VCO;
+    classes only - an SPN's host part repeats the name) and the description only when it is the failover cluster's
+    own text (a description can name a person: any other text is not kept)."""
+    try:
+        disabled = bool(int(uac or 0) & ACCOUNTDISABLE)
+    except (TypeError, ValueError):
+        disabled = False
+    if isinstance(spns, (str, bytes)):
+        spns = [spns]
+    classes = sorted({str(spn).split("/", 1)[0] for spn in (spns or []) if str(spn).strip() and "/" in str(spn)})
+    text = str(description or "")
+    return {"disabled": disabled, "spn_classes": classes[:SPN_CLASSES_MAX],
+            "cluster_description": text[:200] if CLUSTER_DESCRIPTION.search(text) else None}
 
 
 def skipped_out(failures: list[tuple[str, str]]) -> list[dict]:
@@ -945,7 +975,8 @@ def ldap_records(source: dict, username: str, password: str, full: bool,
         if delta:
             base_filter = f"(&{base_filter}(uSNChanged>={int(source['usn_cursor']) + 1}))"
         attributes = ["objectGUID", "dNSHostName", "cn", "operatingSystem", "operatingSystemVersion",
-                      "distinguishedName", "lastLogonTimestamp", "pwdLastSet", "uSNChanged"]
+                      "distinguishedName", "lastLogonTimestamp", "pwdLastSet", "uSNChanged", "userAccountControl",
+                      "servicePrincipalName", "description"]
         scope = ldap3.LEVEL if source["search_scope"] == "onelevel" else ldap3.SUBTREE
         records: dict[str, dict] = {}
         high_usn = int(source["usn_cursor"] or 0) if delta else 0
@@ -970,7 +1001,9 @@ def ldap_records(source: dict, username: str, password: str, full: bool,
                                      "os_version": first("operatingSystemVersion"),
                                      "ou": first("distinguishedName"),
                                      "last_logon": filetime(first("lastLogonTimestamp")),
-                                     "pwd_last_set": filetime(first("pwdLastSet")), "usn": usn}
+                                     "pwd_last_set": filetime(first("pwdLastSet")), "usn": usn,
+                                     **ad_flags(first("userAccountControl"), attr.get("servicePrincipalName"),
+                                                first("description"))}
         except ldap_errors.LDAPCommunicationError as error:
             # the DC went away during the search: the whole search again on the next DC
             failures.append((dc, discovery_trust.ldap_error_message(error, dc, source["port"], trusted)))
@@ -1009,21 +1042,27 @@ async def save_ad_records(conn, source_id: UUID, records: list[dict]) -> int:
     added = await conn.fetchval("""
         WITH saved AS (
         INSERT INTO discovery_hosts
-            (identity_key, source, source_id, object_guid, hostname, fqdn, os_name, ou, last_logon, pwd_last_set, details)
-        SELECT 'ad:' || r.guid, 'ad', $1, r.guid, r.hostname, r.fqdn, r.os, r.ou, r.last_logon, r.pwd_last_set, r.details::jsonb
+            (identity_key, source, source_id, object_guid, hostname, fqdn, os_name, ou, last_logon, pwd_last_set,
+             disabled, details)
+        SELECT 'ad:' || r.guid, 'ad', $1, r.guid, r.hostname, r.fqdn, r.os, r.ou, r.last_logon, r.pwd_last_set,
+               r.disabled, r.details::jsonb
           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::timestamptz[],
-                      $9::text[]) AS r(guid, hostname, fqdn, os, ou, last_logon, pwd_last_set, details)
+                      $9::text[], $10::boolean[]) AS r(guid, hostname, fqdn, os, ou, last_logon, pwd_last_set, details,
+                                                       disabled)
         ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
             source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
             fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
-            last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set,
-            details = EXCLUDED.details, last_seen = now()
+            last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set, disabled = EXCLUDED.disabled,
+            -- what the scan reads replaces its own keys; what other steps added (the DNS lookup) stays
+            details = discovery_hosts.details || EXCLUDED.details, last_seen = now()
         RETURNING (xmax = 0) AS inserted)
         SELECT count(*) FILTER (WHERE inserted) FROM saved
     """, source_id, [r["guid"] for r in records], [r["hostname"] for r in records], [r["fqdn"] for r in records],
         [r["os"] for r in records], [r["ou"] for r in records], [r["last_logon"] for r in records],
         [r["pwd_last_set"] for r in records],
-        [json.dumps({"usnChanged": r["usn"], "osVersion": r.get("os_version")}) for r in records])
+        [json.dumps({"usnChanged": r["usn"], "osVersion": r.get("os_version"), "spnClasses": r.get("spn_classes") or [],
+                     "clusterDescription": r.get("cluster_description")}) for r in records],
+        [bool(r.get("disabled")) for r in records])
     await conn.execute("""
         UPDATE nodes n SET ad_object_guid = r.guid
           FROM unnest($1::text[], $2::text[]) AS r(guid, fqdn), system_current sc
@@ -1059,7 +1098,8 @@ async def scan_source(pool, source_id: UUID):
         except InvalidToken:
             raise discovery_trust.DiscoveryConnectionError(
                 "Discovery credential cannot be decrypted with the configured key") from None
-        full = source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
+        full = (source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
+                or (source.get("attributes_version") or 0) < AD_ATTRIBUTES_VERSION)
         scan_started = datetime.now(timezone.utc)
         skipped: list[tuple[str, str]] = []
         records, high_usn, dc, full = await asyncio.to_thread(ldap_records, source, credential["username"], password,
@@ -1079,12 +1119,14 @@ async def scan_source(pool, source_id: UUID):
                 UPDATE discovery_sources SET running = false, running_started_at = NULL,
                     last_run_at = now(), last_error = NULL, last_dc = $4, usn_dc = $4,
                     last_full_at = CASE WHEN $2 THEN now() ELSE last_full_at END,
+                    attributes_version = CASE WHEN $2 THEN $7 ELSE attributes_version END,
                     usn_cursor = CASE WHEN $2 THEN $3 ELSE GREATEST(COALESCE(usn_cursor, 0), $3) END,
                     last_skipped = $5::jsonb, last_result = $6::jsonb
                  WHERE id = $1
             """, source_id, full, high_usn, dc, json.dumps(skipped_out(skipped)), json.dumps({
                 "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
-                "durationSeconds": round((datetime.now(timezone.utc) - scan_started).total_seconds(), 1)}))
+                "durationSeconds": round((datetime.now(timezone.utc) - scan_started).total_seconds(), 1)}),
+                AD_ATTRIBUTES_VERSION)
             await discovery_status.record(conn, f"ad:{source_id}", counts={
                 "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
                 "skipped": [name for name, _ in skipped]},

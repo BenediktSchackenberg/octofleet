@@ -347,8 +347,11 @@ Create a dedicated, ordinary domain user, e.g. `svc-octofleet` in its own OU for
 
 - **No admin rights and no extra group.** Any authenticated user can read the attributes
   Octofleet needs: `objectGUID`, `dNSHostName`, `cn`, `operatingSystem`,
-  `operatingSystemVersion`, `distinguishedName`, `lastLogonTimestamp`, `pwdLastSet` and
-  `uSNChanged` of computer objects. Nothing else is read and nothing is written.
+  `operatingSystemVersion`, `distinguishedName`, `lastLogonTimestamp`, `pwdLastSet`,
+  `uSNChanged`, `userAccountControl`, `servicePrincipalName` and `description` of computer
+  objects. Nothing else is read and nothing is written. Of `servicePrincipalName` only the
+  service classes are kept (`HOST`, `MSClusterVirtualServer`), and of `description` only the text
+  a failover cluster gives its objects - a description can name a person.
 - **No interactive logon**: add it to *Deny log on locally* and *Deny log on through Remote
   Desktop Services* by group policy.
 - A long random password (30+ characters) that does not expire, or a rotation you follow with
@@ -567,8 +570,24 @@ In **Settings → Discovery → Active Directory → Sources**:
 | Scan interval | 60 minutes | 15 to 10080 |
 | Stale after | 90 days | Computers whose `lastLogonTimestamp` or `pwdLastSet` is older are hidden by default |
 
-More filter examples: `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` (enabled computers
-only), `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
+More filter examples: `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
+
+**Disabled computer accounts.** Without a filter, a computer object that is disabled in AD
+(`userAccountControl` flag `ACCOUNTDISABLE`, 0x2) is listed, marked *disabled in AD*: it is out of
+*Needs action* and offers no install or push, counts under *Probably stale*, and has a filter and a
+count of its own in the summary line. That is usually what you want: a disabled object is often an
+old computer whose DNS name still points somewhere, and the list shows it. To leave disabled
+objects out entirely, add `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` as the additional
+filter (the bitwise AND match rule): they are then never read, and a full scan removes those already
+listed. Disabling or enabling an object changes its `uSNChanged`, so the next delta scan picks it
+up; a deleted object disappears at the next full scan (once a day).
+
+**Failover cluster names.** The computer objects a failover cluster creates - its cluster name
+object (CNO) and the virtual computer objects of its roles (VCO) - carry the
+`MSClusterVirtualServer` service principal name, and VCOs the description *Failover cluster
+virtual network name account*. They get the kind *Cluster name*: no agent belongs on them, so they
+are out of *Needs action* and push. A cluster whose nodes run the agent links to its page under
+**Clusters** (by the cluster's full DNS name), otherwise to **Settings → Failover clusters**.
 
 Click **Preview** first: it connects, binds, searches and shows how many computers the source
 would find, with the first names - nothing is stored.
@@ -602,6 +621,10 @@ source; the scans in between ask only for objects whose `uSNChanged` is above th
 runs only on that DC, and when another DC answers, that scan is a full scan and starts a new cursor.
 The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden ones for
 review.
+
+After an upgrade that reads more attributes (this release: `userAccountControl`,
+`servicePrincipalName`, `description`), the next scan of each source is a full scan, once, so every
+listed computer gets them; nothing has to be reset by hand.
 
 Each source row shows what its last scan did, e.g. *58 computers - full scan, 10 s* and below it
 *dc02.example.com - 3 new, 1 removed*: the computers found, full or delta, how long it took (*<1 s*
@@ -1309,7 +1332,7 @@ person (a personal laptop, a phone in the office network):
 
 | Data | Kept by | Can be personal when | Minimise with |
 |---|---|---|---|
-| Host name, FQDN, OS, OU, AD object GUID, `lastLogonTimestamp` / `pwdLastSet` of the computer account | AD | the computer is named after its user (`jdoe-laptop`) | AD sources only for server OUs (base DNs) |
+| Host name, FQDN, OS, OU, AD object GUID, `lastLogonTimestamp` / `pwdLastSet`, disabled flag and SPN service classes of the computer account | AD | the computer is named after its user (`jdoe-laptop`) | AD sources only for server OUs (base DNs) |
 | IP and MAC address, MAC vendor | neighbor reports, probe | a device is used by one person; a MAC identifies the device even when it is randomised per network | passive discovery only for server groups; probes only of infrastructure subnets; ignore rules |
 | Reverse DNS (PTR) name, SSH banner | probe | the PTR name names a person | as above |
 | Page titles, server headers, certificate names, Redfish vendor/product, SNMP sysDescr/sysName | fingerprinting | a certificate or sysName names a person | fingerprint only infrastructure subnets |

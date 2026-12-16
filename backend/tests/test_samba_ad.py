@@ -256,3 +256,63 @@ def test_an_expired_pinned_certificate_is_refused_on_save():
     with pytest.raises(ValueError) as refused:
         discovery_trust.parse_certificates(cert.public_bytes(serialization.Encoding.PEM).decode("ascii"))
     assert str(refused.value).startswith("Expired on ")
+
+
+# (h) disabled computer accounts and failover cluster name objects (userAccountControl, servicePrincipalName)
+
+COMPUTERS = "CN=Computers," + BASE
+
+
+def admin_change(action, dn, *values):
+    admin = agentless_discovery.ldap_bind(DC, 636, ADMIN, ADMIN_PASSWORD, CA)
+    try:
+        assert getattr(admin, action)(dn, *values), admin.result
+    finally:
+        admin.unbind()
+
+
+def by_name(records, name):
+    return next((record for record in records if record["hostname"] == name), None)
+
+
+def test_disable_and_enable_show_in_a_delta_scan_and_a_deleted_object_leaves_the_full_scan():
+    import ldap3
+    dn = "CN=PC-0198," + COMPUTERS
+    admin_change("add", dn, ["computer"], {"sAMAccountName": "PC-0198$", "userAccountControl": 4096,
+                                           "dNSHostName": "pc-0198.example.test", "operatingSystem": "Windows 11 Pro"})
+    try:
+        records, usn, dc, _ = agentless_discovery.ldap_records(source(base_dns=[COMPUTERS]), READER, READER_PASSWORD,
+                                                               True, CA)
+        assert by_name(records, "PC-0198")["disabled"] is False
+        cursor = source(base_dns=[COMPUTERS], usn_cursor=usn, usn_dc=dc, last_dc=dc)
+        # disabled in AD (ACCOUNTDISABLE, 0x2): uSNChanged moves, so the next delta scan brings the flag
+        admin_change("modify", dn, {"userAccountControl": [(ldap3.MODIFY_REPLACE, [4096 | 2])]})
+        delta, usn, _, full = agentless_discovery.ldap_records(cursor, READER, READER_PASSWORD, False, CA)
+        assert not full and names(delta) == {"PC-0198"} and delta[0]["disabled"] is True
+        # enabled again
+        admin_change("modify", dn, {"userAccountControl": [(ldap3.MODIFY_REPLACE, [4096])]})
+        delta, _, _, full = agentless_discovery.ldap_records(source(base_dns=[COMPUTERS], usn_cursor=usn, usn_dc=dc,
+                                                                    last_dc=dc), READER, READER_PASSWORD, False, CA)
+        assert not full and delta[0]["disabled"] is False
+    finally:
+        admin_change("delete", dn)
+    # deleted: gone from the next full scan (the scan then removes the row, test_discovery_scan_result_db)
+    records = agentless_discovery.ldap_records(source(base_dns=[COMPUTERS]), READER, READER_PASSWORD, True, CA)[0]
+    assert by_name(records, "PC-0198") is None
+
+
+def test_a_failover_cluster_name_object():
+    dn = "CN=CLU-01," + COMPUTERS
+    admin_change("add", dn, ["computer"], {
+        "sAMAccountName": "CLU-01$", "userAccountControl": 4096, "dNSHostName": "clu-01.example.test",
+        "servicePrincipalName": ["MSClusterVirtualServer/CLU-01", "MSClusterVirtualServer/clu-01.example.test",
+                                 "HOST/clu-01.example.test"],
+        "description": "Failover cluster virtual network name account"})
+    try:
+        record = by_name(agentless_discovery.ldap_records(source(base_dns=[COMPUTERS]), READER, READER_PASSWORD,
+                                                          True, CA)[0], "CLU-01")
+        assert record["spn_classes"] == ["HOST", "MSClusterVirtualServer"]
+        assert record["cluster_description"] == "Failover cluster virtual network name account"
+        assert record["disabled"] is False
+    finally:
+        admin_change("delete", dn)

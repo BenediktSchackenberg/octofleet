@@ -8295,6 +8295,7 @@
       "hypervisor": "Hypervisor",
       "vm": "Virtual machine",
       "computer": "Computer (PC or notebook)",
+      "cluster": "Cluster name (CNO/VCO)",
       "unknown": "Unknown"
     },
     "confidence": {
@@ -8308,6 +8309,8 @@
       "oui_vendor": "MAC vendor",
       "mac_prefix": "MAC prefix",
       "ad_os": "AD operating system",
+      "ad_spn": "AD service principal class",
+      "ad_description": "AD description (cluster)",
       "service": "Answering service",
       "pxe_vendor": "PXE manufacturer",
       "pxe_model": "PXE model",
