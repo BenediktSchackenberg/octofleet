@@ -4,20 +4,681 @@ This page moved to [docs/discovery](discovery/README.md), one page per method. T
 
 | Section | Now in |
 |---|---|
-| The Discovered list | [Fleet → Discovered: the list](discovery/discovered-list.md) |
-| One row per device | [Fleet → Discovered: the list](discovery/discovered-list.md#one-row-per-device) |
-| 1. Passive neighbor discovery | [Passive neighbor discovery](discovery/neighbor.md) |
-| 2. Active subnet probe | [Active subnet probe](discovery/subnet-probe.md) |
-| 3. Active Directory | [Active Directory](discovery/active-directory.md) |
-| Step 1: the discovery key | [Operating discovery](discovery/operations.md#the-discovery-key) |
-| Step 2: the AD read account | [Active Directory](discovery/active-directory.md#step-2-the-ad-read-account) |
-| Step 3: LDAPS on the domain controllers | [LDAPS on the domain controllers](discovery/ldaps.md) |
-| Step 4: the AD source | [Active Directory](discovery/active-directory.md#step-4-the-ad-source) |
-| How a scan works | [Active Directory](discovery/active-directory.md#how-a-scan-works) |
-| Troubleshooting | [Active Directory](discovery/active-directory.md#troubleshooting) |
-| 4. Client push | [Client push](discovery/client-push.md) |
-| Classification | [Classification](discovery/classification.md) |
-| Reference data | [Reference data](discovery/reference-data.md) |
-| Status and failure messages | [Status and failure messages](discovery/messages.md) |
-| Enrollment tokens | [Enrollment tokens](discovery/enrollment-tokens.md) |
-| Data protection (GDPR) | [Data protection (GDPR)](discovery/data-protection.md) |
+| the same MAC | always |
+| the same IP address | no MAC contradicts (two rows with different MACs on one address are two devices: a reused DHCP lease) and both were seen within 7 days of each other |
+| the same DNS name | FQDN = FQDN, or one row's PTR name = the other's FQDN; no MAC contradicts |
+
+The device's row is led by the strongest source - **AD > manual > neighbor > probe > PXE** - and lists the others
+as *Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:21* (a member ignored on its own says *ignored there*). The
+list, its total, the filters, the search and the CSV all read this one definition. The search finds the device's row
+when any member matches - its name, FQDN, PTR name, address or MAC, or a part of one - so a device led by a nameless
+manual row is still found by the name a neighbor or probe saw (one set-based pass per search). **Ignore** and **Restore** act on the device: every member, PXE rows of its MACs included.
+The install state is the newest job of any member, and below it the earlier jobs: *Installed 16.12.2026 21:05 -
+agent removed 17.12.2026 (node deleted)* - the node an installation ended in is kept with the job, and the node's
+deletion or uninstall in the audit log names when. Each join is one indexed lookup per row (MAC, address, FQDN,
+PTR name), the members and history only for the rows of the page.
+
+- **Kind** (Linux, Windows, storage, appliance, switch/network, printer, BMC, hypervisor, virtual machine, computer,
+  unknown),
+  with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
+  **Add rule from this**.
+- **The list keeps up**: an open page asks every 30 s (while visible) and when the window gets the focus whether
+  anything the list depends on changed - an agent registered, a node was deleted, a new device was found, a row was
+  ignored (`GET /api/v1/discovered/version`: counts and the newest first sighting, from indexes; not the list).
+  Coming back to the window reloads at once; otherwise the page says *The list changed* with **Refresh**. Install
+  states of queued installations follow on their own.
+- **Type and OS** are two separate things, each with its confidence: the **type** says what the device is (virtual
+  machine, PC / notebook, server, storage, switch / network, printer, BMC, hypervisor, appliance, cluster, unknown),
+  the **OS** which operating system it runs (Windows, Linux, other, unknown). A Linux VM is type *Virtual machine*, OS
+  *Linux*. The OS comes from the SSH banner (the distribution's OpenSSH package: `Debian-2+deb12u3`, `Ubuntu-3ubuntu13`;
+  a bare `Debian-7` is a Debian release before its first update or Debian-based firmware: *medium*), AD's
+  operatingSystem (*high*), WinRM answering (*medium*), the host or reverse DNS name (`linux-app01.example.com`,
+  `wks-042`: *low*, a hint) and, where a method records it, the IP TTL (64 Linux/Unix, 128 Windows: *low*). Hovering
+  the *OS* line in the Kind column lists the evidence. Both are stored on the row (indexed) when it is classified;
+  rows classified before this are classified again once, in the background.
+- **Filters**: source, type, OS, OS name (text: what the OS column shows - AD's operatingSystem or the OS the
+  classification found, e.g. *Ubuntu 16.04* from an SSH banner; any case, any part), OU, search (name, IP or MAC in any
+  notation), ignored rows, stale AD entries. The filters are kept in the URL; an older link `?kind=linux` opens the
+  list filtered by OS *Linux* (`kind=computer`: type *PC / notebook*). API: `GET /api/v1/discovered?device_type=vm&os_family=linux`. The OU column shows the OU path (*Units/Workstations*), the full
+  distinguished name on hover; the OU filter matches any part of it.
+- **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
+  *ignored*.
+- **Ignore rules** (**Settings → Discovery → Ignore rules**) hide every row that matches all the conditions a rule
+  sets: a subnet (`10.50.0.0/16`), a name pattern (`lab-*`, `?` one character, case-insensitive; matched against
+  host name, FQDN and reverse DNS name), a kind and the method that saw the row. Use them for a lab network, guest
+  Wi-Fi, printers, or medical and OT equipment nobody should install on. Under **Show ignored** such a row says
+  *ignored by rule Example lab* and has no **Restore** (switch the rule off or delete it). The rules hide rows; they
+  do not stop a method from seeing the devices. The list only looks at the rules when one is enabled; with three
+  rules a page of 55,000 rows takes about 0.15 s longer. API: `GET`/`POST /api/v1/discovery/ignore-rules`,
+  `PUT`/`DELETE /{id}` (`settings:read` / `settings:write`, changes audited).
+- **Install agent** (client push, `nodes:push`) queues an installation with an SSH installation account. It
+  never starts on the first click: the accounts are read again (one added or deleted since the page opened is
+  there or gone), the row says *Installs the agent on srv-01.example.com as Linux install (octo-install).* - with
+  several accounts after you pick one - and only **Install** starts it. The row shows the installation's state, step, attempt and error inline,
+  with **Approve SSH host key** and **Retry now** where they apply. A PXE row has **Provision** instead.
+- Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
+  address that is not in the list are in **Settings → Discovery**.
+
+The old pages **Fleet → Without agent** (`/without-agent`) and **Discovered systems** (`/discovered-systems`)
+redirect to this list (the latter with the PXE filter); their API routes (`/api/v1/without-agent`,
+`/api/v1/discovered-systems`, including the boot scripts' `POST /api/v1/discovered-systems/register`) are
+unchanged. The list's own route is `GET /api/v1/discovered` (`nodes:read`; `source`, `kind`, `os_name`, `ou`,
+`search`, `include_ignored`, `include_stale`, `limit` 1-200, `offset`), and
+`PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`nodes:write`, body `{"ignored": true}`).
+
+The two tables stay separate and the API joins them: `discovery_hosts` (AD, neighbor, probe, manual) and the
+provisioning registry `discovered_systems` (PXE). The registry is the provisioning workflow's own state and is
+written by boot scripts in the field; merging its rows into another table would change that storage under
+running installations for no gain in the list. Which nodes exist is read once per request (hash anti-joins),
+so the list stays fast with 10,000 nodes and tens of thousands of discovered rows.
+
+## 1. Passive neighbor discovery
+
+In **Settings → Discovery → Passive neighbor discovery**, select groups to opt their agents in.
+Agents ask the server for the policy before reading `Get-NetNeighbor` (Windows) or `ip neigh` (Linux). Only private
+IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the group policy is
+off. The list combines these observations with AD entries and excludes known nodes by hostname,
+IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
+
+## 2. Active subnet probe
+
+Active probing is a separate switch. An administrator must enable it and submit an RFC 1918
+IPv4 CIDR of at most 256 addresses. The server checks SSH (22) and WinRM HTTPS (5986), starts
+at most ten targets per second (twenty outstanding) and records responding addresses as candidates.
+An open port does not identify the operating system or authorize installation.
+
+For each hit the probe also keeps, without logging in:
+
+- **The SSH banner**: an SSH server sends its identification line first (`SSH-2.0-OpenSSH_9.9`). The probe
+  reads it on the connection it opened anyway - at most 255 bytes within 3 seconds, no key exchange, no login,
+  then it closes. An open port that sends nothing within 3 seconds is *SSH port open, no banner (timeout)*; a
+  server that closes or resets the connection first is *closed or reset before a banner*. A probe row without a
+  banner (stored before the probe read banners, e.g. by an older version) gets one in the background while
+  probing is on: every ten minutes 50 such rows, one connection to port 22 each (*SSH port closed when the banner
+  was read later* if it no longer answers). Its operating system then comes from the banner, not only from its
+  DNS name.
+- **The reverse DNS name** (PTR), one query per hit through the server's DNS configuration: a name, *no PTR
+  record* (NXDOMAIN or no PTR answer), or *lookup failed* with the reason (timeout, server failure, no DNS server
+  configured). Failed lookups are asked again after an hour, missing records after a week. If every lookup of a run
+  fails for one reason, the run says so once and the rows do not repeat it. The PTR name is a hint only: it is
+  shown and searchable, but never used to decide that a device has an agent (a stale PTR record would hide it).
+
+Each run in **Settings → Discovery → Active subnet probe** shows its result, e.g. *Reverse DNS: 18 of 21 named, 2
+without PTR record, 1 lookups failed (1 timeout)* and *SSH: 15 of 17 sent a banner, 2 open without a banner
+(timeout), 0 closed or reset the connection*; a failed run shows why.
+
+### Fingerprinting (active, opt-in)
+
+Off by default. With **Fingerprint probed subnets** on (**Settings → Discovery → Active subnet probe →
+Fingerprinting**), a probe run also asks every address of the subnet on a port list and reads what answers,
+without a login. Every address with an open port is a hit, so printers, BMCs, switches and appliances without SSH
+show up too. What is asked:
+
+| Method | Port | What is read | When |
+|---|---|---|---|
+| Port check | the port list (default 9100, 631, 515, 443, 80, 445, 3389, 902, 8006, 2049/tcp) | open, closed or filtered (TCP connect, closed at once) | always |
+| IPMI presence ping | 623/udp | an RMCP pong: a BMC, and whether it speaks IPMI | 623/udp in the list (default) |
+| TLS certificate | 443/tcp | subject, issuer, SANs, expiry - the certificate is read, not trusted | 443 open, **Read the TLS certificate** on |
+| Web page | 80, 443/tcp | one GET of `/`: the page title and the `Server` header; a redirect is not followed | 80 or 443 open, **GET / and /redfish/v1** on |
+| Redfish | 443/tcp | one GET of `/redfish/v1` (the service root, readable without login): Vendor, Product, the OEM section's name | 443 open, same switch |
+| SNMP | 161/udp | one GET of sysDescr, sysObjectID and sysName (the system group) | only with an SNMP account |
+
+**What it never does:** log in, try a default or common password, follow a link, write anything (no SNMP SET, no
+POST), or ask more than one request per method and address. UDP besides 623 and 161 is not supported (a UDP port
+needs a protocol-specific probe).
+
+**Rate.** Every connection attempt and packet of a run goes through one limit, **Connections per second** (default
+50, across all addresses). A /24 with the default ports is about 2,800 attempts: about a minute.
+
+**Firewalls and IDS.** To an intrusion detection system this is a port scan. Before switching it on, give your
+security team: the source - the Octofleet server's address as the devices see it (in the default `docker compose`
+setup the host's address; behind NAT the NAT address); the ports in the table and the port list; the subnets you
+probe; and the rate. Keep fragile devices out - medical and OT equipment, old printers and anything that misbehaves on
+a scan: probe only the subnets you mean, and add ignore rules for what slips in. This follows the passive/active split
+of Microsoft Defender for Endpoint's device discovery (standard discovery is active, with exclusions) and ConfigMgr's
+network discovery (SNMP device discovery with named read-only communities).
+
+**SNMP account** (optional): a v2c community, or an SNMPv3 user with authentication (SHA-1 or SHA-256) and
+optionally privacy (AES-128), with read access to the system group. Stored encrypted with
+`OCTOFLEET_DISCOVERY_KEY`, never returned by the API or written to the audit log (only that one was set, and its
+version). Without one, SNMP is not asked. Give it a read-only view of the system group only.
+
+**Evidence and rules.** The answers are evidence for the [classification](#classification): `open_port`
+(`9100/tcp`, `623/udp`), `tls_subject` (the subject and the SANs), `tls_issuer`, `http_title`, `http_server`,
+`redfish` (vendor and product, the OEM name), `snmp_descr`, `snmp_object_id`. Shipped rules cover printer ports
+and pages (LaserJet, Brother, Kyocera, Ricoh, Lexmark, Xerox, Canon, Konica Minolta, Epson web pages and print
+servers), BMCs (iLO, iDRAC, IMM/XCC, Supermicro, the IPMI ping, any Redfish root), hypervisors (ESXi port 902 and
+its pages, Proxmox VE port 8006 and certificate), storage (DiskStation, QNAP, TrueNAS, ONTAP pages), network devices
+(Cisco, Juniper, Aruba, MikroTik, FortiGate pages and SNMP descriptions, their enterprise OIDs), Windows (RDP and
+SMB ports as weak hints, IIS, its SNMP description and OID). A sysName is shown, not used as evidence (it is a name).
+
+**What a row and a run say.** A row lists the open ports and one line per method that answered (*HTTPS: iLO 5
+(Server: HPE-iLO-Server/1.30)*, *Certificate: ...*, *IPMI: a BMC answered the presence ping*, *SNMP: ...*), and
+one line per method that failed, with the reason. A run says how many addresses had open ports, per port; a method
+that failed on every address it was tried on is the run's error under **Status** (*Fingerprinting: tls: failed on
+all 12 addresses: handshake failed: ...*; *SNMP: failed on all 30 addresses: no answer on 161/udp*).
+
+| Method | Message | Cause | Fix |
+|---|---|---|---|
+| SNMP | *no answer on 161/udp within 2 s (2 tries)* | no SNMP agent, a firewall, or a wrong v2c community (agents drop those silently) | check the community and the device's SNMP access list (it must allow the Octofleet server's address) |
+| SNMP | *unknown user name* / *wrong digest (authentication password)* / *decryption error (privacy password)* | SNMPv3 account does not match the device | correct the user, the protocol (SHA-1 or SHA-256) or the passwords |
+| SNMP | *the SNMP account cannot be decrypted with the configured OCTOFLEET_DISCOVERY_KEY* | the key changed | enter the account again |
+| TLS certificate | *handshake failed: ...* | 443 is not TLS, or only old protocols | nothing; the other methods still count |
+| Redfish | *HTTP 404* / *not a Redfish service root* | no Redfish on that device | nothing (shown as "none", not as a failure) |
+| Web page | *timeout* / *ConnectError* | the port accepted the connection but the server does not answer HTTP | nothing |
+
+Borrowed from: Nmap's service probes (one cheap probe per port, the answer's fields as evidence), runZero
+(unauthenticated fingerprinting with TLS certificates and HTTP titles), Lansweeper (SNMP sysDescr and sysObjectID as
+the device type), ConfigMgr network discovery (SNMP device discovery with read-only community names).
+
+## 3. Active Directory
+
+> **Experimental.** AD discovery has not been tested against a real domain yet. It needs:
+>
+> - LDAPS (port 636) on the domain controllers, with a certificate Octofleet trusts.
+> - A read account named by its UPN (`svc-octofleet@example.com`). NTLM is not supported.
+>
+> The domain controllers can present a certificate from a public CA, from an internal CA (AD CS)
+> or a self-signed one per DC - see [step 3](#step-3-ldaps-on-the-domain-controllers).
+>
+> A design for AD discovery that needs neither LDAPS nor a stored password is proposed in
+> https://github.com/BenediktSchackenberg/octofleet/issues/610: an agent on a domain-joined
+> Windows machine reads the directory with its computer account, Kerberos-signed and sealed
+> through ADSI / System.DirectoryServices - no stored password, no LDAPS certificate, no NTLM, and
+> deltas bound to one DC (like ConfigMgr's AD discovery on its site server).
+
+Setting it up takes four steps.
+
+### Step 1: the discovery key
+
+Account passwords are stored encrypted with a Fernet key from `OCTOFLEET_DISCOVERY_KEY`. Without
+it, accounts cannot be saved (the API answers 503). Generate one on the server:
+
+```bash
+docker compose exec backend python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Put it into `.env` as `OCTOFLEET_DISCOVERY_KEY=<key>` and restart the backend
+(`docker compose up -d backend`). Back the key up with the database backup, but store it
+separately: the database alone does not reveal the passwords, the two together do. Keep it stable:
+with a new key the stored passwords cannot be read, and every account must get its password again
+(**Edit**, enter the password).
+
+### Step 2: the AD read account
+
+Create a dedicated, ordinary domain user, e.g. `svc-octofleet` in its own OU for service accounts:
+
+- **No admin rights and no extra group.** Any authenticated user can read the attributes
+  Octofleet needs: `objectGUID`, `dNSHostName`, `cn`, `operatingSystem`,
+  `operatingSystemVersion`, `distinguishedName`, `lastLogonTimestamp`, `pwdLastSet` and
+  `uSNChanged` of computer objects. Nothing else is read and nothing is written.
+- **No interactive logon**: add it to *Deny log on locally* and *Deny log on through Remote
+  Desktop Services* by group policy.
+- A long random password (30+ characters) that does not expire, or a rotation you follow with
+  **Edit** in Octofleet.
+- A gMSA does not work: the Octofleet server is not a domain member and cannot retrieve its
+  password.
+
+In **Settings → Discovery → Active Directory → Read accounts**, add it with its **UPN**
+(`svc-octofleet@example.com`, the account's `userPrincipalName`). It binds with a simple bind
+inside LDAPS. `EXAMPLE\svc-octofleet` (down-level logon name) and a bare `svc-octofleet` are
+refused: they would need NTLM, which Octofleet does not support - Microsoft is deprecating it, it
+is weaker than a bind inside TLS, and its password hash needs MD4, which current OpenSSL no
+longer offers.
+
+An account's name, user name and scope can be changed with **Edit**
+(`PATCH /api/v1/discovery/credentials/{id}`); an empty password field keeps the stored password,
+a new one replaces it. The type cannot change. The API never returns a password. Creating,
+editing and deleting accounts, source changes, token use and push actions are audited (an edit
+records which fields changed and whether the password did, never the password).
+
+### Step 3: LDAPS on the domain controllers
+
+Which way fits - decide before running anything on a DC:
+
+| Case | When | In Octofleet | Renewal |
+|------|------|--------------|---------|
+| **(b) Your own AD CS PKI - recommended** | The domain has an Enterprise CA, or you plan one anyway | Paste the CA certificate once: it covers every DC | The DCs renew by autoenrollment |
+| (c) No CA - a workaround | A few DCs, or a test | Paste one self-signed certificate per DC (a pin per DC) | By hand on each DC, every 2 years |
+| (a) Public CA | Rare for DCs | Nothing to do | By your CA's process |
+
+A PKI is a project of its own (see (b)): do not set up a CA just for Octofleet. Without one, (c)
+works for a few DCs.
+
+Octofleet connects to port 636 and checks the DC's certificate: it must be trusted - by a public
+CA in the image's CA list, or by a certificate under **Settings → Discovery → Active Directory →
+Trusted certificates** - and it must name the host Octofleet connects to (a DNS subject alternative
+name). Find out which case your domain is from the Octofleet server:
+
+```bash
+openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -showcerts </dev/null
+```
+
+| What `openssl s_client` shows | Case |
+|-------------------------------|------|
+| `Verify return code: 0 (ok)` | (a) public CA - nothing to add |
+| `unable to get local issuer certificate`, issuer is your CA | (b) internal CA (AD CS) |
+| `self-signed certificate` (`verify error:num=18`), issuer = subject | (c) no CA - pin each DC's certificate |
+| `Connection reset by peer`, `no peer certificate available` | The DC has no LDAPS certificate yet: set up (b) or (c) |
+
+Each certificate you paste is checked on save - a CA, or a self-signed certificate with at least
+one DNS name; not expired - and listed with its type, subject, host names, expiry, the date
+Octofleet starts warning (*Octofleet warns from ...*: expiry minus 30 days) and SHA-256
+fingerprint. **From 30 days before it expires** it is shown amber, a source whose DC uses an
+expiring pinned certificate says so in its status, and the alert event *AD discovery: trusted
+certificate expires within 30 days* is raised once per certificate - it reaches someone only
+through an alert rule with a channel (**Alerts → rules**); set one up when you add the first
+certificate.
+
+#### (a) A public CA
+
+The DC's certificate was issued by a CA the image trusts (rare for domain controllers). Nothing to
+add; enter the DC names as the certificate carries them. Microsoft's requirements for such a
+certificate are in
+[Enable LDAP over SSL with a third-party certification authority](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/enable-ldap-over-ssl-3rd-certification-authority).
+
+#### (b) An internal CA (AD CS) - recommended
+
+The better way for the long run: the DCs renew their certificates themselves, and one CA
+certificate in Octofleet covers every DC.
+
+Be honest about the cost: a PKI is a project of its own and must be secure. An Enterprise CA
+belongs on its own hardened server, not on a domain controller; its certificate templates need a
+review, because misconfigured AD CS templates are a known way to take over a domain (Microsoft
+Defender for Identity checks for several of them, named ESC1, ESC2 and so on). If the domain has a CA already, use it; if it
+has none, do not build one only for Octofleet - use (c) until the PKI is a project in its own
+right. Microsoft's guidance:
+[What is AD CS](https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/active-directory-certificate-services-overview),
+[the Certification Authority role](https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/certification-authority-role),
+[Install the Certification Authority](https://learn.microsoft.com/en-us/windows-server/networking/core-network-guide/cncg/server-certs/install-the-certification-authority),
+[Securing PKI](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn786443(v=ws.11))
+and [certificate security posture assessments (misconfigured templates)](https://learn.microsoft.com/en-us/defender-for-identity/security-posture-assessments/certificates).
+
+1. On the CA, publish a certificate template for DCs: *Kerberos Authentication* (or *Domain
+   Controller Authentication*), with *Autoenroll* allowed for *Domain Controllers*.
+2. Turn on autoenrollment by group policy for the DCs: *Computer Configuration → Policies →
+   Windows Settings → Security Settings → Public Key Policies → Certificate Services Client -
+   Auto-Enrollment*: *Enabled*, with *Renew expired certificates...* and *Update certificates that
+   use certificate templates* ticked. After `gpupdate /force` (or the next refresh) each DC enrolls
+   and uses the certificate for LDAPS without a restart. Microsoft walks through the same template
+   and group policy steps in
+   [Configure certificate autoenrollment](https://learn.microsoft.com/en-us/windows-server/networking/core-network-guide/cncg/server-certs/configure-server-certificate-autoenrollment)
+   (written for NPS servers; for DCs use the DC template and the *Domain Controllers* group).
+3. Export the issuing CA's certificate - on the CA:
+
+   ```powershell
+   certutil -ca.cert ca.cer
+   certutil -encode ca.cer ca.pem
+   ```
+
+   or from the chain a DC presents (the last certificate `-showcerts` prints is usually the issuing
+   CA; with a root and an issuing CA, paste both):
+
+   ```bash
+   openssl s_client -connect dc01.example.com:636 -showcerts </dev/null
+   ```
+
+4. Paste the PEM text (`-----BEGIN CERTIFICATE-----` ... `-----END CERTIFICATE-----`) under
+   **Trusted certificates** → **Add certificate**.
+
+#### (c) No CA: a self-signed certificate per DC
+
+**A workaround - for production with more than a few DCs, use (b).**
+
+Without a CA, each DC can get a self-signed certificate that Octofleet pins: it trusts exactly that
+certificate for the names in it.
+
+**What the script changes on the DC** - read this before running it:
+
+- A new certificate in `Cert:\LocalMachine\My`: for the DC's FQDN and short name, purpose *Server
+  Authentication* only, private key not exportable, valid 2 years
+  ([New-SelfSignedCertificate](https://learn.microsoft.com/en-us/powershell/module/pki/new-selfsignedcertificate)).
+- The same certificate in the DC's own `Cert:\LocalMachine\Root`: only this DC trusts it; no other
+  machine does (it is not published to the domain).
+- `renewServerCertificate` makes the directory service load the certificate without a restart
+  ([MS-ADTS: renewServerCertificate](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-adts/4cf26e43-ae0b-4823-b00c-18205ab78065)).
+- **Affected:** LDAPS on port 636 and the global catalog over TLS on 3269. Neither worked before
+  (no certificate), so nothing relied on them.
+- **Not affected:** LDAP on 389, Kerberos, replication, DNS, logons, group policy, RDP (it has its
+  own certificate), WinRM over HTTPS (only if a listener is set to this certificate's thumbprint).
+
+On a virtual DC, take a production checkpoint or a backup first. To go back, remove the certificate
+(below) rather than revert a DC checkpoint - reverting a domain controller has its own risks.
+Microsoft describes LDAPS certificates on DCs in
+[Enable LDAP over SSL with a third-party certification authority](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/enable-ldap-over-ssl-3rd-certification-authority)
+(requirements, the *Server Authentication* purpose, 636 and 3269, `renewServerCertificate`).
+
+On **each DC**, in PowerShell as administrator (verified 2026-12-16 on Windows Server with
+PowerShell 5.1):
+
+```powershell
+$fqdn = ("$env:COMPUTERNAME.$env:USERDNSDOMAIN").ToLower()
+$cert = New-SelfSignedCertificate -DnsName $fqdn, $env:COMPUTERNAME -CertStoreLocation Cert:\LocalMachine\My -KeyAlgorithm RSA -KeyLength 3072 -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(2) -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.1")
+Export-Certificate -Cert $cert -FilePath "C:\Windows\Temp\$fqdn.cer" | Out-Null
+Import-Certificate -FilePath "C:\Windows\Temp\$fqdn.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+certutil -encode "C:\Windows\Temp\$fqdn.cer" "C:\Windows\Temp\$fqdn.pem"
+"dn:`nchangetype: modify`nadd: renewServerCertificate`nrenewServerCertificate: 1`n-" | Set-Content C:\Windows\Temp\renew.ldf
+ldifde -i -f C:\Windows\Temp\renew.ldf
+```
+
+`ldifde` answers *1 entry modified successfully*. `C:\Windows\Temp\<fqdn>.pem` is the public part
+to paste: under **Trusted certificates** (one per DC). Octofleet shows the DC names, issuer =
+subject (self-signed), expiry, the date it starts warning, and the fingerprint; compare the
+fingerprint with `certutil -dump C:\Windows\Temp\<fqdn>.cer` (*Cert Hash(sha256)*) on the DC.
+
+Check from the Octofleet server: `openssl s_client -connect dc01.example.com:636 -showcerts
+</dev/null` now shows the DC's name as subject and issuer and `self-signed certificate`; a
+**Preview** of the source then gets to the bind.
+
+**Several DCs:** one certificate and one pin per DC. A DC without a certificate is skipped and
+named on the source row (*skipped: dc01.example.com - closed the TLS handshake*); with only one DC
+pinned, scans depend on that DC. To keep scans on it, pin the source to that DC (*Pin one domain
+controller*).
+
+> **Expiry: Octofleet warns 30 days before a pinned certificate - or a pasted CA certificate -
+> expires.** The certificate's row under **Settings → Discovery → Active Directory → Trusted
+> certificates** says from which date (*Octofleet warns from ...*) and turns amber then; the
+> source's row says so too. The alert event *AD discovery: trusted certificate expires within 30
+> days* is raised once per certificate - it reaches someone only if an alert rule with a channel
+> exists for it (**Alerts → rules**). After expiry, scans on that DC fail with *certificate
+> expired*.
+
+**Renewal**: before the certificate expires, run the same script on the DC again, paste the new
+`<fqdn>.pem`, check a Preview, then remove the old certificate on the DC (below, by its
+thumbprint) and delete its pin in Octofleet. Pinned certificates are the workaround for a domain
+without a CA: with more than a few DCs, or for the long run, set up (b) - one CA certificate,
+renewal by autoenrollment.
+
+##### Remove the certificate again
+
+Not yet verified on a real DC (the creation above is). On the DC, in PowerShell as administrator:
+
+```powershell
+$fqdn = ("$env:COMPUTERNAME.$env:USERDNSDOMAIN").ToLower()
+Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq "CN=$fqdn" | Format-List Thumbprint, NotAfter
+$thumbprint = "<thumbprint from the line above>"
+Remove-Item "Cert:\LocalMachine\My\$thumbprint"
+Remove-Item "Cert:\LocalMachine\Root\$thumbprint"
+"dn:`nchangetype: modify`nadd: renewServerCertificate`nrenewServerCertificate: 1`n-" | Set-Content C:\Windows\Temp\renew.ldf
+ldifde -i -f C:\Windows\Temp\renew.ldf
+```
+
+With several matches (a renewed certificate), pick the thumbprint by its `NotAfter`. Then delete the
+pin under **Trusted certificates** in Octofleet. LDAPS on that DC is then off again as before:
+Octofleet names it as skipped (*closed the TLS handshake*), and scans use another DC.
+
+### Step 4: the AD source
+
+In **Settings → Discovery → Active Directory → Sources**:
+
+| Field | Example | Notes |
+|-------|---------|-------|
+| AD domain | `example.com` | The DCs are found in DNS (`_ldap._tcp.dc._msdcs.example.com`), as Windows and ConfigMgr's AD discovery find them |
+| Pin one domain controller | `dc01.example.com` | Optional: only this DC, by the name in its certificate. Sources from v0.12.0 have only this field and keep working |
+| AD read account | the account from step 2 | |
+| Base DNs | `OU=Workstations,DC=example,DC=com` | One per line; the domain (`DC=example,DC=com`) for everything |
+| Additional LDAP filter | `(operatingSystem=Windows*)` | Optional; always combined with `objectCategory=computer` |
+| Search scope | Subtree | *One level* skips child OUs |
+| Scan interval | 60 minutes | 15 to 10080 |
+| Stale after | 90 days | Computers whose `lastLogonTimestamp` or `pwdLastSet` is older are hidden by default |
+
+More filter examples: `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` (enabled computers
+only), `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
+
+Click **Preview** first: it connects, binds, searches and shows how many computers the source
+would find, with the first names - nothing is stored.
+
+**Edit** on a source's row opens every field in the same form (Preview checks the changed source
+before **Save source**). A new domain, pinned DC, base DN, scope or filter makes the next scan a
+full one, since the `uSNChanged` cursor belongs to the old target; the change is in the audit log
+with the old and new value of each field (`discovery_source.update`). When the number is right, save the source
+and switch on **Scan on schedule** (or use **Scan now**, which works with the schedule off).
+
+### How a scan works
+
+Searches are paged (500 per page). Computers are identified by `objectGUID`. The domain's DCs are
+tried in SRV priority and weight order (RFC 2782), the one that answered last first. A DC that is
+unreachable, closes the TLS handshake, or has a certificate that is not trusted or does not name it
+is skipped, and the next one is tried; a DC that goes away during the search is skipped and the
+search starts again on the next. A failed bind, a missing base DN or a bad filter stop at once:
+every DC answers them alike, and repeated wrong passwords can lock the account. The source shows
+which DC answered (*answered by ...*).
+
+A skipped DC is never silent: the source row and the Preview name each one with its reason, e.g.
+*answered by dc02.example.com; skipped: dc01.example.com - closed the TLS handshake*. Because the
+DC that answered last is tried first, and DCs with equal SRV priority and weight come in random
+order, a broken DC would often not be tried at all; so after a scan or Preview the domain's other
+DCs (up to 10) get one TLS handshake each - no bind, so a wrong password is never repeated - and
+those that fail it are listed the same way.
+
+The first scan and one scan a day read everything and remove AD entries that are no longer in the
+source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
+`uSNChanged` is counted per DC, so the source remembers the DC its cursor came from: a delta scan
+runs only on that DC, and when another DC answers, that scan is a full scan and starts a new cursor.
+The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden ones for
+review.
+
+Each source row shows what its last scan did, e.g. *58 computers - full scan, 10 s* and below it
+*dc02.example.com - 3 new, 1 removed*: the computers found, full or delta, how long it took (*<1 s*
+under a second), the DC that answered, how many were new and how many a full scan removed (a delta
+scan removes none), then the skipped DCs, if any.
+
+### Troubleshooting
+
+A failed Preview, account **Test** or scan says what failed (the scan's message is shown under
+*Last scan*):
+
+| Message | Cause and fix |
+|---------|---------------|
+| `no domain controllers found in DNS for <domain> (_ldap._tcp.dc._msdcs.<domain>)` | The domain name is wrong, or the server's DNS is not the domain's DNS: use the AD DNS servers, or pin a DC. |
+| `DNS lookup of _ldap._tcp.dc._msdcs.<domain> timed out / failed` | The server's resolver did not answer: check its DNS settings. |
+| `no domain controller answered (dc01: ...; dc02: ...)` | Every DC failed; the reason per DC follows the same rows as below. |
+| `<host> cannot be resolved (DNS)` | The backend container cannot resolve the name: use the FQDN, check the server's DNS. |
+| `LDAPS port 636 not reachable on <host>` | Firewall between server and DC, or LDAPS not listening. |
+| `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS (... AD CS, or, without a CA, create a self-signed certificate on the DC and pin it under Trusted certificates)` | The DC has no LDAPS certificate: step 3 (b) with a CA, or (c) without one. Settings links the message to (c). |
+| `certificate not trusted (issuer: ...) - add the CA that issued it under Trusted certificates` | The certificate is from an internal CA that is not added yet, or the chain is incomplete: add the issuer named in the message. |
+| `certificate not trusted (self-signed: ...) - paste this DC's certificate under Trusted certificates` | The DC has a self-signed certificate that is not pinned yet, or it was renewed: paste the current one. |
+| `Not a CA and not self-signed: ... (issued by ...) - add the CA that issued it instead` (on save) | A DC certificate from a CA was pasted: add the CA named in the message. |
+| `The self-signed certificate ... names no host` (on save) | The certificate has no DNS name to check the host against: create it with `-DnsName`. |
+| `Expired on <date>: ...` (on save) | Renew the certificate first. |
+| `host name does not match the certificate (...)` | Enter the name the certificate carries (shown in the message), not an IP address or alias. |
+| `certificate expired on ...` | Renew the DC's certificate (step 3 (b): autoenrollment; (c): run the script again and paste the new one). |
+| `TLS handshake with <host>:636 timed out` / `failed (...)` | Something between server and DC (a TLS-inspecting firewall) or an old TLS version on the DC. |
+| `bind failed: invalid credentials` | Wrong UPN or password; **Edit** the account. |
+| `bind failed: the account is locked out / disabled / password has expired` | Fix the account in AD. |
+| `bind failed: the domain controller requires a stronger authentication (signing or channel binding)` | LDAP channel binding is set to *Always* on the DC and the TLS session does not carry it: set *Domain controller: LDAP server channel binding token requirements* to *When supported*. |
+| `the account may not read this base DN` | The read account lacks read access there (a restricted OU): grant *Read* on it. |
+| `LDAP search failed (...)` | The DC refused the search for another reason (named in brackets). |
+| `AD credential is missing` | The source's read account was deleted: add one and pick it in the source. |
+| `base DN not found: <DN>` | Typo in a base DN, or it is in another domain. |
+| `invalid LDAP filter` | Check brackets and operators of the additional filter. |
+| `Use user@domain ...; NTLM (EXAMPLE\user) is not supported` | Enter the account's UPN. |
+| `Discovery credential cannot be decrypted with the configured key` | `OCTOFLEET_DISCOVERY_KEY` changed; enter the password again with **Edit**. |
+
+The account **Test** connects to the host in *Test against (host)*; for an AD account the field may
+stay empty: then the DCs of the account's domain (the part after `@`) are found in DNS, and the
+answer names the DC that answered.
+
+## 4. Client push
+
+> **Experimental.** Client push has not been tested on real targets yet.
+
+Client push needs the discovery key ([step 1 of Active Directory](#step-1-the-discovery-key)). Client push has its own switch and requires the `nodes:push` permission. Add a separate
+SSH account in **Settings → Discovery → Client push → Installation accounts (SSH)**, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
+discovered host and never returns the password. One remote install runs at a time per backend
+process; failed jobs retry hourly for up to seven days. Each installation's state, step and error show in
+its row in **Fleet → Discovered**, in **Settings → Discovery → Client push → Agent installations** and on the
+**Jobs** page (*Agent installations*; they target a device without an agent, so they are not in the job counts).
+Under **Agent installations** you can also enter a hostname or IPv4 address with an installation account to
+queue a manual target; the same account scope and known-agent checks apply. An address another method already saw
+joins that device's row and takes the name that row knows (host name, else FQDN or PTR name) - only as its name: the
+installation still connects to the address entered.
+An administrator can request **Retry now** for a failed or delayed job; this revokes its
+previous enrollment token and starts a fresh seven-day window.
+
+For Linux, the server first shows the SSH host key fingerprint. Compare it with the target
+through a trusted channel and type it to approve. The worker pins that key, transfers the
+Linux installer, agent and systemd unit over SFTP, verifies their SHA-256 hashes on the target,
+and runs the installer as root or through passwordless `sudo -n`. The target needs `curl`, `jq`,
+`bc` and a reachable Octofleet API; the installer can install those packages where supported.
+
+Windows client push is not available. It used WinRM with NTLM, and Octofleet does not support NTLM:
+Microsoft is deprecating it, and it is weaker than Kerberos. New WinRM accounts and Windows push jobs
+are refused, and queued Windows jobs fail with that reason. Install Windows agents with an enrollment
+token (the MSI's `ENROLL_TOKEN`, see above); Kerberos over WinRM HTTPS is planned.
+
+Deployment prerequisites differ between environments. Test the AD source and SSH account
+on a small lab group before enabling broad discovery or client push.
+
+## Classification
+
+A device's kind comes from its **evidence**, never from its name alone. Evidence is what discovery already has,
+without extra traffic: the SSH banner of a probe hit, what answered the probe (SSH, WinRM), the AD computer's
+`operatingSystem`, the MAC's prefix and its vendor (see [Reference data](#reference-data)), a PXE system's
+manufacturer and model, and - weakly - the reverse DNS name. A device that several methods saw is classified with
+the evidence of all its rows (same MAC or IPv4 address; an address more than 8 rows share, such as a PXE boot
+address, links nothing).
+
+**Rules** (**Settings → Discovery → Classification rules**) map evidence to a kind: evidence type, a
+case-insensitive regular expression, the kind, a confidence (high, medium, low) and optionally an operating system
+(name, release - which may use the expression's groups, `\1` - and its [endoflife.date](https://endoflife.date)
+product). Octofleet ships rules for common SSH banners (Ubuntu and Debian releases by their OpenSSH package,
+FreeBSD-based storage firmware, HPE iLO's `mpSSH`, Mocana and Cisco SSH on network devices, vendor FIPS builds,
+OpenSSH for Windows), the AD operating system, virtual NIC prefixes (VMware `00:50:56`, `00:0C:29`, `00:05:69`,
+`00:1C:14`; Hyper-V `00:15:5D`; Xen `00:16:3E`; VirtualBox `08:00:27`; Parallels `00:1C:42`; QEMU/KVM
+`52:54:00`), vendors of BMCs, printers, storage and network equipment, firewall and network security vendors
+(*Switch / network*, medium: WatchGuard, Fortinet, Palo Alto Networks, Sophos, SonicWall, Check Point, Juniper
+Networks, Barracuda, Zyxel - by their IEEE registry names, so *WatchGuard Video* and *Juniper Systems* are not
+matched), and virtual PXE hardware. Admins add their
+own rules in the same table; shipped rules can be switched off, not changed (an update replaces them).
+
+**Computer (PC or notebook)**, low confidence: a MAC whose vendor mostly makes PCs, notebooks or the NIC chips in
+them (Lite-On, ASIX, Realtek, Intel, GIGA-BYTE, Wistron, HP, Dell, Lenovo, MSI, ASUS, ASRock, Quanta, Pegatron,
+Compal, Fujitsu). On a network with many neighbor-only rows this turns most *Unknown* rows into *Computer* - a hint,
+not proof: Windows or Linux, not known which. The vendors' server, phone and Wi-Fi module divisions are left out
+(*Hewlett Packard Enterprise*, *Motorola Mobility, a Lenovo Company*, AzureWave). The same device in AD (merged by
+its address) becomes *Windows* with high confidence; an SSH banner makes it *Linux*. The group is the shipped rules
+named *PC/notebook vendor or NIC chip: ...*: switch them off one by one, or overrule them with an admin rule.
+
+**How the kind is chosen.** An enabled admin rule that matches decides (its kind and confidence). Otherwise every
+matching rule votes for its kind with its confidence (high 3, medium 2, low 1); the kind with the most votes wins,
+a tie goes to the more specific kind (a BMC runs Linux: *BMC* beats *Linux*), and the confidence is high from 3,
+medium from 2, low below - one level lower when another kind has as many votes. A rule on the reverse DNS name
+counts as low whatever it says: a name like `rack4-bmc` is a hint, a vendor MAC behind it makes it certain. No
+match: *Unknown*, with the raw evidence and **Add rule from this**, which opens the rule form with that evidence
+as an exact pattern; the form shows whether the pattern matches and which rules match the example now.
+
+Classification runs in the background: a row that changed (a new banner, a new report) is classified within
+seconds, in batches of 500 rows with one read and one write each; a rule change or a vendor-data sync classifies
+every row again (55,000 rows in about 25 seconds). Until then a row says *classifying...*. Rules API:
+`GET /api/v1/discovery/rules` (`settings:read`), `POST` / `PUT /{id}` / `DELETE /{id}` for admin rules and
+`PATCH /{id}` `{"enabled": false}` for any rule (`settings:write`, audited), `POST /discovery/rules/test`
+`{"evidence", "value", "pattern"}`.
+
+## Reference data
+
+**Settings → Discovery → Reference data** shows the downloaded data discovery uses, where it comes from and how old
+it is, with a switch and **Sync now**. Each one ships as a snapshot inside the image, so discovery works without
+internet access; the line says which is in use: *From the IEEE registry, synced 16.12.2026 09:42 (54,795 entries)*
+or *Bundled snapshot of 16.12.2026 - the sync failed: timeout reaching https://standards-oui.ieee.org*.
+
+**MAC vendors (IEEE OUI).** A MAC address's first 24, 28 or 36 bits name the organisation the IEEE assigned them to
+(*Super Micro Computer, Inc.*, *VMware, Inc.*); the Discovered list shows it under the MAC and the classification
+uses it as evidence. Source: the IEEE Registration Authority's public listings
+(`https://standards-oui.ieee.org/oui/oui.csv`, `oui28/mam.csv`, `oui36/oui36.csv`), downloaded once a week
+(about 4 MB) into the table `oui_vendors`; the image carries the MA-L listing of 16.12.2026
+(`backend/data/oui-ma-l.tsv.gz`). Only the IEEE's public files are requested - nothing about the installation is
+sent. A failed sync keeps the previous copy and says why (Status: *MAC vendor data (IEEE)*). Off: the switch, or
+`OUI_SYNC=off` on the backend (installations without internet access). A *locally administered* MAC (the second
+bit of the first octet: randomised Wi-Fi addresses of phones and laptops, KVM's `52:54:00`, containers) has no
+vendor and says so.
+
+**Operating system end of life (endoflife.date).** When each release of Ubuntu, Debian, RHEL, Rocky Linux,
+AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server and macOS leaves standard support and, where there is one,
+extended support (Ubuntu ESM, Debian ELTS, RHEL ELS). Source: the [endoflife.date](https://endoflife.date) API
+(`https://endoflife.date/api/v1/products/<product>`, MIT-licensed, no documented rate limit), one request per product
+a second apart, once a week, into the table `os_eol_releases`; the image carries a snapshot of 16.12.2026
+(`backend/data/os-eol.json.gz`). Only product names are requested. Off: the switch, or `OS_EOL_SYNC=off`.
+
+A row's operating system comes from its classification (an SSH banner rule names Ubuntu 16.04 or Debian 13) or from
+the AD computer's `operatingSystem` and `operatingSystemVersion` (*Windows 10 Enterprise*, *10.0 (19045)* is Windows
+10 22H2, Enterprise channel). The OS column then says, for example:
+
+| Line | Colour | Meaning |
+|---|---|---|
+| *Ubuntu 24.04 (LTS) - supported until 2029-05* | none | standard support runs |
+| *Debian 11 (Bullseye) - extended support only, until 2031-06* | amber | standard support is over; extended (paid or community) support still runs |
+| *Ubuntu 16.04 (LTS) - unsupported since 2021-04* | red | standard and extended support are over; the date is the end of standard support |
+| *FreeBSD - release not in the EOL data* | none | the product is known, the release is not (a banner without a release, a release the data lacks): add an admin date or a classification rule that names the release |
+
+For Windows and Windows Server, endoflife.date's end of support is the end of security updates (paid Extended
+Security Updates are not counted). **End-of-life dates set by an admin** (same section) replace the downloaded dates
+of one product and release - for a support contract that runs longer, or a release the data does not know; the row
+then says *(admin date)*. Override API: `GET /api/v1/discovery/eol-overrides`, `PUT` with
+`{"product", "release", "eolFrom", "eoesFrom", "note"}`, `DELETE /{product}/{release}` (`settings:read` /
+`settings:write`, audited). Nodes with an agent do not use these dates yet.
+
+**MACs of probe hits.** The probe has no MAC from the network; for a subnet the server is attached to, it reads
+the MAC of each hit from the server's own neighbor table (`/proc/net/arp`, no extra traffic). In a container on a
+bridge network (the default `docker compose` setup) that table only holds the container network, so probe hits
+get no MAC there; with host networking they do. Neighbor reports and PXE registrations always carry the MAC.
+
+## Status and failure messages
+
+No method fails silently. **Settings → Discovery → Status** lists each method with its last run, what that run
+found and the last error with its reason; **Fleet → Discovered** shows one line for each method whose last run
+failed (*AD source Example domain failed: certificate not trusted ... - see Settings → Discovery*). Run counts are
+written once per run or report, never per device.
+
+| Method | Result shown | Message | Cause | Fix |
+|---|---|---|---|---|
+| AD source | *N computers (full scan) from dc01.example.com* | the scan's error, e.g. *certificate not trusted* | see [Troubleshooting](#troubleshooting) | see there |
+| Passive neighbor discovery | *N reports, N neighbors saved, N skipped* | - | *skipped*: the agent reported a public or IPv6 address, or no MAC | nothing; only private IPv4 neighbors are kept |
+| Active subnet probe | *10.0.0.0/24: N of 256 addresses answered* | *RuntimeError: ...* | the run broke off (the reason is the error) | fix the cause, queue the subnet again |
+| Reverse DNS | *N of M named, N without PTR record, N lookups failed (N timeout)* | *every lookup failed: timeout* / *servfail* / *no_resolver* | the server's DNS server does not answer, answers SERVFAIL or refuses, or none is configured | check the server's (container's) DNS configuration; failed lookups are asked again after an hour |
+| SSH banner | *N of M sent a banner, N open without a banner (timeout), N closed or reset* | - | *timeout*: a service on port 22 that is not SSH, or a slow one; *reset*: a server that drops unknown peers | nothing; the row says which |
+| MAC vendor data (IEEE) | *MA-L: N, MA-M: N, MA-S: N* | *timeout reaching https://standards-oui.ieee.org* / *MA-L: HTTP 503 ...* / *MA-L listing has only N rows* | no internet access from the backend, a proxy, an error page instead of the listing | allow the host, or `OUI_SYNC=off` to use the snapshot; the previous copy stays in use |
+| OS end-of-life data | *N releases of 11 products* | *timeout reaching https://endoflife.date* / *debian: HTTP 503 ...* / *debian: no releases in the answer* | as above, or a changed API | as above with `OS_EOL_SYNC=off`; the previous copy stays in use |
+| PXE self-registration | *N network boots, N new systems* | *a registration without mac_address was refused* | a boot script sent no MAC | fix the boot script's register call |
+
+## Enrollment tokens
+
+**Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
+count and static target group. The raw token appears only in the creation response; the database
+stores its SHA-256 digest. Revoking it stops new registrations. The Add Device dialog can create
+a one-use token valid for one hour. The token replaces the fleet API key in the Windows and Linux
+installation commands. Agents register with `X-Enrollment-Token`, receive a one-time registration
+secret, fetch their configuration and then discard both secrets. Their agent key is protected by
+DPAPI on Windows or a root-only config file on Linux. An optional target group is assigned after
+the first inventory push.
+
+The MSI accepts `SERVER_URL=https://octofleet.example.com ENROLL_TOKEN=...`. `ENROLL_TOKEN` is a
+secure, hidden MSI property; it and its deferred custom action data are omitted from MSI logs.
+Windows client push requires a newly built MSI (v0.11.1 or later). Existing v0.11.0 packages do
+not understand this property.
+
+## Data protection (GDPR)
+
+Discovery stores machine data, not personal data: host name, FQDN, OS, OU, AD object GUID,
+`lastLogonTimestamp` / `pwdLastSet` (when the computer account logged on or changed its password,
+not a user), and for neighbors and probes IP and MAC addresses. No user names, no logon history,
+no group memberships. Account passwords are encrypted and never returned or logged; error
+messages never contain the account name or the raw LDAP answer. A full AD scan removes computers
+that left the source; ignored entries stay until deleted. Neighbor and probe entries are kept
+until removed - if a machine can be assigned to one person (a personal laptop), its MAC and IP
+address are personal data, so enable passive discovery only for groups that need it and document
+it in your record of processing activities.
+The end-of-life dates and the MAC vendor listings are public reference data; downloading them sends nothing about the
+installation or its devices (only product names and the listing paths).
+Fingerprinting stores what devices answer: page titles, server headers, certificate names, Redfish vendor and
+product, and SNMP sysDescr/sysName. A certificate name or sysName can contain a person's name on a personal device;
+fingerprint only subnets of infrastructure, keep client and guest networks out, and use ignore rules for anything
+personal that slips in. Probe rows are kept until removed.
+MAC addresses of personal devices (a laptop, a phone) can appear in neighbor reports and in the server's neighbor
+table, and identify a person's device even when the MAC is randomised per network: they follow the same retention
+and ignore rules as every row - ignore such devices, or limit passive discovery to server groups. The vendor lookup
+happens locally; no MAC leaves the server.
+The subnet probe also keeps each hit's SSH banner (the SSH software and its version) and its reverse DNS name.
+A PTR name can name a person (`jdoe-laptop.example.com`); it comes from your own DNS, is shown only to users
+with `nodes:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts
+and error reasons only, never device names, user names or secrets.

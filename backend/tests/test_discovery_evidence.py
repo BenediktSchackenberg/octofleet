@@ -133,9 +133,10 @@ def test_failed_lookups_are_retried_soon_missing_records_rarely_names_never():
 
 class Recorder:
     """A pool whose connection records every statement"""
-    def __init__(self, rows=None):
+    def __init__(self, rows=None, settings=None):
         self.calls = []
         self.rows = rows or []
+        self.settings = settings  # discovery_fingerprint_settings (None: fingerprinting off)
 
     def acquire(self):
         recorder = self
@@ -147,6 +148,9 @@ class Recorder:
             async def fetch(self, sql, *args):
                 recorder.calls.append((" ".join(sql.split()), args))
                 return recorder.rows
+
+            async def fetchrow(self, sql, *args):
+                return recorder.settings if "discovery_fingerprint_settings" in sql else None
 
         class Ctx:
             async def __aenter__(self):

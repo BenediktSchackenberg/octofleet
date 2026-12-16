@@ -19,6 +19,7 @@ import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/di
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
 import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
 import { EolOverridesBlock, type EolOverride } from "@/components/discovery/eol";
+import { FingerprintBlock, type FingerprintSettings } from "@/components/discovery/fingerprint-block";
 import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
@@ -29,7 +30,8 @@ type Group = { id: string; name: string };
 type Probe = { id: string; cidr: string; status: string; found: number; created_at?: string; error?: string | null;
   stats?: { addresses: number; hits: number;
     ptr: { total: number; named: number; nxdomain: number; failed: number; reasons: Record<string, number>; resolverDown?: string };
-    ssh: { total: number; banner: number; timeout: number; reset: number } } | null };
+    ssh: { total: number; banner: number; timeout: number; reset: number };
+    fingerprint?: { hosts: number; ports?: Record<string, number> } } | null };
 
 const only = (list: Loaded<Account[]>, kinds: string[]): Loaded<Account[]> =>
   ({ data: list.data?.filter((account) => kinds.includes(account.kind)) ?? null, error: list.error });
@@ -56,12 +58,13 @@ export default function DiscoverySettingsPage() {
   const [status, setStatus] = useState<Loaded<MethodStatus[]>>(LOADING);
   const [dataSources, setDataSources] = useState<Loaded<DataSources>>(LOADING);
   const [rules, setRules] = useState<Loaded<Rules>>(LOADING);
+  const [fingerprint, setFingerprint] = useState<Loaded<FingerprintSettings>>(LOADING);
   const [eolOverrides, setEolOverrides] = useState<Loaded<{ overrides: EolOverride[]; products: string[] }>>(LOADING);
   const [ignoreRules, setIgnoreRules] = useState<Loaded<{ rules: IgnoreRule[] }>>(LOADING);
 
   // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
   const reload = async () => {
-    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList, ignoreList, eolList] = await Promise.all([
+    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList, ignoreList, eolList, fpSettings] = await Promise.all([
       load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials),
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
       load("/groups", (r: { groups: Group[] }) => r.groups),
@@ -74,7 +77,9 @@ export default function DiscoverySettingsPage() {
       load("/discovery/rules", (r: Rules) => r),
       load("/discovery/ignore-rules", (r: { rules: IgnoreRule[] }) => r),
       load("/discovery/eol-overrides", (r: { overrides: EolOverride[]; products: string[] }) => r),
+      load("/discovery/fingerprint", (r: FingerprintSettings) => r),
     ]);
+    setFingerprint(fpSettings);
     setEolOverrides(eolList);
     setRules(ruleList);
     setIgnoreRules(ignoreList);
@@ -188,12 +193,16 @@ export default function DiscoverySettingsPage() {
                           + (probe.stats.ptr.failed ? ` (${Object.entries(probe.stats.ptr.reasons).map(([r, c]) => `${c} ${ptrReason(t, r)}`).join(", ")})` : "")}</div>}
                       {probe.stats?.ssh && probe.stats.ssh.total > 0 && <div>{t("discovered.result.ssh", { banner: probe.stats.ssh.banner,
                         total: probe.stats.ssh.total, timeout: probe.stats.ssh.timeout, reset: probe.stats.ssh.reset })}</div>}
+                      {probe.stats?.fingerprint && <div data-testid={`discovery-probe-fingerprint-${probe.id}`}>{t("discovered.result.fingerprint", {
+                        hosts: probe.stats.fingerprint.hosts, ports: Object.entries(probe.stats.fingerprint.ports ?? {})
+                          .map(([port, count]) => `${port} ${count}`).join(", ") || "-" })}</div>}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           )}</LoadedList>
+          <div className="mt-8"><FingerprintBlock settings={fingerprint} canEdit={canEdit} onChanged={reload} /></div>
         </Section>
 
         <Section title={d("adTitle")} icon={FolderTree} testId="discovery-ad">

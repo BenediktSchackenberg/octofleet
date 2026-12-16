@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 import discovery_classify
 import discovery_evidence
+import discovery_fingerprint
 import discovery_status
 import discovery_trust
 from auth import CurrentUser, require_permission, require_user_permission
@@ -1071,12 +1072,29 @@ async def probe_address(address: str, banner_timeout: float = discovery_evidence
 
 
 async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_address,
-                    arp_path: str = discovery_evidence.ARP_TABLE):
+                    arp_path: str = discovery_evidence.ARP_TABLE, fingerprinter=None):
     """Probe a subnet (at most ten new targets per second, twenty outstanding), look up each hit's PTR name, store
     the hits with their evidence and the run's counts (discovery_probe_jobs.stats, and the methods probe, ptr and
-    ssh_banner in discovery_method_status)."""
+    ssh_banner in discovery_method_status). With fingerprinting on (discovery_fingerprint.py), every address is also
+    asked on the admin's port list, and each address with an open port is a hit with its fingerprint."""
     hits: list[tuple[str, str, dict]] = []
     tasks: dict = {}
+    async with pool.acquire() as conn:
+        fp_settings = await discovery_fingerprint.load_settings(conn, with_secret=True)
+    if fp_settings["enabled"]:
+        fingerprinter = fingerprinter or discovery_fingerprint.fingerprint
+        limiter = discovery_fingerprint.Limiter(fp_settings["rate"])
+        base_probe = probe
+
+        async def probe(address):  # noqa: F811 - the probe with the fingerprint
+            found = await base_probe(address)
+            known = {22: "ssh"} if found and found[0] == "ssh" else {5986: "winrm"} if found else None
+            result = await fingerprinter(address, fp_settings, limiter, known)
+            if found is None and not result["openPorts"]:
+                return None
+            kind, evidence = found if found else ("fingerprint", {})
+            evidence["fingerprint"] = result
+            return kind, evidence
     try:
 
         async def collect(done):
@@ -1110,6 +1128,10 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
         ssh = discovery_evidence.banner_summary([e["ssh"] for _, _, e in hits if "ssh" in e])
         stats = {"addresses": ipaddress.ip_network(cidr).num_addresses, "hits": len(hits), "ptr": ptr, "ssh": ssh,
                  "macs": sum(1 for ip, _, _ in hits if normal_mac(macs.get(ip)))}
+        fp = None
+        if fp_settings["enabled"]:
+            fp = discovery_fingerprint.summary([e["fingerprint"] for _, _, e in hits if "fingerprint" in e])
+            stats["fingerprint"] = fp
         async with pool.acquire() as conn:
             await conn.execute("""UPDATE discovery_probe_jobs SET status = 'completed', found = $2, stats = $3::jsonb,
                                    completed_at = now() WHERE id = $1""", job_id, len(hits), json.dumps(stats))
@@ -1120,6 +1142,16 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
                     f"every lookup failed: {down}" if down else None))
             if ssh["total"]:
                 await discovery_status.record(conn, "ssh_banner", counts=ssh)
+            if fp is not None:
+                errors = [f"{name}: {error}" for name in ("tls", "http", "https", "redfish", "ipmi")
+                          if (error := discovery_fingerprint.method_error(fp.get(name, {})))]
+                if fp_settings.get("snmpError"):
+                    errors.append(f"snmp: {fp_settings['snmpError']}")
+                await discovery_status.record(conn, "fingerprint", counts={k: v for k, v in fp.items() if k != "snmp"},
+                                              error="; ".join(errors) or None)
+                if fp.get("snmp"):
+                    await discovery_status.record(conn, "snmp", counts=fp["snmp"],
+                                                  error=discovery_fingerprint.method_error(fp["snmp"]))
         discovery_classify.wake()
     except Exception as exc:
         for task in tasks:

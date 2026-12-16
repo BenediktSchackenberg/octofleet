@@ -21,7 +21,7 @@ export const ptrReason = (t: Translate, reason: string) =>
 /** The method's name: AD sources by their name (a text; the link is the source's UUID) */
 export function methodName(t: Translate, status: MethodStatus) {
   if (status.method.startsWith("ad:")) return t("discovered.status.ad", { name: status.name ?? status.method.slice(3) });
-  const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "os_eol_sync", "oui_sync"];
+  const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "os_eol_sync", "oui_sync", "fingerprint", "snmp"];
   return known.includes(status.method) ? t(`discovered.status.${status.method}`) : status.method;
 }
 
@@ -45,6 +45,11 @@ export function methodResult(t: Translate, status: MethodStatus): string {
       return t("discovered.result.ptr", { named: n(c.named), total: n(c.total), nxdomain: n(c.nxdomain), failed: n(c.failed) })
         + (reasons ? ` (${reasons})` : "");
     }
+    case "fingerprint":
+      return t("discovered.result.fingerprint", { hosts: n(c.hosts), ports: Object.entries((c.ports ?? {}) as Record<string, number>)
+        .map(([port, count]) => `${port} ${n(count)}`).join(", ") || "-" });
+    case "snmp":
+      return t("discovered.result.snmp", { ok: n(c.ok), total: n(c.total) });
     case "os_eol_sync":
       return c.releases === undefined ? "" : t("discovered.result.eol", { products: n(c.products), releases: n(c.releases) });
     case "ssh_banner":
