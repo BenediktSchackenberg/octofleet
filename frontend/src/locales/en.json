@@ -7928,7 +7928,8 @@
       "notePlaceholder": "Extended support contract",
       "save": "Save date",
       "noOverrides": "No admin dates."
-    }
+    },
+    "example": "e.g. {value}"
   },
   "enrollment": {
     "title": "Enrollment tokens",

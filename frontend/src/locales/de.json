@@ -7928,7 +7928,8 @@
       "notePlaceholder": "Vertrag für erweiterten Support",
       "save": "Datum speichern",
       "noOverrides": "Keine Admin-Daten."
-    }
+    },
+    "example": "z. B. {value}"
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

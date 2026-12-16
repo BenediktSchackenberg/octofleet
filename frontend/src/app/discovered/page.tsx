@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { PushState, type PushJob } from "@/components/discovery/push-state";
@@ -173,10 +174,13 @@ export default function DiscoveredPage() {
           <option value="">{d("allKinds")}</option>
           {KINDS.map((k) => <option key={k} value={k}>{d(`kinds.${k}`)}</option>)}
         </select>
-        <Input aria-label={d("os")} className="h-9 w-48" placeholder={t("discovery.ex.os")} value={f.os}
-          onChange={(ev) => update({ os: ev.target.value })} />
-        <Input aria-label={d("ou")} className="h-9 w-56" placeholder={EXAMPLES.ou} value={f.ou}
-          onChange={(ev) => update({ ou: ev.target.value })} />
+        {/* text filters with a visible label and an "e.g." example, so an empty field never looks like a filter */}
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("os")}
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={f.os}
+            onChange={(ev) => update({ os: ev.target.value })} /></label>
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("ou")}
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={f.ou}
+            onChange={(ev) => update({ ou: ev.target.value })} /></label>
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.ignored}
           onChange={(ev) => update({ ignored: ev.target.checked })} />{d("showIgnored")}</label>
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={f.stale}
@@ -225,7 +229,8 @@ export default function DiscoveredPage() {
                 <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}
                   {row.vendor && <div className="font-sans text-muted-foreground" data-testid="discovered-vendor">
                     {row.vendor.local ? d("localMac") : row.vendor.vendor}</div>}</TableCell>
-                <TableCell className="max-w-48 truncate" title={row.ou || ""}>{row.ou || <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell className="max-w-48 truncate" title={row.ou || ""} data-testid="discovered-ou">
+                  {row.ou ? ouPath(row.ou) : <span className="text-muted-foreground">-</span>}</TableCell>
                 <TableCell className="text-xs">
                   <div>{d("lastSeen", { date: formatDate(row.last_seen) })}</div>
                   {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}

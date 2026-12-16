@@ -25,7 +25,8 @@ address of the node's adapters) are left out.
   with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
   **Add rule from this**.
 - **Filters**: source, kind, operating system, OU, search (name, IP or MAC in any notation), ignored rows, stale AD
-  entries. The filters are kept in the URL.
+  entries. The filters are kept in the URL. The OU column shows the OU path (*Units/Workstations*), the full
+  distinguished name on hover; the OU filter matches any part of it.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
   *ignored*.
 - **Ignore rules** (**Settings → Discovery → Ignore rules**) hide every row that matches all the conditions a rule

@@ -526,3 +526,20 @@ test('discovery settings: an ignore rule needs a condition and is sent with what
   await form.getByRole('button', { name: 'Add ignore rule' }).click();
   await expect.poll(() => posted).toEqual([{ name: 'Example lab', cidr: '10.50.0.0/16', namePattern: null, kind: 'printer', source: null }]);
 });
+
+test('discovered: the OU column shows the OU path with the full DN on hover; text filters have labels and examples', async ({ page }) => {
+  const pc = { ...row, key: 'host:00000000-0000-0000-0000-0000000000d1', id: '00000000-0000-0000-0000-0000000000d1',
+    ou: 'CN=PC-0101,OU=Workstations,OU=Units,DC=example,DC=com' };
+  const inContainer = { ...pc, key: 'host:00000000-0000-0000-0000-0000000000d2', id: '00000000-0000-0000-0000-0000000000d2',
+    ou: 'CN=PC-0102,CN=Computers,DC=example,DC=com' };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [pc, inContainer], total: 2 }));
+  await page.goto('/discovered');
+  const ou = page.getByTestId(`discovered-row-${pc.key}`).getByTestId('discovered-ou');
+  await expect(ou).toHaveText('Units/Workstations');
+  await expect(ou).toHaveAttribute('title', pc.ou);
+  await expect(page.getByTestId(`discovered-row-${inContainer.key}`).getByTestId('discovered-ou')).toHaveText('Computers');
+  await expect(page.getByLabel('Operating system', { exact: true })).toHaveAttribute('placeholder', 'e.g. Windows 11');
+  await expect(page.getByLabel('OU', { exact: true })).toHaveAttribute('placeholder', 'e.g. Workstations');
+  await expect(page.getByLabel('OU', { exact: true })).toHaveValue('');
+});
+

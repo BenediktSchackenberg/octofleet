@@ -7928,7 +7928,8 @@
       "notePlaceholder": "Contrato de soporte extendido",
       "save": "Guardar fecha",
       "noOverrides": "No hay fechas del administrador."
-    }
+    },
+    "example": "p. ej. {value}"
   },
   "enrollment": {
     "title": "Tokens de inscripción",
