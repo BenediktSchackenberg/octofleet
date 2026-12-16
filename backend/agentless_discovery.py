@@ -752,8 +752,8 @@ async def alert_expiring_certificates(pool, now: datetime | None = None) -> list
     now = now or datetime.now(timezone.utc)
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            UPDATE discovery_trusted_certificates SET expiry_alerted_at = $1
-             WHERE expiry_alerted_at IS NULL AND not_after <= $1 + make_interval(days => $2)
+            UPDATE discovery_trusted_certificates SET expiry_alerted_at = $1::timestamptz
+             WHERE expiry_alerted_at IS NULL AND not_after <= $1::timestamptz + make_interval(days => $2)
             RETURNING kind, subject, names, not_after
         """, now, discovery_trust.EXPIRY_WARNING_DAYS)
     for row in rows:
