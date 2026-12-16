@@ -125,6 +125,13 @@ function filterParams(filters: Filters, extra: Record<string, string> = {}): URL
  * list's views; the default view is "Needs action", grouped by kind with install candidates first. Nothing here is
  * configuration: the methods, accounts and switches are in Settings -> Discovery.
  */
+/**
+ * The actions column stays visible: sticky on the right edge of the table's scroll area, with its own background
+ * and a line on its left, and wide enough that a button never breaks into single words. The table scrolls
+ * sideways (the shared Table's overflow-x-auto) when the other columns need more room than the window has.
+ */
+const ACTIONS_COLUMN = "sticky right-0 z-10 min-w-[11rem] w-[14rem] max-w-[14rem] whitespace-normal bg-background shadow-[inset_1px_0_0_var(--border)]";
+
 export default function DiscoveredPage() {
   return <Suspense fallback={null}><DiscoveredList /></Suspense>;
 }
@@ -315,24 +322,24 @@ function DiscoveredList() {
               data-testid="discovered-choose-all"
               checked={items.length > 0 && items.every((row) => chosen.includes(row.key))}
               onChange={(ev) => setChosen(ev.target.checked ? items.map((row) => row.key) : [])} /></TableHead>}
-            <TableHead>{d("device")}</TableHead><TableHead>{d("kind")}</TableHead><TableHead>{d("sourcesColumn")}</TableHead>
-            <TableHead>{d("os")}</TableHead><TableHead>{d("address")}</TableHead><TableHead>{d("ou")}</TableHead>
-            <TableHead>{d("seen")}</TableHead><TableHead>{d("agent")}</TableHead>
-            <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+            <TableHead>{d("device")}</TableHead><TableHead>{d("kind")}</TableHead>
+            <TableHead className="whitespace-normal">{d("os")}</TableHead><TableHead>{d("address")}</TableHead><TableHead>{d("ou")}</TableHead>
+            <TableHead>{d("seen")}</TableHead>
+            <TableHead className={ACTIONS_COLUMN}><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {items.map((row, index) => (
               <Fragment key={row.key}>
                 {grouped && (index === 0 || (items[index - 1].kind ?? "unknown") !== (row.kind ?? "unknown")) && (
                   <TableRow className="bg-muted/40 hover:bg-muted/40" data-testid="discovered-group">
-                    <TableCell colSpan={canWrite ? 10 : 9} className="py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <TableCell colSpan={canWrite ? 8 : 7} className="py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {d(`kinds.${row.kind ?? "unknown"}`)}</TableCell>
                   </TableRow>)}
               <TableRow data-testid={`discovered-row-${row.key}`}>
                 {canWrite && <TableCell><input type="checkbox" aria-label={d("actions.choose", { name: name(row) })}
                   checked={chosen.includes(row.key)} onChange={(ev) => choose(row.key, ev.target.checked)} /></TableCell>}
                 {/* notes under the name (stale reasons, address conflicts, what each method saw) wrap instead of widening the table */}
-                <TableCell className="min-w-[16rem] max-w-[30rem] whitespace-normal font-medium">{name(row)}
+                <TableCell className="min-w-[12rem] max-w-[24rem] whitespace-normal font-medium">{name(row)}
                   {row.disabled && <span className="ml-2 text-xs" data-testid="discovered-disabled"><StateText tone="warn">{d("disabledInAd")}</StateText></span>}
                   {row.ignored && <span className="ml-2 text-xs text-muted-foreground" data-testid="discovered-ignored">
                     {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
@@ -367,33 +374,32 @@ function DiscoveredList() {
                     lastLogon={row.last_logon} source={row.source} />
                 </TableCell>
                 <TableCell className="max-w-64 whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} /></TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-1">
-                    {(row.sources?.length ? row.sources : [row.source]).map((s) => (
-                      <span key={s} className="rounded-full border px-2 py-0.5 text-xs" data-testid="discovered-source-badge">
-                        {d(`sources.${s}`)}</span>
-                    ))}
-                  </div>
-                  {row.pxe_status && <div className="mt-1 text-xs text-muted-foreground">{t(`discoveredPage.status.${row.pxe_status}`)}</div>}
-                </TableCell>
-                <TableCell className="max-w-64 whitespace-normal">{row.os_name || (row.classification?.os
+                <TableCell className="min-w-[6rem] max-w-28 whitespace-normal">{row.os_name || (row.classification?.os
                   ? [row.classification.os.name, row.classification.os.release].filter(Boolean).join(" ")
                   : <span className="text-muted-foreground">-</span>)}
                   {row.eol && <div><EolLine eol={row.eol} /></div>}</TableCell>
                 <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}
                   {row.vendor && <div className="font-sans text-muted-foreground" data-testid="discovered-vendor">
                     {row.vendor.local ? d("localMac") : row.vendor.vendor}</div>}</TableCell>
-                <TableCell className="max-w-48 truncate" title={row.ou || ""} data-testid="discovered-ou">
+                <TableCell className="max-w-32 truncate" title={row.ou || ""} data-testid="discovered-ou">
                   {row.ou ? ouPath(row.ou) : <span className="text-muted-foreground">-</span>}</TableCell>
+                {/* seen: by which methods (badges), then when */}
                 <TableCell className="text-xs">
+                  <div className="mb-1 flex flex-wrap gap-1">
+                    {(row.sources?.length ? row.sources : [row.source]).map((s) => (
+                      <span key={s} className="rounded-full border px-2 py-0.5" data-testid="discovered-source-badge">
+                        {d(`sources.${s}`)}</span>
+                    ))}
+                  </div>
+                  {row.pxe_status && <div className="text-muted-foreground">{t(`discoveredPage.status.${row.pxe_status}`)}</div>}
                   <div>{d("lastSeen", { date: formatDate(row.last_seen) })}</div>
                   {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}
                 </TableCell>
-                <TableCell className="max-w-80 whitespace-normal text-xs">
-                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} /> : <span className="text-muted-foreground">-</span>}
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex flex-wrap justify-end gap-2">
+                <TableCell className={`${ACTIONS_COLUMN} text-right`} data-testid="discovered-actions">
+                  {/* the agent install state of this device, next to the buttons that start one */}
+                  {row.push && <div className="mb-1 text-left text-xs" data-testid="discovered-push-state">
+                    <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} /></div>}
+                  <div className="flex flex-wrap justify-end gap-2 [&>*]:whitespace-nowrap">
                     {canInstallWindows(row) && installing !== row.key &&
                       <Button size="sm" onClick={() => setInstalling(row.key)}>{d("install")}</Button>}
                     {canInstall(row) && (choosing === row.key
@@ -483,7 +489,7 @@ function KindCell({ row }: { row: DiscoveredRow }) {
   const raw = c.evidence.find((e) => ["ssh_banner", "http_title", "snmp_descr", "redfish", "tls_subject"].includes(e.type)) ?? c.evidence[0];
   return (
     // wide enough that a written-out kind ("Computer (PC or notebook)") is not broken after every word
-    <div className="min-w-[12rem] max-w-[16rem] space-y-1 text-xs">
+    <div className="min-w-[8rem] max-w-[12rem] space-y-1 text-xs">
       <div className="text-sm"><span className="font-medium">{d(`kinds.${kind}`)}</span>{" "}
         {row.kindSet ? <span className="text-muted-foreground">{d("setByHand")}</span>
           : <ConfidenceInfo kind={kind} confidence={c.confidence} deciding={deciding} toneClass={CONFIDENCE_TONE[c.confidence] ?? ""}

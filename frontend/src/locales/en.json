@@ -8589,6 +8589,7 @@
       "chooseAll": "Choose every row on this page",
       "choose": "Choose {name}",
       "pushNeeds": "SSH push needs an installation account (an SSH login that can run sudo -n, recommended: a dedicated user with one sudoers line), port 22 and curl, jq, bc on the device.",
+      "pushNeedsShort": "No installation account yet",
       "addAccount": "Add an account",
       "docs": "What it needs"
     },

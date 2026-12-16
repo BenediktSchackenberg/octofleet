@@ -124,9 +124,11 @@ export function BulkBar({ keys, onClear, onDone }: { keys: string[]; onClear: ()
 export function PushPrerequisites() {
   const { t } = useI18n();
   return (
-    <p className="mt-1 max-w-xs whitespace-normal text-left text-xs text-muted-foreground" data-testid="discovered-push-needs">
-      {t("discovered.actions.pushNeeds")}{" "}
-      <Link className={linkClass} href="/settings/discovery#discovery-push">{t("discovered.actions.addAccount")}</Link>{" "}
-      <a className={linkClass} href={PUSH_DOCS} target="_blank" rel="noreferrer">{t("discovered.actions.docs")}</a></p>
+    <p className="mt-1 text-right text-xs text-muted-foreground [&>*]:whitespace-nowrap" data-testid="discovered-push-needs"
+      title={t("discovered.actions.pushNeeds")}>
+      <span>{t("discovered.actions.pushNeedsShort")}</span><br />
+      <Link className={linkClass} href="/settings/discovery#discovery-push">{t("discovered.actions.addAccount")}</Link>{" - "}
+      <a className={linkClass} href={PUSH_DOCS} target="_blank" rel="noreferrer" title={t("discovered.actions.pushNeeds")}>
+        {t("discovered.actions.docs")}</a></p>
   );
 }

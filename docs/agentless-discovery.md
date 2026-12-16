@@ -69,6 +69,9 @@ names (CNO/VCO) offer no install.
   cluster name, unknown),
   with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
   **Add rule from this**.
+- **Columns**: device, kind, operating system, address, OU, seen (by which methods, then when) and the actions. The
+  actions column stays on the right edge: at 1280 px with the menu open the table fits; in a narrower window the
+  other columns scroll sideways under it. An agent install in progress shows its state above the row's buttons.
 - **Filters**: source, kind, operating system, OU, search (name, IP or MAC in any notation), within the view. The
   filters are kept in the URL. The OU column shows the OU path (*Units/Workstations*), the full distinguished name
   on hover; the OU filter matches any part of it.

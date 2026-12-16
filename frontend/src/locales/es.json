@@ -8589,6 +8589,7 @@
       "chooseAll": "Elegir todas las filas de esta página",
       "choose": "Elegir {name}",
       "pushNeeds": "El envío por SSH necesita una cuenta de instalación (un inicio de sesión SSH que pueda ejecutar sudo -n; recomendado: un usuario propio con una línea en sudoers), el puerto 22 y curl, jq y bc en el dispositivo.",
+      "pushNeedsShort": "Aún no hay cuenta de instalación",
       "addAccount": "Añadir una cuenta",
       "docs": "Qué necesita"
     },

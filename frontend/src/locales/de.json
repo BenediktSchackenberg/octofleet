@@ -8589,6 +8589,7 @@
       "chooseAll": "Alle Zeilen dieser Seite auswählen",
       "choose": "{name} auswählen",
       "pushNeeds": "SSH-Push braucht ein Installationskonto (ein SSH-Login, das sudo -n ausführen kann, empfohlen: ein eigener Benutzer mit einer sudoers-Zeile), Port 22 und curl, jq, bc auf dem Gerät.",
+      "pushNeedsShort": "Noch kein Installationskonto",
       "addAccount": "Konto hinzufügen",
       "docs": "Was es braucht"
     },

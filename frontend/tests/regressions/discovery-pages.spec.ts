@@ -1700,7 +1700,9 @@ test('discovered: the actions per kind - Windows install command, Linux push nee
   await expect(page.getByTestId(`discovered-row-${requested.key}`).getByTestId('discovered-install-requested'))
     .toContainText('Not installed yet (requested by admin on');
   // Linux without an SSH account: what push needs, inline
-  await expect(page.getByTestId(`discovered-row-${linux.key}`).getByTestId('discovered-push-needs')).toContainText('sudo -n');
+  const needs = page.getByTestId(`discovered-row-${linux.key}`).getByTestId('discovered-push-needs');
+  await expect(needs).toContainText('No installation account yetAdd an account - What it needs');
+  await expect(needs).toHaveAttribute('title', /sudo -n/);
   // a network device: keep it as unmanaged
   await page.getByTestId(`discovered-row-${sw.key}`).getByRole('button', { name: 'Keep as unmanaged device' }).click();
   await expect.poll(() => unmanaged).toEqual({ unmanaged: true });
@@ -1822,3 +1824,34 @@ test('discovery status: a skipped domain controller has a line of its own under 
   await expect(dc).toContainText('Domain controller dc-01.example.com (AD source Example)');
   await expect(dc).toContainText('port 636 is closed');
 });
+
+test('discovered: the row actions stay visible - no sideways overflow at 1280 px, a sticky actions column at 1024 px', async ({ page }) => {
+  const windows = { ...row, key: 'host:00000000-0000-0000-0000-0000000000e1', id: '00000000-0000-0000-0000-0000000000e1', push: null,
+    source: 'ad', sources: ['ad'], hostname: 'PC-0101', fqdn: 'pc-0101.example.com', mac: null, os_name: 'Windows 11 Enterprise',
+    ou: 'CN=PC-0101,OU=Workstations,OU=Department Example Long Name,OU=Units,DC=example,DC=com', kind: 'windows', kind_confidence: 'high',
+    classification: { kind: 'windows', confidence: 'high', evidence: [{ type: 'ad_os', value: 'Windows 11 Enterprise',
+      rules: [{ id: 'r1', name: 'AD: Windows client', kind: 'windows', confidence: 'high' }] }] } };
+  const neighbor = { ...windows, key: 'host:00000000-0000-0000-0000-0000000000e2', id: '00000000-0000-0000-0000-0000000000e2',
+    source: 'neighbor', sources: ['neighbor'], hostname: null, fqdn: null, os_name: null, ou: null, mac: '02a7000000e2', kind: 'linux',
+    kind_confidence: 'low', classification: null };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [windows, neighbor], total: 2 }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), (route) => json(route, { credentials: [] }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/discovered');
+  const actions = page.getByTestId(`discovered-row-${windows.key}`).getByTestId('discovered-actions');
+  const install = actions.getByRole('button', { name: 'Install agent' });
+  await expect(install).toBeInViewport();
+  const container = page.locator('[data-slot="table-container"]');
+  const fits = await container.evaluate((element) => element.scrollWidth <= element.clientWidth);
+  expect(fits).toBe(true);
+  // no button breaks into single words: each is one line high
+  for (const button of await actions.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeLessThan(40);
+  // the neighbor row's hint is short, its long text on hover
+  await expect(page.getByTestId(`discovered-row-${neighbor.key}`).getByTestId('discovered-push-needs')).toHaveAttribute('title', /sudo -n/);
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(install).toBeInViewport();  // sticky on the right edge while the other columns scroll
+  expect(await container.evaluate((element) => getComputedStyle(element).overflowX)).toBe('auto');
+  await install.click();
+  await expect(page.getByTestId('discovered-install-panel')).toBeVisible();
+});
+
