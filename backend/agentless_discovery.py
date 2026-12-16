@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 import discovery_classify
 import discovery_evidence
 import discovery_fingerprint
+import discovery_junk
 import discovery_status
 import discovery_trust
 import push_keys
@@ -138,8 +139,10 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS discovery_hosts_host_idx ON discovery_hosts (lower(hostname));
             CREATE INDEX IF NOT EXISTS discovery_hosts_mac_idx ON discovery_hosts (mac);
             CREATE INDEX IF NOT EXISTS discovery_hosts_ip_idx ON discovery_hosts (ip);
-            CREATE INDEX IF NOT EXISTS discovery_hosts_no_banner_idx ON discovery_hosts (id)
-                WHERE source = 'probe' AND details->>'service' = 'ssh' AND NOT (details ? 'ssh');
+            -- passive neighbor discovery's settings: interface patterns that agents (and the server) skip
+            CREATE TABLE IF NOT EXISTS discovery_neighbor_settings (
+                id boolean PRIMARY KEY DEFAULT true CHECK (id), skip_interfaces text[] NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS discovery_neighbor_groups (
                 group_id uuid PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
                 enabled boolean NOT NULL DEFAULT false
@@ -1329,17 +1332,56 @@ async def neighbor_enabled(conn, node_id: str) -> bool:
     """, node_id))
 
 
+async def skip_interfaces(conn) -> list[str]:
+    """The interface patterns neighbor discovery skips (container and virtual bridges): the admin's, or the defaults"""
+    stored = await conn.fetchval("SELECT skip_interfaces FROM discovery_neighbor_settings WHERE id")
+    return list(stored) if stored is not None else list(discovery_junk.DEFAULT_SKIP_INTERFACES)
+
+
 @router.get("/agent/neighbors/policy/{node_id}")
 async def neighbor_policy(node_id: str, db: asyncpg.Pool = Depends(get_db),
                           _user: CurrentUser = Depends(require_permission("inventory:write"))):
+    """Whether this node reports its neighbor table, and which interfaces it skips (shell-style patterns)"""
     async with db.acquire() as conn:
-        return {"enabled": await neighbor_enabled(conn, node_id)}
+        return {"enabled": await neighbor_enabled(conn, node_id), "skipInterfaces": await skip_interfaces(conn)}
+
+
+class NeighborSettings(BaseModel):
+    skipInterfaces: list[str] = Field(max_length=50)
+
+
+@router.get("/discovery/neighbor-settings")
+async def get_neighbor_settings(db: asyncpg.Pool = Depends(get_db),
+                                _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    async with db.acquire() as conn:
+        return {"skipInterfaces": await skip_interfaces(conn),
+                "defaults": list(discovery_junk.DEFAULT_SKIP_INTERFACES)}
+
+
+@router.put("/discovery/neighbor-settings")
+async def set_neighbor_settings(body: NeighborSettings, db: asyncpg.Pool = Depends(get_db),
+                                user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    patterns = list(dict.fromkeys(p.strip() for p in body.skipInterfaces if p.strip()))
+    if any(len(p) > 64 for p in patterns):
+        raise HTTPException(400, "An interface pattern is at most 64 characters")
+    async with db.acquire() as conn, conn.transaction():
+        old = await skip_interfaces(conn)
+        await conn.execute("""
+            INSERT INTO discovery_neighbor_settings (id, skip_interfaces) VALUES (true, $1)
+            ON CONFLICT (id) DO UPDATE SET skip_interfaces = EXCLUDED.skip_interfaces""", patterns)
+        await log_audit(conn, user.id, "discovery_neighbor_settings.update", "discovery_neighbor_settings", None,
+                        {"skipInterfaces": {"old": old, "new": patterns}})
+    return {"skipInterfaces": patterns}
 
 
 class Neighbor(BaseModel):
     ip: str
     mac: str
     interface: str | None = Field(default=None, max_length=255)
+    # the entry's state as the agent read it (reachable, stale, incomplete, failed ...), and the prefix length of the
+    # agent's own address on that interface (for the subnet's broadcast and network address); both optional
+    state: str | None = Field(default=None, max_length=32)
+    prefixLength: int | None = Field(default=None, ge=0, le=128)
 
 
 class NeighborReport(BaseModel):
@@ -1353,29 +1395,49 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
     async with db.acquire() as conn:
         if not await neighbor_enabled(conn, body.nodeId):
             raise HTTPException(403, "Passive discovery is disabled for this node")
-        # one row per MAC (the last one reported wins), saved in one statement: no round trip per neighbor
+        # one row per MAC (the last one reported wins), saved in one statement: no round trip per neighbor.
+        # Entries that are not devices (broadcast, multicast, container bridges ...) are counted per reason.
+        patterns = await skip_interfaces(conn)
         found: dict[str, tuple[str, str]] = {}
+        filtered: dict[str, int] = {}
         for item in body.neighbors:
-            mac = normal_mac(item.mac)
-            try:
-                address = ipaddress.ip_address(item.ip)
-            except ValueError:
+            why = discovery_junk.reason(item.ip, item.mac, state=item.state, prefix=item.prefixLength,
+                                        interface=item.interface, skip_interfaces=patterns)
+            if why:
+                filtered[why] = filtered.get(why, 0) + 1
                 continue
-            if not mac or address.version != 4 or not any(address in net for net in PRIVATE_NETWORKS):
-                continue
-            found[mac] = (str(address), json.dumps({"interface": item.interface, "reportingNode": body.nodeId}))
+            address = ipaddress.ip_address(item.ip.strip())
+            found[normal_mac(item.mac)] = (str(address), json.dumps({"interface": item.interface,
+                                                                     "reportingNode": body.nodeId}))
         if found:
             await conn.execute("""
                 INSERT INTO discovery_hosts (identity_key, source, mac, ip, details)
                 SELECT 'neighbor:' || n.mac, 'neighbor', n.mac, n.ip, n.details::jsonb
                   FROM unnest($1::text[], $2::text[], $3::text[]) AS n(mac, ip, details)
                 ON CONFLICT (identity_key) DO UPDATE SET
-                    ip = EXCLUDED.ip, details = EXCLUDED.details, last_seen = now(), class_version = NULL
+                    ip = EXCLUDED.ip, details = discovery_hosts.details || EXCLUDED.details, last_seen = now(),
+                    class_version = NULL
             """, list(found), [v[0] for v in found.values()], [v[1] for v in found.values()])
         saved = len(found)
-        await discovery_status.bump(conn, "neighbor", reports=1, saved=saved, skipped=len(body.neighbors) - saved)
+        await discovery_status.bump(conn, "neighbor", reports=1, saved=saved,
+                                    skipped=len(body.neighbors) - saved - sum(filtered.values()),
+                                    **{f"filtered_{name}": count for name, count in filtered.items()})
     discovery_classify.wake()
-    return {"saved": saved}
+    return {"saved": saved, "filtered": filtered}
+
+
+async def cleanup_junk(pool) -> dict[str, int]:
+    """Once at start: neighbor rows stored before the filter existed that it would not store now (broadcast,
+    multicast, zero MACs, container bridges). Idempotent; logged with counts per reason, never with addresses."""
+    import logging
+    async with pool.acquire() as conn, conn.transaction():
+        removed = await discovery_junk.cleanup(conn, await skip_interfaces(conn))
+        if removed:
+            await discovery_status.bump(conn, "neighbor", **{f"cleaned_{name}": n for name, n in removed.items()})
+    if removed:
+        logging.getLogger("octofleet.discovery").info("Discovery: removed neighbor rows that are not devices: %s",
+                                                      discovery_junk.summary_text(removed))
+    return removed
 
 
 async def migrate_role_permissions(conn) -> None:

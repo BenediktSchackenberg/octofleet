@@ -7813,6 +7813,13 @@
       "day6": "Sa",
       "day7": "So"
     },
+    "skipInterfaces": "Übersprungene Schnittstellen",
+    "skipInterfacesNote": "Nachbarn an Container- und virtuellen Bridges sind keine Geräte Ihres Netzes. Agents lassen diese Schnittstellen in ihrem Bericht weg, der Server prüft für ältere Agents noch einmal. Broadcast-, Multicast- und unaufgelöste Einträge werden immer gefiltert; der Status zählt jeden Grund.",
+    "skipInterfacesField": "Muster, eines pro Zeile",
+    "skipInterfacesHelp": "* beliebige Zeichen, ? genau eines; Groß- und Kleinschreibung zählt wie bei Schnittstellennamen - z. B. br-* oder vEthernet (WSL*)",
+    "saveSkipInterfaces": "Muster speichern",
+    "defaultSkipInterfaces": "Standard verwenden",
+    "skipInterfacesSaved": "Gespeichert - Agents verwenden die Muster ab ihrem nächsten Bericht.",
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",
     "installMissingHost": "Gib einen Host ein",
@@ -8227,7 +8234,9 @@
       "eol": "{releases} Versionen von {products} Produkten",
       "fingerprint": "{hosts} Adressen mit offenen Ports ({ports})",
       "snmp": "{ok} von {total} haben geantwortet",
-      "discoveryKey": "{secrets} Geheimnisse: {current} mit dem aktuellen Schlüssel, {reencrypted} neu verschlüsselt, {undecryptable} nicht entschlüsselbar"
+      "discoveryKey": "{secrets} Geheimnisse: {current} mit dem aktuellen Schlüssel, {reencrypted} neu verschlüsselt, {undecryptable} nicht entschlüsselbar",
+      "filtered": "{n} gefiltert: {reasons}",
+      "cleaned": "{n} vor dem Filter gespeicherte entfernt: {reasons}"
     },
     "ptrReason": {
       "timeout": "Zeitüberschreitung",
@@ -8429,6 +8438,17 @@
     "export": "CSV exportieren",
     "exporting": "Wird exportiert...",
     "exportFailed": "Export fehlgeschlagen: {error}",
+    "filterReason": {
+      "broadcast": "Broadcast",
+      "network": "Netzadresse",
+      "multicast": "Multicast",
+      "broadcast_mac": "Broadcast-MAC",
+      "zero_mac": "keine MAC (00:00:00:00:00:00)",
+      "incomplete": "nicht aufgelöst",
+      "interface": "Container- oder virtuelle Bridge",
+      "not_private": "keine private Adresse",
+      "invalid": "ungültig"
+    },
     "example": "z. B. {value}"
   },
   "enrollment": {

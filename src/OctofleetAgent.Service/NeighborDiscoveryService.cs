@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
+using OctofleetAgent.Service.Discovery;
 
 namespace OctofleetAgent.Service;
 
@@ -40,7 +41,12 @@ public sealed class NeighborDiscoveryService : BackgroundService
         using var policy = JsonDocument.Parse(await policyResponse.Content.ReadAsStringAsync(ct));
         if (!policy.RootElement.TryGetProperty("enabled", out var enabled) || !enabled.GetBoolean()) return;
 
-        const string script = "Get-NetNeighbor -AddressFamily IPv4 | Where-Object { $_.LinkLayerAddress -and $_.IPAddress } | Select-Object IPAddress,LinkLayerAddress,InterfaceAlias | ConvertTo-Json -Compress";
+        var skip = NeighborFilter.Patterns(policy.RootElement);
+        // the entry's state (the server drops unresolved ones) and the prefix length of this machine's address on
+        // the interface (the server drops the subnet's broadcast and network address)
+        const string script = "$p = @{}; Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $p[$_.InterfaceAlias] = $_.PrefixLength }; "
+            + "Get-NetNeighbor -AddressFamily IPv4 | Where-Object { $_.LinkLayerAddress -and $_.IPAddress } | "
+            + "Select-Object IPAddress,LinkLayerAddress,InterfaceAlias,@{n='State';e={\"$($_.State)\"}},@{n='PrefixLength';e={$p[$_.InterfaceAlias]}} | ConvertTo-Json -Compress";
         var start = new ProcessStartInfo("powershell.exe")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -60,12 +66,17 @@ public sealed class NeighborDiscoveryService : BackgroundService
         var entries = document.RootElement.ValueKind == JsonValueKind.Array
             ? document.RootElement.EnumerateArray().ToArray()
             : new[] { document.RootElement };
-        var neighbors = entries.Take(256).Select(item => new
+        var neighbors = entries.Select(item => new
         {
             ip = item.GetProperty("IPAddress").GetString(),
             mac = item.GetProperty("LinkLayerAddress").GetString(),
-            @interface = item.TryGetProperty("InterfaceAlias", out var value) ? value.GetString() : null
-        }).Where(item => !string.IsNullOrWhiteSpace(item.ip) && !string.IsNullOrWhiteSpace(item.mac)).ToArray();
+            @interface = item.TryGetProperty("InterfaceAlias", out var value) ? value.GetString() : null,
+            state = item.TryGetProperty("State", out var state) && state.ValueKind == JsonValueKind.String ? state.GetString() : null,
+            prefixLength = item.TryGetProperty("PrefixLength", out var prefix) && prefix.ValueKind == JsonValueKind.Number
+                ? prefix.GetInt32() : (int?)null
+        }).Where(item => !string.IsNullOrWhiteSpace(item.ip) && !string.IsNullOrWhiteSpace(item.mac)
+                         && !NeighborFilter.Skip(item.@interface, skip))
+          .Take(256).ToArray();
         using var reportRequest = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v1/agent/neighbors")
         {
             Content = JsonContent.Create(new { nodeId, neighbors })

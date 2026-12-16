@@ -7813,6 +7813,13 @@
       "day6": "Sat",
       "day7": "Sun"
     },
+    "skipInterfaces": "Interfaces to skip",
+    "skipInterfacesNote": "Neighbors seen on container and virtual bridges are not devices of your network. Agents leave these interfaces out of their report, and the server checks again for agents that do not. Broadcast, multicast and unresolved entries are always filtered; Status counts each reason.",
+    "skipInterfacesField": "Patterns, one per line",
+    "skipInterfacesHelp": "* any characters, ? one; case-sensitive like interface names - e.g. br-* or vEthernet (WSL*)",
+    "saveSkipInterfaces": "Save patterns",
+    "defaultSkipInterfaces": "Use the defaults",
+    "skipInterfacesSaved": "Saved - agents use the patterns from their next report.",
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
     "installMissingHost": "Enter a host",
@@ -8227,7 +8234,9 @@
       "eol": "{releases} releases of {products} products",
       "fingerprint": "{hosts} addresses with open ports ({ports})",
       "snmp": "{ok} of {total} answered",
-      "discoveryKey": "{secrets} secrets: {current} on the current key, {reencrypted} re-encrypted, {undecryptable} cannot be decrypted"
+      "discoveryKey": "{secrets} secrets: {current} on the current key, {reencrypted} re-encrypted, {undecryptable} cannot be decrypted",
+      "filtered": "{n} filtered: {reasons}",
+      "cleaned": "{n} stored before the filter removed: {reasons}"
     },
     "ptrReason": {
       "timeout": "timeout",
@@ -8429,6 +8438,17 @@
     "export": "Export CSV",
     "exporting": "Exporting...",
     "exportFailed": "Export failed: {error}",
+    "filterReason": {
+      "broadcast": "broadcast",
+      "network": "network address",
+      "multicast": "multicast",
+      "broadcast_mac": "broadcast MAC",
+      "zero_mac": "no MAC (00:00:00:00:00:00)",
+      "incomplete": "unresolved",
+      "interface": "container or virtual bridge",
+      "not_private": "not a private address",
+      "invalid": "invalid"
+    },
     "example": "e.g. {value}"
   },
   "enrollment": {

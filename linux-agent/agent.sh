@@ -1595,13 +1595,34 @@ push_inventory() {
 
 # Passive discovery is explicitly enabled per group on the server. No neighbor table is read when
 # the policy is off, and failures never break the inventory push.
+NEIGHBOR_SKIP_DEFAULT='["docker0","br-*","veth*","virbr*","cni*","flannel*","cali*"]'
+
+# collect_neighbors POLICY_JSON: the neighbor table as the report's list. Entries on interfaces that match the
+# policy's skipInterfaces (shell-style * and ?, case-sensitive; the defaults when an older server sends none:
+# container and virtual bridges) are left out; each entry carries its state and the prefix length of this
+# machine's own IPv4 address on that interface, so the server can drop unresolved entries and the subnet's
+# broadcast and network address.
+collect_neighbors() {
+    local policy="$1" prefixes
+    prefixes=$(ip -j -4 addr show 2>/dev/null | jq -c '[.[] | {key: .ifname, value: ([.addr_info[]? | select(.family == "inet") | .prefixlen][0])}] | from_entries' 2>/dev/null) || prefixes='{}'
+    [ -n "$prefixes" ] || prefixes='{}'
+    ip -j neigh 2>/dev/null | jq -c --argjson policy "$policy" --argjson prefixes "$prefixes" \
+        --argjson defaults "$NEIGHBOR_SKIP_DEFAULT" '
+        def glob: "^" + (gsub("(?<c>[.+^$(){}|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")) + "$";
+        (($policy.skipInterfaces // $defaults) | map(select(type == "string" and . != "") | glob)) as $skip
+        | [.[] | select(.lladdr and .dst)
+           | select(.dev as $dev | ($skip | any(. as $re | ($dev // "") | test($re))) | not)
+           | {ip: .dst, mac: .lladdr, interface: .dev, state: ((.state // [])[0] // null),
+              prefixLength: (if (.dst | test(":")) then null else $prefixes[.dev // ""] end)}][:256]'
+}
+
 push_neighbors() {
     local policy neighbors payload
     policy=$(curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" \
         "${API_URL}/api/v1/agent/neighbors/policy/${NODE_ID}" 2>/dev/null) || return 0
     jq -e '.enabled == true' >/dev/null 2>&1 <<<"$policy" || return 0
-    neighbors=$(ip -j neigh 2>/dev/null | jq -c '[.[] | select(.lladdr and .dst) |
-        {ip: .dst, mac: .lladdr, interface: .dev}][:256]') || return 0
+    neighbors=$(collect_neighbors "$policy") || return 0
+    [ -n "$neighbors" ] || return 0
     payload=$(jq -cn --arg nodeId "$NODE_ID" --argjson neighbors "$neighbors" \
         '{nodeId: $nodeId, neighbors: $neighbors}')
     curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \

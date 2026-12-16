@@ -26,6 +26,7 @@ import { FingerprintBlock, type FingerprintSettings } from "@/components/discove
 import { ProbeSettingsBlock, type ProbeSettings } from "@/components/discovery/probe-settings-block";
 import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
+import { NeighborSettingsBlock } from "@/components/discovery/neighbor-settings-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
@@ -166,6 +167,7 @@ export default function DiscoverySettingsPage() {
               ))}
             </div>
           )}</LoadedList>
+          <NeighborSettingsBlock canEdit={canEdit} />
         </Section>
 
         <Section title={d("active")} icon={Radar} testId="discovery-probes">

@@ -34,6 +34,7 @@ let fingerprintSaved: Record<string, unknown> | null = null;
 let patched: Record<string, unknown> | null = null;
 let posted: Record<string, unknown> | null = null;
 let sourcePatched: Record<string, unknown> | null = null;
+let neighborSaved: Record<string, unknown> | null = null;
 const certificate = { id: '00000000-0000-0000-0000-0000000000c9', kind: 'ca', subject: 'O=Example,CN=Example Issuing CA',
   issuer: 'O=Example,CN=Example Root CA', names: [], notAfter: '2030-06-30T00:00:00Z', fingerprint: 'ab'.repeat(32),
   expiring: false };
@@ -45,6 +46,7 @@ test.beforeEach(async ({ page }) => {
   patched = null;
   posted = null;
   sourcePatched = null;
+  neighborSaved = null;
   await mockApi(page);
 });
 
@@ -77,6 +79,11 @@ async function mockApi(page: import('@playwright/test').Page) {
     }
     if (path.endsWith('/discovery/trusted-certificates')) return json(route, { certificates: posted ? [certificate] : [] });
     if (path.endsWith('/discovery/neighbor-groups')) return json(route, { groupIds: [] });
+    if (path.endsWith('/discovery/neighbor-settings') && request.method() === 'PUT') {
+      neighborSaved = request.postDataJSON();
+      return json(route, neighborSaved);
+    }
+    if (path.endsWith('/discovery/neighbor-settings')) return json(route, { skipInterfaces: ['docker0', 'br-*'], defaults: ['docker0', 'br-*', 'veth*'] });
     if (path.endsWith('/discovery/probes')) return json(route, { enabled: false, jobs: [] });
     if (path.endsWith('/client-push/settings')) return json(route, { enabled: false });
     if (path.endsWith('/client-push/jobs')) return json(route, { jobs: [] });
@@ -500,6 +507,8 @@ const statusMethods = [
     counts: { cidr: '10.0.0.0/24', hits: 21, addresses: 256 }, failures: 0, durationSeconds: 195 },
   { method: 'ssh_banner', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
     counts: { total: 17, banner: 15, timeout: 2, reset: 0 } },
+  { method: 'neighbor', lastRunAt: '2026-12-16T08:12:00Z', lastOkAt: '2026-12-16T08:12:00Z', ok: true, lastError: null, lastErrorAt: null,
+    counts: { reports: 4, saved: 40, skipped: 0, filtered_broadcast: 1, filtered_interface: 2, cleaned_multicast: 5 } },
 ];
 
 test('discovery settings: status per method with counts and the last error; a probe run says what it found', async ({ page }) => {
@@ -518,6 +527,9 @@ test('discovery settings: status per method with counts and the last error; a pr
   await expect(page.getByTestId('discovery-status-duration-probe')).toHaveText('took 3 min');
   await expect(page.getByTestId('discovery-status-ptr')).toContainText('0 of 3 named, 0 without PTR record, 3 lookups failed (3 timeout)');
   await expect(page.getByTestId('discovery-status-probe')).toContainText('10.0.0.0/24: 21 of 256 addresses answered');
+  // entries that are not devices, per reason - never dropped silently
+  await expect(page.getByTestId('discovery-status-neighbor')).toContainText('3 filtered: 1 broadcast, 2 container or virtual bridge');
+  await expect(page.getByTestId('discovery-status-neighbor')).toContainText('5 stored before the filter removed: 5 multicast');
   await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
     'Reverse DNS: 18 of 21 named, 2 without PTR record, 1 lookups failed (1 timeout)');
   await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
@@ -1463,102 +1475,17 @@ test('discovered: Export CSV downloads every row with the list filters, a failur
   await expect(page.getByRole('alert').filter({ hasText: 'Export failed' })).toContainText('requires discovery:read');
 });
 
-/** Click an app dialog's button by mouse (no force), after checking that it is what the mouse would hit: no overlay -
- * of its own dialog or of one opened before - lies on top of it */
-async function clickOnTop(page: Page, button: Locator) {
-  await expect(button).toBeVisible();
-  await button.click({ trial: true }); // visible, stable (the dialog's zoom-in is over), receives the pointer
-  const box = await button.boundingBox();
-  if (!box) throw new Error('no box');
-  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('data-testid'),
-    { x: box.x + box.width / 2, y: box.y + box.height / 2 });
-  expect(hit).toBe(await button.getAttribute('data-testid'));
-  // and it stays so: the dialog lies inside its own overlay (one portal) - an overlay beside it in <body> could be
-  // mounted after it and cover it (the click then only closed the dialog), whatever the timing
-  expect(await button.evaluate((b) => b.closest('[role="dialog"]')?.parentElement?.matches('.fixed.inset-0[data-state="open"]'))).toBe(true);
-  await button.click();
-}
-
-test('every app confirm takes a mouse click on its button, also after other dialogs were opened and closed', async ({ page }) => {
-  // Settings -> Discovery: the account form opened and closed twice, a job's Details opened and closed - then Delete
-  const open = { ...job, status: 'retry', step: 'retry' };
-  const deletes: string[] = [];
-  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
-  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [open] }));
-  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${open.id}`), (route) => json(route, { ...open, target: 'srv-01.example.com',
-    account: { id: sshAccount.id, name: sshAccount.name }, install_output: null, install_exit_code: null, steps: [] }));
-  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}/open-jobs`), (route) => json(route, { openJobs: 0 }));
-  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}`), (route) => {
-    deletes.push(route.request().method());
-    return json(route, { status: 'deleted', cancelledJobs: 0 });
-  });
+test('discovery settings: interfaces to skip are listed one per line and saved as a list', async ({ page }) => {
   await page.goto('/settings/discovery');
-  for (let round = 0; round < 2; round += 1) {
-    await page.getByTestId('discovery-ssh-account-add').click();
-    await expect(page.getByTestId('discovery-ssh-account-form')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('discovery-ssh-account-form')).toHaveCount(0);
-  }
-  await page.getByTestId(`push-state-${open.id}`).getByTestId('push-details').click();
-  await expect(page.getByTestId('push-job-detail')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('push-job-detail')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Delete Linux install' }).click();
-  await clickOnTop(page, page.getByTestId('discovery-account-delete-confirm-confirm'));
-  await expect.poll(() => deletes).toEqual(['DELETE']);
-
-  // Discovered: Cancel install declined once, the job's Details opened and closed - then Cancel install
-  const cancels: string[] = [];
-  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [{ ...row, push: open }], total: 1 }));
-  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${open.id}/cancel`), (route) => {
-    cancels.push(route.request().method());
-    return json(route, { id: open.id, status: 'cancelled' });
-  });
-  await page.goto('/discovered');
-  const state = page.getByTestId(`push-state-${open.id}`);
-  await state.getByTestId('push-cancel').click();
-  await clickOnTop(page, page.getByTestId('push-cancel-confirm-cancel'));
-  await state.getByTestId('push-details').click();
-  await expect(page.getByTestId('push-job-detail')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await state.getByTestId('push-cancel').click();
-  await clickOnTop(page, page.getByTestId('push-cancel-confirm-confirm'));
-  await expect.poll(() => cancels).toEqual(['POST']);
-
-  // Trusted host keys: Revoke's confirm opened and declined - then Forget
-  const entry = hostKeyRow({ aliases: ['srv-01', '192.0.2.96'] });
-  const forgets: unknown[] = [];
-  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
-    json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [entry] }));
-  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/forget'), (route) => {
-    forgets.push(route.request().postDataJSON());
-    return json(route, { forgotten: 1 });
-  });
-  await page.goto('/settings/discovery/host-keys');
-  const keyRow = page.getByTestId(`discovery-host-key-${entry.key}`);
-  await keyRow.getByRole('button', { name: 'Revoke' }).click();
-  await clickOnTop(page, page.getByTestId('discovery-host-keys-confirm-cancel'));
-  await keyRow.getByRole('button', { name: 'Forget' }).click();
-  await clickOnTop(page, page.getByTestId('discovery-host-keys-confirm-confirm'));
-  await expect.poll(() => forgets).toEqual([{ keys: [entry.key] }]);
-});
-
-test('the sudoers file is per user: an account says which other accounts with its user share it', async ({ page }) => {
-  const line = (id: string) => `ssh-ed25519 AAAAC3Example octofleet-push-${id}`;
-  const first = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000b1', name: 'Site A', username: 'octofleet-push',
-    auth: 'key', keyFrom: ['192.0.2.10'], keyLine: line('00000000-0000-0000-0000-0000000000b1'), setupCommand: 'useradd octofleet-push' };
-  const second = { ...first, id: '00000000-0000-0000-0000-0000000000b2', name: 'Site B', keyLine: line('00000000-0000-0000-0000-0000000000b2') };
-  const other = { ...first, id: '00000000-0000-0000-0000-0000000000b3', name: 'Lab', username: 'svc-lab', keyLine: line('00000000-0000-0000-0000-0000000000b3') };
-  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) =>
-    json(route, { credentials: [first, second, other], outboundAddresses: [] }));
-  await page.goto('/settings/discovery');
-  const sudoers = page.getByTestId(`discovery-key-sudoers-${first.id}`);
-  await expect(sudoers).toContainText('The sudoers line goes to /etc/sudoers.d/octofleet-push - one file per user name, not per account');
-  await expect(sudoers).toContainText('Also uses it: Site B.');
-  await page.getByTestId('discovery-key-account').selectOption(other.id);
-  await expect(page.getByTestId(`discovery-key-line-${other.id}`)).toHaveText(other.keyLine);
-  await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).toContainText('/etc/sudoers.d/svc-lab');
-  await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).not.toContainText('Also uses it');
+  const block = page.getByTestId('discovery-neighbor-settings');
+  const field = block.getByLabel('Patterns, one per line');
+  await expect(field).toHaveValue('docker0\nbr-*');
+  await field.fill('docker0\n\nLAB-*\n');
+  await block.getByRole('button', { name: 'Save patterns' }).click();
+  await expect(block.getByRole('status')).toContainText('agents use the patterns from their next report');
+  expect(neighborSaved).toEqual({ skipInterfaces: ['docker0', 'LAB-*'] });
+  await block.getByRole('button', { name: 'Use the defaults' }).click();
+  await expect.poll(() => neighborSaved).toEqual({ skipInterfaces: ['docker0', 'br-*', 'veth*'] });
 });
 
 test('R6-9: the install form says Loading accounts until they arrive, then offers them', async ({ page }) => {

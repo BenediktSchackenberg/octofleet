@@ -7813,6 +7813,13 @@
       "day6": "Sá",
       "day7": "Do"
     },
+    "skipInterfaces": "Interfaces omitidas",
+    "skipInterfacesNote": "Los vecinos vistos en bridges de contenedores y virtuales no son dispositivos de su red. Los agentes omiten estas interfaces en su informe y el servidor vuelve a comprobarlo para los que no lo hacen. Las entradas de broadcast, multicast y sin resolver se filtran siempre; el estado cuenta cada motivo.",
+    "skipInterfacesField": "Patrones, uno por línea",
+    "skipInterfacesHelp": "* cualquier carácter, ? uno; distingue mayúsculas como los nombres de interfaz - p. ej. br-* o vEthernet (WSL*)",
+    "saveSkipInterfaces": "Guardar patrones",
+    "defaultSkipInterfaces": "Usar los predeterminados",
+    "skipInterfacesSaved": "Guardado - los agentes usan los patrones desde su próximo informe.",
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",
     "installMissingHost": "Introduzca un host",
@@ -8227,7 +8234,9 @@
       "eol": "{releases} versiones de {products} productos",
       "fingerprint": "{hosts} direcciones con puertos abiertos ({ports})",
       "snmp": "{ok} de {total} respondieron",
-      "discoveryKey": "{secrets} secretos: {current} con la clave actual, {reencrypted} recifrados, {undecryptable} no se pueden descifrar"
+      "discoveryKey": "{secrets} secretos: {current} con la clave actual, {reencrypted} recifrados, {undecryptable} no se pueden descifrar",
+      "filtered": "{n} filtrados: {reasons}",
+      "cleaned": "{n} guardados antes del filtro eliminados: {reasons}"
     },
     "ptrReason": {
       "timeout": "tiempo agotado",
@@ -8429,6 +8438,17 @@
     "export": "Exportar CSV",
     "exporting": "Exportando...",
     "exportFailed": "La exportación falló: {error}",
+    "filterReason": {
+      "broadcast": "broadcast",
+      "network": "dirección de red",
+      "multicast": "multicast",
+      "broadcast_mac": "MAC de broadcast",
+      "zero_mac": "sin MAC (00:00:00:00:00:00)",
+      "incomplete": "sin resolver",
+      "interface": "bridge de contenedor o virtual",
+      "not_private": "no es una dirección privada",
+      "invalid": "no válido"
+    },
     "example": "p. ej. {value}"
   },
   "enrollment": {

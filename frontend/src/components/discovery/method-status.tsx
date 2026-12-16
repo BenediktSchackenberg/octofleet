@@ -32,6 +32,15 @@ export function methodName(t: Translate, status: MethodStatus) {
   return known.includes(status.method) ? t(`discovered.status.${status.method}`) : status.method;
 }
 
+/** Neighbor entries that are not devices, per reason: " - 3 filtered: 1 broadcast, 2 container or virtual bridge" */
+function filteredText(t: Translate, counts: Record<string, unknown>, prefix: string, key: string): string {
+  const parts = Object.entries(counts).filter(([name, value]) => name.startsWith(prefix) && Number(value) > 0)
+    .map(([name, value]) => [name.slice(prefix.length), Number(value)] as const);
+  if (!parts.length) return "";
+  const total = parts.reduce((sum, [, value]) => sum + value, 0);
+  return " - " + t(key, { n: n(total), reasons: parts.map(([name, value]) => `${n(value)} ${t(`discovered.filterReason.${name}`)}`).join(", ") });
+}
+
 /** The last run in numbers, in words */
 export function methodResult(t: Translate, status: MethodStatus): string {
   const c = status.counts ?? {};
@@ -41,7 +50,8 @@ export function methodResult(t: Translate, status: MethodStatus): string {
       return c.computers === undefined ? "" : t(c.full ? "discovered.result.adFull" : "discovered.result.adDelta",
         { computers: n(c.computers), dc: String(c.dc ?? "-") });
     case "neighbor":
-      return t("discovered.result.neighbor", { reports: n(c.reports), saved: n(c.saved), skipped: n(c.skipped) });
+      return t("discovered.result.neighbor", { reports: n(c.reports), saved: n(c.saved), skipped: n(c.skipped) })
+        + filteredText(t, c, "filtered_", "discovered.result.filtered") + filteredText(t, c, "cleaned_", "discovered.result.cleaned");
     case "probe":
       return t("discovered.result.probe", { cidr: String(c.cidr ?? "-"), hits: n(c.hits), addresses: n(c.addresses) });
     case "pxe":

@@ -142,6 +142,23 @@ IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the g
 off. The list combines these observations with AD entries and excludes known nodes by hostname,
 IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
 
+**Entries that are not devices are filtered and counted, never dropped silently.** A neighbor table
+also holds the subnet's broadcast address (with the prefix length the agent reports for its own
+address on that interface; without it, `x.x.x.255` with `ff:ff:ff:ff:ff:ff`), the network address,
+multicast (`224.0.0.0/4`, `ff00::/8`, MACs `01:00:5e:*`, `33:33:*`), `ff:ff:ff:ff:ff:ff` and
+`00:00:00:00:00:00`, entries that never resolved (state *incomplete*, *failed*, *unreachable*) and
+the neighbors of container and virtual bridges. **Interfaces to skip** (same section) holds the
+bridge patterns, one per line, shell-style (`*`, `?`) and case-sensitive like interface names:
+by default `docker0`, `br-*`, `veth*`, `virbr*`, `cni*`, `flannel*`, `cali*`, `vEthernet (Default
+Switch)` and `vEthernet (WSL*)` (Hyper-V's internal switch and WSL; `vEthernet (External)` and
+other switches to the LAN stay). Agents get the patterns with their policy and leave those
+interfaces out; the server checks every report again (agents of an older version), and
+**Status** shows the counts per reason: *3 filtered: 1 broadcast, 2 container or virtual bridge*.
+Rows stored before the filter existed are removed once at the backend start (idempotent; the log
+and Status say how many per reason, never which addresses). The Windows agent reports the state
+and prefix length from its next build, the Linux agent from its next version; older agents
+still get broadcast, multicast and the bridges filtered on the server.
+
 ## 2. Active subnet probe
 
 Active probing is a separate switch. An administrator (`discovery:manage`) must enable it and queue an RFC 1918

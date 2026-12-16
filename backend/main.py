@@ -277,6 +277,8 @@ async def lifespan(app: FastAPI):
     await discovery_classify.ensure_schema(db_pool)
     # a rotated OCTOFLEET_DISCOVERY_KEY: every stored secret is re-encrypted with the new key at the start
     await agentless_discovery.reencrypt_secrets(db_pool)
+    # neighbor rows that are not devices (broadcast, multicast, container bridges), stored before the filter: once
+    await agentless_discovery.cleanup_junk(db_pool)
     await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
     # provisioning platforms: the values the templates and tasks use (task create was a 500)
