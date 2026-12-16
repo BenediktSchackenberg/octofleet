@@ -7618,6 +7618,7 @@
     "kindCa": "CA",
     "kindPinned": "Pinned DC certificate",
     "expiresInDays": "expires in {days} days - renew it and paste the new one",
+    "warnsFrom": "Octofleet warns from {date}",
     "sourceCertificateExpires": "The DC's pinned certificate expires on {date}.",
     "name": "Name",
     "type": "Type",

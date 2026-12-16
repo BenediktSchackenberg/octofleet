@@ -117,15 +117,20 @@ openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -sho
 | `Connection reset by peer`, `no peer certificate available` | The DC has no LDAPS certificate yet: set up (b) or (c) |
 
 Each certificate you paste is checked on save - a CA, or a self-signed certificate with at least
-one DNS name; not expired - and listed with its type, subject, host names, expiry and SHA-256
-fingerprint. From 30 days before it expires it is shown amber, a source whose DC uses an expiring
-pinned certificate says so in its status, and the alert event *AD discovery: trusted certificate
-expires within 30 days* (**Alerts → rules**) is raised once per certificate.
+one DNS name; not expired - and listed with its type, subject, host names, expiry, the date
+Octofleet starts warning (*Octofleet warns from ...*: expiry minus 30 days) and SHA-256
+fingerprint. **From 30 days before it expires** it is shown amber, a source whose DC uses an
+expiring pinned certificate says so in its status, and the alert event *AD discovery: trusted
+certificate expires within 30 days* is raised once per certificate - it reaches someone only
+through an alert rule with a channel (**Alerts → rules**); set one up when you add the first
+certificate.
 
 #### (a) A public CA
 
 The DC's certificate was issued by a CA the image trusts (rare for domain controllers). Nothing to
-add; enter the DC names as the certificate carries them.
+add; enter the DC names as the certificate carries them. Microsoft's requirements for such a
+certificate are in
+[Enable LDAP over SSL with a third-party certification authority](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/enable-ldap-over-ssl-3rd-certification-authority).
 
 #### (b) An internal CA (AD CS) - recommended
 
@@ -150,7 +155,10 @@ and [certificate security posture assessments (misconfigured templates)](https:/
    Windows Settings → Security Settings → Public Key Policies → Certificate Services Client -
    Auto-Enrollment*: *Enabled*, with *Renew expired certificates...* and *Update certificates that
    use certificate templates* ticked. After `gpupdate /force` (or the next refresh) each DC enrolls
-   and uses the certificate for LDAPS without a restart.
+   and uses the certificate for LDAPS without a restart. Microsoft walks through the same template
+   and group policy steps in
+   [Configure certificate autoenrollment](https://learn.microsoft.com/en-us/windows-server/networking/core-network-guide/cncg/server-certs/configure-server-certificate-autoenrollment)
+   (written for NPS servers; for DCs use the DC template and the *Domain Controllers* group).
 3. Export the issuing CA's certificate - on the CA:
 
    ```powershell
@@ -173,7 +181,30 @@ and [certificate security posture assessments (misconfigured templates)](https:/
 **A workaround - for production with more than a few DCs, use (b).**
 
 Without a CA, each DC can get a self-signed certificate that Octofleet pins: it trusts exactly that
-certificate for the names in it. On **each DC**, in PowerShell as administrator:
+certificate for the names in it.
+
+**What the script changes on the DC** - read this before running it:
+
+- A new certificate in `Cert:\LocalMachine\My`: for the DC's FQDN and short name, purpose *Server
+  Authentication* only, private key not exportable, valid 2 years
+  ([New-SelfSignedCertificate](https://learn.microsoft.com/en-us/powershell/module/pki/new-selfsignedcertificate)).
+- The same certificate in the DC's own `Cert:\LocalMachine\Root`: only this DC trusts it; no other
+  machine does (it is not published to the domain).
+- `renewServerCertificate` makes the directory service load the certificate without a restart
+  ([MS-ADTS: renewServerCertificate](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-adts/4cf26e43-ae0b-4823-b00c-18205ab78065)).
+- **Affected:** LDAPS on port 636 and the global catalog over TLS on 3269. Neither worked before
+  (no certificate), so nothing relied on them.
+- **Not affected:** LDAP on 389, Kerberos, replication, DNS, logons, group policy, RDP (it has its
+  own certificate), WinRM over HTTPS (only if a listener is set to this certificate's thumbprint).
+
+On a virtual DC, take a production checkpoint or a backup first. To go back, remove the certificate
+(below) rather than revert a DC checkpoint - reverting a domain controller has its own risks.
+Microsoft describes LDAPS certificates on DCs in
+[Enable LDAP over SSL with a third-party certification authority](https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/enable-ldap-over-ssl-3rd-certification-authority)
+(requirements, the *Server Authentication* purpose, 636 and 3269, `renewServerCertificate`).
+
+On **each DC**, in PowerShell as administrator (verified 2026-12-16 on Windows Server with
+PowerShell 5.1):
 
 ```powershell
 $fqdn = ("$env:COMPUTERNAME.$env:USERDNSDOMAIN").ToLower()
@@ -185,24 +216,51 @@ certutil -encode "C:\Windows\Temp\$fqdn.cer" "C:\Windows\Temp\$fqdn.pem"
 ldifde -i -f C:\Windows\Temp\renew.ldf
 ```
 
-What it does: a certificate for the DC's FQDN and short name with the *Server Authentication*
-purpose and a private key that cannot be exported, valid two years; the DC trusts it itself (its
-*Trusted Root* store, which LDAPS needs to pick it), `C:\Windows\Temp\<fqdn>.pem` is the public
-part to paste, and `renewServerCertificate` makes the DC use it for LDAPS without a restart.
-
-Then paste the content of `<fqdn>.pem` under **Trusted certificates** (one per DC). Octofleet shows
-the DC names, issuer = subject (self-signed), expiry and fingerprint; compare the fingerprint with
-`certutil -dump C:\Windows\Temp\<fqdn>.cer` (*Cert Hash(sha256)*) on the DC.
+`ldifde` answers *1 entry modified successfully*. `C:\Windows\Temp\<fqdn>.pem` is the public part
+to paste: under **Trusted certificates** (one per DC). Octofleet shows the DC names, issuer =
+subject (self-signed), expiry, the date it starts warning, and the fingerprint; compare the
+fingerprint with `certutil -dump C:\Windows\Temp\<fqdn>.cer` (*Cert Hash(sha256)*) on the DC.
 
 Check from the Octofleet server: `openssl s_client -connect dc01.example.com:636 -showcerts
 </dev/null` now shows the DC's name as subject and issuer and `self-signed certificate`; a
 **Preview** of the source then gets to the bind.
 
-**Renewal**: before the certificate expires (Octofleet warns from 30 days before), run the same
-script on the DC again, paste the new `<fqdn>.pem`, check a Preview, then delete the old
-certificate in Octofleet and on the DC (`Cert:\LocalMachine\My` and `Cert:\LocalMachine\Root`,
-by its thumbprint). Pinned certificates are the workaround for a domain without a CA: with more
-than a few DCs, or for the long run, set up (b) - one CA certificate, renewal by autoenrollment.
+**Several DCs:** one certificate and one pin per DC. A DC without a certificate is skipped and
+named on the source row (*skipped: dc01.example.com - closed the TLS handshake*); with only one DC
+pinned, scans depend on that DC. To keep scans on it, pin the source to that DC (*Pin one domain
+controller*).
+
+> **Expiry: Octofleet warns 30 days before a pinned certificate - or a pasted CA certificate -
+> expires.** The certificate's row under **Settings → Discovery → Active Directory → Trusted
+> certificates** says from which date (*Octofleet warns from ...*) and turns amber then; the
+> source's row says so too. The alert event *AD discovery: trusted certificate expires within 30
+> days* is raised once per certificate - it reaches someone only if an alert rule with a channel
+> exists for it (**Alerts → rules**). After expiry, scans on that DC fail with *certificate
+> expired*.
+
+**Renewal**: before the certificate expires, run the same script on the DC again, paste the new
+`<fqdn>.pem`, check a Preview, then remove the old certificate on the DC (below, by its
+thumbprint) and delete its pin in Octofleet. Pinned certificates are the workaround for a domain
+without a CA: with more than a few DCs, or for the long run, set up (b) - one CA certificate,
+renewal by autoenrollment.
+
+##### Remove the certificate again
+
+Not yet verified on a real DC (the creation above is). On the DC, in PowerShell as administrator:
+
+```powershell
+$fqdn = ("$env:COMPUTERNAME.$env:USERDNSDOMAIN").ToLower()
+Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq "CN=$fqdn" | Format-List Thumbprint, NotAfter
+$thumbprint = "<thumbprint from the line above>"
+Remove-Item "Cert:\LocalMachine\My\$thumbprint"
+Remove-Item "Cert:\LocalMachine\Root\$thumbprint"
+"dn:`nchangetype: modify`nadd: renewServerCertificate`nrenewServerCertificate: 1`n-" | Set-Content C:\Windows\Temp\renew.ldf
+ldifde -i -f C:\Windows\Temp\renew.ldf
+```
+
+With several matches (a renewed certificate), pick the thumbprint by its `NotAfter`. Then delete the
+pin under **Trusted certificates** in Octofleet. LDAPS on that DC is then off again as before:
+Octofleet names it as skipped (*closed the TLS handshake*), and scans use another DC.
 
 ### Step 4: the AD source
 

@@ -7618,6 +7618,7 @@
     "kindCa": "CA",
     "kindPinned": "Festgelegtes DC-Zertifikat",
     "expiresInDays": "läuft in {days} Tagen ab - erneuern und das neue einfügen",
+    "warnsFrom": "Octofleet warnt ab {date}",
     "sourceCertificateExpires": "Das festgelegte Zertifikat des DC läuft am {date} ab.",
     "name": "Name",
     "type": "Typ",

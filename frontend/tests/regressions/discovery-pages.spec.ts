@@ -276,6 +276,10 @@ test('discovery settings: three trust cases, a pinned DC certificate that expire
     'href', /agentless-discovery\.md#step-3-ldaps-on-the-domain-controllers$/);
   const row = page.getByTestId(`discovery-certificate-${pinnedCertificate.id}`);
   await expect(row).toContainText('Pinned DC certificate');
+  // the day the warning starts is shown next to the expiry: 30 days before it
+  const warnDay = new Date(new Date(pinnedCertificate.notAfter).getTime() - 30 * 86_400_000);
+  await expect(row.getByTestId('discovery-certificate-warns-from')).toContainText('Octofleet warns from');
+  await expect(row.getByTestId('discovery-certificate-warns-from')).toContainText(String(warnDay.getUTCFullYear()));
   await expect(row).toContainText('dc02.example.com, DC02');
   await expect(row.getByTestId('discovery-certificate-expiring')).toHaveText(/expires in (19|20) days/);
   await expect(page.getByTestId('discovery-source-certificate')).toContainText("The DC's pinned certificate expires on");

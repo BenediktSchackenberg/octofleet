@@ -7618,6 +7618,7 @@
     "kindCa": "CA",
     "kindPinned": "Certificado de DC fijado",
     "expiresInDays": "caduca en {days} días: renuévelo y pegue el nuevo",
+    "warnsFrom": "Octofleet avisa desde el {date}",
     "sourceCertificateExpires": "El certificado fijado del DC caduca el {date}.",
     "name": "Nombre",
     "type": "Tipo",

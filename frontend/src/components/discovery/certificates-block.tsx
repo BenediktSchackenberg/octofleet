@@ -20,6 +20,9 @@ export type TrustedCertificate = { id: string; kind: "ca" | "server"; subject: s
 /** Docs: step 3, the choice between an own PKI (recommended), pinned self-signed certificates and a public CA */
 const STEP3_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/agentless-discovery.md#step-3-ldaps-on-the-domain-controllers";
 
+/** The day Octofleet starts warning (amber, the alert): 30 days before expiry, as discovery_trust.EXPIRY_WARNING_DAYS */
+const warnsFrom = (iso: string) => new Date(new Date(iso).getTime() - 30 * 86_400_000).toISOString();
+
 const daysLeft = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 
 /** A SHA-256 fingerprint as colon pairs, the form `openssl x509 -fingerprint -sha256` prints */
@@ -83,6 +86,8 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
                 <TableCell className="max-w-64 truncate font-mono text-xs" title={certificate.names.join(", ")}>
                   {certificate.names.join(", ") || <span className="text-muted-foreground">-</span>}</TableCell>
                 <TableCell>{formatDate(certificate.notAfter)}
+                  <div className="text-xs text-muted-foreground" data-testid="discovery-certificate-warns-from">
+                    {d("warnsFrom", { date: formatDate(warnsFrom(certificate.notAfter)) })}</div>
                   {certificate.expiring && <div className="text-xs" data-testid="discovery-certificate-expiring">
                     <StateText tone="warn">{d("expiresInDays", { days: daysLeft(certificate.notAfter) })}</StateText></div>}
                 </TableCell>
