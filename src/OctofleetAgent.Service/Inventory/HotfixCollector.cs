@@ -92,6 +92,7 @@ public static class HotfixCollector
 
             // 1b. Names and servicing states of the KBs from their servicing packages (servicing stack, enablement package):
             //     Win32_QuickFixEngineering says only "Update" / "Security Update" for them
+            var titlesFromBuild = new List<HotfixInfo>();
             if (result.Hotfixes.Count > 0)
             {
                 try
@@ -104,6 +105,7 @@ public static class HotfixCollector
                             h.Title = info.Title;
                             h.Kind = info.Kind;
                             h.State = info.State;
+                            if (info.TitleFromBuild) titlesFromBuild.Add(h);
                         }
                     }
                 }
@@ -125,6 +127,13 @@ public static class HotfixCollector
                 Log.Warning("Windows Update history failed: {Error}", ex.Message);
                 result.UpdateHistoryError = ex.Message;
             }
+            // 2b. A title made from the OS build gives way to Microsoft's title from the history for the same KB
+            foreach (var h in titlesFromBuild)
+            {
+                var title = CbsPackages.HistoryTitle(h.KbId!, result.UpdateHistory.Select(u => (u.KbId, (string?)u.Title)));
+                if (title != null) h.Title = title;
+            }
+
             Log.Debug("Hotfixes: {Hotfixes} from WMI, {History} update history entries", result.HotfixCount, result.UpdateHistoryCount);
 
             result.TotalCount = result.HotfixCount + result.UpdateHistoryCount;
@@ -235,20 +244,21 @@ public static class HotfixCollector
     private const string CbsPackagesKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages";
 
     /// <summary>The installed KB packages of Component Based Servicing: key names (one enumeration of ~5000
-    /// names), then CurrentState/InstallName and the manifest only of the few KB-level packages.</summary>
+    /// names), then CurrentState/InstallName/InstallLocation and the manifest only of the few KB-level packages.</summary>
     private static Dictionary<string, CbsPackageInfo> ReadCbsPackages()
     {
         using var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(CbsPackagesKey);
         if (root == null) return new Dictionary<string, CbsPackageInfo>();
         var servicing = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "servicing", "Packages");
-        IEnumerable<(string, int?, string?)> Candidates()
+        IEnumerable<(string, int?, string?, string?)> Candidates()
         {
             foreach (var name in root.GetSubKeyNames())
             {
                 if (!CbsPackages.IsCandidate(name)) continue;
                 using var key = root.OpenSubKey(name);
                 if (key == null) continue;
-                yield return (name, key.GetValue("CurrentState") as int?, key.GetValue("InstallName") as string);
+                yield return (name, key.GetValue("CurrentState") as int?, key.GetValue("InstallName") as string,
+                    key.GetValue("InstallLocation") as string);
             }
         }
         return CbsPackages.Resolve(Candidates(), installName =>

@@ -262,7 +262,8 @@ Assert(cbs["KB5054156"].Title == "Feature Update for Windows 11 25H2 via Enablem
 Assert(cbs["kb5121794"].Kind == "enablement", "the 26H2 enablement package; lookup ignores case");
 Assert(cbs["KB5127694"].Title == null && cbs["KB5127694"].Kind == "dotnet", "\"default\" is no title; the .NET rollup by its key");
 Assert(!cbs.ContainsKey("KB5127648"), "a superseded package is not installed");
-Assert(cbs.Count == 4, "no entries for packages without a manifest, with a path, or missing");
+Assert(cbs.Count == 5 && cbs["KB5000003"] == new CbsPackageInfo("KB5000003", null, null, null),
+    "no entries for packages without InstallName or with a path; a missing manifest gives the KB of the key name, without a title");
 // a cumulative update's manifest is ~1.7 MB: only its start is read, and the package element is in it
 var lcuKey = "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.34034.1.1";
 var bigLcu = Mum("Package_for_RollupFix", "default", "KB5143580", "Security Update").Replace("<update name=\"x\"/>", string.Concat(Enumerable.Repeat("<update name=\"component-with-a-long-name\"/>", 40000)));
@@ -310,6 +311,34 @@ Assert(states["KB5143580"].State == "installPending" && states["KB5143580"].Titl
     "a pending package wins over an installed one of the same KB, keeping the title");
 Assert(states["KB5127648"].State == "uninstallPending", "a package Windows removes with the restart");
 Assert(!states.ContainsKey("KB5132688"), "a staged package is not reported");
+
+// A cumulative update installed through Windows 11's unified update platform has no manifest in the servicing folder
+// (seen 2026-12-15: KB5143899, build 26100.10253, InstallClient "UpdateAgent"): the KB is in InstallLocation
+var uupKey = "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.10253.1.1";
+var uupLocation = @"\\?\C:\W10UIuup\7EE09DBD-CFA6-40C1-9918-E3D645E4B41C\metadata\Windows11.0-KB5143899-x64\";
+var uup = CbsPackages.Resolve(new (string, int?, string?, string?)[]
+{
+    (uupKey, 112, uupKey + ".mum", uupLocation),
+    ("Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.1742.1.10", 64, "staged.mum", @"C:\x\Windows11.0-KB5000010-x64\"), // staged: not installed
+    ("Package_for_KB5000011~31bf3856ad364e35~amd64~~26100.1.1.1", 112, "kb11.mum", null),          // the KB from the key name
+    (ssuKey, 112, ssuKey + ".mum", @"C:\Windows\SoftwareDistribution\Download\a1b2c3\"),         // no KB anywhere
+    ("Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.1.1.1", 112, "kb12.mum", @"C:\KB5000012-folder\sub\"), // only the last folder counts
+}, name => name == "kb11.mum" ? "not xml" : throw new FileNotFoundException(name));
+Assert(uup.TryGetValue("KB5143899", out var uupPkg) && uupPkg.Kind == "cumulative" && uupPkg.State == "installed"
+    && uupPkg.Title == "Cumulative Update (OS Build 26100.10253)" && uupPkg.ReleaseType == null,
+    "a cumulative update without a manifest is found by its InstallLocation and named by its OS build");
+Assert(!uup.ContainsKey("KB5000010"), "a staged package stays out without a manifest too");
+Assert(uup.TryGetValue("KB5000011", out var keyPkg) && keyPkg.Title == null && keyPkg.Kind == null, "a broken manifest: the KB from the key name, no title");
+Assert(uup.Count == 2, "no KB from a folder that names none, or from a folder above the last");
+Assert(CbsPackages.FromLocation(uupKey, null) == null && CbsPackages.FromLocation(uupKey, "") == null, "no location, no KB");
+Assert(CbsPackages.FromLocation(uupKey, @"C:\x\Windows11.0-KB514389901-x64") == null, "nine digits are no KB");
+var withManifest = CbsPackages.Resolve(new (string, int?, string?, string?)[] { (lcuKey, 112, lcuKey + ".mum", @"C:\x\Windows11.0-KB5999999-x64\") },
+    _ => CbsPackages.ReadStart(new StringReader(bigLcu)));
+Assert(withManifest.ContainsKey("KB5143580") && withManifest.Count == 1, "the manifest wins over InstallLocation");
+Assert(uupPkg is { TitleFromBuild: true } && !cbs["KB5132688"].TitleFromBuild && keyPkg is { TitleFromBuild: false }, "only a title made from the OS build is marked so");
+var history = new (string?, string?)[] { (null, "Security Intelligence Update"), ("KB5143899", " "), ("kb5143899", "2026-12 Cumulative Update for Windows 11 (KB5143899)"), ("KB5143899", "older entry") };
+Assert(CbsPackages.HistoryTitle("KB5143899", history) == "2026-12 Cumulative Update for Windows 11 (KB5143899)", "the newest history entry with a title, ignoring case");
+Assert(CbsPackages.HistoryTitle("KB5000000", history) == null, "no history entry, no title");
 
 
 // --- Drivers: device facts and superseded IDs are reported (the server keeps the newest per device) ---
