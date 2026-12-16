@@ -7791,6 +7791,26 @@
       "banner": "Banner SSH: {banner}",
       "noBanner": "Puerto SSH abierto, sin banner (tiempo agotado)",
       "reset": "Conexión SSH cerrada o restablecida antes de un banner"
+    },
+    "localMac": "administrada localmente (aleatoria o virtual) - sin fabricante",
+    "data": {
+      "title": "Datos de referencia",
+      "synced": "De {origin}, sincronizado {date} ({rows} entradas).",
+      "snapshot": "Copia incluida del {date} - {why}.",
+      "whyEnvOff": "la sincronización está desactivada en el entorno ({env})",
+      "whyOff": "la sincronización está desactivada",
+      "whyFailed": "la sincronización falló: {error}",
+      "whyNotYet": "aún no sincronizado",
+      "lastFailed": "La última sincronización falló: {error}. Se siguen usando los datos de arriba.",
+      "enabled": "Descargar actualizaciones",
+      "syncNow": "Sincronizar ahora",
+      "running": "Sincronizando...",
+      "oui": {
+        "title": "Fabricantes MAC (IEEE OUI)",
+        "origin": "el registro del IEEE",
+        "env": "OUI_SYNC=off",
+        "note": "A qué organización pertenece una dirección MAC (sus primeros 24, 28 o 36 bits): un indicio del tipo de dispositivo. Descarga la lista pública del IEEE una vez por semana (unos 4 MB); no se envía ningún dato de esta instalación."
+      }
     }
   },
   "enrollment": {

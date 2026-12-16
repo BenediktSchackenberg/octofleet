@@ -70,6 +70,7 @@ def test_one_row_per_device_with_every_method(seen):
     for row in rows.values():
         assert row["first_seen"] and row["last_seen"] and row["key"] == f"{row['origin']}:{row['id']}"
         assert row["push"] is None and isinstance(row["details"], dict)
+        assert row["vendor"] == {"local": True}  # 02:... is a locally administered MAC: no vendor
 
 
 def test_filters_and_paging(seen):

@@ -27,6 +27,7 @@ export type DiscoveredRow = {
   details: { service?: string; ptr?: { status: string; name?: string; reason?: string };
     ssh?: { status: string; banner?: string } };
   push: PushJob | null;
+  vendor: { vendor?: string; local?: boolean } | null;
 };
 type Account = { id: string; name: string; kind: string };
 
@@ -200,7 +201,9 @@ export default function DiscoveredPage() {
                   {row.pxe_status && <div className="mt-1 text-xs text-muted-foreground">{t(`discoveredPage.status.${row.pxe_status}`)}</div>}
                 </TableCell>
                 <TableCell>{row.os_name || <span className="text-muted-foreground">-</span>}</TableCell>
-                <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}</TableCell>
+                <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}
+                  {row.vendor && <div className="font-sans text-muted-foreground" data-testid="discovered-vendor">
+                    {row.vendor.local ? d("localMac") : row.vendor.vendor}</div>}</TableCell>
                 <TableCell className="max-w-48 truncate" title={row.ou || ""}>{row.ou || <span className="text-muted-foreground">-</span>}</TableCell>
                 <TableCell className="text-xs">
                   <div>{d("lastSeen", { date: formatDate(row.last_seen) })}</div>

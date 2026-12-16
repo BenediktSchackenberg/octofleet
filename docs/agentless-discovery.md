@@ -431,6 +431,29 @@ token (the MSI's `ENROLL_TOKEN`, see above); Kerberos over WinRM HTTPS is planne
 Deployment prerequisites differ between environments. Test the AD source and SSH account
 on a small lab group before enabling broad discovery or client push.
 
+## Reference data
+
+**Settings → Discovery → Reference data** shows the downloaded data discovery uses, where it comes from and how old
+it is, with a switch and **Sync now**. Each one ships as a snapshot inside the image, so discovery works without
+internet access; the line says which is in use: *From the IEEE registry, synced 16.12.2026 09:42 (54,795 entries)*
+or *Bundled snapshot of 16.12.2026 - the sync failed: timeout reaching https://standards-oui.ieee.org*.
+
+**MAC vendors (IEEE OUI).** A MAC address's first 24, 28 or 36 bits name the organisation the IEEE assigned them to
+(*Super Micro Computer, Inc.*, *VMware, Inc.*); the Discovered list shows it under the MAC and the classification
+uses it as evidence. Source: the IEEE Registration Authority's public listings
+(`https://standards-oui.ieee.org/oui/oui.csv`, `oui28/mam.csv`, `oui36/oui36.csv`), downloaded once a week
+(about 4 MB) into the table `oui_vendors`; the image carries the MA-L listing of 16.12.2026
+(`backend/data/oui-ma-l.tsv.gz`). Only the IEEE's public files are requested - nothing about the installation is
+sent. A failed sync keeps the previous copy and says why (Status: *MAC vendor data (IEEE)*). Off: the switch, or
+`OUI_SYNC=off` on the backend (installations without internet access). A *locally administered* MAC (the second
+bit of the first octet: randomised Wi-Fi addresses of phones and laptops, KVM's `52:54:00`, containers) has no
+vendor and says so.
+
+**MACs of probe hits.** The probe has no MAC from the network; for a subnet the server is attached to, it reads
+the MAC of each hit from the server's own neighbor table (`/proc/net/arp`, no extra traffic). In a container on a
+bridge network (the default `docker compose` setup) that table only holds the container network, so probe hits
+get no MAC there; with host networking they do. Neighbor reports and PXE registrations always carry the MAC.
+
 ## Status and failure messages
 
 No method fails silently. **Settings → Discovery → Status** lists each method with its last run, what that run
@@ -474,6 +497,10 @@ that left the source; ignored entries stay until deleted. Neighbor and probe ent
 until removed - if a machine can be assigned to one person (a personal laptop), its MAC and IP
 address are personal data, so enable passive discovery only for groups that need it and document
 it in your record of processing activities.
+MAC addresses of personal devices (a laptop, a phone) can appear in neighbor reports and in the server's neighbor
+table, and identify a person's device even when the MAC is randomised per network: they follow the same retention
+and ignore rules as every row - ignore such devices, or limit passive discovery to server groups. The vendor lookup
+happens locally; no MAC leaves the server.
 The subnet probe also keeps each hit's SSH banner (the SSH software and its version) and its reverse DNS name.
 A PTR name can name a person (`jdoe-laptop.example.com`); it comes from your own DNS, is shown only to users
 with `nodes:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts

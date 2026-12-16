@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, FolderTree, Network, Radar, Send } from "lucide-react";
+import { Activity, Database, FolderTree, Network, Radar, Send } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
 import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
+import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
 import { EXAMPLES } from "@/components/discovery/examples";
@@ -50,10 +51,11 @@ export default function DiscoverySettingsPage() {
   const [push, setPushState] = useState<Loaded<boolean>>(LOADING);
   const [cidr, setCidr] = useState("");
   const [status, setStatus] = useState<Loaded<MethodStatus[]>>(LOADING);
+  const [dataSources, setDataSources] = useState<Loaded<DataSources>>(LOADING);
 
   // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
   const reload = async () => {
-    const [creds, src, grp, policy, probe, pushSettings, trusted, methods] = await Promise.all([
+    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data] = await Promise.all([
       load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials),
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
       load("/groups", (r: { groups: Group[] }) => r.groups),
@@ -62,8 +64,10 @@ export default function DiscoverySettingsPage() {
       load("/client-push/settings", (r: { enabled: boolean }) => r.enabled),
       load("/discovery/trusted-certificates", (r: { certificates: TrustedCertificate[] }) => r.certificates),
       load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods),
+      load("/discovery/data-sources", (r: DataSources) => r),
     ]);
     setStatus(methods);
+    setDataSources(data);
     setCertificates(trusted);
     setAccounts(creds);
     setSources(src);
@@ -101,6 +105,10 @@ export default function DiscoverySettingsPage() {
         <Section title={t("discovered.status.title")} icon={Activity} testId="discovery-method-status">
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.status.note")}</p>
           <MethodStatusBlock list={status} />
+        </Section>
+
+        <Section title={t("discovered.data.title")} icon={Database} testId="discovery-data">
+          <DataSourcesBlock sources={dataSources} canEdit={canEdit} onChanged={reload} />
         </Section>
 
         <Section title={d("passive")} icon={Network} testId="discovery-neighbors">

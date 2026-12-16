@@ -160,7 +160,7 @@ class Recorder:
         return [args for sql, args in self.calls if sql.startswith(start)]
 
 
-def test_a_run_stores_evidence_and_says_what_failed():
+def test_a_run_stores_evidence_and_says_what_failed(tmp_path):
     answers = {"10.9.0.1": ("ssh", {"ssh": {"status": "banner", "banner": "SSH-2.0-mpSSH_0.2.1"}}),
                "10.9.0.2": ("ssh", {"ssh": {"status": "timeout"}})}
 
@@ -172,8 +172,14 @@ def test_a_run_stores_evidence_and_says_what_failed():
             return "bmc-01.example.com"
         raise dns.resolver.LifetimeTimeout(timeout=3.0, errors=[])
     pool = Recorder()
-    asyncio.run(agentless_discovery.run_probe(pool, "job-1", "10.9.0.0/30", resolve=fake_resolve, probe=fake_probe))
+    arp = tmp_path / "arp"
+    arp.write_text("IP address HW type Flags HW address Mask Device\n10.9.0.1 0x1 0x2 AC:1F:6B:00:00:01 * eth0\n")
+    asyncio.run(agentless_discovery.run_probe(pool, "job-1", "10.9.0.0/30", resolve=fake_resolve, probe=fake_probe,
+                                              arp_path=str(arp)))
     stored = {args[1]: json.loads(args[2]) for args in pool.statements("INSERT INTO discovery_hosts")}
+    macs = {args[1]: args[3] for args in pool.statements("INSERT INTO discovery_hosts")}
+    assert macs == {"10.9.0.1": "ac1f6b000001", "10.9.0.2": None}  # the server's own neighbor table
+    assert stored["10.9.0.1"]["macSource"] == "server_arp" and "macSource" not in stored["10.9.0.2"]
     assert stored["10.9.0.1"]["ssh"]["banner"] == "SSH-2.0-mpSSH_0.2.1"
     assert stored["10.9.0.1"]["ptr"]["name"] == "bmc-01.example.com"
     assert stored["10.9.0.2"]["ssh"] == {"status": "timeout"}
@@ -181,7 +187,7 @@ def test_a_run_stores_evidence_and_says_what_failed():
     (job, found, stats), = pool.statements("UPDATE discovery_probe_jobs SET status = 'completed'")
     stats = json.loads(stats)
     assert found == 2 and stats["ptr"] == {"total": 2, "named": 1, "nxdomain": 0, "failed": 1, "reasons": {"timeout": 1}}
-    assert stats["ssh"] == {"total": 2, "banner": 1, "timeout": 1, "reset": 0}
+    assert stats["ssh"] == {"total": 2, "banner": 1, "timeout": 1, "reset": 0} and stats["macs"] == 1
     methods = {args[0]: args for args in pool.statements("INSERT INTO discovery_method_status")}
     assert set(methods) == {"probe", "ptr", "ssh_banner"}
     assert methods["ptr"][3] is None  # one failed lookup is a row's detail, not a method failure

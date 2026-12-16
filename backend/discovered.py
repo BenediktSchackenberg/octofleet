@@ -25,6 +25,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+import oui
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -172,6 +173,8 @@ def row_out(row) -> dict:
     out = dict(row)
     out["details"] = _json(row["details"]) or {}
     out["push"] = _json(row["push"])
+    # the MAC's vendor from the IEEE registry (in memory), or {"local": true} for a randomised/virtual MAC
+    out["vendor"] = oui.lookup(row["mac"])
     out["id"] = str(row["id"])
     out["source_id"] = str(row["source_id"]) if row["source_id"] else None
     out["key"] = f"{row['origin']}:{row['id']}"
@@ -200,6 +203,7 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
         SELECT r.*, {SOURCES_OF} AS sources, {PUSH_OF} AS push FROM page r
          ORDER BY r.last_seen DESC, r.id""", values)
     async with db.acquire() as conn:
+        await oui.load(conn)
         total = await conn.fetchval(count_sql, *count_args)
         rows = await conn.fetch(page_sql, *page_args)
     return {"total": total, "rows": [row_out(row) for row in rows]}

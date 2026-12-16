@@ -7791,6 +7791,26 @@
       "banner": "SSH banner: {banner}",
       "noBanner": "SSH port open, no banner (timeout)",
       "reset": "SSH connection closed or reset before a banner"
+    },
+    "localMac": "locally administered (randomised or virtual) - no vendor",
+    "data": {
+      "title": "Reference data",
+      "synced": "From {origin}, synced {date} ({rows} entries).",
+      "snapshot": "Bundled snapshot of {date} - {why}.",
+      "whyEnvOff": "the sync is off in the environment ({env})",
+      "whyOff": "the sync is off",
+      "whyFailed": "the sync failed: {error}",
+      "whyNotYet": "not synced yet",
+      "lastFailed": "The last sync failed: {error}. The data above is still in use.",
+      "enabled": "Download updates",
+      "syncNow": "Sync now",
+      "running": "Syncing...",
+      "oui": {
+        "title": "MAC vendors (IEEE OUI)",
+        "origin": "the IEEE registry",
+        "env": "OUI_SYNC=off",
+        "note": "Which organisation a MAC address belongs to (its first 24, 28 or 36 bits): evidence for the device kind. Downloads the IEEE's public listing once a week (about 4 MB); no data of this installation is sent."
+      }
     }
   },
   "enrollment": {

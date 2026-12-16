@@ -67,6 +67,7 @@ import deployment_report
 import device_notifications
 import discovered
 import discovered_systems
+import discovery_data
 import discovery_status
 import enrollment_tokens
 import event_counts
@@ -91,6 +92,7 @@ import node_reboot
 import node_ref
 import node_removal
 import node_users
+import oui
 import package_jobs
 import password_policy
 import pending_registration
@@ -252,6 +254,7 @@ async def lifespan(app: FastAPI):
     await pending_registration.ensure_schema(db_pool)
     await enrollment_tokens.ensure_schema(db_pool)
     await discovery_status.ensure_schema(db_pool)
+    await oui.ensure_schema(db_pool)
     await agentless_discovery.ensure_schema(db_pool)
     await client_push.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
@@ -279,6 +282,7 @@ async def lifespan(app: FastAPI):
     # GitHub's newest agent release into the mirror folder: first check shortly after startup, then hourly
     agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
     discovery_task = asyncio.create_task(agentless_discovery.worker(db_pool))
+    oui_task = asyncio.create_task(oui.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
@@ -408,6 +412,7 @@ async def lifespan(app: FastAPI):
     kev_task.cancel()
     agent_mirror_task.cancel()
     discovery_task.cancel()
+    oui_task.cancel()
     client_push_task.cancel()
     linux_approval_task.cancel()
     if db_pool:
@@ -544,6 +549,7 @@ app.include_router(agentless_discovery.router)
 app.include_router(client_push.router)
 app.include_router(discovered.router)
 app.include_router(discovery_status.router)
+app.include_router(discovery_data.router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
 app.include_router(dashboard_router)

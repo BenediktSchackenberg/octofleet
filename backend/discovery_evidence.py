@@ -32,6 +32,7 @@ PTR_LIFETIME = 3.0
 NXDOMAIN_RETRY = timedelta(days=7)
 FAILED_RETRY = timedelta(hours=1)
 RETRY_BATCH = 50
+ARP_TABLE = "/proc/net/arp"
 
 PTR_REASONS = ("timeout", "servfail", "no_resolver", "error")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -137,3 +138,21 @@ def ptr_due(ptr: dict | None, now: datetime) -> bool:
     if ptr.get("status") == "nxdomain":
         return now - at >= NXDOMAIN_RETRY
     return False
+
+
+def arp_table(path: str = ARP_TABLE) -> dict[str, str]:
+    """The server's IPv4 neighbor table ({ip: mac}, complete entries only). It holds the hits of a subnet the server
+    is attached to (the probe's connection made the entry); behind a router it holds the router. In a container on a
+    bridge network it is the container's own table: only with host networking does it see the LAN."""
+    table = {}
+    try:
+        with open(path, encoding="ascii", errors="replace") as handle:
+            next(handle, None)
+            for line in handle:
+                parts = line.split()
+                # IP address, HW type, Flags (0x2: complete), HW address, Mask, Device
+                if len(parts) >= 4 and int(parts[2], 16) & 0x2 and parts[3] != "00:00:00:00:00:00":
+                    table[parts[0]] = parts[3]
+    except (OSError, ValueError):
+        return {}
+    return table

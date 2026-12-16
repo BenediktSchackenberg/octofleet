@@ -47,3 +47,17 @@ def test_neighbor_reports_count_saved_and_skipped():
     for key, grew in (("reports", 1), ("saved", 1), ("skipped", 1)):
         assert int(after["counts"][key]) == int(before.get(key, 0)) + grew
     requests.put(f"{API}/discovery/neighbor-groups/{group}?enabled=false", headers=HEADERS, timeout=10)
+
+
+def test_reference_data_says_where_it_comes_from():
+    """CI runs with OUI_SYNC=off: the bundled snapshot is in use and says why; a sync cannot be started."""
+    r = requests.get(f"{API}/discovery/data-sources", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    data = r.json()["oui"]
+    assert data["envOff"] is True and data["source"] == "snapshot" and data["snapshotDate"]
+    started = requests.post(f"{API}/discovery/data-sources/oui/sync", headers=HEADERS, timeout=10)
+    assert started.status_code == 409 and "OUI_SYNC=off" in started.json()["detail"]
+    assert requests.put(f"{API}/discovery/data-sources/oui", headers=HEADERS, timeout=10, json={"enabled": False}).status_code == 200
+    assert requests.get(f"{API}/discovery/data-sources", headers=HEADERS, timeout=10).json()["oui"]["enabled"] is False
+    assert requests.put(f"{API}/discovery/data-sources/oui", headers=HEADERS, timeout=10, json={"enabled": True}).status_code == 200
+    assert requests.put(f"{API}/discovery/data-sources/nope", headers=HEADERS, timeout=10, json={"enabled": True}).status_code == 404

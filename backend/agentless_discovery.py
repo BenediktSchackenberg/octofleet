@@ -1064,7 +1064,8 @@ async def probe_address(address: str, banner_timeout: float = discovery_evidence
     return None
 
 
-async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_address):
+async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_address,
+                    arp_path: str = discovery_evidence.ARP_TABLE):
     """Probe a subnet (at most ten new targets per second, twenty outstanding), look up each hit's PTR name, store
     the hits with their evidence and the run's counts (discovery_probe_jobs.stats, and the methods probe, ptr and
     ssh_banner in discovery_method_status)."""
@@ -1089,14 +1090,20 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
             done, _ = await asyncio.wait(tasks.keys())
             await collect(done)
         resolve = resolve if resolve is not None else discovery_evidence.default_resolver()
+        # the server's own neighbor table: the MACs of hits in a subnet it is directly attached to (read, no traffic)
+        macs = discovery_evidence.arp_table(arp_path)
         ptrs = []
         for ip, kind, evidence in hits:
             evidence["ptr"] = await discovery_evidence.reverse(ip, resolve)
             ptrs.append(evidence["ptr"])
-            await store_probe_host(pool, ip, kind, evidence)
+            mac = normal_mac(macs.get(ip))
+            if mac:
+                evidence["macSource"] = "server_arp"
+            await store_probe_host(pool, ip, kind, evidence, mac)
         ptr = discovery_evidence.ptr_summary(ptrs)
         ssh = discovery_evidence.banner_summary([e["ssh"] for _, _, e in hits if "ssh" in e])
-        stats = {"addresses": ipaddress.ip_network(cidr).num_addresses, "hits": len(hits), "ptr": ptr, "ssh": ssh}
+        stats = {"addresses": ipaddress.ip_network(cidr).num_addresses, "hits": len(hits), "ptr": ptr, "ssh": ssh,
+                 "macs": sum(1 for ip, _, _ in hits if normal_mac(macs.get(ip)))}
         async with pool.acquire() as conn:
             await conn.execute("""UPDATE discovery_probe_jobs SET status = 'completed', found = $2, stats = $3::jsonb,
                                    completed_at = now() WHERE id = $1""", job_id, len(hits), json.dumps(stats))
@@ -1118,13 +1125,14 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
             await discovery_status.record(conn, "probe", counts={"cidr": cidr, "hits": len(hits)}, error=reason)
 
 
-async def store_probe_host(pool, ip: str, kind: str, evidence: dict | None = None):
+async def store_probe_host(pool, ip: str, kind: str, evidence: dict | None = None, mac: str | None = None):
     async with pool.acquire() as conn:
         await conn.execute("""
-            INSERT INTO discovery_hosts (identity_key, source, ip, details)
-            VALUES ($1, 'probe', $2, $3::jsonb)
-            ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now()
-        """, "probe:" + ip, ip, json.dumps({"service": kind, **(evidence or {})}))
+            INSERT INTO discovery_hosts (identity_key, source, ip, mac, details)
+            VALUES ($1, 'probe', $2, $4, $3::jsonb)
+            ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now(),
+                mac = COALESCE(EXCLUDED.mac, discovery_hosts.mac)
+        """, "probe:" + ip, ip, json.dumps({"service": kind, **(evidence or {})}), mac)
 
 
 async def retry_reverse_dns(pool, resolve=None, now: datetime | None = None) -> int:

@@ -22,6 +22,8 @@ const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example doma
     + 'create a self-signed certificate on the DC and pin it under Trusted certificates)' };
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
 
+const ouiSnapshot = { enabled: true, envOff: false, source: 'snapshot', rows: 0, snapshotDate: '2026-12-16', syncedAt: null,
+  lastRunAt: '2026-12-16T08:00:00Z', lastError: 'timeout reaching https://standards-oui.ieee.org', running: false };
 let patched: Record<string, unknown> | null = null;
 let posted: Record<string, unknown> | null = null;
 let sourcePatched: Record<string, unknown> | null = null;
@@ -69,6 +71,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/enrollment-tokens')) return json(route, { tokens: [] });
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [], total: 0 });
     if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
+    if (path.endsWith('/discovery/data-sources')) return json(route, { oui: ouiSnapshot });
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
@@ -83,7 +86,10 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
   // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Status', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+    ['Status', 'Reference data', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+  // the snapshot in use, and why: the sync failed
+  await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
+    /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
   await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Agent installations']);
@@ -417,7 +423,8 @@ test('discovered: a failed method is one line, rows name their evidence', async 
     source: 'probe', sources: ['probe'], hostname: null, fqdn: null, os_name: null, ou: null, push: null,
     details: { service: 'ssh', ssh: { status: 'banner', banner: 'SSH-2.0-mpSSH_0.2.1' }, ptr: { status: 'failed', reason: 'timeout' } } };
   const silentRow = { ...probeRow, key: 'host:00000000-0000-0000-0000-0000000000f5', id: '00000000-0000-0000-0000-0000000000f5', ip: '10.0.0.40',
-    details: { service: 'ssh', ssh: { status: 'timeout' }, ptr: { status: 'nxdomain' } } };
+    details: { service: 'ssh', ssh: { status: 'timeout' }, ptr: { status: 'nxdomain' } }, mac: 'da0000000001', vendor: { local: true } };
+  Object.assign(probeRow, { mac: 'ac1f6b000001', vendor: { vendor: 'Super Micro Computer, Inc.', registry: 'MA-L', prefix: 'AC1F6B' } });
   await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [probeRow, silentRow], total: 2 }));
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: statusMethods }));
   await page.goto('/discovered');
@@ -430,4 +437,7 @@ test('discovered: a failed method is one line, rows name their evidence', async 
   await expect(page.getByTestId(`discovered-row-${probeRow.key}`).getByTestId('discovered-evidence')).toHaveText(['SSH banner: SSH-2.0-mpSSH_0.2.1']);
   await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-evidence')).toHaveText(
     ['no PTR record', 'SSH port open, no banner (timeout)']);
+  await expect(page.getByTestId(`discovered-row-${probeRow.key}`).getByTestId('discovered-vendor')).toHaveText('Super Micro Computer, Inc.');
+  await expect(page.getByTestId(`discovered-row-${probeRow.key}`)).toContainText('ac:1f:6b:00:00:01');
+  await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-vendor')).toHaveText(/locally administered/);
 });
