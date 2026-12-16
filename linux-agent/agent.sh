@@ -1413,6 +1413,12 @@ EOF
     esac
 }
 
+# A node the installer has just enrolled is unknown to the server until its first inventory push.
+# install.sh leaves this file; while it is there the agent pushes the inventory at once and sends
+# live data only after it got through (no 404 on a normal first start), then removes it. Nodes
+# installed before never have it: their pushes keep the random start time.
+NEW_ENROLLMENT_FILE="${NEW_ENROLLMENT_FILE:-${SCRIPT_DIR}/new-enrollment}"
+
 # live_apply_pacing BODY: the live data answer says when to come back, as for the Windows agent:
 # {"watched": true|false, "intervalSeconds": n}. Sets LIVE_WATCHED, LIVE_SERVER_PACES and LIVE_PACE
 # (n, kept within 5-3600 s). An answer without both, one that is not JSON, or an error keeps the pace
@@ -4989,6 +4995,10 @@ run_service() {
     # server may not answer yet (on the Octofleet server itself its containers are still starting):
     # then the next try comes after PUSH_RETRY_INTERVAL, not after PUSH_INTERVAL.
     push_due=$(( $(date +%s) + RANDOM % 61 ))
+    if [[ -e "$NEW_ENROLLMENT_FILE" ]]; then
+        push_due=$(date +%s); live_paused=1
+        info LiveData "New node: pushing the inventory first, live data after it"
+    fi
     
     while true; do
         local now=$(date +%s)
@@ -5023,6 +5033,7 @@ run_service() {
             push_due=$(next_push_time "$push_rc" "$now" "$push_failures" "$push_first")
             if (( push_rc == 0 )); then
                 push_failures=0; push_first=0
+                rm -f "$NEW_ENROLLMENT_FILE"
                 # the server knows the node now: live data again, at once
                 (( live_paused )) && { live_paused=0; last_live=0; }
             else

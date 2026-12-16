@@ -215,6 +215,11 @@ install -d -m 700 "$INSTALL_DIR"
 # Remove the embedded Python agent installed by earlier versions of this script
 rm -rf "$INSTALL_DIR/venv" "$INSTALL_DIR/agent.py"
 install -m 755 "$TMP_DIR/agent.sh" "$INSTALL_DIR/agent.sh"
+# A new enrollment: the server knows the node only after its first inventory push, so the agent
+# pushes that first and starts live data after it (agent.sh, NEW_ENROLLMENT_FILE)
+if [[ -n "$ENROLLMENT_PENDING_ID" ]]; then
+    (umask 077; : > "$INSTALL_DIR/new-enrollment")
+fi
 
 # config.env contains the API key: readable by root only. agent.sh sources it and the
 # unit reads it as EnvironmentFile; %q quotes each value so that both read it back

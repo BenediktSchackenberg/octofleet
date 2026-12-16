@@ -2,8 +2,9 @@
 # Live data of a new node (linux-agent/agent.sh): the server knows a node only from its first
 # inventory push, which comes a random 0-60 s after the start (and later when it fails). Live data
 # went out every 5 s from the start and got a 404 each time until then. Now a 404 makes the agent push
-# the inventory at once and send live data only after it is in. Runs the main loop's real live data
-# and push block against a simulated server and clock.
+# the inventory at once and send live data only after it is in. A node the installer has just
+# enrolled (install.sh leaves new-enrollment) does that from the start: no 404 at all. Runs the main
+# loop's real start and live data/push blocks against a simulated server and clock.
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -26,8 +27,12 @@ declare -F push_live_data >/dev/null || { echo "push_live_data not found in $AGE
 # the main loop's live data and inventory push block, as it is in the agent
 BLOCK=$(awk '/^        # Push live data/ { p = 1 } /^        # While the long-poll works/ { p = 0 } p' "$AGENT")
 [[ -n "$BLOCK" ]] || { echo "the live data block of the main loop was not found in $AGENT"; exit 2; }
+# the main loop's start: push_due and the new-enrollment check, as they are in the agent
+START=$(awk '/^    push_due=\$\(\( \$\(date \+%s\) \+ RANDOM % 61 \)\)$/ { p = 1 } p { print } p && /^    fi$/ { exit }' "$AGENT")
+grep -q NEW_ENROLLMENT_FILE <<<"$START" || { echo "the start block of the main loop was not found in $AGENT"; exit 2; }
 
 debug() { :; }
+NEW_ENROLLMENT_FILE="$WORK/new-enrollment"   # not there: a node installed before
 info() { echo "INFO $*" >> "$WORK/log"; }
 
 # 1. push_live_data's answer: 0 sent, 4 node unknown (404), 1 anything else
@@ -87,6 +92,37 @@ simulate_known() {
 out=$(simulate_known)
 check "known node: live data from the first second, every 5 s" [ "$(grep -c ' live 200' <<<"$out")" = 12 ]
 check "known node: the inventory push keeps its random start time" grep -q '^1045 push 0$' <<<"$out"
+
+# A node the installer has just enrolled: the inventory first, at once, live data after it - no 404
+simulate_start() {   # simulate_start SECONDS [PUSH_FAILS], with the agent's own start block
+    local seconds=$1 push_fails=${2:-0}
+    local known=0 now push_due push_failures=0 push_first=1 push_rc last_live=0 live_paused=0 live_rc live_next
+    PUSH_INTERVAL=3600 PUSH_RETRY_INTERVAL=60 LIVE_DATA_INTERVAL=5 LIVE_PACE=5 wake_dir=""
+    push_live_data() { if (( known )); then echo "$now live 200"; return 0; else echo "$now live 404"; return 4; fi; }
+    push_inventory() {
+        if (( push_fails > 0 )); then push_fails=$(( push_fails - 1 )); echo "$now push 1"; return 1; fi
+        known=1; echo "$now push 0"; return 0
+    }
+    date() { echo 1000; }
+    eval "$START"
+    unset -f date
+    for (( now = 1000; now < 1000 + seconds; now++ )); do eval "$BLOCK"; done
+}
+: > "$NEW_ENROLLMENT_FILE"
+: > "$WORK/log"
+out=$(simulate_start 60)
+check "new enrollment: no live 404" [ "$(grep -c ' live 404' <<<"$out")" = 0 ]
+check "... the inventory pushed at the start" grep -q '^1000 push 0$' <<<"$out"
+check "... live data right after it, every 5 s" [ "$(awk '$2 == "live" && $3 == 200' <<<"$out" | wc -l)" -ge 11 ]
+check "... and the file is removed once the server knows the node" [ ! -e "$NEW_ENROLLMENT_FILE" ]
+grep -q 'New node: pushing the inventory first' "$WORK/log"; check "... says so in the log" [ $? = 0 ]
+: > "$NEW_ENROLLMENT_FILE"
+out=$(simulate_start 400 2)
+check "new enrollment, server refuses the first two pushes: no live data and no 404 until one got through" \
+    bash -c '[ "$(grep -c " live 404" <<<"$1")" = 0 ] && [ "$(grep -c " push 1" <<<"$1")" = 2 ] && grep -q " live 200" <<<"$1"' _ "$out"
+check "... the file stays until a push got through, then goes" [ ! -e "$NEW_ENROLLMENT_FILE" ]
+out=$(simulate_start 60)
+check "installed before (no file): the random start time stays" [ "$(grep -c ' push ' <<<"$out")" -le 1 ]
 
 echo
 if [ "$failures" -eq 0 ]; then echo "All live-before-inventory tests passed"; else echo "$failures live-before-inventory test(s) failed"; fi
