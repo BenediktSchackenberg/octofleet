@@ -8224,6 +8224,7 @@
       "failed": "la última ejecución falló",
       "failedLine": "{method} falló: {error}",
       "seeSettings": "ver Configuración -> Descubrimiento",
+      "dcSkippedLine": "{n} controlador(es) de dominio omitido(s) - {reason};",
       "ad": "Origen de AD {name}",
       "neighbor": "Descubrimiento pasivo de vecinos",
       "probe": "Sondeo activo de subred",
@@ -8242,7 +8243,16 @@
       "failedInRow": "la última ejecución falló ({n} seguidas)",
       "ad_dns": "Nombres de AD en DNS (A/AAAA)",
       "neighbor_ptr": "DNS inverso de vecinos",
-      "addc": "Controlador de dominio {dc} (origen AD {name})"
+      "addc": "Controlador de dominio {dc} (origen AD {name})",
+      "dcReason": {
+        "noCertificate": "sin certificado LDAPS",
+        "expired": "certificado caducado",
+        "nameMismatch": "certificado para otro nombre",
+        "untrusted": "certificado no de confianza",
+        "dns": "no encontrado en DNS",
+        "unreachable": "no accesible",
+        "other": "conexión fallida"
+      }
     },
     "result": {
       "adFull": "{computers} equipos (escaneo completo) de {dc}",

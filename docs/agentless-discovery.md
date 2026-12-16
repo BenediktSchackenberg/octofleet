@@ -713,6 +713,10 @@ that answered a success. A DC skipped in 3 scans in a row raises the same alert 
 although the scans still work through another DC - once, until that DC answers again. A DC that answered and
 never failed is not listed.
 
+**Fleet → Discovered** says it in one amber line per reason, *1 domain controller(s) skipped - no LDAPS certificate;
+see Settings -> Discovery*: a warning, because the scan worked. The long explanation stays in Settings. Red is only
+for a scan that failed (no DC answered).
+
 The first scan and one scan a day read everything and remove AD entries that are no longer in the
 source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
 `uSNChanged` is counted per DC, so the source remembers the DC its cursor came from: a delta scan

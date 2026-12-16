@@ -8224,6 +8224,7 @@
       "failed": "last run failed",
       "failedLine": "{method} failed: {error}",
       "seeSettings": "see Settings -> Discovery",
+      "dcSkippedLine": "{n} domain controller(s) skipped - {reason};",
       "ad": "AD source {name}",
       "neighbor": "Passive neighbor discovery",
       "probe": "Active subnet probe",
@@ -8242,7 +8243,16 @@
       "failedInRow": "last run failed ({n} in a row)",
       "ad_dns": "AD names in DNS (A/AAAA)",
       "neighbor_ptr": "Reverse DNS of neighbors",
-      "addc": "Domain controller {dc} (AD source {name})"
+      "addc": "Domain controller {dc} (AD source {name})",
+      "dcReason": {
+        "noCertificate": "no LDAPS certificate",
+        "expired": "certificate expired",
+        "nameMismatch": "certificate for another name",
+        "untrusted": "certificate not trusted",
+        "dns": "not found in DNS",
+        "unreachable": "not reachable",
+        "other": "connection failed"
+      }
     },
     "result": {
       "adFull": "{computers} computers (full scan) from {dc}",

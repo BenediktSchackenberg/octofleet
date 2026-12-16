@@ -8224,6 +8224,7 @@
       "failed": "letzter Lauf fehlgeschlagen",
       "failedLine": "{method} fehlgeschlagen: {error}",
       "seeSettings": "siehe Einstellungen -> Discovery",
+      "dcSkippedLine": "{n} Domänencontroller übersprungen - {reason};",
       "ad": "AD-Quelle {name}",
       "neighbor": "Passive Nachbar-Erkennung",
       "probe": "Aktive Subnetz-Probe",
@@ -8242,7 +8243,16 @@
       "failedInRow": "letzter Lauf fehlgeschlagen ({n} in Folge)",
       "ad_dns": "AD-Namen im DNS (A/AAAA)",
       "neighbor_ptr": "Reverse-DNS der Nachbarn",
-      "addc": "Domänencontroller {dc} (AD-Quelle {name})"
+      "addc": "Domänencontroller {dc} (AD-Quelle {name})",
+      "dcReason": {
+        "noCertificate": "kein LDAPS-Zertifikat",
+        "expired": "Zertifikat abgelaufen",
+        "nameMismatch": "Zertifikat für einen anderen Namen",
+        "untrusted": "Zertifikat nicht vertrauenswürdig",
+        "dns": "nicht im DNS gefunden",
+        "unreachable": "nicht erreichbar",
+        "other": "Verbindung fehlgeschlagen"
+      }
     },
     "result": {
       "adFull": "{computers} Computer (Vollscan) von {dc}",

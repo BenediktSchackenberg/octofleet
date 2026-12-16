@@ -130,17 +130,50 @@ export function MethodStatusBlock({ list }: { list: Loaded<MethodStatus[]> }) {
   );
 }
 
-/** Fleet -> Discovered: one short line per method whose last run failed, pointing to Settings -> Discovery */
+/** A skipped DC's reason in two or three words, from the server's text (the full text is in Settings -> Discovery) */
+export function dcReasonShort(t: Translate, text: string | null): string {
+  const value = text ?? ""; // i18n-ignore: matches the backend's messages (discovery_trust.diagnose_tls)
+  const key = value.includes("closed the TLS handshake") ? "noCertificate"
+    : value.includes("certificate expired") ? "expired"
+    : value.includes("does not match the certificate") ? "nameMismatch"
+    : value.includes("certificate not trusted") ? "untrusted"
+    : value.includes("cannot be resolved") ? "dns"
+    : value.includes("not reachable") || value.includes("timed out") ? "unreachable"
+    : "other";
+  return t(`discovered.status.dcReason.${key}`);
+}
+
+/**
+ * Fleet -> Discovered: one short line per method whose last run failed (red), pointing to Settings -> Discovery.
+ * A domain controller that was skipped while another one answered is a warning, not a failure: one amber line per
+ * reason ("1 domain controller skipped - no LDAPS certificate"); the long explanation stays in Settings. When no DC
+ * answered, the AD source's own line is red and its DCs add nothing.
+ */
 export function MethodFailures({ list }: { list: MethodStatus[] }) {
   const { t } = useI18n();
-  const failed = list.filter((status) => !status.ok && status.lastError);
-  if (failed.length === 0) return null;
+  const failed = list.filter((status) => !status.ok && status.lastError && !status.method.startsWith("addc:"));
+  const failedSources = new Set(failed.filter((status) => status.method.startsWith("ad:")).map((status) => status.method.slice(3)));
+  const skipped = new Map<string, number>();
+  for (const status of list) {
+    if (!status.method.startsWith("addc:") || status.ok || !status.lastError) continue;
+    if (failedSources.has(status.method.split(":")[1])) continue;
+    const reason = dcReasonShort(t, status.lastError);
+    skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+  }
+  if (failed.length === 0 && skipped.size === 0) return null;
+  const settings = <Link href="/settings/discovery" className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>;
   return (
-    <div role="alert" className="space-y-1 text-sm" data-testid="discovered-method-failures">
-      {failed.map((status) => (
-        <p key={status.method}>
-          <StateText tone="bad">{t("discovered.status.failedLine", { method: methodName(t, status), error: status.lastError ?? "" })}</StateText>{" "}
-          <Link href="/settings/discovery" className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>
+    <div className="space-y-1 text-sm" data-testid="discovered-method-failures">
+      {failed.length > 0 && <div role="alert" className="space-y-1">
+        {failed.map((status) => (
+          <p key={status.method}>
+            <StateText tone="bad">{t("discovered.status.failedLine", { method: methodName(t, status), error: status.lastError ?? "" })}</StateText>{" "}
+            {settings}
+          </p>
+        ))}</div>}
+      {[...skipped].map(([reason, count]) => (
+        <p key={reason} data-testid="discovered-dc-skipped">
+          <StateText tone="warn">{t("discovered.status.dcSkippedLine", { n: count, reason })}</StateText>{" "}{settings}
         </p>
       ))}
     </div>

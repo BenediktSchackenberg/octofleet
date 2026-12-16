@@ -1776,6 +1776,28 @@ test('discovered: the confidence opens by keyboard, says what it means, names th
   await expect(button).toBeFocused();
 });
 
+test('discovered: a DC skipped while another answered is one amber line, red only when no DC answered', async ({ page }) => {
+  const src = '00000000-0000-0000-0000-0000000000a9';
+  const handshake = 'dc-01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS (a domain controller needs one)';
+  let sourceOk = true;
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: [
+    { method: `ad:${src}`, sourceId: src, name: 'Example', lastRunAt: '2026-12-16T10:00:00Z', lastOkAt: '2026-12-16T10:00:00Z', ok: sourceOk,
+      counts: { computers: 58, full: true, dc: 'dc-02.example.com' }, lastError: sourceOk ? null : 'no domain controller answered',
+      lastErrorAt: null, failures: sourceOk ? 0 : 1 },
+    { method: `addc:${src}:dc-01.example.com`, sourceId: src, name: 'Example', dc: 'dc-01.example.com', lastRunAt: '2026-12-16T10:00:00Z',
+      lastOkAt: null, ok: false, counts: {}, lastError: handshake, lastErrorAt: '2026-12-16T10:00:00Z', failures: 1 }] }));
+  await page.goto('/discovered');
+  const failures = page.getByTestId('discovered-method-failures');
+  await expect(failures.getByTestId('discovered-dc-skipped')).toHaveText(
+    '1 domain controller(s) skipped - no LDAPS certificate; see Settings -> Discovery');
+  await expect(failures.getByRole('alert')).toHaveCount(0);
+  await expect(failures).not.toContainText('closed the TLS handshake');
+  sourceOk = false;
+  await page.reload();
+  await expect(failures.getByRole('alert')).toContainText('AD source Example failed: no domain controller answered');
+  await expect(failures.getByTestId('discovered-dc-skipped')).toHaveCount(0);
+});
+
 test('discovery status: a skipped domain controller has a line of its own under its source, the source says what changed', async ({ page }) => {
   const src = '00000000-0000-0000-0000-0000000000a9';
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: [
