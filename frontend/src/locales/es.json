@@ -7635,6 +7635,7 @@
     "pinnedDc": "fijo: {dc}",
     "answeredBy": "respondió {dc}",
     "skippedDc": "omitido: {dc}",
+    "noCaDocs": "Cómo: certificado autofirmado del DC (documentación)",
     "baseDns": "DN base",
     "preview": "Vista previa",
     "previewCount": "Equipos encontrados",

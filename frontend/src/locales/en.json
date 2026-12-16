@@ -7635,6 +7635,7 @@
     "pinnedDc": "pinned: {dc}",
     "answeredBy": "answered by {dc}",
     "skippedDc": "skipped: {dc}",
+    "noCaDocs": "How to: a self-signed DC certificate (docs)",
     "baseDns": "Base DNs",
     "preview": "Preview",
     "previewCount": "Computers found",

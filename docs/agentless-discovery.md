@@ -237,7 +237,7 @@ A failed Preview, account **Test** or scan says what failed (the scan's message 
 | `no domain controller answered (dc01: ...; dc02: ...)` | Every DC failed; the reason per DC follows the same rows as below. |
 | `<host> cannot be resolved (DNS)` | The backend container cannot resolve the name: use the FQDN, check the server's DNS. |
 | `LDAPS port 636 not reachable on <host>` | Firewall between server and DC, or LDAPS not listening. |
-| `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS` | The DC has no LDAPS certificate: step 3 (b) or (c). |
+| `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS (... AD CS, or, without a CA, create a self-signed certificate on the DC and pin it under Trusted certificates)` | The DC has no LDAPS certificate: step 3 (b) with a CA, or (c) without one. Settings links the message to (c). |
 | `certificate not trusted (issuer: ...) - add the CA that issued it under Trusted certificates` | The certificate is from an internal CA that is not added yet, or the chain is incomplete: add the issuer named in the message. |
 | `certificate not trusted (self-signed: ...) - paste this DC's certificate under Trusted certificates` | The DC has a self-signed certificate that is not pinned yet, or it was renewed: paste the current one. |
 | `Not a CA and not self-signed: ... (issued by ...) - add the CA that issued it instead` (on save) | A DC certificate from a CA was pasted: add the CA named in the message. |

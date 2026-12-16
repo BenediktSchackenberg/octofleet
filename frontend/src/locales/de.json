@@ -7635,6 +7635,7 @@
     "pinnedDc": "fest: {dc}",
     "answeredBy": "Antwort von {dc}",
     "skippedDc": "übersprungen: {dc}",
+    "noCaDocs": "Anleitung: selbstsigniertes DC-Zertifikat (Doku)",
     "baseDns": "Basis-DNs",
     "preview": "Vorschau",
     "previewCount": "Gefundene Computer",

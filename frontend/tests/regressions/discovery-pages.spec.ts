@@ -11,7 +11,12 @@ const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example doma
   last_dc: 'dc02.example.com',
   base_dns: ['OU=Workstations,DC=example,DC=com'], enabled: true, running: false,
   last_run_at: '2026-12-15T08:00:00Z',
-  last_error: 'dc01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS' };
+  last_skipped: [{ dc: 'dc03.example.com', reason: 'dc03.example.com:636 closed the TLS handshake - the server has no '
+    + 'certificate for LDAPS (a domain controller needs one from a Domain Controller or Kerberos Authentication template '
+    + 'of AD CS, or, without a CA, create a self-signed certificate on the DC and pin it under Trusted certificates)' }],
+  last_error: 'dc01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS (a domain '
+    + 'controller needs one from a Domain Controller or Kerberos Authentication template of AD CS, or, without a CA, '
+    + 'create a self-signed certificate on the DC and pin it under Trusted certificates)' };
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
 
 let patched: Record<string, unknown> | null = null;
@@ -84,7 +89,11 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
   await expect(page.getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
-  await expect(page.getByTestId('discovery-source-error')).toHaveText(/closed the TLS handshake/);
+  await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
+  // a skipped DC is named with its reason; a DC without a certificate links the no-CA way (docs section (c))
+  await expect(page.getByTestId(`discovery-source-skipped-${source.id}`)).toContainText('skipped: dc03.example.com');
+  await expect(page.getByTestId('discovery-source-error').getByTestId('discovery-no-ca-docs')).toHaveAttribute(
+    'href', /agentless-discovery\.md#c-no-ca-a-self-signed-certificate-per-dc$/);
   await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
   await expect(page.getByText('No groups yet.', { exact: false })).toBeVisible();
   await expect(page.getByText('No probes yet.')).toBeVisible();

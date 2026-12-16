@@ -180,6 +180,10 @@ def certificate_names(certificate: x509.Certificate) -> list[str]:
     return [str(name) for name in names]
 
 
+# the way without a CA, named wherever a DC has no LDAPS certificate; the UI links it to the docs section (c)
+NO_CA_HINT = "create a self-signed certificate on the DC and pin it under Trusted certificates"
+
+
 def diagnose_tls(host: str, port: int, trusted_pem: str | None, service: str = "LDAPS",
                  timeout: float = 10) -> str | None:
     """What fails when connecting to host:port with TLS, in words; None when the handshake and the certificate
@@ -209,8 +213,11 @@ def diagnose_tls(host: str, port: int, trusted_pem: str | None, service: str = "
         return (f"certificate not trusted (issuer: {issuer}) - add the CA that issued it under Trusted "
                 "certificates")
     except (ConnectionResetError, ssl.SSLEOFError, ssl.SSLZeroReturnError):
-        return (f"{host}:{port} closed the TLS handshake - the server has no certificate for {service} "
-                "(a domain controller needs one from a Domain Controller or Kerberos Authentication template)")
+        if service != "LDAPS":
+            return f"{host}:{port} closed the TLS handshake - the server has no certificate for {service}"
+        return (f"{host}:{port} closed the TLS handshake - the server has no certificate for LDAPS "
+                f"(a domain controller needs one from a Domain Controller or Kerberos Authentication template of "
+                f"AD CS, or, without a CA, {NO_CA_HINT})")
     except TimeoutError:
         return f"TLS handshake with {host}:{port} timed out"
     except ssl.SSLError as error:

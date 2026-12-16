@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
+import { NoCaDocsLink } from "./dc-messages";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
@@ -125,7 +126,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
         </div>
       )}
       {testResult && <p role="status" className="mt-2 text-sm" data-testid={`discovery-${newKind}-test-result`}>
-        <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText></p>}
+        <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText>
+        {!testResult.ok && <NoCaDocsLink text={testResult.text} />}</p>}
 
       {canEdit && (
         <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>

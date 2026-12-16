@@ -14,9 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { SUBHEADING, type Account } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
-
-/** A DC a scan or Preview skipped (it failed before another answered) or found unusable, with the reason in words */
-export type SkippedDc = { dc: string; reason: string };
+import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
 
 export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
   last_skipped?: SkippedDc[];
@@ -114,7 +112,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                   {source.certificate_expires && <div className="text-xs" data-testid="discovery-source-certificate">
                     <StateText tone="warn">{d("sourceCertificateExpires", { date: formatDate(source.certificate_expires) })}</StateText></div>}
                   {source.last_error && <div className="text-xs" data-testid="discovery-source-error">
-                    <StateText tone="bad">{source.last_error}</StateText></div>}
+                    <StateText tone="bad">{source.last_error}</StateText><NoCaDocsLink text={source.last_error} /></div>}
                 </TableCell>
                 <TableCell className="text-right">
                   {canEdit && <div className="flex justify-end gap-2">
@@ -193,6 +191,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
           </div>
           {preview && <div role="status" className="text-sm" data-testid="discovery-preview-result">
             <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText>
+            {!preview.ok && <NoCaDocsLink text={preview.text} />}
             <SkippedDcs skipped={preview.skipped} testId="discovery-preview-skipped" /></div>}
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
         </div>
@@ -201,19 +200,3 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   );
 }
 
-/**
- * The DCs a scan or Preview skipped, each with its reason in words (amber: the scan still worked, another DC answered).
- * A DC without an LDAPS certificate gets the link to the docs section for a self-signed certificate.
- */
-export function SkippedDcs({ skipped, testId }: { skipped?: SkippedDc[]; testId: string }) {
-  const { t } = useI18n();
-  if (!skipped?.length) return null;
-  return (
-    <ul className="mt-1 space-y-0.5 whitespace-normal font-sans text-xs" data-testid={testId}>
-      {skipped.map((item) => (
-        <li key={item.dc}><StateText tone="warn">{t("discovery.skippedDc", { dc: item.dc })}</StateText>{" "}
-          <span className="text-muted-foreground">{item.reason}</span></li>
-      ))}
-    </ul>
-  );
-}

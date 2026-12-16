@@ -276,8 +276,12 @@ def test_ip_address_mismatch(pki):
 def test_a_dc_without_certificate_closes_the_handshake():
     server = Server("reset")
     try:
-        assert discovery_trust.diagnose_tls("localhost", server.port, None).startswith(
+        text = discovery_trust.diagnose_tls("localhost", server.port, None)
+        assert text.startswith(
             f"localhost:{server.port} closed the TLS handshake - the server has no certificate for LDAPS")
+        # both ways are named: AD CS, and without a CA a pinned self-signed certificate (docs section (c))
+        assert "AD CS" in text and text.endswith(
+            "or, without a CA, create a self-signed certificate on the DC and pin it under Trusted certificates)")
     finally:
         server.close()
 
