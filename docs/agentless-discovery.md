@@ -459,7 +459,10 @@ product). Octofleet ships rules for common SSH banners (Ubuntu and Debian releas
 FreeBSD-based storage firmware, HPE iLO's `mpSSH`, Mocana and Cisco SSH on network devices, vendor FIPS builds,
 OpenSSH for Windows), the AD operating system, virtual NIC prefixes (VMware `00:50:56`, `00:0C:29`, `00:05:69`,
 `00:1C:14`; Hyper-V `00:15:5D`; Xen `00:16:3E`; VirtualBox `08:00:27`; Parallels `00:1C:42`; QEMU/KVM
-`52:54:00`), vendors of BMCs, printers, storage and network equipment, and virtual PXE hardware. Admins add their
+`52:54:00`), vendors of BMCs, printers, storage and network equipment, firewall and network security vendors
+(*Switch / network*, medium: WatchGuard, Fortinet, Palo Alto Networks, Sophos, SonicWall, Check Point, Juniper
+Networks, Barracuda, Zyxel - by their IEEE registry names, so *WatchGuard Video* and *Juniper Systems* are not
+matched), and virtual PXE hardware. Admins add their
 own rules in the same table; shipped rules can be switched off, not changed (an update replaces them).
 
 **Computer (PC or notebook)**, low confidence: a MAC whose vendor mostly makes PCs, notebooks or the NIC chips in

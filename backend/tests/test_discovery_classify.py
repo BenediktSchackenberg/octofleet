@@ -216,3 +216,31 @@ def test_ad_makes_a_computer_vendor_row_windows_with_high_confidence():
 def test_the_computer_vendor_group_can_be_switched_off():
     rules = [rule for rule in RULES if "PC/notebook vendor" not in rule.name]
     assert dc.classify([{"type": "oui_vendor", "value": "Dell Inc."}], rules)["kind"] == "unknown"
+
+
+@pytest.mark.parametrize("vendor", ["WatchGuard Technologies, Inc.", "Fortinet, Inc.", "Palo Alto Networks", "Sophos Ltd",
+                                    "SonicWall", "Sonicwall", "SonicWALL", "Check Point Software Technologies Ltd.",
+                                    "Juniper Networks", "Barracuda Networks, Inc.", "Zyxel Communications Corporation"])
+def test_a_firewall_vendor_is_a_network_device_with_medium_confidence(vendor):
+    """The IEEE registry names of firewall and network security vendors (as in the bundled snapshot)"""
+    result = dc.classify([{"type": "oui_vendor", "value": vendor}], RULES)
+    assert (result["kind"], result["confidence"]) == ("switch", "medium")
+
+
+@pytest.mark.parametrize("vendor", ["WatchGuard Video", "Juniper Systems"])
+def test_same_named_vendors_of_other_devices_are_not_firewalls(vendor):
+    assert dc.classify([{"type": "oui_vendor", "value": vendor}], RULES)["kind"] == "unknown"
+
+
+def test_every_firewall_vendor_is_in_the_bundled_registry():
+    import gzip
+    from pathlib import Path
+    names = {line.split("\t")[1] for line in gzip.open(Path(dc.__file__).parent / "data" / "oui-ma-l.tsv.gz", "rt")
+             if "\t" in line}
+    pattern = next(rule for rule in RULES if rule.name == "Firewall or network security vendor").pattern
+    import re
+    matched = {name for name in names if re.search(pattern, name, re.IGNORECASE)}
+    for vendor in ("WatchGuard", "Fortinet", "Palo Alto", "Sophos", "SonicWall", "Check Point", "Juniper Networks",
+                   "Barracuda", "Zyxel"):
+        assert any(vendor.lower() in name.lower() for name in matched), vendor
+

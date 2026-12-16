@@ -129,8 +129,14 @@ SHIPPED: list[Rule] = [
              "printer", "medium", "Printer vendor"),
     _shipped("oui-storage", "oui_vendor", r"NetApp|Synology|QNAP|Pure Storage|Nimble Storage|EMC Corporation|Infortrend",
              "storage", "medium", "Storage vendor"),
-    _shipped("oui-network", "oui_vendor", r"Cisco|Juniper|Arista|Aruba|Ubiquiti|MikroTik|Routerboard|Extreme Networks|Hirschmann|Netgear|TP-LINK|Zyxel|Brocade|Mellanox|Fortinet",
+    _shipped("oui-network", "oui_vendor", r"Cisco|Arista|Aruba|Ubiquiti|MikroTik|Routerboard|Extreme Networks|Hirschmann|Netgear|TP-LINK|Brocade|Mellanox",
              "switch", "low", "Network equipment vendor (also makes servers or access points)"),
+    # firewall and network security vendors, by their exact IEEE registry names (not WatchGuard Video, body cameras;
+    # not Juniper Systems, rugged handhelds)
+    _shipped("oui-firewall", "oui_vendor",
+             r"^(WatchGuard Technologies|Fortinet|Palo Alto Networks|Sophos Ltd|SonicWall|Check Point Software Technologies"
+             r"|Juniper Networks|Barracuda Networks|Zyxel Communications)\b",
+             "switch", "medium", "Firewall or network security vendor"),
     # vendors that mostly make PCs, notebooks or their network chips: a computer (Windows or Linux, not known which),
     # low confidence - one shipped group, so an admin can switch it off; an AD match or an SSH banner then says more
     *[_shipped(f"oui-computer-{key}", "oui_vendor", pattern, "computer", "low", f"PC/notebook vendor or NIC chip: {label}")
