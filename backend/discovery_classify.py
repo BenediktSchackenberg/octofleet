@@ -328,6 +328,8 @@ SCHEMA = """
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS kind_confidence text;
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS classification jsonb;
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS class_version integer;
+    -- a kind set by hand (Fleet -> Discovered, bulk "Set kind"): it wins over every rule until taken back
+    ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS kind_override text;
     CREATE INDEX IF NOT EXISTS discovery_hosts_unclassified_idx ON discovery_hosts (id) WHERE class_version IS NULL;
     CREATE INDEX IF NOT EXISTS discovery_hosts_kind_idx ON discovery_hosts (kind);
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS device_type text;
@@ -615,10 +617,10 @@ async def classify_pending(pool, limit: int = BATCH) -> int:
                 continue
             name = "discovery_hosts" if table == "host" else "discovered_systems"
             await conn.execute(f"""
-                UPDATE {name} t SET kind = u.kind, kind_confidence = u.level, classification = u.doc::jsonb, class_version = $5,
-                       device_type = u.type, os_family = u.family, os_confidence = u.os_level
-                  FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[], $7::text[], $8::text[], $9::text[])
-                       AS u(id, kind, level, doc, xmin, type, family, os_level)
+                UPDATE {name} t SET kind = {"COALESCE(t.kind_override, u.kind)" if table == "host" else "u.kind"},
+                       kind_confidence = {"CASE WHEN t.kind_override IS NOT NULL THEN 'high' ELSE u.level END" if table == "host" else "u.level"},
+                       classification = u.doc::jsonb, class_version = $5
+                  FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[]) AS u(id, kind, level, doc, xmin)
                  WHERE t.id = u.id AND t.xmin::text = u.xmin
                    AND (SELECT version FROM discovery_classification_state WHERE id) = $5""",
                 ids, kinds, levels, docs, version, xmins, types, families, os_levels)

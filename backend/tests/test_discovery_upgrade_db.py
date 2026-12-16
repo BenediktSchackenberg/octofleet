@@ -12,6 +12,7 @@ from pathlib import Path
 
 import asyncpg
 import dns.resolver
+from types import SimpleNamespace
 
 import agentless_discovery
 import client_push
@@ -389,3 +390,146 @@ class DiscoveryUpgrade(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((summary["disabled"], summary["cluster"]), (1, 1))
         with self.assertRaises(Exception):
             await self.listing(view="nonsense")
+
+    async def test_row_actions_install_request_unmanaged_kind_and_bulk(self):
+        """Install agent (a one-use token, install requested for 7 days, then "not installed yet"), keep unmanaged,
+        set kind by hand (it wins over the rules), bulk, export of chosen rows - each out of Needs action and audited"""
+        await self.start()
+        for name, os_name in (("PC-0101", "Windows 11 Enterprise"), ("PC-0102", "Windows 11 Enterprise"),
+                              ("ZZ-UNKNOWN", None), ("ZZ-SWITCH", None)):
+            await self.ad_computer(name, os_name, 1)
+        while await discovery_classify.classify_pending(self.pool):
+            pass
+        async with self.pool.acquire() as conn:
+            ids = dict(await conn.fetch("SELECT hostname, id FROM discovery_hosts WHERE hostname LIKE 'PC-01%' OR hostname LIKE 'ZZ-%'"))
+            await conn.execute("""INSERT INTO system_settings (key, value) VALUES ('provisioning', '{"api_server_url": "https://octofleet.example.com"}')
+                                  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""")
+        user = SimpleNamespace(id=None, username="admin")
+        request = SimpleNamespace(headers={"host": "octofleet.example.com"}, url=SimpleNamespace(scheme="https"))
+
+        async def names(view):
+            return [r["hostname"] for r in (await self.listing(view=view))["rows"] if r["hostname"] in ids]
+
+        self.assertEqual(await names("needs_action"), ["PC-0101", "PC-0102", "ZZ-SWITCH", "ZZ-UNKNOWN"])
+        answer = await discovered.install_request(ids["PC-0101"], discovered.InstallRequestBody(platform="windows"), request,
+                                                  db=self.pool, user=user)
+        self.assertIn("OCTOFLEET_ENROLL_TOKEN", answer["installCommand"])
+        self.assertIn("https://octofleet.example.com", answer["installCommand"])
+        async with self.pool.acquire() as conn:
+            token = await conn.fetchrow("SELECT max_uses, expires_at, token FROM enrollment_tokens WHERE id = $1",
+                                        uuid.UUID(answer["enrollmentTokenId"]))
+            audit = await conn.fetchval("SELECT details::text FROM audit_log WHERE action = 'discovered.install_request'")
+        self.assertEqual(token["max_uses"], 1)
+        self.assertLess(token["expires_at"], datetime.now(timezone.utc) + timedelta(hours=25))
+        self.assertNotEqual(token["token"], answer["token"])  # stored as its digest only
+        self.assertNotIn(answer["token"], audit)
+        self.assertEqual(await names("requested"), ["PC-0101"])
+        requested = (await self.listing(view="requested"))["rows"][0]["installRequest"]
+        self.assertEqual((requested["by"], requested["pending"]), ("admin", True))
+
+        await discovered.unmanaged_row(ids["ZZ-SWITCH"], discovered.UnmanagedBody(unmanaged=True), db=self.pool, user=user)
+        await discovered.kind_row(ids["ZZ-UNKNOWN"], discovered.KindBody(kind="printer"), db=self.pool, user=user)
+        self.assertEqual(await names("needs_action"), ["PC-0102", "ZZ-UNKNOWN"])
+        self.assertEqual(await names("unmanaged"), ["ZZ-SWITCH"])
+        # the kind set by hand stays when the rules classify again
+        async with self.pool.acquire() as conn:
+            await discovery_classify.mark_all(conn)
+        while await discovery_classify.classify_pending(self.pool):
+            pass
+        row = (await self.listing(view="all", search="zz-unknown"))["rows"][0]
+        self.assertEqual((row["kind"], row["kindSet"]["by"]), ("printer", "admin"))
+
+        # 7 days later without an agent: "not installed yet", and it needs action again
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_hosts SET install_requested_at = now() - interval '8 days' WHERE id = $1", ids["PC-0101"])
+        self.assertIn("PC-0101", await names("needs_action"))
+        self.assertFalse((await self.listing(view="requested"))["rows"][0]["installRequest"]["pending"])
+
+        # bulk: ignore two rows, then set their kind; then show them again
+        keys = [f"host:{ids['PC-0102']}", f"host:{ids['ZZ-UNKNOWN']}"]
+        done = await discovered.bulk_rows(discovered.BulkBody(keys=keys, action="ignore"), db=self.pool, user=user)
+        self.assertEqual(done["changed"], 2)
+        self.assertEqual(await names("needs_action"), ["PC-0101"])
+        ignored = {r["hostname"]: r["ignoredBy"]["by"] for r in (await self.listing(view="ignored"))["rows"] if r["hostname"] in ids}
+        self.assertEqual(ignored, {"PC-0102": "admin", "ZZ-UNKNOWN": "admin"})
+        await discovered.bulk_rows(discovered.BulkBody(keys=keys, action="kind", kind="linux"), db=self.pool, user=user)
+        await discovered.bulk_rows(discovered.BulkBody(keys=keys, action="restore"), db=self.pool, user=user)
+        self.assertEqual(sorted(await names("install")), ["PC-0101", "PC-0102", "ZZ-UNKNOWN"])
+        for bad in (discovered.BulkBody(keys=keys, action="delete"), discovered.BulkBody(keys=["host:nonsense"], action="ignore"),
+                    discovered.BulkBody(keys=keys, action="kind", kind="toaster")):
+            with self.assertRaises(Exception):
+                await discovered.bulk_rows(bad, db=self.pool, user=user)
+        async with self.pool.acquire() as conn:
+            actions = {r["action"] for r in await conn.fetch("SELECT action FROM audit_log WHERE action LIKE 'discovered.%'")}
+        self.assertTrue({"discovered.install_request", "discovered.unmanaged", "discovered.kind", "discovered.bulk.ignore",
+                         "discovered.bulk.kind", "discovered.bulk.restore"} <= actions)
+
+        # export of the chosen rows only
+        response = await discovered.export_discovered(source=None, os_name=None, ou=None, search=None, kind=None,
+                                                      keys=",".join(keys), db=self.pool, user=user)
+        body = "".join([chunk async for chunk in response.body_iterator])
+        self.assertEqual(len(body.strip().splitlines()), 3)
+        self.assertIn("PC-0102", body)
+        self.assertNotIn("PC-0101", body)
+
+        # cancelling the request revokes its token
+        await discovered.cancel_install_request(ids["PC-0101"], db=self.pool, user=user)
+        async with self.pool.acquire() as conn:
+            self.assertFalse(await conn.fetchval("SELECT is_active FROM enrollment_tokens WHERE id = $1",
+                                                 uuid.UUID(answer["enrollmentTokenId"])))
+        self.assertEqual(await names("requested"), [])
+
+        # no install for a disabled account
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_hosts SET disabled = true WHERE id = $1", ids["PC-0102"])
+        with self.assertRaises(Exception):
+            await discovered.install_request(ids["PC-0102"], discovered.InstallRequestBody(), request, db=self.pool, user=user)
+
+    async def test_set_kind_preview_counts_what_a_rule_would_classify(self):
+        await self.start()
+        for name in ("ZZ-A", "ZZ-B", "ZZ-C"):
+            await self.ad_computer(name, None, 1)
+        async with self.pool.acquire() as conn:
+            await conn.execute("""UPDATE discovery_hosts SET classification = jsonb_build_object('evidence',
+                                  jsonb_build_array(jsonb_build_object('type', 'ssh_banner', 'value', 'SSH-2.0-ExampleOS_' || hostname)))
+                                  WHERE hostname LIKE 'ZZ-%'""")
+            await conn.execute("UPDATE discovery_hosts SET kind = 'appliance' WHERE hostname = 'ZZ-A'")
+        result = await discovered.test_rule(discovered.RuleTest(evidence="ssh_banner", pattern="^SSH-2\\.0-exampleos_", kind="appliance"),
+                                            db=self.pool, _user=None)
+        self.assertEqual((result["reach"]["count"], result["reach"]["changing"]), (3, 2))
+        self.assertEqual(len(result["reach"]["rows"]), 3)
+        self.assertEqual(result["reach"]["rows"][-1]["kind"], "appliance")  # the ones that change kind first
+        broken = await discovered.test_rule(discovered.RuleTest(evidence="ssh_banner", pattern="(?P<name>x)y", kind="appliance"),
+                                            db=self.pool, _user=None)
+        self.assertIsNone(broken["reach"])
+
+    async def test_the_new_device_alert_is_off_until_a_rule_asks_for_it(self):
+        await self.start()
+        sent = []
+
+        async def trigger(pool, event, data):
+            sent.append((event, data))
+        original = discovered.alert_notify.trigger_alert
+        discovered.alert_notify.trigger_alert = trigger
+        try:
+            await discovered.alert_new_devices(self.pool)  # the point in time starts now
+            await self.ad_computer("PC-0201", "Windows 11 Enterprise", 1)
+            self.assertEqual(await discovered.alert_new_devices(self.pool), 0)  # no rule: nothing, and no alert later
+            async with self.pool.acquire() as conn:
+                channel = await conn.fetchval("""INSERT INTO alert_channels (name, channel_type, config)
+                                                 VALUES ('ops', 'webhook', '{}') RETURNING id""")
+                await conn.execute("""INSERT INTO alert_rules (name, event_type, channel_id, enabled)
+                                      VALUES ('new devices', 'discovery_new_device', $1, true)""", channel)
+            self.assertEqual(await discovered.alert_new_devices(self.pool), 0)
+            await self.ad_computer("PC-0202", "Windows 11 Enterprise", 1)
+            await self.ad_computer("PC-0203", "Windows 11 Enterprise", 1)
+            async with self.pool.acquire() as conn:  # an ignored one is no news
+                await conn.execute("UPDATE discovery_hosts SET ignored = true WHERE hostname = 'PC-0203'")
+            self.assertEqual(await discovered.alert_new_devices(self.pool), 1)
+            self.assertEqual(await discovered.alert_new_devices(self.pool), 0)
+        finally:
+            discovered.alert_notify.trigger_alert = original
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], "discovery_new_device")
+        self.assertIn("pc-0202.example.com", sent[0][1]["message"])
+

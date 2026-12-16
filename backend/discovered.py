@@ -21,20 +21,22 @@ import csv
 import io
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-import discovered_merge
+import alert_notify
 import discovery_classify
+import enrollment_tokens
 import os_eol
 import oui
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
+from provisioning_config import server_url
 
 router = APIRouter(prefix="/api/v1", tags=["Agentless discovery"], dependencies=[Depends(verify_api_key)])
 
@@ -55,6 +57,16 @@ SCHEMA = (
     # dates in SQL instead of deciding end of life row by row
     """CREATE TABLE IF NOT EXISTS discovery_os_eol (
         eol_key text PRIMARY KEY, unsupported_from date, refreshed_at timestamptz NOT NULL DEFAULT now())""",
+    # the decisions taken on a row, each with who and when (Fleet -> Discovered): install requested (an enrollment
+    # token for it), kept as an unmanaged device, ignored, its kind set by hand
+    """ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS install_requested_at timestamptz,
+        ADD COLUMN IF NOT EXISTS install_requested_by text, ADD COLUMN IF NOT EXISTS install_token_id uuid,
+        ADD COLUMN IF NOT EXISTS unmanaged_at timestamptz, ADD COLUMN IF NOT EXISTS unmanaged_by text,
+        ADD COLUMN IF NOT EXISTS kind_set_at timestamptz, ADD COLUMN IF NOT EXISTS kind_set_by text,
+        ADD COLUMN IF NOT EXISTS ignored_at timestamptz, ADD COLUMN IF NOT EXISTS ignored_by text""",
+    # the opt-in alert "new unmanaged device seen": rows first seen after this were not alerted yet
+    """CREATE TABLE IF NOT EXISTS discovery_alert_state (
+        id boolean PRIMARY KEY DEFAULT true CHECK (id), new_devices_since timestamptz NOT NULL DEFAULT now())""",
     # admin ignore rules: every condition set must match (CIDR, name pattern, kind, source)
     """CREATE TABLE IF NOT EXISTS discovery_ignore_rules (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -159,9 +171,11 @@ AD_COVERS = """(SELECT 1 FROM discovery_hosts ad LEFT JOIN discovery_sources ads
 
 ROWS = f"""
     SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
-           h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored, h.details,
+           h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored AS own_ignored, h.details,
            {STALE_REASONS} AS stale_reasons, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
-           h.kind, h.kind_confidence, h.classification, h.disabled
+           h.kind, h.kind_confidence, h.classification, h.disabled,
+           h.install_requested_at, h.install_requested_by, h.unmanaged_at IS NOT NULL AS unmanaged, h.unmanaged_at,
+           h.unmanaged_by, h.kind_override, h.kind_set_at, h.kind_set_by, h.ignored_at, h.ignored_by
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', AD_NO_IP)}
@@ -175,7 +189,9 @@ ROWS = f"""
     UNION ALL
     SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
-           '{{}}'::text[], ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification, false
+           '{{}}'::text[], ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification, false,
+           NULL::timestamptz, NULL::text, false, NULL::timestamptz, NULL::text, NULL::text, NULL::timestamptz, NULL::text,
+           NULL::timestamptz, NULL::text
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'NULL::text', PXE_MAC, 'ds.ip_address')}
 """
@@ -205,21 +221,24 @@ RANKED = f"""SELECT r.*, cardinality(r.stale_reasons) > 0 AS stale,
 def rows_sql(with_rules: bool) -> str:
     """The rows, ignored by their own flag or by an ignore rule; the rules are only looked at when there are any"""
     if not with_rules:
-        return f"{RANKED}, NULL::jsonb AS ignored_rule FROM ({ROWS}) r"
-    return f"""SELECT r.origin, r.id, r.source, r.source_id, r.object_guid, r.hostname, r.fqdn, r.mac, r.ip, r.os_name,
-                      r.ou, r.last_logon, r.pwd_last_set, r.first_seen, r.last_seen,
-                      r.ignored OR m.rule IS NOT NULL AS ignored, r.details, r.stale_reasons, r.pxe_status, r.manufacturer,
-                      r.model, r.kind, r.kind_confidence, r.classification, r.disabled, r.stale, r.rank,
-                      m.rule AS ignored_rule
+        return f"SELECT r.*, r.own_ignored AS ignored, NULL::jsonb AS ignored_rule FROM ({RANKED} FROM ({ROWS}) r) r"
+    return f"""SELECT r.*, r.own_ignored OR m.rule IS NOT NULL AS ignored, m.rule AS ignored_rule
                  FROM ({RANKED} FROM ({ROWS}) r) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
 
 
 # The list's views (Fleet -> Discovered, the summary line's counts): what each one shows
+INSTALL_WAIT_DAYS = 7  # an install request waits this long for the agent, then the row says "not installed yet"
+PENDING = f"COALESCE(r.install_requested_at > now() - interval '{INSTALL_WAIT_DAYS} days', false)"
+# every row without a decision: not ignored, not stale or disabled, not a kind no agent belongs on, not kept as an
+# unmanaged device, no install requested in the last INSTALL_WAIT_DAYS days
+OPEN = (f"NOT r.ignored AND NOT r.stale AND NOT r.unmanaged AND NOT {PENDING}"
+        f" AND COALESCE(r.kind, '') NOT IN ({', '.join(repr(k) for k in NO_AGENT_KINDS)})")
 VIEWS = {
-    # every row without a decision: not ignored, not stale or disabled, not a kind no agent belongs on
-    "needs_action": f"NOT r.ignored AND NOT r.stale AND COALESCE(r.kind, '') NOT IN ({', '.join(repr(k) for k in NO_AGENT_KINDS)})",
-    "install": f"NOT r.ignored AND NOT r.stale AND COALESCE(r.kind, 'unknown') IN ({', '.join(repr(k) for k in INSTALLABLE)})",
-    "unknown": "NOT r.ignored AND NOT r.stale AND COALESCE(r.kind, 'unknown') = 'unknown'",
+    "needs_action": OPEN,
+    "install": f"{OPEN} AND COALESCE(r.kind, 'unknown') IN ({', '.join(repr(k) for k in INSTALLABLE)})",
+    "unknown": f"{OPEN} AND COALESCE(r.kind, 'unknown') = 'unknown'",
+    "requested": "NOT r.ignored AND r.install_requested_at IS NOT NULL",
+    "unmanaged": "NOT r.ignored AND r.unmanaged",
     "stale": "NOT r.ignored AND r.stale",
     "disabled": "NOT r.ignored AND r.disabled",
     "cluster": "NOT r.ignored AND r.kind = 'cluster'",
@@ -230,12 +249,14 @@ SORTS = {"kind": "r.rank, COALESCE(r.kind, 'unknown'), lower(COALESCE(r.fqdn, r.
          "last_seen": "r.last_seen DESC, r.id"}
 
 
-def filters(source, os_name, ou, search, kind=None, row=None, view=None) -> str:
+def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything).
     `row`: one row by its UUID (a link from another row), whatever the other filters say. `view`: one of VIEWS;
     without one, the list as before (ignored and stale rows only when asked for)."""
     if row:
         return " WHERE r.id = @row"
+    if keys:  # the rows chosen on the page (bulk export), whatever view they are in
+        return " WHERE (r.origin || ':' || r.id::text) = ANY(@keys::text[])"
     if view:
         conditions = [VIEWS[view]]
     else:
@@ -331,9 +352,26 @@ def names_of(out: dict, linked: list[dict]) -> None:
     out["conflict"] = (out["details"] or {}).get("ipConflict")
 
 
+def decisions_of(out: dict) -> None:
+    """Who decided what about a row, and when: install requested (pending for INSTALL_WAIT_DAYS days, then "not
+    installed yet"), kept unmanaged, kind set by hand, ignored by hand"""
+    at = out.pop("install_requested_at", None)
+    by = out.pop("install_requested_by", None)
+    out["installRequest"] = None if at is None else {
+        "at": at, "by": by, "pending": at > datetime.now(timezone.utc) - timedelta(days=INSTALL_WAIT_DAYS)}
+    unmanaged_at, unmanaged_by = out.pop("unmanaged_at", None), out.pop("unmanaged_by", None)
+    out["unmanagedBy"] = {"at": unmanaged_at, "by": unmanaged_by} if out.get("unmanaged") else None
+    override, set_at, set_by = out.pop("kind_override", None), out.pop("kind_set_at", None), out.pop("kind_set_by", None)
+    out["kindSet"] = {"kind": override, "at": set_at, "by": set_by} if override else None
+    ignored_at, ignored_by = out.pop("ignored_at", None), out.pop("ignored_by", None)
+    out["ignoredBy"] = {"at": ignored_at, "by": ignored_by} if out.get("own_ignored") and ignored_at else None
+    out.pop("own_ignored", None)
+
+
 def row_out(row) -> dict:
     out = dict(row)
     out.pop("total", None)  # the window count of list_discovered, not a row field
+    decisions_of(out)
     out["details"] = _json(row["details"]) or {}
     linked = _json(row["linked"]) or []
     for item in linked:
@@ -524,21 +562,24 @@ def export_cells(row: dict) -> list:
 async def export_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
                             search: str | None = None, kind: str | None = None,
                             include_ignored: bool = False, include_stale: bool = False,
-                            view: str | None = None, sort: str | None = None,
+                            view: str | None = None, sort: str | None = None, keys: str | None = None,
                             db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """Every matching row of the list (its filters) as CSV, newest first: streamed from a server-side cursor in
     batches, so 100,000 rows never sit in memory. Audited with its filters (an export of data that can be
     personal), never with the rows."""
     check_list_args(source, kind, view, sort)
-    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind, "view": view,
+    chosen = check_keys(keys.split(",")) if keys else None
+    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind, "view": view, "keys": chosen,
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               "include_ignored": include_ignored, "include_stale": include_stale}
     if view:
         values.update(include_ignored=True, include_stale=True)
-    where = filters(source, os_name, ou, search, kind, None, view)
+    where = filters(source, os_name, ou, search, kind, None, view, chosen)
     order = SORTS[sort or ("kind" if view else "last_seen")]
-    filters_used = {k: v for k, v in values.items() if v and k != "search_mac"}
+    filters_used = {k: v for k, v in values.items() if v and k not in ("search_mac", "keys")}
+    if chosen:
+        filters_used["chosenRows"] = len(chosen)
 
     async def lines():
         buffer = io.StringIO()
@@ -586,17 +627,10 @@ async def ignore_row(origin: str, row_id: UUID, body: IgnoreBody, db: asyncpg.Po
     """Ignore one row (or take it back). A registry row: its provisioning state becomes `ignored` (back: `discovered`)."""
     async with db.acquire() as conn, conn.transaction():
         if origin == "host":
-            members = await discovered_merge.group_of(conn, row_id)
-            found = await conn.fetchval("UPDATE discovery_hosts SET ignored = $2 WHERE id = $1 RETURNING id",
-                                        row_id, body.ignored)
-            if found:
-                await conn.execute("UPDATE discovery_hosts SET ignored = $2 WHERE id = ANY($1::uuid[])", members, body.ignored)
-                # PXE rows of the device's MACs follow
-                await conn.execute("""
-                    UPDATE discovered_systems SET status = CASE WHEN $2 THEN 'ignored' ELSE 'discovered' END
-                     WHERE lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) IN (
-                            SELECT mac FROM discovery_hosts WHERE id = ANY($1::uuid[]) AND mac IS NOT NULL)
-                       AND ($2 OR status = 'ignored')""", members, body.ignored)
+            found = await conn.fetchval("""
+                UPDATE discovery_hosts SET ignored = $2, ignored_at = CASE WHEN $2 THEN now() END,
+                       ignored_by = CASE WHEN $2 THEN $3 END
+                 WHERE id = $1 RETURNING id""", row_id, body.ignored, user.username)
         elif origin == "pxe":
             found = await conn.fetchval(
                 "UPDATE discovered_systems SET status = $2 WHERE id = $1 AND ($2 = 'ignored' OR status = 'ignored') RETURNING id",
@@ -610,6 +644,220 @@ async def ignore_row(origin: str, row_id: UUID, body: IgnoreBody, db: asyncpg.Po
         await log_audit(conn, user.id, "discovered.ignore", "discovered", f"{origin}:{row_id}",
                         {"ignored": body.ignored, "members": len(members)})
     return {"key": f"{origin}:{row_id}", "ignored": body.ignored}
+
+
+# --- the decisions on a row: install requested, unmanaged, kind set by hand; and the same for many rows --------------
+
+BULK_MAX = 500  # rows per bulk action (a page holds at most 200)
+INSTALL_TOKEN_HOURS = 24  # the enrollment token of an install request: one use, this many hours
+
+
+def check_keys(keys: list[str]) -> list[str]:
+    """origin:uuid keys of the list's rows (at most BULK_MAX), normalized"""
+    keys = [k.strip() for k in keys if k.strip()]
+    if not keys or len(keys) > BULK_MAX:
+        raise HTTPException(400, f"keys: 1 to {BULK_MAX} rows")
+    out = []
+    for key in keys:
+        origin, _, row_id = key.partition(":")
+        try:
+            out.append(f"{origin}:{UUID(row_id)}")
+        except ValueError:
+            raise HTTPException(400, f"not a row key: {key[:80]}") from None
+        if origin not in ("host", "pxe"):
+            raise HTTPException(400, "a row key starts with host: or pxe:")
+    return out
+
+
+def host_ids(keys: list[str]) -> list[UUID]:
+    return [UUID(k.split(":", 1)[1]) for k in keys if k.startswith("host:")]
+
+
+async def set_unmanaged(conn, ids: list[UUID], unmanaged: bool, username: str) -> int:
+    rows = await conn.fetch("""
+        UPDATE discovery_hosts SET unmanaged_at = CASE WHEN $2 THEN COALESCE(unmanaged_at, now()) END,
+               unmanaged_by = CASE WHEN $2 THEN COALESCE(unmanaged_by, $3) END
+         WHERE id = ANY($1::uuid[]) RETURNING id""", ids, unmanaged, username)
+    return len(rows)
+
+
+async def set_kind(conn, ids: list[UUID], kind: str | None, username: str) -> int:
+    """A kind by hand wins over every rule (discovery_classify keeps it); None gives the row back to the rules"""
+    if kind is not None and kind not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    rows = await conn.fetch("""
+        UPDATE discovery_hosts SET kind_override = $2, kind_set_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END,
+               kind_set_by = CASE WHEN $2::text IS NULL THEN NULL ELSE $3 END,
+               kind = COALESCE($2, kind), kind_confidence = CASE WHEN $2::text IS NULL THEN kind_confidence ELSE 'high' END,
+               class_version = CASE WHEN $2::text IS NULL THEN NULL ELSE class_version END
+         WHERE id = ANY($1::uuid[]) RETURNING id""", ids, kind, username)
+    return len(rows)
+
+
+async def set_ignored(conn, keys: list[str], ignored: bool, username: str) -> int:
+    hosts = await conn.fetch("""
+        UPDATE discovery_hosts SET ignored = $2, ignored_at = CASE WHEN $2 THEN now() END,
+               ignored_by = CASE WHEN $2 THEN $3 END WHERE id = ANY($1::uuid[]) RETURNING id""",
+        host_ids(keys), ignored, username)
+    pxe = [UUID(k.split(":", 1)[1]) for k in keys if k.startswith("pxe:")]
+    registry = await conn.fetch(
+        "UPDATE discovered_systems SET status = $2 WHERE id = ANY($1::uuid[]) AND ($2 = 'ignored' OR status = 'ignored') RETURNING id",
+        pxe, "ignored" if ignored else "discovered") if pxe else []
+    return len(hosts) + len(registry)
+
+
+class UnmanagedBody(BaseModel):
+    unmanaged: bool
+
+
+@router.patch("/discovered/host/{row_id}/unmanaged")
+async def unmanaged_row(row_id: UUID, body: UnmanagedBody, db: asyncpg.Pool = Depends(get_db),
+                        user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    """Keep a device as an unmanaged device (a switch, a printer, an appliance nobody installs on): out of Needs
+    action, in the Unmanaged view, with who and when"""
+    async with db.acquire() as conn, conn.transaction():
+        if not await set_unmanaged(conn, [row_id], body.unmanaged, user.username):
+            raise HTTPException(404, "Discovered device not found")
+        await log_audit(conn, user.id, "discovered.unmanaged", "discovered", f"host:{row_id}", {"unmanaged": body.unmanaged})
+    return {"key": f"host:{row_id}", "unmanaged": body.unmanaged}
+
+
+class KindBody(BaseModel):
+    kind: str | None = None
+
+
+@router.patch("/discovered/host/{row_id}/kind")
+async def kind_row(row_id: UUID, body: KindBody, db: asyncpg.Pool = Depends(get_db),
+                   user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    """Set the kind of one device by hand (null: the rules decide again)"""
+    async with db.acquire() as conn, conn.transaction():
+        if not await set_kind(conn, [row_id], body.kind, user.username):
+            raise HTTPException(404, "Discovered device not found")
+        await log_audit(conn, user.id, "discovered.kind", "discovered", f"host:{row_id}", {"kind": body.kind})
+    return {"key": f"host:{row_id}", "kind": body.kind}
+
+
+class BulkBody(BaseModel):
+    keys: list[str] = Field(min_length=1, max_length=BULK_MAX)
+    action: str  # kind, unmanaged, managed, ignore, restore
+    kind: str | None = None
+
+
+@router.post("/discovered/bulk")
+async def bulk_rows(body: BulkBody, db: asyncpg.Pool = Depends(get_db),
+                    user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    """One decision for many rows (the rows chosen on the page): set kind, keep unmanaged (or not), ignore (or show
+    again). One statement per action, one audit entry with the count and the keys."""
+    keys = check_keys(body.keys)
+    async with db.acquire() as conn, conn.transaction():
+        if body.action == "kind":
+            if not body.kind:
+                raise HTTPException(400, "kind is required")
+            changed = await set_kind(conn, host_ids(keys), body.kind, user.username)
+        elif body.action in ("unmanaged", "managed"):
+            changed = await set_unmanaged(conn, host_ids(keys), body.action == "unmanaged", user.username)
+        elif body.action in ("ignore", "restore"):
+            changed = await set_ignored(conn, keys, body.action == "ignore", user.username)
+        else:
+            raise HTTPException(400, "action: kind, unmanaged, managed, ignore or restore")
+        await log_audit(conn, user.id, f"discovered.bulk.{body.action}", "discovered", None,
+                        {"rows": len(keys), "changed": changed, "kind": body.kind, "keys": keys})
+    return {"action": body.action, "rows": len(keys), "changed": changed}
+
+
+class InstallRequestBody(BaseModel):
+    platform: str = "windows"  # windows or linux: which one-liner the answer leads with
+
+
+@router.post("/discovered/host/{row_id}/install-request")
+async def install_request(row_id: UUID, body: InstallRequestBody, request: Request, db: asyncpg.Pool = Depends(get_db),
+                          user: CurrentUser = Depends(require_user_permission("discovery:push"))):
+    """"Install agent" on a row: an enrollment token for one install (one use, INSTALL_TOKEN_HOURS hours) and the
+    one-liners with it, shown once; the row counts as "install requested" until an agent with its name or MAC checks
+    in (the row leaves the list) or INSTALL_WAIT_DAYS days pass ("not installed yet"). Audited, never with the token."""
+    if body.platform not in ("windows", "linux"):
+        raise HTTPException(400, "platform: windows or linux")
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("SELECT id, hostname, fqdn, ip, disabled, kind FROM discovery_hosts WHERE id = $1", row_id)
+        if row is None:
+            raise HTTPException(404, "Discovered device not found")
+        if row["disabled"] or row["kind"] in NO_AGENT_KINDS:
+            raise HTTPException(409, "No agent belongs on a disabled computer account or a cluster name")
+        token, token_hash = enrollment_tokens.issue()
+        expires = datetime.now(timezone.utc) + timedelta(hours=INSTALL_TOKEN_HOURS)
+        label = (row["fqdn"] or row["hostname"] or row["ip"] or str(row_id))[:200]
+        token_id = await conn.fetchval("""
+            INSERT INTO enrollment_tokens (token, name, description, expires_at, max_uses, created_by)
+            VALUES ($1, $2, $3, $4, 1, $5) RETURNING id""",
+            token_hash, f"Install on {label}", f"Fleet -> Discovered, row host:{row_id}", expires, user.username)
+        await conn.execute("""
+            UPDATE discovery_hosts SET install_requested_at = now(), install_requested_by = $2, install_token_id = $3
+             WHERE id = $1""", row_id, user.username, token_id)
+        await log_audit(conn, user.id, "discovered.install_request", "discovered", f"host:{row_id}",
+                        {"platform": body.platform, "enrollmentTokenId": str(token_id), "expiresAt": expires.isoformat()})
+        base_url = await server_url(conn, request)
+    return {"key": f"host:{row_id}", "expiresAt": expires, "maxUses": 1, "waitDays": INSTALL_WAIT_DAYS,
+            "enrollmentTokenId": str(token_id), **enrollment_tokens.commands(base_url, token)}
+
+
+@router.delete("/discovered/host/{row_id}/install-request")
+async def cancel_install_request(row_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                                 user: CurrentUser = Depends(require_user_permission("discovery:push"))):
+    """Take an install request back: the row needs action again, its token is revoked"""
+    async with db.acquire() as conn, conn.transaction():
+        token_id = await conn.fetchval("""
+            UPDATE discovery_hosts h SET install_requested_at = NULL, install_requested_by = NULL, install_token_id = NULL
+              FROM (SELECT id, install_token_id FROM discovery_hosts WHERE id = $1 FOR UPDATE) old
+             WHERE h.id = old.id RETURNING old.install_token_id""", row_id)
+        if token_id is None and not await conn.fetchval("SELECT 1 FROM discovery_hosts WHERE id = $1", row_id):
+            raise HTTPException(404, "Discovered device not found")
+        if token_id:
+            await conn.execute("""UPDATE enrollment_tokens SET is_active = false, revoked_at = COALESCE(revoked_at, now())
+                                   WHERE id = $1""", token_id)
+        await log_audit(conn, user.id, "discovered.install_request.cancel", "discovered", f"host:{row_id}",
+                        {"enrollmentTokenId": str(token_id) if token_id else None})
+    return {"key": f"host:{row_id}", "cancelled": True}
+
+
+# --- the opt-in alert "new unmanaged device seen" -------------------------------------------------------------------
+
+NEW_DEVICE_EVENT = "discovery_new_device"
+NEW_DEVICE_NAMES = 10  # names in one alert; the count is always complete
+
+
+async def alert_new_devices(pool) -> int:
+    """Raise NEW_DEVICE_EVENT once for the devices first seen since the last pass that need action (no agent, not
+    ignored, not kept unmanaged). Only when an enabled alert rule asks for it (off by default: no such rule is
+    shipped); the point in time moves on either way, so switching a rule on does not alert about the past."""
+    async with pool.acquire() as conn:
+        await conn.execute("INSERT INTO discovery_alert_state (id) VALUES (true) ON CONFLICT (id) DO NOTHING")
+        since, now = await conn.fetchrow("SELECT new_devices_since, now() FROM discovery_alert_state")
+        wanted = await conn.fetchval("SELECT EXISTS (SELECT 1 FROM alert_rules WHERE event_type = $1 AND enabled)",
+                                     NEW_DEVICE_EVENT)
+        found = []
+        if wanted:
+            with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
+            ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
+            sql, args = bind(f"""
+                WITH {ctes} SELECT r.hostname, r.fqdn, r.ip, r.source, r.kind, count(*) OVER () AS total
+                  FROM ({rows_sql(with_rules)}) r
+                 WHERE r.first_seen > @since AND r.first_seen <= @now AND {VIEWS["needs_action"]}
+                 ORDER BY r.first_seen LIMIT {NEW_DEVICE_NAMES}""",
+                {"include_ignored": True, "include_stale": True, "since": since, "now": now})
+            async with conn.transaction():
+                await custom_plans(conn)
+                found = await conn.fetch(sql, *args)
+        await conn.execute("UPDATE discovery_alert_state SET new_devices_since = $1", now)
+    if not found:
+        return 0
+    total = found[0]["total"]
+    names = [r["fqdn"] or r["hostname"] or r["ip"] for r in found]
+    await alert_notify.trigger_alert(pool, NEW_DEVICE_EVENT, {
+        "message": f"{total} new device(s) without an agent seen: {', '.join(n for n in names if n)}"
+                   + (" ..." if total > len(names) else ""),
+        "count": total, "kinds": ", ".join(sorted({r["kind"] or "unknown" for r in found})),
+        "sources": ", ".join(sorted({r["source"] for r in found}))})
+    return total
 
 
 # --- ignore rules (Settings -> Discovery -> Ignore rules) ------------------------------------------------------------
@@ -811,8 +1059,32 @@ async def delete_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 class RuleTest(BaseModel):
     evidence: str
-    value: str = Field(max_length=300)
+    value: str = Field(default="", max_length=300)
     pattern: str | None = Field(default=None, max_length=300)
+    kind: str | None = None  # with a pattern: how many devices the rule would classify now, and how many change kind
+
+
+PREVIEW_ROWS = 5
+
+
+async def rule_reach(conn, evidence: str, pattern: str, kind: str | None) -> dict | None:
+    """The devices whose stored evidence of this type matches the pattern (PostgreSQL's case-insensitive regex, the
+    same for the patterns a form holds; None when PostgreSQL cannot read the pattern): their count, how many have
+    another kind now, and the first PREVIEW_ROWS. One indexed pass over the classified rows."""
+    try:
+        async with conn.transaction():
+            found = await conn.fetch("""
+                SELECT h.id, COALESCE(h.fqdn, h.hostname, h.ip) AS name, h.kind, count(*) OVER () AS total,
+                       count(*) FILTER (WHERE COALESCE(h.kind, 'unknown') <> COALESCE($3, '')) OVER () AS changing
+                  FROM discovery_hosts h
+                 WHERE h.kind_override IS NULL AND EXISTS (
+                       SELECT 1 FROM jsonb_array_elements(COALESCE(h.classification->'evidence', '[]')) e
+                        WHERE e->>'type' = $1 AND e->>'value' ~* $2)
+                 ORDER BY h.kind IS DISTINCT FROM $3 DESC, h.last_seen DESC LIMIT $4""", evidence, pattern, kind, PREVIEW_ROWS)
+    except (asyncpg.InvalidRegularExpressionError, asyncpg.DataError):
+        return None
+    return {"count": found[0]["total"] if found else 0, "changing": found[0]["changing"] if found else 0,
+            "rows": [{"id": str(r["id"]), "name": r["name"], "kind": r["kind"] or "unknown"} for r in found]}
 
 
 @router.post("/discovery/rules/test")
@@ -822,11 +1094,15 @@ async def test_rule(body: RuleTest, db: asyncpg.Pool = Depends(get_db),
     async with db.acquire() as conn:
         rules = await discovery_classify.load_rules(conn)
     matches = [{"id": r.id, "name": r.name, "kind": r.kind, "origin": r.origin, "confidence": r.confidence}
-               for r in rules if r.evidence == body.evidence and r.regex.search(body.value)]
+               for r in rules if body.value and r.evidence == body.evidence and r.regex.search(body.value)]
     pattern_matches = None
     if body.pattern:
         try:
-            pattern_matches = bool(re.search(body.pattern, body.value, re.IGNORECASE))
+            pattern_matches = bool(re.search(body.pattern, body.value, re.IGNORECASE)) if body.value else None
         except re.error as exc:
             raise HTTPException(400, f"pattern is not a valid regular expression: {exc}") from None
-    return {"matches": matches, "patternMatches": pattern_matches}
+    reach = None
+    if body.pattern and body.evidence in discovery_classify.EVIDENCE:
+        async with db.acquire() as conn:
+            reach = await rule_reach(conn, body.evidence, body.pattern, body.kind)
+    return {"matches": matches, "patternMatches": pattern_matches, "reach": reach}

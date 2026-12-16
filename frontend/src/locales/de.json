@@ -4189,7 +4189,8 @@
       "vulnerability_unknown_program": "Neues Programm ohne Schwachstellenprüfung",
       "remediation_fix_source_behind": "Auto-Fix: Fix-Quelle im Rückstand",
       "discovery_certificate_expiring": "AD-Erkennung: vertrauenswürdiges Zertifikat läuft in 30 Tagen ab",
-      "discovery_method_failing": "Discovery: eine Methode ist 3-mal in Folge fehlgeschlagen"
+      "discovery_method_failing": "Discovery: eine Methode ist 3-mal in Folge fehlgeschlagen",
+      "discovery_new_device": "Discovery: ein neues Gerät ohne Agent wurde gesehen (aus, bis Sie eine Regel anlegen)"
     },
     "status": {
       "sent": "Gesendet",
@@ -8485,7 +8486,39 @@
       "disabled": "Im AD deaktiviert: {n}",
       "cluster": "Clusternamen: {n}",
       "ignored": "Ignoriert: {n}",
-      "all": "Alle: {n}"
+      "all": "Alle: {n}",
+      "requested": "Installation angefordert: {n}",
+      "unmanaged": "Nicht verwaltet: {n}"
+    },
+    "actions": {
+      "installIntro": "Erstellt ein Registrierungstoken für genau diesen Computer (eine Verwendung, 24 Stunden gültig) und den Installationsbefehl. Führen Sie den Befehl in einer PowerShell als Administrator auf dem Computer aus. Die Zeile zeigt \"Installation angefordert\", bis sich der Agent meldet.",
+      "createCommand": "Installationsbefehl erstellen",
+      "oneTime": "Wird nur einmal angezeigt - gültig bis {date}, {uses} Verwendung.",
+      "windowsCommand": "Windows (PowerShell als Administrator)",
+      "copy": "Kopieren",
+      "done": "Fertig",
+      "tracked": "Die Zeile zeigt \"Installation angefordert\", bis sich der Agent meldet, höchstens {days} Tage; danach \"noch nicht installiert\".",
+      "manyComputers": "Viele Computer: Verteilen Sie das MSI per Gruppenrichtlinie, ConfigMgr oder Intune -",
+      "guides": "Anleitungen zur Verteilung",
+      "orMsi": "- oder nehmen Sie den MSI-Befehl aus",
+      "addDevice": "Nodes -> Gerät hinzufügen -> Windows -> MSI",
+      "requested": "Installation angefordert von {by} am {date} - wartet auf den Agent.",
+      "notInstalledYet": "Noch nicht installiert (angefordert von {by} am {date}).",
+      "cancelRequest": "Anforderung zurücknehmen",
+      "keptUnmanaged": "Als nicht verwaltetes Gerät behalten von {by} am {date}.",
+      "manageAgain": "Rückgängig",
+      "kindSetBy": "Art auf {kind} gesetzt von {by} am {date}.",
+      "backToRules": "Wieder die Regeln entscheiden lassen",
+      "keepUnmanaged": "Als nicht verwaltetes Gerät behalten",
+      "setKind": "Art festlegen",
+      "bulk": "Ausgewählte Zeilen",
+      "chosen": "{n} ausgewählt",
+      "clearChoice": "Auswahl aufheben",
+      "chooseAll": "Alle Zeilen dieser Seite auswählen",
+      "choose": "{name} auswählen",
+      "pushNeeds": "SSH-Push braucht ein Installationskonto (ein SSH-Login, das sudo -n ausführen kann, empfohlen: ein eigener Benutzer mit einer sudoers-Zeile), Port 22 und curl, jq, bc auf dem Gerät.",
+      "addAccount": "Konto hinzufügen",
+      "docs": "Was es braucht"
     },
     "example": "z. B. {value}"
   },

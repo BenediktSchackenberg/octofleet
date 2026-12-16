@@ -239,7 +239,7 @@ export default function DiscoverySettingsPage() {
           </div>
         </Section>
 
-        <Section title={d("clientPush")} icon={Send} testId="discovery-push">
+        <Section id="discovery-push" title={d("clientPush")} icon={Send} testId="discovery-push">
           <div className="mb-6"><InstallWays /></div>
           <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("pushNote")}</p>
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("windowsPushOff")}</p>

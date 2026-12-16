@@ -234,7 +234,6 @@ test('discovered: old URLs land on the one list with their filter, configuration
   await expect(page.getByTestId('discovered-empty')).toHaveText(/No device without an agent found yet/);
   // nothing configurable on the list: no account picker, no manual target - those are in Settings -> Discovery
   await expect(page.getByLabel('Install on (host)')).toHaveCount(0);
-  await expect(page.getByTestId('discovered-no-account')).toContainText('Settings -> Discovery');
   await page.goto('/settings/discovery');
   await expect(page.getByTestId('discovery-push-jobs').getByLabel('Install on (host)')).toHaveAttribute('placeholder', 'srv-01.example.com');
   await expect(page.getByTestId('settings-push-jobs-empty')).toBeVisible();
@@ -1546,7 +1545,7 @@ test('discovered: the summary line counts are the views, Needs action is grouped
   });
   await page.goto('/discovered');
   await expect(page.getByTestId('discovered-summary')).toContainText(
-    'Needs action: 2(install candidates: 1unknown: 1)·Probably stale: 1Disabled in AD: 1Cluster names: 1·Ignored: 0All: 4');
+    'Needs action: 2(install candidates: 1unknown: 1)·Install requested: 0Unmanaged: 0·Probably stale: 1Disabled in AD: 1Cluster names: 1·Ignored: 0All: 4');
   await expect(page.getByTestId('discovered-view-needs_action')).toHaveAttribute('aria-pressed', 'true');
   expect(asked[0]).toBe('needs_action');
   // install candidates first, then unknown - each kind under its own heading
@@ -1568,4 +1567,55 @@ test('discovered: the summary line counts are the views, Needs action is grouped
   // the old checkbox links open their views
   await page.goto('/discovered?stale=1');
   await expect(page.getByTestId('discovered-view-stale')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('discovered: the actions per kind - Windows install command, Linux push needs, unmanaged, set kind, bulk', async ({ page }) => {
+  const base = { ...row, push: null, disabled: false, stale_reasons: [], installRequest: null, unmanaged: false, unmanagedBy: null,
+    kindSet: null, sources: ['ad'] };
+  const windows = { ...base, key: 'host:00000000-0000-0000-0000-0000000000b1', id: '00000000-0000-0000-0000-0000000000b1', kind: 'windows',
+    hostname: 'PC-0101', fqdn: 'pc-0101.example.com', os_name: 'Windows 11 Enterprise', eol: null, classification: null };
+  const linux = { ...base, key: 'host:00000000-0000-0000-0000-0000000000b2', id: '00000000-0000-0000-0000-0000000000b2' };
+  const sw = { ...base, key: 'host:00000000-0000-0000-0000-0000000000b3', id: '00000000-0000-0000-0000-0000000000b3', kind: 'switch',
+    hostname: null, fqdn: null, os_name: null, source: 'neighbor', sources: ['neighbor'], ip: '10.0.0.2', eol: null, classification: null };
+  const requested = { ...windows, key: 'host:00000000-0000-0000-0000-0000000000b4', id: '00000000-0000-0000-0000-0000000000b4',
+    hostname: 'PC-0102', fqdn: 'pc-0102.example.com', installRequest: { at: '2026-12-01T08:00:00Z', by: 'admin', pending: false } };
+  let issued = 0;
+  let bulk: { keys: string[]; action: string; kind?: string } | null = null;
+  let unmanaged: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) =>
+    json(route, { rows: [windows, linux, sw, requested], total: 4 }));
+  await page.route((url) => url.pathname.endsWith('/install-request'), (route) => {
+    issued += 1;
+    return json(route, { installCommand: "$env:OCTOFLEET_ENROLL_TOKEN='synthetic'; irm 'https://octofleet.example.com/x' | iex",
+      linuxCommand: 'curl ...', expiresAt: '2026-12-17T12:00:00Z', maxUses: 1, waitDays: 7 });
+  });
+  await page.route((url) => url.pathname.endsWith('/unmanaged'), (route) => { unmanaged = route.request().postDataJSON(); return json(route, {}); });
+  await page.route((url) => url.pathname.endsWith('/discovered/bulk'), (route) => {
+    bulk = route.request().postDataJSON();
+    return json(route, { changed: 2 });
+  });
+  await page.goto('/discovered');
+  // Windows: the one-liner with a one-use token, and the ways for many computers; never a Windows push
+  const win = page.getByTestId(`discovered-row-${windows.key}`);
+  await win.getByRole('button', { name: 'Install agent' }).click();
+  await expect(win.getByTestId('discovered-install-panel')).toContainText('one use, valid 24 hours');
+  await expect(win.getByRole('link', { name: 'deployment guides' })).toHaveAttribute('href', /installer\/README\.md#deployment$/);
+  await win.getByRole('button', { name: 'Create install command' }).click();
+  await expect(win.getByTestId('discovered-install-command')).toContainText('OCTOFLEET_ENROLL_TOKEN');
+  await expect(win.getByTestId('discovered-install-panel')).toContainText('at most 7 days');
+  expect(issued).toBe(1);
+  await expect(page.getByTestId(`discovered-row-${requested.key}`).getByTestId('discovered-install-requested'))
+    .toContainText('Not installed yet (requested by admin on');
+  // Linux without an SSH account: what push needs, inline
+  await expect(page.getByTestId(`discovered-row-${linux.key}`).getByTestId('discovered-push-needs')).toContainText('sudo -n');
+  // a network device: keep it as unmanaged
+  await page.getByTestId(`discovered-row-${sw.key}`).getByRole('button', { name: 'Keep as unmanaged device' }).click();
+  await expect.poll(() => unmanaged).toEqual({ unmanaged: true });
+  // bulk: choose two rows, set their kind
+  await page.getByRole('checkbox', { name: 'Choose pc-0101.example.com' }).check();
+  await page.getByRole('checkbox', { name: 'Choose 10.0.0.2' }).check();
+  await expect(page.getByTestId('discovered-bulk')).toContainText('2 chosen');
+  await page.getByTestId('discovered-bulk-kind').selectOption('switch');
+  await expect.poll(() => bulk).toEqual({ keys: [windows.key, sw.key], action: 'kind', kind: 'switch' });
+  await expect(page.getByTestId('discovered-bulk')).toHaveCount(0);
 });

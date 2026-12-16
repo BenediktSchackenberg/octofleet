@@ -4189,7 +4189,8 @@
       "vulnerability_unknown_program": "Programa nuevo sin comprobación de vulnerabilidades",
       "remediation_fix_source_behind": "Auto-Fix: fuente de corrección atrasada",
       "discovery_certificate_expiring": "Descubrimiento de AD: un certificado de confianza caduca en 30 días",
-      "discovery_method_failing": "Detección: un método falló 3 veces seguidas"
+      "discovery_method_failing": "Detección: un método falló 3 veces seguidas",
+      "discovery_new_device": "Detección: se vio un dispositivo nuevo sin agente (desactivado hasta que cree una regla)"
     },
     "status": {
       "sent": "Enviada",
@@ -8485,7 +8486,39 @@
       "disabled": "Deshabilitados en AD: {n}",
       "cluster": "Nombres de clúster: {n}",
       "ignored": "Ignorados: {n}",
-      "all": "Todos: {n}"
+      "all": "Todos: {n}",
+      "requested": "Instalación solicitada: {n}",
+      "unmanaged": "No administrados: {n}"
+    },
+    "actions": {
+      "installIntro": "Crea un token de inscripción solo para este equipo (un uso, válido 24 horas) y su comando de instalación. Ejecute el comando en un PowerShell con privilegios de administrador en el equipo. La fila muestra \"instalación solicitada\" hasta que el agente se registre.",
+      "createCommand": "Crear comando de instalación",
+      "oneTime": "Se muestra una sola vez: válido hasta {date}, {uses} uso.",
+      "windowsCommand": "Windows (PowerShell como administrador)",
+      "copy": "Copiar",
+      "done": "Listo",
+      "tracked": "La fila muestra \"instalación solicitada\" hasta que el agente se registre, como máximo {days} días; después, \"aún no instalado\".",
+      "manyComputers": "Muchos equipos: distribuya el MSI con directiva de grupo, ConfigMgr o Intune -",
+      "guides": "guías de distribución",
+      "orMsi": "- o tome el comando MSI de",
+      "addDevice": "Nodos -> Añadir dispositivo -> Windows -> MSI",
+      "requested": "Instalación solicitada por {by} el {date}: esperando al agente.",
+      "notInstalledYet": "Aún no instalado (solicitado por {by} el {date}).",
+      "cancelRequest": "Cancelar solicitud",
+      "keptUnmanaged": "Conservado como dispositivo no administrado por {by} el {date}.",
+      "manageAgain": "Deshacer",
+      "kindSetBy": "Tipo fijado en {kind} por {by} el {date}.",
+      "backToRules": "Dejar que decidan las reglas",
+      "keepUnmanaged": "Conservar como dispositivo no administrado",
+      "setKind": "Fijar tipo",
+      "bulk": "Filas elegidas",
+      "chosen": "{n} elegidas",
+      "clearChoice": "Quitar selección",
+      "chooseAll": "Elegir todas las filas de esta página",
+      "choose": "Elegir {name}",
+      "pushNeeds": "El envío por SSH necesita una cuenta de instalación (un inicio de sesión SSH que pueda ejecutar sudo -n; recomendado: un usuario propio con una línea en sudoers), el puerto 22 y curl, jq y bc en el dispositivo.",
+      "addAccount": "Añadir una cuenta",
+      "docs": "Qué necesita"
     },
     "example": "p. ej. {value}"
   },

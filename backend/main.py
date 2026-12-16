@@ -5864,11 +5864,7 @@ async def create_enrollment_token(body: EnrollmentTokenCreate, request: Request,
                         {"name": body.name, "maxUses": body.maxUses, "targetGroupId": str(body.targetGroupId) if body.targetGroupId else None})
         base_url = await server_url(conn, request)
     return {"id": str(row["id"]), "name": body.name, "createdAt": row["created_at"],
-            "token": token, "serverUrl": base_url,
-            "installCommand": f"$env:OCTOFLEET_ENROLL_TOKEN='{token}'; $env:OCTOFLEET_SERVER_URL='{base_url}'; irm '{base_url}/api/v1/onboarding/install-script' | iex",
-            "linuxCommand": (f"curl -fsSL '{base_url}/api/v1/agent/releases/linux/install.sh' -o ~/octofleet-install.sh"
-                             f" && sudo bash ~/octofleet-install.sh --api-url '{base_url}' --enroll-token '{token}'"
-                             " && rm -f ~/octofleet-install.sh")}
+            **enrollment_tokens.commands(base_url, token)}
 
 
 @app.delete("/api/v1/enrollment-tokens/{token_id}")

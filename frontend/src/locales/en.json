@@ -4189,7 +4189,8 @@
       "vulnerability_unknown_program": "New program without a vulnerability check",
       "remediation_fix_source_behind": "Auto-Fix: fix source behind",
       "discovery_certificate_expiring": "AD discovery: trusted certificate expires within 30 days",
-      "discovery_method_failing": "Discovery: a method failed 3 times in a row"
+      "discovery_method_failing": "Discovery: a method failed 3 times in a row",
+      "discovery_new_device": "Discovery: a new device without an agent was seen (off until you add a rule)"
     },
     "status": {
       "sent": "Sent",
@@ -8485,7 +8486,39 @@
       "disabled": "Disabled in AD: {n}",
       "cluster": "Cluster names: {n}",
       "ignored": "Ignored: {n}",
-      "all": "All: {n}"
+      "all": "All: {n}",
+      "requested": "Install requested: {n}",
+      "unmanaged": "Unmanaged: {n}"
+    },
+    "actions": {
+      "installIntro": "Creates an enrollment token for this one computer (one use, valid 24 hours) and its install command. Run the command in an elevated PowerShell on the computer. The row shows \"install requested\" until the agent checks in.",
+      "createCommand": "Create install command",
+      "oneTime": "Shown only once - valid until {date}, {uses} use.",
+      "windowsCommand": "Windows (elevated PowerShell)",
+      "copy": "Copy",
+      "done": "Done",
+      "tracked": "The row shows \"install requested\" until the agent checks in, at most {days} days; then \"not installed yet\".",
+      "manyComputers": "Many computers: roll out the MSI with Group Policy, ConfigMgr or Intune -",
+      "guides": "deployment guides",
+      "orMsi": "- or take the MSI command from",
+      "addDevice": "Nodes -> Add device -> Windows -> MSI",
+      "requested": "Install requested by {by} on {date} - waiting for the agent.",
+      "notInstalledYet": "Not installed yet (requested by {by} on {date}).",
+      "cancelRequest": "Cancel request",
+      "keptUnmanaged": "Kept as unmanaged device by {by} on {date}.",
+      "manageAgain": "Undo",
+      "kindSetBy": "Kind set to {kind} by {by} on {date}.",
+      "backToRules": "Let the rules decide",
+      "keepUnmanaged": "Keep as unmanaged device",
+      "setKind": "Set kind",
+      "bulk": "Chosen rows",
+      "chosen": "{n} chosen",
+      "clearChoice": "Clear choice",
+      "chooseAll": "Choose every row on this page",
+      "choose": "Choose {name}",
+      "pushNeeds": "SSH push needs an installation account (an SSH login that can run sudo -n, recommended: a dedicated user with one sudoers line), port 22 and curl, jq, bc on the device.",
+      "addAccount": "Add an account",
+      "docs": "What it needs"
     },
     "example": "e.g. {value}"
   },

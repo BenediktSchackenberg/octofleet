@@ -20,8 +20,8 @@ settings or nodes:
 | Permission | Allows |
 |---|---|
 | `discovery:read` | Fleet → Discovered (menu entry, list and CSV export), Settings → Discovery (read-only), the status, rules, reference data and push job lists |
-| `discovery:manage` | Change Settings → Discovery: methods, accounts, sources, certificates, probes and their limits, rules, ignoring rows |
-| `discovery:push` | Install the agent on a discovered host (client push); import known_hosts entries and automation account keys |
+| `discovery:manage` | Change Settings → Discovery: methods, accounts, sources, certificates, probes and their limits, rules; on a row: ignore, keep as unmanaged device, set kind (also in bulk) |
+| `discovery:push` | Install the agent on a discovered host: client push, and on a Windows row an install command with an enrollment token for that one computer; import known_hosts entries and automation account keys |
 
 Before, these were `settings:read`/`settings:write`, `nodes:read`/`nodes:write` and `nodes:push`. On the first
 start of this release each custom role is given the matching discovery permission once (`settings:read` or
@@ -81,9 +81,28 @@ names (CNO/VCO) offer no install.
   do not stop a method from seeing the devices. The list only looks at the rules when one is enabled; with three
   rules a page of 55,000 rows takes about 0.15 s longer. API: `GET`/`POST /api/v1/discovery/ignore-rules`,
   `PUT`/`DELETE /{id}` (`discovery:read` / `discovery:manage`, changes audited).
-- **Install agent** (client push, `discovery:push`) queues an installation with an SSH installation account
-  (with several accounts, pick one). The row shows the installation's state, step, attempt and error inline,
-  with **Approve SSH host key** and **Retry now** where they apply. A PXE row has **Provision** instead.
+- **Actions per row**, by kind (each audited, each with who and when on the row):
+  - **Windows - Install agent** (`discovery:push`): creates an enrollment token for this one computer (one use,
+    valid 24 hours; stored as its digest, named after the device in Settings → Enrollment tokens) and shows its
+    PowerShell one-liner once, with the ways to roll the MSI out to many computers (Group Policy, ConfigMgr,
+    Intune: [installer/README.md](../installer/README.md#deployment), or the MSI command under **Nodes → Add
+    device → Windows → MSI**). There is no push to Windows. The row then shows *install requested by ... on ...*
+    and leaves **Needs action** (view **Install requested**) until an agent with its name or MAC checks in - the
+    row then leaves the list, as every device with an agent - or 7 days pass: then *not installed yet*, and it
+    needs action again. **Cancel request** revokes the token.
+  - **Linux and other installable kinds - Install agent** (client push, `discovery:push`) queues an installation
+    with an SSH installation account (with several accounts, pick one). Without an account the row says what
+    push needs (an SSH login that can run `sudo -n`, port 22, `curl`, `jq`, `bc`; see [What the installation
+    account needs](#what-the-installation-account-needs)). The row shows the installation's state, step,
+    attempt and error inline, with **Approve SSH host key** and **Retry now** where they apply.
+  - **Network and other devices** (switch, printer, storage, appliance, BMC, hypervisor) - **Keep as unmanaged
+    device** (`discovery:manage`): out of **Needs action**, in the **Unmanaged** view; **Undo** takes it back.
+  - **Unknown - Set kind** opens a classification rule from the row's evidence, with a preview of how many
+    devices it would classify now; or **Ignore**.
+  - **Bulk**: choose rows with the checkboxes (a page at a time), then **Set kind** (by hand for these rows: it
+    wins over every rule, *Let the rules decide* gives it back), **Keep as unmanaged device**, **Ignore** or
+    **Export CSV** of the chosen rows. Up to 500 rows per action, one statement and one audit entry each.
+  - A PXE row has **Provision** instead. Disabled computer accounts and cluster names offer no install.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.
 
@@ -138,11 +157,17 @@ unchanged. The list's own route is `GET /api/v1/discovered` (`discovery:read`; `
 `search`, `view` (`needs_action`, `install`, `unknown`, `stale`, `disabled`, `cluster`, `ignored`, `all`), `sort`
 (`kind` - the default with a view - or `last_seen`), `row` (one row by its UUID), `limit` 1-200, `offset`; without
 `view`, the list as before: newest first, ignored and stale rows only with `include_ignored` / `include_stale`),
-`GET /api/v1/discovered/summary` (the summary line's counts, and the stale reasons counted), and
-`PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`discovery:manage`, body `{"ignored": true}`).
+`GET /api/v1/discovered/summary` (the summary line's counts, and the stale reasons counted),
+`PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`discovery:manage`, body `{"ignored": true}`),
+`PATCH /api/v1/discovered/host/{id}/unmanaged` (`{"unmanaged": true}`) and `/kind` (`{"kind": "printer"}`,
+`null` gives it back to the rules), `POST /api/v1/discovered/bulk` (`{"keys": ["host:<uuid>", ...], "action":
+"kind"|"unmanaged"|"managed"|"ignore"|"restore", "kind": ...}`, `discovery:manage`) and
+`POST`/`DELETE /api/v1/discovered/host/{id}/install-request` (`discovery:push`; the answer holds the token and the
+one-liners once). The views also include `requested` and `unmanaged`.
 
 **Export CSV** (Fleet → Discovered) downloads every row that matches the list's filters, not only the page:
-`GET /api/v1/discovered/export` with the same query parameters (`discovery:read`). One line per device with
+`GET /api/v1/discovered/export` with the same query parameters, or `keys=host:<uuid>,...` for chosen rows
+(`discovery:read`). One line per device with
 key, origin, sources, kind and confidence, host name, FQDN, IP, MAC, MAC vendor, OS (reported and detected), OS
 end of life, OU, first/last seen, last logon, stale, ignored (and by which rule), PXE manufacturer/model and the
 push state - no evidence details. The file is UTF-8 with a BOM and CRLF line ends (Excel opens it right); a cell
@@ -1336,7 +1361,8 @@ probes resume instead (see [Active subnet probe](#2-active-subnet-probe)).
 **Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
 count and static target group. The raw token appears only in the creation response; the database
 stores its SHA-256 digest. Revoking it stops new registrations. The Add Device dialog can create
-a one-use token valid for one hour. The token replaces the fleet API key in the Windows and Linux
+a one-use token valid for one hour; **Install agent** on a Windows row of Fleet → Discovered one valid for 24
+hours, named *Install on <device>*. The token replaces the fleet API key in the Windows and Linux
 installation commands. Agents register with `X-Enrollment-Token`, receive a one-time registration
 secret, fetch their configuration and then discard both secrets. Their agent key is protected by
 DPAPI on Windows or a root-only config file on Linux. An optional target group is assigned after
@@ -1346,6 +1372,14 @@ The MSI accepts `SERVER_URL=https://octofleet.example.com ENROLL_TOKEN=...`. `EN
 secure, hidden MSI property; it and its deferred custom action data are omitted from MSI logs.
 Windows client push requires a newly built MSI (v0.11.1 or later). Existing v0.11.0 packages do
 not understand this property.
+
+## Alert: new device without an agent
+
+An alert rule on *Discovery: a new device without an agent was seen* (`discovery_new_device`, Alerts → rules)
+reports, every 10 minutes, the devices first seen since the last check that need action (not ignored, not kept
+unmanaged, not stale): their count, the first 10 names, their kinds and methods. It is off until you add such a
+rule (none is shipped), and switching it on does not alert about devices seen before. In a network with guests
+or many short-lived devices, narrow it with ignore rules first.
 
 ## Data protection (GDPR)
 
@@ -1361,6 +1395,7 @@ person (a personal laptop, a phone in the office network):
 | The addresses of an AD computer's DNS name (A/AAAA) | AD | as the AD row | as the AD row |
 | Page titles, server headers, certificate names, Redfish vendor/product, SNMP sysDescr/sysName | fingerprinting | a certificate or sysName names a person | fingerprint only infrastructure subnets |
 | Push job: target, steps, who queued it | client push | the user who queued it (an administrator: audit purpose) | retention below |
+| Who decided about a row and when (install requested, unmanaged, kind set, ignored) | the list's actions | the administrator's user name (audit purpose) | goes with the row (retention below) |
 
 **Retention** (Settings → Retention, like every other data type): *Discovered devices* not seen again for 180
 days, *PXE systems* not seen for 180 days (not while being provisioned), finished *Agent installations* and

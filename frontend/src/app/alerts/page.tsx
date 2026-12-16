@@ -72,6 +72,7 @@ const EVENT_TYPES = [
   { value: 'remediation_fix_source_behind', icon: '⏸️' },
   { value: 'discovery_certificate_expiring', icon: '🔐' },
   { value: 'discovery_method_failing', icon: '📡' },
+  { value: 'discovery_new_device', icon: '🆕' },
 ];
 
 /** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */

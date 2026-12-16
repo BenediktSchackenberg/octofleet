@@ -48,7 +48,9 @@ keep fragile devices in the exclude list and run them in a window.
 Every change is in the audit log (**Audit**): `discovery_credential.*` (accounts and keys, never key material or
 passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, settings), `discovery_rule.*`,
 `discovery_ignore_rule.*`, `discovery_trusted_certificate.*`, `discovery_neighbor_policy.update`, `discovery_neighbor_settings.update` (interfaces to skip, old and new),
-`discovered.ignore`, `discovery_host.ignore`, `discovered.export` (with its filters), `client_push.*`,
+`discovered.ignore`, `discovery_host.ignore`, `discovered.export` (with its filters or the number of chosen rows),
+`discovered.unmanaged`, `discovered.kind`, `discovered.bulk.*` (count and keys), `discovered.install_request`
+(and `.cancel`; the enrollment token's id, never the token), `client_push.*`,
 `discovery_fingerprint.*`, `os_eol_override.*` and the reference data switches (`settings.oui_sync`, `settings.os_eol_sync`).
 
 ## Watching it
@@ -58,6 +60,7 @@ passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, se
   each failing method.
 - **Alerts**: a rule on *Discovery: a method failed 3 times in a row* (`discovery_method_failing`) and on
   *AD discovery: trusted certificate expires within 30 days* sends them to a channel (mail, Teams, Discord ...).
+  *Discovery: a new device without an agent was seen* (`discovery_new_device`) is opt-in: no rule is shipped.
 - **Names and addresses** have statuses of their own: *AD names in DNS* (resolved, without a record, failed -
   and how many computer accounts point to another computer's address) and *Reverse DNS of neighbors* (named, no
   PTR record, failed). When every lookup of a run fails, the status says so once (the resolver is down) and the

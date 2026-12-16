@@ -348,6 +348,7 @@ async def worker(pool) -> None:
             if due:
                 import discovered
                 await discovered.refresh_eol_states(pool)  # "OS past end of life" of the list's stale reasons
+                await discovered.alert_new_devices(pool)  # the opt-in alert "new device without an agent seen"
             if result["assigned"] is not None:
                 last_assign = time.monotonic()
             if result["ptr"] or (result["assigned"] or {}).get("changed"):

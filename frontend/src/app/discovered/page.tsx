@@ -25,6 +25,8 @@ import { InstallDialog } from "@/components/discovery/install-dialog";
 import { PushHistory, PushState, usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { KINDS } from "@/components/discovery/kinds";
+import { BulkBar, InstallPanel, PushPrerequisites, RowDecisions, UNMANAGED_KINDS, type Decision, type InstallRequest }
+  from "@/components/discovery/row-actions";
 import { RowNames, type AddressConflict, type LinkedRow } from "@/components/discovery/row-names";
 
 export type DiscoveredRow = {
@@ -52,6 +54,8 @@ export type DiscoveredRow = {
     evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
   linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null;
   disabled: boolean; stale_reasons: string[]; clusterId?: string | null;
+  installRequest: InstallRequest | null; unmanaged: boolean; unmanagedBy: Decision | null;
+  kindSet: (Decision & { kind: string }) | null;
 };
 
 const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
@@ -61,7 +65,7 @@ type Account = { id: string; name: string; kind: string; username?: string; scop
 const PAGE = 50;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
 /** The list's views, in the summary line's order (discovered.VIEWS on the server) */
-const VIEWS = ["needs_action", "stale", "disabled", "cluster", "ignored", "all"] as const;
+const VIEWS = ["needs_action", "requested", "unmanaged", "stale", "disabled", "cluster", "ignored", "all"] as const;
 type View = (typeof VIEWS)[number] | "install" | "unknown";
 const FILTER_KEYS = ["source", "kind", "os", "ou", "search", "row"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { view: View; sort: string };
@@ -123,10 +127,13 @@ function DiscoveredList() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [choosing, setChoosing] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
   const [methods, setMethods] = useState<MethodStatus[]>([]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const reload = () => setVersion((v) => v + 1);
+  const choose = (key: string, on: boolean) => setChosen((list) => on ? [...list, key] : list.filter((k) => k !== key));
   // every matching row (not only this page) with the list's filters, as the server's CSV
   const exportCsv = async () => {
     setExporting(true);
@@ -163,6 +170,7 @@ function DiscoveredList() {
   const update = (change: Partial<Filters>) => {
     const next = { ...filters, ...change };
     setOffset(0);
+    setChosen([]);
     const url = new URLSearchParams();
     if (next.view !== "needs_action") url.set("view", next.view);
     for (const key of FILTER_KEYS) if (next[key]) url.set(key, next[key]);
@@ -191,12 +199,30 @@ function DiscoveredList() {
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
   // no agent belongs on a disabled computer account or a failover cluster's name object
   const noAgent = (row: DiscoveredRow) => row.disabled || row.kind === "cluster";
-  const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row) && !noAgent(row)
-    && accounts.length > 0 && !(row.push && ["queued", "retry", "running", "awaiting_host_key", "waiting_for_agent"].includes(row.push.status));
+  const open = (row: DiscoveredRow) => row.origin === "host" && !row.ignored && !noAgent(row) && !row.unmanaged
+    && !row.installRequest?.pending;
+  const pushing = (row: DiscoveredRow) => !!row.push && ["queued", "retry", "running", "awaiting_host_key", "waiting_for_agent"].includes(row.push.status);
+  // Linux and other non-Windows candidates: SSH push with an installation account (without one, what it needs)
+  const canPushRow = (row: DiscoveredRow) => canPush && open(row) && !isWindows(row) && !pushing(row)
+    && !UNMANAGED_KINDS.includes(row.kind ?? "") && row.kind !== "unknown";
+  const canInstall = (row: DiscoveredRow) => canPushRow(row) && accounts.length > 0;
+  // Windows: an enrollment-token one-liner (no Windows push)
+  const canInstallWindows = (row: DiscoveredRow) => canPush && open(row) && isWindows(row);
   // the strongest name: AD's, else a PTR name (marked as such), else the address
   const name = (row: DiscoveredRow) => row.fqdn || row.hostname || (row.ptrName && d("ptrNamed", { name: row.ptrName }))
     || row.ip || (row.mac && formatMac(row.mac)) || row.id;
   // a PXE row can be removed from the registry (it registers again on its next network boot)
+  const keepUnmanaged = async (row: DiscoveredRow) => {
+    if (await apiClient.patch(`/discovered/host/${row.id}/unmanaged`, { unmanaged: true })) reload();
+  };
+  // "Set kind": a rule from the row's evidence, with a preview of what it would classify (Settings -> Discovery)
+  const setKindHref = (row: DiscoveredRow) => {
+    const raw = row.classification?.evidence.find((e) => ["ssh_banner", "http_title", "snmp_descr", "redfish", "tls_subject"].includes(e.type))
+      ?? row.classification?.evidence[0];
+    const query = new URLSearchParams();
+    if (raw) { query.set("ruleEvidence", raw.type); query.set("ruleValue", raw.value); }
+    return `/settings/discovery?${query}#discovery-rules`;
+  };
   const remove = async (row: DiscoveredRow) => {
     if (!confirm(t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }))) return;
     if (await apiClient.delete(`/discovered-systems/${row.id}`)) reload();
@@ -265,11 +291,14 @@ function DiscoveredList() {
         {d("listChanged")}<Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button></p>}
       {showLost && <LostAgents accounts={accounts} canPush={canPush} />}
       <MethodFailures list={methods} />
-      {canPush && accounts.length === 0 &&
-        <p className="text-sm text-muted-foreground" data-testid="discovered-no-account">{d("noInstallAccount")}</p>}
+      {canWrite && <BulkBar keys={chosen} onClear={() => setChosen([])} onDone={reload} />}
       <LoadedList list={rows} empty={filtered || filters.view !== "needs_action" ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
         <Table>
           <TableHeader><TableRow>
+            {canWrite && <TableHead className="w-8"><input type="checkbox" aria-label={d("actions.chooseAll")}
+              data-testid="discovered-choose-all"
+              checked={items.length > 0 && items.every((row) => chosen.includes(row.key))}
+              onChange={(ev) => setChosen(ev.target.checked ? items.map((row) => row.key) : [])} /></TableHead>}
             <TableHead>{d("device")}</TableHead><TableHead>{d("kind")}</TableHead><TableHead>{d("sourcesColumn")}</TableHead>
             <TableHead>{d("os")}</TableHead><TableHead>{d("address")}</TableHead><TableHead>{d("ou")}</TableHead>
             <TableHead>{d("seen")}</TableHead><TableHead>{d("agent")}</TableHead>
@@ -280,10 +309,12 @@ function DiscoveredList() {
               <Fragment key={row.key}>
                 {grouped && (index === 0 || (items[index - 1].kind ?? "unknown") !== (row.kind ?? "unknown")) && (
                   <TableRow className="bg-muted/40 hover:bg-muted/40" data-testid="discovered-group">
-                    <TableCell colSpan={9} className="py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <TableCell colSpan={canWrite ? 10 : 9} className="py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {d(`kinds.${row.kind ?? "unknown"}`)}</TableCell>
                   </TableRow>)}
               <TableRow data-testid={`discovered-row-${row.key}`}>
+                {canWrite && <TableCell><input type="checkbox" aria-label={d("actions.choose", { name: name(row) })}
+                  checked={chosen.includes(row.key)} onChange={(ev) => choose(row.key, ev.target.checked)} /></TableCell>}
                 <TableCell className="font-medium">{name(row)}
                   {row.disabled && <span className="ml-2 text-xs" data-testid="discovered-disabled"><StateText tone="warn">{d("disabledInAd")}</StateText></span>}
                   {row.ignored && <span className="ml-2 text-xs text-muted-foreground" data-testid="discovered-ignored">
@@ -306,6 +337,8 @@ function DiscoveredList() {
                     <StateText tone="warn">{t("discovery.presence.removed", { time: formatDateTime(row.agent_removed.at) })}</StateText></div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
+                  <RowDecisions rowId={row.id} install={row.installRequest ?? null} unmanaged={row.unmanagedBy ?? null}
+                    kindSet={row.kindSet ?? null} canPush={canPush} canWrite={canWrite} onChanged={reload} />
                   <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} linked={row.linked ?? []}
                     lastLogon={row.last_logon} source={row.source} />
                 </TableCell>
@@ -336,8 +369,17 @@ function DiscoveredList() {
                   {row.push ? <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} /> : <span className="text-muted-foreground">-</span>}
                 </TableCell>
                 <TableCell className="text-right">
-                  <div className="flex justify-end gap-2">
-                    {canInstall(row) && <Button size="sm" onClick={() => void startInstall(row)}>{d("install")}</Button>}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {canInstallWindows(row) && installing !== row.key &&
+                      <Button size="sm" onClick={() => setInstalling(row.key)}>{d("install")}</Button>}
+                    {canInstall(row) && (choosing === row.key
+                      ? <InstallChooser host={name(row)} accounts={accounts} onCancel={() => setChoosing(null)}
+                          onInstall={(accountId) => void install(row, accountId)} />
+                      : <Button size="sm" onClick={() => startInstall(row)}>{d("install")}</Button>)}
+                    {canWrite && row.origin === "host" && !row.unmanaged && !row.ignored && UNMANAGED_KINDS.includes(row.kind ?? "") &&
+                      <Button size="sm" variant="outline" onClick={() => void keepUnmanaged(row)}>{d("actions.keepUnmanaged")}</Button>}
+                    {canWrite && row.origin === "host" && !row.ignored && (row.kind ?? "unknown") === "unknown" &&
+                      <Button size="sm" variant="outline" asChild><Link href={setKindHref(row)}>{d("actions.setKind")}</Link></Button>}
                     {canWrite && row.origin === "pxe" && row.pxe_status === "discovered" &&
                       <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
                     {canWrite && !row.ignored_rule && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
@@ -345,6 +387,8 @@ function DiscoveredList() {
                     {canWrite && row.origin === "pxe" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
                       onClick={() => void remove(row)}>{t("common.delete")}</Button>}
                   </div>
+                  {canPushRow(row) && accounts.length === 0 && <PushPrerequisites />}
+                  {installing === row.key && <InstallPanel rowId={row.id} onDone={() => { setInstalling(null); reload(); }} />}
                 </TableCell>
               </TableRow>
               </Fragment>
@@ -383,6 +427,9 @@ function SummaryLine({ summary, view, onView }: { summary: Summary | null; view:
       {item("install", d("view.install", { n: count("install") }))}
       {item("unknown", d("view.unknown", { n: count("unknown") }))}
       <span className="text-sm text-muted-foreground">)</span>
+      <span className="text-muted-foreground" aria-hidden>·</span>
+      {item("requested", d("view.requested", { n: count("requested") }))}
+      {item("unmanaged", d("view.unmanaged", { n: count("unmanaged") }))}
       <span className="text-muted-foreground" aria-hidden>·</span>
       {item("stale", d("view.stale", { n: count("stale") }), (summary.views?.stale ?? 0) > 0 ? "warn" : undefined)}
       {item("disabled", d("view.disabled", { n: count("disabled") }))}
