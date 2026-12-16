@@ -67,6 +67,7 @@ import deployment_report
 import device_notifications
 import discovered
 import discovered_systems
+import discovery_classify
 import discovery_data
 import discovery_status
 import enrollment_tokens
@@ -259,6 +260,7 @@ async def lifespan(app: FastAPI):
     await client_push.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
+    await discovery_classify.ensure_schema(db_pool)
     await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
     # provisioning platforms: the values the templates and tasks use (task create was a 500)
@@ -283,6 +285,7 @@ async def lifespan(app: FastAPI):
     agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
     discovery_task = asyncio.create_task(agentless_discovery.worker(db_pool))
     oui_task = asyncio.create_task(oui.worker(db_pool))
+    classify_task = asyncio.create_task(discovery_classify.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
@@ -413,6 +416,7 @@ async def lifespan(app: FastAPI):
     agent_mirror_task.cancel()
     discovery_task.cancel()
     oui_task.cancel()
+    classify_task.cancel()
     client_push_task.cancel()
     linux_approval_task.cancel()
     if db_pool:
@@ -4104,7 +4108,8 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
                     disk_info = COALESCE($10::jsonb, disk_info),
                     boot_mode = COALESCE($11, boot_mode),
                     last_seen = NOW(),
-                    boot_count = boot_count + 1
+                    boot_count = boot_count + 1,
+                    class_version = NULL
                 WHERE mac_address = $1
             """, mac, data.get("ip_address"), data.get("hostname"),
                 data.get("manufacturer"), data.get("model"), data.get("serial_number"),

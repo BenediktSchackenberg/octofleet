@@ -210,6 +210,8 @@ async def sync(pool, client: httpx.AsyncClient | None = None, gap: float = REQUE
                                              columns=["prefix", "vendor", "registry"])
         await discovery_status.record(conn, "oui_sync", counts=counts)
         await load(conn, force=True)
+        import discovery_classify  # the vendors changed: classify again (imported here: it imports this module)
+        await discovery_classify.mark_all(conn)
     return counts
 
 

@@ -13,6 +13,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import discovery_classify
 import discovery_evidence
 import discovery_status
 import discovery_trust
@@ -708,7 +709,7 @@ async def scan_source(pool, source_id: UUID):
                         (identity_key, source, source_id, object_guid, hostname, fqdn, os_name,
                          ou, last_logon, pwd_last_set, details)
                     VALUES ($1,'ad',$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
-                    ON CONFLICT (identity_key) DO UPDATE SET
+                    ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
                         source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
                         fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
                         last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set,
@@ -741,6 +742,7 @@ async def scan_source(pool, source_id: UUID):
             await discovery_status.record(conn, f"ad:{source_id}", counts={
                 "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
                 "skipped": [name for name, _ in skipped]})
+        discovery_classify.wake()
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
         # stored in words (DNS, port, certificate and its issuer, bind).
@@ -988,11 +990,12 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
                 INSERT INTO discovery_hosts (identity_key, source, mac, ip, details)
                 VALUES ($1, 'neighbor', $2, $3, $4::jsonb)
                 ON CONFLICT (identity_key) DO UPDATE SET
-                    ip = EXCLUDED.ip, details = EXCLUDED.details, last_seen = now()
+                    ip = EXCLUDED.ip, details = EXCLUDED.details, last_seen = now(), class_version = NULL
             """, "neighbor:" + mac, mac, str(address), json.dumps({"interface": item.interface,
                                                            "reportingNode": body.nodeId}))
             saved += 1
         await discovery_status.bump(conn, "neighbor", reports=1, saved=saved, skipped=len(body.neighbors) - saved)
+    discovery_classify.wake()
     return {"saved": saved}
 
 
@@ -1114,6 +1117,7 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
                     f"every lookup failed: {down}" if down else None))
             if ssh["total"]:
                 await discovery_status.record(conn, "ssh_banner", counts=ssh)
+        discovery_classify.wake()
     except Exception as exc:
         for task in tasks:
             task.cancel()
@@ -1131,7 +1135,7 @@ async def store_probe_host(pool, ip: str, kind: str, evidence: dict | None = Non
             INSERT INTO discovery_hosts (identity_key, source, ip, mac, details)
             VALUES ($1, 'probe', $2, $4, $3::jsonb)
             ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now(),
-                mac = COALESCE(EXCLUDED.mac, discovery_hosts.mac)
+                mac = COALESCE(EXCLUDED.mac, discovery_hosts.mac), class_version = NULL
         """, "probe:" + ip, ip, json.dumps({"service": kind, **(evidence or {})}), mac)
 
 
@@ -1155,7 +1159,7 @@ async def retry_reverse_dns(pool, resolve=None, now: datetime | None = None) -> 
         ptr = await discovery_evidence.reverse(row["ip"], resolve)
         results.append(ptr)
         async with pool.acquire() as conn:
-            await conn.execute("UPDATE discovery_hosts SET details = jsonb_set(details, '{ptr}', $2::jsonb) WHERE id = $1",
+            await conn.execute("UPDATE discovery_hosts SET details = jsonb_set(details, '{ptr}', $2::jsonb), class_version = NULL WHERE id = $1",
                                row["id"], json.dumps(ptr))
     summary = discovery_evidence.ptr_summary(results)
     async with pool.acquire() as conn:

@@ -48,7 +48,7 @@ def test_ieee_csv():
 
 class Pool:
     def __init__(self):
-        self.copied, self.status, self.deleted = [], [], 0
+        self.copied, self.status, self.deleted, self.marked = [], [], 0, 0
 
     def acquire(self):
         pool = self
@@ -57,11 +57,16 @@ class Pool:
             async def execute(self, sql, *args):
                 if sql.startswith("DELETE FROM oui_vendors"):
                     pool.deleted += 1
+                elif "class_version = NULL" in sql:
+                    pool.marked += 1  # the vendors changed: every row is classified again
                 elif "discovery_method_status" in sql:
                     pool.status.append((args[0], json.loads(args[2]), args[3]))
 
             async def copy_records_to_table(self, table, records, columns):
                 pool.copied = list(records)
+
+            async def fetchval(self, sql, *args):
+                return False  # no PXE registry here
 
             async def fetch(self, sql, *args):
                 return [{"prefix": p, "vendor": v, "registry": r} for p, v, r in pool.copied]
@@ -96,7 +101,7 @@ def test_a_sync_replaces_the_copy_and_records_the_counts(monkeypatch):
     pool = Pool()
     result = asyncio.run(oui.sync(pool, client(lambda request: httpx.Response(200, text=answers[request.url.path])), gap=0))
     assert result == {"MA-L": 2, "MA-M": 1, "MA-S": 1}
-    assert pool.deleted == 1 and len(pool.copied) == 4
+    assert pool.deleted == 1 and len(pool.copied) == 4 and pool.marked == 1
     assert pool.status == [("oui_sync", {"MA-L": 2, "MA-M": 1, "MA-S": 1}, None)]
     assert oui._cache["source"] == "synced" and oui.lookup("ac1f6b000001")["vendor"] == "Super Micro Computer Inc."
 

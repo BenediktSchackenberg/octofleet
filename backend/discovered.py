@@ -23,8 +23,9 @@ from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+import discovery_classify
 import oui
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -94,7 +95,8 @@ AD_COVERS = """(SELECT 1 FROM discovery_hosts ad LEFT JOIN discovery_sources ads
 ROWS = f"""
     SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
            h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored, h.details,
-           {STALE} AS stale, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model
+           {STALE} AS stale, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
+           h.kind, h.kind_confidence, h.classification
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.hostname', 'h.mac', 'h.ip')}
@@ -108,16 +110,18 @@ ROWS = f"""
     UNION ALL
     SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
-           false, ds.status, ds.manufacturer, ds.model
+           false, ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'ds.hostname', PXE_MAC, 'ds.ip_address')}
 """
 
-def filters(source, os_name, ou, search) -> str:
+def filters(source, os_name, ou, search, kind=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything)"""
     conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
     if source:
         conditions.append("r.source = @source")
+    if kind:
+        conditions.append("COALESCE(r.kind, 'unknown') = @kind")
     if os_name:
         conditions.append("r.os_name ILIKE '%' || @os || '%'")
     if ou:
@@ -173,6 +177,7 @@ def row_out(row) -> dict:
     out = dict(row)
     out["details"] = _json(row["details"]) or {}
     out["push"] = _json(row["push"])
+    out["classification"] = _json(row["classification"])
     # the MAC's vendor from the IEEE registry (in memory), or {"local": true} for a randomised/virtual MAC
     out["vendor"] = oui.lookup(row["mac"])
     out["id"] = str(row["id"])
@@ -183,19 +188,22 @@ def row_out(row) -> dict:
 
 @router.get("/discovered")
 async def list_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
-                          search: str | None = None, include_ignored: bool = False, include_stale: bool = False,
+                          search: str | None = None, kind: str | None = None,
+                          include_ignored: bool = False, include_stale: bool = False,
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                           db: asyncpg.Pool = Depends(get_db),
                           _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
     """The devices without an agent from every method, newest first; `total` counts all matching rows."""
     if source and source not in SOURCES:
         raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
-    values = {"source": source, "os": os_name, "ou": ou, "search": search,
+    if kind and kind not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind,
               # a MAC in any notation (aa:bb.., AA-BB.., aabb..); a search with a dot is a name or an address
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset}
-    where = filters(source, os_name, ou, search)
+    where = filters(source, os_name, ou, search, kind)
     count_sql, count_args = bind(f"WITH {AGENTS} SELECT count(*) FROM ({ROWS}) r {where}", values)
     page_sql, page_args = bind(f"""
         WITH {AGENTS}, page AS (SELECT r.* FROM ({ROWS}) r {where}
@@ -234,3 +242,140 @@ async def ignore_row(origin: str, row_id: UUID, body: IgnoreBody, db: asyncpg.Po
         await log_audit(conn, user.id, "discovered.ignore", "discovered", f"{origin}:{row_id}",
                         {"ignored": body.ignored})
     return {"key": f"{origin}:{row_id}", "ignored": body.ignored}
+
+
+# --- classification rules (Settings -> Discovery -> Classification rules) ------------------------------------------
+
+def rule_out(row) -> dict:
+    return {"id": str(row["id"]), "origin": row["origin"], "enabled": row["enabled"], "priority": row["priority"],
+            "evidence": row["evidence"], "pattern": row["pattern"], "kind": row["kind"], "confidence": row["confidence"],
+            "name": row["name"], "osName": row["os_name"], "osProduct": row["os_product"], "osRelease": row["os_release"],
+            "createdBy": row["created_by"], "updatedAt": row["updated_at"]}
+
+
+@router.get("/discovery/rules")
+async def list_rules(db: asyncpg.Pool = Depends(get_db),
+                     _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    """Admin rules first (they win), then the shipped ones"""
+    async with db.acquire() as conn:
+        rows = await conn.fetch("""SELECT * FROM discovery_classification_rules
+                                    ORDER BY origin = 'admin' DESC, priority, evidence, name""")
+    return {"rules": [rule_out(r) for r in rows], "kinds": list(discovery_classify.KINDS),
+            "evidence": list(discovery_classify.EVIDENCE)}
+
+
+class RuleBody(BaseModel):
+    evidence: str
+    pattern: str = Field(min_length=1, max_length=300)
+    kind: str
+    confidence: str = "high"
+    name: str = Field(default="", max_length=200)
+    osName: str | None = Field(default=None, max_length=100)
+    osProduct: str | None = Field(default=None, max_length=50)
+    osRelease: str | None = Field(default=None, max_length=50)
+    priority: int = Field(default=100, ge=0, le=1000)
+    enabled: bool = True
+
+
+def check_rule(body: RuleBody) -> None:
+    if body.evidence not in discovery_classify.EVIDENCE:
+        raise HTTPException(400, f"evidence: one of {', '.join(discovery_classify.EVIDENCE)}")
+    if body.kind not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if body.confidence not in discovery_classify.WEIGHT:
+        raise HTTPException(400, "confidence: high, medium or low")
+    try:
+        re.compile(body.pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise HTTPException(400, f"pattern is not a valid regular expression: {exc}") from None
+
+
+@router.post("/discovery/rules", status_code=201)
+async def create_rule(body: RuleBody, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    check_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            INSERT INTO discovery_classification_rules (origin, enabled, priority, evidence, pattern, kind, confidence,
+                name, os_name, os_product, os_release, created_by)
+            VALUES ('admin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *""",
+            body.enabled, body.priority, body.evidence, body.pattern, body.kind, body.confidence, body.name,
+            body.osName or None, body.osProduct or None, body.osRelease or None, user.username)
+        await log_audit(conn, user.id, "discovery_rule.create", "discovery_rule", str(row["id"]),
+                        {"evidence": body.evidence, "pattern": body.pattern, "kind": body.kind})
+        await discovery_classify.mark_all(conn)
+    return rule_out(row)
+
+
+class RulePatch(BaseModel):
+    enabled: bool | None = None
+
+
+@router.put("/discovery/rules/{rule_id}")
+async def update_rule(rule_id: UUID, body: RuleBody, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """An admin rule is changed as a whole; a shipped rule only switched on or off (PATCH)"""
+    check_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            UPDATE discovery_classification_rules SET enabled = $2, priority = $3, evidence = $4, pattern = $5, kind = $6,
+                confidence = $7, name = $8, os_name = $9, os_product = $10, os_release = $11, updated_at = now()
+             WHERE id = $1 AND origin = 'admin' RETURNING *""",
+            rule_id, body.enabled, body.priority, body.evidence, body.pattern, body.kind, body.confidence, body.name,
+            body.osName or None, body.osProduct or None, body.osRelease or None)
+        if row is None:
+            raise HTTPException(404, "No admin rule with this id (shipped rules can only be switched on or off)")
+        await log_audit(conn, user.id, "discovery_rule.update", "discovery_rule", str(rule_id),
+                        {"evidence": body.evidence, "pattern": body.pattern, "kind": body.kind})
+        await discovery_classify.mark_all(conn)
+    return rule_out(row)
+
+
+@router.patch("/discovery/rules/{rule_id}")
+async def switch_rule(rule_id: UUID, body: RulePatch, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    if body.enabled is None:
+        raise HTTPException(400, "enabled is required")
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("UPDATE discovery_classification_rules SET enabled = $2, updated_at = now() WHERE id = $1 RETURNING *",
+                                  rule_id, body.enabled)
+        if row is None:
+            raise HTTPException(404, "Rule not found")
+        await log_audit(conn, user.id, "discovery_rule.switch", "discovery_rule", str(rule_id), {"enabled": body.enabled})
+        await discovery_classify.mark_all(conn)
+    return rule_out(row)
+
+
+@router.delete("/discovery/rules/{rule_id}")
+async def delete_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        deleted = await conn.fetchval("DELETE FROM discovery_classification_rules WHERE id = $1 AND origin = 'admin' RETURNING id", rule_id)
+        if deleted is None:
+            raise HTTPException(404, "No admin rule with this id (shipped rules can be switched off, not deleted)")
+        await log_audit(conn, user.id, "discovery_rule.delete", "discovery_rule", str(rule_id), {})
+        await discovery_classify.mark_all(conn)
+    return {"deleted": str(rule_id)}
+
+
+class RuleTest(BaseModel):
+    evidence: str
+    value: str = Field(max_length=300)
+    pattern: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/discovery/rules/test")
+async def test_rule(body: RuleTest, db: asyncpg.Pool = Depends(get_db),
+                    _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    """Which rules match a piece of evidence (and whether a pattern being written does) - for the rule form"""
+    async with db.acquire() as conn:
+        rules = await discovery_classify.load_rules(conn)
+    matches = [{"id": r.id, "name": r.name, "kind": r.kind, "origin": r.origin, "confidence": r.confidence}
+               for r in rules if r.evidence == body.evidence and r.regex.search(body.value)]
+    pattern_matches = None
+    if body.pattern:
+        try:
+            pattern_matches = bool(re.search(body.pattern, body.value, re.IGNORECASE))
+        except re.error as exc:
+            raise HTTPException(400, f"pattern is not a valid regular expression: {exc}") from None
+    return {"matches": matches, "patternMatches": pattern_matches}

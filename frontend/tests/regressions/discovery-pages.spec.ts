@@ -72,6 +72,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [], total: 0 });
     if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
     if (path.endsWith('/discovery/data-sources')) return json(route, { oui: ouiSnapshot });
+    if (path.endsWith('/discovery/rules')) return json(route, ruleList);
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
@@ -86,7 +87,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
   // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Status', 'Reference data', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+    ['Status', 'Reference data', 'Classification rules', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   // the snapshot in use, and why: the sync failed
   await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
     /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
@@ -200,10 +201,21 @@ const row = { key: 'host:00000000-0000-0000-0000-0000000000f1', origin: 'host', 
   source: 'ad', sources: ['ad', 'neighbor'], hostname: 'srv-01', fqdn: 'srv-01.example.com', ip: '10.0.0.21',
   mac: '02a7000000f1', os_name: 'Ubuntu 24.04', ou: 'OU=Servers,DC=example,DC=com', first_seen: '2026-12-01T08:00:00Z',
   last_seen: '2026-12-15T08:00:00Z', last_logon: null, stale: false, ignored: false, pxe_status: null,
-  manufacturer: null, model: null, details: {}, push: job };
-const pxeRow = { ...row, key: 'pxe:00000000-0000-0000-0000-0000000000f3', origin: 'pxe', id: '00000000-0000-0000-0000-0000000000f3',
+  manufacturer: null, model: null, details: {}, push: job, kind: 'linux', kind_confidence: 'high',
+  classification: { kind: 'linux', confidence: 'high', by: 'rules', os: { name: 'Ubuntu', release: '24.04' }, evidence: [
+    { type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5',
+      rules: [{ name: 'Ubuntu 24.04 OpenSSH package', kind: 'linux', origin: 'shipped' }] }] } };
+const pxeRow = { ...row, kind: 'unknown', kind_confidence: 'low',
+  classification: { kind: 'unknown', confidence: 'low', by: null, os: null, evidence: [{ type: 'pxe_model', value: 'X1' }] }, key: 'pxe:00000000-0000-0000-0000-0000000000f3', origin: 'pxe', id: '00000000-0000-0000-0000-0000000000f3',
   source: 'pxe', sources: ['pxe'], hostname: null, fqdn: null, ip: '10.0.0.30', mac: '02a7000000f3', os_name: null, ou: null,
   pxe_status: 'discovered', manufacturer: 'Example Corp', model: 'X1', push: null };
+
+const adminRule = { id: '00000000-0000-0000-0000-0000000000a1', origin: 'admin', enabled: true, priority: 100, evidence: 'ssh_banner',
+  pattern: '^SSH-2\\.0-OpenSSH_9\\.9$', kind: 'appliance', confidence: 'high', name: 'Example appliances', osName: null,
+  osProduct: null, osRelease: null };
+const shippedRule = { ...adminRule, id: '00000000-0000-0000-0000-0000000000a2', origin: 'shipped', pattern: '^SSH-2\\.0-mpSSH',
+  kind: 'bmc', name: 'HPE iLO (mpSSH)' };
+const ruleList = { rules: [adminRule, shippedRule], kinds: ['linux', 'appliance', 'bmc', 'unknown'], evidence: ['ssh_banner', 'pxe_model'] };
 
 async function holdBack(page: import('@playwright/test').Page, answers: Record<string, unknown>) {
   let release!: () => void;
@@ -235,11 +247,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
-    '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] },
+    '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status']) {
+    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-rules']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -249,6 +261,8 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
   await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
+  await expect(page.getByTestId(`discovery-rule-${adminRule.id}`)).toContainText('Example appliances');
+  await expect(page.getByTestId(`discovery-rule-${shippedRule.id}`)).toContainText('Shipped');
   // no method has run yet: that is a real empty state, shown only after the answer
   expect(await emptySeen(page)).toEqual(['discovery-status-empty']);
 });
@@ -287,6 +301,13 @@ test('enrollment tokens and discovered: lists load before any empty state', asyn
   await expect(registryRow.getByTestId('discovered-source-badge')).toHaveText(['PXE']);
   await expect(registryRow).toContainText('Example Corp X1');
   await expect(registryRow.getByRole('button', { name: 'Provision' })).toBeVisible();
+  // kind, confidence and the rule that decided it; an unknown row offers a rule from its evidence
+  await expect(hostRow.getByTestId('discovered-kind-cell')).toContainText('Linux high');
+  await expect(hostRow.getByTestId('discovered-kind-evidence')).toHaveText('Ubuntu 24.04 OpenSSH package');
+  await expect(hostRow.getByTestId('discovered-add-rule')).toHaveCount(0);
+  await expect(registryRow.getByTestId('discovered-kind-cell')).toContainText('Unknown low');
+  await expect(registryRow.getByTestId('discovered-add-rule')).toHaveAttribute('href',
+    '/settings/discovery?ruleEvidence=pxe_model&ruleValue=X1#discovery-rules');
   await expect(page.getByTestId('discovered-count')).toHaveText('2 devices');
   expect(await emptySeen(page)).toEqual([]);
 
@@ -440,4 +461,23 @@ test('discovered: a failed method is one line, rows name their evidence', async 
   await expect(page.getByTestId(`discovered-row-${probeRow.key}`).getByTestId('discovered-vendor')).toHaveText('Super Micro Computer, Inc.');
   await expect(page.getByTestId(`discovered-row-${probeRow.key}`)).toContainText('ac:1f:6b:00:00:01');
   await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-vendor')).toHaveText(/locally administered/);
+});
+
+test('discovery settings: "Add rule from this" starts the rule form from the evidence and shows what matches', async ({ page }) => {
+  const posted: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/rules/test'), (route) =>
+    json(route, { matches: [], patternMatches: true }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/rules'), (route) => {
+    if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return json(route, adminRule, 201); }
+    return json(route, ruleList);
+  });
+  await page.goto('/settings/discovery?ruleEvidence=ssh_banner&ruleValue=SSH-2.0-OpenSSH_9.9#discovery-rules');
+  await expect(page.getByTestId('discovery-rule-form').getByLabel('Pattern')).toHaveValue('^SSH-2\\.0-OpenSSH_9\\.9$');
+  await expect(page.getByTestId('discovery-rule-preview')).toContainText('The pattern matches the example. No rule matches it now.');
+  const form = page.getByTestId('discovery-rule-form');
+  await form.getByLabel('Kind', { exact: true }).selectOption('appliance');
+  await form.getByLabel('Name').fill('Example appliances');
+  await form.getByRole('button', { name: 'Add rule' }).click();
+  await expect.poll(() => posted).toEqual([{ evidence: 'ssh_banner', pattern: '^SSH-2\\.0-OpenSSH_9\\.9$', kind: 'appliance',
+    confidence: 'high', name: 'Example appliances', osName: null }]);
 });

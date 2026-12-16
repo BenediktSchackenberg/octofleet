@@ -28,14 +28,21 @@ export type DiscoveredRow = {
     ssh?: { status: string; banner?: string } };
   push: PushJob | null;
   vendor: { vendor?: string; local?: boolean } | null;
+  kind: string | null; kind_confidence: string | null;
+  classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
+    evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
 };
+
+const KINDS = ["linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "unknown"] as const;
+const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
+  low: "text-muted-foreground" };
 type Account = { id: string; name: string; kind: string };
 
 const PAGE = 50;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
-const FILTER_KEYS = ["source", "os", "ou", "search"] as const;
+const FILTER_KEYS = ["source", "kind", "os", "ou", "search"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { ignored: boolean; stale: boolean };
-const EMPTY: Filters = { source: "", os: "", ou: "", search: "", ignored: false, stale: false };
+const EMPTY: Filters = { source: "", kind: "", os: "", ou: "", search: "", ignored: false, stale: false };
 
 /** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
@@ -43,7 +50,7 @@ const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
 /** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list. */
 function readFilters(): Filters {
   const params = new URLSearchParams(window.location.search);
-  return { source: params.get("source") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
+  return { source: params.get("source") ?? "", kind: params.get("kind") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
     search: params.get("search") ?? "", ignored: params.get("ignored") === "1", stale: params.get("stale") === "1" };
 }
 
@@ -72,6 +79,7 @@ export default function DiscoveredPage() {
     if (!filters) return;
     const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
     if (filters.source) params.set("source", filters.source);
+    if (filters.kind) params.set("kind", filters.kind);
     if (filters.os) params.set("os_name", filters.os);
     if (filters.ou) params.set("ou", filters.ou);
     if (filters.search) params.set("search", filters.search);
@@ -157,6 +165,11 @@ export default function DiscoveredPage() {
           <option value="">{d("allSources")}</option>
           {SOURCES.map((s) => <option key={s} value={s}>{d(`sources.${s}`)}</option>)}
         </select>
+        <select aria-label={d("kind")} className={SELECT_FIELD} value={f.kind} onChange={(ev) => update({ kind: ev.target.value })}
+          data-testid="discovered-kind">
+          <option value="">{d("allKinds")}</option>
+          {KINDS.map((k) => <option key={k} value={k}>{d(`kinds.${k}`)}</option>)}
+        </select>
         <Input aria-label={d("os")} className="h-9 w-48" placeholder={t("discovery.ex.os")} value={f.os}
           onChange={(ev) => update({ os: ev.target.value })} />
         <Input aria-label={d("ou")} className="h-9 w-56" placeholder={EXAMPLES.ou} value={f.ou}
@@ -175,7 +188,7 @@ export default function DiscoveredPage() {
       <LoadedList list={rows} empty={filtered ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
         <Table>
           <TableHeader><TableRow>
-            <TableHead>{d("device")}</TableHead><TableHead>{d("sourcesColumn")}</TableHead>
+            <TableHead>{d("device")}</TableHead><TableHead>{d("kind")}</TableHead><TableHead>{d("sourcesColumn")}</TableHead>
             <TableHead>{d("os")}</TableHead><TableHead>{d("address")}</TableHead><TableHead>{d("ou")}</TableHead>
             <TableHead>{d("seen")}</TableHead><TableHead>{d("agent")}</TableHead>
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
@@ -191,6 +204,7 @@ export default function DiscoveredPage() {
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
                 </TableCell>
+                <TableCell className="max-w-64 whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} /></TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">
                     {(row.sources?.length ? row.sources : [row.source]).map((s) => (
@@ -200,7 +214,9 @@ export default function DiscoveredPage() {
                   </div>
                   {row.pxe_status && <div className="mt-1 text-xs text-muted-foreground">{t(`discoveredPage.status.${row.pxe_status}`)}</div>}
                 </TableCell>
-                <TableCell>{row.os_name || <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell>{row.os_name || (row.classification?.os
+                  ? [row.classification.os.name, row.classification.os.release].filter(Boolean).join(" ")
+                  : <span className="text-muted-foreground">-</span>)}</TableCell>
                 <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}
                   {row.vendor && <div className="font-sans text-muted-foreground" data-testid="discovered-vendor">
                     {row.vendor.local ? d("localMac") : row.vendor.vendor}</div>}</TableCell>
@@ -239,6 +255,29 @@ export default function DiscoveredPage() {
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t("discovery.previous")}</Button>
         <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>{t("discovery.next")}</Button>
       </div>
+    </div>
+  );
+}
+
+/** Kind, confidence and the evidence that decided it; an unknown row: "Add rule from this" with its evidence */
+function KindCell({ row }: { row: DiscoveredRow }) {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
+  const c = row.classification;
+  if (!c) return <span className="text-xs text-muted-foreground">{d("classifying")}</span>;
+  const decided = c.evidence.filter((e) => e.rules?.some((r) => r.kind === c.kind));
+  const raw = c.evidence.find((e) => ["ssh_banner", "http_title", "snmp_descr", "redfish", "tls_subject"].includes(e.type)) ?? c.evidence[0];
+  return (
+    <div className="space-y-1 text-xs">
+      <div className="text-sm"><span className="font-medium">{d(`kinds.${c.kind}`)}</span>{" "}
+        <span className={CONFIDENCE_TONE[c.confidence] ?? ""} data-testid="discovered-confidence">{d(`confidence.${c.confidence}`)}</span>
+        {c.by === "admin" && <span className="text-muted-foreground"> - {d("byAdminRule")}</span>}</div>
+      {decided.length > 0 && <div className="text-muted-foreground" data-testid="discovered-kind-evidence">
+        {decided.map((e) => e.rules!.filter((r) => r.kind === c.kind).map((r) => r.name).join(", ")).join("; ")}</div>}
+      {c.kind === "unknown" && raw && (
+        <Link className="underline hover:text-foreground" data-testid="discovered-add-rule"
+          href={`/settings/discovery?ruleEvidence=${encodeURIComponent(raw.type)}&ruleValue=${encodeURIComponent(raw.value)}#discovery-rules`}>
+          {d("addRule")}</Link>)}
     </div>
   );
 }
