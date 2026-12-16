@@ -15,6 +15,7 @@ import pytest
 
 import client_push
 import push_keys
+import push_trust
 from routers import agent_releases
 
 TARGET = os.getenv("SSH_TARGET")
@@ -145,3 +146,45 @@ def test_a_password_account_from_before_keys_still_works():
     with pytest.raises(paramiko.AuthenticationException) as refused:
         client_push.test_connection("ssh", TARGET, "legacy-push", client_push.Login("password", b"wrong"), host_key())
     assert "password login" in client_push.ssh_error_message(refused.value, TARGET, "password")
+
+
+class KnownHostsConn:
+    """Stands in for the database: the imported known_hosts entries."""
+    def __init__(self, text: str):
+        self.entries, _ = push_trust.parse(text)
+
+    async def fetch(self, _query):
+        return self.entries
+
+
+def known_hosts_verdict(text: str, names: list[str]):
+    import asyncio
+    return asyncio.run(client_push.check_known_hosts(KnownHostsConn(text), names, host_key(), TARGET))
+
+
+def test_an_imported_known_hosts_line_approves_the_host_and_a_wrong_one_stops_it():
+    verdict, key, via = known_hosts_verdict(f"{TARGET} {host_key()}", [TARGET])
+    assert (verdict, key, via) == ("approved", host_key(), "known_hosts")
+    wrong = paramiko.Ed25519Key.from_private_key(io.StringIO(push_keys.generate()[0].decode()))
+    verdict, _, why = known_hosts_verdict(f"{TARGET} ssh-ed25519 {wrong.get_base64()}", [TARGET])
+    assert verdict == "mismatch" and "does not match" in why
+    # a host listed with another key type only: asked for that type (the target has ECDSA and RSA keys too)
+    status, output = as_admin("cat /etc/ssh/ssh_host_ecdsa_key.pub")
+    assert status == 0, output
+    verdict, key, _ = known_hosts_verdict(f"{TARGET} {' '.join(output.split()[:2])}", [TARGET])
+    assert verdict == "approved" and key.startswith("ecdsa-sha2-nistp256 ")
+    assert known_hosts_verdict(f"srv-99.example.com {host_key()}", [TARGET])[0] is None
+
+
+def test_a_trusted_host_ca_approves_the_host_it_certified():
+    status, output = as_admin("cat /etc/ssh/test-host-ca.pub")
+    assert status == 0, output
+    ca = " ".join(output.split()[:2])
+    verdict, key, via = known_hosts_verdict(f"@cert-authority * {ca}", [TARGET])
+    assert verdict == "approved" and key == host_key() and via.startswith("host CA SHA256:")
+    # the certificate names this address and srv-ca.example.com: another name is refused
+    verdict, _, why = known_hosts_verdict(f"@cert-authority * {ca}", ["srv-other.example.com"])
+    assert verdict == "mismatch" and "does not name this host" in why
+    other = paramiko.Ed25519Key.from_private_key(io.StringIO(push_keys.generate()[0].decode()))
+    verdict, _, why = known_hosts_verdict(f"@cert-authority * ssh-ed25519 {other.get_base64()}", [TARGET])
+    assert verdict == "mismatch" and "no trusted CA signed it" in why

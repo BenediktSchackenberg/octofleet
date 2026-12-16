@@ -12,6 +12,7 @@ export const EXAMPLES = {
   ou: "Workstations",
   keyFrom: "192.0.2.10, 198.51.100.0/24",
   hostFingerprint: "SHA256:...",
+  knownHosts: "srv-01.example.com ssh-ed25519 AAAAC3...\n@cert-authority *.example.com ssh-ed25519 AAAAC3...",
   fingerprintPort: "8443/tcp",
   snmpUser: "octo-read",
   eolRelease: "16.04",

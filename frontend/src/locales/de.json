@@ -7743,6 +7743,31 @@
       "enter": "Fingerabdruck vom Ziel",
       "mismatch": "Passt nicht zum Fingerabdruck, den dieser Server erhalten hat - nicht freigeben.",
       "approve": "Freigeben"
+    },
+    "knownHosts": {
+      "title": "Bekannte Hosts und Host-CAs",
+      "note": "Host-Schlüssel vor dem ersten Push freigeben: known_hosts-Zeilen von ssh-keyscan auf einem vertrauenswürdigen Host oder aus Ansible oder Puppet exportiert, @cert-authority für eine Host-CA (jeder von ihr für den Namen des Hosts signierte Schlüssel gilt), @revoked, um einen Schlüssel abzulehnen. Ein passender Schlüssel wird ohne Klick freigegeben; ein Schlüssel, der einem Eintrag widerspricht, stoppt seinen Job.",
+      "empty": "Keine Einträge: jeder neue Host-Schlüssel muss von Hand freigegeben werden.",
+      "kind": "Art",
+      "hosts": "Hosts",
+      "key": "Schlüssel",
+      "added": "Hinzugefügt",
+      "kinds": {
+        "host": "Host-Schlüssel",
+        "ca": "Host-CA",
+        "revoked": "Gesperrt"
+      },
+      "hashed": "gehashter Name",
+      "import": "known_hosts importieren",
+      "importButton": "Importieren",
+      "text": "known_hosts-Zeilen",
+      "textHelp": "Ein Eintrag je Zeile wie in ~/.ssh/known_hosts; Kommentare werden nicht gespeichert.",
+      "file": "oder eine Datei lesen:",
+      "imported": "Importiert: {hosts} Host-Schlüssel, {cas} Host-CAs, {revoked} gesperrt; {known} schon bekannt, {skipped} Zeilen übersprungen.",
+      "confirmDelete": "Eintrag {fingerprint} löschen? Jobs für seine Hosts brauchen dann wieder eine Freigabe.",
+      "delete": "{fingerprint} löschen",
+      "approveWaiting": "Wartende Jobs mit bekannten Hosts freigeben",
+      "approvedWaiting": "{approved} freigegeben, {refused} gestoppt (Schlüssel passt nicht), {queued} zur Zertifikatsprüfung eingereiht, {waiting} warten weiter"
     }
   },
   "discovered": {

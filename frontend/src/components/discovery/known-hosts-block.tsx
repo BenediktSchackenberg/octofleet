@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SUBHEADING } from "./accounts-block";
+import { EXAMPLES } from "./examples";
 import { LOADING, LoadedList, load, type Loaded } from "./loaded";
 
 type Entry = { id: string; kind: "host" | "ca" | "revoked"; hosts: string; keyType: string; fingerprint: string;
@@ -30,7 +31,7 @@ export function KnownHostsBlock({ canEdit, bare = false }: { canEdit: boolean; b
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string; skipped?: string[] } | null>(null);
-  const reload = async () => setList(await load("/client-push/known-hosts", (r: { entries: Entry[] }) => r.entries));
+  const reload = async () => setList(await load("/client-push/known-hosts", (r: { entries?: Entry[] }) => r.entries ?? []));
   useEffect(() => { void Promise.resolve().then(reload); }, []);
 
   const readFile = async (file: File | undefined) => {
@@ -87,7 +88,7 @@ export function KnownHostsBlock({ canEdit, bare = false }: { canEdit: boolean; b
         <div className="space-y-3" data-testid="discovery-known-hosts-form">
           <FormField label={k("text")} htmlFor="discovery-known-hosts-text" help={k("textHelp")} className="max-w-3xl">
             <Textarea id="discovery-known-hosts-text" rows={6} value={text} className="font-mono text-xs"
-              placeholder={"srv-01.example.com ssh-ed25519 AAAAC3...\n@cert-authority *.example.com ssh-ed25519 AAAAC3..."}
+              placeholder={EXAMPLES.knownHosts}
               onChange={(e) => setText(e.target.value)} />
           </FormField>
           <label className="flex items-center gap-2 text-sm">{k("file")}

@@ -7743,6 +7743,31 @@
       "enter": "Fingerprint from the target",
       "mismatch": "Does not match the fingerprint this server received - do not approve.",
       "approve": "Approve"
+    },
+    "knownHosts": {
+      "title": "Known hosts and host CAs",
+      "note": "Approve host keys before the first push: known_hosts lines from ssh-keyscan on a trusted host or exported from Ansible or Puppet, @cert-authority for a host CA (every host key it signed for the host's name is accepted), @revoked to refuse a key. A matching key is approved without a click; a key that contradicts an entry stops its job.",
+      "empty": "No entries: every new host key needs an approval by hand.",
+      "kind": "Type",
+      "hosts": "Hosts",
+      "key": "Key",
+      "added": "Added",
+      "kinds": {
+        "host": "Host key",
+        "ca": "Host CA",
+        "revoked": "Revoked"
+      },
+      "hashed": "hashed name",
+      "import": "Import known_hosts",
+      "importButton": "Import",
+      "text": "known_hosts lines",
+      "textHelp": "One entry per line, as in ~/.ssh/known_hosts; comments are not stored.",
+      "file": "or read a file:",
+      "imported": "Imported: {hosts} host keys, {cas} host CAs, {revoked} revoked; {known} already known, {skipped} lines skipped.",
+      "confirmDelete": "Delete the entry {fingerprint}? Jobs for its hosts then need an approval again.",
+      "delete": "Delete {fingerprint}",
+      "approveWaiting": "Approve waiting jobs from known hosts",
+      "approvedWaiting": "{approved} approved, {refused} stopped (key mismatch), {queued} queued for a certificate check, {waiting} still waiting"
     }
   },
   "discovered": {

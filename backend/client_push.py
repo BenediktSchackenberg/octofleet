@@ -20,6 +20,7 @@ import discovered_merge
 import discovery_trust
 import enrollment_tokens
 import push_keys
+import push_trust
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 from provisioning_config import server_url
@@ -271,6 +272,108 @@ async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool
     return {"status": "queued"}
 
 
+class KnownHostsImport(BaseModel):
+    text: str = Field(min_length=1, max_length=8_000_000)
+
+
+def known_host_out(row) -> dict:
+    return {"id": str(row["id"]), "kind": row["kind"], "hosts": row["hosts"], "keyType": row["key_type"],
+            "fingerprint": row["fingerprint"], "createdBy": row["created_by"], "createdAt": row["created_at"]}
+
+
+@router.get("/client-push/known-hosts")
+async def list_known_hosts(db: asyncpg.Pool = Depends(get_db),
+                           _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("""SELECT id, kind, hosts, key_type, fingerprint, created_by, created_at
+                                     FROM client_push_known_hosts ORDER BY kind, hosts LIMIT 5000""")
+        counts = dict(await conn.fetch("SELECT kind, count(*) FROM client_push_known_hosts GROUP BY kind"))
+    return {"entries": [known_host_out(row) for row in rows],
+            "counts": {kind: counts.get(kind, 0) for kind in ("host", "ca", "revoked")}}
+
+
+@router.post("/client-push/known-hosts")
+async def import_known_hosts(body: KnownHostsImport, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """Pre-approve host keys: known_hosts lines (pasted, or a file read by the page), @cert-authority for a host CA,
+    @revoked to refuse a key. Lines already there are kept; comments are not stored."""
+    entries, skipped = push_trust.parse(body.text)
+    if not entries and skipped:
+        raise HTTPException(400, "No usable line: " + "; ".join(skipped[:5]))
+    added = {"host": 0, "ca": 0, "revoked": 0}
+    async with db.acquire() as conn, conn.transaction():
+        for entry in entries:
+            inserted = await conn.fetchval("""
+                INSERT INTO client_push_known_hosts (kind, hosts, key_type, key_base64, fingerprint, created_by)
+                VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (kind, hosts, key_base64) DO NOTHING RETURNING 1
+            """, entry["kind"], entry["hosts"], entry["key_type"], entry["key_base64"], entry["fingerprint"], user.username)
+            if inserted:
+                added[entry["kind"]] += 1
+        await log_audit(conn, user.id, "client_push.known_hosts_import", "client_push", None,
+                        {"added": added, "alreadyKnown": len(entries) - sum(added.values()), "skipped": len(skipped),
+                         "caFingerprints": [e["fingerprint"] for e in entries if e["kind"] == "ca"][:20]})
+    return {"added": added, "alreadyKnown": len(entries) - sum(added.values()), "skipped": skipped[:50],
+            "skippedCount": len(skipped)}
+
+
+@router.delete("/client-push/known-hosts/{entry_id}")
+async def delete_known_host(entry_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("DELETE FROM client_push_known_hosts WHERE id = $1 RETURNING kind, fingerprint", entry_id)
+        if not row:
+            raise HTTPException(404, "Entry not found")
+        await log_audit(conn, user.id, "client_push.known_hosts_delete", "client_push", str(entry_id),
+                        {"kind": row["kind"], "fingerprint": row["fingerprint"]})
+    return {"status": "deleted"}
+
+
+@router.post("/client-push/jobs/approve-known")
+async def approve_known(db: asyncpg.Pool = Depends(get_db),
+                        user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """Every job waiting for a host key approval, against the imported known_hosts: a matching key is approved and
+    the job queued, a key that contradicts an entry stops its job, a host under a trusted CA is queued so the worker
+    checks its certificate; the rest keep waiting. Each decision is audited."""
+    result = {"approved": 0, "refused": 0, "queued": 0, "waiting": 0}
+    async with db.acquire() as conn, conn.transaction():
+        entries = await known_entries(conn)
+        jobs = await conn.fetch("""
+            SELECT j.id, j.host_key, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.fqdn, h.hostname, h.ip
+              FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
+             WHERE j.status = 'awaiting_host_key' AND j.host_key IS NOT NULL FOR UPDATE OF j
+        """)
+        for job in jobs:
+            names = [job["target"], job["fqdn"], job["hostname"], job["ip"]]
+            applicable = push_trust.for_names(entries, names)
+            verdict = push_trust.decide(applicable, job["host_key"])
+            fingerprint = host_key_fingerprint(job["host_key"])
+            if verdict == "approved":
+                await conn.execute("""
+                    INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by) VALUES ($1,$2,$3,$4)
+                    ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key,
+                        fingerprint = EXCLUDED.fingerprint, approved_by = EXCLUDED.approved_by, approved_at = now()
+                """, job["target"], job["host_key"], fingerprint, user.username)
+                await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now(), updated_at = now() WHERE id = $1", job["id"])
+                await log_audit(conn, user.id, "client_push.trust_host_key", "client_push_job", str(job["id"]),
+                                {"target": job["target"], "fingerprint": fingerprint, "via": "known_hosts"})
+                result["approved"] += 1
+            elif verdict == "mismatch":
+                await conn.execute("""
+                    UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', error = $2, updated_at = now()
+                     WHERE id = $1
+                """, job["id"], f"The SSH host key of {job['target']} was refused: the host key does not match the "
+                                "imported known_hosts entry. Check the host before you push to it")
+                await log_audit(conn, user.id, "client_push.host_key_refused", "client_push_job", str(job["id"]),
+                                {"target": job["target"], "fingerprint": fingerprint, "reason": "known_hosts"})
+                result["refused"] += 1
+            elif applicable["ca"] or applicable["host"]:
+                await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now(), updated_at = now() WHERE id = $1", job["id"])
+                result["queued"] += 1
+            else:
+                result["waiting"] += 1
+    return result
+
+
 class CredentialTest(BaseModel):
     target: str | None = Field(default=None, max_length=255)
 
@@ -442,18 +545,71 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
     return result
 
 
-def ssh_host_key(target: str) -> tuple[str, str]:
+def ssh_host_key(target: str, algorithms: tuple[str, ...] | None = None) -> tuple[str, str]:
+    """The target's SSH host key ("type base64") and its fingerprint; with `algorithms`, only a key of those types."""
+    public_key, fingerprint, _ = ssh_host_key_offer(target, algorithms)
+    return public_key, fingerprint
+
+
+def ssh_host_key_offer(target: str, algorithms: tuple[str, ...] | None = None) -> tuple[str, str, bytes | None]:
+    """As ssh_host_key, plus the host certificate when one of `algorithms` is a certificate type the host has."""
     import paramiko
     transport = paramiko.Transport((target, 22))
     try:
         transport.banner_timeout = 10
+        if algorithms:
+            transport.get_security_options().key_types = algorithms
         transport.start_client(timeout=10)
         key = transport.get_remote_server_key()
         public_key = f"{key.get_name()} {key.get_base64()}"
         fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
-        return public_key, fingerprint
+        blob = getattr(key, "public_blob", None)
+        certificate = blob.key_blob if blob is not None and blob.key_type.endswith(push_trust.CERT_SUFFIX) else None
+        return public_key, fingerprint, certificate
     finally:
         transport.close()
+
+
+async def known_entries(conn) -> list[dict]:
+    rows = await conn.fetch("SELECT kind, hosts, key_type, key_base64, fingerprint FROM client_push_known_hosts")
+    return [dict(row) for row in rows]
+
+
+async def check_known_hosts(conn, names: list[str], public_key: str, target: str) -> tuple[str | None, str, str | None]:
+    """The imported known_hosts entries and trusted host CAs for a target whose key is not approved yet:
+    ('approved', the key to pin, via), ('mismatch', key, why) or (None, key, None) when none applies. A host listed
+    only with keys of other types is asked for those; a host covered by a CA is asked for its certificate."""
+    applicable = push_trust.for_names(await known_entries(conn), names)
+    verdict = push_trust.decide(applicable, public_key)
+    if verdict is None and applicable["host"]:
+        types = tuple(dict.fromkeys("rsa-sha2-512" if e["key_type"] == "ssh-rsa" else e["key_type"] for e in applicable["host"]))
+        try:
+            public_key, _ = await asyncio.to_thread(ssh_host_key, target, types)
+        except Exception:
+            return "mismatch", public_key, "the host offers none of the key types listed for it in known_hosts"
+        verdict = push_trust.decide(applicable, public_key) or "mismatch"
+    if verdict == "approved":
+        return "approved", public_key, "known_hosts"
+    if verdict == "mismatch":
+        return "mismatch", public_key, "the host key does not match the imported known_hosts entry"
+    if applicable["ca"]:
+        try:
+            _, _, certificate = await asyncio.to_thread(ssh_host_key_offer, target, push_trust.CERT_ALGORITHMS)
+        except Exception:
+            certificate = None
+        if certificate is None:
+            return None, public_key, None
+        certified, why = push_trust.check_certificate(certificate, applicable["ca"], names)
+        if certified is None:
+            return "mismatch", public_key, f"the host certificate was refused: {why}"
+        if push_trust.decide(applicable, certified) == "mismatch":
+            return "mismatch", certified, "the certified host key is revoked"
+        return "approved", certified, f"host CA {why}"
+    return None, public_key, None
+
+
+def host_key_fingerprint(public_key: str) -> str:
+    return push_trust.fingerprint(base64.b64decode(public_key.split(" ", 1)[1]))
 
 
 def linux_files() -> list[Path]:
@@ -552,7 +708,7 @@ async def checked_in(conn, job):
 async def process_job(pool, job_id: UUID):
     async with pool.acquire() as conn:
         job = await conn.fetchrow("""
-            SELECT j.*, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ou,
+            SELECT j.*, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ou, h.fqdn, h.hostname, h.ip,
                    c.username, c.secret, c.scope, c.kind, c.auth, c.remove_after_install
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
               LEFT JOIN discovery_credentials c ON c.id = j.credential_id
@@ -598,12 +754,37 @@ async def process_job(pool, job_id: UUID):
             return
         async with pool.acquire() as conn:
             trusted = await conn.fetchrow("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", job["target"])
-            if not trusted or trusted["public_key"] != public_key:
-                await conn.execute("""
-                    UPDATE client_push_jobs SET status = 'awaiting_host_key', step = 'host_key_approval',
-                        host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
-                """, job_id, public_key, fingerprint)
-                return
+            names = [job["target"], job["fqdn"], job["hostname"], job["ip"]]
+            # an approved key that an imported entry contradicts (or revokes) is checked again
+            contradicted = push_trust.decide(push_trust.for_names(await known_entries(conn), names), public_key) == "mismatch"
+            if not trusted or trusted["public_key"] != public_key or contradicted:
+                verdict, key, via = await check_known_hosts(conn, names, public_key, job["target"])
+                if verdict == "mismatch":
+                    # what pinning is for: stop, do not retry, do not ask for a click
+                    await conn.execute("""
+                        UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', host_key = $2,
+                            host_fingerprint = $3, error = $4, updated_at = now() WHERE id = $1
+                    """, job_id, key, host_key_fingerprint(key),
+                        f"The SSH host key of {job['target']} was refused: {via}. Check the host before you push to it")
+                    await log_audit(conn, None, "client_push.host_key_refused", "client_push_job", str(job_id),
+                                    {"target": job["target"], "fingerprint": host_key_fingerprint(key), "reason": via})
+                    return
+                if verdict == "approved":
+                    await conn.execute("""
+                        INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by)
+                        VALUES ($1,$2,$3,$4)
+                        ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key,
+                            fingerprint = EXCLUDED.fingerprint, approved_by = EXCLUDED.approved_by, approved_at = now()
+                    """, job["target"], key, host_key_fingerprint(key), via[:200])
+                    await log_audit(conn, None, "client_push.trust_host_key", "client_push_job", str(job_id),
+                                    {"target": job["target"], "fingerprint": host_key_fingerprint(key), "via": via})
+                    public_key = key
+                else:
+                    await conn.execute("""
+                        UPDATE client_push_jobs SET status = 'awaiting_host_key', step = 'host_key_approval',
+                            host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
+                    """, job_id, public_key, fingerprint)
+                    return
     try:
         login = Login(job["auth"], agentless_discovery.cipher().decrypt(bytes(job["secret"])))
     except (InvalidToken, UnicodeDecodeError, HTTPException):

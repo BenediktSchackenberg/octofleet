@@ -535,6 +535,27 @@ agent and systemd unit over SFTP into `~/octofleet-stage` of the account (a fixe
 account can write), checks their SHA-256 hashes on the target, runs `~/octofleet-stage/install.sh` as root (or
 with `sudo -n`), and removes the staged files.
 
+#### Approving host keys at scale: known_hosts and host CAs
+
+One click per host does not scale. **Known hosts and host CAs** (under the installation accounts) imports
+`known_hosts` lines - pasted, or read from a file: from `ssh-keyscan` run on a host you trust, or exported from
+Ansible, Puppet or another inventory that already knows the keys:
+
+| Line | Effect |
+|---|---|
+| `srv-01.example.com,10.0.0.21 ssh-ed25519 AAAA...` | pre-approves that host's key; patterns (`*.example.com`, `!db-*`), hashed names (`\|1\|...`) and `[host]:22` work as in OpenSSH |
+| `@cert-authority *.example.com ssh-ed25519 AAAA...` | trusts a host CA: a host that presents a certificate signed by it - a host certificate, valid now, naming the host (FQDN, short name or address) as a principal - is accepted; its certified key is pinned |
+| `@revoked * ssh-ed25519 AAAA...` | refuses that key everywhere |
+
+A job whose host has no approved key checks these first: a matching key is approved without a click (audited as
+`client_push.trust_host_key` with `via` *known_hosts* or the CA's fingerprint); a key that contradicts an entry of
+its type - or a certificate the CA did not sign, expired, or for another name - **stops the job** (failed,
+`host_key_mismatch`, not retried; audited as `client_push.host_key_refused`). An entry that lists only other key
+types makes the server ask the host for that type. **Approve waiting jobs from known hosts** (above the agent
+installations, while jobs wait) runs the same check for every waiting job after an import. Imports and deletions are
+audited (counts and CA fingerprints); comments of the lines are not stored, as they often name a person. Importing and
+deleting needs `nodes:push`.
+
 ### The key line
 
 A new SSH account has no password: the server creates an Ed25519 key pair for it. The private key is encrypted

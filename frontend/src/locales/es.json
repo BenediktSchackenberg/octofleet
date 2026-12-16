@@ -7743,6 +7743,31 @@
       "enter": "Huella del destino",
       "mismatch": "No coincide con la huella que recibió este servidor: no la apruebe.",
       "approve": "Aprobar"
+    },
+    "knownHosts": {
+      "title": "Hosts conocidos y CA de host",
+      "note": "Apruebe las claves de host antes del primer push: líneas known_hosts de ssh-keyscan en un host de confianza o exportadas de Ansible o Puppet, @cert-authority para una CA de host (se acepta toda clave que haya firmado para el nombre del host), @revoked para rechazar una clave. Una clave que coincide se aprueba sin clic; una clave que contradice una entrada detiene su trabajo.",
+      "empty": "Sin entradas: cada clave de host nueva necesita una aprobación manual.",
+      "kind": "Tipo",
+      "hosts": "Hosts",
+      "key": "Clave",
+      "added": "Añadido",
+      "kinds": {
+        "host": "Clave de host",
+        "ca": "CA de host",
+        "revoked": "Revocada"
+      },
+      "hashed": "nombre con hash",
+      "import": "Importar known_hosts",
+      "importButton": "Importar",
+      "text": "Líneas known_hosts",
+      "textHelp": "Una entrada por línea, como en ~/.ssh/known_hosts; los comentarios no se guardan.",
+      "file": "o leer un archivo:",
+      "imported": "Importado: {hosts} claves de host, {cas} CA de host, {revoked} revocadas; {known} ya conocidas, {skipped} líneas omitidas.",
+      "confirmDelete": "¿Eliminar la entrada {fingerprint}? Los trabajos de sus hosts volverán a necesitar aprobación.",
+      "delete": "Eliminar {fingerprint}",
+      "approveWaiting": "Aprobar trabajos en espera con hosts conocidos",
+      "approvedWaiting": "{approved} aprobados, {refused} detenidos (clave distinta), {queued} en cola para comprobar el certificado, {waiting} siguen esperando"
     }
   },
   "discovered": {

@@ -71,6 +71,14 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
       .then((list) => setAccounts(list.data ?? []));
   }, [manual, canPush, pageAccounts]);
 
+  // every waiting job against the imported known_hosts entries and host CAs
+  const [approval, setApproval] = useState<string | null>(null);
+  const approveKnown = async () => {
+    const answer = await apiClient.richPost<{ approved: number; refused: number; queued: number; waiting: number }>(
+      "/client-push/jobs/approve-known", {}, { showErrorToast: false });
+    setApproval(answer.ok && answer.data ? t("discovery.knownHosts.approvedWaiting", answer.data) : answer.error);
+    await reload();
+  };
   const pushManual = async () => {
     if (await apiClient.post("/client-push/manual", { credentialId: pickedAccount, transport: "ssh", target: target.trim() })) {
       setTarget("");
@@ -105,8 +113,11 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
               : !pickedAccount ? t("discovery.installMissingAccount") : t("discovery.installMissingHost")}</p>}
         </div>
       )}
-      {waiting > 0 && <p className="text-sm" role="status" data-testid={`${testId}-waiting`}>
-        <StateText tone="warn">{t("discovery.waitingApproval", { n: waiting })}</StateText></p>}
+      {waiting > 0 && <div className="flex flex-wrap items-center gap-3 text-sm" role="status" data-testid={`${testId}-waiting`}>
+        <StateText tone="warn">{t("discovery.waitingApproval", { n: waiting })}</StateText>
+        {canPush && <Button size="sm" variant="outline" onClick={() => void approveKnown()} data-testid={`${testId}-approve-known`}>
+          {t("discovery.knownHosts.approveWaiting")}</Button>}
+        {approval && <span data-testid={`${testId}-approve-known-result`}>{approval}</span>}</div>}
       <LoadedList list={jobs} empty={t("discovery.noJobs")} testId={testId}>{(items) => (
         <Table>
           <TableHeader><TableRow>
