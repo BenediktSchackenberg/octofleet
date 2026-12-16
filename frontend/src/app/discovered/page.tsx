@@ -27,6 +27,7 @@ import { MethodFailures, ptrReason, type MethodStatus } from "@/components/disco
 import { KINDS } from "@/components/discovery/kinds";
 import { BulkBar, InstallPanel, PushPrerequisites, RowDecisions, UNMANAGED_KINDS, type Decision, type InstallRequest }
   from "@/components/discovery/row-actions";
+import { ConfidenceInfo, ConfidenceLegend, KIND_HINTS } from "@/components/discovery/confidence";
 import { missSummary, type MissSettings } from "@/components/discovery/miss-settings-block";
 import { RowNames, type AddressConflict, type LinkedRow } from "@/components/discovery/row-names";
 
@@ -304,9 +305,7 @@ function DiscoveredList() {
             {d("resetFilters")}</button>}
         <Button size="sm" variant="outline" onClick={reload}>{t("common.refresh")}</Button>
       </div>
-      {listVersion.changed && <p className="flex items-center gap-3 text-sm" role="status" data-testid="discovered-changed">
-        {d("listChanged")}<Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button></p>}
-      {showLost && <LostAgents accounts={accounts} canPush={canPush} />}
+      <ConfidenceLegend />
       <MethodFailures list={methods} />
       {canWrite && <BulkBar keys={chosen} onClear={() => setChosen([])} onDone={reload} />}
       <LoadedList list={rows} empty={filtered || filters.view !== "needs_action" ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
@@ -476,13 +475,19 @@ function KindCell({ row }: { row: DiscoveredRow }) {
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const c = row.classification;
   if (!c) return <span className="text-xs text-muted-foreground">{d("classifying")}</span>;
+  // a kind set by hand wins over the rules (it is in the row's own line, RowDecisions)
+  const kind = row.kindSet?.kind ?? c.kind;
   const decided = c.evidence.filter((e) => e.rules?.some((r) => r.kind === c.kind));
+  const deciding = decided.flatMap((e) => e.rules!.filter((r) => r.kind === c.kind).map((r) => ({ rule: r.name, type: e.type, value: e.value })));
   const raw = c.evidence.find((e) => ["ssh_banner", "http_title", "snmp_descr", "redfish", "tls_subject"].includes(e.type)) ?? c.evidence[0];
   return (
     <div className="space-y-1 text-xs">
-      <div className="text-sm"><span className="font-medium">{d(`kinds.${c.kind}`)}</span>{" "}
-        <span className={CONFIDENCE_TONE[c.confidence] ?? ""} data-testid="discovered-confidence">{d(`confidence.${c.confidence}`)}</span>
-        {c.by === "admin" && <span className="text-muted-foreground"> - {d("byAdminRule")}</span>}</div>
+      <div className="text-sm"><span className="font-medium">{d(`kinds.${kind}`)}</span>{" "}
+        {row.kindSet ? <span className="text-muted-foreground">{d("setByHand")}</span>
+          : <ConfidenceInfo kind={kind} confidence={c.confidence} deciding={deciding} toneClass={CONFIDENCE_TONE[c.confidence] ?? ""}
+              addRuleHref={raw ? ruleHref(row.id, raw) : null} />}
+        {c.by === "admin" && !row.kindSet && <span className="text-muted-foreground"> - {d("byAdminRule")}</span>}</div>
+      {KIND_HINTS.includes(kind) && <div className="text-muted-foreground" data-testid="discovered-kind-hint">{d(`kindHint.${kind}`)}</div>}
       {decided.length > 0 && <div className="text-muted-foreground" data-testid="discovered-kind-evidence">
         {decided.map((e) => e.rules!.filter((r) => r.kind === c.kind).map((r) => r.name).join(", ")).join("; ")}</div>}
       {c.osFamily && c.osFamily.family !== "unknown" && <div data-testid="discovered-os-line"

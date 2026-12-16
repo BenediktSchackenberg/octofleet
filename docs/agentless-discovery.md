@@ -1323,6 +1323,23 @@ counts as low whatever it says: a name like `rack4-bmc` is a hint, a vendor MAC 
 match: *Unknown*, with the raw evidence and **Add rule from this**, which opens the rule panel with that evidence
 as an exact pattern (see the rules page above).
 
+### How sure a kind is
+
+The list shows the kind and how sure it is. Kinds whose name says little are written out in the cell: *BMC* - a
+server management board (iDRAC, iLO, IPMI); *Cluster name (CNO/VCO)* - the network name of a failover cluster or
+one of its roles, no agent belongs on it; *Appliance*, *Hypervisor*, *Storage*, *Computer* and *Virtual machine*
+likewise. The confidence word is a button (Tab, then Enter or Space; Escape closes): it says what the level means,
+lists the rules that decided this row with their evidence, and has **Add rule from this** to correct it.
+
+| Confidence | Means | For example |
+|---|---|---|
+| high | a strong clue | an SSH banner, a virtual NIC prefix, the operating system from AD |
+| medium | a moderate clue | the MAC vendor |
+| low | a hint only | a DNS name, the vendor of the PC or its network chip |
+
+The same three lines are one collapsed line on the Discovered page (*What do high, medium and low mean?*). A kind
+set by hand says *set by hand* instead of a confidence.
+
 Classification runs in the background: a row that changed (a new banner, a new report) is classified within
 seconds, in batches of 500 rows with one read and one write each; a rule change or a vendor-data sync classifies
 every row again (55,000 rows in about 25 seconds). Until then a row says *classifying...*. Rules API:

@@ -8577,6 +8577,28 @@
     "missedProbe": "Sin ver desde {date} ({n} sondeos sin respuesta).",
     "missedNeighbor": "Sin ver desde {date} (sus vecinos informan sin él desde hace {days} días).",
     "ignoreSimilar": "Ignorar similares",
+    "setByHand": "fijado a mano",
+    "kindHint": {
+      "bmc": "placa de gestión del servidor: iDRAC, iLO, IPMI",
+      "cluster": "el nombre de red de un clúster de conmutación por error o de uno de sus roles: no lleva agente",
+      "appliance": "un dispositivo cerrado con firmware propio (cortafuegos, NAS, controlador)",
+      "hypervisor": "un host que ejecuta máquinas virtuales (ESXi, Hyper-V, Proxmox)",
+      "storage": "un sistema de almacenamiento o NAS",
+      "computer": "un PC o portátil: aún no se sabe si Windows o Linux",
+      "vm": "una máquina virtual (prefijo de una NIC virtual)"
+    },
+    "confidenceInfo": {
+      "button": "Confianza {level}: qué significa y qué reglas decidieron",
+      "title": "Qué tan seguro es este tipo",
+      "high": "Alta: una pista fuerte, por ejemplo un banner SSH, un prefijo de NIC virtual o el sistema operativo de AD.",
+      "medium": "Media: una pista moderada, por ejemplo el fabricante de la MAC.",
+      "low": "Baja: solo un indicio, por ejemplo un nombre DNS o el fabricante del PC o de su chip de red.",
+      "decidedBy": "Decidido por:",
+      "noRule": "Ninguna regla lo decidió: el tipo sigue desconocido hasta que una regla coincida.",
+      "legend": "Qué significan los niveles",
+      "docs": "Documentación",
+      "legendSummary": "¿Qué significan alta, media y baja?"
+    },
     "example": "p. ej. {value}"
   },
   "enrollment": {

@@ -1731,3 +1731,32 @@ test('end-of-life page: the admin dates with search and a product filter, back t
   await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toHaveCount(0);
 });
 
+
+test('discovered: the confidence opens by keyboard, says what it means, names the deciding rule; kinds are written out', async ({ page }) => {
+  const bmc = { ...row, push: null, kind: 'bmc', kind_confidence: 'medium', eol: null, classification: { kind: 'bmc', confidence: 'medium', by: 'rules',
+    os: null, evidence: [{ type: 'oui_vendor', value: 'Example Servers Inc.', rules: [{ name: 'BMC vendor: Example Servers', kind: 'bmc', origin: 'shipped' }] }] } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [bmc], total: 1 }));
+  await page.goto('/discovered');
+  const cell = page.getByTestId(`discovered-row-${row.key}`).getByTestId('discovered-kind-cell');
+  await expect(cell.getByTestId('discovered-kind-hint')).toHaveText('server management board: iDRAC, iLO, IPMI');
+  // the legend is one collapsed line
+  const legend = page.getByTestId('discovered-confidence-legend');
+  await expect(legend).not.toHaveAttribute('open', '');
+  await expect(legend.locator('summary')).toHaveText('What do high, medium and low mean?');
+  // keyboard: focus, Enter opens, the deciding rule with its evidence, Escape closes and gives the focus back
+  const button = cell.getByRole('button', { name: /^Confidence medium/ });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const info = cell.getByTestId('discovered-confidence-info');
+  await expect(info).toBeVisible();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(info).toContainText('BMC - server management board: iDRAC, iLO, IPMI');
+  await expect(info).toContainText('Medium: a moderate clue - for example the MAC vendor.');
+  await expect(info.getByTestId('discovered-confidence-rules')).toHaveText('BMC vendor: Example Servers - MAC vendor: Example Servers Inc.');
+  await expect(info.getByRole('link', { name: 'Add rule from this' })).toHaveAttribute('href', /\/settings\/discovery\/rules\?add=1&row=/);
+  await expect(info.getByRole('link', { name: 'What the levels mean' })).toHaveAttribute('href', '#discovered-confidence-legend');
+  await page.keyboard.press('Tab');  // into the box: its links are reachable
+  await page.keyboard.press('Escape');
+  await expect(info).toHaveCount(0);
+  await expect(button).toBeFocused();
+});

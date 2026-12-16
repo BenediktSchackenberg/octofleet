@@ -8577,6 +8577,28 @@
     "missedProbe": "Nicht gesehen seit {date} ({n} Scans ohne Antwort).",
     "missedNeighbor": "Nicht gesehen seit {date} (seine Nachbarn melden seit {days} Tagen ohne ihn).",
     "ignoreSimilar": "Ähnliche ignorieren",
+    "setByHand": "von Hand gesetzt",
+    "kindHint": {
+      "bmc": "Server-Managementboard: iDRAC, iLO, IPMI",
+      "cluster": "der Netzwerkname eines Failoverclusters oder einer seiner Rollen - darauf gehört kein Agent",
+      "appliance": "ein geschlossenes Gerät mit eigener Firmware (Firewall, NAS, Controller)",
+      "hypervisor": "ein Host, auf dem virtuelle Maschinen laufen (ESXi, Hyper-V, Proxmox)",
+      "storage": "ein Speichersystem oder NAS",
+      "computer": "ein PC oder Notebook - ob Windows oder Linux, ist noch nicht bekannt",
+      "vm": "eine virtuelle Maschine (Präfix einer virtuellen Netzwerkkarte)"
+    },
+    "confidenceInfo": {
+      "button": "Sicherheit {level} - was sie bedeutet und welche Regeln entschieden haben",
+      "title": "Wie sicher diese Art ist",
+      "high": "Hoch: ein starker Hinweis - zum Beispiel ein SSH-Banner, ein Präfix einer virtuellen Netzwerkkarte oder das Betriebssystem aus dem AD.",
+      "medium": "Mittel: ein mittlerer Hinweis - zum Beispiel der MAC-Hersteller.",
+      "low": "Niedrig: nur ein Anhaltspunkt - zum Beispiel ein DNS-Name oder der Hersteller des PCs oder seines Netzwerkchips.",
+      "decidedBy": "Entschieden von:",
+      "noRule": "Keine Regel hat entschieden: Die Art bleibt unbekannt, bis eine Regel passt.",
+      "legend": "Was die Stufen bedeuten",
+      "docs": "Doku",
+      "legendSummary": "Was bedeuten hoch, mittel und niedrig?"
+    },
     "example": "z. B. {value}"
   },
   "enrollment": {

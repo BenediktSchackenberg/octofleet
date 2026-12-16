@@ -8577,6 +8577,28 @@
     "missedProbe": "Not seen since {date} (missed {n} probes).",
     "missedNeighbor": "Not seen since {date} (its neighbors have reported without it for {days} days).",
     "ignoreSimilar": "Ignore similar",
+    "setByHand": "set by hand",
+    "kindHint": {
+      "bmc": "server management board: iDRAC, iLO, IPMI",
+      "cluster": "the network name of a failover cluster or of one of its roles - no agent belongs on it",
+      "appliance": "a closed device with its own firmware (firewall, NAS, controller)",
+      "hypervisor": "a host that runs virtual machines (ESXi, Hyper-V, Proxmox)",
+      "storage": "a storage system or NAS",
+      "computer": "a PC or notebook - Windows or Linux not known yet",
+      "vm": "a virtual machine (a virtual NIC prefix)"
+    },
+    "confidenceInfo": {
+      "button": "Confidence {level} - what it means and which rules decided",
+      "title": "How sure this kind is",
+      "high": "High: a strong clue - for example an SSH banner, a virtual NIC prefix or the operating system from AD.",
+      "medium": "Medium: a moderate clue - for example the MAC vendor.",
+      "low": "Low: a hint only - for example a DNS name or the vendor of the PC or its network chip.",
+      "decidedBy": "Decided by:",
+      "noRule": "No rule decided it: the kind stays unknown until a rule matches.",
+      "legend": "What the levels mean",
+      "docs": "Docs",
+      "legendSummary": "What do high, medium and low mean?"
+    },
     "example": "e.g. {value}"
   },
   "enrollment": {
