@@ -335,7 +335,7 @@ Assert(CbsPackages.FromLocation(uupKey, @"C:\x\Windows11.0-KB514389901-x64") == 
 var withManifest = CbsPackages.Resolve(new (string, int?, string?, string?)[] { (lcuKey, 112, lcuKey + ".mum", @"C:\x\Windows11.0-KB5999999-x64\") },
     _ => CbsPackages.ReadStart(new StringReader(bigLcu)));
 Assert(withManifest.ContainsKey("KB5143580") && withManifest.Count == 1, "the manifest wins over InstallLocation");
-Assert(uupPkg.TitleFromBuild && !cbs["KB5132688"].TitleFromBuild && !keyPkg.TitleFromBuild, "only a title made from the OS build is marked so");
+Assert(uupPkg is { TitleFromBuild: true } && !cbs["KB5132688"].TitleFromBuild && keyPkg is { TitleFromBuild: false }, "only a title made from the OS build is marked so");
 var history = new (string?, string?)[] { (null, "Security Intelligence Update"), ("KB5143899", " "), ("kb5143899", "2026-12 Cumulative Update for Windows 11 (KB5143899)"), ("KB5143899", "older entry") };
 Assert(CbsPackages.HistoryTitle("KB5143899", history) == "2026-12 Cumulative Update for Windows 11 (KB5143899)", "the newest history entry with a title, ignoring case");
 Assert(CbsPackages.HistoryTitle("KB5000000", history) == null, "no history entry, no title");
