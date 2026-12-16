@@ -25,6 +25,7 @@ from routers import agent_releases
 
 router = APIRouter(prefix="/api/v1", tags=["Client push"], dependencies=[Depends(verify_api_key)])
 RETRY = timedelta(hours=1)
+LDAPS_PORT = 636
 LIFETIME = timedelta(days=7)
 # Windows client push used WinRM with NTLM, which Octofleet does not support (deprecated by Microsoft, weaker
 # than Kerberos). Until it uses Kerberos over WinRM HTTPS it is off: no new WinRM account, push job or test.
@@ -265,17 +266,17 @@ class CredentialTest(BaseModel):
     target: str | None = Field(default=None, max_length=255)
 
 
-def test_connection(kind: str, target: str, username: str, password: str,
-                    trusted_key: str | None = None, trusted_certificates: str | None = None):
+def test_connection(kind: str, target: str | None, username: str, password: str,
+                    trusted_key: str | None = None, trusted_certificates: str | None = None,
+                    ad_domain: str | None = None) -> str | None:
+    """Connects and logs on once; for AD returns the DC that answered (the target, or the first DC of ad_domain
+    from DNS SRV that answers)."""
     if kind == "ad":
-        import ldap3
-        agentless_discovery.check_ad_username(username)
-        server = ldap3.Server(target, port=636, use_ssl=True,
-                              tls=discovery_trust.ldap_tls(trusted_certificates), connect_timeout=10)
-        connection = ldap3.Connection(server, user=username, password=password,
-                                      authentication=ldap3.SIMPLE,
-                                      auto_bind=True, receive_timeout=15, raise_exceptions=True)
+        candidates = [target] if target else discovery_trust.domain_controllers(ad_domain)
+        connection, dc = agentless_discovery.connect_any_dc(candidates, LDAPS_PORT, username, password,
+                                                            trusted_certificates)
         connection.unbind()
+        return dc
     elif kind == "ssh":
         if not trusted_key:
             raise ValueError("SSH host key has not been approved")
@@ -296,8 +297,11 @@ def test_connection(kind: str, target: str, username: str, password: str,
 
 def connection_error_message(kind: str, error: Exception, target: str,
                              trusted_certificates: str | None = None) -> str:
+    """What failed in words: the raw exception text can carry the account name or the command line."""
+    if isinstance(error, discovery_trust.DiscoveryConnectionError):
+        return str(error)
     if kind == "ad":
-        return discovery_trust.ldap_error_message(error, target, 636, trusted_certificates)
+        return discovery_trust.ldap_error_message(error, target, LDAPS_PORT, trusted_certificates)
     if kind == "winrm":
         return WINDOWS_PUSH_OFF
     if isinstance(error, ValueError) and "host key" in str(error):
@@ -313,31 +317,44 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
         credential = await conn.fetchrow("SELECT kind, username, secret, scope FROM discovery_credentials WHERE id = $1", credential_id)
         if not credential:
             raise HTTPException(404, "Credential not found")
-        target = body.target
+        target = (body.target or "").strip() or None
+        ad_domain = None
         if credential["kind"] == "ad" and not target:
-            target = await conn.fetchval("SELECT host FROM discovery_sources WHERE credential_id = $1 LIMIT 1", credential_id)
-        if not target:
+            # without a host: the DCs of the account's domain (user@example.com from DNS SRV), else a source's
+            username = credential["username"]
+            if "@" in username:
+                ad_domain = username.rsplit("@", 1)[1]
+            else:
+                source = await conn.fetchrow("""
+                    SELECT host, domain FROM discovery_sources WHERE credential_id = $1
+                     ORDER BY created_at LIMIT 1
+                """, credential_id)
+                if source:
+                    target, ad_domain = source["host"], source["domain"]
+        if not target and not ad_domain:
             raise HTTPException(400, "Target hostname is required")
-        host_ou = await conn.fetchval("""
-            SELECT ou FROM discovery_hosts WHERE fqdn = $1 OR hostname = $1 OR ip = $1
-             ORDER BY CASE WHEN ou IS NULL THEN 1 ELSE 0 END LIMIT 1
-        """, target)
-        if not in_scope(target, credential["scope"], host_ou):
-            raise HTTPException(403, "Target is outside the credential scope")
-        trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", target)
+        if target:
+            host_ou = await conn.fetchval("""
+                SELECT ou FROM discovery_hosts WHERE fqdn = $1 OR hostname = $1 OR ip = $1
+                 ORDER BY CASE WHEN ou IS NULL THEN 1 ELSE 0 END LIMIT 1
+            """, target)
+            if not in_scope(target, credential["scope"], host_ou):
+                raise HTTPException(403, "Target is outside the credential scope")
+        trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", target) \
+            if target else None
         certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
     try:
         password = agentless_discovery.cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
-        await asyncio.to_thread(test_connection, credential["kind"], target,
-                                credential["username"], password, trusted, certificates)
-        result = {"ok": True}
+        dc = await asyncio.to_thread(test_connection, credential["kind"], target,
+                                     credential["username"], password, trusted, certificates, ad_domain)
+        result = {"ok": True, **({"dc": dc} if dc else {})}
     except Exception as exc:
         # what failed in words: the raw exception text can carry the account name
         result = {"ok": False, "error": await asyncio.to_thread(connection_error_message, credential["kind"],
-                                                                exc, target, certificates)}
+                                                                exc, target or ad_domain, certificates)}
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
-                        {"target": target, "ok": result["ok"]})
+                        {"target": target or ad_domain, "dc": result.get("dc"), "ok": result["ok"]})
     return result
 
 

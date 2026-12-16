@@ -87,6 +87,12 @@ async def ensure_schema(pool):
         """)
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS scan_requested boolean NOT NULL DEFAULT false")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_started_at timestamptz")
+        # a source names its domain (DCs from DNS SRV) or pins one DC (host); sources from v0.12.0 have a host.
+        # last_dc: the DC that answered last; usn_dc: the DC usn_cursor belongs to (uSNChanged is per DC)
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS domain text")
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_dc text")
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS usn_dc text")
+        await conn.execute("ALTER TABLE discovery_sources ALTER COLUMN host DROP NOT NULL")
         await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
         # certificates LDAPS trusts besides the image's public CAs: the internal CA the DCs' certificates chain
@@ -266,8 +272,10 @@ async def delete_trusted_certificate(certificate_id: UUID, db: asyncpg.Pool = De
 
 
 class SourceCreate(BaseModel):
+    """domain: the AD domain (example.com), its DCs found in DNS. host: one DC to pin, optional with a domain."""
     name: str = Field(min_length=1, max_length=255)
-    host: str = Field(min_length=1, max_length=255)
+    domain: str | None = Field(default=None, max_length=253)
+    host: str | None = Field(default=None, max_length=255)
     port: int = Field(default=636, ge=1, le=65535)
     credentialId: UUID
     baseDns: list[str] = Field(min_length=1, max_length=20)
@@ -276,6 +284,15 @@ class SourceCreate(BaseModel):
     scheduleMinutes: int = Field(default=60, ge=15, le=10080)
     staleDays: int = Field(default=90, ge=1, le=3650)
     enabled: bool = False
+
+
+def validate_source_target(body: "SourceCreate") -> None:
+    body.domain = (body.domain or "").strip().rstrip(".") or None
+    body.host = (body.host or "").strip() or None
+    if not body.domain and not body.host:
+        raise HTTPException(400, "Enter the AD domain (example.com) or a domain controller")
+    if body.domain and not discovery_trust.DOMAIN_NAME.fullmatch(body.domain):
+        raise HTTPException(400, "Enter the AD domain as a DNS name, e.g. example.com")
 
 
 def validate_ldap_filter(value: str | None) -> None:
@@ -301,6 +318,7 @@ async def list_sources(db: asyncpg.Pool = Depends(get_db),
 @router.post("/discovery/sources", status_code=201)
 async def create_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
                         user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    validate_source_target(body)
     validate_ldap_filter(body.ldapFilter)
     if any(not dn or len(dn) > 1024 for dn in body.baseDns):
         raise HTTPException(400, "baseDns contains an invalid DN")
@@ -310,18 +328,19 @@ async def create_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
         row = await conn.fetchrow("""
             INSERT INTO discovery_sources
                 (name, host, port, credential_id, base_dns, search_scope, ldap_filter,
-                 schedule_minutes, stale_days, enabled)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id
+                 schedule_minutes, stale_days, enabled, domain)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id
         """, body.name, body.host, body.port, body.credentialId, body.baseDns,
-            body.searchScope, body.ldapFilter, body.scheduleMinutes, body.staleDays, body.enabled)
+            body.searchScope, body.ldapFilter, body.scheduleMinutes, body.staleDays, body.enabled, body.domain)
         await log_audit(conn, user.id, "discovery_source.create", "discovery_source", str(row["id"]),
-                        {"name": body.name, "host": body.host, "enabled": body.enabled})
+                        {"name": body.name, "domain": body.domain, "host": body.host, "enabled": body.enabled})
     return {"id": str(row["id"])}
 
 
 @router.post("/discovery/sources/preview")
 async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
                          user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    validate_source_target(body)
     validate_ldap_filter(body.ldapFilter)
     async with db.acquire() as conn:
         credential = await conn.fetchrow("SELECT username, secret FROM discovery_credentials WHERE id = $1 AND kind = 'ad'",
@@ -333,18 +352,20 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
         password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
     except InvalidToken:
         raise HTTPException(503, "Discovery credential cannot be decrypted with the configured key") from None
-    source = {"host": body.host, "port": body.port, "base_dns": body.baseDns,
+    source = {"host": body.host, "domain": body.domain, "port": body.port, "base_dns": body.baseDns,
               "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
     try:
-        records, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True, trusted)
+        records, _, dc, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True,
+                                                    trusted)
     except Exception as exc:
         # what failed in words (DNS, port, certificate and its issuer, bind) - never the raw exception text
-        message = await asyncio.to_thread(discovery_trust.ldap_error_message, exc, body.host, body.port, trusted)
+        message = await asyncio.to_thread(discovery_trust.ldap_error_message, exc, body.host or body.domain,
+                                          body.port, trusted)
         raise HTTPException(502, f"AD preview failed: {message}") from None
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_source.preview", "discovery_source",
-                        details={"host": body.host, "count": len(records)})
-    return {"count": len(records), "sample": [{"hostname": r["hostname"], "fqdn": r["fqdn"]}
+                        details={"domain": body.domain, "host": body.host, "dc": dc, "count": len(records)})
+    return {"count": len(records), "dc": dc, "sample": [{"hostname": r["hostname"], "fqdn": r["fqdn"]}
                                                for r in records[:10]]}
 
 
@@ -401,65 +422,133 @@ def filetime(value) -> datetime | None:
         return None
 
 
+PAGE_SIZE = 500  # entries per page of an AD search (AD's MaxPageSize is 1000)
+
+
+def source_dcs(source: dict) -> list[str]:
+    """The domain controllers to try: the pinned host, or the domain's DCs from DNS SRV."""
+    if source.get("host"):
+        return [source["host"]]
+    return discovery_trust.domain_controllers(source["domain"])
+
+
+def ldap_bind(dc: str, port: int, username: str, password: str, trusted: str | None):
+    """An LDAPS connection to one DC, bound with the account. The DC's certificate must chain to the system CA list
+    or a trusted CA certificate and name the DC (the host name it was reached by)."""
+    import ldap3
+    server = ldap3.Server(dc, port=port, use_ssl=True, tls=discovery_trust.ldap_tls(trusted), connect_timeout=10)
+    check_ad_username(username)
+    return ldap3.Connection(server, user=username, password=password, authentication=ldap3.SIMPLE,
+                            auto_bind=True, receive_timeout=30, raise_exceptions=True)
+
+
+def stops_failover(error: Exception) -> bool:
+    """A failure every DC would answer the same way: the account (bind) or the request (base DN, filter). Trying
+    the next DC would only repeat it - and repeated wrong passwords can lock the account."""
+    from ldap3.core import exceptions as ldap_errors
+    if isinstance(error, (ldap_errors.LDAPBusyResult, ldap_errors.LDAPUnavailableResult)):
+        return False  # a DC that is shutting down or overloaded: the next one may answer
+    return isinstance(error, (ldap_errors.LDAPOperationResult, ldap_errors.LDAPBindError,
+                              ldap_errors.LDAPInvalidFilterError, ValueError))
+
+
+def no_dc_answered(failures: list[tuple[str, str]]) -> discovery_trust.DiscoveryConnectionError:
+    if len(failures) == 1:
+        return discovery_trust.DiscoveryConnectionError(failures[0][1])
+    shown = "; ".join(f"{dc}: {message}" for dc, message in failures[:3])
+    more = f"; {len(failures) - 3} more" if len(failures) > 3 else ""
+    return discovery_trust.DiscoveryConnectionError(f"no domain controller answered ({shown}{more})")
+
+
+def connect_any_dc(candidates: list[str], port: int, username: str, password: str, trusted: str | None,
+                   preferred: str | None = None, failures: list | None = None):
+    """Binds to the first DC that answers, the preferred one (the last that answered) first; a DC that is down,
+    unreachable or has a certificate problem is skipped. Returns (connection, dc)."""
+    failures = [] if failures is None else failures
+    ordered = sorted(candidates, key=lambda dc: dc != preferred) if preferred else candidates
+    for dc in ordered:
+        try:
+            return ldap_bind(dc, port, username, password, trusted), dc
+        except Exception as error:
+            if stops_failover(error):
+                raise
+            failures.append((dc, discovery_trust.ldap_error_message(error, dc, port, trusted)))
+    raise no_dc_answered(failures)
+
+
 def paged_entries(connection, base_dn: str, search_filter: str, scope, attributes: list[str]):
     """The entries under one base DN, page by page; a base DN that does not exist is named in the error."""
     from ldap3.core import exceptions as ldap_errors
     try:
         yield from connection.extend.standard.paged_search(base_dn, search_filter, scope, attributes=attributes,
-                                                           paged_size=500, generator=True)
+                                                           paged_size=PAGE_SIZE, generator=True)
     except ldap_errors.LDAPNoSuchObjectResult:
         raise discovery_trust.DiscoveryConnectionError(f"base DN not found: {base_dn}") from None
 
 
 def ldap_records(source: dict, username: str, password: str, full: bool,
-                 trusted: str | None = None) -> tuple[list[dict], int]:
-    """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key. The DC's certificate must
-    chain to the system CA list or a trusted certificate (`trusted`, PEM) and name the host."""
+                 trusted: str | None = None) -> tuple[list[dict], int, str, bool]:
+    """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key. Tries the source's DCs
+    in turn; a DC that fails before or during the search is skipped, so one DC that is down does not stop the scan.
+    uSNChanged is per DC: a delta scan runs only on the DC the cursor came from, any other DC gets a full scan.
+    Returns (records, highest uSNChanged, the DC that answered, whether it was a full scan)."""
     from uuid import UUID as ParsedUUID
 
     import ldap3
+    from ldap3.core import exceptions as ldap_errors
 
-    server = ldap3.Server(source["host"], port=source["port"], use_ssl=True,
-                          tls=discovery_trust.ldap_tls(trusted), connect_timeout=10)
-    check_ad_username(username)
-    connection = ldap3.Connection(server, user=username, password=password,
-                                  authentication=ldap3.SIMPLE, auto_bind=True,
-                                  receive_timeout=30, raise_exceptions=True)
-    base_filter = "(objectCategory=computer)"
-    if source["ldap_filter"]:
-        base_filter = f"(&{base_filter}{source['ldap_filter']})"
-    if not full and source["usn_cursor"] is not None:
-        base_filter = f"(&{base_filter}(uSNChanged>={int(source['usn_cursor']) + 1}))"
-    attributes = ["objectGUID", "dNSHostName", "cn", "operatingSystem", "operatingSystemVersion", "distinguishedName",
-                  "lastLogonTimestamp", "pwdLastSet", "uSNChanged"]
-    scope = ldap3.LEVEL if source["search_scope"] == "onelevel" else ldap3.SUBTREE
-    records: dict[str, dict] = {}
-    high_usn = int(source["usn_cursor"] or 0)
-    try:
-        for base_dn in source["base_dns"]:
-            for entry in paged_entries(connection, base_dn, base_filter, scope, attributes):
-                if entry.get("type") != "searchResEntry":
-                    continue
-                raw_guid = (entry.get("raw_attributes") or {}).get("objectGUID", [None])[0]
-                if not raw_guid:
-                    continue
-                guid = str(ParsedUUID(bytes_le=raw_guid))
-                attr = entry["attributes"]
-                def first(key):
-                    value = attr.get(key)
-                    return value[0] if isinstance(value, list) and value else value
-                usn = int(first("uSNChanged") or 0)
-                high_usn = max(high_usn, usn)
-                fqdn = str(first("dNSHostName") or "")
-                records[guid] = {"guid": guid, "hostname": str(first("cn") or fqdn.split(".")[0]),
-                                 "fqdn": fqdn or None, "os": first("operatingSystem"),
-                                 "os_version": first("operatingSystemVersion"),
-                                 "ou": first("distinguishedName"),
-                                 "last_logon": filetime(first("lastLogonTimestamp")),
-                                 "pwd_last_set": filetime(first("pwdLastSet")), "usn": usn}
-    finally:
-        connection.unbind()
-    return list(records.values()), high_usn
+    candidates = source_dcs(source)
+    cursor_dc = source.get("usn_dc") or source.get("host")
+    failures: list[tuple[str, str]] = []
+    remaining = list(candidates)
+    while remaining:
+        connection, dc = connect_any_dc(remaining, source["port"], username, password, trusted,
+                                        source.get("last_dc") or cursor_dc, failures)
+        remaining = [other for other in remaining if other != dc]
+        delta = not full and source["usn_cursor"] is not None and dc.lower() == (cursor_dc or "").lower()
+        base_filter = "(objectCategory=computer)"
+        if source["ldap_filter"]:
+            base_filter = f"(&{base_filter}{source['ldap_filter']})"
+        if delta:
+            base_filter = f"(&{base_filter}(uSNChanged>={int(source['usn_cursor']) + 1}))"
+        attributes = ["objectGUID", "dNSHostName", "cn", "operatingSystem", "operatingSystemVersion",
+                      "distinguishedName", "lastLogonTimestamp", "pwdLastSet", "uSNChanged"]
+        scope = ldap3.LEVEL if source["search_scope"] == "onelevel" else ldap3.SUBTREE
+        records: dict[str, dict] = {}
+        high_usn = int(source["usn_cursor"] or 0) if delta else 0
+        try:
+            for base_dn in source["base_dns"]:
+                for entry in paged_entries(connection, base_dn, base_filter, scope, attributes):
+                    if entry.get("type") != "searchResEntry":
+                        continue
+                    raw_guid = (entry.get("raw_attributes") or {}).get("objectGUID", [None])[0]
+                    if not raw_guid:
+                        continue
+                    guid = str(ParsedUUID(bytes_le=raw_guid))
+                    attr = entry["attributes"]
+                    def first(key):
+                        value = attr.get(key)
+                        return value[0] if isinstance(value, list) and value else value
+                    usn = int(first("uSNChanged") or 0)
+                    high_usn = max(high_usn, usn)
+                    fqdn = str(first("dNSHostName") or "")
+                    records[guid] = {"guid": guid, "hostname": str(first("cn") or fqdn.split(".")[0]),
+                                     "fqdn": fqdn or None, "os": first("operatingSystem"),
+                                     "os_version": first("operatingSystemVersion"),
+                                     "ou": first("distinguishedName"),
+                                     "last_logon": filetime(first("lastLogonTimestamp")),
+                                     "pwd_last_set": filetime(first("pwdLastSet")), "usn": usn}
+        except ldap_errors.LDAPCommunicationError as error:
+            # the DC went away during the search: the whole search again on the next DC
+            failures.append((dc, discovery_trust.ldap_error_message(error, dc, source["port"], trusted)))
+            continue
+        finally:
+            try:
+                connection.unbind()
+            except Exception:
+                pass
+        return list(records.values()), high_usn, dc, not delta
+    raise no_dc_answered(failures)
 
 
 @router.post("/discovery/sources/{source_id}/scan", status_code=202)
@@ -495,8 +584,8 @@ async def scan_source(pool, source_id: UUID):
                 "Discovery credential cannot be decrypted with the configured key") from None
         full = source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
         scan_started = datetime.now(timezone.utc)
-        records, high_usn = await asyncio.to_thread(ldap_records, source, credential["username"], password, full,
-                                                    trusted)
+        records, high_usn, dc, full = await asyncio.to_thread(ldap_records, source, credential["username"], password,
+                                                              full, trusted)
         async with pool.acquire() as conn, conn.transaction():
             for record in records:
                 await conn.execute("""
@@ -524,16 +613,16 @@ async def scan_source(pool, source_id: UUID):
                 """, source_id, scan_started)
             await conn.execute("""
                 UPDATE discovery_sources SET running = false, running_started_at = NULL,
-                    last_run_at = now(), last_error = NULL,
+                    last_run_at = now(), last_error = NULL, last_dc = $4, usn_dc = $4,
                     last_full_at = CASE WHEN $2 THEN now() ELSE last_full_at END,
-                    usn_cursor = GREATEST(COALESCE(usn_cursor, 0), $3)
+                    usn_cursor = CASE WHEN $2 THEN $3 ELSE GREATEST(COALESCE(usn_cursor, 0), $3) END
                  WHERE id = $1
-            """, source_id, full, high_usn)
+            """, source_id, full, high_usn, dc)
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
         # stored in words (DNS, port, certificate and its issuer, bind).
-        message = await asyncio.to_thread(discovery_trust.ldap_error_message, exc, source["host"], source["port"],
-                                          trusted)
+        message = await asyncio.to_thread(discovery_trust.ldap_error_message, exc,
+                                          source.get("host") or source.get("domain"), source["port"], trusted)
         async with pool.acquire() as conn:
             await conn.execute("""
                 UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),

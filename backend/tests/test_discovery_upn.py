@@ -44,7 +44,7 @@ def test_no_code_path_selects_ntlm():
     library in the dependencies."""
     from pathlib import Path
     backend = Path(__file__).resolve().parents[1]
-    for module in ("agentless_discovery.py", "client_push.py"):
+    for module in ("agentless_discovery.py", "client_push.py", "discovery_trust.py"):
         code = (backend / module).read_text().lower()
         for needle in ("ldap3.ntlm", 'transport="ntlm"', "import winrm", "requests_ntlm", "httpntlmauth"):
             assert needle not in code, (module, needle)

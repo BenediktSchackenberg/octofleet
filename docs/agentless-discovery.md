@@ -110,7 +110,8 @@ In **Settings → Discovery → Active Directory → Sources**:
 
 | Field | Example | Notes |
 |-------|---------|-------|
-| Domain controller | `dc01.example.com` | As in its certificate; one DC per source |
+| AD domain | `example.com` | The DCs are found in DNS (`_ldap._tcp.dc._msdcs.example.com`), as Windows and ConfigMgr's AD discovery find them |
+| Pin one domain controller | `dc01.example.com` | Optional: only this DC, by the name in its certificate. Sources from v0.12.0 have only this field and keep working |
 | AD read account | the account from step 2 | |
 | Base DNs | `OU=Workstations,DC=example,DC=com` | One per line; the domain (`DC=example,DC=com`) for everything |
 | Additional LDAP filter | `(operatingSystem=Windows*)` | Optional; always combined with `objectCategory=computer` |
@@ -127,12 +128,20 @@ and switch on **Scan on schedule** (or use **Scan now**, which works with the sc
 
 ### How a scan works
 
-Searches are paged (500 per page). Computers are identified by `objectGUID`. The first scan and
-one scan a day read everything and remove AD entries that are no longer in the source; the scans
-in between ask only for objects whose `uSNChanged` is above the last one seen. `uSNChanged` is
-counted per DC, so a source stays bound to its one DC: to read from another DC, add a new source
-(its first scan is a full scan) and delete the old one. The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden
-ones for review.
+Searches are paged (500 per page). Computers are identified by `objectGUID`. The domain's DCs are
+tried in SRV priority and weight order (RFC 2782), the one that answered last first. A DC that is
+unreachable, closes the TLS handshake, or has a certificate that is not trusted or does not name it
+is skipped, and the next one is tried; a DC that goes away during the search is skipped and the
+search starts again on the next. A failed bind, a missing base DN or a bad filter stop at once:
+every DC answers them alike, and repeated wrong passwords can lock the account. The source shows
+which DC answered (*answered by ...*).
+
+The first scan and one scan a day read everything and remove AD entries that are no longer in the
+source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
+`uSNChanged` is counted per DC, so the source remembers the DC its cursor came from: a delta scan
+runs only on that DC, and when another DC answers, that scan is a full scan and starts a new cursor.
+The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden ones for
+review.
 
 ### Troubleshooting
 
@@ -141,6 +150,9 @@ A failed Preview, account **Test** or scan says what failed (the scan's message 
 
 | Message | Cause and fix |
 |---------|---------------|
+| `no domain controllers found in DNS for <domain> (_ldap._tcp.dc._msdcs.<domain>)` | The domain name is wrong, or the server's DNS is not the domain's DNS: use the AD DNS servers, or pin a DC. |
+| `DNS lookup of _ldap._tcp.dc._msdcs.<domain> timed out / failed` | The server's resolver did not answer: check its DNS settings. |
+| `no domain controller answered (dc01: ...; dc02: ...)` | Every DC failed; the reason per DC follows the same rows as below. |
 | `<host> cannot be resolved (DNS)` | The backend container cannot resolve the name: use the FQDN, check the server's DNS. |
 | `LDAPS port 636 not reachable on <host>` | Firewall between server and DC, or LDAPS not listening. |
 | `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS` | The DC has no LDAPS certificate (step 3). |
@@ -154,8 +166,9 @@ A failed Preview, account **Test** or scan says what failed (the scan's message 
 | `Use user@domain ...; NTLM (EXAMPLE\user) is not supported` | Enter the account's UPN. |
 | `Discovery credential cannot be decrypted with the configured key` | `OCTOFLEET_DISCOVERY_KEY` changed; enter the password again with **Edit**. |
 
-The account **Test** connects to the host in *Test against (host)*; for an AD account that a
-source uses, the field may stay empty and the source's DC is tested.
+The account **Test** connects to the host in *Test against (host)*; for an AD account the field may
+stay empty: then the DCs of the account's domain (the part after `@`) are found in DNS, and the
+answer names the DC that answered.
 
 ## 4. Client push
 

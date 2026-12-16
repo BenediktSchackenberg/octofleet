@@ -9,6 +9,7 @@ A failed connection is described by what failed - DNS, the port, the TLS handsha
 issuer or names), the bind, the base DN - never by the raw exception text, which can carry a bind identity."""
 
 import os
+import random
 import re
 import socket
 import ssl
@@ -168,6 +169,53 @@ def diagnose_tls(host: str, port: int, trusted_pem: str | None, service: str = "
         return f"TLS handshake with {host}:{port} failed ({error.reason or 'SSL error'})"
     except OSError:
         return f"{service} connection to {host}:{port} failed"
+
+
+DOMAIN_NAME = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{1,63}$", re.IGNORECASE)
+
+
+def srv_order(records: list[tuple[int, int, str]], rng: random.Random | None = None) -> list[str]:
+    """SRV targets in the order to try them (RFC 2782): lowest priority first; within a priority a weighted random
+    order, so the load spreads over the DCs as with Windows clients."""
+    rng = rng or random.Random()
+    ordered: list[str] = []
+    for priority in sorted({priority for priority, _, _ in records}):
+        group = [(weight, target) for p, weight, target in records if p == priority]
+        while group:
+            total = sum(weight for weight, _ in group)
+            pick = rng.uniform(0, total) if total else 0
+            index = 0
+            if total:
+                running = 0
+                for index, (weight, _) in enumerate(group):
+                    running += weight
+                    if running >= pick:
+                        break
+            else:
+                index = rng.randrange(len(group))
+            ordered.append(group.pop(index)[1])
+    return list(dict.fromkeys(ordered))
+
+
+def domain_controllers(domain: str, timeout: float = 5.0) -> list[str]:
+    """The domain controllers of an AD domain from DNS, as Windows and ConfigMgr's AD discovery find them:
+    the SRV records _ldap._tcp.dc._msdcs.<domain>, in the order to try them."""
+    import dns.exception
+    import dns.resolver
+    name = f"_ldap._tcp.dc._msdcs.{domain}"
+    try:
+        answer = dns.resolver.resolve(name, "SRV", lifetime=timeout)
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        raise DiscoveryConnectionError(f"no domain controllers found in DNS for {domain} ({name})") from None
+    except dns.exception.Timeout:
+        raise DiscoveryConnectionError(f"DNS lookup of {name} timed out") from None
+    except dns.exception.DNSException:
+        raise DiscoveryConnectionError(f"DNS lookup of {name} failed") from None
+    records = [(record.priority, record.weight, str(record.target).rstrip(".")) for record in answer
+               if str(record.target) not in (".", "")]
+    if not records:
+        raise DiscoveryConnectionError(f"no domain controllers found in DNS for {domain} ({name})")
+    return srv_order(records)
 
 
 def bind_failure(text: str) -> str:

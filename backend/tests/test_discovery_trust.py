@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 import agentless_discovery
+import client_push
 import discovery_trust
 
 NOW = datetime.now(timezone.utc)
@@ -83,6 +84,23 @@ def ber_message_id(data: bytes) -> int:
     return int.from_bytes(data[position + 2:position + 2 + size], "big")
 
 
+def ldap_message(data: bytes) -> tuple[int, int]:
+    """(message ID, protocol operation tag) of an LDAP message."""
+    position = 1
+    length = data[position]
+    position += 1 + (length & 0x7F if length & 0x80 else 0)
+    size = data[position + 1]
+    message_id = int.from_bytes(data[position + 2:position + 2 + size], "big")
+    return message_id, data[position + 2 + size]
+
+
+def ldap_result(message_id: int, operation: int) -> bytes:
+    """A success result (BindResponse 0x61, SearchResultDone 0x65)."""
+    body = b"\x0a\x01\x00\x04\x00\x04\x00"
+    content = b"\x02\x01" + bytes([message_id]) + bytes([operation, len(body)]) + body
+    return b"\x30" + bytes([len(content)]) + content
+
+
 def bind_response(message_id: int) -> bytes:
     """BindResponse: invalidCredentials (49) with AD's diagnostic message for a wrong password (data 52e)."""
     diagnostic = b"80090308: LdapErr: DSID-0C09044E, comment: AcceptSecurityContext error, data 52e, v4f7c\x00"
@@ -94,14 +112,16 @@ def bind_response(message_id: int) -> bytes:
 
 
 class Server:
-    """A TLS server on 127.0.0.1 in a thread: mode 'ldap' answers binds with invalid credentials, 'reset' closes
+    """A TLS server on 127.0.0.1 in a thread: mode 'ldap' refuses binds (invalid credentials), 'ldap-ok'
+    accepts binds and answers searches with no entries, 'reset' closes
     the connection before the handshake."""
 
-    def __init__(self, mode: str, cert_files=None):
+    def __init__(self, mode: str, cert_files=None, address: str = "127.0.0.1", port: int = 0):
         self.mode = mode
+        self.connections = 0
         self.listener = socket.socket()
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.listener.bind(("127.0.0.1", 0))
+        self.listener.bind((address, port))
         self.listener.listen(8)
         self.port = self.listener.getsockname()[1]
         self.context = None
@@ -118,6 +138,7 @@ class Server:
                 connection, _ = self.listener.accept()
             except OSError:
                 return
+            self.connections += 1
             threading.Thread(target=self.handle, args=(connection,), daemon=True).start()
 
     def handle(self, connection):
@@ -129,7 +150,17 @@ class Server:
                 return
             with self.context.wrap_socket(connection, server_side=True) as tls:
                 tls.settimeout(5)
-                if self.mode == "ldap":
+                if self.mode == "ldap-ok":
+                    while True:
+                        data = tls.recv(65536)
+                        if not data:
+                            return
+                        message_id, operation = ldap_message(data)
+                        if operation in (0x60, 0x63):  # bind, search: success, no entries
+                            tls.sendall(ldap_result(message_id, operation + 1 if operation == 0x60 else 0x65))
+                        else:
+                            return
+                elif self.mode == "ldap":
                     while True:
                         data = tls.recv(65536)
                         if not data:
@@ -282,3 +313,143 @@ def test_a_message_never_carries_the_account_name():
 def test_an_ntlm_name_says_so():
     error = failure(agentless_discovery.ldap_records, ldap_source(636), "EXAMPLE\\svc-octofleet", "x", True)
     assert "NTLM (EXAMPLE\\user) is not supported" in message(error)
+
+
+# --- the domain's DCs from DNS SRV, one DC after another ---------------------------------------------------------
+
+def test_srv_order_lowest_priority_first_then_by_weight():
+    import random
+    records = [(10, 0, "dc03.example.com"), (0, 100, "dc01.example.com"), (0, 0, "dc02.example.com")]
+    for seed in range(20):
+        order = discovery_trust.srv_order(records, random.Random(seed))
+        assert order[-1] == "dc03.example.com" and set(order[:2]) == {"dc01.example.com", "dc02.example.com"}
+    firsts = [discovery_trust.srv_order(records, random.Random(seed))[0] for seed in range(200)]
+    assert firsts.count("dc01.example.com") > 190  # weight 100 against 0
+
+
+class Srv:
+    def __init__(self, priority, weight, target):
+        self.priority, self.weight, self.target = priority, weight, target
+
+
+def test_domain_controllers_from_dns_srv(monkeypatch):
+    import dns.resolver
+    asked = []
+
+    def resolve(name, kind, lifetime):
+        asked.append((name, kind))
+        if name.endswith("example.com"):
+            return [Srv(0, 100, "dc01.example.com."), Srv(0, 100, "dc02.example.com.")]
+        raise dns.resolver.NXDOMAIN()
+    monkeypatch.setattr(dns.resolver, "resolve", resolve)
+    assert sorted(discovery_trust.domain_controllers("example.com")) == ["dc01.example.com", "dc02.example.com"]
+    assert asked == [("_ldap._tcp.dc._msdcs.example.com", "SRV")]
+    with pytest.raises(discovery_trust.DiscoveryConnectionError) as missing:
+        discovery_trust.domain_controllers("example.invalid")
+    assert str(missing.value) == ("no domain controllers found in DNS for example.invalid "
+                                  "(_ldap._tcp.dc._msdcs.example.invalid)")
+
+
+def domain_source(port: int, **extra) -> dict:
+    return {"host": None, "domain": "example.com", "port": port, "base_dns": ["DC=example,DC=com"],
+            "search_scope": "subtree", "ldap_filter": None, "usn_cursor": None, **extra}
+
+
+def free_port() -> int:
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
+
+
+def test_a_dc_that_is_down_is_skipped(pki, monkeypatch):
+    port = free_port()
+    server = Server("ldap-ok", pki["files"]["good"], port=port)
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: ["127.0.0.2", "localhost"])
+    try:
+        records, high_usn, dc, full = agentless_discovery.ldap_records(
+            domain_source(port), "svc-octofleet@example.com", "x", True, pki["ca"])
+        assert (records, high_usn, dc, full) == ([], 0, "localhost", True)
+    finally:
+        server.close()
+
+
+def test_a_dc_whose_certificate_names_another_host_is_skipped(pki, monkeypatch):
+    port = free_port()
+    wrong = Server("ldap-ok", pki["files"]["other"], address="127.0.0.2", port=port)
+    right = Server("ldap-ok", pki["files"]["good"], port=port)
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: ["127.0.0.2", "localhost"])
+    try:
+        _, _, dc, _ = agentless_discovery.ldap_records(domain_source(port), "svc-octofleet@example.com", "x",
+                                                       True, pki["ca"])
+        assert dc == "localhost" and wrong.connections >= 1
+    finally:
+        wrong.close()
+        right.close()
+
+
+def test_no_dc_answers(monkeypatch):
+    port = free_port()
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: ["127.0.0.2", "127.0.0.3"])
+    error = failure(agentless_discovery.ldap_records, domain_source(port), "svc-octofleet@example.com", "x", True)
+    assert discovery_trust.ldap_error_message(error, None, port, None) == (
+        f"no domain controller answered (127.0.0.2: LDAPS port {port} not reachable on 127.0.0.2; "
+        f"127.0.0.3: LDAPS port {port} not reachable on 127.0.0.3)")
+
+
+def test_invalid_credentials_do_not_try_the_next_dc(pki, monkeypatch):
+    port = free_port()
+    first = Server("ldap", pki["files"]["good"], port=port)
+    second = Server("ldap-ok", pki["files"]["other"], address="127.0.0.2", port=port)
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: ["localhost", "127.0.0.2"])
+    try:
+        error = failure(agentless_discovery.ldap_records, domain_source(port), "svc-octofleet@example.com", "x",
+                        True, pki["ca"])
+        assert discovery_trust.ldap_error_message(error, None, port, pki["ca"]) == "bind failed: invalid credentials"
+        assert second.connections == 0  # another wrong password on another DC could lock the account
+    finally:
+        first.close()
+        second.close()
+
+
+def test_delta_scan_only_on_the_dc_of_the_cursor(pki, monkeypatch):
+    port = free_port()
+    server = Server("ldap-ok", pki["files"]["good"], port=port)
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: ["localhost"])
+    try:
+        same = domain_source(port, usn_cursor=100, usn_dc="localhost", last_dc="localhost")
+        assert agentless_discovery.ldap_records(same, "svc-octofleet@example.com", "x", False, pki["ca"])[1:] == \
+            (100, "localhost", False)
+        # the cursor came from another DC: uSNChanged differs between DCs, so this DC gets a full scan
+        other = domain_source(port, usn_cursor=100, usn_dc="dc02.example.com", last_dc="dc02.example.com")
+        assert agentless_discovery.ldap_records(other, "svc-octofleet@example.com", "x", False, pki["ca"])[1:] == \
+            (0, "localhost", True)
+    finally:
+        server.close()
+
+
+def test_pinned_dc_of_a_source_from_before(pki):
+    """A source from v0.12.0 has a host and no domain: it keeps using that DC; its cursor belongs to it."""
+    server = Server("ldap-ok", pki["files"]["good"])
+    try:
+        legacy = {"host": "localhost", "port": server.port, "base_dns": ["DC=example,DC=com"],
+                  "search_scope": "subtree", "ldap_filter": None, "usn_cursor": 7}
+        assert agentless_discovery.ldap_records(legacy, "svc-octofleet@example.com", "x", False, pki["ca"])[1:] == \
+            (7, "localhost", False)
+    finally:
+        server.close()
+
+
+def test_ad_account_test_without_host_uses_the_domain_dcs(pki, monkeypatch):
+    port = free_port()
+    server = Server("ldap-ok", pki["files"]["good"], port=port)
+    looked_up = []
+    monkeypatch.setattr(discovery_trust, "domain_controllers", lambda domain: looked_up.append(domain) or
+                        ["127.0.0.2", "localhost"])
+    monkeypatch.setattr(client_push, "LDAPS_PORT", port)
+    try:
+        dc = client_push.test_connection("ad", None, "svc-octofleet@example.com", "x", None, pki["ca"], "example.com")
+        assert dc == "localhost" and looked_up == ["example.com"]
+    finally:
+        server.close()

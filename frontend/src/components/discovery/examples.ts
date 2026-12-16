@@ -1,6 +1,7 @@
 /** The grey examples (placeholders) of the discovery forms: invented names, the same in every language. */
 export const EXAMPLES = {
   dc: "dc01.example.com",
+  domain: "example.com",
   upn: "svc-octofleet@example.com",
   sshUser: "octo-install",
   scope: "*.example.com",

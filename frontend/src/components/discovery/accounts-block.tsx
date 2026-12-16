@@ -64,12 +64,12 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
   const test = async (account: Account) => {
     setTesting(account.id);
     setTestResult(null);
-    const result = await apiClient.richPost<{ ok: boolean; error?: string }>(
+    const result = await apiClient.richPost<{ ok: boolean; error?: string; dc?: string }>(
       `/discovery/credentials/${account.id}/test`, { target: testTarget.trim() || null }, { showErrorToast: false });
     setTesting(null);
     if (!result.ok || !result.data) setTestResult({ ok: false, text: `${account.name}: ${result.error ?? ""}` });
     else setTestResult(result.data.ok
-      ? { ok: true, text: `${account.name}: ${d("testPassed")}` }
+      ? { ok: true, text: `${account.name}: ${d("testPassed")}${result.data.dc ? ` (${d("answeredBy", { dc: result.data.dc })})` : ""}` }
       : { ok: false, text: `${account.name}: ${d("testFailed")} - ${result.data.error ?? ""}` });
   };
   const remove = async (account: Account) => {

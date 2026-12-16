@@ -98,3 +98,23 @@ def test_preview_says_what_failed(account):
         "name": "preview", "host": "dc01.invalid", "credentialId": account, "baseDns": ["DC=example,DC=com"]})
     assert r.status_code == 502, r.text
     assert r.json()["detail"] == "AD preview failed: dc01.invalid cannot be resolved (DNS)"
+
+
+def test_preview_by_domain_names_the_dns_lookup(account):
+    """A source names its AD domain; its DCs come from DNS SRV, and a domain without them says so."""
+    r = requests.post(f"{BASE}/sources/preview", headers=HEADERS, timeout=60, json={
+        "name": "preview", "domain": "example.invalid", "credentialId": account, "baseDns": ["DC=example,DC=com"]})
+    assert r.status_code == 502, r.text
+    assert r.json()["detail"].startswith("AD preview failed: ")
+    assert "_ldap._tcp.dc._msdcs.example.invalid" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("target, reason", [
+    ({}, "Enter the AD domain (example.com) or a domain controller"),
+    ({"domain": "not a domain"}, "Enter the AD domain as a DNS name"),
+])
+def test_a_source_needs_a_domain_or_a_dc(account, target, reason):
+    r = requests.post(f"{BASE}/sources", headers=HEADERS, timeout=10, json={
+        "name": "no target", "credentialId": account, "baseDns": ["DC=example,DC=com"], **target})
+    assert r.status_code == 400, r.text
+    assert reason in r.json()["detail"]

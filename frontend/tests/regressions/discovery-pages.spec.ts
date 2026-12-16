@@ -7,7 +7,8 @@ import { test, expect, type Route } from '@playwright/test';
 const user = { id: 'review-user', username: 'review', is_active: true, is_superuser: true, roles: ['admin'] };
 const account = { id: '00000000-0000-0000-0000-0000000000a1', name: 'AD read account', kind: 'ad',
   username: 'svc-octofleet@example.com', scope: null };
-const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example domain', host: 'dc01.example.com',
+const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example domain', domain: 'example.com', host: null,
+  last_dc: 'dc02.example.com',
   base_dns: ['OU=Workstations,DC=example,DC=com'], enabled: true, running: false,
   last_run_at: '2026-12-15T08:00:00Z',
   last_error: 'dc01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS' };
@@ -73,7 +74,9 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-ad').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
   await expect(page.getByTestId('discovery-ad').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
   await expect(page.getByTestId('discovery-push').getByLabel('Username')).toHaveAttribute('placeholder', 'octo-install');
-  await expect(page.getByLabel('Domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
+  await expect(page.getByLabel('AD domain')).toHaveAttribute('placeholder', 'example.com');
+  await expect(page.getByLabel('Pin one domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
+  await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
   await expect(page.getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');

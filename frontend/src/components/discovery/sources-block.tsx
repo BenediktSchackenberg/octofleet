@@ -15,7 +15,8 @@ import { SUBHEADING, type Account } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 
-export type Source = { id: string; name: string; host: string; base_dns: string[]; enabled: boolean;
+export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
+  base_dns: string[]; enabled: boolean;
   last_run_at: string | null; last_error: string | null; running: boolean };
 
 /**
@@ -28,6 +29,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [name, setName] = useState("");
+  const [domain, setDomain] = useState("");
   const [host, setHost] = useState("");
   const [baseDns, setBaseDns] = useState("");
   const [credentialId, setCredentialId] = useState("");
@@ -42,7 +44,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const adAccounts = accounts.filter((account) => account.kind === "ad");
 
   const body = () => ({
-    name: name.trim() || "Preview", host: host.trim(), credentialId,
+    name: name.trim() || "Preview", domain: domain.trim() || null, host: host.trim() || null, credentialId,
     baseDns: baseDns.split(/\n+/).map((dn) => dn.trim()).filter(Boolean),
     ldapFilter: ldapFilter.trim() || null, searchScope, scheduleMinutes: Number(scheduleMinutes),
     staleDays: Number(staleDays), enabled,
@@ -50,17 +52,18 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const runPreview = async () => {
     setBusy(true);
     setPreview(null);
-    const result = await apiClient.richPost<{ count: number; sample: { hostname: string | null; fqdn: string | null }[] }>(
+    const result = await apiClient.richPost<{ count: number; dc: string; sample: { hostname: string | null; fqdn: string | null }[] }>(
       "/discovery/sources/preview", body(), { showErrorToast: false });
     setBusy(false);
     if (!result.ok || !result.data) { setPreview({ ok: false, text: result.error ?? "" }); return; }
     const names = result.data.sample.slice(0, 5).map((s) => s.fqdn || s.hostname).filter(Boolean).join(", ");
-    setPreview({ ok: true, text: d("previewFound", { count: result.data.count }) + (names ? ` - ${names}` : "") });
+    setPreview({ ok: true, text: d("previewFound", { count: result.data.count }) + ` (${d("answeredBy", { dc: result.data.dc })})`
+      + (names ? ` - ${names}` : "") });
   };
   const create = async () => {
     const result = await apiClient.richPost("/discovery/sources", body(), { showErrorToast: false });
     if (!result.ok) { setSaveError(result.error); return; }
-    setName(""); setHost(""); setBaseDns(""); setLdapFilter(""); setEnabled(false); setPreview(null); setSaveError(null);
+    setName(""); setDomain(""); setHost(""); setBaseDns(""); setLdapFilter(""); setEnabled(false); setPreview(null); setSaveError(null);
     await onChanged();
   };
   const toggle = async (source: Source) => {
@@ -74,7 +77,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
     if (await apiClient.delete(`/discovery/sources/${source.id}`)) await onChanged();
   };
 
-  const ready = host.trim() && baseDns.trim() && credentialId;
+  const ready = (domain.trim() || host.trim()) && baseDns.trim() && credentialId;
   return (
     <div data-testid="discovery-sources">
       <h3 className={SUBHEADING}>{d("adSources")}</h3>
@@ -82,7 +85,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
       <LoadedList list={sources} empty={d("noSources")} testId="discovery-sources">{(items) => (
         <Table>
           <TableHeader><TableRow>
-            <TableHead>{d("name")}</TableHead><TableHead>{d("dcHost")}</TableHead>
+            <TableHead>{d("name")}</TableHead><TableHead>{d("domainColumn")}</TableHead>
             <TableHead>{d("baseDnsColumn")}</TableHead><TableHead>{d("state")}</TableHead>
             <TableHead>{d("lastScan")}</TableHead>
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
@@ -91,7 +94,12 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
             {items.map((source) => (
               <TableRow key={source.id} data-testid={`discovery-source-${source.id}`}>
                 <TableCell className="font-medium">{source.name}</TableCell>
-                <TableCell className="font-mono text-xs">{source.host}</TableCell>
+                <TableCell className="font-mono text-xs">
+                  <div>{source.domain ?? source.host}</div>
+                  {source.domain && source.host && <div className="text-muted-foreground">{d("pinnedDc", { dc: source.host })}</div>}
+                  {source.last_dc && <div className="text-muted-foreground" data-testid="discovery-source-dc">
+                    {d("answeredBy", { dc: source.last_dc })}</div>}
+                </TableCell>
                 <TableCell className="max-w-72 font-mono text-xs">
                   {source.base_dns.map((dn) => <div key={dn} className="truncate" title={dn}>{dn}</div>)}</TableCell>
                 <TableCell>{source.running ? <StateText tone="warn">{d("running")}</StateText>
@@ -125,7 +133,12 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
               <Input id="discovery-source-name" value={name} maxLength={255} placeholder={d("ex.sourceName")}
                 onChange={(e) => setName(e.target.value)} />
             </FormField>
-            <FormField label={d("dcHost")} htmlFor="discovery-source-host" required help={d("dcHostHelp")} className="w-80">
+            <FormField label={d("domain")} htmlFor="discovery-source-domain" required={!host.trim()} help={d("domainHelp")}
+              className="w-72">
+              <Input id="discovery-source-domain" value={domain} placeholder={EXAMPLES.domain}
+                onChange={(e) => setDomain(e.target.value)} />
+            </FormField>
+            <FormField label={d("dcHost")} htmlFor="discovery-source-host" help={d("dcHostHelp")} className="w-80">
               <Input id="discovery-source-host" value={host} placeholder={EXAMPLES.dc} onChange={(e) => setHost(e.target.value)} />
             </FormField>
             <FormField label={d("readAccount")} htmlFor="discovery-source-account" required help={adAccounts.length ? undefined : d("noAdAccount")}
