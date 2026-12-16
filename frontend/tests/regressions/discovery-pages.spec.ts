@@ -106,66 +106,94 @@ async function mockApi(page: import('@playwright/test').Page) {
 const backLink = (page: import('@playwright/test').Page) =>
   page.getByRole('main').getByRole('link', { name: 'Settings', exact: true }).first();
 
-test('discovery settings: back link, sections, examples, readable last error', async ({ page }) => {
+test('discovery settings: an overview with one card per method that fits 1280x800, Configure opens each page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: [
+    { method: `ad:${source.id}`, sourceId: source.id, name: 'Example domain', lastRunAt: '2026-12-16T08:00:00Z', lastOkAt: '2026-12-15T08:00:00Z',
+      ok: false, counts: { computers: 58, full: true, dc: 'dc02.example.com', new: 3, removed: 1 }, failures: 1, lastErrorAt: '2026-12-16T08:00:00Z',
+      lastError: 'dc01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS (a domain controller needs one)' }] }));
   await page.goto('/settings/discovery');
   await expect(page.getByRole('heading', { level: 1, name: 'Discovery settings' })).toBeVisible();
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
-  // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Status', 'Reference data', 'Rules and exceptions', 'Devices no longer found', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
-  // the snapshot in use, and why: the sync failed
-  await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
-    /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
-  await expect(page.getByTestId('discovery-data-eol-source')).toHaveText(/^From endoflife\.date, synced .* \(288 entries\)\.$/);
-  await expect(page.getByTestId('discovery-eol-summary')).toHaveText('1 dates set by an admin');
-  await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
-  await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
-  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Trusted host keys', 'Agents removed or lost', 'Agent installations']);
+  const cards = page.getByTestId('discovery-overview').getByRole('heading', { level: 2 });
+  await expect(cards).toHaveText(['Active Directory', 'Passive neighbor discovery', 'Active subnet probe', 'Client push',
+    'Reference data', 'Rules and exceptions']);
+  // on/off, a one-line result, at most one problem line per card
+  await expect(page.getByTestId('discovery-card-ad-state')).toHaveText('On');
+  await expect(page.getByTestId('discovery-card-ad-result')).toHaveText('58 computers (full scan) from dc02.example.com - 3 new, 1 removed');
+  await expect(page.getByTestId('discovery-card-ad-problem')).toHaveText('AD source Example domain: last run failed');
+  await expect(page.getByTestId('discovery-card-ad-problem')).not.toContainText('TLS handshake');
+  await expect(page.getByTestId('discovery-card-probe-state')).toHaveText('Off');
+  await expect(page.getByTestId('discovery-card-push-result')).toHaveText('Linux over SSH; Windows agents: enrollment token');
+  await expect(page.getByTestId('discovery-card-reference-result')).toHaveText('MAC vendors: bundled snapshot - OS end of life: synced');
+  await expect(page.getByTestId('discovery-card-reference-problem')).toHaveText('The last sync failed - the data in use is older');
+  await expect(page.getByTestId('discovery-eol-summary')).toHaveText(' - 1 dates set by an admin');
+  // the cards fit one screen: the last one ends above the fold, its Configure in view
+  const last = await page.getByTestId('discovery-card-rules').boundingBox();
+  expect(last!.y + last!.height).toBeLessThanOrEqual(800);
+  await expect(page.getByTestId('discovery-card-rules-configure')).toBeInViewport();
+  for (const [card, path, title] of [['ad', '/settings/discovery/ad', 'Active Directory'],
+    ['neighbors', '/settings/discovery/neighbors', 'Passive neighbor discovery'], ['probe', '/settings/discovery/probe', 'Active subnet probe'],
+    ['push', '/settings/discovery/push', 'Client push'], ['reference', '/settings/discovery/reference', 'Reference data'],
+    ['rules', '/settings/discovery/rules', 'Classification rules']]) {
+    await expect(page.getByTestId(`discovery-card-${card}-configure`)).toHaveAttribute('href', path);
+    await page.getByTestId(`discovery-card-${card}-configure`).click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Discovery settings', exact: true }).first())
+      .toHaveAttribute('href', '/settings/discovery');
+    await page.goBack();
+  }
+});
+
+test('client push page: which way to install agents first, the same in one line before an account is added, no "untested"', async ({ page }) => {
+  await page.goto('/settings/discovery/push');
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toHaveText('Which way to install agents');
   // Linux push is no longer marked untested; Windows push stays unavailable
   await expect(page.getByTestId('discovery-push')).not.toContainText('not yet tested');
   await expect(page.getByTestId('discovery-push')).toContainText('Windows push is not available');
-  // the Client push section starts with which way to install agents; the account form repeats it in one line
   const ways = page.getByTestId('discovery-install-ways');
-  await expect(ways.getByRole('heading')).toHaveText('Which way to install agents');
   await expect(ways.getByTestId('discovery-install-ways-few')).toContainText('A few hosts, by hand');
   await expect(ways.getByTestId('discovery-install-ways-tool')).toContainText('Ansible, Puppet, Salt, Intune, ConfigMgr, GPO or cloud-init');
   await expect(ways.getByTestId('discovery-install-ways-push')).toContainText('Never worth preparing hosts one by one');
   // two columns of sentences: they wrap, nothing is cut off at 1280 px
   await page.setViewportSize({ width: 1280, height: 800 });
   expect(await ways.locator('table').evaluate((table) => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
-  const firstBox = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
-  expect(await firstBox('discovery-install-ways')).toBeLessThan(await firstBox('discovery-ssh-accounts'));
-  // Add sits in the section's header, next to its table; the form is a dialog, not at the page's end
-  const add = page.getByTestId('discovery-ssh-account-add');
-  expect((await add.boundingBox())!.y).toBeLessThan(await firstBox('discovery-ssh-accounts') + 40);
-  await add.click();
-  await expect(page.getByRole('dialog', { name: 'Add SSH account' })).toBeVisible();
-  const hint = page.getByTestId('discovery-ssh-account-form').getByTestId('discovery-install-ways-hint');
+  const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+  expect(await top('discovery-install-ways')).toBeLessThan(await top('discovery-push-accounts'));
+  // before anyone opens the account form
+  await expect(page.getByTestId('discovery-ssh-account-form')).toHaveCount(0);
+  const hint = page.getByTestId('discovery-push-accounts').getByTestId('discovery-install-ways-hint');
   await expect(hint).toContainText('Client push pays off only when an account already exists on the targets');
+  expect(await top('discovery-install-ways-hint')).toBeLessThan(await top('discovery-ssh-account-add'));
   await hint.getByRole('link', { name: 'Which way to install agents' }).click();
-  await expect(page).toHaveURL(/#discovery-install-ways$/);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
+  await expect(page).toHaveURL(/\/settings\/discovery\/push#discovery-install-ways$/);
+});
+
+test('discovery settings: the sub-pages - forms closed until Add, one sentence of help, examples, the full AD error on its source', async ({ page }) => {
+  await page.goto('/settings/discovery/ad');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Sources', 'Read accounts', 'Trusted certificates', 'Status']);
+  await expect(page.getByText('not yet tested against a real domain')).toHaveCount(0);
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
-  await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
-  await expect(page.getByTestId('discovery-ad').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
+  await expect(page.getByTestId('discovery-ad-accounts').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
+  // every "Add ..." form stays closed until its button
+  await expect(page.getByTestId('discovery-source-form')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-ad-account-form')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-certificate-form')).toHaveCount(0);
   await page.getByTestId('discovery-ad-account-add').click();
-  await expect(page.getByTestId('discovery-ad-account-form').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
-  await page.keyboard.press('Escape');
-  await page.getByTestId('discovery-ssh-account-add').click();
-  await expect(page.getByTestId('discovery-ssh-account-form').getByLabel('Username')).toHaveAttribute('placeholder', 'octofleet-push');
-  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('discovery-ad-accounts').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
+  await page.getByTestId('discovery-source-add').click();
   await expect(page.getByLabel('AD domain')).toHaveAttribute('placeholder', 'example.com');
   await expect(page.getByLabel('Pin one domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
-  await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
-  await expect(page.locator('section[data-testid="discovery-probes"]').getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
+  await page.getByTestId('discovery-source-form').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByTestId('discovery-source-form')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
   await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div')).toHaveText(
     ['58 computers - full scan, 10 s', 'dc02.example.com - 3 new, 1 removed']);
+  // the full error in one place: the source row (with the no-CA docs link and the skipped DC)
   await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
-  // a skipped DC is named with its reason; a DC without a certificate links the no-CA way (docs section (c))
   await expect(page.getByTestId(`discovery-source-skipped-${source.id}`)).toContainText('skipped: dc03.example.com');
   // R6-5: on a line of its own under the row, the table's width, at the table's type size - not in the domain column
   const skipped = await page.getByTestId(`discovery-source-skipped-${source.id}`).evaluate((list) => {
@@ -179,12 +207,46 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-source-error').getByTestId('discovery-no-ca-docs')).toHaveAttribute(
     'href', /discovery\/ldaps\.md#c-no-ca-a-self-signed-certificate-per-dc$/);
   await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
-  await expect(page.getByText('No groups yet.', { exact: false })).toBeVisible();
+
+  await page.goto('/settings/discovery/push');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Which way to install agents', 'Client push',
+    'Installation accounts (SSH)', 'Known hosts and host CAs', 'Agent installations']);
+  await expect(page.getByTestId('discovery-push-experimental')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
+  await page.getByTestId('discovery-ssh-account-add').click();
+  await expect(page.getByTestId('discovery-push-accounts').getByLabel('Username')).toHaveAttribute('placeholder', 'octofleet-push');
+
+  await page.goto('/settings/discovery/probe');
+  // the firewall/IDS warning once, as one callout
+  await expect(page.getByText(/intrusion detection system/)).toHaveCount(1);
+  await expect(page.getByTestId('discovery-scan-warning')).toBeVisible();
   await expect(page.getByText('No probes yet.')).toBeVisible();
+  await expect(page.getByTestId('discovery-probe-form')).toHaveCount(0);
+  await page.getByTestId('discovery-probe-add').click();
+  await expect(page.getByTestId('discovery-probe-form').getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
+
+  await page.goto('/settings/discovery/neighbors');
+  await expect(page.getByText('No groups yet.', { exact: false })).toBeVisible();
+
+  await page.goto('/settings/discovery/reference');
+  await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
+    /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
+  await expect(page.getByTestId('discovery-data-eol-source')).toHaveText(/^From endoflife\.date, synced .* \(288 entries\)\.$/);
+});
+
+test('discovery settings: old links to sections of the long page land on the page each moved to', async ({ page }) => {
+  for (const [anchor, path] of [['#discovery-push', '/settings/discovery/push'], ['#discovery-probes', '/settings/discovery/probe'],
+    ['#discovery-ad', '/settings/discovery/ad'], ['#discovery-neighbors', '/settings/discovery/neighbors'],
+    ['#discovery-data', '/settings/discovery/reference'], ['#discovery-misses', '/settings/discovery/rules#discovery-misses'],
+    ['#discovery-eol', '/settings/discovery/eol'], ['#discovery-ignore-rules', '/settings/discovery/ignore']]) {
+    await page.goto(`/settings/discovery${anchor}`);
+    await expect(page).toHaveURL(new RegExp(`${path.replace(/[/#]/g, (c) => `\\${c}`)}$`));
+    if (anchor === '#discovery-misses') await expect(page.getByTestId('discovery-misses')).toBeVisible();
+  }
 });
 
 test('discovery account edit keeps the password when the field stays empty', async ({ page }) => {
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');
   await page.getByRole('button', { name: `Edit ${account.name}` }).click();
   await expect(page.getByText('Leave empty to keep the stored password.')).toBeVisible();
   await page.getByTestId('discovery-ad').getByLabel('Name').first().fill('AD reader');
@@ -193,7 +255,7 @@ test('discovery account edit keeps the password when the field stays empty', asy
 });
 
 test('an AD source can be edited in full', async ({ page }) => {
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');
   await page.getByTestId(`discovery-source-${source.id}`).getByRole('button', { name: `Edit ${source.name}` }).click();
   const form = page.getByTestId('discovery-source-form');
   await expect(form.getByRole('heading', { name: `Edit source ${source.name}` })).toBeVisible();
@@ -234,7 +296,7 @@ test('discovered: old URLs land on the one list with their filter, configuration
   await expect(page.getByTestId('discovered-empty')).toHaveText(/No device without an agent found yet/);
   // nothing configurable on the list: no account picker, no manual target - those are in Settings -> Discovery
   await expect(page.getByLabel('Install on (host)')).toHaveCount(0);
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/push');
   await expect(page.getByTestId('discovery-push-jobs').getByLabel('Install on (host)')).toHaveAttribute('placeholder', 'srv-01.example.com');
   await expect(page.getByTestId('settings-push-jobs-empty')).toBeVisible();
 });
@@ -306,40 +368,64 @@ const emptySeen = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { emptySeen: string[] }).emptySeen);
 
 test('discovery settings: lists load before any empty state, a failed load shows the error', async ({ page }) => {
-  const release = await holdBack(page, {
+  const answers = {
     '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
     '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
     '/discovery/ignore-rules': { rules: [{ ...ignoreRule, hides: 3 }], ignoredByHand: 2 }, '/client-push/known-hosts': { entries: [knownHost] },
-  });
-  await page.goto('/settings/discovery');
-  for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-known-hosts']) {
+  };
+  // each page of Settings -> Discovery: its lists say "Loading..." until their answer
+  let release = await holdBack(page, answers);
+  await page.goto('/settings/discovery/ad');
+  for (const list of ['discovery-ad-accounts', 'discovery-certificates', 'discovery-sources', 'discovery-status']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
-  await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
   release();
   await expect(page.getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId(`discovery-source-${source.id}`)).toBeVisible();
-  await expect(page.getByLabel(group.name)).toBeChecked();
-  await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
-  await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
-  await expect(page.getByTestId(`discovery-known-host-${knownHost.id}`)).toBeVisible();
-  // the rules have pages of their own: one summary line each, linked
-  await expect(page.getByTestId('discovery-rules-summary')).toHaveText('1 admin rules, 1 shipped, 0 switched off');
-  await expect(page.getByTestId('discovery-ignore-summary')).toHaveText('1 rules hide 3 devices; 2 ignored one by one');
-  await expect(page.getByRole('link', { name: 'Ignore rules' })).toHaveAttribute('href', '/settings/discovery/ignore');
   // no method has run yet: that is a real empty state, shown only after the answer
   expect(await emptySeen(page)).toEqual(['discovery-status-empty']);
+
+  release = await holdBack(page, answers);
+  await page.goto('/settings/discovery/push');
+  for (const list of ['discovery-ssh-accounts', 'settings-push-jobs', 'discovery-known-hosts']) {
+    await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
+  }
+  release();
+  await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
+  await expect(page.getByTestId(`discovery-known-host-${knownHost.id}`)).toBeVisible();
+
+  release = await holdBack(page, answers);
+  await page.goto('/settings/discovery/neighbors');
+  await expect(page.getByTestId('discovery-groups-loading')).toHaveText('Loading...');
+  release();
+  await expect(page.getByLabel(group.name)).toBeChecked();
+
+  release = await holdBack(page, answers);
+  await page.goto('/settings/discovery/probe');
+  await expect(page.getByTestId('discovery-probes-loading')).toHaveText('Loading...');
+  await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
+  release();
+  await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
+
+  // the rules have pages of their own: one summary line each on the overview, linked
+  release = await holdBack(page, answers);
+  await page.goto('/settings/discovery');
+  release();
+  await expect(page.getByTestId('discovery-card-rules-result')).toHaveText('1 admin rules, 1 shipped, 0 switched off');
+  await expect(page.getByTestId('discovery-ignore-summary')).toHaveText(' - 1 rules, 2 by hand');
+  await expect(page.getByRole('link', { name: 'Ignore rules' })).toHaveAttribute('href', '/settings/discovery/ignore');
 });
 
 test('discovery settings: a failed load says so instead of "No accounts yet"', async ({ page }) => {
   await page.route('**/discovery/credentials', (route) => json(route, { detail: 'database unavailable' }, 503));
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');
   await expect(page.getByTestId('discovery-ad-accounts-error')).toHaveText('Could not load: database unavailable');
-  await expect(page.getByTestId('discovery-ssh-accounts-error')).toBeVisible();
   await expect(page.getByTestId('discovery-ad-accounts-empty')).toHaveCount(0);
+  await page.goto('/settings/discovery/push');
+  await expect(page.getByTestId('discovery-ssh-accounts-error')).toBeVisible();
+  await page.goto('/settings/discovery/probe');
   await expect(page.getByTestId('discovery-probes-empty')).toBeVisible();
 });
 
@@ -435,9 +521,11 @@ test('discovered: ignore a row and install with the chosen account', async ({ pa
 });
 
 test('discovery settings: an internal CA is added under Trusted certificates and listed', async ({ page }) => {
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');
   const block = page.getByTestId('discovery-certificates');
   await expect(block.getByTestId('discovery-certificates-empty')).toHaveText(/only public CAs are trusted/);
+  await expect(block.getByLabel('Certificate (PEM)')).toHaveCount(0);
+  await block.getByTestId('discovery-certificate-add').click();
   await expect(block.getByLabel('Certificate (PEM)')).toHaveAttribute('placeholder', /BEGIN CERTIFICATE/);
   await block.getByLabel('Certificate (PEM)').fill('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
   await block.getByRole('button', { name: 'Add certificate' }).click();
@@ -449,7 +537,7 @@ test('discovery settings: an internal CA is added under Trusted certificates and
 test('discovery settings: a scan under a second reads "<1 s", never "0 s"', async ({ page }) => {
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
     { ...source, last_result: { ...source.last_result, full: false, durationSeconds: 0.3 } }] }));
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');
   await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div').first()).toHaveText(
     '58 computers - changes only (delta), <1 s');
 });
@@ -475,7 +563,10 @@ test('discovery settings: three trust cases, a pinned DC certificate that expire
     (route) => json(route, { certificates: [pinnedCertificate] }));
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'),
     (route) => json(route, { sources: [{ ...source, last_dc: 'dc02.example.com', certificate_expires: pinnedCertificate.notAfter }] }));
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');
+  // the three cases behind "More" of the certificates card
+  await expect(page.getByTestId('discovery-certificate-cases')).toBeHidden();
+  await page.getByTestId('discovery-certificates').getByText('More', { exact: true }).click();
   await expect(page.getByTestId('discovery-certificate-cases').getByRole('listitem')).toHaveText([
     /^Recommended - your own AD CS PKI: paste the CA certificate/, /^No CA - a workaround for a few DCs or a test/,
     'Public CA: nothing to add.']);
@@ -536,6 +627,11 @@ test('discovery settings: status per method with counts and the last error; a pr
   // entries that are not devices, per reason - never dropped silently
   await expect(page.getByTestId('discovery-status-neighbor')).toContainText('3 filtered: 1 broadcast, 2 container or virtual bridge');
   await expect(page.getByTestId('discovery-status-neighbor')).toContainText('5 stored before the filter removed: 5 multicast');
+  // the overview cards: one short line, the problem in one line
+  await expect(page.getByTestId('discovery-card-ad-problem')).toHaveText('AD source Example domain: last run failed');
+  // the probe page: each run in one short line, reverse DNS and SSH on expand
+  await page.goto('/settings/discovery/probe');
+  await expect(page.getByTestId(`discovery-probe-summary-${probe.id}`)).toContainText('10.0.0.0/24: 21 of 256 addresses answered');
   await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
     'Reverse DNS: 18 of 21 named, 2 without PTR record, 1 lookups failed (1 timeout)');
   await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
@@ -561,7 +657,7 @@ test('discovery settings: probe limits, window and exclude list are saved; a run
     actions.push(new URL(route.request().url()).pathname.split('/').slice(-2).join(' '));
     return json(route, { status: 'queued' });
   });
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/probe');
   await expect(page.getByTestId('discovery-probe-window-state')).toContainText('Outside the probe window now');
   await expect(page.getByLabel('Exclude list')).toHaveValue('10.40.9.0/24');
   await expect(page.getByLabel('New targets per second')).toHaveValue('10');
@@ -592,9 +688,12 @@ test('discovered: a failed method is one line, rows name their evidence', async 
   await page.goto('/discovered');
   const failures = page.getByTestId('discovered-method-failures');
   await expect(failures.getByRole('paragraph')).toHaveText([
-    /^AD source Example domain failed: certificate not trusted .* see Settings -> Discovery$/,
-    /^Reverse DNS failed: every lookup failed: timeout see Settings -> Discovery$/]);
-  await expect(failures.getByRole('link').first()).toHaveAttribute('href', '/settings/discovery');
+    'AD source Example domain: last run failed - see Settings -> Discovery',
+    'Reverse DNS: last run failed - see Settings -> Discovery']);
+  // the full error on hover and on the method's own page
+  await expect(failures.getByRole('paragraph').first()).toHaveAttribute('title', /certificate not trusted/);
+  await expect(failures.getByRole('link').first()).toHaveAttribute('href', '/settings/discovery/ad');
+  await expect(failures.getByRole('link').nth(1)).toHaveAttribute('href', '/settings/discovery/probe');
   // the resolver is down: the rows do not repeat it
   await expect(page.getByTestId(`discovered-row-${probeRow.key}`).getByTestId('discovered-evidence')).toHaveText(['SSH banner: SSH-2.0-mpSSH_0.2.1']);
   await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-evidence')).toHaveText(
@@ -877,14 +976,17 @@ test('discovered: one device is "1 device", not "1 devices"', async ({ page }) =
 
 test('discovery settings: fingerprinting is off, says it is a scan, edits ports and never shows the SNMP secret', async ({ page }) => {
   fingerprintSaved = null;
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/probe');
   const block = page.getByTestId('discovery-fingerprint');
-  await expect(block.getByTestId('discovery-fingerprint-ids')).toContainText('this is a port scan from the Octofleet server');
+  // the scan warning once on the page, not in the fingerprinting card
+  await expect(page.getByTestId('discovery-scan-warning')).toContainText('a probe is a port scan from the Octofleet server');
+  await expect(block.getByText(/intrusion detection/)).toHaveCount(0);
   await expect(block.getByLabel('Fingerprint probed subnets')).not.toBeChecked();
   await expect(block.getByTestId('discovery-fingerprint-ports')).toHaveText(/443\/tcp.*623\/udp/);
   await expect(block.getByTestId('discovery-fingerprint-snmp-state')).toHaveText('An SNMP 2c account is set.');
   await expect(block.getByLabel('Community')).toHaveValue('');
   await block.getByLabel('Fingerprint probed subnets').check();
+  await block.getByTestId('discovery-fingerprint-port-add').click();
   await block.getByLabel('Add port').fill('9100');
   await block.getByRole('button', { name: 'Add', exact: true }).click();
   await block.getByRole('button', { name: 'Remove port 623/udp' }).click();
@@ -924,7 +1026,7 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
     if (request.method() === 'POST' && request.url().endsWith('/key')) { rotated = true; return json(route, keyAccount); }
     return json(route, { credentials: [keyAccount, legacy], outboundAddresses: ['192.0.2.10'] });
   });
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/push');
   const panel = page.getByTestId(`discovery-key-${keyAccount.id}`);
   await expect(panel.getByTestId(`discovery-key-line-${keyAccount.id}`)).toHaveText(keyAccount.keyLine);
   await expect(panel.getByTestId(`discovery-key-setup-${keyAccount.id}`)).toContainText('useradd');
@@ -946,6 +1048,7 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   await old.getByRole('button', { name: 'Switch to a key' }).click();
   await expect.poll(() => rotated).toBe(true);
   // a new SSH account has no password field: it gets a key
+  await expect(page.getByTestId('discovery-ssh-account-form')).toHaveCount(0);
   await page.getByTestId('discovery-ssh-account-add').click();
   const form = page.getByTestId('discovery-ssh-account-form');
   await expect(form.getByLabel('Password')).toHaveCount(0);
@@ -967,7 +1070,7 @@ test('client push with an existing automation key: imported once, shown by finge
     }
     return json(route, { credentials: accounts, outboundAddresses: [] });
   });
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/push');
   await page.getByTestId('discovery-ssh-account-add').click();
   const form = page.getByTestId('discovery-ssh-account-form');
   await form.locator('#discovery-ssh-account-name').fill('Automation');
@@ -1017,7 +1120,7 @@ test('client push from=: never the container address - Test shows what the targe
     if (request.url().endsWith('/test')) return json(route, { ok: true, seenFrom: '203.0.113.5', seenFromAllowed: false });
     return json(route, { credentials: [keyAccount], outboundAddresses: [] });
   });
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/push');
   await expect(page.getByTestId(`discovery-key-container-from-${keyAccount.id}`)).toContainText(
     "from= names 172.18.0.2 - an address of the backend container's own network");
   await page.getByLabel('Test against (host)').last().fill('srv-01.example.com');
@@ -1081,7 +1184,7 @@ test('copy over plain HTTP: the SSH key line copies without navigator.clipboard,
       setupCommand: 'id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push' };
     await page.route((url) => url.pathname.includes('/discovery/credentials'), (route) =>
       json(route, { credentials: [keyAccount], outboundAddresses: ['192.0.2.10'] }));
-    await page.goto('http://srv-01.example.com:3107/settings/discovery');
+    await page.goto('http://srv-01.example.com:3107/settings/discovery/push');
     expect(await page.evaluate(() => [window.isSecureContext, 'clipboard' in navigator])).toEqual([false, false]);
     const copy = page.getByTestId(`discovery-key-line-${keyAccount.id}-copy`);
     await copy.click();
@@ -1122,7 +1225,7 @@ test('agent installations: a new account is offered at once, Install says what i
     polls += 1;
     return json(route, { jobs: [{ ...job, ...states[stage], updated_at: `2026-12-15T08:0${stage}:00Z` }] });
   });
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/push');
   const jobs = page.getByTestId('discovery-push-jobs');
   await expect(jobs.getByText('Add an SSH account', { exact: false })).toBeVisible();
   await expect(jobs.getByTestId('settings-push-jobs-missing')).toHaveText('Pick an installation account and a host');
@@ -1168,7 +1271,7 @@ test('the host key is approved in a dialog: the fingerprint typed from the targe
   });
   let prompted = false;
   page.on('dialog', (dialog) => { prompted = true; void dialog.dismiss(); });
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/push');
   await page.getByTestId(`push-state-${job.id}`).getByTestId('push-approve-host-key').click();
   const dialog = page.getByTestId('push-host-key-dialog');
   await expect(dialog.getByRole('heading')).toHaveText('Approve the SSH host key of srv-01.example.com');
@@ -1206,9 +1309,9 @@ test('known hosts: lines are imported on Trusted host keys, waiting jobs approve
     approvedKnown = true;
     return json(route, { approved: 1, refused: 0, queued: 0, waiting: 0 });
   });
-  await page.goto('/settings/discovery/host-keys');
-  await expect(page.getByTestId('discovery-host-keys-empty')).toHaveText(/every new host key needs an approval by hand/);
-  const block = page.getByTestId('discovery-known-hosts-import');
+  await page.goto('/settings/discovery/push');
+  const block = page.getByTestId('discovery-known-hosts');
+  await expect(block.getByTestId('discovery-known-hosts-empty')).toHaveText(/every new host key needs an approval by hand/);
   await expect(block.getByTestId('discovery-known-hosts-form')).toHaveCount(0);
   await block.getByTestId('discovery-known-hosts-add').click();
   const lines = 'srv-01.example.com,10.0.0.21 ssh-ed25519 AAAAC3Host\n@cert-authority *.example.com ssh-ed25519 AAAAC3Ca';
@@ -1511,7 +1614,7 @@ test('a push job shows that access was removed, or why not', async ({ page }) =>
   const failed = { ...job, id: '00000000-0000-0000-0000-0000000000f4', status: 'succeeded', step: 'access_removal_failed',
     access_removal: 'failed', access_error: 'Access was not removed: SSH key login to srv-02 was refused' };
   await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [removed, failed] }));
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/push');
   await expect(page.getByTestId(`push-state-${removed.id}`).getByTestId('push-access')).toHaveText('Access removed: the key line is gone from the target');
   await expect(page.getByTestId(`push-state-${failed.id}`).getByTestId('push-access')).toHaveText(failed.access_error);
 });
@@ -1553,7 +1656,7 @@ test('discovered: Export CSV downloads every row with the list filters, a failur
 });
 
 test('discovery settings: interfaces to skip are listed one per line and saved as a list', async ({ page }) => {
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/neighbors');
   const block = page.getByTestId('discovery-neighbor-settings');
   const field = block.getByLabel('Patterns, one per line');
   await expect(field).toHaveValue('docker0\nbr-*');
@@ -1744,7 +1847,7 @@ test('devices no longer found: the row says since when and why, the summary show
   await expect(info).toBeFocused();
   await info.click();
   await page.getByTestId('discovered-miss-settings').getByRole('link').click();
-  await expect(page).toHaveURL(/\/settings\/discovery#discovery-misses$/);
+  await expect(page).toHaveURL(/\/settings\/discovery\/rules#discovery-misses$/);
   const block = page.getByTestId('discovery-miss-settings');
   await block.getByLabel('Missed probes before "not seen recently"').fill('5');
   await block.getByLabel(/Remove probe and neighbor rows/).check();
@@ -1814,7 +1917,7 @@ test('discovered: a DC skipped while another answered is one amber line, red onl
   await expect(failures).not.toContainText('closed the TLS handshake');
   sourceOk = false;
   await page.reload();
-  await expect(failures.getByRole('alert')).toContainText('AD source Example failed: no domain controller answered');
+  await expect(failures.getByRole('alert')).toHaveText('AD source Example: last run failed - see Settings -> Discovery');
   await expect(failures.getByTestId('discovered-dc-skipped')).toHaveCount(0);
 });
 
@@ -1826,9 +1929,13 @@ test('discovery status: a skipped domain controller has a line of its own under 
       lastError: null, lastErrorAt: null, failures: 0 },
     { method: `addc:${src}:dc-01.example.com`, sourceId: src, name: 'Example', dc: 'dc-01.example.com', lastRunAt: '2026-12-16T10:00:00Z',
       lastOkAt: null, ok: false, counts: {}, lastError: 'port 636 is closed', lastErrorAt: '2026-12-16T10:00:00Z', failures: 3 }] }));
-  await page.goto('/settings/discovery');
-  await expect(page.getByTestId(`discovery-status-ad:${src}`)).toContainText(
-    '58 computers (full scan) from dc-02.example.com - 3 new, 1 removed - skipped: dc-01.example.com');
+  await page.goto('/settings/discovery/ad');
+  // the result in one line, the skipped DC on expand
+  const result = page.getByTestId(`discovery-status-ad:${src}`);
+  await expect(result.locator('summary')).toContainText('58 computers (full scan) from dc-02.example.com - 3 new, 1 removed');
+  await expect(result.getByText('skipped: dc-01.example.com')).toBeHidden();
+  await result.locator('summary').click();
+  await expect(result.getByText('skipped: dc-01.example.com')).toBeVisible();
   const dc = page.getByTestId(`discovery-status-addc:${src}:dc-01.example.com`);
   await expect(dc).toContainText('Domain controller dc-01.example.com (AD source Example)');
   await expect(dc).toContainText('port 636 is closed');

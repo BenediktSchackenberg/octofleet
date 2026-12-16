@@ -7597,7 +7597,6 @@
     "settingsDescription": "Rechner ohne Agent finden: Active Directory, Nachbartabellen der Agents und optionale Subnetz-Scans; optional den Agent über SSH installieren.",
     "intro": "Passive Nachbarerkennung und die Subnetz-Prüfung brauchen nur einen Schalter. Active Directory braucht ein Lesekonto und LDAPS auf den Domänencontrollern; Client Push braucht ein SSH-Konto auf den Zielen.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimentell: noch nicht gegen eine echte Domäne getestet. Die Domänencontroller brauchen ein LDAPS-Zertifikat - von einer öffentlichen CA, von einer unter Vertrauenswürdige Zertifikate hinzugefügten CA oder selbstsigniert und dort festgelegt. Siehe docs/discovery/active-directory.md.",
     "adAccounts": "Lesekonten",
     "adAccountsNote": "Ein normaler Domänenbenutzer, angegeben mit seinem UPN (user@domain), ohne Adminrechte. Das Kennwort wird mit OCTOFLEET_DISCOVERY_KEY verschlüsselt und nie wieder angezeigt.",
     "noAdAccounts": "Noch keine Lesekonten. Fügen Sie eines mit Lesekonto hinzufügen hinzu, danach eine Quelle.",
@@ -7635,7 +7634,7 @@
     "testFailed": "Verbindung fehlgeschlagen",
     "adSources": "Quellen",
     "adSourcesNote": "Der erste Scan liest alles, spätere nur Änderungen (uSNChanged); einmal täglich läuft ein vollständiger Scan.",
-    "adNote": "Liest Computerobjekte über LDAPS (Port 636, Zertifikat geprüft): zuerst ein Lesekonto, dann eine Quelle je Domäne oder OU-Auswahl.",
+    "adNote": "Liest Computerobjekte über LDAPS (Port 636, Zertifikat geprüft): zuerst ein Lesekonto, dann eine Quelle je Domäne oder OU-Auswahl. Die Domänencontroller brauchen ein LDAPS-Zertifikat - von einer öffentlichen CA, von einer unter Vertrauenswürdige Zertifikate hinzugefügten CA oder selbstsigniert und dort festgelegt.",
     "dcHost": "Einen Domänencontroller festlegen",
     "domain": "AD-Domäne",
     "domainHelp": "Die Domänencontroller werden im DNS gefunden (_ldap._tcp.dc._msdcs.<domain>); ein ausgefallener wird übersprungen.",
@@ -7838,12 +7837,44 @@
       "save": "Speichern",
       "saved": "Gespeichert.",
       "infoButton": "Wann ein Gerät als länger nicht gesehen gilt",
-      "change": "In Einstellungen -> Discovery ändern"
+      "change": "In Einstellungen -> Discovery ändern",
+      "noteShort": "Ein Gerät, das eine Methode nicht mehr findet, bleibt in der Liste; nach den Fehlversuchen unten gilt es als \"länger nicht gesehen\"."
     },
     "rulesTitle": "Regeln und Ausnahmen",
     "rulesSummary": "{admin} eigene Regeln, {shipped} mitgelieferte, {off} ausgeschaltet",
     "ignoreSummary": "{rules} Regeln blenden {hidden} Geräte aus; {byHand} einzeln ignoriert",
     "eolSummary": "{n} Daten von einem Admin gesetzt",
+    "more": "Mehr",
+    "details": "Details",
+    "scanWarning": "Für eine Firewall oder ein Intrusion-Detection-System ist ein Probe ein Portscan von der Adresse des Octofleet-Servers (TCP 22 und 5986, mit Fingerprinting die dort genannten Ports). Informiere Netzwerk- und Security-Team vorher und trage empfindliche Geräte (Medizin, OT, alte Drucker) in die Ausschlussliste ein.",
+    "adHelp": "Computerkonten aus einer oder mehreren Domänen, über LDAPS mit einem Nur-Lese-Konto gelesen.",
+    "probeHelp": "Probt private Subnetze, die du einreihst, in deiner Rate und deinem Zeitfenster; Fingerprinting und SNMP sind optional.",
+    "pushHelp": "Installiert den Linux-Agenten per SSH auf Rechnern, die du unter Flotte -> Entdeckt auswählst.",
+    "referenceHelp": "MAC-Hersteller und Support-Enddaten von Betriebssystemen: heruntergeladen, wenn erlaubt, sonst der mitgelieferte Stand.",
+    "probeRuns": "Probes",
+    "neighborGroups": "Gruppen, die Nachbarn melden",
+    "docsLink": "Dokumentation: Active Directory",
+    "overview": {
+      "on": "An",
+      "off": "Aus",
+      "lastRun": "Letzter Lauf",
+      "never": "nie",
+      "configure": "Einrichten",
+      "adOn": "{n} von {total} Quellen scannen nach Zeitplan",
+      "neighborsOn": "Agenten in {n} Gruppen melden",
+      "probeFingerprintOn": "Fingerprinting an",
+      "probeFingerprintOff": "Fingerprinting aus",
+      "pushAccounts": "{n} SSH-Installationskonten",
+      "synced": "synchronisiert",
+      "snapshot": "mitgelieferter Stand",
+      "syncFailed": "Die letzte Synchronisierung ist fehlgeschlagen - die Daten sind älter",
+      "ignoreShort": "{rules} Regeln, {byHand} einzeln",
+      "failedOne": "{method}: letzter Lauf fehlgeschlagen",
+      "failedMany": "{n} Methoden beim letzten Lauf fehlgeschlagen",
+      "statusHelp": "Letzter Lauf, Ergebnis und letzter Fehler jeder Methode in einer Tabelle.",
+      "showStatus": "Alle Methoden zeigen",
+      "pushWhat": "Linux per SSH; Windows-Agenten: Enrollment-Token"
+    },
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",
     "installMissingHost": "Gib einen Host ein",
@@ -8224,7 +8255,6 @@
       "result": "Ergebnis",
       "lastError": "Letzter Fehler",
       "failed": "letzter Lauf fehlgeschlagen",
-      "failedLine": "{method} fehlgeschlagen: {error}",
       "seeSettings": "siehe Einstellungen -> Discovery",
       "dcSkippedLine": "{n} Domänencontroller übersprungen - {reason};",
       "ad": "AD-Quelle {name}",
@@ -8254,7 +8284,8 @@
         "dns": "nicht im DNS gefunden",
         "unreachable": "nicht erreichbar",
         "other": "Verbindung fehlgeschlagen"
-      }
+      },
+      "failedShort": "{method}: letzter Lauf fehlgeschlagen -"
     },
     "result": {
       "adFull": "{computers} Computer (Vollscan) von {dc}",
@@ -8309,13 +8340,15 @@
         "title": "MAC-Hersteller (IEEE OUI)",
         "origin": "der IEEE-Registrierung",
         "env": "OUI_SYNC=off",
-        "note": "Welcher Organisation eine MAC-Adresse gehört (ihre ersten 24, 28 oder 36 Bit): ein Hinweis auf die Geräteart. Lädt einmal pro Woche die öffentliche Liste der IEEE (etwa 4 MB); es werden keine Daten dieser Installation gesendet."
+        "note": "Welcher Organisation eine MAC-Adresse gehört (ihre ersten 24, 28 oder 36 Bit): ein Hinweis auf die Geräteart. Lädt einmal pro Woche die öffentliche Liste der IEEE (etwa 4 MB); es werden keine Daten dieser Installation gesendet.",
+        "short": "MAC-Hersteller"
       },
       "eol": {
         "title": "Support-Ende von Betriebssystemen (endoflife.date)",
         "origin": "endoflife.date",
         "env": "OS_EOL_SYNC=off",
-        "note": "Wann jede Version von Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server und macOS den regulären und den erweiterten Support verlässt: Die Liste Entdeckt markiert Geräte mit einer Version ohne Support. Fragt einmal pro Woche die endoflife.date-API (MIT-Lizenz), eine Anfrage pro Produkt; gesendet werden nur Produktnamen."
+        "note": "Wann jede Version von Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server und macOS den regulären und den erweiterten Support verlässt: Die Liste Entdeckt markiert Geräte mit einer Version ohne Support. Fragt einmal pro Woche die endoflife.date-API (MIT-Lizenz), eine Anfrage pro Produkt; gesendet werden nur Produktnamen.",
+        "short": "OS-Support-Ende"
       }
     },
     "kind": "Art",
@@ -8467,7 +8500,6 @@
     "fingerprint": {
       "title": "Fingerprinting (nur nach Einschalten)",
       "note": "Fragt jede Adresse eines geprobten Subnetzes auf den Ports unten an und liest, was antwortet, ohne Anmeldung: das TLS-Zertifikat auf 443, je ein GET auf / und /redfish/v1, den IPMI-Presence-Ping auf 623/udp und mit SNMP-Konto sysDescr, sysObjectID und sysName. Jede Adresse mit offenem Port ist ein Treffer; die Antworten sind Hinweise für die Einordnungsregeln. Nie ein Standardpasswort, es wird nichts geschrieben.",
-      "ids": "Für ein Intrusion-Detection-System ist das ein Portscan vom Octofleet-Server. Nenne deinem Security-Team vor dem Einschalten die Adresse des Servers und die Ports unten, und halte empfindliche Geräte (Medizin, OT, alte Drucker) mit Ignorierregeln und durch das Proben nur der gemeinten Subnetze heraus.",
       "enabled": "Geprobte Subnetze fingerprinten",
       "portList": "Ports",
       "addPort": "Port hinzufügen",
@@ -8508,7 +8540,8 @@
         "redfish": "Redfish",
         "ipmi": "IPMI-Ping",
         "snmp": "SNMP"
-      }
+      },
+      "noteShort": "Liest, was auf den Ports unten antwortet, ohne Anmeldung; die Antworten sind Hinweise für die Einordnungsregeln."
     },
     "export": "CSV exportieren",
     "exporting": "Wird exportiert...",
@@ -8620,7 +8653,14 @@
       "docs": "Doku",
       "legendSummary": "Was bedeuten hoch, mittel und niedrig?"
     },
-    "example": "z. B. {value}"
+    "example": "z. B. {value}",
+    "resultShort": {
+      "neighbor": "{saved} Nachbarn aus {reports} Meldungen",
+      "filtered": "{n} gefiltert",
+      "ptr": "{named} von {total} benannt",
+      "adDns": "{ok} von {total} Namen aufgelöst",
+      "ssh": "{banner} von {total} mit SSH-Banner"
+    }
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

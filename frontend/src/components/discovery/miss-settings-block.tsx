@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Info } from "lucide-react";
+import { More } from "./settings-layout";
 import { useEffect, useId, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -103,7 +104,8 @@ export function MissSettingsBlock({ canEdit }: { canEdit: boolean }) {
 
   return (
     <div className="space-y-4" data-testid="discovery-miss-settings">
-      <p className="max-w-4xl text-sm text-muted-foreground">{d("note")}</p>
+      <p className="max-w-[90ch] text-sm text-muted-foreground">{d("noteShort")}</p>
+      <More><p className="max-w-[90ch] text-sm text-muted-foreground">{d("note")}</p></More>
       {settings && <p className="text-sm" data-testid="discovery-miss-current">{missSummary(t, settings)}</p>}
       {settings && <div className="max-w-md space-y-3">
         <FormField label={d("missesField")} htmlFor="discovery-miss-count" help={d("missesHelp")}>

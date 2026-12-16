@@ -2,8 +2,32 @@
 
 Open **Fleet → Discovered** for the devices found without an agent, and **Settings → Discovery**
 to set the methods up. Sizing, network traffic, monitoring and troubleshooting for large networks are in
-[Operating discovery](discovery-operations.md). Every method and client push start disabled. The settings page and this guide go
-from the methods that need nothing to the ones that need setup:
+[Operating discovery](discovery-operations.md). Every method and client push start disabled. This guide goes
+from the methods that need nothing to the ones that need setup.
+
+**Settings → Discovery** is an overview on one screen: one card per method - Active Directory, passive neighbor
+discovery, the subnet probe (with fingerprinting and SNMP), client push, reference data, and rules and exceptions -
+each with on or off, its last run, its result in one line, at most one amber (a warning, e.g. a domain controller
+skipped while another answered) or red (failed) line, and **Configure**. Below the cards, **Status** opens the table
+of every method. Each method has a page of its own with a back link to the overview and the breadcrumb:
+
+| Page | Path | Holds |
+|---|---|---|
+| Active Directory | `/settings/discovery/ad` | sources (each scan's result and, in full, its error and skipped DCs), read accounts, trusted certificates, status |
+| Passive neighbor discovery | `/settings/discovery/neighbors` | the groups whose agents report, the interfaces to skip, status |
+| Active subnet probe | `/settings/discovery/probe` | the switch, the runs, *Probe subnet*, limits and window, fingerprinting and SNMP, status |
+| Client push | `/settings/discovery/push` | the switch, the SSH installation accounts, the agent installations |
+| Reference data | `/settings/discovery/reference` | MAC vendors and OS end-of-life dates, status |
+| Classification rules | `/settings/discovery/rules` | the rules, and at the end *Devices no longer found* |
+| Ignore rules, End-of-life dates | `/settings/discovery/ignore`, `/settings/discovery/eol` | as below |
+
+Every *Add ...* form (source, read account, certificate, SSH account, subnet, port) stays closed until its button is
+clicked. Each section shows one sentence of help; the rest is behind **More**. An error is shown in full in one place
+- the source's row on the Active Directory page (or the method's status row on its page); everywhere else it is
+one short line with a link. Old links to the sections of the former single page (`/settings/discovery#discovery-push`,
+`#discovery-probes`, `#discovery-misses`, ...) land on the page each section moved to.
+
+The methods:
 
 | Method | Needs | Finds |
 |--------|-------|-------|
@@ -129,7 +153,8 @@ days)*. After **Missed probes before "not seen recently"** (default 3) misses, o
 (default 7 days), the row is *not seen recently*: out of **Needs action**, no install or push offered (the API
 refuses it too), still in the list - view and summary count **Not seen recently**; the info button next to it shows the current values.
 
-**Settings → Discovery → Devices no longer found** sets the two values (1-100 misses, 1-365 days) and the
+**Devices no longer found** (at the end of **Settings → Discovery → Classification rules**: one setting for probe
+and neighbor rows alike) sets the two values (1-100 misses, 1-365 days) and the
 optional **remove after n misses** (off by default; at least the misses before "not seen recently", at most
 1000). When it is on, a probe run removes its rows missed that often at its end, and the neighbor check its own;
 each removal is counted per run (probe run statistics, method status) and in the audit log with the method and
@@ -387,7 +412,8 @@ the device type), ConfigMgr network discovery (SNMP device discovery with read-o
 
 ## 3. Active Directory
 
-> **Experimental.** AD discovery has not been tested against a real domain yet. It needs:
+> Tested on a real domain: two domain controllers, LDAPS with a self-signed certificate pinned per DC, delta and
+> full scans. It needs:
 >
 > - LDAPS (port 636) on the domain controllers, with a certificate Octofleet trusts.
 > - A read account named by its UPN (`svc-octofleet@example.com`). NTLM is not supported.
@@ -428,7 +454,7 @@ left):
 2. In `.env`, set `OCTOFLEET_DISCOVERY_KEY=<new key>` and `OCTOFLEET_DISCOVERY_KEY_PREVIOUS=<old key>` (several
    old keys comma-separated), then `docker compose up -d backend`.
 3. At the start the backend re-encrypts every stored secret with the new key (one process, row by row in one
-   transaction). **Settings → Discovery → Status → Discovery key** shows *N secrets: N on the current key, N
+   transaction). **Settings → Discovery → Status** (below the cards) **→ Discovery key** shows *N secrets: N on the current key, N
    re-encrypted, N cannot be decrypted*; the old key keeps decrypting meanwhile, so nothing stops working.
 4. When it shows *0 cannot be decrypted* and every secret on the current key, remove
    `OCTOFLEET_DISCOVERY_KEY_PREVIOUS` and restart. Destroy the old key with the backups that hold it: a database
@@ -715,7 +741,7 @@ order, a broken DC would often not be tried at all; so after a scan or Preview t
 DCs (up to 10) get one TLS handshake each - no bind, so a wrong password is never repeated - and
 those that fail it are listed the same way.
 
-Each DC a scan tried also has a status of its own (**Settings → Discovery → Status**, right under its source:
+Each DC a scan tried also has a status of its own (**Settings → Discovery → Active Directory → Status**, right under its source:
 *Domain controller dc01.example.com (AD source Example)*): a skipped DC counts a failure with its reason, the DC
 that answered a success. A DC skipped in 3 scans in a row raises the same alert as a failing method
 (`discovery_method_failing`, *domain controller dc01.example.com of AD source Example failed 3 times in a row: ...*)
@@ -723,8 +749,9 @@ although the scans still work through another DC - once, until that DC answers a
 never failed is not listed.
 
 **Fleet → Discovered** says it in one amber line per reason, *1 domain controller(s) skipped - no LDAPS certificate;
-see Settings -> Discovery*: a warning, because the scan worked. The long explanation stays in Settings. Red is only
-for a scan that failed (no DC answered).
+see Settings -> Discovery*: a warning, because the scan worked; the overview's Active Directory card shows the same
+amber line. The long explanation stays on the Active Directory page. Red is only for a scan that failed (no DC
+answered).
 
 The first scan and one scan a day read everything and remove AD entries that are no longer in the
 source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
@@ -1301,9 +1328,9 @@ manufacturer and model, and - weakly - the reverse DNS name. A device that sever
 the evidence of all its rows (same MAC or IPv4 address; an address more than 8 rows share, such as a PXE boot
 address, links nothing).
 
-**Settings → Discovery → Rules and exceptions** has one summary line each for the three pages below
-(*4 admin rules, 120 shipped, 3 switched off*; *2 rules hide 340 devices; 12 ignored one by one*; *3 dates set by an
-admin*). Each page has a back link to Discovery settings, the breadcrumb, a search and filters; old links to the
+The **Rules and exceptions** card of **Settings → Discovery** has one summary line each for the pages below
+(*4 admin rules, 120 shipped, 3 switched off*; *Ignore rules - 2 rules, 12 by hand*; *End-of-life dates - 3 dates set
+by an admin*; *Devices no longer found*). Each page has a back link to Discovery settings, the breadcrumb, a search and filters; old links to the
 sections (`/settings/discovery#discovery-rules`, `#discovery-ignore-rules`) land on the pages.
 
 - **Classification rules** (`/settings/discovery/rules`): the rules grouped by evidence type, each group foldable
@@ -1428,8 +1455,11 @@ get no MAC there; with host networking they do. Neighbor reports and PXE registr
 ## Status and failure messages
 
 No method fails silently. **Settings → Discovery → Status** lists each method with its last run, what that run
-found and the last error with its reason; **Fleet → Discovered** shows one line for each method whose last run
-failed (*AD source Example domain failed: certificate not trusted ... - see Settings → Discovery*). Run counts are
+found (one short line, e.g. *5,962 neighbors from 208 reports - 417 filtered*; the breakdown on expand) and the
+last error with its reason (at most two lines, the full text on hover and on the method's page; each method page
+shows the status of its own methods). **Fleet → Discovered** and the overview's cards show one short line for each
+method whose last run failed (*AD source Example domain: last run failed - see Settings → Discovery*), the full
+error on hover and behind the link. Run counts are
 written once per run or report, never per device.
 
 Each run also keeps how long it took (*took 3 min*) and how many runs failed in a row (*last run failed (4 in a

@@ -463,7 +463,7 @@ function SummaryLine({ summary, view, onView }: { summary: Summary | null; view:
       {item("requested", d("view.requested", { n: count("requested") }))}
       {item("unmanaged", d("view.unmanaged", { n: count("unmanaged") }))}
       {item("not_seen", d("view.not_seen", { n: count("not_seen") }))}
-      {summary.missSettings && <MissInfo settings={summary.missSettings} settingsHref="/settings/discovery#discovery-misses" />}
+      {summary.missSettings && <MissInfo settings={summary.missSettings} settingsHref="/settings/discovery/rules#discovery-misses" />}
       <span className="text-muted-foreground" aria-hidden>·</span>
       {item("stale", d("view.stale", { n: count("stale") }), (summary.views?.stale ?? 0) > 0 ? "warn" : undefined)}
       {item("disabled", d("view.disabled", { n: count("disabled") }))}

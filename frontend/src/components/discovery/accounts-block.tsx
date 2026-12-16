@@ -16,7 +16,7 @@ import { NoCaDocsLink } from "./dc-messages";
 import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
 import { HostKeyDialog, approveForTest } from "./host-key-approval";
 import { InstallWaysHint } from "./install-ways";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { AddButton } from "./add-button";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
@@ -34,8 +34,9 @@ const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm
  * source that uses it), Edit opens it in the form below (the password field empty keeps the stored password).
  * `accounts` holds this method's accounts only; a new account gets `kind`.
  */
-export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = false, onChanged }: {
+export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = false, onChanged, bare = false }: {
   kind: "ad" | "ssh"; accounts: Loaded<Account[]>; canEdit: boolean; canImport?: boolean; onChanged: () => Promise<void>;
+  bare?: boolean;
 }) {
   const { t } = useI18n();
   const { confirm, dialog: confirmDialog } = useConfirm();
@@ -58,19 +59,18 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const [hostKey, setHostKey] = useState<{ account: Account; target: string; fingerprint: string } | null>(null);
   const [approvingKey, setApprovingKey] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   // a new SSH account: a key Octofleet creates, or an existing automation account's key (imported once)
   const [imported, setImported] = useState(false);
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
 
   const reset = () => {
-    setFormOpen(false);
-    setEditing(null); setKind(newKind); setName(""); setUsername(""); setPassword(""); setScope(""); setSaveError(null);
+    setFormOpen(false); setEditing(null); setKind(newKind); setName(""); setUsername(""); setPassword(""); setScope(""); setSaveError(null);
     setImported(false); setPrivateKey(""); setPassphrase("");
   };
   const edit = (account: Account) => {
-    setFormOpen(true);
-    setEditing(account); setKind(account.kind); setName(account.name); setUsername(account.username);
+    setFormOpen(true); setEditing(account); setKind(account.kind); setName(account.name); setUsername(account.username);
     setPassword(""); setScope(account.scope ?? ""); setSaveError(null);
   };
   const save = async () => {
@@ -144,12 +144,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const canSave = name.trim() && username.trim() && (editing || password || !isAd) && (!importing || privateKey.trim());
   return (
     <div data-testid={`discovery-${newKind}-accounts`}>
-      {confirmDialog}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
-        {canEdit && <Button size="sm" onClick={() => { reset(); setFormOpen(true); }} data-testid={`discovery-${newKind}-account-add`}>
-          {newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>}
-      </div>
+      {!bare && <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>}
       <p className="mb-4 text-sm text-muted-foreground">{newKind === "ad" ? d("adAccountsNote") : d("sshAccountsNote")}</p>
       <LoadedList list={accounts} empty={newKind === "ad" ? d("noAdAccounts") : d("noSshAccounts")}
         testId={`discovery-${newKind}-accounts`}>{(items) => (
@@ -237,14 +232,14 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
         </div>
       )}
 
+      {/* before anyone creates an SSH account: client push only pays off where one already exists */}
+      {canEdit && newKind === "ssh" && !editing && <div className="mt-6"><InstallWaysHint /></div>}
+      {canEdit && !formOpen && <AddButton label={newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}
+        onClick={() => setFormOpen(true)} testId={`discovery-${newKind}-account-add`} />}
       {canEdit && formOpen && (
-        <Dialog open onOpenChange={(open) => { if (!open) reset(); }}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto" aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>{editing ? d("editAccount", { name: editing.name }) : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4" data-testid={`discovery-${newKind}-account-form`}>
-          {newKind === "ssh" && !editing && <InstallWaysHint />}
+        <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>
+          <h4 className="text-sm font-medium">
+            {editing ? d("editAccount", { name: editing.name }) : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</h4>
           <div className="flex flex-wrap gap-4">
             <FormField label={d("name")} htmlFor={`discovery-${newKind}-account-name`} required className="w-64">
               <Input id={`discovery-${newKind}-account-name`} value={name} maxLength={255}
@@ -285,7 +280,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
             <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>
             <Button disabled={!canSave} onClick={() => void save()}>
               {editing ? d("saveAccount") : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>
-          </DialogFooter>
+            <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>
+          </div>
         </div>
         </DialogContent>
         </Dialog>

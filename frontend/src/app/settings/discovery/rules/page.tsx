@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { Clock } from "lucide-react";
+import { MissSettingsBlock } from "@/components/discovery/miss-settings-block";
+import { SettingsCard } from "@/components/discovery/settings-layout";
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StateText } from "@/components/ui/facts";
@@ -106,6 +109,10 @@ export default function DiscoveryRulesPage() {
       {rules && shown && <RuleEditor key={shown.key} open draft={shown.draft} device={fromRow && !panel ? device : null}
         kinds={rules.kinds} types={rules.evidence} canEdit={canEdit} onClose={close}
         onSaved={() => { close(); setVersion((v) => v + 1); }} />}
+      {/* "Devices no longer found" applies to probe and neighbor rows alike: one setting, here with the other rules */}
+      <SettingsCard id="discovery-misses" title={t("discovery.misses.title")} icon={Clock} testId="discovery-misses">
+        <MissSettingsBlock canEdit={canEdit} />
+      </SettingsCard>
     </div>
   );
 }

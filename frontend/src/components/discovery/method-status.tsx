@@ -95,6 +95,59 @@ export function methodResult(t: Translate, status: MethodStatus): string {
   }
 }
 
+/**
+ * A method's last run as one short line and the breakdown behind it (shown on expand): "5,962 neighbors from 208
+ * reports - 417 filtered", then what was skipped, filtered per reason, ...
+ */
+export function methodSummary(t: Translate, status: MethodStatus): { short: string; details: string[] } {
+  const c = status.counts ?? {};
+  const sum = (prefix: string) => Object.entries(c).filter(([key]) => key.startsWith(prefix)).reduce((all, [, v]) => all + Number(v ?? 0), 0);
+  if (status.method === "neighbor" && c.reports !== undefined) {
+    const filtered = sum("filtered_");
+    return { short: t("discovered.resultShort.neighbor", { saved: n(c.saved), reports: n(c.reports) })
+        + (filtered ? " - " + t("discovered.resultShort.filtered", { n: n(filtered) }) : ""),
+      details: [t("discovered.result.neighbor", { reports: n(c.reports), saved: n(c.saved), skipped: n(c.skipped) }),
+        filteredText(t, c, "filtered_", "discovered.result.filtered").slice(3), filteredText(t, c, "cleaned_", "discovered.result.cleaned").slice(3)]
+        .filter(Boolean) };
+  }
+  if (status.method.startsWith("ad:") && c.computers !== undefined) {
+    const skipped = Array.isArray(c.skipped) ? c.skipped as string[] : [];
+    return { short: t(c.full ? "discovered.result.adFull" : "discovered.result.adDelta", { computers: n(c.computers), dc: String(c.dc ?? "-") })
+        + (c.new !== undefined ? " - " + t("discovered.result.adChanges", { new: n(c.new), removed: n(c.removed) }) : ""),
+      details: skipped.length ? [t("discovered.result.adSkipped", { dcs: skipped.join(", ") })] : [] };
+  }
+  if (["ptr", "neighbor_ptr"].includes(status.method) && c.total !== undefined)
+    return { short: t("discovered.resultShort.ptr", { named: n(c.named), total: n(c.total) }),
+      details: [methodResult(t, status)] };
+  if (status.method === "ad_dns" && c.total !== undefined)
+    return { short: t("discovered.resultShort.adDns", { ok: n(c.ok), total: n(c.total) }), details: [methodResult(t, status)] };
+  if (status.method === "ssh_banner" && c.total !== undefined)
+    return { short: t("discovered.resultShort.ssh", { banner: n(c.banner), total: n(c.total) }), details: [methodResult(t, status)] };
+  return { short: methodResult(t, status), details: [] };
+}
+
+/** Where a method is configured (its error is in full there) */
+export function methodPage(method: string): string {
+  if (method.startsWith("ad:") || method.startsWith("addc:") || method === "ad_dns") return "/settings/discovery/ad";
+  if (["neighbor", "neighbor_ptr"].includes(method)) return "/settings/discovery/neighbors";
+  if (["probe", "ptr", "ssh_banner", "fingerprint", "snmp"].includes(method)) return "/settings/discovery/probe";
+  if (["oui_sync", "os_eol_sync"].includes(method)) return "/settings/discovery/reference";
+  return "/settings/discovery";
+}
+
+/** A short result with its breakdown on expand */
+export function ResultText({ summary, testId }: { summary: { short: string; details: string[] }; testId?: string }) {
+  const { t } = useI18n();
+  if (!summary.details.length) return <span data-testid={testId}>{summary.short || "-"}</span>;
+  return (
+    <details className="group" data-testid={testId}>
+      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        {summary.short} <span className="text-xs text-muted-foreground underline decoration-dotted group-open:hidden">{t("discovery.more")}</span></summary>
+      <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">{summary.details.map((line) => <li key={line}>{line}</li>)}</ul>
+    </details>
+  );
+}
+
 /** Settings -> Discovery: every method's last run, its counts and its last error with the reason */
 export function MethodStatusBlock({ list }: { list: Loaded<MethodStatus[]> }) {
   const { t } = useI18n();
@@ -115,11 +168,14 @@ export function MethodStatusBlock({ list }: { list: Loaded<MethodStatus[]> }) {
                 {!status.ok && <div className="text-xs"><StateText tone="bad">
                   {(status.failures ?? 0) > 1 ? t("discovered.status.failedInRow", { n: status.failures ?? 0 }) : t("discovered.status.failed")}
                 </StateText></div>}</TableCell>
-              <TableCell className="max-w-96 whitespace-normal text-sm">{methodResult(t, status) || "-"}</TableCell>
-              <TableCell className="max-w-96 whitespace-normal text-xs">
+              <TableCell className="max-w-96 whitespace-normal text-sm"><ResultText summary={methodSummary(t, status)} /></TableCell>
+              {/* the error in at most two lines, its full text on hover and on the method's own page */}
+              <TableCell className="max-w-80 whitespace-normal text-xs">
                 {status.lastError
-                  ? <><StateText tone={status.ok ? undefined : "bad"}>{status.lastError}</StateText>
-                    {status.lastErrorAt && <div className="text-muted-foreground">{formatDateTime(status.lastErrorAt)}</div>}</>
+                  ? <><div className="line-clamp-2" title={status.lastError}><StateText tone={status.ok ? undefined : "bad"}>{status.lastError}</StateText></div>
+                    <div className="text-muted-foreground">{status.lastErrorAt && formatDateTime(status.lastErrorAt)}
+                      {methodPage(status.method) !== "/settings/discovery" && <>{" - "}
+                        <Link className="underline hover:text-foreground" href={methodPage(status.method)}>{t("discovery.details")}</Link></>}</div></>
                   : <span className="text-muted-foreground">-</span>}
               </TableCell>
             </TableRow>
@@ -161,14 +217,15 @@ export function MethodFailures({ list }: { list: MethodStatus[] }) {
     skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
   }
   if (failed.length === 0 && skipped.size === 0) return null;
-  const settings = <Link href="/settings/discovery" className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>;
+  const settings = <Link href="/settings/discovery/ad" className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>;
   return (
     <div className="space-y-1 text-sm" data-testid="discovered-method-failures">
       {failed.length > 0 && <div role="alert" className="space-y-1">
+        {/* one short line each: the full error is on the method's settings page (and on hover) */}
         {failed.map((status) => (
-          <p key={status.method}>
-            <StateText tone="bad">{t("discovered.status.failedLine", { method: methodName(t, status), error: status.lastError ?? "" })}</StateText>{" "}
-            {settings}
+          <p key={status.method} className="truncate" title={status.lastError ?? undefined}>
+            <StateText tone="bad">{t("discovered.status.failedShort", { method: methodName(t, status) })}</StateText>{" "}
+            <Link href={methodPage(status.method)} className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>
           </p>
         ))}</div>}
       {[...skipped].map(([reason, count]) => (

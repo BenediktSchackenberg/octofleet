@@ -20,8 +20,8 @@ const DAYS = [1, 2, 3, 4, 5, 6, 7];
  * Settings -> Discovery -> Active subnet probe -> Limits and schedule: new targets a second, connections at once,
  * the max run time, the exclude list (never probed), and the window in which probes may run.
  */
-export function ProbeSettingsBlock({ settings, canEdit, onChanged }: {
-  settings: ProbeSettings | null; canEdit: boolean; onChanged: () => void | Promise<void>;
+export function ProbeSettingsBlock({ settings, canEdit, onChanged, bare = false }: {
+  settings: ProbeSettings | null; canEdit: boolean; onChanged: () => void | Promise<void>; bare?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.probe.${key}`, vars);
@@ -58,8 +58,7 @@ export function ProbeSettingsBlock({ settings, canEdit, onChanged }: {
 
   return (
     <div className="space-y-4" data-testid="discovery-probe-settings">
-      <h3 className={SUBHEADING}>{d("title")}</h3>
-      <p className="max-w-4xl text-sm text-muted-foreground">{d("note")}</p>
+      {!bare && <h3 className={SUBHEADING}>{d("title")}</h3>}
       <div className="flex flex-wrap items-start gap-4">
         <FormField label={d("rate")} htmlFor="probe-rate" help={d("rateHelp", { minutes: Math.ceil(seconds / 60) })} className="w-56">
           <Input id="probe-rate" type="number" min={1} max={2000} disabled={!canEdit} value={rate} onChange={(e) => setRate(Number(e.target.value) || 1)} />

@@ -127,7 +127,7 @@ export function PushPrerequisites() {
     <p className="mt-1 text-right text-xs text-muted-foreground [&>*]:whitespace-nowrap" data-testid="discovered-push-needs"
       title={t("discovered.actions.pushNeeds")}>
       <span>{t("discovered.actions.pushNeedsShort")}</span><br />
-      <Link className={linkClass} href="/settings/discovery#discovery-push">{t("discovered.actions.addAccount")}</Link>{" - "}
+      <Link className={linkClass} href="/settings/discovery/push">{t("discovered.actions.addAccount")}</Link>{" - "}
       <a className={linkClass} href={PUSH_DOCS} target="_blank" rel="noreferrer" title={t("discovered.actions.pushNeeds")}>
         {t("discovered.actions.docs")}</a></p>
   );

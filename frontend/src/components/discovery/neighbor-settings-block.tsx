@@ -17,7 +17,7 @@ type NeighborSettings = { skipInterfaces: string[]; defaults: string[] };
  * neighbors are not devices (docker0, br-*, veth*, Hyper-V's Default Switch, WSL). One shell-style pattern per line,
  * case-sensitive like interface names; agents get the list with their policy and the server checks it again.
  */
-export function NeighborSettingsBlock({ canEdit }: { canEdit: boolean }) {
+export function NeighborSettingsBlock({ canEdit, bare = false }: { canEdit: boolean; bare?: boolean }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [settings, setSettings] = useState<NeighborSettings | null>(null);
@@ -51,7 +51,7 @@ export function NeighborSettingsBlock({ canEdit }: { canEdit: boolean }) {
 
   return (
     <div className="mt-8" data-testid="discovery-neighbor-settings">
-      <h3 className={SUBHEADING}>{d("skipInterfaces")}</h3>
+      {!bare && <h3 className={SUBHEADING}>{d("skipInterfaces")}</h3>}
       <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("skipInterfacesNote")}</p>
       {settings && (
         <div className="space-y-3">

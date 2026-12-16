@@ -7597,7 +7597,6 @@
     "settingsDescription": "Encontrar equipos sin agente: Active Directory, tablas de vecinos de los agentes y sondeos de subred opcionales; opcionalmente instalar el agente por SSH.",
     "intro": "El descubrimiento pasivo de vecinos y el sondeo de subred solo necesitan un interruptor. Active Directory necesita una cuenta de lectura y LDAPS en los controladores de dominio; la instalación remota necesita una cuenta SSH en los destinos.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimental: aún no probado con un dominio real. Los controladores de dominio necesitan un certificado LDAPS: de una CA pública, de una CA añadida en Certificados de confianza o autofirmado y fijado allí. Consulte docs/discovery/active-directory.md.",
     "adAccounts": "Cuentas de lectura",
     "adAccountsNote": "Un usuario de dominio normal, indicado por su UPN (user@domain), sin derechos de administrador. La contraseña se cifra con OCTOFLEET_DISCOVERY_KEY y no se vuelve a mostrar.",
     "noAdAccounts": "Aún no hay cuentas de lectura. Añada una con Añadir cuenta de lectura y después un origen.",
@@ -7635,7 +7634,7 @@
     "testFailed": "Conexión fallida",
     "adSources": "Orígenes",
     "adSourcesNote": "El primer análisis lo lee todo, los siguientes solo los cambios (uSNChanged); a diario se ejecuta un análisis completo.",
-    "adNote": "Lee objetos de equipo por LDAPS (puerto 636, certificado comprobado): primero una cuenta de lectura, luego un origen por dominio o conjunto de OU.",
+    "adNote": "Lee objetos de equipo por LDAPS (puerto 636, certificado comprobado): primero una cuenta de lectura, luego un origen por dominio o conjunto de OU. Los controladores de dominio necesitan un certificado LDAPS: de una CA pública, de una CA añadida en Certificados de confianza o autofirmado y fijado allí.",
     "dcHost": "Fijar un controlador de dominio",
     "domain": "Dominio de AD",
     "domainHelp": "Los controladores de dominio se encuentran en DNS (_ldap._tcp.dc._msdcs.<domain>); uno que no responde se omite.",
@@ -7838,12 +7837,44 @@
       "save": "Guardar",
       "saved": "Guardado.",
       "infoButton": "Cuándo un dispositivo cuenta como no visto recientemente",
-      "change": "Cambiar en Configuración -> Descubrimiento"
+      "change": "Cambiar en Configuración -> Descubrimiento",
+      "noteShort": "Un dispositivo que un método ya no encuentra sigue en la lista; tras los fallos de abajo se marca como \"no visto recientemente\"."
     },
     "rulesTitle": "Reglas y excepciones",
     "rulesSummary": "{admin} reglas propias, {shipped} incluidas, {off} desactivadas",
     "ignoreSummary": "{rules} reglas ocultan {hidden} dispositivos; {byHand} ignorados uno a uno",
     "eolSummary": "{n} fechas fijadas por un administrador",
+    "more": "Más",
+    "details": "detalles",
+    "scanWarning": "Para un cortafuegos o un sistema de detección de intrusiones, un sondeo es un escaneo de puertos desde la dirección del servidor de Octofleet (TCP 22 y 5986 y, con huella activa, los puertos indicados allí). Avise a sus equipos de red y seguridad antes de sondear y añada los dispositivos delicados (médicos, OT, impresoras antiguas) a la lista de exclusión.",
+    "adHelp": "Cuentas de equipo de uno o varios dominios, leídas por LDAPS con una cuenta de solo lectura.",
+    "probeHelp": "Sondea las subredes privadas que ponga en cola, a su ritmo y en su franja horaria; la huella y SNMP son opcionales.",
+    "pushHelp": "Instala el agente de Linux por SSH en los equipos que elija en Flota -> Descubiertos.",
+    "referenceHelp": "Fabricantes MAC y fechas de fin de vida de sistemas operativos: descargados si se permite, si no la copia incluida.",
+    "probeRuns": "Sondeos",
+    "neighborGroups": "Grupos que notifican vecinos",
+    "docsLink": "Documentación: Active Directory",
+    "overview": {
+      "on": "Activado",
+      "off": "Desactivado",
+      "lastRun": "Última ejecución",
+      "never": "nunca",
+      "configure": "Configurar",
+      "adOn": "{n} de {total} orígenes escanean según la programación",
+      "neighborsOn": "Informan los agentes de {n} grupos",
+      "probeFingerprintOn": "Huella activada",
+      "probeFingerprintOff": "Huella desactivada",
+      "pushAccounts": "{n} cuentas de instalación SSH",
+      "synced": "sincronizado",
+      "snapshot": "copia incluida",
+      "syncFailed": "La última sincronización falló: los datos en uso son más antiguos",
+      "ignoreShort": "{rules} reglas, {byHand} a mano",
+      "failedOne": "{method}: la última ejecución falló",
+      "failedMany": "{n} métodos fallaron en su última ejecución",
+      "statusHelp": "La última ejecución, el resultado y el último error de cada método en una tabla.",
+      "showStatus": "Mostrar todos los métodos",
+      "pushWhat": "Linux por SSH; agentes de Windows: token de inscripción"
+    },
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",
     "installMissingHost": "Introduzca un host",
@@ -8224,7 +8255,6 @@
       "result": "Resultado",
       "lastError": "Último error",
       "failed": "la última ejecución falló",
-      "failedLine": "{method} falló: {error}",
       "seeSettings": "ver Configuración -> Descubrimiento",
       "dcSkippedLine": "{n} controlador(es) de dominio omitido(s) - {reason};",
       "ad": "Origen de AD {name}",
@@ -8254,7 +8284,8 @@
         "dns": "no encontrado en DNS",
         "unreachable": "no accesible",
         "other": "conexión fallida"
-      }
+      },
+      "failedShort": "{method}: la última ejecución falló -"
     },
     "result": {
       "adFull": "{computers} equipos (escaneo completo) de {dc}",
@@ -8309,13 +8340,15 @@
         "title": "Fabricantes MAC (IEEE OUI)",
         "origin": "el registro del IEEE",
         "env": "OUI_SYNC=off",
-        "note": "A qué organización pertenece una dirección MAC (sus primeros 24, 28 o 36 bits): un indicio del tipo de dispositivo. Descarga la lista pública del IEEE una vez por semana (unos 4 MB); no se envía ningún dato de esta instalación."
+        "note": "A qué organización pertenece una dirección MAC (sus primeros 24, 28 o 36 bits): un indicio del tipo de dispositivo. Descarga la lista pública del IEEE una vez por semana (unos 4 MB); no se envía ningún dato de esta instalación.",
+        "short": "Fabricantes MAC"
       },
       "eol": {
         "title": "Fin de vida de sistemas operativos (endoflife.date)",
         "origin": "endoflife.date",
         "env": "OS_EOL_SYNC=off",
-        "note": "Cuándo cada versión de Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server y macOS deja el soporte estándar y el extendido: la lista Descubiertos marca los dispositivos con una versión sin soporte. Consulta la API de endoflife.date (licencia MIT) una vez por semana, una petición por producto; solo se envían nombres de producto."
+        "note": "Cuándo cada versión de Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server y macOS deja el soporte estándar y el extendido: la lista Descubiertos marca los dispositivos con una versión sin soporte. Consulta la API de endoflife.date (licencia MIT) una vez por semana, una petición por producto; solo se envían nombres de producto.",
+        "short": "Fin de vida de SO"
       }
     },
     "kind": "Tipo",
@@ -8467,7 +8500,6 @@
     "fingerprint": {
       "title": "Huella activa (opcional)",
       "note": "Consulta cada dirección de una subred sondeada en los puertos de abajo y lee lo que responde, sin iniciar sesión: el certificado TLS en 443, un GET de / y de /redfish/v1, el ping de presencia IPMI en 623/udp y, con una cuenta SNMP, sysDescr, sysObjectID y sysName. Cada dirección con un puerto abierto es un resultado; las respuestas son indicios para las reglas de clasificación. Nunca una contraseña por defecto, no se escribe nada.",
-      "ids": "Para un sistema de detección de intrusiones es un escaneo de puertos desde el servidor de Octofleet. Indique a su equipo de seguridad la dirección del servidor y los puertos de abajo antes de activarlo, y excluya los dispositivos delicados (médicos, OT, impresoras antiguas) con reglas de omisión y sondeando solo las subredes previstas.",
       "enabled": "Tomar la huella de las subredes sondeadas",
       "portList": "Puertos",
       "addPort": "Añadir puerto",
@@ -8508,7 +8540,8 @@
         "redfish": "Redfish",
         "ipmi": "Ping IPMI",
         "snmp": "SNMP"
-      }
+      },
+      "noteShort": "Lee lo que responde en los puertos de abajo, sin iniciar sesión; las respuestas son indicios para las reglas de clasificación."
     },
     "export": "Exportar CSV",
     "exporting": "Exportando...",
@@ -8620,7 +8653,14 @@
       "docs": "Documentación",
       "legendSummary": "¿Qué significan alta, media y baja?"
     },
-    "example": "p. ej. {value}"
+    "example": "p. ej. {value}",
+    "resultShort": {
+      "neighbor": "{saved} vecinos de {reports} informes",
+      "filtered": "{n} filtrados",
+      "ptr": "{named} de {total} con nombre",
+      "adDns": "{ok} de {total} nombres resueltos",
+      "ssh": "{banner} de {total} enviaron un banner SSH"
+    }
   },
   "enrollment": {
     "title": "Tokens de inscripción",

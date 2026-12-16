@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { type Loaded } from "@/components/discovery/loaded";
 import { SUBHEADING } from "@/components/discovery/accounts-block";
+import { AddButton } from "./add-button";
+import { More } from "./settings-layout";
 import { EXAMPLES } from "@/components/discovery/examples";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -49,13 +51,14 @@ export function fingerprintLines(t: Translate, fp: Fingerprint): string[] {
  * Settings -> Discovery -> Active subnet probe -> Fingerprinting: off by default; the port list, the rate, HTTP and
  * TLS, and the read-only SNMP account (stored encrypted, never shown again).
  */
-export function FingerprintBlock({ settings, canEdit, onChanged }: {
-  settings: Loaded<FingerprintSettings>; canEdit: boolean; onChanged: () => void | Promise<void>;
+export function FingerprintBlock({ settings, canEdit, onChanged, bare = false }: {
+  settings: Loaded<FingerprintSettings>; canEdit: boolean; onChanged: () => void | Promise<void>; bare?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.fingerprint.${key}`, vars);
   const [draft, setDraft] = useState<FingerprintSettings | null>(settings.data);
   const [newPort, setNewPort] = useState("");
+  const [portOpen, setPortOpen] = useState(false);
   const [snmpVersion, setSnmpVersion] = useState("2c");
   const [community, setCommunity] = useState("");
   const [user, setUser] = useState("");
@@ -99,9 +102,10 @@ export function FingerprintBlock({ settings, canEdit, onChanged }: {
 
   return (
     <div className="space-y-4" data-testid="discovery-fingerprint">
-      <h3 className={SUBHEADING}>{d("title")}</h3>
-      <p className="max-w-4xl text-sm text-muted-foreground">{d("note")}</p>
-      <p className="max-w-4xl text-sm" data-testid="discovery-fingerprint-ids"><StateText tone="warn">{d("ids")}</StateText></p>
+      {!bare && <h3 className={SUBHEADING}>{d("title")}</h3>}
+      {/* one sentence, the rest behind "More"; the firewall/IDS warning is the page's one callout */}
+      <p className="max-w-[90ch] text-sm text-muted-foreground">{d("noteShort")}</p>
+      <More><p className="max-w-[90ch] text-sm text-muted-foreground">{d("note")}</p></More>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" disabled={!canEdit} checked={draft.enabled}
           onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />{d("enabled")}
@@ -117,14 +121,18 @@ export function FingerprintBlock({ settings, canEdit, onChanged }: {
             </span>
           ))}
         </div>
-        {canEdit && (
+        {canEdit && !portOpen && <div className="flex flex-wrap gap-2">
+          <AddButton label={d("addPort")} onClick={() => setPortOpen(true)} testId="discovery-fingerprint-port-add" />
+          <Button className="mt-4" size="sm" variant="outline" onClick={() => setDraft({ ...draft, ports: draft.defaultPorts })}>{d("defaults")}</Button>
+        </div>}
+        {canEdit && portOpen && (
           <div className="flex flex-wrap items-start gap-2">
             <FormField label={d("addPort")} htmlFor="fingerprint-port" help={d("addPortHelp")} className="w-56">
               <Input id="fingerprint-port" value={newPort} placeholder={EXAMPLES.fingerprintPort}
                 onChange={(e) => setNewPort(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addPort(); }} />
             </FormField>
             <Button className="mt-6" variant="outline" disabled={!newPort.trim()} onClick={addPort}>{d("addPortButton")}</Button>
-            <Button className="mt-6" variant="outline" onClick={() => setDraft({ ...draft, ports: draft.defaultPorts })}>{d("defaults")}</Button>
+            <Button className="mt-6" variant="ghost" onClick={() => { setPortOpen(false); setNewPort(""); }}>{t("common.cancel")}</Button>
           </div>
         )}
       </div>

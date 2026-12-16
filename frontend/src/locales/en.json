@@ -7597,7 +7597,6 @@
     "settingsDescription": "Find machines without an agent: Active Directory, neighbor tables of agents and optional subnet probes; optionally install the agent over SSH.",
     "intro": "Passive neighbor discovery and the subnet probe need nothing but a switch. Active Directory needs a read account and LDAPS on the domain controllers; client push needs an SSH account on the targets.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimental: not yet tested against a real domain. The domain controllers need an LDAPS certificate - from a public CA, from a CA added under Trusted certificates, or self-signed and pinned there. See docs/discovery/active-directory.md.",
     "adAccounts": "Read accounts",
     "adAccountsNote": "An ordinary domain user named by its UPN (user@domain), no admin rights. The password is encrypted with OCTOFLEET_DISCOVERY_KEY and never shown again.",
     "noAdAccounts": "No read accounts yet. Add one with Add read account, then a source.",
@@ -7635,7 +7634,7 @@
     "testFailed": "Connection failed",
     "adSources": "Sources",
     "adSourcesNote": "The first scan reads everything, later scans only what changed (uSNChanged); a full scan runs daily.",
-    "adNote": "Reads computer objects over LDAPS (port 636, certificate checked): first a read account, then one source per domain or set of OUs.",
+    "adNote": "Reads computer objects over LDAPS (port 636, certificate checked): first a read account, then one source per domain or set of OUs. The domain controllers need an LDAPS certificate - from a public CA, from a CA added under Trusted certificates, or self-signed and pinned there.",
     "dcHost": "Pin one domain controller",
     "domain": "AD domain",
     "domainHelp": "The domain controllers are found in DNS (_ldap._tcp.dc._msdcs.<domain>); one that is down is skipped.",
@@ -7838,12 +7837,44 @@
       "save": "Save",
       "saved": "Saved.",
       "infoButton": "When a device counts as not seen recently",
-      "change": "Change in Settings -> Discovery"
+      "change": "Change in Settings -> Discovery",
+      "noteShort": "A device a method no longer finds stays listed; after the misses below it is marked \"not seen recently\"."
     },
     "rulesTitle": "Rules and exceptions",
     "rulesSummary": "{admin} admin rules, {shipped} shipped, {off} switched off",
     "ignoreSummary": "{rules} rules hide {hidden} devices; {byHand} ignored one by one",
     "eolSummary": "{n} dates set by an admin",
+    "more": "More",
+    "details": "details",
+    "scanWarning": "To a firewall or an intrusion detection system a probe is a port scan from the Octofleet server's address (TCP 22 and 5986, and with fingerprinting the ports listed there). Tell your network and security teams before you probe, and keep fragile devices (medical, OT, old printers) in the exclude list.",
+    "adHelp": "Computer accounts from one or more domains, read over LDAPS with a read-only account.",
+    "probeHelp": "Probes private subnets you queue, at your rate and in your window; fingerprinting and SNMP are optional.",
+    "pushHelp": "Installs the Linux agent over SSH on machines you pick in Fleet -> Discovered.",
+    "referenceHelp": "MAC vendors and operating system end-of-life dates: downloaded when allowed, else the bundled snapshot.",
+    "probeRuns": "Probes",
+    "neighborGroups": "Groups that report neighbors",
+    "docsLink": "Documentation: Active Directory",
+    "overview": {
+      "on": "On",
+      "off": "Off",
+      "lastRun": "Last run",
+      "never": "never",
+      "configure": "Configure",
+      "adOn": "{n} of {total} sources scan on schedule",
+      "neighborsOn": "Agents in {n} groups report",
+      "probeFingerprintOn": "Fingerprinting on",
+      "probeFingerprintOff": "Fingerprinting off",
+      "pushAccounts": "{n} SSH installation accounts",
+      "synced": "synced",
+      "snapshot": "bundled snapshot",
+      "syncFailed": "The last sync failed - the data in use is older",
+      "ignoreShort": "{rules} rules, {byHand} by hand",
+      "failedOne": "{method}: last run failed",
+      "failedMany": "{n} methods failed on their last run",
+      "statusHelp": "Every method's last run, result and last error in one table.",
+      "showStatus": "Show all methods",
+      "pushWhat": "Linux over SSH; Windows agents: enrollment token"
+    },
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
     "installMissingHost": "Enter a host",
@@ -8224,7 +8255,6 @@
       "result": "Result",
       "lastError": "Last error",
       "failed": "last run failed",
-      "failedLine": "{method} failed: {error}",
       "seeSettings": "see Settings -> Discovery",
       "dcSkippedLine": "{n} domain controller(s) skipped - {reason};",
       "ad": "AD source {name}",
@@ -8254,7 +8284,8 @@
         "dns": "not found in DNS",
         "unreachable": "not reachable",
         "other": "connection failed"
-      }
+      },
+      "failedShort": "{method}: last run failed -"
     },
     "result": {
       "adFull": "{computers} computers (full scan) from {dc}",
@@ -8309,13 +8340,15 @@
         "title": "MAC vendors (IEEE OUI)",
         "origin": "the IEEE registry",
         "env": "OUI_SYNC=off",
-        "note": "Which organisation a MAC address belongs to (its first 24, 28 or 36 bits): evidence for the device kind. Downloads the IEEE's public listing once a week (about 4 MB); no data of this installation is sent."
+        "note": "Which organisation a MAC address belongs to (its first 24, 28 or 36 bits): evidence for the device kind. Downloads the IEEE's public listing once a week (about 4 MB); no data of this installation is sent.",
+        "short": "MAC vendors"
       },
       "eol": {
         "title": "Operating system end of life (endoflife.date)",
         "origin": "endoflife.date",
         "env": "OS_EOL_SYNC=off",
-        "note": "When each release of Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server and macOS leaves standard and extended support: the Discovered list marks devices on an unsupported release. Asks the endoflife.date API (MIT-licensed) once a week, one request per product; only product names are sent."
+        "note": "When each release of Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server and macOS leaves standard and extended support: the Discovered list marks devices on an unsupported release. Asks the endoflife.date API (MIT-licensed) once a week, one request per product; only product names are sent.",
+        "short": "OS end of life"
       }
     },
     "kind": "Kind",
@@ -8467,7 +8500,6 @@
     "fingerprint": {
       "title": "Fingerprinting (opt-in)",
       "note": "Asks every address of a probed subnet on the ports below and reads what answers, without a login: the TLS certificate on 443, one GET of / and of /redfish/v1, the IPMI presence ping on 623/udp, and with an SNMP account sysDescr, sysObjectID and sysName. Every address with an open port is a hit; the answers are evidence for the classification rules. Never a default password, nothing is written.",
-      "ids": "To an intrusion detection system this is a port scan from the Octofleet server. Tell your security team the server's address and the ports below before you switch it on, and keep fragile devices (medical, OT, old printers) out with ignore rules and by probing only the subnets you mean.",
       "enabled": "Fingerprint probed subnets",
       "portList": "Ports",
       "addPort": "Add port",
@@ -8508,7 +8540,8 @@
         "redfish": "Redfish",
         "ipmi": "IPMI ping",
         "snmp": "SNMP"
-      }
+      },
+      "noteShort": "Reads what answers on the ports below, without a login; the answers are evidence for the classification rules."
     },
     "export": "Export CSV",
     "exporting": "Exporting...",
@@ -8620,7 +8653,14 @@
       "docs": "Docs",
       "legendSummary": "What do high, medium and low mean?"
     },
-    "example": "e.g. {value}"
+    "example": "e.g. {value}",
+    "resultShort": {
+      "neighbor": "{saved} neighbors from {reports} reports",
+      "filtered": "{n} filtered",
+      "ptr": "{named} of {total} named",
+      "adDns": "{ok} of {total} names resolved",
+      "ssh": "{banner} of {total} sent an SSH banner"
+    }
   },
   "enrollment": {
     "title": "Enrollment tokens",

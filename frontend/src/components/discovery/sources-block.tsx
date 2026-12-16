@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SUBHEADING, type Account } from "./accounts-block";
+import { AddButton } from "./add-button";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
@@ -34,8 +35,8 @@ export type Source = { id: string; name: string; domain: string | null; host: st
 export const scanDuration = (seconds: number | null | undefined) =>
   seconds == null ? "-" : seconds < 1 ? "<1 s" : `${Math.round(seconds)} s`;
 
-export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
-  sources: Loaded<Source[]>; accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>;
+export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = false }: {
+  sources: Loaded<Source[]>; accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>; bare?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
@@ -53,6 +54,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Source | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const adAccounts = accounts.filter((account) => account.kind === "ad");
 
   const body = () => ({
@@ -73,13 +75,13 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
       + (names ? ` - ${names}` : ""), skipped: result.data.skipped ?? [] });
   };
   const reset = () => {
-    setEditing(null); setName(""); setDomain(""); setHost(""); setBaseDns(""); setCredentialId(""); setLdapFilter("");
+    setFormOpen(false); setEditing(null); setName(""); setDomain(""); setHost(""); setBaseDns(""); setCredentialId(""); setLdapFilter("");
     setSearchScope("subtree"); setScheduleMinutes("60"); setStaleDays("90"); setEnabled(false); setPreview(null);
     setSaveError(null);
   };
   /** Edit: the form below gets every field of the source; Preview checks it before Save */
   const edit = (source: Source) => {
-    setEditing(source); setName(source.name); setDomain(source.domain ?? ""); setHost(source.host ?? "");
+    setFormOpen(true); setEditing(source); setName(source.name); setDomain(source.domain ?? ""); setHost(source.host ?? "");
     setBaseDns(source.base_dns.join("\n")); setCredentialId(source.credential_id ?? ""); setLdapFilter(source.ldap_filter ?? "");
     setSearchScope(source.search_scope ?? "subtree"); setScheduleMinutes(String(source.schedule_minutes ?? 60));
     setStaleDays(String(source.stale_days ?? 90)); setEnabled(source.enabled); setPreview(null); setSaveError(null);
@@ -109,7 +111,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const ready = (domain.trim() || host.trim()) && baseDns.trim() && credentialId;
   return (
     <div data-testid="discovery-sources">
-      <h3 className={SUBHEADING}>{d("adSources")}</h3>
+      {!bare && <h3 className={SUBHEADING}>{d("adSources")}</h3>}
       <p className="mb-4 text-sm text-muted-foreground">{d("adSourcesNote")}</p>
       <LoadedList list={sources} empty={d("noSources")} testId="discovery-sources">{(items) => (
         <Table>
@@ -181,7 +183,8 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
         </Table>
       )}</LoadedList>
 
-      {canEdit && (
+      {canEdit && !formOpen && <AddButton label={d("addSource")} onClick={() => setFormOpen(true)} testId="discovery-source-add" />}
+      {canEdit && formOpen && (
         <div className="mt-6 space-y-4" id="discovery-source-form" data-testid="discovery-source-form">
           <h4 className="text-sm font-medium">{editing ? d("editSource", { name: editing.name }) : d("addSource")}</h4>
           {editing && <p className="text-sm text-muted-foreground" data-testid="discovery-source-edit-note">{d("editSourceNote")}</p>}
@@ -241,7 +244,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
             <Button variant="outline" disabled={!ready || busy} onClick={() => void runPreview()}>{d("preview")}</Button>
             <Button disabled={!ready || !name.trim()} onClick={() => void save()}>
               {editing ? d("saveSource") : d("addSource")}</Button>
-            {editing && <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>}
+            <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>
           </div>
           {preview && <div role="status" className="text-sm" data-testid="discovery-preview-result">
             <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText>
