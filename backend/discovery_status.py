@@ -31,8 +31,15 @@ SCHEMA = """
         last_error text,
         last_error_at timestamptz,
         ok boolean NOT NULL DEFAULT true
-    )
+    );
+    -- runs failed in a row (0 after a good one), how long the last run took, when the failure alert went out
+    ALTER TABLE discovery_method_status ADD COLUMN IF NOT EXISTS failures integer NOT NULL DEFAULT 0;
+    ALTER TABLE discovery_method_status ADD COLUMN IF NOT EXISTS last_duration_seconds real;
+    ALTER TABLE discovery_method_status ADD COLUMN IF NOT EXISTS alerted_at timestamptz;
 """
+
+# an alert (event discovery_method_failing) after this many failed runs in a row - once, until a run succeeds
+ALERT_AFTER_FAILURES = 3
 
 
 async def ensure_schema(pool: asyncpg.Pool) -> None:
@@ -41,23 +48,54 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
 
 
 async def record(conn, method: str, *, counts: dict | None = None, error: str | None = None,
-                 merge: bool = False) -> None:
+                 merge: bool = False, duration: float | None = None) -> None:
     """A run of `method` finished: with counts (merged into the stored ones when `merge`, e.g. a report among many)
     and, when it failed, the reason. A run without error clears the failed state but keeps the last error's text and
     time, so Settings can still say what happened last."""
     now = datetime.now(timezone.utc)
     await conn.execute("""
-        INSERT INTO discovery_method_status (method, last_run_at, last_ok_at, counts, last_error, last_error_at, ok)
+        INSERT INTO discovery_method_status (method, last_run_at, last_ok_at, counts, last_error, last_error_at, ok,
+                                             failures, last_duration_seconds)
         VALUES ($1, $2::timestamptz, CASE WHEN $4::text IS NULL THEN $2::timestamptz END, $3::jsonb, $4::text,
-                CASE WHEN $4::text IS NOT NULL THEN $2::timestamptz END, $4::text IS NULL)
+                CASE WHEN $4::text IS NOT NULL THEN $2::timestamptz END, $4::text IS NULL,
+                CASE WHEN $4::text IS NULL THEN 0 ELSE 1 END, $6)
         ON CONFLICT (method) DO UPDATE SET
             last_run_at = EXCLUDED.last_run_at,
             last_ok_at = COALESCE(EXCLUDED.last_ok_at, discovery_method_status.last_ok_at),
             counts = CASE WHEN $5 THEN discovery_method_status.counts || EXCLUDED.counts ELSE EXCLUDED.counts END,
             last_error = COALESCE(EXCLUDED.last_error, discovery_method_status.last_error),
             last_error_at = COALESCE(EXCLUDED.last_error_at, discovery_method_status.last_error_at),
-            ok = EXCLUDED.ok
-    """, method, now, json.dumps(counts or {}), (error or None) and error[:500], merge)
+            ok = EXCLUDED.ok,
+            failures = CASE WHEN EXCLUDED.ok THEN 0 ELSE discovery_method_status.failures + 1 END,
+            alerted_at = CASE WHEN EXCLUDED.ok THEN NULL ELSE discovery_method_status.alerted_at END,
+            last_duration_seconds = COALESCE($6, discovery_method_status.last_duration_seconds)
+    """, method, now, json.dumps(counts or {}), (error or None) and error[:500], merge, duration)
+
+
+async def alert_failing(pool) -> list[str]:
+    """Raise discovery_method_failing (an alert rule's event) once for each method that failed
+    ALERT_AFTER_FAILURES runs in a row; again only after a run succeeded and it fails that often again. The alert
+    names the method (an AD source by its name) and the last error in words - no device, no secret."""
+    import alert_notify
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            UPDATE discovery_method_status m SET alerted_at = now()
+              FROM (SELECT method FROM discovery_method_status
+                     WHERE NOT ok AND failures >= $1 AND alerted_at IS NULL FOR UPDATE SKIP LOCKED) due
+             WHERE m.method = due.method
+            RETURNING m.method, m.failures, m.last_error,
+                      (SELECT name FROM discovery_sources WHERE m.method = 'ad:' || id::text) AS source_name
+        """, ALERT_AFTER_FAILURES)
+    for row in rows:
+        name = f"AD source {row['source_name']}" if row["source_name"] else row["method"]
+        try:
+            await alert_notify.trigger_alert(pool, "discovery_method_failing", {
+                "message": f"Discovery: {name} failed {row['failures']} times in a row: {row['last_error'] or 'no reason given'}"
+                           " - see Settings -> Discovery -> Status",
+                "method": row["method"], "failures": row["failures"]})
+        except Exception:
+            pass  # best effort, like every alert; Settings and Fleet -> Discovered show the failure anyway
+    return [row["method"] for row in rows]
 
 
 async def bump(conn, method: str, **increments: int) -> None:
@@ -78,7 +116,8 @@ async def bump(conn, method: str, **increments: int) -> None:
 def row_out(row) -> dict:
     return {"method": row["method"], "lastRunAt": row["last_run_at"], "lastOkAt": row["last_ok_at"],
             "counts": json.loads(row["counts"]) if isinstance(row["counts"], str) else row["counts"],
-            "lastError": row["last_error"], "lastErrorAt": row["last_error_at"], "ok": row["ok"]}
+            "lastError": row["last_error"], "lastErrorAt": row["last_error_at"], "ok": row["ok"],
+            "failures": row["failures"], "durationSeconds": row["last_duration_seconds"]}
 
 
 @router.get("/discovery/status")

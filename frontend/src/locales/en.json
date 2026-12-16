@@ -4189,9 +4189,7 @@
       "vulnerability_unknown_program": "New program without a vulnerability check",
       "remediation_fix_source_behind": "Auto-Fix: fix source behind",
       "discovery_certificate_expiring": "AD discovery: trusted certificate expires within 30 days",
-      "client_push_host_key_waiting": "Client push: an installation waits for a host key approval (and once a day while it waits)",
-      "client_push_host_key_expired": "Client push: an installation expired - host key never approved",
-      "agent_lost": "Agent lost (device on the network, agent silent)"
+      "discovery_method_failing": "Discovery: a method failed 3 times in a row"
     },
     "status": {
       "sent": "Sent",
@@ -8196,7 +8194,12 @@
       "oui_sync": "MAC vendor data (IEEE)",
       "fingerprint": "Fingerprinting",
       "snmp": "SNMP (fingerprinting)",
-      "discovery_key": "Discovery key"
+      "discovery_key": "Discovery key",
+      "took": "took {duration}",
+      "seconds": "{n} s",
+      "minutes": "{n} min",
+      "hours": "{n} h",
+      "failedInRow": "last run failed ({n} in a row)"
     },
     "result": {
       "adFull": "{computers} computers (full scan) from {dc}",

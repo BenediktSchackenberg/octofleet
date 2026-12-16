@@ -492,12 +492,12 @@ test('discovery settings: three trust cases, a pinned DC certificate that expire
 // already reports.
 const statusMethods = [
   { method: `ad:${source.id}`, sourceId: source.id, name: 'Example domain', enabled: true, lastRunAt: '2026-12-16T08:00:00Z',
-    lastOkAt: '2026-12-15T08:00:00Z', counts: {}, ok: false, lastErrorAt: '2026-12-16T08:00:00Z',
+    lastOkAt: '2026-12-15T08:00:00Z', counts: {}, ok: false, lastErrorAt: '2026-12-16T08:00:00Z', failures: 4, durationSeconds: 31,
     lastError: "certificate not trusted (self-signed: CN=dc01.example.com) - paste this DC's certificate under Trusted certificates" },
   { method: 'ptr', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: null, ok: false, lastErrorAt: '2026-12-16T08:10:00Z',
     lastError: 'every lookup failed: timeout', counts: { total: 3, named: 0, nxdomain: 0, failed: 3, reasons: { timeout: 3 }, resolverDown: 'timeout' } },
   { method: 'probe', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
-    counts: { cidr: '10.0.0.0/24', hits: 21, addresses: 256 } },
+    counts: { cidr: '10.0.0.0/24', hits: 21, addresses: 256 }, failures: 0, durationSeconds: 195 },
   { method: 'ssh_banner', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
     counts: { total: 17, banner: 15, timeout: 2, reset: 0 } },
 ];
@@ -513,6 +513,9 @@ test('discovery settings: status per method with counts and the last error; a pr
   await expect(ad).toContainText('AD source Example domain');
   await expect(ad).toContainText('last run failed');
   await expect(ad).toContainText('certificate not trusted');
+  await expect(ad).toContainText('last run failed (4 in a row)');
+  await expect(page.getByTestId(`discovery-status-duration-ad:${source.id}`)).toHaveText('took 31 s');
+  await expect(page.getByTestId('discovery-status-duration-probe')).toHaveText('took 3 min');
   await expect(page.getByTestId('discovery-status-ptr')).toContainText('0 of 3 named, 0 without PTR record, 3 lookups failed (3 timeout)');
   await expect(page.getByTestId('discovery-status-probe')).toContainText('10.0.0.0/24: 21 of 256 addresses answered');
   await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(

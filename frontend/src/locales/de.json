@@ -4189,9 +4189,7 @@
       "vulnerability_unknown_program": "Neues Programm ohne Schwachstellenprüfung",
       "remediation_fix_source_behind": "Auto-Fix: Fix-Quelle im Rückstand",
       "discovery_certificate_expiring": "AD-Erkennung: vertrauenswürdiges Zertifikat läuft in 30 Tagen ab",
-      "client_push_host_key_waiting": "Client Push: eine Installation wartet auf die Bestätigung eines Host-Schlüssels (und einmal am Tag, solange sie wartet)",
-      "client_push_host_key_expired": "Client Push: eine Installation ist abgelaufen - Host-Schlüssel nie bestätigt",
-      "agent_lost": "Agent verloren (Gerät im Netz, Agent meldet sich nicht)"
+      "discovery_method_failing": "Discovery: eine Methode ist 3-mal in Folge fehlgeschlagen"
     },
     "status": {
       "sent": "Gesendet",
@@ -8196,7 +8194,12 @@
       "oui_sync": "MAC-Herstellerdaten (IEEE)",
       "fingerprint": "Fingerprinting",
       "snmp": "SNMP (Fingerprinting)",
-      "discovery_key": "Discovery-Schlüssel"
+      "discovery_key": "Discovery-Schlüssel",
+      "took": "Dauer {duration}",
+      "seconds": "{n} s",
+      "minutes": "{n} min",
+      "hours": "{n} h",
+      "failedInRow": "letzter Lauf fehlgeschlagen ({n} in Folge)"
     },
     "result": {
       "adFull": "{computers} Computer (Vollscan) von {dc}",

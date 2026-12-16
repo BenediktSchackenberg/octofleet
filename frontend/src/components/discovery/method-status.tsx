@@ -9,7 +9,14 @@ import { LoadedList, type Loaded } from "@/components/discovery/loaded";
 
 export type MethodStatus = { method: string; name?: string; sourceId?: string; enabled?: boolean;
   lastRunAt: string | null; lastOkAt: string | null; counts: Record<string, unknown>;
-  lastError: string | null; lastErrorAt: string | null; ok: boolean };
+  lastError: string | null; lastErrorAt: string | null; ok: boolean; failures?: number; durationSeconds?: number | null };
+
+/** How long a run took, in words: seconds below two minutes, else minutes, else hours */
+export function duration(t: Translate, seconds: number): string {
+  if (seconds < 120) return t("discovered.status.seconds", { n: formatNumber(Math.round(seconds)) });
+  if (seconds < 7200) return t("discovered.status.minutes", { n: formatNumber(Math.round(seconds / 60)) });
+  return t("discovered.status.hours", { n: formatNumber(seconds / 3600, { maximumFractionDigits: 1 }) });
+}
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 const n = (value: unknown) => formatNumber(Number(value ?? 0));
@@ -77,7 +84,11 @@ export function MethodStatusBlock({ list }: { list: Loaded<MethodStatus[]> }) {
             <TableRow key={status.method} data-testid={`discovery-status-${status.method}`}>
               <TableCell className="font-medium">{methodName(t, status)}</TableCell>
               <TableCell>{status.lastRunAt ? formatDateTime(status.lastRunAt) : "-"}
-                {!status.ok && <div className="text-xs"><StateText tone="bad">{t("discovered.status.failed")}</StateText></div>}</TableCell>
+                {status.durationSeconds != null && <div className="text-xs text-muted-foreground" data-testid={`discovery-status-duration-${status.method}`}>
+                  {t("discovered.status.took", { duration: duration(t, status.durationSeconds) })}</div>}
+                {!status.ok && <div className="text-xs"><StateText tone="bad">
+                  {(status.failures ?? 0) > 1 ? t("discovered.status.failedInRow", { n: status.failures ?? 0 }) : t("discovered.status.failed")}
+                </StateText></div>}</TableCell>
               <TableCell className="max-w-96 whitespace-normal text-sm">{methodResult(t, status) || "-"}</TableCell>
               <TableCell className="max-w-96 whitespace-normal text-xs">
                 {status.lastError

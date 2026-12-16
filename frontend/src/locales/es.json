@@ -4189,9 +4189,7 @@
       "vulnerability_unknown_program": "Programa nuevo sin comprobación de vulnerabilidades",
       "remediation_fix_source_behind": "Auto-Fix: fuente de corrección atrasada",
       "discovery_certificate_expiring": "Descubrimiento de AD: un certificado de confianza caduca en 30 días",
-      "client_push_host_key_waiting": "Client push: una instalación espera la aprobación de una clave de host (y una vez al día mientras espera)",
-      "client_push_host_key_expired": "Client push: una instalación caducó - la clave de host nunca se aprobó",
-      "agent_lost": "Agente perdido (dispositivo en la red, agente sin informar)"
+      "discovery_method_failing": "Detección: un método falló 3 veces seguidas"
     },
     "status": {
       "sent": "Enviada",
@@ -8196,7 +8194,12 @@
       "oui_sync": "Datos de fabricantes MAC (IEEE)",
       "fingerprint": "Huella activa",
       "snmp": "SNMP (huella activa)",
-      "discovery_key": "Clave de detección"
+      "discovery_key": "Clave de detección",
+      "took": "duró {duration}",
+      "seconds": "{n} s",
+      "minutes": "{n} min",
+      "hours": "{n} h",
+      "failedInRow": "la última ejecución falló ({n} seguidas)"
     },
     "result": {
       "adFull": "{computers} equipos (escaneo completo) de {dc}",

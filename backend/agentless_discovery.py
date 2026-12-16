@@ -164,6 +164,7 @@ async def ensure_schema(pool):
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS concurrency integer NOT NULL DEFAULT 20;
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS max_run_minutes integer NOT NULL DEFAULT 240;
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS exclude cidr[] NOT NULL DEFAULT '{}';
+            ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_owner text;
             -- retention (Settings -> Retention): devices not seen, probe runs by age
             CREATE INDEX IF NOT EXISTS discovery_hosts_last_seen_idx ON discovery_hosts (last_seen);
             CREATE INDEX IF NOT EXISTS discovery_probe_jobs_created_idx ON discovery_probe_jobs (created_at);
@@ -1035,9 +1036,10 @@ async def save_ad_records(conn, source_id: UUID, records: list[dict]) -> int:
 async def scan_source(pool, source_id: UUID):
     async with pool.acquire() as conn:
         source_row = await conn.fetchrow("""
-            UPDATE discovery_sources SET running = true, running_started_at = now(), scan_requested = false
+            UPDATE discovery_sources SET running = true, running_started_at = now(), scan_requested = false,
+                   running_owner = $2
              WHERE id = $1 AND NOT running RETURNING *
-        """, source_id)
+        """, source_id, OWNER)
         if not source_row:
             return
         source = dict(source_row)
@@ -1080,7 +1082,8 @@ async def scan_source(pool, source_id: UUID):
                 "durationSeconds": round((datetime.now(timezone.utc) - scan_started).total_seconds(), 1)}))
             await discovery_status.record(conn, f"ad:{source_id}", counts={
                 "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
-                "skipped": [name for name, _ in skipped]})
+                "skipped": [name for name, _ in skipped]},
+                duration=(datetime.now(timezone.utc) - scan_started).total_seconds())
         discovery_classify.wake()
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
@@ -1092,7 +1095,8 @@ async def scan_source(pool, source_id: UUID):
                 UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),
                     last_error = $2 WHERE id = $1
             """, source_id, message[:500])
-            await discovery_status.record(conn, f"ad:{source_id}", error=message)
+            await discovery_status.record(conn, f"ad:{source_id}", error=message,
+                                          duration=(datetime.now(timezone.utc) - source["running_started_at"]).total_seconds())
 
 
 async def alert_expiring_certificates(pool, now: datetime | None = None) -> list[str]:
@@ -1119,7 +1123,36 @@ async def alert_expiring_certificates(pool, now: datetime | None = None) -> list
     return [row["subject"] for row in rows]
 
 
+AD_MAX_RUN = timedelta(hours=4)  # an AD scan still 'running' after this is taken as lost
+
+
+async def release_stuck_scans(conn) -> list[str]:
+    """AD scans marked running whose process is gone: an earlier start of this same process (a restart: at once)
+    or any process after AD_MAX_RUN. Each is ended with a failure in words - never silently."""
+    rows = await conn.fetch("""
+        UPDATE discovery_sources SET running = false, running_started_at = NULL, running_owner = NULL,
+               last_run_at = now(),
+               last_error = CASE WHEN running_owner IS NOT NULL AND running_owner <> $1
+                                  AND split_part(running_owner, ':', 1) || ':' || split_part(running_owner, ':', 2)
+                                      = split_part($1, ':', 1) || ':' || split_part($1, ':', 2)
+                                 THEN 'the scan was interrupted by a backend restart; the next scan runs on schedule'
+                                 ELSE format('the scan did not finish within %s hours (started %s UTC): the backend '
+                                             'stopped or the domain controller stopped answering; the next scan runs '
+                                             'on schedule', $2::int, to_char(running_started_at AT TIME ZONE 'UTC',
+                                                                             'YYYY-MM-DD HH24:MI')) END
+         WHERE running AND (running_started_at IS NULL OR running_started_at < now() - make_interval(hours => $2)
+                            OR (running_owner IS NOT NULL AND running_owner <> $1
+                                AND split_part(running_owner, ':', 1) || ':' || split_part(running_owner, ':', 2)
+                                    = split_part($1, ':', 1) || ':' || split_part($1, ':', 2)))
+        RETURNING id, last_error
+    """, OWNER, int(AD_MAX_RUN.total_seconds() // 3600))
+    for row in rows:
+        await discovery_status.record(conn, f"ad:{row['id']}", error=row["last_error"])
+    return [row["last_error"] for row in rows]
+
+
 async def worker(pool):
+    next_failure_check = datetime.min.replace(tzinfo=timezone.utc)
     next_certificate_check = datetime.min.replace(tzinfo=timezone.utc)
     next_ptr_retry = datetime.now(timezone.utc) + timedelta(minutes=10)
     while True:
@@ -1140,13 +1173,17 @@ async def worker(pool):
                 raise
             except Exception:
                 pass
+        if datetime.now(timezone.utc) >= next_failure_check:
+            next_failure_check = datetime.now(timezone.utc) + timedelta(minutes=5)
+            try:
+                await discovery_status.alert_failing(pool)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
         try:
             async with pool.acquire() as conn:
-                await conn.execute("""
-                    UPDATE discovery_sources SET running = false, running_started_at = NULL
-                     WHERE running AND (running_started_at IS NULL OR
-                                        running_started_at < now() - interval '4 hours')
-                """)
+                await release_stuck_scans(conn)
                 source_id = await conn.fetchval("""
                     SELECT id FROM discovery_sources
                      WHERE NOT running AND (scan_requested OR
@@ -1814,6 +1851,7 @@ async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_add
                 return
             unprobed = sum((totals.get("unprobed") or {}).values())
             await discovery_status.record(conn, "probe", counts={"cidr": cidr, "addresses": len(hosts), "hits": found},
+                                          duration=settings["max_run_minutes"] * 60 - budget,
                                           error=(f"{unprobed} addresses of {cidr} could not be probed: this server ran out of "
                                                  f"sockets ({', '.join(totals['unprobed'])}); lower the concurrency"
                                                  if unprobed else None))
