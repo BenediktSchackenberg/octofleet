@@ -7730,6 +7730,10 @@
       "seenSaved": "from= permite ahora {address}. Actualice la línea de clave en los destinos.",
       "fromSaved": "Guardado. Actualice la línea de clave en los destinos."
     },
+    "installMissingBoth": "Elija una cuenta de instalación y un host",
+    "installMissingAccount": "Elija una cuenta de instalación",
+    "installMissingHost": "Introduzca un host",
+    "waitingApproval": "{n} instalación(es) esperan la aprobación de una clave de host",
     "hostKey": {
       "title": "Aprobar la clave de host SSH",
       "titleNamed": "Aprobar la clave de host SSH de {target}",

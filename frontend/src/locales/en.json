@@ -7730,6 +7730,10 @@
       "seenSaved": "from= now allows {address}. Update the key line on the targets.",
       "fromSaved": "Saved. Update the key line on the targets."
     },
+    "installMissingBoth": "Pick an installation account and a host",
+    "installMissingAccount": "Pick an installation account",
+    "installMissingHost": "Enter a host",
+    "waitingApproval": "{n} installation(s) wait for a host key approval",
     "hostKey": {
       "title": "Approve the SSH host key",
       "titleNamed": "Approve the SSH host key of {target}",

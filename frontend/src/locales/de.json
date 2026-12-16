@@ -7730,6 +7730,10 @@
       "seenSaved": "from= erlaubt jetzt {address}. Aktualisiere die Schlüsselzeile auf den Zielen.",
       "fromSaved": "Gespeichert. Aktualisiere die Schlüsselzeile auf den Zielen."
     },
+    "installMissingBoth": "Wähle ein Installationskonto und einen Host",
+    "installMissingAccount": "Wähle ein Installationskonto",
+    "installMissingHost": "Gib einen Host ein",
+    "waitingApproval": "{n} Installation(en) warten auf die Freigabe eines Host-Schlüssels",
     "hostKey": {
       "title": "SSH-Host-Schlüssel freigeben",
       "titleNamed": "SSH-Host-Schlüssel von {target} freigeben",

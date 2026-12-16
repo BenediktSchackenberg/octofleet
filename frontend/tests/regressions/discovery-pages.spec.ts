@@ -814,6 +814,62 @@ test('copy over plain HTTP: the SSH key line copies without navigator.clipboard,
   }
 });
 
+test('agent installations: a new account is offered at once, Install says what is missing, the list follows a running job', async ({ page }) => {
+  let accounts: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), async (route) => {
+    if (route.request().method() === 'POST') {
+      const created = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a6', name: 'New installer', auth: 'key', keyFrom: [] };
+      accounts = [created];
+      return json(route, created, 201);
+    }
+    return json(route, { credentials: accounts, outboundAddresses: [] });
+  });
+  // the job moves on while the page stays open: queued -> waiting for a host key -> waiting for the agent -> installed
+  const states = [{ status: 'queued', step: 'queued' }, { status: 'awaiting_host_key', step: 'host_key_approval' },
+    { status: 'waiting_for_agent', step: 'waiting_for_agent' }, { status: 'succeeded', step: 'agent_online' }];
+  let polls = 0;
+  let stage = 0;
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => {
+    polls += 1;
+    return json(route, { jobs: [{ ...job, ...states[stage], updated_at: `2026-12-15T08:0${stage}:00Z` }] });
+  });
+  await page.goto('/settings/discovery');
+  const jobs = page.getByTestId('discovery-push-jobs');
+  await expect(jobs.getByText('Add an SSH account', { exact: false })).toBeVisible();
+  await expect(jobs.getByTestId('settings-push-jobs-missing')).toHaveText('Pick an installation account and a host');
+  // the state in words only; the internal step on hover
+  const state = page.getByTestId(`push-state-${job.id}`).getByTestId('push-state-text');
+  await expect(state).toHaveText('Queued');
+  await expect(state).toHaveAttribute('title', 'queued');
+  stage = 1;
+  await expect(state).toHaveText('Host key needs approval', { timeout: 8000 });
+  await expect(state).not.toContainText('host_key_approval');
+  await expect(jobs.getByTestId('settings-push-jobs-waiting')).toHaveText('1 installation(s) wait for a host key approval');
+  await expect(page.getByTestId(`push-job-${job.id}`)).toHaveClass(/bg-amber/);
+  // an account added on the page is in the picker without a reload
+  // (the form opens with its Add button where it is closed)
+  if (await page.getByTestId('discovery-ssh-account-add').count()) await page.getByTestId('discovery-ssh-account-add').click();
+  const form = page.getByTestId('discovery-ssh-account-form');
+  await form.locator('#discovery-ssh-account-name').fill('New installer');
+  await form.locator('#discovery-ssh-account-user').fill('octofleet-push');
+  await form.getByRole('button', { name: 'Add SSH account' }).click();
+  await expect(jobs.getByLabel('Installation account')).toContainText('New installer');
+  await expect(jobs.getByText('Add an SSH account', { exact: false })).toHaveCount(0);
+  await jobs.getByLabel('Installation account').selectOption({ label: 'New installer' });
+  await expect(jobs.getByTestId('settings-push-jobs-missing')).toHaveText('Enter a host');
+  await jobs.getByLabel('Install on (host)').fill('srv-02.example.com');
+  await expect(jobs.getByTestId('settings-push-jobs-missing')).toHaveCount(0);
+  await expect(jobs.getByRole('button', { name: 'Install agent', exact: true })).toBeEnabled();
+  // it keeps following the job until it is final, then stops
+  stage = 2;
+  await expect(state).toHaveText('Waiting for the agent', { timeout: 15000 });
+  stage = 3;
+  await expect(state).toHaveText('Installed', { timeout: 15000 });
+  const settled = polls;
+  await page.waitForTimeout(4000);
+  expect(polls).toBe(settled);
+});
+
 test('the host key is approved in a dialog: the fingerprint typed from the target, exactly; the command to show it', async ({ page }) => {
   let approved: unknown = null;
   await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));

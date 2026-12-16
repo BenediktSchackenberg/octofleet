@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -12,19 +12,27 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
-import { PushState, type PushJob } from "@/components/discovery/push-state";
+import { StateText } from "@/components/ui/facts";
+import { FINAL_PUSH_STATES, PushState, type PushJob } from "@/components/discovery/push-state";
 
 type Job = PushJob & { host_id: string; hostname: string | null; fqdn: string | null; ip: string | null; created_at: string };
 type Account = { id: string; name: string; kind: string };
 
+/** First reload after 3 s, then 1.5 times longer each time nothing changed, at most a minute */
+const POLL_FIRST = 3000;
+const POLL_MAX = 60000;
+
+const fetchPushJobs = () => load("/client-push/jobs", (r: { jobs: Job[] }) => r.jobs);
+
 /**
  * The agent installations (client push jobs), newest first, with their state and actions. On Settings -> Discovery
  * with the form to install on an address that is not in the Discovered list (`manual`), and on the Jobs page.
+ * While a job is not final the list reloads itself (backing off, stopping when all are final); a job that waits for
+ * a host key approval stands out. `accounts`: the page's installation accounts, so one added on the page is offered
+ * at once (without it the block loads them itself).
  */
-const fetchPushJobs = () => load("/client-push/jobs", (r: { jobs: Job[] }) => r.jobs);
-
-export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
-  manual?: boolean; testId?: string;
+export function PushJobsBlock({ manual = false, testId = "push-jobs", title, accounts: pageAccounts }: {
+  manual?: boolean; testId?: string; accounts?: Account[];
   /** with a title (the Jobs page), the block shows only when there are installations - or their load failed */
   title?: string;
 }) {
@@ -33,7 +41,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
   const { hasPermission } = useAuth();
   const canPush = hasPermission("nodes:push");
   const [jobs, setJobs] = useState<Loaded<Job[]>>(LOADING);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [ownAccounts, setAccounts] = useState<Account[]>([]);
+  const accounts = (pageAccounts ?? ownAccounts).filter((a) => a.kind === "ssh");
   const [accountId, setAccountId] = useState("");
   const [target, setTarget] = useState("");
 
@@ -44,19 +53,34 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
     void fetchPushJobs().then((list) => { if (live) setJobs(list); });
     return () => { live = false; };
   }, []);
+  // while a job can still change: reload, backing off while nothing changes
+  const delay = useRef(POLL_FIRST);
+  const last = useRef("");
   useEffect(() => {
-    if (!manual || !canPush) return;
+    const list = jobs.data ?? [];
+    const now = list.map((job) => `${job.id}:${job.status}:${job.step}:${job.updated_at ?? ""}`).join(",");
+    delay.current = now !== last.current ? POLL_FIRST : Math.min(POLL_MAX, delay.current * 1.5);
+    last.current = now;
+    if (!list.some((job) => !FINAL_PUSH_STATES.includes(job.status))) return;
+    const timer = setTimeout(() => void reload(), delay.current);
+    return () => clearTimeout(timer);
+  }, [jobs, reload]);
+  useEffect(() => {
+    if (!manual || !canPush || pageAccounts) return;
     void load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"))
       .then((list) => setAccounts(list.data ?? []));
-  }, [manual, canPush]);
+  }, [manual, canPush, pageAccounts]);
 
   const pushManual = async () => {
-    if (await apiClient.post("/client-push/manual", { credentialId: accountId, transport: "ssh", target: target.trim() })) {
+    if (await apiClient.post("/client-push/manual", { credentialId: pickedAccount, transport: "ssh", target: target.trim() })) {
       setTarget("");
       await reload();
     }
   };
 
+  // an account deleted meanwhile is no longer picked
+  const pickedAccount = accounts.some((a) => a.id === accountId) ? accountId : "";
+  const waiting = (jobs.data ?? []).filter((job) => job.status === "awaiting_host_key").length;
   if (title && (jobs.data === null || jobs.data.length === 0) && jobs.error === null) return null;
   return (
     <div className="space-y-4" data-testid={title ? testId : undefined}>
@@ -74,10 +98,15 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
           <FormField label={t("discovery.manualTarget")} htmlFor={`${testId}-target`} help={t("discovery.manualTargetHelp")} className="w-80">
             <Input id={`${testId}-target`} value={target} placeholder={EXAMPLES.manualTarget} onChange={(ev) => setTarget(ev.target.value)} />
           </FormField>
-          <Button className="mt-6" variant="outline" disabled={!accountId || !target.trim()} onClick={() => void pushManual()}>
+          <Button className="mt-6" variant="outline" disabled={!pickedAccount || !target.trim()} onClick={() => void pushManual()}>
             {t("discovery.install")}</Button>
+          {(!pickedAccount || !target.trim()) && <p className="mt-8 text-sm text-muted-foreground" data-testid={`${testId}-missing`}>
+            {!pickedAccount && !target.trim() ? t("discovery.installMissingBoth")
+              : !pickedAccount ? t("discovery.installMissingAccount") : t("discovery.installMissingHost")}</p>}
         </div>
       )}
+      {waiting > 0 && <p className="text-sm" role="status" data-testid={`${testId}-waiting`}>
+        <StateText tone="warn">{t("discovery.waitingApproval", { n: waiting })}</StateText></p>}
       <LoadedList list={jobs} empty={t("discovery.noJobs")} testId={testId}>{(items) => (
         <Table>
           <TableHeader><TableRow>
@@ -86,7 +115,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
           </TableRow></TableHeader>
           <TableBody>
             {items.map((job) => (
-              <TableRow key={job.id} data-testid={`push-job-${job.id}`}>
+              <TableRow key={job.id} data-testid={`push-job-${job.id}`}
+                className={job.status === "awaiting_host_key" ? "bg-amber-500/10 shadow-[inset_3px_0_0_rgb(245_158_11)]" : undefined}>
                 <TableCell className="font-medium">
                   <Link className="hover:underline" href={`/discovered?search=${encodeURIComponent(job.ip || job.fqdn || job.hostname || "")}`}>
                     {job.fqdn || job.hostname || job.ip}</Link></TableCell>

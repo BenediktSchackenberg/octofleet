@@ -232,7 +232,7 @@ export default function DiscoverySettingsPage() {
           <div className="mt-10" data-testid="discovery-push-jobs">
             <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>
             <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.installationsNote")}</p>
-            <PushJobsBlock manual testId="settings-push-jobs" />
+            <PushJobsBlock manual testId="settings-push-jobs" accounts={accounts.data ?? []} />
           </div>
         </Section>
       </div>
