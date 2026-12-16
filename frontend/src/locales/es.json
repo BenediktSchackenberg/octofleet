@@ -30,7 +30,10 @@
     "error": "Error",
     "success": "Éxito",
     "warning": "Advertencia",
-    "info": "Información"
+    "info": "Información",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyFailed": "No se pudo copiar: seleccione el texto y pulse Ctrl+C"
   },
   "account": {
     "changePassword": "Cambiar contraseña",
@@ -7706,8 +7709,6 @@
       "newAccount": "Una cuenta SSH nueva recibe su propio par de claves Ed25519; su línea de clave aparece abajo tras guardar. No se guarda ninguna contraseña.",
       "line": "Línea de clave",
       "setup": "Comandos para un destino (como root)",
-      "copy": "Copiar",
-      "copied": "Copiado",
       "copyNamed": "Copiar {name}",
       "setupNote": "Crean el usuario octofleet-push, añaden la línea de clave y una línea de sudoers que le permite iniciar el instalador preparado (~/octofleet-stage/install.sh) como root. Quien controle esa cuenta puede convertirse en root: vea Documentación - Client push.",
       "from": "from= (direcciones que ven los destinos)",

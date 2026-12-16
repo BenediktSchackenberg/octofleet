@@ -30,7 +30,10 @@
     "error": "Fehler",
     "success": "Erfolg",
     "warning": "Warnung",
-    "info": "Info"
+    "info": "Info",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen - Text markieren und Strg+C drücken"
   },
   "account": {
     "changePassword": "Passwort ändern",
@@ -7706,8 +7709,6 @@
       "newAccount": "Ein neues SSH-Konto bekommt ein eigenes Ed25519-Schlüsselpaar; seine Schlüsselzeile steht nach dem Speichern unten. Es wird kein Passwort gespeichert.",
       "line": "Schlüsselzeile",
       "setup": "Befehle für ein Ziel (als root)",
-      "copy": "Kopieren",
-      "copied": "Kopiert",
       "copyNamed": "{name} kopieren",
       "setupNote": "Sie legen den Benutzer octofleet-push an, tragen die Schlüsselzeile ein und eine sudoers-Zeile, mit der er den bereitgestellten Installer (~/octofleet-stage/install.sh) als root starten darf. Wer dieses Konto kontrolliert, kann root werden: siehe Dokumentation - Client-Push.",
       "from": "from= (Adressen, die die Ziele sehen)",

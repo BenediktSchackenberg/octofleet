@@ -1,29 +1,26 @@
 "use client";
 
-import { useState } from "react";
-import { Copy } from "lucide-react";
+import { useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { EXAMPLES } from "./examples";
 import type { Account } from "./accounts-block";
 
+/** A key line or the setup commands with Copy (over plain HTTP too; a failed copy says so and selects the text) */
 function CopyBlock({ text, label, testId }: { text: string; label: string; testId: string }) {
   const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); }
-  };
+  const box = useRef<HTMLPreElement>(null);
   return (
     <div className="space-y-1">
       <div className="flex items-center gap-2 text-sm font-medium">{label}
-        <Button size="sm" variant="outline" onClick={() => void copy()} aria-label={t("discovery.key.copyNamed", { name: label })}>
-          <Copy aria-hidden="true" />{copied ? t("discovery.key.copied") : t("discovery.key.copy")}</Button>
+        <CopyButton text={text} box={box} ariaLabel={t("discovery.key.copyNamed", { name: label })} testId={`${testId}-copy`} />
       </div>
-      <pre className="max-w-5xl overflow-x-auto whitespace-pre-wrap break-all rounded border bg-muted/40 p-2 font-mono text-xs"
+      <pre ref={box} className="max-w-5xl overflow-x-auto whitespace-pre-wrap break-all rounded border bg-muted/40 p-2 font-mono text-xs"
         data-testid={testId}>{text}</pre>
     </div>
   );

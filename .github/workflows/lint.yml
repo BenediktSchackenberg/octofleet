@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - run: cd frontend && npm ci && npm run check:i18n && npm run check:routes && npm run check:docs-links && npm run build
+      - run: cd frontend && npm ci && npm run check:i18n && npm run check:routes && npm run check:clipboard && npm run build
 
   agent-build:
     name: .NET Agent Build

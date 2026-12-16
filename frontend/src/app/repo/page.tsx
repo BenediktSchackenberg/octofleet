@@ -3,7 +3,7 @@ import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect, useCallback } from 'react';
 import { API_URL } from '@/lib/api-config';
-import { Archive, Copy, Download, Link2, Trash2, Upload } from "lucide-react";
+import { Archive, Download, Link2, Trash2, Upload } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { copyText } from "@/lib/clipboard";
+import { CopyButton } from "@/components/ui/copy-button";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { formatNumber } from "@/lib/format";
@@ -261,9 +261,7 @@ export default function RepoPage() {
                     >
                       <Download aria-hidden="true" />{t("repoPage.download")}
                     </a>
-                    <Button size="sm" variant="outline" onClick={() => void copyText(`${API_URL}${file.downloadUrl}`)}>
-                      <Copy aria-hidden="true" />{t("repoPage.copyUrl")}
-                    </Button>
+                    <CopyButton text={`${API_URL}${file.downloadUrl}`} label={t("repoPage.copyUrl")} />
                     {canWrite && (
                       <Button
                         size="sm"

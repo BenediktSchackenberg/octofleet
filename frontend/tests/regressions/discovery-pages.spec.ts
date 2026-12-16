@@ -1,4 +1,4 @@
-import { test, expect, type Route } from '@playwright/test';
+import { chromium, test, expect, type Route } from '@playwright/test';
 
 // Settings -> Discovery, Settings -> Enrollment tokens and Fleet -> Discovered in the house style (docs/UI-STYLE.md):
 // back link to Settings, sections with a heading, grey examples in the fields, empty states, and an account edit
@@ -44,6 +44,11 @@ test.beforeEach(async ({ page }) => {
   patched = null;
   posted = null;
   sourcePatched = null;
+  await mockApi(page);
+});
+
+/** The signed-in user and the API fixtures of every test (also for a page of a browser a test starts itself) */
+async function mockApi(page: import('@playwright/test').Page) {
   await page.addInitScript((account) => {
     localStorage.setItem('token', 'synthetic-review-token');
     localStorage.setItem('user', JSON.stringify(account));
@@ -88,7 +93,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
-});
+}
 
 const backLink = (page: import('@playwright/test').Page) =>
   page.getByRole('main').getByRole('link', { name: 'Settings', exact: true }).first();
@@ -743,6 +748,42 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   const form = page.getByTestId('discovery-ssh-account-form');
   await expect(form.getByLabel('Password')).toHaveCount(0);
   await expect(form).toContainText('A new SSH account gets its own Ed25519 key pair');
+});
+
+test('copy over plain HTTP: the SSH key line copies without navigator.clipboard, a failed copy says so and selects the text', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'maps a LAN name with a Chromium switch');
+  // a LAN name, not localhost: the page is not a secure context and has no navigator.clipboard
+  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP srv-01.example.com 127.0.0.1'] });
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await mockApi(page);
+    const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a4', name: 'Linux push key', username: 'octofleet-push',
+      auth: 'key', keyFrom: ['192.0.2.10'], removeAfterInstall: true,
+      keyLine: 'from="192.0.2.10" ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a4',
+      setupCommand: 'id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push' };
+    await page.route((url) => url.pathname.includes('/discovery/credentials'), (route) =>
+      json(route, { credentials: [keyAccount], outboundAddresses: ['192.0.2.10'] }));
+    await page.goto('http://srv-01.example.com:3107/settings/discovery');
+    expect(await page.evaluate(() => [window.isSecureContext, 'clipboard' in navigator])).toEqual([false, false]);
+    const copy = page.getByTestId(`discovery-key-line-${keyAccount.id}-copy`);
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    // what the fallback put on the clipboard, read from a secure page of the same browser
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:3107' });
+    const reader = await context.newPage();
+    await reader.goto('http://127.0.0.1:3107/login');
+    expect(await reader.evaluate(() => navigator.clipboard.readText())).toBe(keyAccount.keyLine);
+    await reader.close();
+
+    // a browser that refuses both ways: the button says why, and the text is selected for Ctrl+C
+    await page.evaluate(() => { document.execCommand = () => false; });
+    await page.getByTestId(`discovery-key-setup-${keyAccount.id}-copy`).click();
+    await expect(page.getByTestId(`discovery-key-setup-${keyAccount.id}-copy-failed`)).toHaveText('Copy failed - select the text and press Ctrl+C');
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(keyAccount.setupCommand);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('a push job shows that access was removed, or why not', async ({ page }) => {

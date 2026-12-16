@@ -540,7 +540,8 @@ contain it. The account shows one `authorized_keys` line:
 from="192.0.2.10",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAA... octofleet-push-<account id>
 ```
 
-and the commands that set up a target (run them as root; **Copy** copies them):
+and the commands that set up a target (run them as root; **Copy** copies them - over plain HTTP too; if the browser
+refuses, the button says so and selects the text for Ctrl+C):
 
 ```sh
 id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push
