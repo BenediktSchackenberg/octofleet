@@ -54,7 +54,7 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const { hasPermission } = useAuth();
-  const canPush = hasPermission("nodes:push");
+  const canPush = hasPermission("discovery:push");
   const [jobs, setJobs] = useState<Loaded<Job[]>>(LOADING);
   // ?approve=<job>: the link of the bell, the Tasks page and an event opens that job's approval dialog
   const params = useSearchParams();

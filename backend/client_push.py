@@ -96,7 +96,7 @@ async def ensure_schema(pool):
 
 @router.get("/client-push/settings")
 async def settings(db: asyncpg.Pool = Depends(get_db),
-                   _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                   _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         return {"enabled": bool(await conn.fetchval("SELECT enabled FROM client_push_settings WHERE id"))}
 
@@ -107,7 +107,7 @@ class PushSettings(BaseModel):
 
 @router.put("/client-push/settings")
 async def set_settings(body: PushSettings, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         await conn.execute("UPDATE client_push_settings SET enabled = $1 WHERE id", body.enabled)
         await log_audit(conn, user.id, "client_push.settings", "client_push", details={"enabled": body.enabled})
@@ -143,7 +143,7 @@ class ManualPush(PushCreate):
 @router.post("/client-push/manual", status_code=202)
 async def queue_manual_push(body: ManualPush, request: Request,
                             db: asyncpg.Pool = Depends(get_db),
-                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                            user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     if body.transport == "winrm":
         raise HTTPException(409, WINDOWS_PUSH_OFF)
     target = body.target.strip().lower()
@@ -325,7 +325,7 @@ async def queue_bulk(body: HostChoice, request: Request, db: asyncpg.Pool = Depe
 @router.post("/without-agent/{host_id}/push", status_code=202)
 async def queue_push(host_id: UUID, body: PushCreate, request: Request,
                      db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                     user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         if not await conn.fetchval("SELECT enabled FROM client_push_settings WHERE id"):
             raise HTTPException(409, "Client push is disabled")
@@ -391,13 +391,7 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
 
 @router.get("/client-push/jobs")
 async def list_jobs(db: asyncpg.Pool = Depends(get_db),
-                    _user: CurrentUser = Depends(require_user_permission("nodes:read")),
-                    stopped: Literal["mismatch", "revoked"] | None = None):
-    """The newest 200 installations; `stopped`: only those a host key stopped for that reason in the last
-    push_host_keys.MISMATCH_DAYS days (the links of the amber counts on Trusted host keys and Client push)"""
-    where = "" if stopped is None else f"""
-             WHERE j.step = 'host_key_mismatch' AND j.host_key_stop IS NOT DISTINCT FROM $1
-               AND j.updated_at > now() - interval '{push_host_keys.MISMATCH_DAYS} days'"""
+                    _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch(f"""
             SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, j.transport, j.status,
@@ -544,7 +538,7 @@ async def cancel_job(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/jobs/{job_id}/retry", status_code=202)
 async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                    user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                    user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         if await conn.fetchval(f"SELECT {trust_changed_sql()} IS FALSE FROM client_push_jobs j WHERE j.id = $1", job_id):
             raise HTTPException(409, "The host key is still refused (revoked, or another key is pinned or imported for "
@@ -585,7 +579,7 @@ class HostKeyApproval(BaseModel):
 
 @router.post("/client-push/jobs/{job_id}/approve-host-key")
 async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool = Depends(get_db),
-                           user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                           user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
             SELECT j.host_key, j.host_fingerprint, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ip
@@ -654,7 +648,7 @@ def known_host_out(row) -> dict:
 
 @router.get("/client-push/known-hosts")
 async def list_known_hosts(db: asyncpg.Pool = Depends(get_db),
-                           _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                           _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch("""SELECT id, kind, hosts, key_type, fingerprint, created_by, created_at
                                      FROM client_push_known_hosts ORDER BY kind, hosts LIMIT 5000""")
@@ -665,7 +659,7 @@ async def list_known_hosts(db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/known-hosts")
 async def import_known_hosts(body: KnownHostsImport, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Pre-approve host keys: known_hosts lines (pasted, or a file read by the page), @cert-authority for a host CA,
     @revoked to refuse a key. Lines already there are kept; comments are not stored."""
     entries, skipped = push_trust.parse(body.text)
@@ -691,7 +685,7 @@ async def import_known_hosts(body: KnownHostsImport, db: asyncpg.Pool = Depends(
 
 @router.delete("/client-push/known-hosts/{entry_id}")
 async def delete_known_host(entry_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                            user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("DELETE FROM client_push_known_hosts WHERE id = $1 RETURNING kind, fingerprint, key_base64",
                                   entry_id)
@@ -705,7 +699,7 @@ async def delete_known_host(entry_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/jobs/approve-known")
 async def approve_known(db: asyncpg.Pool = Depends(get_db),
-                        user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                        user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Every job waiting for a host key approval, against the imported known_hosts: a matching key is approved and
     the job queued, a key that contradicts an entry stops its job, a host under a trusted CA is queued so the worker
     checks its certificate; the rest keep waiting. Each decision is audited."""
@@ -1025,7 +1019,7 @@ def connection_error_message(kind: str, error: Exception, target: str,
 @router.post("/discovery/credentials/{credential_id}/test")
 async def test_credential(credential_id: UUID, body: CredentialTest,
                           db: asyncpg.Pool = Depends(get_db),
-                          user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                          user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn:
         credential = await conn.fetchrow("""SELECT kind, username, secret, scope, auth, key_from, key_passphrase,
                                                    trust_first_use

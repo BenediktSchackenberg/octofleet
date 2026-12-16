@@ -121,6 +121,7 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS discovery_probe_jobs_active_idx ON discovery_probe_jobs (created_at)
                 WHERE status IN ('queued', 'running', 'paused');
         """)
+        await migrate_role_permissions(conn)
         # a run that was 'running' in a release without leases has no owner: it resumes from the start
         await conn.execute("UPDATE discovery_probe_jobs SET status = 'queued' WHERE status = 'running' AND owner IS NULL")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS scan_requested boolean NOT NULL DEFAULT false")
@@ -229,7 +230,7 @@ CREDENTIAL_COLUMNS = ("id, name, kind, username, scope, created_by, created_at, 
 
 @router.get("/discovery/credentials")
 async def list_credentials(db: asyncpg.Pool = Depends(get_db),
-                           _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                           _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch(f"SELECT {CREDENTIAL_COLUMNS} FROM discovery_credentials ORDER BY name")
     return {"credentials": [credential_out(row) for row in rows], "outboundAddresses": push_keys.outbound_addresses()}
@@ -237,7 +238,7 @@ async def list_credentials(db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/discovery/credentials", status_code=201)
 async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(get_db),
-                            user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                            user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     if body.kind == "winrm":
         # Windows client push would need NTLM (not supported) until it uses Kerberos
         raise HTTPException(400, "WinRM accounts cannot be added: Windows client push is not available "
@@ -307,7 +308,7 @@ def audit_key(described: dict) -> dict:
 
 @router.post("/discovery/credentials/imported-key", status_code=201)
 async def import_key(body: ImportedKeyCreate, db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                     user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """An installation account with an existing automation account's key (e.g. the one Ansible logs in with): it is
     already on the targets, so nothing is set up there - and Octofleet now holds a key that is root on them. Its
     line is never removed after an install."""
@@ -327,7 +328,7 @@ async def import_key(body: ImportedKeyCreate, db: asyncpg.Pool = Depends(get_db)
 
 @router.put("/discovery/credentials/{credential_id}/imported-key")
 async def replace_imported_key(credential_id: UUID, body: ImportedKey, db: asyncpg.Pool = Depends(get_db),
-                               user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                               user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """The automation account's key was rotated: replace the stored one (the old one is gone at once)."""
     secret, passphrase, public_key, described = check_imported(body)
     async with db.acquire() as conn, conn.transaction():
@@ -361,7 +362,7 @@ class CredentialUpdate(BaseModel):
 
 @router.patch("/discovery/credentials/{credential_id}")
 async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asyncpg.Pool = Depends(get_db),
-                            user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                            user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     fields = body.model_fields_set
     new_password = body.password if body.password else None
     async with db.acquire() as conn, conn.transaction():
@@ -375,8 +376,8 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
                 raise HTTPException(400, "This account uses an imported key; it does not take a password")
             if body.removeAfterInstall:
                 raise HTTPException(400, "An imported key's line belongs to its automation account: Octofleet never removes it")
-            if not user.has_permission("nodes:push"):
-                raise HTTPException(403, "Permission denied: nodes:push")
+            if not user.has_permission("discovery:push"):
+                raise HTTPException(403, "Permission denied: discovery:push")
         if new_password and current["auth"] == "key":
             raise HTTPException(400, "This account uses a key; it does not take a password")
         key_from = current["key_from"]
@@ -418,7 +419,7 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
 
 @router.post("/discovery/credentials/{credential_id}/key")
 async def new_key(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                  user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                  user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """A new key pair for an SSH account: rotates a key account (the old line is shown until dismissed, to be
     removed from the targets), or switches a password account to a key (the password is dropped)."""
     private, public = push_keys.generate()
@@ -445,7 +446,7 @@ async def new_key(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.delete("/discovery/credentials/{credential_id}/previous-key")
 async def dismiss_previous_key(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                               user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                               user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """The old line of a rotated key is removed from the targets: stop showing it."""
     async with db.acquire() as conn:
         row = await conn.fetchrow(f"""UPDATE discovery_credentials SET previous_public_key = NULL WHERE id = $1
@@ -457,19 +458,15 @@ async def dismiss_previous_key(credential_id: UUID, db: asyncpg.Pool = Depends(g
 
 @router.delete("/discovery/credentials/{credential_id}")
 async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                            user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                            user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         account = await conn.fetchrow("SELECT auth, name, kind FROM discovery_credentials WHERE id = $1 FOR UPDATE",
                                       credential_id)
         if account is None:
             raise HTTPException(404, "Credential not found")
         auth = account["auth"]
-        if auth == "imported" and not user.has_permission("nodes:push"):
-            raise HTTPException(403, "Permission denied: nodes:push")
-        # its open installs end with it: a job left waiting for a host key would offer Approve for an account that is
-        # gone (credential_id is SET NULL), so they are cancelled - with their tokens, each audited
-        cancelled = await push_log.cancel_jobs(conn, "credential_id = $1", [credential_id],
-                                               "Cancelled: its installation account was deleted", user.id)
+        if auth == "imported" and not user.has_permission("discovery:push"):
+            raise HTTPException(403, "Permission denied: discovery:push")
         await conn.execute("DELETE FROM discovery_credentials WHERE id = $1", credential_id)
         # which account it was (by its name: the id alone names nothing once it is gone) and what its deletion ended
         await log_audit(conn, user.id, "discovery_credential.delete", "discovery_credential", str(credential_id),
@@ -500,7 +497,7 @@ def certificate_row(r) -> dict:
 
 @router.get("/discovery/trusted-certificates")
 async def list_trusted_certificates(db: asyncpg.Pool = Depends(get_db),
-                                    _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                                    _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch(f"SELECT {CERTIFICATE_COLUMNS} FROM discovery_trusted_certificates ORDER BY subject")
     return {"certificates": [certificate_row(r) for r in rows]}
@@ -512,7 +509,7 @@ class TrustedCertificateCreate(BaseModel):
 
 @router.post("/discovery/trusted-certificates", status_code=201)
 async def add_trusted_certificates(body: TrustedCertificateCreate, db: asyncpg.Pool = Depends(get_db),
-                                   user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                                   user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """Adds the certificates in a PEM text: CAs (one, or a chain) or DCs' self-signed certificates (pinned); none
     may be expired. A certificate that is already trusted (same SHA-256 fingerprint) is counted, not added twice."""
     try:
@@ -539,7 +536,7 @@ async def add_trusted_certificates(body: TrustedCertificateCreate, db: asyncpg.P
 
 @router.delete("/discovery/trusted-certificates/{certificate_id}")
 async def delete_trusted_certificate(certificate_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                                     user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                                     user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         subject = await conn.fetchval("DELETE FROM discovery_trusted_certificates WHERE id = $1 RETURNING subject",
                                       certificate_id)
@@ -587,7 +584,7 @@ def validate_ldap_filter(value: str | None) -> None:
 
 @router.get("/discovery/sources")
 async def list_sources(db: asyncpg.Pool = Depends(get_db),
-                       _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                       _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM discovery_sources ORDER BY name")
         pinned = await conn.fetch("""
@@ -610,7 +607,7 @@ async def list_sources(db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/discovery/sources", status_code=201)
 async def create_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
-                        user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                        user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     validate_source_target(body)
     validate_ldap_filter(body.ldapFilter)
     if any(not dn or len(dn) > 1024 for dn in body.baseDns):
@@ -632,7 +629,7 @@ async def create_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/discovery/sources/preview")
 async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
-                         user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                         user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     validate_source_target(body)
     validate_ldap_filter(body.ldapFilter)
     async with db.acquire() as conn:
@@ -666,7 +663,7 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
 
 @router.delete("/discovery/sources/{source_id}")
 async def delete_source(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                        user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                        user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         result = await conn.execute("DELETE FROM discovery_sources WHERE id = $1", source_id)
         if result == "DELETE 0":
@@ -705,7 +702,7 @@ def audit_value(value):
 @router.patch("/discovery/sources/{source_id}")
 async def update_source(source_id: UUID, body: SourceUpdate,
                         db: asyncpg.Pool = Depends(get_db),
-                        user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                        user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     sent = body.model_fields_set
     for key in sent - {"domain", "host", "ldapFilter"}:
         if getattr(body, key) is None:
@@ -925,7 +922,7 @@ def ldap_records(source: dict, username: str, password: str, full: bool,
 
 @router.post("/discovery/sources/{source_id}/scan", status_code=202)
 async def request_scan(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("UPDATE discovery_sources SET scan_requested = true WHERE id = $1 RETURNING id", source_id)
         if not row:
@@ -1119,7 +1116,7 @@ async def list_without_agent(source: str | None = None, os_name: str | None = No
                              include_stale: bool = False,
                              limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                              db: asyncpg.Pool = Depends(get_db),
-                             _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                             _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     if source and source not in {"ad", "neighbor", "probe", "manual"}:
         raise HTTPException(400, "Invalid source")
     sql = """
@@ -1192,7 +1189,7 @@ async def list_without_agent(source: str | None = None, os_name: str | None = No
 
 @router.patch("/without-agent/{host_id}/ignore")
 async def ignore_host(host_id: UUID, ignored: bool, db: asyncpg.Pool = Depends(get_db),
-                      user: CurrentUser = Depends(require_user_permission("nodes:write"))):
+                      user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("UPDATE discovery_hosts SET ignored = $2 WHERE id = $1 RETURNING id", host_id, ignored)
         if row is None:
@@ -1204,7 +1201,7 @@ async def ignore_host(host_id: UUID, ignored: bool, db: asyncpg.Pool = Depends(g
 
 @router.get("/discovery/neighbor-groups")
 async def neighbor_groups(db: asyncpg.Pool = Depends(get_db),
-                          _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                          _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT group_id FROM discovery_neighbor_groups WHERE enabled")
     return {"groupIds": [str(r["group_id"]) for r in rows]}
@@ -1212,7 +1209,7 @@ async def neighbor_groups(db: asyncpg.Pool = Depends(get_db),
 
 @router.put("/discovery/neighbor-groups/{group_id}")
 async def set_neighbor_group(group_id: UUID, enabled: bool, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         if not await conn.fetchval("SELECT 1 FROM groups WHERE id = $1", group_id):
             raise HTTPException(404, "Group not found")
@@ -1282,6 +1279,30 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
     return {"saved": saved}
 
 
+async def migrate_role_permissions(conn) -> None:
+    """Once: discovery has its own permissions (discovery:read, discovery:manage, discovery:push) instead of
+    settings:* and nodes:*. A custom role keeps what it could do - settings:read or nodes:read: discovery:read;
+    settings:write: discovery:manage; nodes:push: discovery:push (and the wildcards likewise). Built-in roles get
+    theirs from auth.ROLE_PERMISSIONS."""
+    if not await conn.fetchval("SELECT to_regclass('public.roles') IS NOT NULL"):
+        return
+    await conn.execute("CREATE TABLE IF NOT EXISTS discovery_migrations (name text PRIMARY KEY, done_at timestamptz NOT NULL DEFAULT now())")
+    async with conn.transaction():
+        if not await conn.fetchval("""INSERT INTO discovery_migrations (name) VALUES ('role_permissions')
+                                       ON CONFLICT DO NOTHING RETURNING name"""):
+            return
+        await conn.execute("""
+            UPDATE roles SET permissions = ARRAY(SELECT DISTINCT p FROM unnest(permissions || ARRAY(
+                SELECT new FROM (VALUES ('settings:read', 'discovery:read'), ('nodes:read', 'discovery:read'),
+                                        ('settings:write', 'discovery:manage'), ('settings:write', 'discovery:read'),
+                                        ('nodes:push', 'discovery:push'), ('nodes:push', 'discovery:read'),
+                                        ('settings:*', 'discovery:read'), ('settings:*', 'discovery:manage'),
+                                        ('nodes:*', 'discovery:read'), ('nodes:*', 'discovery:push')) AS m(old, new)
+                 WHERE old = ANY(permissions))) AS p ORDER BY p)
+             WHERE permissions IS NOT NULL AND cardinality(permissions) > 0
+        """)
+
+
 def probe_settings_out(settings: dict) -> dict:
     return {"enabled": settings["enabled"], "rate": settings["rate"], "concurrency": settings["concurrency"],
             "maxRunMinutes": settings["max_run_minutes"], "exclude": [str(net) for net in settings["exclude"]],
@@ -1293,7 +1314,7 @@ def probe_settings_out(settings: dict) -> dict:
 
 @router.get("/discovery/probes")
 async def list_probes(db: asyncpg.Pool = Depends(get_db),
-                      _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                      _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         settings = await probe_settings(conn)
         rows = await conn.fetch("""SELECT id, cidr, status, found, created_at, completed_at, stats, error, next_index,
@@ -1326,7 +1347,7 @@ class ProbeSettings(BaseModel):
 
 @router.put("/discovery/probes/settings")
 async def set_probe_settings(body: ProbeSettings, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """The switch, and when given: rate (new targets a second), concurrency, max run time, exclude list (never
     probed), window (start-end in a time zone, on ISO weekdays; null: any time)."""
     fields = body.model_fields_set
@@ -1428,7 +1449,7 @@ def in_window(settings: dict, now: datetime | None = None) -> bool:
 
 @router.post("/discovery/probes", status_code=202)
 async def create_probe(body: ProbeCreate, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     try:
         subnet = ipaddress.ip_network(body.cidr, strict=True)
     except ValueError:
@@ -1457,7 +1478,7 @@ async def create_probe(body: ProbeCreate, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/discovery/probes/{job_id}/cancel")
 async def cancel_probe(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """Stop a queued, paused or running probe; a running one stops after its current step of 256 addresses."""
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""UPDATE discovery_probe_jobs SET status = 'cancelled', completed_at = now(),
@@ -1471,7 +1492,7 @@ async def cancel_probe(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/discovery/probes/{job_id}/resume", status_code=202)
 async def resume_probe(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """Continue a probe that stopped (max run time, failure, cancelled) from the address it reached, with a new
     running-time budget."""
     async with db.acquire() as conn, conn.transaction():

@@ -52,7 +52,7 @@ export default function DiscoverySettingsPage() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const { hasPermission } = useAuth();
-  const canEdit = hasPermission("settings:write");
+  const canEdit = hasPermission("discovery:manage");
   const [accounts, setAccounts] = useState<Loaded<Account[]>>(LOADING);
   const [sources, setSources] = useState<Loaded<Source[]>>(LOADING);
   const [certificates, setCertificates] = useState<Loaded<TrustedCertificate[]>>(LOADING);
@@ -249,16 +249,9 @@ export default function DiscoverySettingsPage() {
             </label>}
           <div className="mt-8">
             <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit}
-              canImport={hasPermission("nodes:push")} onChanged={reload} />
+              canImport={hasPermission("discovery:push")} onChanged={reload} />
           </div>
-          <div className="mt-10" id="discovery-known-hosts">
-            <h3 className={SUBHEADING}>{t("discovery.hostKeys.title")}</h3>
-            <HostKeysLine />
-          </div>
-          <div className="mt-10" id="discovery-agent-presence">
-            <h3 className={SUBHEADING}>{t("discovery.presence.title")}</h3>
-            <AgentPresenceSetting canEdit={canEdit} />
-          </div>
+          <div className="mt-10"><KnownHostsBlock canEdit={hasPermission("discovery:push")} /></div>
           <div className="mt-10" data-testid="discovery-push-jobs">
             <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>
             <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.installationsNote")}</p>

@@ -327,7 +327,7 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
                           include_ignored: bool = False, include_stale: bool = False,
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                           db: asyncpg.Pool = Depends(get_db),
-                          _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                          _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """The devices without an agent from every method, newest first; `total` counts all matching rows."""
     if source and source not in SOURCES:
         raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
@@ -379,10 +379,8 @@ class IgnoreBody(BaseModel):
 
 @router.patch("/discovered/{origin}/{row_id}/ignore")
 async def ignore_row(origin: str, row_id: UUID, body: IgnoreBody, db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:write"))):
-    """Ignore one device (or take it back): its row and every member (discovered_merge) - a device is ignored as
-    one. A registry row: its provisioning state becomes `ignored` (back: `discovered`)."""
-    members = []
+                     user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    """Ignore one row (or take it back). A registry row: its provisioning state becomes `ignored` (back: `discovered`)."""
     async with db.acquire() as conn, conn.transaction():
         if origin == "host":
             members = await discovered_merge.group_of(conn, row_id)
@@ -448,7 +446,7 @@ def check_ignore_rule(body: IgnoreRuleBody) -> dict:
 
 @router.get("/discovery/ignore-rules")
 async def list_ignore_rules(db: asyncpg.Pool = Depends(get_db),
-                            _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                            _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM discovery_ignore_rules ORDER BY created_at")
     return {"rules": [ignore_rule_out(r) for r in rows]}
@@ -456,7 +454,7 @@ async def list_ignore_rules(db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/discovery/ignore-rules", status_code=201)
 async def create_ignore_rule(body: IgnoreRuleBody, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     values = check_ignore_rule(body)
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
@@ -470,7 +468,7 @@ async def create_ignore_rule(body: IgnoreRuleBody, db: asyncpg.Pool = Depends(ge
 
 @router.put("/discovery/ignore-rules/{rule_id}")
 async def update_ignore_rule(rule_id: UUID, body: IgnoreRuleBody, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     values = check_ignore_rule(body)
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
@@ -486,7 +484,7 @@ async def update_ignore_rule(rule_id: UUID, body: IgnoreRuleBody, db: asyncpg.Po
 
 @router.delete("/discovery/ignore-rules/{rule_id}")
 async def delete_ignore_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         if await conn.fetchval("DELETE FROM discovery_ignore_rules WHERE id = $1 RETURNING id", rule_id) is None:
             raise HTTPException(404, "Ignore rule not found")
@@ -505,7 +503,7 @@ def rule_out(row) -> dict:
 
 @router.get("/discovery/rules")
 async def list_rules(db: asyncpg.Pool = Depends(get_db),
-                     _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                     _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """Admin rules first (they win), then the shipped ones"""
     async with db.acquire() as conn:
         rows = await conn.fetch("""SELECT * FROM discovery_classification_rules
@@ -542,7 +540,7 @@ def check_rule(body: RuleBody) -> None:
 
 @router.post("/discovery/rules", status_code=201)
 async def create_rule(body: RuleBody, db: asyncpg.Pool = Depends(get_db),
-                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                      user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     check_rule(body)
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
@@ -563,7 +561,7 @@ class RulePatch(BaseModel):
 
 @router.put("/discovery/rules/{rule_id}")
 async def update_rule(rule_id: UUID, body: RuleBody, db: asyncpg.Pool = Depends(get_db),
-                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                      user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """An admin rule is changed as a whole; a shipped rule only switched on or off (PATCH)"""
     check_rule(body)
     async with db.acquire() as conn, conn.transaction():
@@ -583,7 +581,7 @@ async def update_rule(rule_id: UUID, body: RuleBody, db: asyncpg.Pool = Depends(
 
 @router.patch("/discovery/rules/{rule_id}")
 async def switch_rule(rule_id: UUID, body: RulePatch, db: asyncpg.Pool = Depends(get_db),
-                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                      user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     if body.enabled is None:
         raise HTTPException(400, "enabled is required")
     async with db.acquire() as conn, conn.transaction():
@@ -598,7 +596,7 @@ async def switch_rule(rule_id: UUID, body: RulePatch, db: asyncpg.Pool = Depends
 
 @router.delete("/discovery/rules/{rule_id}")
 async def delete_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                      user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         deleted = await conn.fetchval("DELETE FROM discovery_classification_rules WHERE id = $1 AND origin = 'admin' RETURNING id", rule_id)
         if deleted is None:
@@ -616,7 +614,7 @@ class RuleTest(BaseModel):
 
 @router.post("/discovery/rules/test")
 async def test_rule(body: RuleTest, db: asyncpg.Pool = Depends(get_db),
-                    _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                    _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """Which rules match a piece of evidence (and whether a pattern being written does) - for the rule form"""
     async with db.acquire() as conn:
         rules = await discovery_classify.load_rules(conn)

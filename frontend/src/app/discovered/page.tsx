@@ -108,10 +108,9 @@ function DiscoveredList() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const { hasPermission } = useAuth();
-  const canPush = hasPermission("nodes:push");
-  const canWrite = hasPermission("nodes:write");
-  const searchParams = useSearchParams();
-  const [filters, setFilters] = useState<Filters | null>(() => readFilters(new URLSearchParams(searchParams.toString())));
+  const canPush = hasPermission("discovery:push");
+  const canWrite = hasPermission("discovery:manage");
+  const [filters, setFilters] = useState<Filters | null>(null);
   const [rows, setRows] = useState<Loaded<DiscoveredRow[]>>(LOADING);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -210,7 +209,7 @@ function DiscoveredList() {
   return (
     <div className="p-6 space-y-6">
       <PageHeader title={d("title")} description={d("description")}
-        actions={hasPermission("settings:read")
+        actions={hasPermission("discovery:read")
           ? <Button size="sm" variant="outline" asChild><Link href="/settings/discovery">{d("settings")}</Link></Button>
           : undefined} />
       <div className="flex flex-wrap items-center gap-2">

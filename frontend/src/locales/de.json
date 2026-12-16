@@ -6824,7 +6824,8 @@
     "users": "Benutzer",
     "roles": "Rollen",
     "apiKeys": "API-Schlüssel",
-    "audit": "Audit"
+    "audit": "Audit",
+    "discovery": "Discovery"
   },
   "driverSetting": {
     "label": "Treiberupdates",
@@ -7642,7 +7643,7 @@
     "active": "Aktive Subnetz-Probe",
     "activeNote": "Standardmäßig aus. Ein Bereich wird nur geprobt, wenn du ihn einreihst: private IPv4-Subnetze bis /16, mit der Rate und im Zeitfenster unten, nie die Ausschlussliste. Je Bereich ein Probe zur Zeit; nach einem Neustart läuft ein Lauf dort weiter, wo er stand.",
     "clientPush": "Client Push",
-    "pushNote": "Standardmäßig aus. Benötigt nodes:push; SSH-Hostschlüssel müssen freigegeben werden. Stündliche Wiederholung für sieben Tage.",
+    "pushNote": "Standardmäßig aus. Benötigt discovery:push; SSH-Hostschlüssel müssen freigegeben werden. Stündliche Wiederholung für sieben Tage.",
     "sshAccounts": "Installationskonten (SSH)",
     "sshAccountsNote": "Ein Linux-Konto auf den Zielen, das sich mit seinem eigenen Schlüssel anmeldet und den Installer als root ausführen darf. Der private Schlüssel wird auf dem Server erzeugt, verschlüsselt gespeichert und nie angezeigt.",
     "noSshAccounts": "Noch keine SSH-Konten. Fügen Sie eines mit SSH-Konto hinzufügen hinzu, um Agenten auf Linux-Rechnern zu installieren.",

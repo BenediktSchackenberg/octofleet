@@ -6824,7 +6824,8 @@
     "users": "Users",
     "roles": "Roles",
     "apiKeys": "API keys",
-    "audit": "Audit"
+    "audit": "Audit",
+    "discovery": "Discovery"
   },
   "driverSetting": {
     "label": "Driver updates",
@@ -7642,7 +7643,7 @@
     "active": "Active subnet probe",
     "activeNote": "Off by default. Each range is probed only when you queue it: private IPv4 subnets up to /16, at the rate and in the window below, never the exclude list. One probe of a range at a time; a restart resumes a run where it stopped.",
     "clientPush": "Client push",
-    "pushNote": "Off by default. Requires nodes:push; SSH host keys need explicit approval. Retries hourly for seven days.",
+    "pushNote": "Off by default. Requires discovery:push; SSH host keys need explicit approval. Retries hourly for seven days.",
     "sshAccounts": "Installation accounts (SSH)",
     "sshAccountsNote": "A Linux account on the targets that logs in with its own key and may run the installer as root. The private key is created and kept encrypted on the server and is never shown.",
     "noSshAccounts": "No SSH accounts yet. Add one with Add SSH account to install agents on Linux machines.",

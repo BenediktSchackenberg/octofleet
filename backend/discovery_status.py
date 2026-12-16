@@ -83,7 +83,7 @@ def row_out(row) -> dict:
 
 @router.get("/discovery/status")
 async def discovery_status(db: asyncpg.Pool = Depends(get_db),
-                           _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                           _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """Every method's last run, counts and last error; AD sources by their UUID with their name as text."""
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM discovery_method_status ORDER BY method")

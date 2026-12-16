@@ -9,6 +9,27 @@ This page moved to [docs/discovery](discovery/README.md), one page per method. T
 | [3. Active Directory](#3-active-directory) | The discovery key, a read account, LDAPS on the domain controllers | Computer objects in AD |
 | [4. Client push](#4-client-push) | The discovery key, an SSH account that already exists on the targets ([which way to install agents](#which-way-to-install-agents)) | - (installs the Linux agent on what was found) |
 
+## Permissions
+
+Discovery has its own permissions (Users → Roles), so a team can see what was found without changing server
+settings or nodes:
+
+| Permission | Allows |
+|---|---|
+| `discovery:read` | Fleet → Discovered (menu entry and list), Settings → Discovery (read-only), the status, rules, reference data and push job lists |
+| `discovery:manage` | Change Settings → Discovery: methods, accounts, sources, certificates, probes and their limits, rules, ignoring rows |
+| `discovery:push` | Install the agent on a discovered host (client push); import known_hosts entries and automation account keys |
+
+Before, these were `settings:read`/`settings:write`, `nodes:read`/`nodes:write` and `nodes:push`. On the first
+start of this release each custom role is given the matching discovery permission once (`settings:read` or
+`nodes:read`: `discovery:read`; `settings:write`: `discovery:manage` and `discovery:read`; `nodes:push`:
+`discovery:push` and `discovery:read`), so no role loses what it could see or configure; take it away afterwards
+where it does not belong. Ignoring a row needed `nodes:write` and now needs `discovery:manage`; that is not
+carried over, because `discovery:manage` also changes the settings: give it to the roles that should have it.
+The built-in roles operator, viewer and auditor have `discovery:read`, admin has all. API keys with the `read` or
+`write` scope have `discovery:read`. The routes the agents call (neighbor reports) keep the agent's own
+permission. Accounts (passwords, keys) are never returned by any route, only whether a secret is set.
+
 ## The Discovered list
 
 **Fleet → Discovered** is one list of every device without an agent, whichever method saw it: Active
@@ -80,26 +101,19 @@ PTR name), the members and history only for the rows of the page.
   *ignored by rule Example lab* and has no **Restore** (switch the rule off or delete it). The rules hide rows; they
   do not stop a method from seeing the devices. The list only looks at the rules when one is enabled; with three
   rules a page of 55,000 rows takes about 0.15 s longer. API: `GET`/`POST /api/v1/discovery/ignore-rules`,
-  `PUT`/`DELETE /{id}` (`settings:read` / `settings:write`, changes audited).
-- **Install agent** (client push, `nodes:push`) queues an installation with an SSH installation account. It
-  never starts on the first click: the accounts are read again (one added or deleted since the page opened is
-  there or gone) and a dialog names the host (name, IP and MAC) and the account (name, user and scope), and says
-  *Installs the agent on srv-01.example.com as Linux install (octo-install).* Before anything starts the server
-  checks the host with that account (`POST /client-push/precheck {hostIds, credentialId}`, nothing is queued): outside
-  the account's scope, an agent on the device already (the node linked), an open install, Windows - each refuses it,
-  in words - and whether the SSH host key is known (pinned, an imported line or a host CA), trusted on first use by
-  the account, or must be approved (*the install waits until you approve it*). A name that does not resolve now is
-  a warning: each attempt resolves it again. Only **Install** starts it; Cancel starts nothing. The row shows the installation's state, step, attempt and error inline,
-  with **Approve SSH host key**, **Retry now** and **Cancel install** where they apply. A PXE row has **Provision** instead.
+  `PUT`/`DELETE /{id}` (`discovery:read` / `discovery:manage`, changes audited).
+- **Install agent** (client push, `discovery:push`) queues an installation with an SSH installation account
+  (with several accounts, pick one). The row shows the installation's state, step, attempt and error inline,
+  with **Approve SSH host key** and **Retry now** where they apply. A PXE row has **Provision** instead.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.
 
 The old pages **Fleet → Without agent** (`/without-agent`) and **Discovered systems** (`/discovered-systems`)
 redirect to this list (the latter with the PXE filter); their API routes (`/api/v1/without-agent`,
 `/api/v1/discovered-systems`, including the boot scripts' `POST /api/v1/discovered-systems/register`) are
-unchanged. The list's own route is `GET /api/v1/discovered` (`nodes:read`; `source`, `kind`, `os_name`, `ou`,
+unchanged. The list's own route is `GET /api/v1/discovered` (`discovery:read`; `source`, `kind`, `os_name`, `ou`,
 `search`, `include_ignored`, `include_stale`, `limit` 1-200, `offset`), and
-`PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`nodes:write`, body `{"ignored": true}`).
+`PATCH /api/v1/discovered/{host|pxe}/{id}/ignore` (`discovery:manage`, body `{"ignored": true}`).
 
 The two tables stay separate and the API joins them: `discovery_hosts` (AD, neighbor, probe, manual) and the
 provisioning registry `discovered_systems` (PXE). The registry is the provisioning workflow's own state and is
@@ -117,7 +131,7 @@ IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
 
 ## 2. Active subnet probe
 
-Active probing is a separate switch. An administrator (`settings:write`) must enable it and queue an RFC 1918
+Active probing is a separate switch. An administrator (`discovery:manage`) must enable it and queue an RFC 1918
 IPv4 subnet of at most 65,536 addresses (a /16). The server connects to SSH (22) and WinRM HTTPS (5986) of each
 address at once and records the addresses that answer as candidates. An open port does not identify the operating
 system or authorize installation.
@@ -606,7 +620,7 @@ a real OpenSSH server (`tests/sshpush`). Windows push is not available (it would
 with an enrollment token or the MSI.
 
 Client push needs the discovery key ([step 1 of Active Directory](#step-1-the-discovery-key)). Client push has its
-own switch and requires the `nodes:push` permission. The job runs only for a discovered host. One remote install
+own switch and requires the `discovery:push` permission. The job runs only for a discovered host. One remote install
 runs at a time per backend process. A failure that may pass by itself - a timeout, a refused or reset
 connection, a name that does not resolve, sshd closing before its greeting - is retried hourly for up to seven
 days. An installer that does not finish within 15 minutes is handled on its own: Octofleet first checks the
@@ -774,7 +788,7 @@ its type - or a certificate the CA did not sign, expired, or for another name - 
 types makes the server ask the host for that type. **Approve waiting jobs from known hosts** (above the agent
 installations, while jobs wait) runs the same check for every waiting job after an import. Imports and deletions are
 audited (counts and CA fingerprints); comments of the lines are not stored, as they often name a person. Importing and
-deleting needs `nodes:push`.
+deleting needs `discovery:push`.
 
 #### Trusted host keys
 
@@ -850,7 +864,7 @@ is red and Cancel has the focus. They need
 Where an automation account already logs in on the targets - the user Ansible, Puppet Bolt or Salt SSH connects
 as, with its key in `authorized_keys` and `sudo` - client push can use that account instead of a new one: in the
 installation account form choose **Use an existing automation account's key** and paste the private key or read the
-key file, with its passphrase if it has one (needs `nodes:push`).
+key file, with its passphrase if it has one (needs `discovery:push`).
 
 - **What it means:** Octofleet then holds a key that is root on every host that account reaches - the same trust
   as ConfigMgr's client push account. Give the account a **scope** ([addresses, networks, domains or an OU](#an-installation-accounts-scope)):
@@ -1132,8 +1146,8 @@ as an exact pattern; the form shows whether the pattern matches and which rules 
 Classification runs in the background: a row that changed (a new banner, a new report) is classified within
 seconds, in batches of 500 rows with one read and one write each; a rule change or a vendor-data sync classifies
 every row again (55,000 rows in about 25 seconds). Until then a row says *classifying...*. Rules API:
-`GET /api/v1/discovery/rules` (`settings:read`), `POST` / `PUT /{id}` / `DELETE /{id}` for admin rules and
-`PATCH /{id}` `{"enabled": false}` for any rule (`settings:write`, audited), `POST /discovery/rules/test`
+`GET /api/v1/discovery/rules` (`discovery:read`), `POST` / `PUT /{id}` / `DELETE /{id}` for admin rules and
+`PATCH /{id}` `{"enabled": false}` for any rule (`discovery:manage`, audited), `POST /discovery/rules/test`
 `{"evidence", "value", "pattern"}`.
 
 ## Reference data
@@ -1176,8 +1190,8 @@ For Windows and Windows Server, endoflife.date's end of support is the end of se
 Security Updates are not counted). **End-of-life dates set by an admin** (same section) replace the downloaded dates
 of one product and release - for a support contract that runs longer, or a release the data does not know; the row
 then says *(admin date)*. Override API: `GET /api/v1/discovery/eol-overrides`, `PUT` with
-`{"product", "release", "eolFrom", "eoesFrom", "note"}`, `DELETE /{product}/{release}` (`settings:read` /
-`settings:write`, audited). Nodes with an agent do not use these dates yet.
+`{"product", "release", "eolFrom", "eoesFrom", "note"}`, `DELETE /{product}/{release}` (`discovery:read` /
+`discovery:manage`, audited). Nodes with an agent do not use these dates yet.
 
 **MACs of probe hits.** The probe has no MAC from the network; for a subnet the server is attached to, it reads
 the MAC of each hit from the server's own neighbor table (`/proc/net/arp`, no extra traffic). In a container on a
@@ -1243,7 +1257,7 @@ and ignore rules as every row - ignore such devices, or limit passive discovery 
 happens locally; no MAC leaves the server.
 The subnet probe also keeps each hit's SSH banner (the SSH software and its version) and its reverse DNS name.
 A PTR name can name a person (`jdoe-laptop.example.com`); it comes from your own DNS, is shown only to users
-with `nodes:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts
+with `discovery:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts
 and error reasons only, never device names, user names or secrets.
 
 **Client push keys.** An account stores its key pair (the private key encrypted), its `from=` addresses and who

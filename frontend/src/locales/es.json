@@ -6824,7 +6824,8 @@
     "users": "Usuarios",
     "roles": "Roles",
     "apiKeys": "Claves de API",
-    "audit": "Auditoría"
+    "audit": "Auditoría",
+    "discovery": "Detección"
   },
   "driverSetting": {
     "label": "Actualizaciones de controladores",
@@ -7642,7 +7643,7 @@
     "active": "Sondeo activo de subred",
     "activeNote": "Desactivado por defecto. Un rango solo se sondea cuando usted lo pone en cola: subredes IPv4 privadas hasta /16, con la tasa y en la ventana de abajo, nunca la lista de exclusión. Un sondeo por rango a la vez; tras un reinicio, la ejecución continúa donde se detuvo.",
     "clientPush": "Instalación remota",
-    "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
+    "pushNote": "Desactivada por defecto. Requiere discovery:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
     "sshAccounts": "Cuentas de instalación (SSH)",
     "sshAccountsNote": "Una cuenta Linux en los destinos que inicia sesión con su propia clave y puede ejecutar el instalador como root. La clave privada se crea y se guarda cifrada en el servidor y nunca se muestra.",
     "noSshAccounts": "Aún no hay cuentas SSH. Añada una con Añadir cuenta SSH para instalar agentes en equipos Linux.",
