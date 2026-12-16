@@ -76,3 +76,41 @@ class Reliability(unittest.IsolatedAsyncioTestCase):
                     await discovery_status.record(conn, "probe", error="RuntimeError: again")
             await discovery_status.alert_failing(self.pool)
         self.assertEqual(len(sent), 2)
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
+class DomainControllers(unittest.IsolatedAsyncioTestCase):
+    """A DC of an AD source has a status of its own (the same database setup as Reliability)"""
+    asyncSetUp = Reliability.asyncSetUp
+    asyncTearDown = Reliability.asyncTearDown
+
+    async def test_a_dc_skipped_three_scans_in_a_row_alerts_once_by_name_and_recovers(self):
+        sent = []
+
+        async def trigger(_pool, event, data):
+            sent.append((event, data))
+        async with self.pool.acquire() as conn:
+            source = await conn.fetchval("""INSERT INTO discovery_sources (name, host, base_dns, domain)
+                                            VALUES ('Example', NULL, ARRAY['DC=example,DC=com'], 'example.com') RETURNING id""")
+        with mock.patch("alert_notify.trigger_alert", trigger):
+            for attempt in range(4):
+                async with self.pool.acquire() as conn:
+                    # the scan works through DC-02 each time; DC-01 is skipped (port 636 closed)
+                    await discovery_status.record(conn, f"ad:{source}", counts={"computers": 10, "dc": "dc-02.example.com"})
+                    await agentless_discovery.record_dcs(conn, source, [("DC-01.example.com", "port 636 is closed")], "dc-02.example.com")
+                await discovery_status.alert_failing(self.pool)
+                self.assertEqual(len(sent), 0 if attempt < 2 else 1)
+        self.assertIn("domain controller dc-01.example.com of AD source Example failed 3 times in a row: port 636 is closed",
+                      sent[0][1]["message"])
+        status = (await discovery_status.discovery_status(db=self.pool, _user=None))["methods"]
+        methods = [m["method"] for m in status]
+        at = methods.index(f"ad:{source}")
+        self.assertEqual(methods[at + 1], f"addc:{source}:dc-01.example.com")  # right after its source
+        self.assertNotIn(f"addc:{source}:dc-02.example.com", methods)  # answered, never failed: nothing to read
+        self.assertEqual((status[at + 1]["dc"], status[at + 1]["name"], status[at + 1]["ok"]), ("dc-01.example.com", "Example", False))
+        # DC-01 answers again: its status is ok, the failure count starts from 0
+        async with self.pool.acquire() as conn:
+            await agentless_discovery.record_dcs(conn, source, [], "DC-01.example.com")
+            row = await conn.fetchrow("SELECT ok, failures, alerted_at FROM discovery_method_status WHERE method = $1",
+                                      f"addc:{source}:dc-01.example.com")
+        self.assertEqual((row["ok"], row["failures"], row["alerted_at"]), (True, 0, None))

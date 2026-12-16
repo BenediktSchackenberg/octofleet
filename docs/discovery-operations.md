@@ -57,8 +57,8 @@ passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, se
 ## Watching it
 
 - **Settings → Discovery → Status**: each method and AD source with its last run, how long it took, what it
-  found, the last error in words and how many runs failed in a row. **Fleet → Discovered** shows one line for
-  each failing method.
+  found, the last error in words and how many runs failed in a row; an AD source's domain controllers that were
+  skipped each have a line of their own under it. **Fleet → Discovered** shows one line for each failing method.
 - **Alerts**: a rule on *Discovery: a method failed 3 times in a row* (`discovery_method_failing`) and on
   *AD discovery: trusted certificate expires within 30 days* sends them to a channel (mail, Teams, Discord ...).
   *Discovery: a new device without an agent was seen* (`discovery_new_device`) is opt-in: no rule is shipped.

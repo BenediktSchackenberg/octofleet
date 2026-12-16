@@ -7,7 +7,7 @@ import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, type Loaded } from "@/components/discovery/loaded";
 
-export type MethodStatus = { method: string; name?: string; sourceId?: string; enabled?: boolean;
+export type MethodStatus = { method: string; name?: string; sourceId?: string; enabled?: boolean; dc?: string;
   lastRunAt: string | null; lastOkAt: string | null; counts: Record<string, unknown>;
   lastError: string | null; lastErrorAt: string | null; ok: boolean; failures?: number; durationSeconds?: number | null };
 
@@ -28,6 +28,7 @@ export const ptrReason = (t: Translate, reason: string) =>
 /** The method's name: AD sources by their name (a text; the link is the source's UUID) */
 export function methodName(t: Translate, status: MethodStatus) {
   if (status.method.startsWith("ad:")) return t("discovered.status.ad", { name: status.name ?? status.method.slice(3) });
+  if (status.method.startsWith("addc:")) return t("discovered.status.addc", { dc: status.dc ?? "-", name: status.name ?? "-" });
   const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "os_eol_sync", "oui_sync", "fingerprint", "snmp", "discovery_key",
     "ad_dns", "neighbor_ptr"];
   return known.includes(status.method) ? t(`discovered.status.${status.method}`) : status.method;
@@ -45,11 +46,17 @@ function filteredText(t: Translate, counts: Record<string, unknown>, prefix: str
 /** The last run in numbers, in words */
 export function methodResult(t: Translate, status: MethodStatus): string {
   const c = status.counts ?? {};
-  const kind = status.method.startsWith("ad:") ? "ad" : status.method;
+  const kind = status.method.startsWith("ad:") ? "ad" : status.method.startsWith("addc:") ? "addc" : status.method;
   switch (kind) {
-    case "ad":
-      return c.computers === undefined ? "" : t(c.full ? "discovered.result.adFull" : "discovered.result.adDelta",
-        { computers: n(c.computers), dc: String(c.dc ?? "-") });
+    case "ad": {
+      if (c.computers === undefined) return "";
+      const skipped = Array.isArray(c.skipped) ? c.skipped as string[] : [];
+      return t(c.full ? "discovered.result.adFull" : "discovered.result.adDelta", { computers: n(c.computers), dc: String(c.dc ?? "-") })
+        + (c.new !== undefined ? " - " + t("discovered.result.adChanges", { new: n(c.new), removed: n(c.removed) }) : "")
+        + (skipped.length ? " - " + t("discovered.result.adSkipped", { dcs: skipped.join(", ") }) : "");
+    }
+    case "addc":
+      return status.ok ? t("discovered.result.addcAnswered") : "";
     case "neighbor":
       return t("discovered.result.neighbor", { reports: n(c.reports), saved: n(c.saved), skipped: n(c.skipped) })
         + filteredText(t, c, "filtered_", "discovered.result.filtered") + filteredText(t, c, "cleaned_", "discovered.result.cleaned");

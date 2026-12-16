@@ -84,10 +84,13 @@ async def alert_failing(pool) -> list[str]:
                      WHERE NOT ok AND failures >= $1 AND alerted_at IS NULL FOR UPDATE SKIP LOCKED) due
              WHERE m.method = due.method
             RETURNING m.method, m.failures, m.last_error,
-                      (SELECT name FROM discovery_sources WHERE m.method = 'ad:' || id::text) AS source_name
+                      (SELECT name FROM discovery_sources WHERE m.method = 'ad:' || id::text
+                          OR m.method LIKE 'addc:' || id::text || ':%') AS source_name
         """, ALERT_AFTER_FAILURES)
     for row in rows:
         name = f"AD source {row['source_name']}" if row["source_name"] else row["method"]
+        if row["method"].startswith("addc:") and row["source_name"]:
+            name = f"domain controller {row['method'].split(':', 2)[2]} of AD source {row['source_name']}"
         try:
             await alert_notify.trigger_alert(pool, "discovery_method_failing", {
                 "message": f"Discovery: {name} failed {row['failures']} times in a row: {row['last_error'] or 'no reason given'}"
@@ -129,8 +132,18 @@ async def discovery_status(db: asyncpg.Pool = Depends(get_db),
         sources = {str(r["id"]): r for r in await conn.fetch(
             "SELECT id, name, enabled, last_run_at, last_error FROM discovery_sources")}
     methods = []
+    dcs = []
+    all_sources = dict(sources)
     for row in rows:
         item = row_out(row)
+        if row["method"].startswith("addc:"):  # one DC of an AD source (agentless_discovery.record_dcs)
+            _, source_id, dc = row["method"].split(":", 2)
+            source = all_sources.get(source_id)
+            if source is None:
+                continue
+            item.update(sourceId=source_id, name=source["name"], enabled=source["enabled"], dc=dc)
+            dcs.append(item)
+            continue
         if row["method"].startswith("ad:"):
             source = sources.pop(row["method"][3:], None)
             if source is None:
@@ -144,4 +157,10 @@ async def discovery_status(db: asyncpg.Pool = Depends(get_db),
                             "enabled": source["enabled"], "lastRunAt": source["last_run_at"], "lastOkAt": None,
                             "counts": {}, "lastError": source["last_error"], "lastErrorAt": source["last_run_at"],
                             "ok": not source["last_error"]})
+    # a source's DCs right after it; a DC that answered last time and never failed adds nothing to read
+    for dc in dcs:
+        if dc["ok"] and not dc["lastError"]:
+            continue
+        at = next((i for i, m in enumerate(methods) if m["method"] == f"ad:{dc['sourceId']}"), len(methods) - 1)
+        methods.insert(at + 1, dc)
     return {"methods": methods}

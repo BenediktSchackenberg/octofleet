@@ -8240,7 +8240,8 @@
       "hours": "{n} h",
       "failedInRow": "la última ejecución falló ({n} seguidas)",
       "ad_dns": "Nombres de AD en DNS (A/AAAA)",
-      "neighbor_ptr": "DNS inverso de vecinos"
+      "neighbor_ptr": "DNS inverso de vecinos",
+      "addc": "Controlador de dominio {dc} (origen AD {name})"
     },
     "result": {
       "adFull": "{computers} equipos (escaneo completo) de {dc}",
@@ -8258,7 +8259,10 @@
       "filtered": "{n} filtrados: {reasons}",
       "cleaned": "{n} guardados antes del filtro eliminados: {reasons}",
       "adDns": "{ok} de {total} nombres resueltos, {nxdomain} sin registro, {failed} consultas fallidas",
-      "adDnsConflicts": "{n} cuentas de equipo cuyo nombre DNS apunta a la dirección de otro equipo"
+      "adDnsConflicts": "{n} cuentas de equipo cuyo nombre DNS apunta a la dirección de otro equipo",
+      "adChanges": "{new} nuevos, {removed} eliminados",
+      "adSkipped": "omitidos: {dcs}",
+      "addcAnswered": "respondió en el último escaneo"
     },
     "ptrReason": {
       "timeout": "tiempo agotado",

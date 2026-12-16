@@ -1760,3 +1760,19 @@ test('discovered: the confidence opens by keyboard, says what it means, names th
   await expect(info).toHaveCount(0);
   await expect(button).toBeFocused();
 });
+
+test('discovery status: a skipped domain controller has a line of its own under its source, the source says what changed', async ({ page }) => {
+  const src = '00000000-0000-0000-0000-0000000000a9';
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: [
+    { method: `ad:${src}`, sourceId: src, name: 'Example', lastRunAt: '2026-12-16T10:00:00Z', lastOkAt: '2026-12-16T10:00:00Z', ok: true,
+      counts: { computers: 58, full: true, dc: 'dc-02.example.com', new: 3, removed: 1, skipped: ['dc-01.example.com'] },
+      lastError: null, lastErrorAt: null, failures: 0 },
+    { method: `addc:${src}:dc-01.example.com`, sourceId: src, name: 'Example', dc: 'dc-01.example.com', lastRunAt: '2026-12-16T10:00:00Z',
+      lastOkAt: null, ok: false, counts: {}, lastError: 'port 636 is closed', lastErrorAt: '2026-12-16T10:00:00Z', failures: 3 }] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`discovery-status-ad:${src}`)).toContainText(
+    '58 computers (full scan) from dc-02.example.com - 3 new, 1 removed - skipped: dc-01.example.com');
+  const dc = page.getByTestId(`discovery-status-addc:${src}:dc-01.example.com`);
+  await expect(dc).toContainText('Domain controller dc-01.example.com (AD source Example)');
+  await expect(dc).toContainText('port 636 is closed');
+});

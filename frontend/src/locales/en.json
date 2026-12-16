@@ -8240,7 +8240,8 @@
       "hours": "{n} h",
       "failedInRow": "last run failed ({n} in a row)",
       "ad_dns": "AD names in DNS (A/AAAA)",
-      "neighbor_ptr": "Reverse DNS of neighbors"
+      "neighbor_ptr": "Reverse DNS of neighbors",
+      "addc": "Domain controller {dc} (AD source {name})"
     },
     "result": {
       "adFull": "{computers} computers (full scan) from {dc}",
@@ -8258,7 +8259,10 @@
       "filtered": "{n} filtered: {reasons}",
       "cleaned": "{n} stored before the filter removed: {reasons}",
       "adDns": "{ok} of {total} names resolved, {nxdomain} without a record, {failed} lookups failed",
-      "adDnsConflicts": "{n} computer accounts whose DNS name points to another computer's address"
+      "adDnsConflicts": "{n} computer accounts whose DNS name points to another computer's address",
+      "adChanges": "{new} new, {removed} removed",
+      "adSkipped": "skipped: {dcs}",
+      "addcAnswered": "answered the last scan"
     },
     "ptrReason": {
       "timeout": "timeout",

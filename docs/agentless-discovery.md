@@ -696,6 +696,13 @@ order, a broken DC would often not be tried at all; so after a scan or Preview t
 DCs (up to 10) get one TLS handshake each - no bind, so a wrong password is never repeated - and
 those that fail it are listed the same way.
 
+Each DC a scan tried also has a status of its own (**Settings → Discovery → Status**, right under its source:
+*Domain controller dc01.example.com (AD source Example)*): a skipped DC counts a failure with its reason, the DC
+that answered a success. A DC skipped in 3 scans in a row raises the same alert as a failing method
+(`discovery_method_failing`, *domain controller dc01.example.com of AD source Example failed 3 times in a row: ...*)
+although the scans still work through another DC - once, until that DC answers again. A DC that answered and
+never failed is not listed.
+
 The first scan and one scan a day read everything and remove AD entries that are no longer in the
 source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
 `uSNChanged` is counted per DC, so the source remembers the DC its cursor came from: a delta scan

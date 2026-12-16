@@ -945,6 +945,16 @@ def ad_flags(uac, spns, description) -> dict:
             "cluster_description": text[:200] if CLUSTER_DESCRIPTION.search(text) else None}
 
 
+async def record_dcs(conn, source_id, skipped: list[tuple[str, str]], answered: str | None) -> None:
+    """Each DC a scan tried has a status of its own (method addc:<source uuid>:<dc>): a DC that was skipped counts a
+    failure with its reason, the DC that answered a success. A DC skipped in ALERT_AFTER_FAILURES scans in a row raises
+    discovery_method_failing (discovery_status.alert_failing) although the scan itself worked through another DC."""
+    for name, reason in skipped:
+        await discovery_status.record(conn, f"addc:{source_id}:{name.lower()}", error=reason[:300])
+    if answered:
+        await discovery_status.record(conn, f"addc:{source_id}:{answered.lower()}", counts={"answered": True})
+
+
 def skipped_out(failures: list[tuple[str, str]]) -> list[dict]:
     """Skipped DCs for the API and the stored last result: name and reason in words (never a raw exception)."""
     return [{"dc": dc, "reason": reason[:300]} for dc, reason in failures]
@@ -1093,6 +1103,7 @@ async def scan_source(pool, source_id: UUID):
         credential = await conn.fetchrow("SELECT username, secret FROM discovery_credentials WHERE id = $1 AND kind = 'ad'",
                                          source["credential_id"])
         trusted = await trusted_pem(conn)
+    skipped: list[tuple[str, str]] = []
     try:
         if credential is None:
             raise discovery_trust.DiscoveryConnectionError("AD credential is missing")
@@ -1104,7 +1115,6 @@ async def scan_source(pool, source_id: UUID):
         full = (source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
                 or (source.get("attributes_version") or 0) < AD_ATTRIBUTES_VERSION)
         scan_started = datetime.now(timezone.utc)
-        skipped: list[tuple[str, str]] = []
         records, high_usn, dc, full = await asyncio.to_thread(ldap_records, source, credential["username"], password,
                                                               full, trusted, skipped)
         added = removed = 0
@@ -1134,6 +1144,7 @@ async def scan_source(pool, source_id: UUID):
                 "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
                 "skipped": [name for name, _ in skipped]},
                 duration=(datetime.now(timezone.utc) - scan_started).total_seconds())
+            await record_dcs(conn, source_id, skipped, dc)
         discovery_classify.wake()
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
@@ -1147,6 +1158,7 @@ async def scan_source(pool, source_id: UUID):
             """, source_id, message[:500])
             await discovery_status.record(conn, f"ad:{source_id}", error=message,
                                           duration=(datetime.now(timezone.utc) - source["running_started_at"]).total_seconds())
+            await record_dcs(conn, source_id, skipped, None)
 
 
 async def alert_expiring_certificates(pool, now: datetime | None = None) -> list[str]:

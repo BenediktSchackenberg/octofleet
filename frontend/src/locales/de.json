@@ -8240,7 +8240,8 @@
       "hours": "{n} h",
       "failedInRow": "letzter Lauf fehlgeschlagen ({n} in Folge)",
       "ad_dns": "AD-Namen im DNS (A/AAAA)",
-      "neighbor_ptr": "Reverse-DNS der Nachbarn"
+      "neighbor_ptr": "Reverse-DNS der Nachbarn",
+      "addc": "Domänencontroller {dc} (AD-Quelle {name})"
     },
     "result": {
       "adFull": "{computers} Computer (Vollscan) von {dc}",
@@ -8258,7 +8259,10 @@
       "filtered": "{n} gefiltert: {reasons}",
       "cleaned": "{n} vor dem Filter gespeicherte entfernt: {reasons}",
       "adDns": "{ok} von {total} Namen aufgelöst, {nxdomain} ohne Eintrag, {failed} Abfragen fehlgeschlagen",
-      "adDnsConflicts": "{n} Computerkonten, deren DNS-Name auf die Adresse eines anderen Computers zeigt"
+      "adDnsConflicts": "{n} Computerkonten, deren DNS-Name auf die Adresse eines anderen Computers zeigt",
+      "adChanges": "{new} neu, {removed} entfernt",
+      "adSkipped": "übersprungen: {dcs}",
+      "addcAnswered": "hat beim letzten Scan geantwortet"
     },
     "ptrReason": {
       "timeout": "Zeitüberschreitung",
