@@ -228,7 +228,8 @@ export default function DiscoverySettingsPage() {
                 onChange={(e) => void setPush(e.target.checked)} />{d("pushEnabled")}
             </label>}
           <div className="mt-8">
-            <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit} onChanged={reload} />
+            <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit}
+              canImport={hasPermission("nodes:push")} onChanged={reload} />
           </div>
           <div className="mt-10"><KnownHostsBlock canEdit={hasPermission("nodes:push")} /></div>
           <div className="mt-10" data-testid="discovery-push-jobs">

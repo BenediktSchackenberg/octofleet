@@ -7768,6 +7768,25 @@
       "delete": "Eliminar {fingerprint}",
       "approveWaiting": "Aprobar trabajos en espera con hosts conocidos",
       "approvedWaiting": "{approved} aprobados, {refused} detenidos (clave distinta), {queued} en cola para comprobar el certificado, {waiting} siguen esperando"
+    },
+    "imported": {
+      "login": "Clave importada",
+      "source": "Clave",
+      "generate": "Octofleet crea una clave (una cuenta nueva en los destinos, configurada con los comandos que se muestran al guardar)",
+      "existing": "Usar la clave de una cuenta de automatización existente (una que ya inicia sesión en los destinos, p. ej. la de Ansible)",
+      "trust": "Octofleet guarda entonces una clave que es root en esos hosts - la misma confianza que la cuenta de client push de ConfigMgr. Limítela con un ámbito.",
+      "key": "Clave privada",
+      "keyHelp": "OpenSSH o PEM; Ed25519, ECDSA o RSA de al menos 3072 bits.",
+      "file": "o leer el archivo de clave:",
+      "passphrase": "Frase de contraseña",
+      "passphraseHelp": "Solo si la clave tiene una; se guarda cifrada.",
+      "never": "La clave y su frase se comprueban, se guardan cifradas (OCTOFLEET_DISCOVERY_KEY) y no se vuelven a mostrar ni devolver. Su línea en los destinos nunca se elimina: \"Quitar el acceso tras la instalación\" no se aplica.",
+      "noScope": "Sin ámbito: esta clave puede usarse en cualquier host. Defina un ámbito (sufijo de dominio, red u OU:).",
+      "what": "Clave {type} importada {fingerprint} - la clave nunca se muestra.",
+      "kept": "Su línea en los destinos pertenece a la cuenta de automatización: Octofleet nunca la elimina tras una instalación. Cada uso se audita.",
+      "replace": "Reemplazar clave",
+      "replaceSave": "Guardar clave nueva",
+      "replaced": "Clave reemplazada; la anterior se ha eliminado."
     }
   },
   "discovered": {

@@ -7768,6 +7768,25 @@
       "delete": "Delete {fingerprint}",
       "approveWaiting": "Approve waiting jobs from known hosts",
       "approvedWaiting": "{approved} approved, {refused} stopped (key mismatch), {queued} queued for a certificate check, {waiting} still waiting"
+    },
+    "imported": {
+      "login": "Imported key",
+      "source": "Key",
+      "generate": "Octofleet creates a key (a new account on the targets, set up with the commands shown after saving)",
+      "existing": "Use an existing automation account's key (one that already logs in on the targets, e.g. Ansible's)",
+      "trust": "Octofleet then holds a key that is root on those hosts - the same trust as ConfigMgr's client push account. Limit it with a scope.",
+      "key": "Private key",
+      "keyHelp": "OpenSSH or PEM; Ed25519, ECDSA or RSA with at least 3072 bits.",
+      "file": "or read the key file:",
+      "passphrase": "Passphrase",
+      "passphraseHelp": "Only if the key has one; stored encrypted.",
+      "never": "The key and its passphrase are checked, stored encrypted (OCTOFLEET_DISCOVERY_KEY) and never shown or returned again. Its line on the targets is never removed: \"Remove access after install\" does not apply.",
+      "noScope": "No scope: this key may be used on every host. Set a scope (domain suffix, network or OU:).",
+      "what": "Imported {type} key {fingerprint} - the key itself is never shown.",
+      "kept": "Its line on the targets belongs to the automation account: Octofleet never removes it after an install. Every use is audited.",
+      "replace": "Replace key",
+      "replaceSave": "Save new key",
+      "replaced": "Key replaced; the old one is deleted."
     }
   },
   "discovered": {

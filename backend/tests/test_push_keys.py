@@ -148,3 +148,44 @@ def test_the_api_never_shows_the_private_key():
     assert out["keyLine"].endswith(f"octofleet-push-{ACCOUNT}") and out["previousKeyLine"].startswith('from="192.0.2.10"')
     legacy = agentless_discovery.credential_out({**row, "auth": "password", "public_key": None})
     assert legacy["auth"] == "password" and "keyLine" not in legacy
+
+
+def _private(kind, encoding_format, passphrase=None, bits=3072):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed25519, rsa
+    key = {"ed25519": lambda: ed25519.Ed25519PrivateKey.generate(),
+           "ecdsa": lambda: ec.generate_private_key(ec.SECP256R1()),
+           "secp256k1": lambda: ec.generate_private_key(ec.SECP256K1()),
+           "rsa": lambda: rsa.generate_private_key(public_exponent=65537, key_size=bits),
+           "dsa": lambda: dsa.generate_private_key(key_size=2048)}[kind]()
+    encryption = serialization.BestAvailableEncryption(passphrase) if passphrase else serialization.NoEncryption()
+    fmt = {"openssh": serialization.PrivateFormat.OpenSSH, "pkcs8": serialization.PrivateFormat.PKCS8,
+           "traditional": serialization.PrivateFormat.TraditionalOpenSSL}[encoding_format]
+    return key.private_bytes(serialization.Encoding.PEM, fmt, encryption)
+
+
+@pytest.mark.parametrize("kind, fmt, passphrase", [
+    ("ed25519", "openssh", None), ("ed25519", "pkcs8", b"pass-phrase"), ("ecdsa", "traditional", None),
+    ("ecdsa", "openssh", b"pass-phrase"), ("rsa", "traditional", b"pass-phrase"), ("rsa", "openssh", None)])
+def test_an_imported_key_loads_in_every_usual_format(kind, fmt, passphrase):
+    key = push_keys.load_private(_private(kind, fmt, passphrase), passphrase)
+    described = push_keys.describe(key)
+    assert described["publicKey"].split()[0] == {"ed25519": "ssh-ed25519", "ecdsa": "ecdsa-sha2-nistp256", "rsa": "ssh-rsa"}[kind]
+    assert described["fingerprint"].startswith("SHA256:")
+    assert push_keys.openssh_private(key).startswith("-----BEGIN OPENSSH PRIVATE KEY-----")
+
+
+@pytest.mark.parametrize("data, passphrase, why", [
+    (lambda: _private("rsa", "traditional", bits=2048), None, "at least 3072 bits"),
+    (lambda: _private("dsa", "pkcs8"), None, "no DSA"),
+    (lambda: _private("secp256k1", "pkcs8"), None, "is not supported"),
+    (lambda: _private("ed25519", "openssh", b"right"), None, "protected by a passphrase"),
+    (lambda: _private("ed25519", "openssh", b"right"), b"wrong", "passphrase is wrong"),
+    (lambda: _private("rsa", "traditional", b"right"), b"wrong", "passphrase is wrong"),
+    (lambda: _private("ed25519", "openssh"), b"extra", "has no passphrase"),
+    (lambda: b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA admin@example.com", None, "not a private key"),
+])
+def test_an_unusable_key_is_refused_in_words(data, passphrase, why):
+    with pytest.raises(push_keys.KeyProblem) as problem:
+        push_keys.load_private(data(), passphrase)
+    assert why in str(problem.value)

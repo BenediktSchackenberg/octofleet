@@ -754,6 +754,58 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   await expect(form).toContainText('A new SSH account gets its own Ed25519 key pair');
 });
 
+test('client push with an existing automation key: imported once, shown by fingerprint only, never removed, replaceable', async ({ page }) => {
+  const imported = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a6', name: 'Automation', username: 'octo-automation',
+    auth: 'imported', keyType: 'ssh-ed25519', keyFingerprint: 'SHA256:AutomationExample', scope: null, scopeMissing: true,
+    removeAfterInstall: false };
+  const posts: { url: string; body: unknown }[] = [];
+  let accounts: unknown[] = [];
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST' || request.method() === 'PUT') {
+      posts.push({ url: request.url(), body: request.postDataJSON() });
+      accounts = [imported];
+      return json(route, imported, 201);
+    }
+    return json(route, { credentials: accounts, outboundAddresses: [] });
+  });
+  await page.goto('/settings/discovery');
+  const form = page.getByTestId('discovery-ssh-account-form');
+  await form.locator('#discovery-ssh-account-name').fill('Automation');
+  await form.locator('#discovery-ssh-account-user').fill('octo-automation');
+  await form.getByTestId('discovery-ssh-key-source-imported').check();
+  await expect(form.getByTestId('discovery-ssh-import-trust')).toHaveText(
+    "Octofleet then holds a key that is root on those hosts - the same trust as ConfigMgr's client push account. Limit it with a scope.");
+  await expect(form.getByTestId('discovery-ssh-import-no-scope')).toBeVisible();
+  const add = form.getByRole('button', { name: 'Add SSH account' });
+  await expect(add).toBeDisabled();
+  await form.getByLabel('Private key').fill('example private key file (the page passes it on unread)');
+  await form.getByLabel('Passphrase').fill('example-passphrase');
+  await form.locator('#discovery-ssh-account-scope').fill('*.example.com');
+  await expect(form.getByTestId('discovery-ssh-import-no-scope')).toHaveCount(0);
+  await add.click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].url).toMatch(/\/discovery\/credentials\/imported-key$/);
+  expect(posts[0].body).toEqual({ name: 'Automation', username: 'octo-automation', scope: '*.example.com',
+    privateKey: 'example private key file (the page passes it on unread)', passphrase: 'example-passphrase' });
+  // the form is empty again: the key is not kept in the page
+  await expect(form.getByLabel('Private key')).toHaveCount(0);
+  await expect(page.getByTestId(`discovery-account-${imported.id}`).getByTestId('discovery-account-login')).toHaveText('Imported key');
+  const panel = page.getByTestId(`discovery-key-${imported.id}`);
+  await expect(panel.getByTestId(`discovery-imported-key-${imported.id}`)).toHaveText(
+    'Imported ssh-ed25519 key SHA256:AutomationExample - the key itself is never shown.');
+  await expect(panel.getByTestId(`discovery-imported-no-scope-${imported.id}`)).toBeVisible();
+  await expect(panel.getByTestId(`discovery-imported-kept-${imported.id}`)).toContainText('Octofleet never removes it after an install');
+  await expect(panel.getByLabel('Remove access after install')).toHaveCount(0);
+  await panel.getByTestId(`discovery-imported-replace-${imported.id}`).click();
+  await panel.getByLabel('Private key').fill('example replacement key file');
+  await panel.getByRole('button', { name: 'Save new key' }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].url).toMatch(new RegExp(`/discovery/credentials/${imported.id}/imported-key$`));
+  expect(posts[1].body).toEqual({ privateKey: 'example replacement key file' });
+  await expect(panel).toContainText('Key replaced; the old one is deleted.');
+});
+
 test('client push from=: never the container address - Test shows what the target sees and offers it; Save from= says Saved', async ({ page }) => {
   const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a5', name: 'Linux push key', username: 'octofleet-push',
     auth: 'key', keyFrom: ['172.18.0.2'], fromInContainer: ['172.18.0.2'], removeAfterInstall: true,

@@ -188,3 +188,70 @@ def test_a_trusted_host_ca_approves_the_host_it_certified():
     other = paramiko.Ed25519Key.from_private_key(io.StringIO(push_keys.generate()[0].decode()))
     verdict, _, why = known_hosts_verdict(f"@cert-authority * ssh-ed25519 {other.get_base64()}", [TARGET])
     assert verdict == "mismatch" and "no trusted CA signed it" in why
+
+
+def automation_key(kind: str) -> tuple[bytes, bytes | None, str]:
+    """An existing automation account's key as a shop has it: (private key file, passphrase, public key line)."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+    if kind == "rsa-openssh-passphrase":
+        key, passphrase = rsa.generate_private_key(public_exponent=65537, key_size=3072), b"automation-test-passphrase"
+        data = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+                                 serialization.BestAvailableEncryption(passphrase))
+    elif kind == "ecdsa-pem":
+        key, passphrase = ec.generate_private_key(ec.SECP384R1()), None
+        data = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                 serialization.NoEncryption())
+    else:
+        key, passphrase = ed25519.Ed25519PrivateKey.generate(), b"automation-test-passphrase"
+        data = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                 serialization.BestAvailableEncryption(passphrase))
+    public = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode()
+    return data, passphrase, public
+
+
+@pytest.fixture
+def automation(tmp_path, monkeypatch):
+    """octo-automation: an account a configuration management tool already uses (its own key line, sudo)."""
+    files = tmp_path / "linux-agent"
+    files.mkdir()
+    (files / "install.sh").write_text('#!/usr/bin/env bash\nset -e\necho "uid=$(id -u) args=$*" > /root/octo-install-test\n')
+    (files / "agent.sh").write_text("#!/usr/bin/env bash\n")
+    (files / "octofleet-agent.service").write_text("[Unit]\n")
+    monkeypatch.setattr(agent_releases, "LINUX_AGENT_DIR", files)
+    keys = "/home/octo-automation/.ssh/authorized_keys"
+
+    def install(public: str) -> str:
+        line = f"{public} automation@example.com"
+        script = (f"id octo-automation >/dev/null 2>&1 || useradd -m -s /bin/bash octo-automation\n"
+                  f"install -d -m 700 -o octo-automation -g octo-automation /home/octo-automation/.ssh\n"
+                  f"printf '%s\\n' '{line}' > {keys}\nchown octo-automation: {keys}\nchmod 600 {keys}\n"
+                  f"echo 'octo-automation ALL=(root) NOPASSWD: ALL' > /etc/sudoers.d/octo-automation\n")
+        status, output = as_admin("echo " + base64.b64encode(script.encode()).decode() + " | base64 -d | sudo sh -e")
+        assert status == 0, output
+        return line
+    yield install, keys
+    as_admin("sudo userdel -r octo-automation >/dev/null 2>&1; sudo rm -f /etc/sudoers.d/octo-automation /root/octo-install-test")
+
+
+@pytest.mark.parametrize("kind", ["rsa-openssh-passphrase", "ecdsa-pem", "ed25519-pkcs8-passphrase"])
+def test_an_imported_automation_key_pushes_and_its_line_stays(automation, kind, caplog):
+    import asyncio
+    import logging
+    install, keys = automation
+    data, passphrase, public = automation_key(kind)
+    line = install(public)
+    caplog.set_level(logging.DEBUG)
+    login = client_push.Login("imported", data, passphrase)
+    client_push.run_ssh(TARGET, "octo-automation", login, host_key(), "https://octofleet.example.com", "test-token-2")
+    status, output = as_admin("sudo cat /root/octo-install-test")
+    assert status == 0 and output.strip() == "uid=0 args=--api-url https://octofleet.example.com --enroll-token test-token-2", output
+    # "Remove access after install" never applies to an imported key: the job's last step leaves its line alone
+    job = {"auth": "imported", "remove_after_install": True, "secret": b"stored", "target": TARGET}
+    assert client_push.removes_access(job) is False
+    asyncio.run(client_push.remove_access_after_install(None, job))  # returns before touching the target
+    status, output = as_admin(f"sudo cat {keys}")
+    assert status == 0 and output.strip() == line
+    # the key and its passphrase never reach a log
+    body = data.decode().splitlines()[1]
+    assert body not in caplog.text and (passphrase is None or passphrase.decode() not in caplog.text)

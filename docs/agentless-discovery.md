@@ -556,6 +556,28 @@ installations, while jobs wait) runs the same check for every waiting job after 
 audited (counts and CA fingerprints); comments of the lines are not stored, as they often name a person. Importing and
 deleting needs `nodes:push`.
 
+### Using an existing automation account's key
+
+Where an automation account already logs in on the targets - the user Ansible, Puppet Bolt or Salt SSH connects
+as, with its key in `authorized_keys` and `sudo` - client push can use that account instead of a new one: in the
+installation account form choose **Use an existing automation account's key** and paste the private key or read the
+key file, with its passphrase if it has one (needs `nodes:push`).
+
+- **What it means:** Octofleet then holds a key that is root on every host that account reaches - the same trust
+  as ConfigMgr's client push account. Give the account a **scope** (DNS suffix, CIDR or `ou:`): the form and the
+  account warn while it has none, and a job outside the scope is refused.
+- **Accepted:** OpenSSH or PEM (PKCS#1, SEC1, PKCS#8) files; Ed25519, ECDSA (P-256, P-384, P-521) or RSA with at
+  least 3072 bits; no DSA. The key is loaded once to check it (a wrong or missing passphrase, a short RSA key or
+  another type is refused in words).
+- **Stored:** the key file and its passphrase, encrypted with `OCTOFLEET_DISCOVERY_KEY`. They are never shown,
+  returned by the API, logged or written to the audit log; the account shows only the key type and fingerprint.
+- **Never removed:** the key's line on the targets belongs to the automation account. **Remove access after
+  install** is off for it and cannot be switched on; Octofleet never touches the line.
+- **Rotated with the account:** when the automation account gets a new key, **Replace key** stores the new one
+  (the old one is deleted at once).
+- **Audited:** `discovery_credential.import_key`, `.replace_key` (old and new fingerprint), `.delete`, and
+  `discovery_credential.use` for every job that logs in with it (job and host, never the key).
+
 ### The key line
 
 A new SSH account has no password: the server creates an Ed25519 key pair for it. The private key is encrypted

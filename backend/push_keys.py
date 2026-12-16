@@ -4,14 +4,20 @@ Each SSH account has its own Ed25519 key pair. The private key is stored encrypt
 never leaves the server; the admin puts the public key on the targets as one authorized_keys line that names the
 account (comment `octofleet-push-<account uuid>`), limits it to the server's addresses (`from=`) and forbids
 forwarding. After a successful install the server can remove exactly that line again (by its comment).
+
+An imported key is an existing automation account's private key (e.g. the Ansible user's), uploaded once: Ed25519,
+ECDSA or RSA >= 3072 bits, its passphrase optional. Both are stored encrypted like the other secrets and never shown
+or returned again. Its line on the targets belongs to the shops' own tooling: Octofleet never removes it.
 """
+import base64
+import hashlib
 import ipaddress
 import os
 import shlex
 from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 # the dedicated account and where it stages the installer; the sudoers line names this path
 PUSH_USER = "octofleet-push"
@@ -30,6 +36,16 @@ async def ensure_schema(pool):
             ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_from text[];
             ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_created_at timestamptz;
             ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS remove_after_install boolean NOT NULL DEFAULT true;
+            -- an imported key: an existing automation account's private key (with its passphrase, both encrypted)
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_passphrase bytea;
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'discovery_credentials_auth_check'
+                                  AND pg_get_constraintdef(oid) LIKE '%imported%') THEN
+                    ALTER TABLE discovery_credentials DROP CONSTRAINT IF EXISTS discovery_credentials_auth_check;
+                    ALTER TABLE discovery_credentials ADD CONSTRAINT discovery_credentials_auth_check
+                        CHECK (auth IN ('password', 'key', 'imported'));
+                END IF;
+            END $$;
             ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS access_removal text;
             ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS access_error text;
             ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS access_removed_at timestamptz;
@@ -44,6 +60,62 @@ def generate() -> tuple[bytes, str]:
                                 serialization.NoEncryption())
     public = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
     return private, public.decode("ascii")
+
+
+MIN_RSA_BITS = 3072
+EC_CURVES = {"secp256r1": 256, "secp384r1": 384, "secp521r1": 521}
+
+
+class KeyProblem(ValueError):
+    """What is wrong with an uploaded private key, in words (never the key)."""
+
+
+def load_private(data: bytes, passphrase: bytes | None):
+    """An uploaded private key (OpenSSH or PEM - PKCS#1, SEC1, PKCS#8 - with an optional passphrase) as a
+    cryptography key: Ed25519, ECDSA (P-256/384/521) or RSA with at least 3072 bits. Raises KeyProblem in words."""
+    data = data.strip() + b"\n"
+    loaders = (serialization.load_ssh_private_key, serialization.load_pem_private_key)
+    last = "not a private key in OpenSSH or PEM format"
+    for loader in loaders:
+        try:
+            key = loader(data, password=passphrase or None)
+            break
+        except TypeError:
+            # cryptography: "Password was not given but private key is encrypted" / "...not encrypted"
+            last = "the key is protected by a passphrase: enter it" if not passphrase else "this key has no passphrase: leave it empty"
+        except ValueError as error:
+            if passphrase and any(word in str(error).lower() for word in ("bad decrypt", "incorrect password", "corrupt")):
+                last = "the passphrase is wrong"
+        except Exception:
+            continue
+    else:
+        raise KeyProblem(last)
+    if isinstance(key, ed25519.Ed25519PrivateKey):
+        return key
+    if isinstance(key, ec.EllipticCurvePrivateKey):
+        if key.curve.name not in EC_CURVES:
+            raise KeyProblem(f"ECDSA curve {key.curve.name} is not supported (P-256, P-384, P-521)")
+        return key
+    if isinstance(key, rsa.RSAPrivateKey):
+        if key.key_size < MIN_RSA_BITS:
+            raise KeyProblem(f"RSA keys need at least {MIN_RSA_BITS} bits (this one has {key.key_size})")
+        return key
+    raise KeyProblem("only Ed25519, ECDSA and RSA keys are supported (no DSA)")
+
+
+def describe(key) -> dict:
+    """An imported key without its secret: its public key line, type, size and fingerprint."""
+    public = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode("ascii")
+    blob = base64.b64decode(public.split(" ", 1)[1])
+    bits = 256 if isinstance(key, ed25519.Ed25519PrivateKey) else key.key_size
+    return {"publicKey": public, "keyType": public.split(" ", 1)[0], "keyBits": bits,
+            "fingerprint": "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")}
+
+
+def openssh_private(key) -> str:
+    """The key unencrypted in OpenSSH format, in memory only, for the SSH client."""
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+                             serialization.NoEncryption()).decode("ascii")
 
 
 def comment(account_id: UUID | str) -> str:

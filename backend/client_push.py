@@ -379,20 +379,41 @@ class CredentialTest(BaseModel):
 
 
 class Login:
-    """How an SSH account logs in: its private key (a key account) or its password (an account from before keys).
-    Only this offered; never an agent or the server's own keys."""
-    def __init__(self, auth: str, secret: bytes):
+    """How an SSH account logs in: its generated key (a key account), an imported automation key (with its
+    passphrase), or its password (an account from before keys). Only this offered; never an agent or the server's
+    own keys."""
+    def __init__(self, auth: str, secret: bytes, passphrase: bytes | None = None):
         self.auth = auth
         self._secret = secret
+        self._passphrase = passphrase
 
     def connect_args(self) -> dict:
-        if self.auth == "key":
-            import io
+        import io
 
-            import paramiko
+        import paramiko
+        if self.auth == "key":
             return {"pkey": paramiko.Ed25519Key.from_private_key(io.StringIO(self._secret.decode("ascii"))),
                     "password": None}
+        if self.auth == "imported":
+            from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+            key = push_keys.load_private(self._secret, self._passphrase)
+            kind = paramiko.Ed25519Key if isinstance(key, ed25519.Ed25519PrivateKey) \
+                else paramiko.ECDSAKey if isinstance(key, ec.EllipticCurvePrivateKey) else paramiko.RSAKey
+            return {"pkey": kind.from_private_key(io.StringIO(push_keys.openssh_private(key))), "password": None}
         return {"password": self._secret.decode("utf-8")}
+
+
+def login_of(row) -> "Login":
+    """The Login of a discovery_credentials row (secret and passphrase decrypted)."""
+    cipher = agentless_discovery.cipher()
+    passphrase = cipher.decrypt(bytes(row["key_passphrase"])) if row.get("key_passphrase") else None
+    return Login(row["auth"], cipher.decrypt(bytes(row["secret"])), passphrase)
+
+
+def removes_access(job) -> bool:
+    """Whether a finished job removes its account's key line: only a generated key with "Remove access after
+    install" on - never an imported key, whose line is shared with the shop's other tools."""
+    return job["auth"] == "key" and bool(job["remove_after_install"]) and bool(job["secret"])
 
 
 def pinned_client(target: str, trusted_key: str):
@@ -420,6 +441,10 @@ def ssh_error_message(error: Exception, target: str, auth: str = "password") -> 
         return (f"The SSH host key of {target} does not match the approved key. Approve the new key only if you "
                 f"know the host was reinstalled or its key was changed")
     if isinstance(error, paramiko.AuthenticationException):
+        if auth == "imported":
+            return (f"SSH key login to {target} was refused: the automation account's key is not authorized there "
+                    f"for this user (its line in ~/.ssh/authorized_keys, or a from= that does not allow Octofleet's "
+                    f"address), or the account is not on that host")
         if auth == "key":
             return (f"SSH key login to {target} was refused: the account's key line is missing in "
                     f"~/.ssh/authorized_keys, was removed after an install, or its from= does not allow the address "
@@ -488,8 +513,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                           db: asyncpg.Pool = Depends(get_db),
                           user: CurrentUser = Depends(require_user_permission("settings:write"))):
     async with db.acquire() as conn:
-        credential = await conn.fetchrow("SELECT kind, username, secret, scope, auth, key_from FROM discovery_credentials WHERE id = $1",
-                                         credential_id)
+        credential = await conn.fetchrow("""SELECT kind, username, secret, scope, auth, key_from, key_passphrase
+                                              FROM discovery_credentials WHERE id = $1""", credential_id)
         if not credential:
             raise HTTPException(404, "Credential not found")
         target = (body.target or "").strip() or None
@@ -519,8 +544,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
             if target else None
         certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
     try:
-        secret = agentless_discovery.cipher().decrypt(bytes(credential["secret"]))
-        login = Login(credential["auth"], secret) if credential["kind"] == "ssh" else secret.decode("utf-8")
+        login = login_of(dict(credential)) if credential["kind"] == "ssh" \
+            else agentless_discovery.cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
         answer = await asyncio.to_thread(test_connection, credential["kind"], target,
                                          credential["username"], login, trusted, certificates, ad_domain)
         if credential["kind"] == "ssh":
@@ -709,7 +734,7 @@ async def process_job(pool, job_id: UUID):
     async with pool.acquire() as conn:
         job = await conn.fetchrow("""
             SELECT j.*, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ou, h.fqdn, h.hostname, h.ip,
-                   c.username, c.secret, c.scope, c.kind, c.auth, c.remove_after_install
+                   c.username, c.secret, c.scope, c.kind, c.auth, c.remove_after_install, c.key_passphrase
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
               LEFT JOIN discovery_credentials c ON c.id = j.credential_id
              WHERE j.id = $1
@@ -719,9 +744,9 @@ async def process_job(pool, job_id: UUID):
         node = await checked_in(conn, job)
         if node:
             # the node it ended in: Discovered shows later what became of that agent (node deleted, uninstalled)
-            await conn.execute("""UPDATE client_push_jobs SET status = \x27succeeded\x27, step = \x27agent_online\x27, node_id = $2,
+            await conn.execute("""UPDATE client_push_jobs SET status = 'succeeded', step = 'agent_online', node_id = $2,
                                       updated_at = now() WHERE id = $1""", job_id, node)
-            if job["auth"] == "key" and job["remove_after_install"] and job["secret"] and job["access_removal"] is None:
+            if removes_access(job) and job["access_removal"] is None:
                 await remove_access_after_install(conn, job)
             return
         if datetime.now(timezone.utc) >= job["deadline_at"]:
@@ -786,12 +811,17 @@ async def process_job(pool, job_id: UUID):
                     """, job_id, public_key, fingerprint)
                     return
     try:
-        login = Login(job["auth"], agentless_discovery.cipher().decrypt(bytes(job["secret"])))
-    except (InvalidToken, UnicodeDecodeError, HTTPException):
+        login = login_of(dict(job))
+        if login.auth == "imported":
+            login.connect_args()  # the key still loads (passphrase): else say so instead of a refused login
+    except (InvalidToken, UnicodeDecodeError, HTTPException, push_keys.KeyProblem):
         await retry_job(pool, job_id, "Installation credential cannot be decrypted")
         return
     async with pool.acquire() as conn:
         token, token_id = await new_one_use_token(conn, job_id)
+        # every use of an installation account's key is audited (which account, which job and host; never the key)
+        await log_audit(conn, None, "discovery_credential.use", "discovery_credential", str(job["credential_id"]),
+                        {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
     try:
         await asyncio.to_thread(run_ssh, job["target"], job["username"], login,
@@ -812,7 +842,9 @@ async def process_job(pool, job_id: UUID):
 async def remove_access_after_install(conn, job):
     """After the agent checked in: remove the account's key line on the target (the account's "Remove access after
     install"). Recorded on the job as its last step; a failure is shown on the job and not retried (the admin removes
-    the line by hand)."""
+    the line by hand). Never for an imported key: its line belongs to the automation account."""
+    if not removes_access(job):
+        return
     trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", job["target"])
     try:
         if not trusted:

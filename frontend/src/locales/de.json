@@ -7768,6 +7768,25 @@
       "delete": "{fingerprint} löschen",
       "approveWaiting": "Wartende Jobs mit bekannten Hosts freigeben",
       "approvedWaiting": "{approved} freigegeben, {refused} gestoppt (Schlüssel passt nicht), {queued} zur Zertifikatsprüfung eingereiht, {waiting} warten weiter"
+    },
+    "imported": {
+      "login": "Importierter Schlüssel",
+      "source": "Schlüssel",
+      "generate": "Octofleet erzeugt einen Schlüssel (ein neues Konto auf den Zielen, eingerichtet mit den nach dem Speichern gezeigten Befehlen)",
+      "existing": "Den Schlüssel eines vorhandenen Automatisierungskontos verwenden (eines, das sich schon auf den Zielen anmeldet, z. B. das von Ansible)",
+      "trust": "Octofleet hält dann einen Schlüssel, der auf diesen Hosts root ist - dasselbe Vertrauen wie beim Client-Push-Konto von ConfigMgr. Begrenzen Sie ihn mit einem Bereich.",
+      "key": "Privater Schlüssel",
+      "keyHelp": "OpenSSH oder PEM; Ed25519, ECDSA oder RSA mit mindestens 3072 Bit.",
+      "file": "oder die Schlüsseldatei lesen:",
+      "passphrase": "Passphrase",
+      "passphraseHelp": "Nur wenn der Schlüssel eine hat; wird verschlüsselt gespeichert.",
+      "never": "Schlüssel und Passphrase werden geprüft, verschlüsselt gespeichert (OCTOFLEET_DISCOVERY_KEY) und nie wieder angezeigt oder zurückgegeben. Seine Zeile auf den Zielen wird nie entfernt: \"Zugang nach der Installation entfernen\" gilt nicht.",
+      "noScope": "Kein Bereich: dieser Schlüssel darf auf jedem Host verwendet werden. Legen Sie einen Bereich fest (Domänensuffix, Netz oder OU:).",
+      "what": "Importierter {type}-Schlüssel {fingerprint} - der Schlüssel selbst wird nie angezeigt.",
+      "kept": "Seine Zeile auf den Zielen gehört dem Automatisierungskonto: Octofleet entfernt sie nach einer Installation nie. Jede Verwendung wird protokolliert.",
+      "replace": "Schlüssel ersetzen",
+      "replaceSave": "Neuen Schlüssel speichern",
+      "replaced": "Schlüssel ersetzt; der alte ist gelöscht."
     }
   },
   "discovered": {

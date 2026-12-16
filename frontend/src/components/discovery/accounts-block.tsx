@@ -12,13 +12,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink } from "./dc-messages";
-import { SshKeyPanel } from "./ssh-key-panel";
+import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
 
 export type Account = { id: string; name: string; kind: string; username: string; scope: string | null;
-  auth?: "key" | "password"; keyLine?: string; keyFrom?: string[]; fromInContainer?: string[]; setupCommand?: string; previousKeyLine?: string | null;
+  auth?: "key" | "password" | "imported"; keyType?: string; keyFingerprint?: string; scopeMissing?: boolean; keyLine?: string; keyFrom?: string[]; fromInContainer?: string[]; setupCommand?: string; previousKeyLine?: string | null;
   removeAfterInstall?: boolean };
 
 const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm: "WinRM" }; // i18n-ignore: protocol names
@@ -30,8 +30,8 @@ const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm
  * source that uses it), Edit opens it in the form below (the password field empty keeps the stored password).
  * `accounts` holds this method's accounts only; a new account gets `kind`.
  */
-export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
-  kind: "ad" | "ssh"; accounts: Loaded<Account[]>; canEdit: boolean; onChanged: () => Promise<void>;
+export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = false, onChanged }: {
+  kind: "ad" | "ssh"; accounts: Loaded<Account[]>; canEdit: boolean; canImport?: boolean; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
@@ -47,9 +47,14 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
   const [seen, setSeen] = useState<{ account: Account; address: string } | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // a new SSH account: a key Octofleet creates, or an existing automation account's key (imported once)
+  const [imported, setImported] = useState(false);
+  const [privateKey, setPrivateKey] = useState("");
+  const [passphrase, setPassphrase] = useState("");
 
   const reset = () => {
     setEditing(null); setKind(newKind); setName(""); setUsername(""); setPassword(""); setScope(""); setSaveError(null);
+    setImported(false); setPrivateKey(""); setPassphrase("");
   };
   const edit = (account: Account) => {
     setEditing(account); setKind(account.kind); setName(account.name); setUsername(account.username);
@@ -61,8 +66,11 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
         method: "PATCH", showErrorToast: false, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, username, scope: scope || null, ...(password ? { password } : {}) }),
       })
-      : await apiClient.richPost("/discovery/credentials",
-        { name, kind, username, ...(kind === "ad" ? { password } : {}), scope: scope || null }, { showErrorToast: false });
+      : importing
+        ? await apiClient.richPost("/discovery/credentials/imported-key",
+          { name, username, scope: scope || null, privateKey, ...(passphrase ? { passphrase } : {}) }, { showErrorToast: false })
+        : await apiClient.richPost("/discovery/credentials",
+          { name, kind, username, ...(kind === "ad" ? { password } : {}), scope: scope || null }, { showErrorToast: false });
     if (!result.ok) { setSaveError(result.error); return; }
     reset();
     await onChanged();
@@ -101,9 +109,10 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
   };
 
   const isAd = kind === "ad";
+  const importing = !isAd && !editing && imported;
   // a new SSH account gets a key, an SSH key account has no password; only AD and older SSH accounts have one
-  const hasPassword = isAd || (editing !== null && editing.auth !== "key");
-  const canSave = name.trim() && username.trim() && (editing || password || !isAd);
+  const hasPassword = isAd || (editing !== null && editing.auth === "password");
+  const canSave = name.trim() && username.trim() && (editing || password || !isAd) && (!importing || privateKey.trim());
   return (
     <div data-testid={`discovery-${newKind}-accounts`}>
       <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
@@ -124,7 +133,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
                 {newKind === "ssh" && <TableCell>{KIND_LABEL[account.kind] ?? account.kind}</TableCell>}
                 <TableCell className="font-mono text-xs">{account.username}</TableCell>
                 {newKind === "ssh" && <TableCell data-testid="discovery-account-login">{account.kind !== "ssh" ? "-"
-                  : account.auth === "key" ? d("key.keyLogin") : <StateText tone="warn">{d("key.passwordLogin")}</StateText>}</TableCell>}
+                  : account.auth === "key" ? d("key.keyLogin") : account.auth === "imported" ? d("imported.login")
+                    : <StateText tone="warn">{d("key.passwordLogin")}</StateText>}</TableCell>}
                 {newKind === "ssh" && <TableCell>{account.scope || <span className="text-muted-foreground">-</span>}</TableCell>}
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
@@ -166,7 +176,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
           <h4 className="text-sm font-medium">{d("key.title")}</h4>
           <p className="max-w-4xl text-sm text-muted-foreground">{d("key.note")}</p>
           {accounts.data.filter((a) => a.kind === "ssh").map((account) =>
-            <SshKeyPanel key={account.id} account={account} canEdit={canEdit} onChanged={onChanged} />)}
+            <SshKeyPanel key={account.id} account={account} canEdit={account.auth === "imported" ? canImport : canEdit}
+              onChanged={onChanged} />)}
         </div>
       )}
 
@@ -196,7 +207,18 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
               </FormField>
             )}
           </div>
-          {!isAd && !editing && <p className="max-w-4xl text-sm text-muted-foreground">{d("key.newAccount")}</p>}
+          {!isAd && !editing && canImport && (
+            <fieldset className="space-y-1 text-sm" data-testid="discovery-ssh-key-source">
+              <legend className="mb-1 font-medium">{d("imported.source")}</legend>
+              <label className="flex items-center gap-2"><input type="radio" name="discovery-ssh-key-source" checked={!imported}
+                onChange={() => setImported(false)} />{d("imported.generate")}</label>
+              <label className="flex items-center gap-2"><input type="radio" name="discovery-ssh-key-source" checked={imported}
+                onChange={() => setImported(true)} data-testid="discovery-ssh-key-source-imported" />{d("imported.existing")}</label>
+            </fieldset>
+          )}
+          {importing && <ImportedKeyFields privateKey={privateKey} passphrase={passphrase} onKey={setPrivateKey}
+            onPassphrase={setPassphrase} idPrefix="discovery-ssh-import" scopeMissing={!scope.trim()} />}
+          {!isAd && !editing && !importing && <p className="max-w-4xl text-sm text-muted-foreground">{d("key.newAccount")}</p>}
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
           <div className="flex gap-2">
             <Button disabled={!canSave} onClick={() => void save()}>
