@@ -7834,6 +7834,7 @@
       "bmc": "BMC",
       "hypervisor": "Hypervisor",
       "vm": "Virtual machine",
+      "computer": "Computer (PC or notebook)",
       "unknown": "Unknown"
     },
     "confidence": {

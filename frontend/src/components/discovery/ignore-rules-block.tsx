@@ -10,11 +10,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { LoadedList, type Loaded } from "@/components/discovery/loaded";
 import { SUBHEADING } from "@/components/discovery/accounts-block";
 import { EXAMPLES } from "@/components/discovery/examples";
+import { KINDS } from "./kinds";
 
 export type IgnoreRule = { id: string; name: string; enabled: boolean; cidr: string | null; namePattern: string | null;
   kind: string | null; source: string | null };
 
-const KINDS = ["linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "unknown"];
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"];
 
 /**

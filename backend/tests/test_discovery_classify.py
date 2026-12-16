@@ -187,3 +187,32 @@ def test_a_shared_boot_address_links_nothing():
     assert time.monotonic() - started < 10
     assert set(results["pxe"][1]) == {"vm"}  # not the BMC banner of an unrelated row on the same address
     assert results["host"][1] == ["bmc"]
+
+
+@pytest.mark.parametrize("vendor", ["Liteon Technology Corporation", "ASIX Electronics Corporation",
+                                    "REALTEK SEMICONDUCTOR CORP.", "Intel Corporate", "GIGA-BYTE TECHNOLOGY CO.,LTD.",
+                                    "Wistron Corporation", "Hewlett Packard", "Dell Inc.", "Lenovo"])
+def test_a_pc_or_nic_vendor_is_a_computer_with_low_confidence(vendor):
+    """A neighbor row with only a MAC: its vendor mostly makes PCs, notebooks or their NIC chips."""
+    result = dc.classify([{"type": "oui_vendor", "value": vendor}], RULES)
+    assert (result["kind"], result["confidence"]) == ("computer", "low")
+    assert any("PC/notebook vendor" in rule["name"] for item in result["evidence"] for rule in item.get("rules", []))
+
+
+@pytest.mark.parametrize("vendor", ["Hewlett Packard Enterprise", "Motorola Mobility LLC, a Lenovo Company",
+                                    "AzureWave Technology Inc."])
+def test_server_phone_and_wifi_module_vendors_are_not_computers(vendor):
+    assert dc.classify([{"type": "oui_vendor", "value": vendor}], RULES)["kind"] != "computer"
+
+
+def test_ad_makes_a_computer_vendor_row_windows_with_high_confidence():
+    """The same device in AD (merged by its address): the AD operating system wins over the vendor hint."""
+    ad = {"source": "ad", "ip": "10.1.0.6", "os_name": "Windows 11 Pro", "details": {}}
+    neighbor = {"source": "neighbor", "ip": "10.1.0.6", "mac": "f8b156000001", "details": {}}
+    result = dc.classify(dc.evidence_of([ad, neighbor]) + [{"type": "oui_vendor", "value": "Dell Inc."}], RULES)
+    assert (result["kind"], result["confidence"]) == ("windows", "high")
+
+
+def test_the_computer_vendor_group_can_be_switched_off():
+    rules = [rule for rule in RULES if "PC/notebook vendor" not in rule.name]
+    assert dc.classify([{"type": "oui_vendor", "value": "Dell Inc."}], rules)["kind"] == "unknown"

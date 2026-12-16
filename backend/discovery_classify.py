@@ -37,9 +37,9 @@ import oui
 
 log = logging.getLogger("octofleet.discovery_classify")
 
-KINDS = ("linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "unknown")
+KINDS = ("linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "computer", "unknown")
 # the more specific kind wins a tie
-SPECIFIC = ("vm", "bmc", "printer", "switch", "storage", "hypervisor", "windows", "linux", "appliance", "unknown")
+SPECIFIC = ("vm", "bmc", "printer", "switch", "storage", "hypervisor", "windows", "linux", "computer", "appliance", "unknown")
 EVIDENCE = ("ssh_banner", "ptr", "oui_vendor", "mac_prefix", "ad_os", "service", "pxe_vendor", "pxe_model",
             "open_port", "http_title", "http_server", "redfish", "tls_subject", "tls_issuer", "snmp_descr", "snmp_object_id")
 WEIGHT = {"high": 3, "medium": 2, "low": 1}
@@ -76,6 +76,19 @@ def _shipped(key, evidence, pattern, kind, confidence, name, os_name=None, os_pr
 
 VM_PREFIXES = {"005056": "VMware", "000C29": "VMware", "000569": "VMware", "001C14": "VMware", "00155D": "Hyper-V",
                "00163E": "Xen", "080027": "VirtualBox", "001C42": "Parallels", "525400": "QEMU/KVM"}
+
+# MAC vendors whose MACs are mostly PCs and notebooks (their own boards, or the NIC chip in them), as the IEEE
+# registry names them; mobile-phone and server divisions are left out ("Hewlett Packard Enterprise", "Motorola
+# Mobility LLC, a Lenovo Company"), and so are Wi-Fi module makers found in every kind of device
+COMPUTER_VENDORS = (
+    ("liteon", r"Lite-?On Technology|Liteon Technology", "Lite-On"), ("asix", r"ASIX Electronics", "ASIX (USB Ethernet)"),
+    ("realtek", r"REALTEK SEMICONDUCTOR", "Realtek (NIC chip)"), ("intel", r"^Intel Corporat", "Intel (NIC chip)"),
+    ("gigabyte", r"GIGA-BYTE", "GIGA-BYTE"), ("wistron", r"^Wistron", "Wistron"),
+    ("hp", r"^Hewlett Packard$|^HP Inc", "HP"), ("dell", r"^Dell Inc", "Dell"), ("lenovo", r"^Lenovo$|^LCFC", "Lenovo"),
+    ("msi", r"Micro-Star", "MSI"), ("asus", r"ASUSTek", "ASUS"), ("asrock", r"ASRock", "ASRock"),
+    ("quanta", r"Quanta Computer", "Quanta"), ("pegatron", r"PEGATRON", "Pegatron"),
+    ("compal", r"COMPAL INFORMATION", "Compal"), ("fujitsu", r"Fujitsu Technology Solutions", "Fujitsu"),
+)
 
 # Ubuntu LTS releases by the OpenSSH package version in their banner
 UBUNTU = (("6\\.6\\.1p1 Ubuntu-2ubuntu2", "14.04"), ("7\\.2p2 Ubuntu-4ubuntu2", "16.04"), ("7\\.6p1 Ubuntu-4ubuntu0", "18.04"),
@@ -118,6 +131,10 @@ SHIPPED: list[Rule] = [
              "storage", "medium", "Storage vendor"),
     _shipped("oui-network", "oui_vendor", r"Cisco|Juniper|Arista|Aruba|Ubiquiti|MikroTik|Routerboard|Extreme Networks|Hirschmann|Netgear|TP-LINK|Zyxel|Brocade|Mellanox|Fortinet",
              "switch", "low", "Network equipment vendor (also makes servers or access points)"),
+    # vendors that mostly make PCs, notebooks or their network chips: a computer (Windows or Linux, not known which),
+    # low confidence - one shipped group, so an admin can switch it off; an AD match or an SSH banner then says more
+    *[_shipped(f"oui-computer-{key}", "oui_vendor", pattern, "computer", "low", f"PC/notebook vendor or NIC chip: {label}")
+      for key, pattern, label in COMPUTER_VENDORS],
     # PXE hardware
     _shipped("pxe-vm", "pxe_model", r"VMware|Virtual Machine|QEMU|KVM|VirtualBox|Hyper-V|HVM domU|Standard PC", "vm", "high", "Virtual hardware model"),
     _shipped("pxe-vm-vendor", "pxe_vendor", r"VMware|QEMU|innotek|Xen|Microsoft Corporation|Red Hat", "vm", "medium", "Virtual hardware vendor"),

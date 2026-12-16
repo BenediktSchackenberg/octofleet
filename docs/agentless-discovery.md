@@ -20,7 +20,8 @@ Directory, neighbor reports, the subnet probe, PXE self-registration (machines t
 shows when it was first and last seen. Rows that match a node (AD object GUID, host name, or a MAC or IPv4
 address of the node's adapters) are left out.
 
-- **Kind** (Linux, Windows, storage, appliance, switch/network, printer, BMC, hypervisor, virtual machine, unknown),
+- **Kind** (Linux, Windows, storage, appliance, switch/network, printer, BMC, hypervisor, virtual machine, computer,
+  unknown),
   with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
   **Add rule from this**.
 - **Filters**: source, kind, operating system, OU, search (name, IP or MAC in any notation), ignored rows, stale AD
@@ -460,6 +461,14 @@ OpenSSH for Windows), the AD operating system, virtual NIC prefixes (VMware `00:
 `00:1C:14`; Hyper-V `00:15:5D`; Xen `00:16:3E`; VirtualBox `08:00:27`; Parallels `00:1C:42`; QEMU/KVM
 `52:54:00`), vendors of BMCs, printers, storage and network equipment, and virtual PXE hardware. Admins add their
 own rules in the same table; shipped rules can be switched off, not changed (an update replaces them).
+
+**Computer (PC or notebook)**, low confidence: a MAC whose vendor mostly makes PCs, notebooks or the NIC chips in
+them (Lite-On, ASIX, Realtek, Intel, GIGA-BYTE, Wistron, HP, Dell, Lenovo, MSI, ASUS, ASRock, Quanta, Pegatron,
+Compal, Fujitsu). On a network with many neighbor-only rows this turns most *Unknown* rows into *Computer* - a hint,
+not proof: Windows or Linux, not known which. The vendors' server, phone and Wi-Fi module divisions are left out
+(*Hewlett Packard Enterprise*, *Motorola Mobility, a Lenovo Company*, AzureWave). The same device in AD (merged by
+its address) becomes *Windows* with high confidence; an SSH banner makes it *Linux*. The group is the shipped rules
+named *PC/notebook vendor or NIC chip: ...*: switch them off one by one, or overrule them with an admin rule.
 
 **How the kind is chosen.** An enabled admin rule that matches decides (its kind and confidence). Otherwise every
 matching rule votes for its kind with its confidence (high 3, medium 2, low 1); the kind with the most votes wins,

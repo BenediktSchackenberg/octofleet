@@ -18,6 +18,7 @@ import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { PushState, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
+import { KINDS } from "@/components/discovery/kinds";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -36,7 +37,6 @@ export type DiscoveredRow = {
     evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
 };
 
-const KINDS = ["linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "unknown"] as const;
 const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
   low: "text-muted-foreground" };
 type Account = { id: string; name: string; kind: string };
