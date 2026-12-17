@@ -107,6 +107,8 @@ async def scope_check(conn, target: str, scope: str | None, known: list[str | No
 class PushCreate(BaseModel):
     credentialId: UUID
     transport: str = Field(pattern="^(ssh|winrm)$")
+    # install again on a device whose agent is lost (agent_presence): its node does not count as an agent
+    reinstall: bool = False
 
 
 class ManualPush(PushCreate):
@@ -159,7 +161,9 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
         if host is None:
             raise HTTPException(404, "Discovered host not found")
         if await conn.fetchval("""
-            SELECT 1 FROM discovery_hosts h CROSS JOIN nodes n WHERE h.id = $1 AND (
+            SELECT 1 FROM discovery_hosts h CROSS JOIN nodes n WHERE h.id = $1
+              -- a node whose agent was removed on the device has none; one whose agent is lost may be reinstalled
+              AND n.agent_removed_at IS NULL AND NOT ($2 AND n.agent_lost_at IS NOT NULL) AND (
                 (h.object_guid IS NOT NULL AND n.ad_object_guid = h.object_guid)
                 OR (h.hostname IS NOT NULL AND lower(n.hostname) = lower(h.hostname))
                 OR (h.fqdn IS NOT NULL AND lower(n.hostname) = lower(h.fqdn))
@@ -174,7 +178,7 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
                     )
                 )
             ) LIMIT 1
-        """, host_id):
+        """, host_id, body.reinstall):
             raise HTTPException(409, "Host already has an agent")
         os_name = (host["os_name"] or "").lower()
         if body.transport == "winrm" or "windows" in os_name:

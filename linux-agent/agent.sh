@@ -4952,6 +4952,31 @@ migrate_legacy_log() {
     info Agent "Logs are now one file per component in $LOG_DIR; the previous log $LOG_FILE moved there as $name.0"
 }
 
+# The node's own secret for its goodbye (agent_presence.py): claimed once from the server, kept next to the
+# configuration (root only). An uninstall sends it once: "agent removed on the device".
+GOODBYE_SECRET_FILE="${GOODBYE_SECRET_FILE:-${SCRIPT_DIR:-/opt/octofleet-agent}/goodbye.secret}"
+
+claim_goodbye_secret() {
+    [[ -s "$GOODBYE_SECRET_FILE" ]] && return 0
+    local body secret
+    body=$(curl -fsS --max-time 10 -X POST -H "X-API-Key: $API_KEY" \
+        "${API_URL}/api/v1/agent/goodbye-secret/${NODE_ID}" 2>/dev/null) || return 0  # older server, or claimed already
+    secret=$(jq -r '.secret // empty' <<<"$body" 2>/dev/null)
+    [[ -n "$secret" ]] || return 0
+    (umask 077; printf '%s\n' "$secret" > "$GOODBYE_SECRET_FILE")
+    info Agent "Goodbye secret stored: an uninstall tells the server"
+}
+
+# "Agent removed on the device": one call with the node's secret, best effort - 5 s at most, never fails. The
+# uninstall script calls it, and a package's prerm on remove (never on upgrade).
+send_goodbye() {
+    [[ -s "$GOODBYE_SECRET_FILE" ]] || return 0
+    curl -fsS --max-time 5 -o /dev/null -X POST -H "X-API-Key: $API_KEY" \
+        -H "X-Octofleet-Goodbye: $(head -n1 "$GOODBYE_SECRET_FILE")" \
+        "${API_URL}/api/v1/agent/removed/${NODE_ID}" 2>/dev/null || true
+    return 0
+}
+
 run_service() {
     show_banner
     migrate_legacy_log
@@ -5034,6 +5059,7 @@ run_service() {
             if (( push_rc == 0 )); then
                 push_failures=0; push_first=0
                 rm -f "$NEW_ENROLLMENT_FILE"
+                claim_goodbye_secret
                 # the server knows the node now: live data again, at once
                 (( live_paused )) && { live_paused=0; last_live=0; }
             else
@@ -5299,7 +5325,7 @@ stop_file_audit() {
 
 case "${1:-service}" in
     push)
-        push_inventory
+        push_inventory && claim_goodbye_secret
         ;;
     poll)
         poll_jobs
@@ -5316,6 +5342,9 @@ case "${1:-service}" in
     logrotate)
         ensure_logrotate
         ;;
+    goodbye)
+        send_goodbye
+        ;;
     update)
         if AUTO_UPDATE=true MANUAL_UPDATE=true check_for_update; then
             echo "Octofleet Linux Agent v$VERSION is up to date"
@@ -5325,7 +5354,7 @@ case "${1:-service}" in
         fi
         ;;
     *)
-        echo "Usage: $0 {push|poll|collect|service|version|update|logrotate}"
+        echo "Usage: $0 {push|poll|collect|service|version|update|logrotate|goodbye}"
         exit 1
         ;;
 esac

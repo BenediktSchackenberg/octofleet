@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
 import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { HostKeysLine } from "@/components/discovery/host-keys-block";
+import { AgentPresenceSetting } from "@/components/discovery/agent-presence";
 import { InstallWays } from "@/components/discovery/install-ways";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
@@ -235,6 +236,10 @@ export default function DiscoverySettingsPage() {
           <div className="mt-10" id="discovery-known-hosts">
             <h3 className={SUBHEADING}>{t("discovery.hostKeys.title")}</h3>
             <HostKeysLine />
+          </div>
+          <div className="mt-10" id="discovery-agent-presence">
+            <h3 className={SUBHEADING}>{t("discovery.presence.title")}</h3>
+            <AgentPresenceSetting canEdit={canEdit} />
           </div>
           <div className="mt-10" data-testid="discovery-push-jobs">
             <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>

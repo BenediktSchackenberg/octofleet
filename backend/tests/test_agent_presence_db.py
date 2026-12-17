@@ -1,0 +1,188 @@
+"""Agent removed on the device (its uninstall's goodbye) and lost agents (silent, but the device is on the network),
+on a real TimescaleDB. TEST_DATABASE_URL must permit CREATE DATABASE."""
+import os
+import unittest
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+import asyncpg
+from fastapi import HTTPException
+
+import agent_presence
+import agentless_discovery
+import alert_notify
+import client_push
+import discovered
+import discovery_classify
+import discovery_status
+import node_removal
+import node_status
+import os_eol
+import oui
+import push_keys
+from auth import CurrentUser
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
+class Presence(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.admin = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        self.name = "presence_" + uuid.uuid4().hex
+        await self.admin.execute(f'CREATE DATABASE "{self.name}"')
+        self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=4)
+        async with self.pool.acquire() as conn:
+            await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
+            await node_removal.ensure_schema(conn)
+        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, push_keys, discovered, discovery_classify,
+                       agent_presence):
+            await module.ensure_schema(self.pool)
+        self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
+        self.events = []
+
+        async def trigger(_pool, event, data):
+            self.events.append((event, data))
+        patch = mock.patch.object(alert_notify, "trigger_alert", trigger)
+        patch.start()
+        self.addCleanup(patch.stop)
+        agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
+
+    async def asyncTearDown(self):
+        await self.pool.close()
+        await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
+        await self.admin.close()
+
+    async def node(self, name, mac, ip, last_seen="now()"):
+        async with self.pool.acquire() as conn:
+            node = await conn.fetchval(f"""INSERT INTO nodes (node_id, hostname, last_seen) VALUES ($1, $1, {last_seen})
+                                           RETURNING id""", name)
+            await conn.execute("""INSERT INTO network_current (node_id, adapters) VALUES ($1, $2::jsonb)""", node,
+                               '[{"macAddress": "%s", "ipv4Addresses": [{"address": "%s"}]}]' % (mac, ip))
+        return node
+
+    async def seen(self, source, mac, ip, last_seen="now()", ptr=None):
+        async with self.pool.acquire() as conn:
+            return await conn.fetchval(f"""
+                INSERT INTO discovery_hosts (identity_key, source, mac, ip, last_seen, details)
+                VALUES ($1, $2, $3, $4, {last_seen}, $5::jsonb) RETURNING id""",
+                f"{source}:{mac or ip}", source, mac, ip, '{"ptr": {"name": "%s"}}' % ptr if ptr else "{}")
+
+    async def listing(self):
+        return await discovered.list_discovered(source=None, os_name=None, ou=None, search=None, kind=None,
+                                                include_ignored=False, include_stale=False, limit=200, offset=0,
+                                                db=self.pool, _user=None)
+
+    async def test_goodbye_marks_the_node_once_and_only_its_own(self):
+        node = await self.node("srv-11", "02:A7:00:00:00:11", "10.0.0.11")
+        other = await self.node("srv-12", "02:A7:00:00:00:12", "10.0.0.12")
+        await self.seen("neighbor", "02a700000011", "10.0.0.11")
+        self.assertEqual((await self.listing())["total"], 0)  # the device has an agent
+        secret = (await agent_presence.claim_goodbye_secret("srv-11", self.pool))["secret"]
+        other_secret = (await agent_presence.claim_goodbye_secret("srv-12", self.pool))["secret"]
+        with self.assertRaises(HTTPException) as again:
+            await agent_presence.claim_goodbye_secret("srv-11", self.pool)
+        self.assertEqual(again.exception.status_code, 409)  # handed out once
+        for wrong in (None, "x", other_secret):  # none, a guess, another node's secret
+            with self.assertRaises(HTTPException) as refused:
+                await agent_presence.agent_removed("srv-11", self.pool, wrong)
+            self.assertEqual(refused.exception.status_code, 403)
+
+        await agent_presence.agent_removed("srv-11", self.pool, secret)
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow("SELECT removal_state, agent_removed_at, goodbye_secret_hash FROM nodes WHERE id = $1", node)
+            self.assertEqual(row["removal_state"], "uninstalled")
+            self.assertIsNotNone(row["agent_removed_at"])
+            self.assertIsNone(row["goodbye_secret_hash"])
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM nodes"), 2)  # not deleted
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM audit_log WHERE action = 'node.agent_removed' AND resource_id = $1",
+                                                 str(node)), 1)
+            self.assertIsNone(await conn.fetchval("SELECT agent_removed_at FROM nodes WHERE id = $1", other))
+            counts = await node_status.fleet_counts(conn)
+        self.assertEqual(counts["total"], 1)  # no longer managed
+        with self.assertRaises(HTTPException) as replay:
+            await agent_presence.agent_removed("srv-11", self.pool, secret)
+        self.assertEqual(replay.exception.status_code, 403)
+
+        page = await self.listing()  # the device is back in Discovered, with the note
+        self.assertEqual(page["total"], 1)
+        self.assertEqual(page["rows"][0]["agent_removed"]["node"], str(node))
+        line = await agent_presence.node_presence("srv-11", self.pool, self.user)
+        self.assertIsNotNone(line["agentRemovedAt"])
+
+        # the agent installed again: the node is active, the note gone, and a new secret can be claimed
+        async with self.pool.acquire() as conn:
+            await node_removal.reactivate_if_reinstalled(conn, node, "srv-11")
+            self.assertIsNone(await conn.fetchval("SELECT agent_removed_at FROM nodes WHERE id = $1", node))
+        self.assertIn("secret", await agent_presence.claim_goodbye_secret("srv-11", self.pool))
+        self.assertEqual((await self.listing())["total"], 0)
+
+    async def test_a_console_removal_keeps_its_own_flow(self):
+        node = await self.node("srv-13", "02:A7:00:00:00:13", "10.0.0.13")
+        secret = (await agent_presence.claim_goodbye_secret("srv-13", self.pool))["secret"]
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE nodes SET removal_state = 'uninstall_pending' WHERE id = $1", node)
+        await agent_presence.agent_removed("srv-13", self.pool, secret)
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow("SELECT removal_state, agent_removed_at FROM nodes WHERE id = $1", node)
+        self.assertEqual((row["removal_state"], row["agent_removed_at"]), ("uninstall_pending", None))
+
+    async def test_lost_only_with_fresh_evidence_and_one_event(self):
+        lost = await self.node("srv-21", "02:A7:00:00:00:21", "10.0.0.21", "now() - interval '5 days'")
+        quiet = await self.node("srv-22", "02:A7:00:00:00:22", "10.0.0.22", "now() - interval '5 days'")
+        recent = await self.node("srv-23", "02:A7:00:00:00:23", "10.0.0.23", "now() - interval '1 day'")
+        probed = await self.node("srv-24", "02:A7:00:00:00:24", "10.0.0.24", "now() - interval '5 days'")
+        host = await self.seen("neighbor", "02a700000021", "10.0.0.21")                         # alive by its MAC
+        await self.seen("neighbor", "02a700000022", "10.0.0.22", "now() - interval '6 days'")  # older than its contact
+        await self.seen("neighbor", "02a700000023", "10.0.0.23")                                # silent < 3 days
+        await self.seen("probe", None, "10.0.0.24", ptr="srv-24.example.com")                   # address + PTR name
+        await self.seen("probe", None, "10.0.0.22")                                             # an address alone: no
+
+        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 2, "ended": 0})
+        self.assertEqual(sorted(data["hostname"] for event, data in self.events if event == "agent_lost"), ["srv-21", "srv-24"])
+        page = await agent_presence.list_lost(db=self.pool, _user=self.user)
+        self.assertEqual(page["total"], 2)
+        self.assertEqual({row["node"] for row in page["rows"]}, {str(lost), str(probed)})
+        self.assertEqual(next(r for r in page["rows"] if r["node"] == str(lost))["evidence"]["host"], str(host))
+        self.assertTrue((await agent_presence.node_presence("srv-21", self.pool, self.user))["lost"])
+        self.assertFalse((await agent_presence.node_presence("srv-22", self.pool, self.user))["lost"])
+        self.assertFalse((await agent_presence.node_presence("srv-23", self.pool, self.user))["lost"])
+
+        agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
+        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 0, "ended": 0})  # one event, not again
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE nodes SET last_seen = now() WHERE id = $1", lost)  # it reports again
+        agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
+        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 0, "ended": 1})
+
+        # Off: nothing is lost; the setting is audited
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=None), self.pool, self.user)
+        self.assertEqual((await agent_presence.get_settings(self.pool, self.user))["lost"], 0)
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=7), self.pool, self.user)
+        self.assertEqual((await agent_presence.get_settings(self.pool, self.user))["lost"], 0)  # 5 days < 7
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=3), self.pool, self.user)
+        self.assertEqual((await agent_presence.get_settings(self.pool, self.user))["lost"], 1)
+
+    async def test_reinstall_goes_to_a_lost_agents_device_only(self):
+        node = await self.node("srv-31", "02:A7:00:00:00:31", "10.0.0.31", "now() - interval '5 days'")
+        host = await self.seen("neighbor", "02a700000031", "10.0.0.31")
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_settings SET enabled = true")
+            credential = await conn.fetchval("""INSERT INTO discovery_credentials (name, kind, username, secret)
+                                                VALUES ('Example', 'ssh', 'svc-octofleet', '\\x00') RETURNING id""")
+        request = mock.Mock(headers={}, client=None)
+        body = client_push.PushCreate(credentialId=credential, transport="ssh")
+        with self.assertRaises(HTTPException) as has_agent:
+            await client_push.queue_push(host, body, request, self.pool, self.user)
+        self.assertEqual(has_agent.exception.status_code, 409)
+        await agent_presence.mark_lost(self.pool)
+        body.reinstall = True
+        try:
+            await client_push.queue_push(host, body, request, self.pool, self.user)
+        except HTTPException as error:
+            self.assertNotEqual(error.detail, "Host already has an agent")  # past the agent check (scope, account ...)
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE nodes SET agent_lost_at = NULL WHERE id = $1", node)
+        with self.assertRaises(HTTPException) as not_lost:
+            await client_push.queue_push(host, body, request, self.pool, self.user)
+        self.assertEqual(not_lost.exception.detail, "Host already has an agent")

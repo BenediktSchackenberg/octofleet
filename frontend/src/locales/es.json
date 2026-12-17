@@ -4174,7 +4174,8 @@
       "remediation_fix_source_behind": "Auto-Fix: fuente de corrección atrasada",
       "discovery_certificate_expiring": "Descubrimiento de AD: un certificado de confianza caduca en 30 días",
       "client_push_host_key_waiting": "Client push: una instalación espera la aprobación de una clave de host (y una vez al día mientras espera)",
-      "client_push_host_key_expired": "Client push: una instalación caducó - la clave de host nunca se aprobó"
+      "client_push_host_key_expired": "Client push: una instalación caducó - la clave de host nunca se aprobó",
+      "agent_lost": "Agente perdido (dispositivo en la red, agente sin informar)"
     },
     "status": {
       "sent": "Enviada",
@@ -7866,6 +7867,30 @@
         "forget": "{n} olvidadas",
         "revoke": "{n} claves revocadas"
       }
+    },
+    "presence": {
+      "title": "Agentes eliminados o perdidos",
+      "note": "Un agente desinstalado en el dispositivo lo comunica al servidor (MSI de Windows, script de desinstalación de Linux): el nodo se marca \"Agente eliminado en el dispositivo\", no se borra, y el dispositivo vuelve a aparecer en Descubiertos. Un nodo que no informa durante estos días mientras el descubrimiento aún ve su dispositivo (inicio de sesión AD, vecino o sondeo por su MAC o dirección y nombre) queda como \"Agente perdido\". No se borra nada.",
+      "after": "Agente perdido tras",
+      "days": "Días",
+      "daysUnit": "días sin contacto",
+      "off": "Desactivado",
+      "saved": "Guardado",
+      "count": "Perdidos ahora: {count}",
+      "removed": "Agente eliminado en el dispositivo {time}",
+      "lost": "Agente perdido: el dispositivo está en la red, su agente dejó de informar",
+      "seenBy": "(visto por {source} {time})",
+      "filter": "Agente perdido ({count})",
+      "lostNote": "Estos nodos dejaron de informar mientras el descubrimiento aún ve su dispositivo. Reinstalar instala el agente de nuevo por SSH.",
+      "account": "Cuenta de instalación",
+      "chooseAccount": "Elija una cuenta",
+      "noneLost": "No hay agentes perdidos.",
+      "node": "Nodo",
+      "lastContact": "Último contacto",
+      "seen": "Dispositivo visto",
+      "reinstall": "Reinstalar",
+      "reinstallWith": "Reinstalar con {account}",
+      "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?"
     }
   },
   "discovered": {

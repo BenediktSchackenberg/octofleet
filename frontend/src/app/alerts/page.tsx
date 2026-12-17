@@ -73,6 +73,7 @@ const EVENT_TYPES = [
   { value: 'discovery_certificate_expiring', icon: '🔐' },
   { value: 'client_push_host_key_waiting', icon: '🔑' },
   { value: 'client_push_host_key_expired', icon: '⌛' },
+  { value: 'agent_lost', icon: '📡' },
 ];
 
 /** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */

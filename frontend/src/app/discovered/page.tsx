@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { EolLine, type Eol } from "@/components/discovery/eol";
 import { fingerprintLines, type Fingerprint } from "@/components/discovery/fingerprint-block";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StateText } from "@/components/ui/facts";
 import { SELECT_FIELD } from "@/components/ui/form-field";
@@ -19,6 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
+import { LostAgents, useLostCount } from "@/components/discovery/agent-presence";
 import { PushHistory, PushState, usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
@@ -39,6 +40,8 @@ export type DiscoveredRow = {
     ip: string | null; mac: string | null; ignored: boolean; status?: string }[];
   member_ignored?: boolean;
   history?: PushHistoryItem[];
+  /** the node whose agent was removed on this device (its uninstall said goodbye) */
+  agent_removed?: { at: string; node: string; hostname: string } | null;
   vendor: { vendor?: string; local?: boolean } | null;
   ignored_rule: { id: string; name: string } | null;
   eol: Eol | null;
@@ -147,6 +150,9 @@ function DiscoveredList() {
       .then((list) => setAccounts(list.data ?? []));
   }, [canPush]);
 
+  const lostCount = useLostCount();
+  const [showLost, setShowLost] = useState(false);
+
   const update = (change: Partial<Filters>) => {
     const next = { ...(filters ?? EMPTY), ...change };
     setFilters(next);
@@ -240,10 +246,14 @@ function DiscoveredList() {
           onChange={(ev) => update({ stale: ev.target.checked })} />{d("showStale")}</label>
         {filtered && <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground"
           onClick={() => update(EMPTY)}>{d("resetFilters")}</button>}
+        {lostCount !== null && lostCount > 0 && <label className="flex items-center gap-1 text-sm" data-testid="discovered-lost-filter">
+          <input type="checkbox" checked={showLost} onChange={(ev) => setShowLost(ev.target.checked)} />
+          {t("discovery.presence.filter", { count: lostCount })}</label>}
         <Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button>
       </div>
       {listVersion.changed && <p className="flex items-center gap-3 text-sm" role="status" data-testid="discovered-changed">
         {d("listChanged")}<Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button></p>}
+      {showLost && <LostAgents accounts={accounts} canPush={canPush} />}
       <MethodFailures list={methods} />
       {canPush && accounts.length === 0 &&
         <p className="text-sm text-muted-foreground" data-testid="discovered-no-account">{d("noInstallAccount")}</p>}
@@ -264,6 +274,8 @@ function DiscoveredList() {
                     {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
                   {(row.manufacturer || row.model) &&
                     <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
+                  {row.agent_removed && <div className="text-xs" data-testid="discovered-agent-removed">
+                    <StateText tone="warn">{t("discovery.presence.removed", { time: formatDateTime(row.agent_removed.at) })}</StateText></div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
                   {(row.members ?? []).map((member) => <div key={`${member.origin}:${member.id}`} data-testid="discovered-member"

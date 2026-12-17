@@ -120,6 +120,9 @@ public static class InventoryPusher
         // Push to /full endpoint
         var pushResult = await PushAsync("full", fullData, config);
         results.FullPush = pushResult;
+        // the server knows the node now: claim its goodbye secret (once)
+        if (pushResult.Success)
+            await AgentGoodbye.ClaimAsync(config);
         results.IncompleteSections = fullData.IncompleteSections;
         
         return results;

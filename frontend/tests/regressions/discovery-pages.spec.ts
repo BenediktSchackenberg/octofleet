@@ -112,7 +112,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
-  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Trusted host keys', 'Agent installations']);
+  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Trusted host keys', 'Agents removed or lost', 'Agent installations']);
   // Linux push is no longer marked untested; Windows push stays unavailable
   await expect(page.getByTestId('discovery-push')).not.toContainText('not yet tested');
   await expect(page.getByTestId('discovery-push')).toContainText('Windows push is not available');
@@ -1253,4 +1253,61 @@ test('a job that was never approved reads "Expired: host key never approved"', a
   const state = page.getByTestId(`push-state-${job.id}`);
   await expect(state.getByTestId('push-state-text')).toHaveText('Expired: host key never approved');
   await expect(state.getByTestId('push-approve-host-key')).toHaveCount(0);
+});
+
+test('discovered: an agent removed on the device says so on its row; a lost agent is reinstalled after a confirm', async ({ page }) => {
+  const calls: string[] = [];
+  const removed = { ...row, push: null, agent_removed: { at: '2026-12-17T08:00:00Z', node: '00000000-0000-0000-0000-0000000000e1',
+    hostname: 'srv-01' } };
+  const lost = { node: '00000000-0000-0000-0000-0000000000e2', nodeId: 'srv-02', hostname: 'srv-02',
+    lastContact: '2026-12-12T08:00:00Z', lostSince: '2026-12-15T08:00:00Z',
+    evidence: { at: '2026-12-17T07:00:00Z', source: 'neighbor', host: '00000000-0000-0000-0000-0000000000e3' } };
+  await page.route((url) => url.pathname.includes('/api/v1/discovered') || url.pathname.includes('/push')
+    || url.pathname.endsWith('/discovery/credentials') || url.pathname.endsWith('/discovery/lost-agents'), async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [sshAccount] });
+    if (path.endsWith('/discovery/lost-agents')) return json(route, { total: 1, rows: [lost] });
+    if (request.method() !== 'GET') calls.push(`${request.method()} ${path} ${request.postData() ?? ''}`);
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [removed], total: 1 });
+    return json(route, { ok: true }, 202);
+  });
+  await page.goto('/discovered');
+  await expect(page.getByTestId(`discovered-row-${removed.key}`).getByTestId('discovered-agent-removed'))
+    .toHaveText(/^Agent removed on the device /);
+  const filter = page.getByTestId('discovered-lost-filter');
+  await expect(filter).toHaveText('Agent lost (1)');
+  await filter.getByRole('checkbox').click();
+  const line = page.getByTestId(`discovered-lost-${lost.node}`);
+  await expect(line).toContainText('Agent lost: the device is on the network, its agent stopped reporting');
+  await expect(line).toContainText('(seen by Neighbor');
+  let asked = '';
+  page.once('dialog', (dialog) => { asked = dialog.message(); void dialog.dismiss(); });
+  await line.getByRole('button', { name: 'Reinstall' }).click();
+  await expect.poll(() => asked).toBe('Install the agent again on srv-02 with the account Linux install (octo-install)?');
+  expect(calls).toEqual([]);  // declined: nothing started
+  page.once('dialog', (dialog) => void dialog.accept());
+  await line.getByRole('button', { name: 'Reinstall' }).click();
+  await expect.poll(() => calls[0]).toBe(`POST /api/v1/without-agent/${lost.evidence.host}/push `
+    + '{"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh","reinstall":true}');
+});
+
+test('discovery settings: lost-agent detection after 3 days by default, can be switched off', async ({ page }) => {
+  let saved: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/discovery/agent-presence'), async (route) => {
+    if (route.request().method() === 'PUT') {
+      saved = route.request().postDataJSON();
+      return json(route, { lostDays: null, defaultLostDays: 3, lost: 0 });
+    }
+    return json(route, { lostDays: 3, defaultLostDays: 3, lost: 2 });
+  });
+  await page.goto('/settings/discovery');
+  const block = page.getByTestId('discovery-agent-presence');
+  await expect(block.getByLabel('Days')).toHaveValue('3');
+  await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 2');
+  await block.getByRole('checkbox', { name: 'Off' }).click();
+  await expect(block.getByLabel('Days')).toBeDisabled();
+  await block.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved).toEqual({ lostDays: null });
+  await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 0');
 });

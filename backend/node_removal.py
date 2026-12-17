@@ -58,7 +58,11 @@ async def ensure_schema(conn) -> None:
             ADD COLUMN IF NOT EXISTS removal_token_hash TEXT,
             ADD COLUMN IF NOT EXISTS removal_confirmed_at TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS uninstalled_at TIMESTAMPTZ,
-            ADD COLUMN IF NOT EXISTS removal_detail TEXT
+            ADD COLUMN IF NOT EXISTS removal_detail TEXT,
+            -- agent_presence: removed on the device / lost; here too, as reactivate_if_reinstalled and the fleet
+            -- counts read them wherever node removal is set up
+            ADD COLUMN IF NOT EXISTS agent_removed_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS agent_lost_at TIMESTAMPTZ
     """)
     # Allow the job type in the jobs command_type check, keeping the existing values
     await ensure_command_types(conn, (UNINSTALL_COMMAND,))
@@ -315,7 +319,7 @@ async def reactivate_if_reinstalled(conn, node_uuid, hostname: str) -> None:
     result = await conn.execute("""
         UPDATE nodes SET removal_state = NULL, removal_requested_at = NULL, removal_requested_by = NULL,
                removal_delete_after = false, removal_job_id = NULL, removal_token_hash = NULL,
-               removal_confirmed_at = NULL, uninstalled_at = NULL
+               removal_confirmed_at = NULL, uninstalled_at = NULL, agent_removed_at = NULL, agent_lost_at = NULL
         WHERE id = $1 AND removal_state = $2
     """, node_uuid, UNINSTALLED)
     if not result.endswith(" 0"):

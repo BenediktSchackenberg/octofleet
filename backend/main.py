@@ -53,6 +53,7 @@ from reportlab.platypus import (
 )
 
 import agent_mirror
+import agent_presence
 import agent_wait
 import agentless_discovery
 import alert_notify
@@ -270,6 +271,7 @@ async def lifespan(app: FastAPI):
     await push_trust.ensure_schema(db_pool)
     await push_host_keys.ensure_schema(db_pool)
     await push_waiting.ensure_schema(db_pool)
+    await agent_presence.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
     await discovery_classify.ensure_schema(db_pool)
@@ -300,6 +302,7 @@ async def lifespan(app: FastAPI):
     eol_task = asyncio.create_task(os_eol.worker(db_pool))
     classify_task = asyncio.create_task(discovery_classify.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
+    agent_presence_task = asyncio.create_task(agent_presence.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
@@ -432,6 +435,7 @@ async def lifespan(app: FastAPI):
     eol_task.cancel()
     classify_task.cancel()
     client_push_task.cancel()
+    agent_presence_task.cancel()
     linux_approval_task.cancel()
     if db_pool:
         await db_pool.close()
@@ -567,6 +571,7 @@ app.include_router(agentless_discovery.router)
 app.include_router(client_push.router)
 app.include_router(push_host_keys.router)
 app.include_router(push_waiting.router)
+app.include_router(agent_presence.router)
 app.include_router(discovered.router)
 app.include_router(discovery_status.router)
 app.include_router(discovery_data.router)

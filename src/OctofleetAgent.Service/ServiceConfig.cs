@@ -28,6 +28,8 @@ public class ServiceConfig
     /// and empties InventoryApiKey in the file. In memory, InventoryApiKey always holds the key.
     /// </summary>
     public string? InventoryApiKeyProtected { get; set; }
+    /// <summary>The node's goodbye secret, DPAPI-encrypted for SYSTEM (AgentGoodbye): the MSI's uninstall sends it</summary>
+    public string? GoodbyeSecretProtected { get; set; }
     public bool AutoPushInventory { get; set; } = true;
     
     // Scheduled Inventory Push settings
