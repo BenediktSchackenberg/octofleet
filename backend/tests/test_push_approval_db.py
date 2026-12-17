@@ -167,3 +167,23 @@ class Approval(unittest.IsolatedAsyncioTestCase):
             again = await client_push.test_credential(account, request, self.pool, self.user)
         self.assertEqual(again["ok"], True)
         self.assertEqual(connected, [key])  # the login used the pinned key
+
+    async def test_after_a_refused_host_key_retry_waits_for_a_trust_decision(self):
+        async with self.pool.acquire() as conn:
+            host = await conn.fetchval("""INSERT INTO discovery_hosts (identity_key, source, ip, last_seen)
+                                          VALUES ('manual:192.0.2.61', 'manual', '192.0.2.61', now()) RETURNING id""")
+            job = await conn.fetchval("""INSERT INTO client_push_jobs (host_id, transport, server_url, status, step, error, updated_at)
+                VALUES ($1, 'ssh', 'https://octofleet.example.com', 'failed', 'host_key_mismatch', 'refused',
+                        now() - interval '1 minute') RETURNING id""", host)
+        listed = [j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"] if j["id"] == str(job)]
+        self.assertIs(listed[0]["trust_changed"], False)
+        with self.assertRaises(client_push.HTTPException) as refused:
+            await client_push.retry_now(job, self.pool, self.user)
+        self.assertEqual(refused.exception.status_code, 409)
+        self.assertIn("Trusted host keys", refused.exception.detail)
+        async with self.pool.acquire() as conn:  # an admin forgets the pinned key
+            await conn.execute("""INSERT INTO audit_log (action, resource_type, details)
+                                  VALUES ('client_push.forget_host_key', 'client_push_host_key', '{}'::jsonb)""")
+        listed = [j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"] if j["id"] == str(job)]
+        self.assertIs(listed[0]["trust_changed"], True)
+        self.assertEqual(await client_push.retry_now(job, self.pool, self.user), {"status": "queued"})

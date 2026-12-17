@@ -308,7 +308,7 @@ function DiscoveredList() {
                   {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}
                 </TableCell>
                 <TableCell className="max-w-80 whitespace-normal text-xs">
-                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} /> : <span className="text-muted-foreground">-</span>}
+                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} target={name(row)} /> : <span className="text-muted-foreground">-</span>}
                   {row.history && <PushHistory items={row.history} />}
                 </TableCell>
                 <TableCell className="text-right">

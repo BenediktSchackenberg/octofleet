@@ -7946,7 +7946,8 @@
       "steps": {
         "host_key_expired": "Caducada: la clave de host nunca se aprobó",
         "host_key_mismatch": "Detenida: clave de host rechazada"
-      }
+      },
+      "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar, revocar o sustituir la clave de confianza"
     },
     "installations": "Instalaciones del agente",
     "installationsNote": "Cada instalación iniciada en Flota -> Descubiertos o en una dirección introducida aquí, con su estado. La página de trabajos también las muestra.",

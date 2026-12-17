@@ -6,9 +6,13 @@ import { useI18n } from "@/lib/i18n-context";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
+import Link from "next/link";
 import { HostKeyDialog } from "./host-key-approval";
+import { HOST_KEYS_HREF } from "./host-keys-block";
 
 export type PushJob = { id: string; status: string; step: string; attempt: number; error: string | null;
+  /** after a host key refusal: whether a host key decision changed since (only then a retry can work) */
+  trust_changed?: boolean | null;
   host_fingerprint: string | null; transport: string; updated_at?: string | null;
   access_removal?: string | null; access_error?: string | null };
 
@@ -47,6 +51,8 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   const state = job.status === "failed" && FAILED_STEPS.includes(job.step) ? d(`push.steps.${job.step}`)
     : PUSH_STATES.includes(job.status) ? d(`push.${job.status}`) : job.status;
   const [approving, setApproving] = useState(openApproval && job.status === "awaiting_host_key");
+  // a refused host key: Retry would be refused again until a host key decision changed - check the trusted keys first
+  const refused = job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
   const retry = async () => {
     if (await apiClient.post(`/client-push/jobs/${job.id}/retry`, {})) await onChanged();
   };
@@ -62,7 +68,9 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
       {job.status === "awaiting_host_key" && job.host_fingerprint && <div className="break-all font-mono">{job.host_fingerprint}</div>}
       {canPush && job.status === "awaiting_host_key" && job.host_fingerprint &&
         <Button size="sm" onClick={() => setApproving(true)} data-testid="push-approve-host-key">{t("discovery.trustHostKey")}</Button>}
-      {canPush && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" &&
+      {refused && <Link className="block underline hover:text-foreground" data-testid="push-check-host-keys"
+        href={`${HOST_KEYS_HREF}${target ? `?search=${encodeURIComponent(target)}` : ""}`}>{d("push.checkHostKeys")}</Link>}
+      {canPush && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" && !refused &&
         <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
       {approving && job.host_fingerprint && <HostKeyDialog id={job.id} fingerprint={job.host_fingerprint} target={target}
         onClose={() => setApproving(false)} approve={async (fingerprint) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -73,7 +74,8 @@ export function HostKeysLine() {
 export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: boolean; version: number; onChanged: () => void }) {
   const { t } = useI18n();
   const k = (key: string, vars?: Record<string, string | number>) => t(`discovery.hostKeys.${key}`, vars);
-  const [search, setSearch] = useState("");
+  // ?search=srv-01.example.com: a link from an installation the host key stopped ("Check host keys")
+  const [search, setSearch] = useState(useSearchParams().get("search") ?? "");
   const [source, setSource] = useState("");
   const [keyType, setKeyType] = useState("");
   const [sort, setSort] = useState("date");

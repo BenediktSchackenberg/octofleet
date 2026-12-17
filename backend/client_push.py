@@ -216,20 +216,39 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
 async def list_jobs(db: asyncpg.Pool = Depends(get_db),
                     _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
     async with db.acquire() as conn:
-        rows = await conn.fetch("""
+        rows = await conn.fetch(f"""
             SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, j.transport, j.status,
                    j.step, j.attempt, j.next_attempt_at, j.deadline_at, j.error,
-                   j.host_fingerprint, j.created_at, j.updated_at, j.access_removal, j.access_error
+                   j.host_fingerprint, j.created_at, j.updated_at, j.access_removal, j.access_error,
+                   {trust_changed_sql()} AS trust_changed
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
              ORDER BY j.created_at DESC LIMIT 200
         """)
     return {"jobs": [{**dict(row), "id": str(row["id"]), "host_id": str(row["host_id"])} for row in rows]}
 
 
+# The decisions that change what a host key check answers: forgotten or revoked keys, an imported or deleted
+# known_hosts entry or CA, a key approved by hand. After a host key refusal (step host_key_mismatch) a retry would only
+# fail again - unless one of these happened since the job stopped.
+TRUST_ACTIONS = ("client_push.forget_host_key", "client_push.revoke_host_key", "client_push.known_hosts_import",
+                 "client_push.known_hosts_delete", "client_push.trust_host_key")
+
+
+def trust_changed_sql(job: str = "j") -> str:
+    """SQL: true when a trust decision was made after job `job` stopped at a host key refusal (the audit log's
+    timestamp index: only the entries since then are read); NULL for any other job"""
+    actions = ", ".join(f"'{a}'" for a in TRUST_ACTIONS)
+    return (f"CASE WHEN {job}.step = 'host_key_mismatch' THEN EXISTS (SELECT 1 FROM audit_log a"
+            f" WHERE a.timestamp > {job}.updated_at AND a.action IN ({actions})) END")
+
+
 @router.post("/client-push/jobs/{job_id}/retry", status_code=202)
 async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
     async with db.acquire() as conn, conn.transaction():
+        if await conn.fetchval(f"SELECT {trust_changed_sql()} IS FALSE FROM client_push_jobs j WHERE j.id = $1", job_id):
+            raise HTTPException(409, "The host key was refused and no host key decision changed since: check Trusted host "
+                                     "keys (forget, revoke or import the right key) - a retry would only be refused again")
         row = await conn.fetchrow("""
             UPDATE client_push_jobs SET status = 'queued', step = 'queued', error = NULL,
                 next_attempt_at = now(), deadline_at = now() + interval '7 days',

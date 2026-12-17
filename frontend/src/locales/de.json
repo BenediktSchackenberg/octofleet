@@ -7946,7 +7946,8 @@
       "steps": {
         "host_key_expired": "Abgelaufen: Host-Schlüssel nie bestätigt",
         "host_key_mismatch": "Gestoppt: Host-Schlüssel abgelehnt"
-      }
+      },
+      "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der vertraute Schlüssel vergessen, widerrufen oder ersetzt ist"
     },
     "installations": "Agent-Installationen",
     "installationsNote": "Jede Installation aus Fleet -> Entdeckt oder auf einer hier eingegebenen Adresse, mit ihrem Zustand. Die Jobs-Seite listet sie auch.",

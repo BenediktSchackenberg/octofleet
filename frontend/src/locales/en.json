@@ -7946,7 +7946,8 @@
       "steps": {
         "host_key_expired": "Expired: host key never approved",
         "host_key_mismatch": "Stopped: host key refused"
-      }
+      },
+      "checkHostKeys": "Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced"
     },
     "installations": "Agent installations",
     "installationsNote": "Every installation started in Fleet -> Discovered or on an address entered here, with its state. The Jobs page lists them too.",

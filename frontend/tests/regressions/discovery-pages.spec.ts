@@ -1311,3 +1311,29 @@ test('discovery settings: lost-agent detection after 3 days by default, can be s
   await expect.poll(() => saved).toEqual({ lostDays: null });
   await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 0');
 });
+
+test('a refused host key offers Check host keys, not a retry that fails again; Retry comes back after a decision', async ({ page }) => {
+  const refused = { ...row, push: { ...job, status: 'failed', step: 'host_key_mismatch', error: 'The host key does not match',
+    trust_changed: false } };
+  let current = refused;
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [current], total: 1 }));
+  const queries: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) => {
+    queries.push(new URL(route.request().url()).searchParams.get('search') ?? '');
+    return json(route, { total: 0, keyTypes: [], rows: [] });
+  });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 0, imported: 0, ca: 0, revoked: 0 }, total: 0, mismatchJobs: 1, mismatchDays: 7 }));
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await expect(state.getByTestId('push-check-host-keys')).toHaveText(/^Check host keys/);
+  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
+  await expect(state.getByTestId('push-check-host-keys')).toHaveAttribute('href', '/settings/discovery/host-keys?search=srv-01.example.com');
+  current = { ...refused, push: { ...refused.push, trust_changed: true } };
+  await page.reload();
+  await expect(state.getByRole('button', { name: 'Retry now' })).toBeVisible();
+  await expect(state.getByTestId('push-check-host-keys')).toHaveCount(0);
+  await page.goto('/settings/discovery/host-keys?search=srv-01.example.com');
+  await expect(page.getByTestId('discovery-host-keys-search')).toHaveValue('srv-01.example.com');
+  await expect.poll(() => queries.at(-1)).toBe('srv-01.example.com');
+});
