@@ -189,3 +189,19 @@ def test_an_unusable_key_is_refused_in_words(data, passphrase, why):
     with pytest.raises(push_keys.KeyProblem) as problem:
         push_keys.load_private(data(), passphrase)
     assert why in str(problem.value)
+
+
+def test_a_wrong_passphrase_whose_decryption_happens_to_pass_its_padding_is_still_named(monkeypatch):
+    # about one time in 250 a wrong passphrase decrypts an encrypted PEM key to garbage with valid padding: cryptography
+    # then fails to parse it ("Could not deserialize key data") - that is still the passphrase, not "not a private key"
+    data = _private("rsa", "traditional", b"right")
+
+    def garbage(*_args, **_kwargs):
+        raise ValueError("Could not deserialize key data. The data may be in an incorrect format.")
+    monkeypatch.setattr(push_keys.serialization, "load_pem_private_key", garbage)
+    with pytest.raises(push_keys.KeyProblem) as problem:
+        push_keys.load_private(data, b"wrong")
+    assert str(problem.value) == "the passphrase is wrong"
+    with pytest.raises(push_keys.KeyProblem) as plain:  # an unencrypted key that does not parse is not about a passphrase
+        push_keys.load_private(_private("rsa", "traditional"), b"wrong")
+    assert "passphrase is wrong" not in str(plain.value)

@@ -13,6 +13,7 @@ import base64
 import hashlib
 import ipaddress
 import os
+import re
 import shlex
 from uuid import UUID
 
@@ -71,6 +72,10 @@ class KeyProblem(ValueError):
     """What is wrong with an uploaded private key, in words (never the key)."""
 
 
+# a passphrase-protected PEM key: traditional ("Proc-Type: 4,ENCRYPTED") or PKCS#8
+ENCRYPTED_PEM = re.compile(rb"Proc-Type: *4, *ENCRYPTED|BEGIN ENCRYPTED PRIVATE KEY")
+
+
 def load_private(data: bytes, passphrase: bytes | None):
     """An uploaded private key (OpenSSH or PEM - PKCS#1, SEC1, PKCS#8 - with an optional passphrase) as a
     cryptography key: Ed25519, ECDSA (P-256/384/521) or RSA with at least 3072 bits. Raises KeyProblem in words."""
@@ -85,7 +90,10 @@ def load_private(data: bytes, passphrase: bytes | None):
             # cryptography: "Password was not given but private key is encrypted" / "...not encrypted"
             last = "the key is protected by a passphrase: enter it" if not passphrase else "this key has no passphrase: leave it empty"
         except ValueError as error:
-            if passphrase and any(word in str(error).lower() for word in ("bad decrypt", "incorrect password", "corrupt")):
+            # an encrypted PEM key and a wrong passphrase: the decryption usually fails ("bad decrypt"), but about one
+            # time in 250 its padding happens to check out and the garbage fails to parse - still the passphrase
+            if passphrase and (any(word in str(error).lower() for word in ("bad decrypt", "incorrect password", "corrupt"))
+                               or (loader is serialization.load_pem_private_key and ENCRYPTED_PEM.search(data))):
                 last = "the passphrase is wrong"
         except Exception:
             continue
