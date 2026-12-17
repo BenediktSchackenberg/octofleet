@@ -155,8 +155,14 @@ names (CNO/VCO) offer no install.
   rows classified before this are classified again once, in the background. A kind set by hand that is a type
   (printer, storage ...) sets the type too. The grouping of **Needs action** stays by kind.
 - **Filters**: source, type, OS, OS name (text, AD's operatingSystem), OU, search (name, IP or MAC in any
-  notation), within the view. The filters are kept in the URL; an older link `?kind=linux` opens the list filtered
-  by OS *Linux* (`kind=computer`: type *PC / notebook*). API: `GET /api/v1/discovered?device_type=vm&os_family=linux`. The OU filter matches any part of the distinguished name. A whole IPv4 or IPv6
+  notation), within the view. The filters are kept in the URL under the API's names - `source`, `device_type`,
+  `os_family`, `os_name`, `ou`, `search`, `view`, `sort`, and `row`, `ignore_rule` from links - so
+  `/discovered?device_type=vm&os_family=linux` shows what `GET /api/v1/discovered?device_type=vm&os_family=linux`
+  returns, and a reload or a copied link shows the same list. Older links still open: `?type=`, `?os=`, `?osName=`
+  (the names before), `?kind=linux` (OS *Linux*; `kind=computer`: type *PC / notebook*; another kind: that type); the
+  address bar is then
+  rewritten to the API's names. A value the list does not know is dropped from it, so the address bar never shows a
+  filter that is not applied. The OU filter matches any part of the distinguished name. A whole IPv4 or IPv6
   address is searched in its compressed form, case-insensitive (*2001:DB8:0:0::1* finds *2001:db8::1*), also
   among a row's other addresses; a part of an IPv6 address (*2001:db8*) is searched as text, not as a MAC.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to

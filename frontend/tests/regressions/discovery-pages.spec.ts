@@ -878,6 +878,56 @@ test('one row per device: the other rows are listed as members, and the install 
   await expect(page.locator('[data-testid^="discovered-row-"]')).toHaveCount(1);
 });
 
+test('discovered: every filter loads from the URL by the API name and writes it back; old names are rewritten', async ({ page }) => {
+  const asked: URLSearchParams[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    asked.push(new URL(route.request().url()).searchParams);
+    return json(route, { rows: [], total: 0 });
+  });
+  const urlParam = (name: string) => new URL(page.url()).searchParams.get(name);
+  // each parameter alone, as a link has it: the API gets it, its control shows it, the address bar keeps it
+  const cases: [string, string, string | null][] = [
+    ['source', 'probe', 'discovered-source'], ['device_type', 'vm', 'discovered-type'], ['os_family', 'linux', 'discovered-os'],
+    ['os_name', 'Debian', 'discovered-os-name'], ['ou', 'OU=Servers', 'discovered-ou-filter'], ['search', 'srv-01', 'discovered-search'],
+    ['sort', 'last_seen', 'discovered-sort'], ['view', 'stale', null],
+    ['row', '00000000-0000-0000-0000-0000000000e2', null], ['ignore_rule', '00000000-0000-0000-0000-0000000000e1', null]];
+  for (const [name, value, control] of cases) {
+    await page.goto(`/discovered?${name}=${encodeURIComponent(value)}`);
+    await expect.poll(() => asked.at(-1)?.get(name), { message: name }).toBe(value);
+    if (control) await expect(page.getByTestId(control), name).toHaveValue(value);
+    await expect.poll(() => urlParam(name), { message: name }).toBe(value);
+  }
+  // ?kind= is from before Type and OS: a kind is an OS (linux, windows) or a type - it opens that filter
+  await page.goto('/discovered?kind=printer');
+  await expect(page.getByTestId('discovered-type')).toHaveValue('printer');
+  await expect(page).toHaveURL(/\/discovered\?device_type=printer$/);
+  await expect.poll(() => asked.at(-1)?.get('device_type')).toBe('printer');
+  // each control writes its parameter, by the same name
+  await page.goto('/discovered');
+  await page.getByTestId('discovered-source').selectOption('neighbor');
+  await page.getByTestId('discovered-type').selectOption('server');
+  await page.getByTestId('discovered-os').selectOption('windows');
+  await page.getByTestId('discovered-os-name').fill('Server 2022');
+  await page.getByTestId('discovered-ou-filter').fill('OU=Lab');
+  await page.getByTestId('discovered-search').fill('srv-02');
+  await page.getByTestId('discovered-sort').selectOption('last_seen');
+  const written = { source: 'neighbor', device_type: 'server', os_family: 'windows', os_name: 'Server 2022', ou: 'OU=Lab',
+    search: 'srv-02', sort: 'last_seen' };
+  for (const [name, value] of Object.entries(written)) await expect.poll(() => urlParam(name), { message: name }).toBe(value);
+  for (const [name, value] of Object.entries(written)) expect(asked.at(-1)?.get(name), name).toBe(value);
+  // a reload shows the same list
+  await page.reload();
+  await expect(page.getByTestId('discovered-os')).toHaveValue('windows');
+  await expect(page.getByTestId('discovered-os-name')).toHaveValue('Server 2022');
+  // an old link (before the API names) opens the same filters, and the address bar is rewritten to the API names
+  await page.goto('/discovered?type=vm&os=linux&osName=Debian&stale=1');
+  await expect(page).toHaveURL(/\/discovered\?view=stale&device_type=vm&os_family=linux&os_name=Debian$/);
+  await expect.poll(() => asked.at(-1)?.toString()).toBe('view=stale&device_type=vm&os_family=linux&os_name=Debian&limit=200&offset=0');
+  // the other parameters on the page stay (an approval link)
+  await page.goto('/discovered?os=linux&approve=00000000-0000-0000-0000-0000000000e3');
+  await expect(page).toHaveURL(/\/discovered\?approve=00000000-0000-0000-0000-0000000000e3&os_family=linux$/);
+});
+
 test('discovered: Type and OS are two filters; an old ?kind=linux link filters by OS, a Linux VM shows its OS', async ({ page }) => {
   const asked: string[] = [];
   const vm = { ...row, push: null, kind: 'vm', device_type: 'vm', os_family: 'linux', os_confidence: 'medium',
@@ -902,8 +952,8 @@ test('discovered: Type and OS are two filters; an old ?kind=linux link filters b
   await expect(cell.getByTestId('discovered-os-family')).toHaveText(/^OS: Linux \(medium\) - Debian OpenSSH package/);
   await page.getByTestId('discovered-type').selectOption('vm');
   await expect.poll(() => asked.at(-1)).toContain('device_type=vm');
-  await expect(page).toHaveURL(/type=vm/);
-  await expect(page).toHaveURL(/os=linux/);
+  // the URL says it by the API's names: the old link was rewritten
+  await expect(page).toHaveURL(/\/discovered\?device_type=vm&os_family=linux&os_name=Debian$/);
   await page.goto('/discovered?kind=computer');
   await expect(page.getByTestId('discovered-type')).toHaveValue('pc');
 });

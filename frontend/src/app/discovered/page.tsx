@@ -79,6 +79,24 @@ type View = (typeof VIEWS)[number] | "install" | "unknown";
 // type and os (family) are the two selects; kind only from an older link whose kind is no type; osName the OS text
 const FILTER_KEYS = ["source", "type", "os", "osName", "kind", "ou", "search", "row", "ignore_rule"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { view: View; sort: string };
+/** Each filter's name in the page's URL: the API's own (GET /api/v1/discovered), so a link and the API read the same -
+ * /discovered?device_type=vm&os_family=linux filters as the API call with that query does */
+const URL_KEY: Record<(typeof FILTER_KEYS)[number], string> = { source: "source", type: "device_type", os: "os_family",
+  osName: "os_name", kind: "kind", ou: "ou", search: "search", row: "row", ignore_rule: "ignore_rule" };
+/** Read from a link, never written: the names before (?type=, ?os=, ?osName=, ?stale=1, ?ignored=1) */
+const OLD_URL_KEYS = ["type", "os", "osName", "stale", "ignored"];
+
+/** The filters as the page's URL: only what is set, by URL_KEY; other parameters (?approve=) are kept */
+function filterUrl(filters: Filters, keep?: URLSearchParams): URLSearchParams {
+  const url = new URLSearchParams();
+  const ours = new Set<string>([...Object.values(URL_KEY), ...OLD_URL_KEYS, "view", "sort"]);
+  keep?.forEach((value, key) => { if (!ours.has(key)) url.append(key, value); });
+  // the view only when it is not what the filters imply (readFilters: a row, source or search opens All)
+  if (filters.view !== (filters.row || filters.source || filters.search ? "all" : "needs_action")) url.set("view", filters.view);
+  for (const key of FILTER_KEYS) if (filters[key]) url.set(URL_KEY[key], filters[key]);
+  if (filters.sort !== "kind") url.set("sort", filters.sort);
+  return url;
+}
 type Summary = { views: Record<string, number>; staleReasons: Record<string, number>; missSettings?: MissSettings };
 
 /** "Add rule from this" / "Set kind": the rules page with its add panel, the row's evidence and the device on top */
@@ -99,7 +117,8 @@ const ignoreHref = (row: { id: string; ip: string | null; kind: string | null; s
 
 /** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list.
  * Before the views, "stale=1" and "ignored=1" were checkboxes: they open those views. Before the Type and OS filters,
- * ?kind=linux / windows was the OS (a Linux VM is type VM), another kind the type, and ?os=<text> the OS name. */
+ * ?kind=linux / windows was the OS (a Linux VM is type VM), another kind the type, and ?os=<text> the OS name. Before
+ * the URL used the API's names, ?type=, ?os=<family> and ?osName= were Type, OS and OS name. */
 function readFilters(params: URLSearchParams): Filters {
   const known = [...VIEWS, "install", "unknown"] as string[];
   const view = (params.get("view") && known.includes(params.get("view")!) ? params.get("view")
@@ -108,12 +127,14 @@ function readFilters(params: URLSearchParams): Filters {
   const oldKind = params.get("kind") ?? "";
   const os = params.get("os") ?? "";
   const isFamily = (OS_FAMILIES as readonly string[]).includes(os);
-  const family = isFamily ? os : (oldKind === "linux" || oldKind === "windows" ? oldKind : "");
+  const osFamily = params.get("os_family") ?? "";
+  const kindIsFamily = oldKind === "linux" || oldKind === "windows";
+  const family = (OS_FAMILIES as readonly string[]).includes(osFamily) ? osFamily : isFamily ? os : kindIsFamily ? oldKind : "";
   const typeOfKind = oldKind === "computer" ? "pc" : (TYPES as readonly string[]).includes(oldKind) ? oldKind : "";
-  const type = params.get("type") ?? typeOfKind;
-  const kind = oldKind && !family && !typeOfKind && (KINDS as readonly string[]).includes(oldKind) ? oldKind : "";
+  const type = params.get("device_type") ?? params.get("type") ?? typeOfKind;
+  const kind = oldKind && !kindIsFamily && !typeOfKind && (KINDS as readonly string[]).includes(oldKind) ? oldKind : "";
   return { source: params.get("source") ?? "", type: (TYPES as readonly string[]).includes(type) ? type : "", os: family,
-    osName: params.get("osName") ?? (os && !isFamily ? os : ""), kind, ou: params.get("ou") ?? "",
+    osName: params.get("os_name") ?? params.get("osName") ?? (os && !isFamily ? os : ""), kind, ou: params.get("ou") ?? "",
     search: params.get("search") ?? "", row: params.get("row") ?? "", ignore_rule: params.get("ignore_rule") ?? "", view, sort: params.get("sort") === "last_seen" ? "last_seen" : "kind" };
 }
 
@@ -184,6 +205,19 @@ function DiscoveredList() {
     headObserver.current.observe(head);
   }, []);
   const filters = useMemo(() => readFilters(new URLSearchParams(params.toString())), [params]);
+  // the filters update() asked for until the URL shows them (then the URL is the truth again: a link, Back)
+  const requested = useRef<Filters | null>(null);
+  useEffect(() => {
+    if (requested.current && filterUrl(requested.current).toString() === filterUrl(filters).toString()) requested.current = null;
+  }, [filters]);
+  // a link with an old name (?os=linux, ?type=vm, ?stale=1, ?kind=linux) or a value the list does not know: the URL is
+  // written as the filters were read, so what the address bar says is what the list applies
+  useEffect(() => {
+    const now = new URLSearchParams(params.toString());
+    const canonical = filterUrl(filters, now);
+    const sorted = (url: URLSearchParams) => [...url.entries()].map(([k, v]) => `${k}=${v}`).sort().join("&");
+    if (sorted(canonical) !== sorted(now)) router.replace(`${pathname}${canonical.size ? `?${canonical}` : ""}`, { scroll: false });
+  }, [filters, params, pathname, router]);
   const [rows, setRows] = useState<Loaded<DiscoveredRow[]>>(LOADING);
   const [total, setTotal] = useState(0);
   // how many pages are loaded: a reload (after an action) refreshes them all, in order, so the place in the list stays
@@ -275,13 +309,12 @@ function DiscoveredList() {
   const [showLost, setShowLost] = useState(false);
 
   const update = (change: Partial<Filters>) => {
-    const next = { ...filters, ...change };
+    // from the filters last asked for: router.replace lands later, and two quick changes must not undo each other
+    const next = { ...(requested.current ?? filters), ...change };
+    requested.current = next;
     pages.current = 1;
     setChosen([]);
-    const url = new URLSearchParams();
-    if (next.view !== "needs_action") url.set("view", next.view);
-    for (const key of FILTER_KEYS) if (next[key]) url.set(key, next[key]);
-    if (next.sort !== "kind") url.set("sort", next.sort);
+    const url = filterUrl(next);
     router.replace(`${pathname}${url.size ? `?${url}` : ""}`, { scroll: false });
   };
 
@@ -440,10 +473,10 @@ function DiscoveredList() {
         {/* text filters with a visible label and an "e.g." example, so an empty field never looks like a filter */}
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("os")}
           <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={filters.osName}
-            onChange={(ev) => update({ osName: ev.target.value })} /></label>
+            data-testid="discovered-os-name" onChange={(ev) => update({ osName: ev.target.value })} /></label>
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("ou")}
           <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={filters.ou}
-            onChange={(ev) => update({ ou: ev.target.value })} /></label>
+            data-testid="discovered-ou-filter" onChange={(ev) => update({ ou: ev.target.value })} /></label>
         <select aria-label={d("sortBy")} className={SELECT_FIELD} value={filters.sort} onChange={(ev) => update({ sort: ev.target.value })}
           data-testid="discovered-sort">
           <option value="kind">{d("sortKind")}</option>
