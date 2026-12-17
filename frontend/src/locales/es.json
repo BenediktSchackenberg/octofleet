@@ -7720,9 +7720,11 @@
       "disks_unknown": "No se leyeron los discos del grupo de almacenamiento.",
       "disks_in_maintenance": "{count} disco(s) de {node} están en mantenimiento de almacenamiento: se informa, no se toca.",
       "node_without_agent": "El nodo {node} no tiene un agente de Octofleet que informe de este clúster.",
-      "agent_too_old": "El agente de {node} todavía no conoce las ejecuciones de clúster; actualícelo primero.",
+      "agent_too_old": "El agente de {node} es demasiado antiguo para esta versión de las ejecuciones de clúster; actualícelo primero.",
       "too_few_nodes": "Una ejecución de clúster necesita al menos dos nodos.",
-      "run_active": "Hay otra ejecución activa de este clúster."
+      "run_active": "Hay otra ejecución activa de este clúster.",
+      "related_run_active": "Hay una ejecución activa del clúster relacionado {cluster}: una ejecución a la vez para clústeres que se ejecutan uno sobre otro.",
+      "capacity": "Capacidad de {node}: {value}"
     },
     "copyText": "Copiar como texto",
     "copied": "La ejecución está en el portapapeles como texto",
@@ -7767,7 +7769,7 @@
       "restart": "Reiniciar",
       "maintenance_off": "Mantenimiento del almacenamiento desactivado",
       "resume": "Reanudar (sin conmutación por recuperación)",
-      "wait_healthy": "Esperar a la reparación",
+      "wait_healthy": "Esperar a que el clúster esté en buen estado",
       "failback": "Conmutación por recuperación",
       "rebalance": "Roles a su primer propietario preferido"
     },
@@ -7786,6 +7788,11 @@
       "error": "Error",
       "finish": "Fin"
     },
-    "allRuns": "Las {count} ejecuciones"
+    "allRuns": "Las {count} ejecuciones",
+    "capacity": "Las VM caben en los demás",
+    "related": {
+      "guest": "clúster invitado - sus nodos ({nodes}) son VM en este clúster y se mueven en vivo durante esta ejecución",
+      "host": "clúster host - los nodos de este clúster ({nodes}) son VM en él"
+    }
   }
 }

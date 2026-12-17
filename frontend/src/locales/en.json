@@ -7720,9 +7720,11 @@
       "disks_unknown": "The storage pool's disks were not read.",
       "disks_in_maintenance": "{count} disk(s) of {node} are in storage maintenance: reported, not touched.",
       "node_without_agent": "Node {node} has no Octofleet agent that reports this cluster.",
-      "agent_too_old": "The agent on {node} does not know cluster runs yet; update it first.",
+      "agent_too_old": "The agent on {node} is too old for this version of cluster runs; update it first.",
       "too_few_nodes": "A cluster run needs at least two nodes.",
-      "run_active": "Another run of this cluster is active."
+      "run_active": "Another run of this cluster is active.",
+      "related_run_active": "A run of the related cluster {cluster} is active: one run at a time for clusters that run on each other.",
+      "capacity": "Capacity of {node}: {value}"
     },
     "copyText": "Copy as text",
     "copied": "The run is in the clipboard as text",
@@ -7767,7 +7769,7 @@
       "restart": "Restart",
       "maintenance_off": "Storage maintenance off",
       "resume": "Resume (no failback)",
-      "wait_healthy": "Wait for the repair",
+      "wait_healthy": "Wait until the cluster is healthy",
       "failback": "Failback",
       "rebalance": "Roles to their first preferred owner"
     },
@@ -7786,6 +7788,11 @@
       "error": "Error",
       "finish": "End"
     },
-    "allRuns": "All {count} runs"
+    "allRuns": "All {count} runs",
+    "capacity": "VMs fit on the others",
+    "related": {
+      "guest": "guest cluster - its nodes ({nodes}) are VMs on this cluster and move live during this run",
+      "host": "host cluster - this cluster's nodes ({nodes}) are VMs on it"
+    }
   }
 }

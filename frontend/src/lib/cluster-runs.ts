@@ -19,12 +19,22 @@ export interface PlannedNode {
 /** Why a run may not start: code (texts in the locales: clusterRuns.refusal.<code>), message (English, from the server) */
 export interface Refusal { code: string; message: string; node?: string; runId?: string; [key: string]: unknown }
 
+/** A cluster that runs on this one (guest: its nodes are VMs here) or this one on it (host) */
+export interface RelatedCluster {
+  relation: "guest" | "host"; clusterId: string; name: string | null; nodes: string[] | null; note?: string;
+  activeRun?: { id: string; mode: RunMode; state: RunState } | null;
+}
+
+/** Whether a node's running VMs fit on the others when it is drained (true fits, false does not, null unknown) */
+export interface NodeCapacity { node: string; ok: boolean | null; value: string }
+
 export interface RunPlan {
   clusterId: string; cluster: string | null; s2d: boolean | null; mode: RunMode;
   order: PlannedNode[]; refusals: Refusal[]; canStart: boolean;
   activeRun: { id: string; mode: RunMode; state: RunState; startedAt: string; startedBy: string } | null;
   inventoryAt: string | null;
   settings: { nodeMinutes: number; maintenanceWaitSeconds: number; healthWaitMinutes: number };
+  related: RelatedCluster[]; capacity: NodeCapacity[];
 }
 
 export interface RunCheck { id: string; label: string; reads: string; value: string; expected: string; ok: boolean | null }
@@ -52,7 +62,7 @@ export interface ClusterRun extends ClusterRunSummary {
   s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
   stepDeadline: string | null; stopReason: string | null;
   wouldStop: { node: string; position: number; step: string; reason: string | null }[];
-  settings: Record<string, number>;
+  settings: Record<string, number> & { related?: RelatedCluster[] };
 }
 
 export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
@@ -60,6 +70,11 @@ export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
 export interface TimelineEvent {
   id: number; at: string; nodeId: string | null; node: string | null; position: number | null; step: string | null;
   attempt: number; kind: string; result: string | null; message: string | null; durationMs: number | null; by: string | null;
+}
+
+/** ok / failed / unknown as a tone: unknown is never fine */
+export function fitTone(ok: boolean | null | undefined): "good" | "bad" | "warn" {
+  return ok === true ? "good" : ok === false ? "bad" : "warn";
 }
 
 export const ACTIVE: RunState[] = ["running", "waiting", "stopping"];

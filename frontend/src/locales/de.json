@@ -7720,9 +7720,11 @@
       "disks_unknown": "Die Datenträger des Speicherpools wurden nicht gelesen.",
       "disks_in_maintenance": "{count} Datenträger von {node} sind in Speicherwartung: gemeldet, nicht angefasst.",
       "node_without_agent": "Knoten {node} hat keinen Octofleet-Agent, der diesen Cluster meldet.",
-      "agent_too_old": "Der Agent auf {node} kennt noch keine Clusterläufe; zuerst aktualisieren.",
+      "agent_too_old": "Der Agent auf {node} ist für diese Version der Clusterläufe zu alt; zuerst aktualisieren.",
       "too_few_nodes": "Ein Clusterlauf braucht mindestens zwei Knoten.",
-      "run_active": "Ein anderer Lauf dieses Clusters ist aktiv."
+      "run_active": "Ein anderer Lauf dieses Clusters ist aktiv.",
+      "related_run_active": "Ein Lauf des verbundenen Clusters {cluster} ist aktiv: Cluster, die aufeinander laufen, nur einer nach dem anderen.",
+      "capacity": "Kapazität von {node}: {value}"
     },
     "copyText": "Als Text kopieren",
     "copied": "Der Lauf ist als Text in der Zwischenablage",
@@ -7767,7 +7769,7 @@
       "restart": "Neustart",
       "maintenance_off": "Speicherwartung aus",
       "resume": "Fortsetzen (ohne Failback)",
-      "wait_healthy": "Auf die Reparatur warten",
+      "wait_healthy": "Warten, bis der Cluster fehlerfrei ist",
       "failback": "Failback",
       "rebalance": "Rollen zum ersten bevorzugten Besitzer"
     },
@@ -7786,6 +7788,11 @@
       "error": "Fehler",
       "finish": "Ende"
     },
-    "allRuns": "Alle {count} Läufe"
+    "allRuns": "Alle {count} Läufe",
+    "capacity": "VMs passen auf die anderen",
+    "related": {
+      "guest": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster und werden während dieses Laufs live verschoben",
+      "host": "Hostcluster - die Knoten dieses Clusters ({nodes}) sind VMs darauf"
+    }
   }
 }

@@ -22,7 +22,7 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
         preferredOwners: [n1, n2], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 1,
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 2, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -45,6 +45,7 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
   await expect(order.nth(1)).toContainText(n2);
   await expect(order.nth(2)).toContainText(n1);
   await expect(order.nth(2)).toContainText('first preferred owner of 1 role(s) (FS-DATA)');
+  await expect(order.nth(1).getByTestId('cluster-run-capacity')).toContainText(`${n2}: 0 running VM(s), 0.0 GB fit`);
   await expect(planPanel.getByTestId('cluster-run-refusals')).toHaveCount(0);
   await planPanel.screenshot({ path: `screenshots/cluster-run-plan-${scheme}.png` });
   await planPanel.getByTestId('cluster-run-start').click();
@@ -74,6 +75,9 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
   const checks = first.getByTestId('cluster-run-step-precheck').getByTestId('cluster-run-checks');
   await expect(checks).toContainText('Every node is Up');
   await expect(checks).toContainText('2 of 2 Up');
+  await expect(checks.getByTestId('cluster-run-check-expected').first()).toContainText('Expected: every node Up');
+  // the server's capacity check joins the drain step
+  await expect(drain.getByTestId('cluster-run-checks')).toContainText('checked by the server');
   const second = page.getByTestId('cluster-run-node-2');
   await expect(second.getByTestId('cluster-run-step-precheck')).toContainText('would stop');
   await expect(second.getByTestId('cluster-run-step-drain')).toContainText('not reached');
@@ -122,7 +126,7 @@ test('cluster run: viewer without the button, CAU configured refused in the plan
         preferredOwners: [], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 1,
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 2, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -151,6 +155,11 @@ test('cluster run: viewer without the button, CAU configured refused in the plan
   await expect(page.getByTestId('cluster-runs')).toBeVisible();
   await expect(page.getByTestId('cluster-run-pretend')).toHaveCount(0);
 });
+
+/** The node's own values as the agent sends them (cluster.local): 64 GB free, no VM (a file server cluster) */
+function local() {
+  return { readAt: new Date().toISOString(), totalMb: 131072, freeMb: 65536, vms: [], policy: { locked: false, reason: 'full language mode' } };
+}
 
 /** The node's agent: takes its cluster_pretend job and answers with a fixture report */
 async function answer(request: APIRequestContext, hostname: string, stop: boolean) {

@@ -13,7 +13,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { runStateText } from "@/components/cluster-runs";
+import { RelatedClusters, runStateText } from "@/components/cluster-runs";
 import { isActive, outcomeTone, type ClusterRunDetail, type RunNode, type TimelineEvent } from "@/lib/cluster-runs";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -97,6 +97,7 @@ export default function ClusterRunPage() {
               run.s2d === true ? t("clusters.s2dOn") : run.s2d === false ? t("clusters.s2dOff") : null,
               t("clusterRuns.nodeCount", { count: run.plan.length })].filter(Boolean).join(" · ")}
           </p>
+          <RelatedClusters t={t} related={run.settings.related} />
           {run.mode === "pretend" && <p className="text-sm font-medium text-green-700 dark:text-green-400" data-testid="cluster-run-pretend-line">{t("clusterRuns.pretendLine")}</p>}
         </div>
         <div className="flex flex-wrap gap-2" data-testid="cluster-run-actions">
@@ -210,8 +211,9 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
                                 {c.ok === true ? t("clusterRuns.checkOk") : c.ok === false ? t("clusterRuns.checkFailed") : t("clusterRuns.checkInfo")}
                               </StateText>
                             </td>
-                            <td className="w-1/3 py-1 pr-2 text-muted-foreground">{c.label}</td>
-                            <td className="py-1 font-mono">{c.value}</td>
+                            <td className="w-1/4 py-1 pr-2 text-muted-foreground">{c.label}</td>
+                            <td className="py-1 pr-2 font-mono">{c.value}</td>
+                            <td className="w-1/5 py-1 text-muted-foreground" data-testid="cluster-run-check-expected">{t("clusterRuns.expected")}: {c.expected}</td>
                           </tr>
                         ))}
                       </tbody>

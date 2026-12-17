@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { AlertTriangle, FlaskConical, ListOrdered, PlayCircle, X } from "lucide-react";
+import { AlertTriangle, FlaskConical, Link2, ListOrdered, PlayCircle, X } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -13,7 +13,7 @@ import { useLiveReload } from "@/hooks/useLiveReload";
 import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { isActive, outcomeTone, type ClusterRunSummary, type Refusal, type RunPlan } from "@/lib/cluster-runs";
+import { fitTone, isActive, outcomeTone, type ClusterRunSummary, type Refusal, type RelatedCluster, type RunPlan } from "@/lib/cluster-runs";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 /** the newest runs on the cluster page; all of them on /clusters/<id>/runs */
@@ -34,6 +34,24 @@ export function refusalText(t: T, r: Refusal): string {
   const key = `clusterRuns.refusal.${r.code}`;
   const text = t(key, values);
   return text === key ? r.message : text;
+}
+
+/** The clusters that run on this one or this one on them: a guest cluster's nodes move live while its host is drained */
+export function RelatedClusters({ t, related }: { t: T; related: RelatedCluster[] | undefined }) {
+  if (!related || related.length === 0) return null;
+  return (
+    <ul className="space-y-1 text-sm" data-testid="cluster-run-related">
+      {related.map((r) => (
+        <li key={`${r.relation}-${r.clusterId}`} className="flex items-start gap-1.5">
+          <Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>
+            <Link href={`/clusters/${r.clusterId}`} className="font-medium hover:underline">{r.name ?? "-"}</Link>
+            {": "}{t(`clusterRuns.related.${r.relation}`, { nodes: (r.nodes ?? []).join(", ") || "-" })}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The cluster page's "Cluster runs" section: the newest runs, and a pretend run - the plan (order and why) and what
@@ -153,18 +171,26 @@ function PlanPanel({ t, plan, starting, onStart, onClose }: {
                 <TableHead className="w-12">#</TableHead>
                 <TableHead>{t("clusters.node")}</TableHead>
                 <TableHead>{t("clusterRuns.why")}</TableHead>
+                <TableHead>{t("clusterRuns.capacity")}</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {plan.order.map((n) => (
-                  <TableRow key={n.name}>
-                    <TableCell>{n.position}</TableCell>
-                    <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
-                    <TableCell className="text-muted-foreground">{n.reason}</TableCell>
-                  </TableRow>
-                ))}
+                {plan.order.map((n) => {
+                  const fit = plan.capacity?.find((c) => c.node === n.name);
+                  return (
+                    <TableRow key={n.name}>
+                      <TableCell>{n.position}</TableCell>
+                      <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
+                      <TableCell className="text-muted-foreground">{n.reason}</TableCell>
+                      <TableCell className="text-xs" data-testid="cluster-run-capacity">
+                        {fit ? <StateText tone={fitTone(fit.ok)}>{fit.value}</StateText> : "-"}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           )}
+          <RelatedClusters t={t} related={plan.related} />
           {plan.refusals.length > 0 && (
             <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" role="status" data-testid="cluster-run-refusals">
               {plan.refusals.map((r, i) => (
