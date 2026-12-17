@@ -223,8 +223,10 @@ is refused while a related cluster's run is active (pretend runs too; they take 
 During a host cluster's run the guest nodes move by live migration. A live migration pauses a VM for a moment; check the
 guest cluster's heartbeat tolerance, so it does not take the short pause for a failed node:
 `(Get-Cluster).SameSubnetThreshold` (and `CrossSubnetThreshold`) on the guest cluster - Microsoft's default of 10 (x 1 s)
-is usually enough; raise it to 20 when its nodes are evicted during migrations. The Octofleet server may be one of the
-VMs that move: a run keeps its state in the database and the agents report again after a short outage.
+is usually enough; raise it to 20 when its nodes are evicted during migrations. A confirmed run's page shows the guest
+cluster's node states as its agents last reported them (with that time) - look at them during *Wait until the cluster
+is healthy*. The Octofleet server may be one of the VMs that move: see [When the Octofleet server is
+away](#when-the-octofleet-server-is-away).
 
 ## How a confirmed run works
 
@@ -244,20 +246,67 @@ is older than run protocol 3. Then, **one node at a time, one step at a time**:
 3. **Step.** A `cluster_step` job (server-only, like `cluster_pretend`); the server sends only the step - the agent
    builds the command from what it read, checks the preconditions once more, runs it, and waits for the end state
    (drained and no role left; all the node's disks In Maintenance Mode within 120 s; resumed; ...). It returns the
-   state **before and after**, the command, its output and how long it took. *Wait for the repair* runs without a click:
-   it changes nothing - it waits until no storage job runs, every virtual disk is Healthy, no disk is in maintenance
-   and every node is Up.
+   state **before and after**, the command, its output and error output (apart) and how long it took. *Wait until the
+   cluster is healthy* runs without a click: it changes nothing ([below](#wait-until-the-cluster-is-healthy)).
+   - **Drain:** the result lists every role it moved off the node (the cluster's own groups too) with its state before;
+     the run keeps the list for the failback.
    - **Install:** the node's waiting installations (Octofleet jobs) are let through the maintenance-window gate - only
      this node's, only while a window is open; during a run the installations of the cluster's other nodes wait (*a
-     cluster run is active*). Nothing waiting for the node: install and restart are skipped.
+     cluster run is active*). The check before the click and the step's result name what is let through (the KB IDs of
+     the waiting updates, else the job's name). Nothing waiting for the node: install and restart are skipped.
    - **Restart:** the agent restarts only with a **permit** from this run, which the restart guard checks once more right
      before the call (the node is paused, owns no role, with S2D all its disks in maintenance; read at most 120 s ago).
      The next check is handed out 90 s later and must come from a node that **booted after the restart** - else the run
      stops (*did not restart*).
+   - **Failback:** exactly the roles the drain moved go back - one command per role (`Move-ClusterVirtualMachineRole
+     ... -MigrationType Live` for a VM, else `Move-ClusterGroup`); a role that was not on the node before the drain is
+     never moved. Before the click and again right before the moves: each role exists, is not Failed or Pending, is Online
+     or in the state it had before the drain, and the node is a possible owner of every resource of the role - otherwise
+     the run stops with the reason. The list unknown (not sent, not read): the run stops. Done when the node is Up and
+     owns every one of them.
 4. **Stop.** A failed check, a failed or refused step, a step without an answer within its time limit, a stop asked for,
    or a kill switch: the run ends **there and leaves the node as it is - nothing is undone**. The run page shows the
    reason and the commands to continue or to roll back by hand (below). A running step is never cut off; the stop is
    honoured before the next step.
+
+### Wait until the cluster is healthy
+
+No healthy read counts in the first **60 s** after the step started (after storage maintenance off and the resume); then
+the agent reads the cluster every **30 s** and is done after **3 healthy reads in a row**. Healthy: every node Up; with
+S2D also no storage job, every virtual disk Healthy/OK and no disk in maintenance. Each read is logged and listed on the
+run page with its value and the repair's progress (*"repair: Repair0 Running 40%"*). A read that fails counts as not
+healthy (the 3 in a row start again). Not healthy within the step's time limit (60 min): the run stops with what was not
+healthy.
+
+A repair that **runs** is waited for. A repair that **failed or is stuck** stops the run at once, with the reason, the
+node left as it is (an alert in automatic runs):
+
+| Stops at once | Read (codes, never names) |
+|---|---|
+| a storage job Suspended, Terminated, Killed or Exception | `MSFT_StorageJob.JobState` 5, 8, 9, 10 |
+| a storage job whose progress has not moved for 20 minutes | `PercentComplete` and `BytesProcessed` unchanged |
+| a physical disk Unhealthy or with Lost Communication | `MSFT_PhysicalDisk.HealthStatus` 2, `OperationalStatus` 13 |
+| a virtual disk Detached or Incomplete | `MSFT_VirtualDisk.OperationalStatus` 0xD002, 0xD003 |
+
+The four values (60 s, 3 reads, 30 s, 20 minutes) are kept with each run.
+
+### PowerShell on the node
+
+Every command runs as `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command` with
+`$ErrorActionPreference = 'Stop'`; the cluster cmdlets also get `-ErrorAction Stop`. Before the command a guard checks
+the language mode: not *FullLanguage* (Constrained Language Mode, AppLocker or WDAC script enforcement) - exit code 97 and
+the step fails with *"PowerShell is locked down on the node"* (a pretend run reports the same before, as the check
+`powershell_language`). Each step has its time limit; a command still running then is stopped and the step fails. The
+decision is made by the exit code and the end state read afterwards - never by the text of a message (it is in the
+machine's language); output and error output are kept apart in the step's record, the log and the diagnostics.
+
+### When the Octofleet server is away
+
+A run keeps its whole state in the database. The server's upkeep writes a heartbeat every round; when the server was
+away (a restart, the live migration of its VM) for longer than 30 s, the deadlines of the active runs move by that time
+first (an event *"the server was away for 54 s: the step's deadline moved by 54 s"*) - a run does not fail only because
+the server was away. An agent sends a cluster job's result again while the server does not answer (after 5, 10, 20, 30,
+60 s ... for about 17 minutes); a result sent twice is harmless. A step that runs on a node goes on meanwhile.
 
 **Retries and failed nodes** (Windows CAU's `-MaxRetriesPerNode` and `-MaxFailedNodes`, defaults **0 and 0**): a failed
 installation is tried again up to *retries per node* times; still failing, the node counts as failed - more failed
@@ -265,7 +314,7 @@ nodes than allowed stop the run there, otherwise the node goes on with its retur
 resume, failback) and the run with the next node. A failed check or step always stops the run.
 
 **Time limits** (minutes): check 15, click 240, drain 30, storage maintenance on 2 (its wait for the disks: 120 s), install 180, the node
-back after its restart 30, maintenance off 10, resume 10, wait for the repair 60, failback 30, rebalance 60. A step's
+back after its restart 30, maintenance off 10, resume 10, wait until the cluster is healthy 60, failback 30, rebalance 60. A step's
 job may take 5 minutes longer (the agent's answer).
 
 **One node offline at a time, always:** a node's steps all end before the next node starts, and every step's
@@ -289,8 +338,8 @@ always the state: `Get-ClusterNode | Format-Table Name, State, DrainStatus`, `Ge
 | Restart | `Restart-Computer -ComputerName '<node>' -Force` | maintenance off (S2D), `Resume-ClusterNode ... -Failback Immediate` |
 | Storage maintenance off | `... \| Disable-StorageMaintenanceMode`, `Resume-ClusterNode -Name '<node>' -Failback NoFailBack` | the same, with `-Failback Immediate` |
 | Resume | `Resume-ClusterNode -Name '<node>' -Failback NoFailBack` | `Resume-ClusterNode -Name '<node>' -Failback Immediate` |
-| Wait for the repair | wait until no storage job runs and every virtual disk is Healthy, then `Resume-ClusterNode ... -Failback Immediate` | `Resume-ClusterNode ... -Failback Immediate` |
-| Failback | `Resume-ClusterNode -Name '<node>' -Failback Immediate` | - |
+| Wait until the cluster is healthy | wait until every node is Up, no storage job runs and every virtual disk is Healthy; then the failback's moves | the failback's moves |
+| Failback | the moves of the roles the drain moved (listed on the run page): `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<node>' -MigrationType Live`, `Move-ClusterGroup -Name '<role>' -Node '<node>' -ErrorAction Stop` | - |
 | Roles to their first preferred owner | `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<owner>' -MigrationType Live`, `Move-ClusterGroup -Name '<role>' -Node '<owner>'` | - |
 
 ## Steps and checks
@@ -310,8 +359,9 @@ preconditions:
 | Restart | `target_state` Paused; `no_roles`; S2D: `target_disks` all In Maintenance Mode |
 | Storage maintenance off | `target_state` Paused (back after the restart) |
 | Resume | `target_state` Paused; S2D: `target_disks` none In Maintenance Mode |
-| Wait for the repair | `target_state` Up |
-| Failback, rebalance | `target_state` Up; S2D: storage healthy, no disk of any node in maintenance |
+| Wait until the cluster is healthy | `target_state` Up |
+| Failback | `target_state` Up; S2D: storage healthy, no disk of any node in maintenance; `drained_roles` the roles the drain moved are known; per role `role_state:<role>`, `role_owner:<role>` |
+| Rebalance | `target_state` Up; S2D: storage healthy, no disk of any node in maintenance |
 
 | Step | What a real run would do (command shown) | Checks (id - what it reads) - a failed one stops |
 |---|---|---|
@@ -429,7 +479,8 @@ the server takes up to 1 MB per report).
   node, step, outcome - also a refused one), `cluster_run.stop` (reason, outcome), `cluster_run.kill_switch` (scope,
   on/off, reason, the runs it stopped) and `cluster_run.order` (the fixed order before and after).
 - **Agent, confirmed steps:** the same `Cluster.log` - per step the preconditions with their values, the command, its
-  exit code and output (cut at 4,000 characters), the end-state polls and the restart permit.
+  exit code, output and error output (each cut at 4,000 characters), the end-state polls, each read of the health wait
+  and the restart permit.
 
 ## Test plan on a real cluster
 
