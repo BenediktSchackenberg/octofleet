@@ -498,7 +498,10 @@ async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
         if await conn.fetchval(f"SELECT {trust_changed_sql()} IS FALSE FROM client_push_jobs j WHERE j.id = $1", job_id):
             raise HTTPException(409, "The host key is still refused (revoked, or another key is pinned or imported for "
                                      "this host): check Trusted host keys - a retry would only be refused again")
-        job = await conn.fetchrow("SELECT status, credential_id FROM client_push_jobs WHERE id = $1", job_id)
+        job = await conn.fetchrow("""
+            SELECT j.status, j.step, j.credential_id, COALESCE(h.fqdn, h.ip, h.hostname) AS target, c.name AS account
+              FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
+              LEFT JOIN discovery_credentials c ON c.id = j.credential_id WHERE j.id = $1""", job_id)
         if job is not None and job["status"] == "cancelled":
             raise HTTPException(409, "This install was cancelled: start a new one with Install agent")
         if job is not None and job["credential_id"] is None:
@@ -517,7 +520,10 @@ async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
         if row["enrollment_token_id"]:
             await conn.execute("UPDATE enrollment_tokens SET is_active = false, revoked_at = now() WHERE id = $1",
                                row["enrollment_token_id"])
-        await log_audit(conn, user.id, "client_push.retry_now", "client_push_job", str(job_id))
+        # which install on which host with which account, and what it was before (the job id alone says nothing)
+        await log_audit(conn, user.id, "client_push.retry_now", "client_push_job", str(job_id),
+                        {"job": str(job_id), "target": job["target"], "account": job["account"],
+                         "accountId": str(job["credential_id"]), "was": {"status": job["status"], "step": job["step"]}})
         await push_log.record_step(conn, job_id, None, "retried", "ok", "Retry now")
     return {"status": "queued"}
 

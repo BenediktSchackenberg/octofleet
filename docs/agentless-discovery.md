@@ -969,7 +969,8 @@ job: `grep 'job=<job id>'`.
 | `client_push.settings` | client push switched on or off | `enabled` |
 | `client_push.manual_target` | a manual target was entered | target, transport |
 | `client_push.queue` | a job was queued | host id, target, transport, account name and UUID |
-| `client_push.retry_now` | Retry now | - |
+| `client_push.retry_now` | Retry now | job, target, account name and UUID, the status and step it had |
+| `discovery_credential.delete` | an account deleted | its name and kind, how many open installs it cancelled |
 | `discovery_credential.test` | an account Test - every answer | target, `ok`, the reason when it failed, the address the target saw |
 | `discovery_credential.use` | a job logs in with an account | job, target, login type |
 | `client_push.trust_host_key` | a host key pinned (by hand, known_hosts, host CA, SSHFP, first use) | target, fingerprint, `via` |

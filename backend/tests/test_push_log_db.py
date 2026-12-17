@@ -191,6 +191,11 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         detail = await client_push.job_detail(refused["id"], self.pool, self.user)
         self.assertIn("not retried automatically: fix it, then Retry now", detail["steps"][-1]["detail"])
         self.assertEqual(await client_push.retry_now(refused["id"], self.pool, self.user), {"status": "queued"})
+        async with self.pool.acquire() as conn:  # the audit names the job, the host, the account and what it was
+            retried = json.loads(await conn.fetchval(
+                "SELECT details::text FROM audit_log WHERE action = 'client_push.retry_now' AND resource_id = $1", refused["id"]))
+        self.assertEqual(retried, {"job": refused["id"], "target": "srv-15.example.com", "account": "push-classify",
+                                   "accountId": str(account), "was": {"status": "failed", "step": "needs_action"}})
         # the host key could not be read: a timeout is retried, a protocol failure is not
         for host, error, status in (("srv-19.example.com", TimeoutError(), "retry"),
                                     ("srv-20.example.com", paramiko.SSHException("Incompatible ssh peer"), "failed")):
