@@ -77,7 +77,7 @@ export function ExportButtons({ type, className = "", showExcel = true }: Export
         <button
           onClick={() => handleExport("excel")}
           disabled={exporting}
-          className="flex items-center gap-1 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-sm disabled:opacity-50"
+          className="flex items-center gap-1 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-sm disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
           title={t("widgets.export.asFormat", { format: "Excel" })}
         >
           <Table2 className="h-4 w-4" />

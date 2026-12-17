@@ -118,6 +118,14 @@ Octofleet has a light and a dark theme (*Light*, *Dark*, *System* in the header)
 
 The tokens are oklch colours: use them as `var(--x)`, never inside `hsl()`. `globals.css` still carries a fallback for pages written for the dark theme only (the zinc scale turned around in light mode); a restyled page does not rely on it.
 
+## Disabled buttons
+
+A disabled button looks disabled: grey (`bg-muted`, `text-muted-foreground`), no accent colour, no hover, cursor
+*not-allowed* - the shared `Button` does it in every variant. A paler primary (`disabled:opacity-50` on a blue or
+green button) still reads as "click me" and is not used; a hand-written `<button>` with an accent background takes
+`disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`. When the
+reason is not obvious from the form, say it next to the button (e.g. "The fingerprint does not match").
+
 ## Popups (job results)
 
 A popup (toast) can outlive the page it was started on, so the result of a node job names its node: the title starts with the node's name (*srv-01: 3 updates installed*), and the popup links to the node's page on the matching tab (by UUID) and to the job, where the full result stays. Use `jobToast` (`lib/job-toast.tsx`). A result stays 20 s; a warning or an error stays until it is closed. Short confirmations of the page's own actions (*Saved*) keep the default of 4 s and need no links.

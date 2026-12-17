@@ -1055,7 +1055,7 @@ export default function ContentLifecyclePage() {
                     {snapshots.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.repositoryName})</option>)}
                   </select>
                   <div className="flex gap-2">
-                    <button onClick={runDiff} disabled={!diffSnapshot1 || !diffSnapshot2} className="bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("compare")}</button>
+                    <button onClick={runDiff} disabled={!diffSnapshot1 || !diffSnapshot2} className="bg-violet-600 hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-white px-4 py-2 rounded text-sm">{tx("compare")}</button>
                     <button onClick={() => { setShowDiff(false); setDiffResult(null); }} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("close")}</button>
                   </div>
                 </div>
@@ -1473,7 +1473,7 @@ export default function ContentLifecyclePage() {
               </div>
               <div className="flex gap-2 justify-end">
                 <button onClick={() => setShowPromote(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
-                <button onClick={promote} disabled={!promoteEnvId || !promoteSnapshotId} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("promote")}</button>
+                <button onClick={promote} disabled={!promoteEnvId || !promoteSnapshotId} className="bg-amber-600 hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-white px-4 py-2 rounded text-sm">{tx("promote")}</button>
               </div>
             </div>
           </div>
@@ -1509,7 +1509,7 @@ export default function ContentLifecyclePage() {
               </div>
               <div className="flex gap-2 justify-end">
                 <button onClick={() => setShowRequestPromotion(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
-                <button onClick={requestPromotion} disabled={!requestForm.environment_id || !requestForm.snapshot_id} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("submitRequest")}</button>
+                <button onClick={requestPromotion} disabled={!requestForm.environment_id || !requestForm.snapshot_id} className="bg-amber-600 hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-white px-4 py-2 rounded text-sm">{tx("submitRequest")}</button>
               </div>
             </div>
           </div>
@@ -1569,7 +1569,7 @@ export default function ContentLifecyclePage() {
               </select>
               <div className="flex gap-2 justify-end">
                 <button onClick={() => setAssignModal(null)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded text-sm">{tx("cancel")}</button>
-                <button onClick={() => assignPolicy(assignModal.id, assignEnvId)} disabled={!assignEnvId} className="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">{tx("assign")}</button>
+                <button onClick={() => assignPolicy(assignModal.id, assignEnvId)} disabled={!assignEnvId} className="bg-amber-600 hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-white px-4 py-2 rounded text-sm">{tx("assign")}</button>
               </div>
             </div>
           </div>

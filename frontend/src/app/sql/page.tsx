@@ -787,7 +787,7 @@ export default function SqlPage() {
                 <button
                   onClick={createConfig}
                   disabled={!configForm.name}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
                 >
                   {tx("createConfig")}
                 </button>
@@ -860,7 +860,7 @@ export default function SqlPage() {
                 <button
                   onClick={createAssignment}
                   disabled={!assignForm.configId || !assignForm.groupId || !assignForm.saPassword}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
                 >
                   {tx("createAssignment")}
                 </button>
