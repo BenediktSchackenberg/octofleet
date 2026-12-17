@@ -90,8 +90,9 @@ Every method keeps rows of its own; the list joins the rows of one device by sta
 The device's row is led by the strongest source - **AD > manual > neighbor > probe > PXE** - and shows what each
 of the others saw (*seen by SRV-01 (Ethernet 3)*, another MAC, an SSH banner); a PXE registration and a member
 ignored on its own get a line of their own: *Also seen by PXE: 02:a7:00:00:00:21*, *... - ignored there*. The
-list, its views and counts, the filters, the search (a member's whole MAC or address finds the device) and the CSV
-all read this one definition. **Ignore** and **Restore** (also in bulk) act on the device: every member, PXE rows of
+list, its views and counts, the filters, the search and the CSV all read this one definition. The search finds the
+device's row when any member matches - its name, FQDN, PTR name, address or MAC, or a part of one - so a device led
+by a nameless manual row is still found by the name a neighbor or probe saw (one set-based pass per search). **Ignore** and **Restore** (also in bulk) act on the device: every member, PXE rows of
 its MACs included. The install state is the newest job of any member - the latest state first: when that install's
 agent was removed since, the state is the removal (*Agent removed on the device 17.12.2026 14:40*, *Agent uninstalled
 ...*, *Node deleted ...*) with *Installed ...* under it. The earlier jobs are folded as *4 earlier installs* (each on
