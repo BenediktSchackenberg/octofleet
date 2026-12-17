@@ -7667,7 +7667,7 @@
   },
   "clusterRuns": {
     "title": "Cluster runs",
-    "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait for the repair, failback, roles back to their first preferred owner. A pretend run only reads and says per node and step what it would do.",
+    "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait until the cluster is healthy, failback, roles back to their first preferred owner. A pretend run only reads and says per node and step what it would do.",
     "pretendRun": "Pretend run",
     "none": "No cluster run yet.",
     "started": "Started",
@@ -7681,7 +7681,7 @@
     "planAsOf": "Order from the cluster's inventory as of {time}; each node checks again right before its turn.",
     "why": "Why here",
     "openRun": "Open the run",
-    "planSettings": "One node at a time; each node answers within {minutes} min. Values a real run would use: storage maintenance wait {seconds} s, repair wait up to {wait} min.",
+    "planSettings": "One node at a time; each node answers within {minutes} min. Values a real run would use: storage maintenance wait {seconds} s, wait until the cluster is healthy up to {wait} min.",
     "startPretend": "Start pretend run",
     "nodeLine": "Cluster run of {cluster}, {time}:",
     "mode": {

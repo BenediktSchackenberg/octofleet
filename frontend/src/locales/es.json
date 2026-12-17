@@ -7667,7 +7667,7 @@
   },
   "clusterRuns": {
     "title": "Ejecuciones de clúster",
-    "intro": "La ejecución compatible con clústeres de Octofleet: un nodo cada vez - comprobaciones, vaciado (drain), modo de mantenimiento del almacenamiento (S2D), instalación, reinicio, fin del mantenimiento, reanudación, espera a la reparación, conmutación por recuperación, roles de vuelta a su primer propietario preferido. Una ejecución de prueba solo lee y dice por nodo y paso lo que haría.",
+    "intro": "La ejecución compatible con clústeres de Octofleet: un nodo cada vez - comprobaciones, vaciado (drain), modo de mantenimiento del almacenamiento (S2D), instalación, reinicio, fin del mantenimiento, reanudación, espera hasta que el clúster esté en buen estado, conmutación por recuperación, roles de vuelta a su primer propietario preferido. Una ejecución de prueba solo lee y dice por nodo y paso lo que haría.",
     "pretendRun": "Ejecución de prueba",
     "none": "Todavía no hay ejecuciones de clúster.",
     "started": "Inicio",
@@ -7681,7 +7681,7 @@
     "planAsOf": "Orden según el inventario del clúster del {time}; cada nodo vuelve a comprobar justo antes de su turno.",
     "why": "Por qué aquí",
     "openRun": "Abrir la ejecución",
-    "planSettings": "Un nodo cada vez; cada nodo responde en {minutes} min. Valores de una ejecución real: espera del mantenimiento del almacenamiento {seconds} s, espera de la reparación hasta {wait} min.",
+    "planSettings": "Un nodo cada vez; cada nodo responde en {minutes} min. Valores de una ejecución real: espera del mantenimiento del almacenamiento {seconds} s, espera hasta que el clúster esté en buen estado hasta {wait} min.",
     "startPretend": "Iniciar ejecución de prueba",
     "nodeLine": "Ejecución de clúster de {cluster}, {time}:",
     "mode": {

@@ -45,7 +45,7 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
   await expect(order.nth(1)).toContainText(n2);
   await expect(order.nth(2)).toContainText(n1);
   await expect(order.nth(2)).toContainText('first preferred owner of 1 role(s) (FS-DATA)');
-  await expect(order.nth(1).getByTestId('cluster-run-capacity')).toContainText(`${n2}: 0 running VM(s), 0.0 GB fit`);
+  await expect(order.nth(1).getByTestId('cluster-run-capacity')).toContainText('0 running VM(s), 0.0 GB fit');
   await expect(planPanel.getByTestId('cluster-run-refusals')).toHaveCount(0);
   await planPanel.screenshot({ path: `screenshots/cluster-run-plan-${scheme}.png` });
   await planPanel.getByTestId('cluster-run-start').click();

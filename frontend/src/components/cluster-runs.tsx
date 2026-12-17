@@ -181,8 +181,8 @@ function PlanPanel({ t, plan, starting, onStart, onClose }: {
                       <TableCell>{n.position}</TableCell>
                       <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
                       <TableCell className="text-muted-foreground">{n.reason}</TableCell>
-                      <TableCell className="text-xs" data-testid="cluster-run-capacity">
-                        {fit ? <StateText tone={fitTone(fit.ok)}>{fit.value}</StateText> : "-"}
+                      <TableCell className="max-w-md whitespace-normal text-xs" data-testid="cluster-run-capacity">
+                        {fit ? <StateText tone={fitTone(fit.ok)}>{fit.value.startsWith(`${n.name}: `) ? fit.value.slice(n.name.length + 2) : fit.value}</StateText> : "-"}
                       </TableCell>
                     </TableRow>
                   );

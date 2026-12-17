@@ -7667,7 +7667,7 @@
   },
   "clusterRuns": {
     "title": "Clusterläufe",
-    "intro": "Octofleets eigener clusterfähiger Lauf: ein Knoten nach dem anderen - Prüfungen, Ausgleichen (Drain), Speicherwartungsmodus (S2D), Installieren, Neustart, Wartung aus, Fortsetzen, auf die Reparatur warten, Failback, Rollen zurück zum ersten bevorzugten Besitzer. Ein Probelauf liest nur und sagt pro Knoten und Schritt, was er tun würde.",
+    "intro": "Octofleets eigener clusterfähiger Lauf: ein Knoten nach dem anderen - Prüfungen, Ausgleichen (Drain), Speicherwartungsmodus (S2D), Installieren, Neustart, Wartung aus, Fortsetzen, warten, bis der Cluster fehlerfrei ist, Failback, Rollen zurück zum ersten bevorzugten Besitzer. Ein Probelauf liest nur und sagt pro Knoten und Schritt, was er tun würde.",
     "pretendRun": "Probelauf",
     "none": "Noch kein Clusterlauf.",
     "started": "Gestartet",
@@ -7681,7 +7681,7 @@
     "planAsOf": "Reihenfolge aus dem Clusterinventar vom {time}; jeder Knoten prüft direkt vor seinem Zug erneut.",
     "why": "Warum hier",
     "openRun": "Lauf öffnen",
-    "planSettings": "Ein Knoten nach dem anderen; jeder Knoten antwortet innerhalb von {minutes} min. Werte eines echten Laufs: Warten auf die Speicherwartung {seconds} s, auf die Reparatur bis zu {wait} min.",
+    "planSettings": "Ein Knoten nach dem anderen; jeder Knoten antwortet innerhalb von {minutes} min. Werte eines echten Laufs: Warten auf die Speicherwartung {seconds} s, warten, bis der Cluster fehlerfrei ist, bis zu {wait} min.",
     "startPretend": "Probelauf starten",
     "nodeLine": "Clusterlauf von {cluster}, {time}:",
     "mode": {
