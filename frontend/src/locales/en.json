@@ -7890,7 +7890,9 @@
         "revokeTitleMany": "Revoke {n} host keys?",
         "revokeEffect": "The key is refused everywhere - for these hosts and for every other host that has the same key: a push that meets it stops. The revoked entry keeps these hosts and who had trusted the key, for the record.",
         "more": "and {n} more",
-        "moreOne": "and {n} more"
+        "moreOne": "and {n} more",
+        "revokedFor": "Revoked everywhere - was trusted for {hosts}",
+        "revokedEverywhere": "Revoked everywhere (*)"
       },
       "done": {
         "forget": "{n} entries forgotten",

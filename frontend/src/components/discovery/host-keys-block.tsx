@@ -183,7 +183,11 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
       body: <>
         <ul className="max-h-60 space-y-2 overflow-y-auto" data-testid="discovery-host-keys-confirm-entries">
           {entries.slice(0, 10).map((row) => <li key={row.key}>
-            <div className="font-mono text-foreground [overflow-wrap:anywhere]">{row.aliases.map((a) => shown(a, hashed)).join(", ")}</div>
+            {/* a revoked key's hosts are "*": name the hosts it was trusted for (its record), not the pattern */}
+            <div className="font-mono text-foreground [overflow-wrap:anywhere]">{row.kind === "revoked"
+              ? (row.former?.hosts.length ? k("confirm.revokedFor", { hosts: row.former.hosts.map((a) => shown(a, hashed)).join(", ") })
+                : k("confirm.revokedEverywhere"))
+              : row.aliases.map((a) => shown(a, hashed)).join(", ")}</div>
             <div className="font-mono text-xs [overflow-wrap:anywhere]">{row.keyType} {row.fingerprint}</div></li>)}
         </ul>
         {entries.length > 10 && <p>{plural(k, "confirm.more", entries.length - 10)}</p>}

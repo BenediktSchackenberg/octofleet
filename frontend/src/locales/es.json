@@ -7890,7 +7890,9 @@
         "revokeTitleMany": "¿Revocar {n} claves de host?",
         "revokeEffect": "La clave se rechaza en todas partes - para estos hosts y para cualquier otro host con la misma clave: un push que la encuentre se detiene. La entrada revocada conserva estos hosts y quién había confiado en la clave, como registro.",
         "more": "y {n} más",
-        "moreOne": "y {n} más"
+        "moreOne": "y {n} más",
+        "revokedFor": "Revocada en todas partes - era de confianza para {hosts}",
+        "revokedEverywhere": "Revocada en todas partes (*)"
       },
       "done": {
         "forget": "{n} entradas olvidadas",

@@ -1199,6 +1199,7 @@ test('trusted host keys: one paged list of every decision, searched on the serve
   // a revoked entry: Forget takes the revocation back
   await page.getByTestId(`discovery-host-key-${rows[3].key}`).getByRole('button', { name: 'Forget' }).click();
   await expect(confirm.getByRole('heading')).toHaveText('Take back the revocation of SHA256:RevokedExample?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries')).toContainText('Revoked everywhere (*)'); // no record
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
   expect(native).toEqual([]);
@@ -1266,6 +1267,11 @@ test('trusted host keys: a revoked key keeps the hosts it was trusted for and wh
   await expect(record).toContainText('Was trusted for srv-01, 192.0.2.96');
   await expect(record).toContainText('imported by admin, approved on first use; revoked by operator at ');
   await expect(page.getByTestId(`discovery-host-key-${revoked.key}`).getByTestId('discovery-host-key-source')).toHaveText('Revoked');
+  // its Forget dialog names the hosts it was trusted for, not "*"
+  await page.getByTestId(`discovery-host-key-${revoked.key}`).getByRole('button', { name: 'Forget' }).click();
+  await expect(page.getByTestId('discovery-host-keys-confirm-entries')).toContainText(
+    'Revoked everywhere - was trusted for srv-01, 192.0.2.96');
+  await expect(page.getByTestId('discovery-host-keys-confirm-entries')).not.toContainText('*');
 });
 
 test('client push: a revoked key is not counted as trusted; a host with an agent is named in the form, its node linked', async ({ page }) => {

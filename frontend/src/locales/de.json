@@ -7890,7 +7890,9 @@
         "revokeTitleMany": "{n} Host-Schlüssel sperren?",
         "revokeEffect": "Der Schlüssel wird überall abgelehnt - für diese Hosts und für jeden anderen Host mit demselben Schlüssel: ein Push, der ihn sieht, stoppt. Der gesperrte Eintrag behält diese Hosts und wer dem Schlüssel vertraut hatte, zur Nachvollziehbarkeit.",
         "more": "und {n} weitere",
-        "moreOne": "und {n} weiterer"
+        "moreOne": "und {n} weiterer",
+        "revokedFor": "Überall gesperrt - war vertraut für {hosts}",
+        "revokedEverywhere": "Überall gesperrt (*)"
       },
       "done": {
         "forget": "{n} Einträge vergessen",
