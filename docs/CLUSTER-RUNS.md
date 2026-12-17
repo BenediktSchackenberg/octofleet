@@ -9,11 +9,12 @@ first preferred owner. A node with nothing to install and no restart pending is 
 |---|---|---|---|
 | 2 | **Pretend** | Each node's agent only **reads** the cluster and says per step what it **would** do, with the values it read. Nothing on the cluster changes. | this version |
 | 3 | **Confirm** | The same steps for real, one node at a time; before every changing step a fresh pretend of that step and a click | this version |
-| 4 | Auto | Confirmed runs without the clicks, inside the maintenance window, after N successful confirmed runs | planned |
+| 4 | **Auto** | Confirmed runs without the clicks, inside the maintenance window, only where an admin switched them on after N successful confirmed runs | this version |
 
 **Start with pretend runs only**, on every cluster, and compare them with what your own procedure (scripts, Windows
 Admin Center, Failover Cluster Manager) would do - see the [test plan](#test-plan-on-a-real-cluster) below. Use
-confirmed runs only once the pretend runs say what your scripts would do.
+confirmed runs only once the pretend runs say what your scripts would do, and automatic runs only after several
+confirmed runs went as expected.
 
 Octofleet never restarts a cluster node outside a run (see *Cluster nodes are never restarted by Octofleet* in
 [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md)); a pretend run restarts nothing at all.
@@ -35,7 +36,10 @@ Octofleet never restarts a cluster node outside a run (see *Cluster nodes are ne
   step, the command, **Confirm**), per node every click and every step's result with the state before and after, and
   where it stopped with the commands to continue or roll back by hand (copyable).
 - **The node page**: a line under the header links to the newest run of the node's cluster.
-- **Settings -> Failover clusters**: the kill switch of all clusters.
+- **Settings -> Failover clusters**: the kill switch of all clusters; how many successful confirmed runs a cluster needs
+  before its automatic runs may be switched on, and the time limit of every step.
+- **Fleet -> Clusters -> a cluster -> Cluster runs**, below the kill switch: the cluster's **automatic runs** (on/off, the
+  count of successful confirmed runs) and its **pre and post scripts**.
 
 Reading runs needs `inventory:read`; starting, confirming and stopping them and the cluster's kill switch `clusters:run`
 (only in *admin* and custom roles); the global kill switch and a cluster's fixed node order `settings:write`.
@@ -465,9 +469,11 @@ installation is tried again up to *retries per node* times; still failing, the n
 nodes than allowed stop the run there, otherwise the node goes on with its return steps (restart, maintenance off,
 resume, failback) and the run with the next node. A failed check or step always stops the run.
 
-**Time limits** (minutes): check 15, click 240, drain 30, storage maintenance on 5 (its wait for the disks: 120 s), install 180, the node
-back after its restart 30, maintenance off 10, resume 10, wait until the cluster is healthy 60, failback 30, rebalance 60. A step's
-job may take 5 minutes longer (the agent's answer).
+**Time limits** (minutes; *Settings -> Failover clusters* changes them for runs started afterwards): check before a step
+15, click 240, pre script 15, drain 30, storage maintenance on 2 (how long the agent waits until all the node's disks
+are In Maintenance Mode: the 120 s of the manual procedure), install 180, the node back after its restart 30,
+maintenance off 10, resume 10, wait until the cluster is healthy 60, failback 30, post script 15, rebalance 60. A step's job may take
+5 minutes longer (the agent's answer). A step that takes longer stops the run; the node is left as it is.
 
 **One node offline at a time, always:** a node's steps all end before the next node starts, and every step's
 preconditions require all other nodes Up (with S2D also: no other node's disks in maintenance, no storage job).
@@ -485,6 +491,54 @@ update - it never decides "no run" when it cannot ask. The answer is `clusterRun
 `GET /api/v1/jobs/pending/{node}`; a held update says why in the agent's log (*"Agent update held before installing:
 a failover cluster node: cluster run ... is active"*) and is tried again at the next check (every 6 hours). A machine
 known not to be a cluster node updates as before.
+## Automatic runs
+
+A confirmed run without the clicks - **off by default**, per cluster:
+
+- **Switching them on** (Fleet -> Clusters -> a cluster, `clusters:run`) is refused until the cluster has **N
+  successful confirmed runs** (outcome *completed*; N in *Settings -> Failover clusters*, default **3**). Switching on
+  and off is audited (`cluster_run.auto`, also a refused attempt).
+- **When one starts:** Octofleet's upkeep (every minute) starts an automatic run when installations wait for a node of
+  the cluster, every node's maintenance window is open, no run of the cluster is active, no kill switch is on, and the
+  last automatic start of the cluster is at least **6 hours** ago. A user with `clusters:run` can also start one
+  (*Automatic run*). Started by *automatic* in the run record.
+- **What it does:** everything a confirmed run does - the plan and its refusals (also: no window open, a kill switch
+  on), one node at a time, the fresh check before every step (a failed one stops the run), the restart only with the
+  run's permit and the boot check, the time limits - except the clicks. Only nodes with something to install are
+  touched (like Windows CAU); the others are recorded as *not touched*. Before a node's first step its window must still
+  be open, else the run stops there (nothing on that node changed).
+- **When it stops** (a failed check, step or script, a time limit, a stop, a kill switch), the cluster's automatic runs
+  are **switched off** by Octofleet with the reason (shown on the cluster page, audited) - an admin looks at it and
+  switches them on again.
+
+## Pre and post scripts
+
+Per cluster (*Fleet -> Clusters -> a cluster*, `settings:write`; audited as `cluster_run.scripts` with their length and
+SHA-256): PowerShell the agent runs on **each node** as the local system, as a normal PowerShell job -
+
+- the **pre script** before the node's first step (before the drain): if it fails (exit code not 0), the run stops
+  **before anything on the node changed**;
+- the **post script** after the node's failback: if it fails, the run stops there (the node is back in the cluster).
+
+In confirmed runs each script is shown and waits for a click like every changing step; in automatic runs it runs
+directly. Their output is kept in the run record (up to 20,000 characters; on the run page under the step) - do not
+print secrets. A run keeps the scripts as they were at its start; the run shows only their length and hash, the text
+is readable only for `settings:write` (`GET /api/v1/clusters/{id}/scripts`). Typical uses: what your own pre script
+checks that Octofleet does not (an application's state, a backup that must not run), a post script's checks after the
+node is back. Like Windows CAU's `PreUpdateScript` / `PostUpdateScript`.
+
+## Alerts
+
+*Alerts -> Rules* offers three events for every run (pretend, confirmed and automatic; a rule's condition
+`{"mode": "auto"}` or `{"cluster_id": "<id>"}` narrows them):
+
+| Event | When | Data |
+|---|---|---|
+| `cluster_run_waiting_for_confirmation` | a confirmed run waits for a click | `run_id`, `cluster`, `cluster_id`, `mode`, `node`, `step`, `message` |
+| `cluster_run_stopped` | a run stopped or failed | as above with `state`, `outcome`, the node and step it stopped at, the reason in `message` |
+| `cluster_run_finished` | a run went through | `run_id`, `cluster`, `cluster_id`, `mode`, `state`, `outcome`, `message` |
+
+They are written in the run's own transaction and sent right after it (at the latest by the next upkeep), each once.
 
 ### When a run stops: commands to continue or roll back
 
@@ -832,15 +886,19 @@ the server takes up to 1 MB per report).
   query - its WMI class (local reads marked *local*), rows, ms and CPU ms, costliest first. A thread's time is counted in
   the same 15.6 ms ticks, so one query's value is a sample; the sum over the read is the number to compare between nodes.
 - **Server:** component `Cluster` (Settings -> Logging): one line per step -
-  `Cluster run <id> cluster=<name> node=<name> step=<step> mode=<pretend|confirm> attempt=1 duration_ms=<n> result=<decision> reason=<text>` -
+  `Cluster run <id> cluster=<name> node=<name> step=<step> mode=<pretend|confirm|auto> attempt=1 duration_ms=<n> result=<decision> reason=<text>` -
   plus starts, clicks awaited, stops, kill switches and timeouts.
 - **Run record:** the run and its full timeline (`cluster_runs`, `cluster_run_events`), kept **90 days after the run
   ended** (Security -> Retention, data type *Cluster runs*; a run that has not ended is never deleted). It holds node names
   and the user names of who started or stopped it - no other personal data.
 - **Audit log:** `cluster_run.start` (cluster, mode, plan, note, what was accepted), `cluster_run.confirm` (every click:
   node, step, outcome - also a refused one), `cluster_run.stop` (reason, outcome), `cluster_run.kill_switch` (scope,
-  on/off, reason, the runs it stopped), `cluster_run.order` (the fixed order before and after) and
-  `cluster_run.logs_download` (who downloaded which run's cluster logs: the file, its size and SHA-256).
+  on/off, reason, the runs it stopped), `cluster_run.order` (the fixed order before and after), `cluster_run.auto`
+  (on/off, the count of confirmed runs, also refusals and the switch-off by Octofleet after a stop),
+  `cluster_run.scripts` (length and SHA-256 before and after), `cluster_run.settings` (N and the time limits before
+  and after) and `cluster_run.logs_download` (who downloaded which run's cluster logs: the file, its size and SHA-256).
+- **Scripts:** a pre or post script is a normal PowerShell job of the node (its output also in the job's result) and a
+  step of the run with its exit code and output.
 - **Agent, confirmed steps:** the same `Cluster.log` - per step the preconditions with their values, the command, its
   exit code, output and error output (each cut at 4,000 characters), the end-state polls, each read of the health wait
   and the restart permit.
@@ -953,7 +1011,10 @@ when convenient.
    the cluster -> *Confirmed run*. Before each click compare the check with what you see in Failover Cluster Manager;
    keep the kill switch at hand. Then the S2D cluster, where the storage steps and the repair wait are the ones to
    watch (compare with your **pre** and **post** scripts step by step).
-8. **Send back** for each run: the run's *Download diagnostics* file (it holds node, role and disk names of your
+8. **Automatic runs last**, after N confirmed runs per cluster went as expected: switch them on for the file server
+   cluster first; set alert rules for `cluster_run_stopped` and `cluster_run_finished`. If you use pre/post scripts,
+   start with read-only ones (checks that exit 1 when something is wrong) and look at their output in the run record.
+9. **Send back** for each run: the run's *Download diagnostics* file (it holds node, role and disk names of your
    cluster - remove what you do not want to share), your script's output for the same moment, and anything that differs.
 
 ## Borrowed from
@@ -961,7 +1022,9 @@ when convenient.
 - **Windows Cluster-Aware Updating (CAU):** `Invoke-CauScan` is the model for the pretend run (what would be installed,
   per node, without changing anything); `Get-CauReport -Detailed` for the run page (per node and step, with the results);
   CAU's own order of drain - install - restart - resume and its *wait for storage repair* on S2D. `-MaxFailedNodes` and
-  `-MaxRetriesPerNode` (same defaults: 0) are the confirmed run's options. A CAU role on the cluster
+  `-MaxRetriesPerNode` (same defaults: 0) are the confirmed run's options; `PreUpdateScript` / `PostUpdateScript` are the
+  model for the cluster's pre and post scripts, CAU's self-updating mode for the automatic runs (here: only after N
+  confirmed runs, inside the maintenance window, switched off by any stop). A CAU role on the cluster
   blocks Octofleet's runs: two engines never run on one cluster.
 - **ConfigMgr** *software update maintenance for server groups* and **orchestration groups**: one node (or a percentage)
   at a time, an admin-defined node order (taken as the fixed order per cluster), pre/post scripts; orchestration groups
@@ -975,6 +1038,8 @@ when convenient.
   own. CAU itself installs only on the drained node.
 - **Windows Admin Center** S2D maintenance flow: pause and drain, enable storage maintenance mode, and after the restart
   disable it and wait for the storage jobs before the next node.
+- **Azure Update Manager** pre/post maintenance events: the model for the alerts (an event when a run waits, stops or
+  ends) and for a pre script that can stop a run before anything changes.
 - **Ansible** `serial: 1` with `max_fail_percentage: 0` / `any_errors_fatal`: one host at a time and stop at the first
   failure - taken as "one node offline at a time, always" and "max failed nodes 0" by default; `serial` with a list
   (`serial: [1, ...]`, the smallest batch first) as the idea behind *the least to move first*. **Puppet** has no rolling
