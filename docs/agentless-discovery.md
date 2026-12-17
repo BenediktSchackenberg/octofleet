@@ -843,7 +843,7 @@ Two things bring a device that has an agent back into **Discovered**. Neither de
 | Where | When it says goodbye | Never |
 |---|---|---|
 | Windows MSI (Apps & features, `msiexec /x`, GPO removal) | a real uninstall (`REMOVE=ALL`) | on an upgrade (`UPGRADINGPRODUCTCODE`: the old version's removal) |
-| Linux `sudo ./uninstall.sh` | always (`--no-goodbye` skips it) | - |
+| Linux `sudo /opt/octofleet-agent/uninstall.sh` | always (`--no-goodbye` skips it) | - |
 | a future DEB/RPM package: `linux-agent/prerm.sh` | `remove`/`purge` (DEB), `0` (RPM `%preun`) | `upgrade` (DEB), `1`+ (RPM) |
 
 The agent claims a secret of its own once, after its first inventory (`POST /api/v1/agent/goodbye-secret/{node}`;

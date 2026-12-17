@@ -732,7 +732,7 @@ def host_key_fingerprint(public_key: str) -> str:
 
 def linux_files() -> list[Path]:
     folder = agent_releases.LINUX_AGENT_DIR
-    names = ("install.sh", "agent.sh", "octofleet-agent.service")
+    names = ("install.sh", "agent.sh", "octofleet-agent.service", "uninstall.sh")  # install.sh installs uninstall.sh too
     files = [folder / name for name in names]
     if any(not p.is_file() for p in files):
         raise FileNotFoundError("Linux agent files are unavailable")

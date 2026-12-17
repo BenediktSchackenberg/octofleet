@@ -533,8 +533,8 @@ For machines the console cannot reach, run the uninstall script on the machine a
 ```
 
 ```bash
-# Linux, as root
-sudo ./linux-agent/uninstall.sh
+# Linux, as root (install.sh puts the uninstaller next to the agent)
+sudo /opt/octofleet-agent/uninstall.sh
 ```
 
 Both remove the service, the program and data directories and the logs; on Windows also the screen helper task and the `DOTNET_BUNDLE_EXTRACT_BASE_DIR` machine variable. `msiexec /x` alone (or your deployment tool) keeps the config and logs.

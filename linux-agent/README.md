@@ -210,7 +210,8 @@ curl -fsSL https://raw.githubusercontent.com/BenediktSchackenberg/octofleet/main
 
 ## Uninstall
 
-Use **Remove node…** in the Octofleet console, or run `sudo ./uninstall.sh` on the machine: it tells the server first (the node shows *Agent removed on the device*, see [docs](../docs/agentless-discovery.md#when-an-agent-is-removed-on-the-device-or-stops-reporting); `--no-goodbye` skips that), then delete the node in the console if you no longer need it. `prerm.sh` is the hook for a future DEB/RPM package (goodbye on remove, never on upgrade). Both stop and disable the service and remove the unit, `/opt/octofleet-agent` and the logs (`/var/log/octofleet-agent`), and the restart notice's icon (`/usr/share/icons/hicolor/128x128/apps/octofleet.png`).
+Use **Remove node…** in the Octofleet console, or run `sudo /opt/octofleet-agent/uninstall.sh` on the machine (install.sh puts it there, from the server or the
+folder it runs from; the server also offers it at `/api/v1/agent/releases/linux/uninstall.sh`): it tells the server first (the node shows *Agent removed on the device*, see [docs](../docs/agentless-discovery.md#when-an-agent-is-removed-on-the-device-or-stops-reporting); `--no-goodbye` skips that), then delete the node in the console if you no longer need it. `prerm.sh` is the hook for a future DEB/RPM package (goodbye on remove, never on upgrade). Both stop and disable the service and remove the unit, `/opt/octofleet-agent` and the logs (`/var/log/octofleet-agent`), and the restart notice's icon (`/usr/share/icons/hicolor/128x128/apps/octofleet.png`).
 
 ## Requirements
 

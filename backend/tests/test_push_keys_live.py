@@ -63,6 +63,7 @@ def account(tmp_path, monkeypatch):
                                       'echo "uid=$(id -u) dir=$(cd "$(dirname "$0")" && pwd) args=$*" > /root/octo-install-test\n')
     (files / "agent.sh").write_text("#!/usr/bin/env bash\n")
     (files / "octofleet-agent.service").write_text("[Unit]\n")
+    (files / "uninstall.sh").write_text("#!/usr/bin/env bash\n")
     monkeypatch.setattr(agent_releases, "LINUX_AGENT_DIR", files)
     yield {"id": account_id, "login": client_push.Login("key", private), "public": public, "line": line}
     as_admin("sudo userdel -r octofleet-push >/dev/null 2>&1; sudo rm -f /etc/sudoers.d/octofleet-push /root/octo-install-test")
@@ -243,6 +244,7 @@ def automation(tmp_path, monkeypatch):
     (files / "install.sh").write_text('#!/usr/bin/env bash\nset -e\necho "uid=$(id -u) args=$*" > /root/octo-install-test\n')
     (files / "agent.sh").write_text("#!/usr/bin/env bash\n")
     (files / "octofleet-agent.service").write_text("[Unit]\n")
+    (files / "uninstall.sh").write_text("#!/usr/bin/env bash\n")
     monkeypatch.setattr(agent_releases, "LINUX_AGENT_DIR", files)
     keys = "/home/octo-automation/.ssh/authorized_keys"
 

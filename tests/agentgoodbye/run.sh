@@ -23,9 +23,16 @@ cd "$ROOT"
 $C up -d --build backend >/dev/null 2>&1
 docker run -d --name "$P-host" --network "$P-net" -v "$ROOT/linux-agent:/src:ro" debian:12-slim sleep infinity >/dev/null
 docker exec "$P-host" sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y curl jq bc iproute2 procps >/dev/null 2>&1
-  mkdir -p /opt/octofleet-agent && install -m 755 /src/agent.sh /src/uninstall.sh /src/prerm.sh /opt/octofleet-agent/ &&
-  printf "API_URL=http://backend:8080\nAPI_KEY=ci-test-api-key\nNODE_ID=srv-goodbye-01\n" > /opt/octofleet-agent/config.env'
+  printf "#!/bin/sh\nexit 0\n" > /usr/local/bin/systemctl && chmod 755 /usr/local/bin/systemctl'  # no systemd in the container
 for i in $(seq 1 60); do docker exec "$P-host" curl -sf http://backend:8080/health >/dev/null && break; sleep 3; done
+# installed as an admin does it: install.sh from the server, which takes the agent, its unit and the uninstaller from the
+# server (checked against /linux/latest) - uninstall.sh must land next to the agent
+docker exec -e AGENT_KEY="$AGENT_KEY" "$P-host" bash -c 'curl -fsS http://backend:8080/api/v1/agent/releases/linux/install.sh -o /root/install.sh &&
+  bash /root/install.sh --api-url http://backend:8080 --api-key "$AGENT_KEY" --node-id srv-goodbye-01 --ascii > /root/install.log 2>&1' \
+  || { docker exec "$P-host" tail -20 /root/install.log; echo "FAIL: install.sh from the server failed"; exit 1; }
+docker exec "$P-host" test -x /opt/octofleet-agent/uninstall.sh || { echo "FAIL: install.sh did not install uninstall.sh"; exit 1; }
+docker exec "$P-host" grep -q 'opt/octofleet-agent/uninstall.sh' /root/install.log || { echo "FAIL: install.sh does not name the uninstaller"; exit 1; }
+docker exec "$P-host" install -m 755 /src/prerm.sh /opt/octofleet-agent/
 sql() { $C exec -T db psql -qtA -U octofleet inventory -c "$1"; }
 api() { docker exec "$P-host" curl -s -H "Authorization: Bearer $TOKEN" "http://backend:8080$1"; }
 TOKEN=$(docker exec "$P-host" curl -s -H 'Content-Type: application/json' \
