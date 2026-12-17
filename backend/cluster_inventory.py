@@ -38,13 +38,19 @@ S, I, N, B = "s", "i", "n", "b"  # text, integer, number (large), bool
 RESOURCE = {"name": S, "type": S, "state": I, "stateName": S, "size": N,
             # IP Address / IPv6 Address, Network Name, Physical Disk (what the resource's type adds; null otherwise)
             "address": S, "prefixLength": I, "subnetMask": S, "dhcp": B, "ipv6": B, "dnsName": S, "model": S,
-            "virtualDisk": B}
+            "virtualDisk": B, "possibleOwners": [S]}
 ADDRESS_TYPES = ("IP Address", "IPv6 Address", "IPv6 Tunnel Address")
 NAME_TYPES = ("Network Name", "Distributed Network Name")
 VM_GROUP_TYPE = 111
 CORE_CLUSTER_TYPE = 1
 DISK = {"name": S, "serial": S, "health": I, "healthName": S, "operationalStatus": [S], "usage": S, "mediaType": S,
-        "maintenance": B, "bus": S, "size": N, "enclosure": I, "slot": I}
+        "maintenance": B, "bus": S, "size": N, "enclosure": I, "slot": I, "statusCodes": [I], "inMaintenance": B}
+# A node's own values (agent `cluster.local`, stored per member): memory, its VMs with the memory a move needs, PowerShell
+VM = {"name": S, "id": S, "state": I, "stateName": S, "running": B, "startupMb": N, "dynamic": B, "maximumMb": N,
+      "assignedMb": N, "neededMb": N, "estimated": B}
+MAX_VMS = 1000
+LOCAL = {"readAt": S, "totalMb": N, "freeMb": N, "memoryError": S, "vms": [VM], "vmsError": S,
+         "policy": {"locked": B, "reason": S, "lockdownPolicy": S, "appLockerScriptMode": I, "userModeCodeIntegrity": I}}
 # CLUSGROUP_TYPE, https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type: CoreSddc and
 # UserManager follow InfrastructureFileServer = 122 in the documented declaration without values of their own, so by
 # C's enum rule they are 123 and 124. Agents before this sent "Unknown (123)"; later values stay "Unknown (n)".
@@ -59,9 +65,9 @@ FIELDS = {
     "pools": {"name": S, "health": I, "healthName": S, "operationalStatus": [S], "readOnly": B, "size": N,
               "allocated": N},
     "virtualDisks": {"name": S, "health": I, "healthName": S, "operationalStatus": [S], "resiliency": S, "size": N,
-                     "footprint": N},
+                     "footprint": N, "statusCodes": [I]},
     "disks": {"name": S, "total": I, "healthy": I, "warning": I, "unhealthy": I, "unknownHealth": I, "maintenance": I,
-              "disks": [DISK]},
+              "disks": [DISK], "inMaintenanceCount": I},
     "jobs": {"name": S, "state": I, "stateName": S, "running": B, "percent": I, "bytesProcessed": N, "bytesTotal": N},
 }
 
@@ -83,7 +89,7 @@ def _clean(value, kind):
     if isinstance(kind, list):
         if not isinstance(value, list):
             return None
-        limit = MAX_DISK_ITEMS if kind[0] is DISK else MAX_LIST
+        limit = MAX_DISK_ITEMS if kind[0] is DISK else MAX_VMS if kind[0] is VM else MAX_LIST
         items = [_clean(v, kind[0]) for v in value[:limit]]
         return [v for v in items if v is not None]
     if isinstance(kind, dict):
@@ -124,8 +130,18 @@ def _summary(name: str, items: list) -> dict:
 
 
 def disk_ok(disk: dict) -> bool:
-    """Healthy, only OK and not in maintenance: what a disk should be (the others are listed first)"""
-    return disk.get("health") == 0 and disk.get("operationalStatus") == ["OK"] and not disk.get("maintenance")
+    """Healthy, only OK and not in maintenance: what a disk should be (the others are listed first). By the codes when the
+    agent sent them (a name may be in the machine's language), else by the name"""
+    codes = disk.get("statusCodes")
+    status_ok = codes == [2] if codes else disk.get("operationalStatus") == ["OK"]
+    return disk.get("health") == 0 and status_ok and not disk.get("maintenance")
+
+
+def local_values(value) -> Optional[dict]:
+    """A node's own values from its agent (`cluster.local`), cleaned; None when not sent"""
+    if not isinstance(value, dict):
+        return None
+    return _clean(value, LOCAL)
 
 
 def _fix_items(name: str, items: list) -> None:
@@ -245,6 +261,8 @@ ALTER TABLE failover_clusters ADD COLUMN IF NOT EXISTS vm_hosts jsonb NOT NULL D
 ALTER TABLE failover_cluster_nodes ADD COLUMN IF NOT EXISTS host text;
 CREATE INDEX IF NOT EXISTS idx_failover_clusters_vm_names ON failover_clusters USING gin (vm_names);
 CREATE INDEX IF NOT EXISTS idx_failover_cluster_nodes_host ON failover_cluster_nodes (host);
+-- the node's own values for cluster runs (memory, VMs, PowerShell lockdown), from its agent
+ALTER TABLE failover_cluster_nodes ADD COLUMN IF NOT EXISTS local jsonb;
 UPDATE failover_cluster_nodes m SET host = LOWER(SPLIT_PART(n.hostname, '.', 1))
   FROM nodes n WHERE n.id = m.node_id AND m.host IS NULL;
 """
@@ -288,8 +306,10 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 MEMBER_SQL = """
-INSERT INTO failover_cluster_nodes (node_id, cluster_id, seen_at, host) VALUES ($1::uuid, $2, NOW(), LOWER(SPLIT_PART($3, '.', 1)))
-ON CONFLICT (node_id) DO UPDATE SET cluster_id = EXCLUDED.cluster_id, seen_at = NOW(), host = EXCLUDED.host
+INSERT INTO failover_cluster_nodes (node_id, cluster_id, seen_at, host, local)
+VALUES ($1::uuid, $2, NOW(), LOWER(SPLIT_PART($3, '.', 1)), $4::jsonb)
+ON CONFLICT (node_id) DO UPDATE SET cluster_id = EXCLUDED.cluster_id, seen_at = NOW(), host = EXCLUDED.host,
+    local = COALESCE(EXCLUDED.local, failover_cluster_nodes.local)
 """
 
 
@@ -310,7 +330,8 @@ async def store(conn, node_id: str, hostname: Optional[str], report) -> Optional
     await conn.execute(UPSERT_SQL, inventory["id"], inventory["name"], inventory["fqdn"], inventory["id_source"],
                        inventory["s2d"], json.dumps(inventory["parts"]), inventory["at"])
     await conn.execute(VMS_SQL.replace("{where}", "c.id = $1"), inventory["id"])
-    await conn.execute(MEMBER_SQL, node_id, inventory["id"], hostname or "")
+    local = local_values(report.get("local"))
+    await conn.execute(MEMBER_SQL, node_id, inventory["id"], hostname or "", json.dumps(local) if local else None)
     return str(inventory["id"])
 
 

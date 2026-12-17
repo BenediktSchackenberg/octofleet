@@ -71,6 +71,29 @@ async def unapproved_kbs(conn, kb_ids: list) -> list:
     return [kb for kb in kb_ids if kb not in approved]
 
 
+def is_definition_update(kb_id, title) -> bool:
+    """A Microsoft Defender signature update: offered several times a day and installed by Defender
+    itself, so it does not make a node's updates pending in the UI."""
+    return kb_id == "KB2267602" or "security intelligence update" in (title or "").lower()
+
+
+WINDOWS_AVAILABLE_SQL = """
+SELECT u.kb_id, u.title, u.update_id, u.category, u.superseded_by FROM node_available_updates u
+ WHERE u.node_id = $1::uuid AND u.kb_id IS NOT NULL"""
+
+
+async def windows_install_selection(conn, node_uuid: str, include_definitions: bool, include_drivers: bool) -> tuple:
+    """What "Install updates" installs on a Windows node: (the available updates it wants, the approved KB IDs among
+    them). Never automatically: a superseded update (the newer one is installed), a driver where the node's setting
+    excludes them, a Defender signature update unless asked. Shared by the fleet install and the cluster run's plan."""
+    available = await conn.fetch(WINDOWS_AVAILABLE_SQL, node_uuid)
+    wanted = [r for r in available if (include_definitions or not is_definition_update(r["kb_id"], r["title"]))
+              and not r["superseded_by"] and (include_drivers or r["category"] != "driver")]
+    # the shared approval check: only approved KBs go into the payload
+    unapproved = set(await unapproved_kbs(conn, list(dict.fromkeys(r["kb_id"] for r in wanted))))
+    return wanted, list(dict.fromkeys(r["kb_id"] for r in wanted if r["kb_id"] not in unapproved))
+
+
 async def require_approved_kbs(conn, kb_ids: list) -> None:
     missing = await unapproved_kbs(conn, kb_ids)
     if missing:

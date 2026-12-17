@@ -307,6 +307,28 @@ class OneQueryTests(unittest.TestCase):
         self.assertEqual(len(pool.calls), 1)
 
 
+class CodesAndLocalTests(unittest.TestCase):
+    def test_disk_ok_by_codes_not_names(self):
+        self.assertTrue(ci.disk_ok({"health": 0, "operationalStatus": ["OK"], "statusCodes": [2]}))
+        # a German name with code 2: OK; the English name with another code: not
+        self.assertTrue(ci.disk_ok({"health": 0, "operationalStatus": ["In Ordnung"], "statusCodes": [2]}))
+        self.assertFalse(ci.disk_ok({"health": 0, "operationalStatus": ["OK"], "statusCodes": [2, 0xD012]}))
+        self.assertFalse(ci.disk_ok({"health": 0, "operationalStatus": ["OK"], "statusCodes": [13]}))
+        self.assertTrue(ci.disk_ok({"health": 0, "operationalStatus": ["OK"]}))  # an older agent: by the name
+
+    def test_local_values_are_cleaned(self):
+        value = ci.local_values({"readAt": "2026-12-17T09:00:00Z", "totalMb": 1024, "freeMb": "x", "extra": 1,
+                                 "vms": [{"name": "VM1", "neededMb": 2048, "running": True, "evil": "x"}] * 3,
+                                 "policy": {"locked": False, "reason": "full language mode"}})
+        self.assertEqual(value["freeMb"], None)
+        self.assertNotIn("extra", value)
+        self.assertEqual(len(value["vms"]), 3)
+        self.assertNotIn("evil", value["vms"][0])
+        self.assertIs(value["policy"]["locked"], False)
+        self.assertIsNone(ci.local_values(None))
+        self.assertEqual(len(ci.local_values({"vms": [{"name": "v"}] * 5000})["vms"]), ci.MAX_VMS)
+
+
 class PoolDisksTests(unittest.TestCase):
     """The node page's pool disks (Hardware -> Disks): the node's storage node group of the stored inventory"""
 

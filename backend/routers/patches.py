@@ -630,10 +630,7 @@ def reboot_behavior(patch: dict):
     return value if value in ("never", "always", "can") else None
 
 
-def is_definition_update(kb_id, title) -> bool:
-    """A Microsoft Defender signature update: offered several times a day and installed by Defender
-    itself, so it does not make a node's updates pending in the UI."""
-    return kb_id == "KB2267602" or "security intelligence update" in (title or "").lower()
+is_definition_update = patch_approval.is_definition_update
 
 
 # The latest approval of updates for one node (Approve for this node and install) and the state of its
@@ -2244,17 +2241,8 @@ async def fleet_install(data: dict, request: Request):
                 jobs.append({"node": node_uuid, "packages": len(packages), "job_id": await _create_node_job(
                     conn, node_uuid, "Install approved updates", "patch_install", payload, username)})
                 continue
-            available = await conn.fetch("""
-                SELECT u.kb_id, u.title, u.update_id, u.category, u.superseded_by FROM node_available_updates u
-                 WHERE u.node_id = $1::uuid AND u.kb_id IS NOT NULL""", node_uuid)
             drivers = (settings.get(node_uuid) or {}).get("include_drivers", update_settings.DEFAULT_INCLUDE_DRIVERS)
-            # never automatically: a superseded update (the newer one is installed), a driver where the
-            # node's setting excludes them
-            wanted = [r for r in available if (include_definitions or not is_definition_update(r["kb_id"], r["title"]))
-                      and not r["superseded_by"] and (drivers or r["category"] != "driver")]
-            # the shared approval check (patch_approval): only approved KBs go into the payload
-            unapproved = set(await patch_approval.unapproved_kbs(conn, list(dict.fromkeys(r["kb_id"] for r in wanted))))
-            kb_ids = list(dict.fromkeys(r["kb_id"] for r in wanted if r["kb_id"] not in unapproved))
+            wanted, kb_ids = await patch_approval.windows_install_selection(conn, node_uuid, include_definitions, drivers)
             if not kb_ids:
                 skipped.append({"node": node_uuid, "reason": "not_approved" if wanted else "no pending updates"})
                 continue

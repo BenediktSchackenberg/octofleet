@@ -35,7 +35,10 @@ from typing import Optional
 import asyncpg
 
 import agent_wait
+import cluster_inventory
 import cluster_setting
+import patch_approval
+import update_settings
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +54,12 @@ STEPS = ("precheck", "drain", "maintenance_on", "install", "restart", "maintenan
 PRETEND_NODE_MINUTES = 15
 MAINTENANCE_WAIT_SECONDS = 120
 HEALTH_WAIT_MINUTES = 60
-RUN_PROTOCOL = 1
+# 2: the agent reports its node's own values (memory, VMs, PowerShell lockdown), possible owners and status codes
+RUN_PROTOCOL = 2
+VM_GROUP_TYPE = 111
+# Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
+CAPACITY_RESERVE_MB = 4096
+LOCAL_MAX_AGE_MINUTES = 180
 CAU_GROUP_TYPE = 117
 CAU_RESOURCE_TYPE = "clusterawareupdatingresource"
 TIMELINE_PAGE = 100
@@ -215,6 +223,126 @@ def cau_roles(parts: dict) -> Optional[list]:
     return found
 
 
+# --- capacity: do the VMs of a node fit on the others? ---
+
+def _vm_key(name) -> str:
+    return str(name or "").strip().lower()
+
+
+def _parse_at(value) -> Optional[datetime]:
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else None
+
+
+def local_problem(local, now: datetime, need_vms: bool = True) -> Optional[str]:
+    """Why a node's own values cannot be used (None: they can): not sent, too old, memory or VMs not read"""
+    if not isinstance(local, dict):
+        return "its memory and VMs were not reported (agent before this version, or not read yet)"
+    at = _parse_at(local.get("readAt"))
+    if at is None or (now - at).total_seconds() > LOCAL_MAX_AGE_MINUTES * 60:
+        return f"its memory and VMs are older than {LOCAL_MAX_AGE_MINUTES} min (read {local.get('readAt') or 'at an unknown time'})"
+    if not isinstance(local.get("freeMb"), int):
+        return "its free memory was not read" + (f": {local['memoryError']}" if local.get("memoryError") else "")
+    if need_vms and not isinstance(local.get("vms"), list):
+        return "its VMs were not read" + (f": {local['vmsError']}" if local.get("vmsError") else "")
+    return None
+
+
+def _gb(mb: int) -> str:
+    return f"{mb / 1024:.1f} GB"
+
+
+def vm_roles(parts: dict) -> dict:
+    """The cluster's VM roles by VM name (the role's name, and the name in its "Virtual Machine <name>" resource)"""
+    out = {}
+    for role in _items(parts, "roles") or []:
+        if not isinstance(role, dict) or role.get("type") != VM_GROUP_TYPE:
+            continue
+        names = {_vm_key(role.get("name"))}
+        for res in role.get("resources") or []:
+            name = str((res or {}).get("name") or "") if isinstance(res, dict) else ""
+            if name.lower().startswith("virtual machine "):
+                names.add(_vm_key(name[len("virtual machine "):]))
+        for name in names - {""}:
+            out[name] = role
+    return out
+
+
+def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datetime, source_local=None) -> dict:
+    """Whether the running VMs of `source` fit on the other nodes that are Up when it is drained: each VM, largest
+    first, goes to its next preferred owner with room, else to the node with the most free memory (as the cluster
+    places it); a destination keeps CAPACITY_RESERVE_MB free. A running VM that matches no VM role counts as moving
+    (fail safe). ok: True fits, False does not, None unknown (never fine). `locals_`: short name -> the node's values."""
+    local = source_local if source_local is not None else locals_.get(short(source))
+    problem = local_problem(local, now)
+    if problem:
+        return {"node": source, "ok": None, "value": f"{source}: {problem}", "moves": []}
+    running = [v for v in local["vms"] if isinstance(v, dict) and v.get("running")]
+    unknown = [v.get("name") or "?" for v in running if not isinstance(v.get("neededMb"), int)]
+    if unknown:
+        return {"node": source, "ok": None, "value": f"{source}: the memory of {_names(unknown)} is unknown", "moves": []}
+    dests = [n for n in up_nodes if short(n) != short(source)]
+    if not dests:
+        return {"node": source, "ok": False, "value": f"{source}: no other node is Up", "moves": []}
+    free = {}
+    for dest in dests:
+        problem = local_problem(locals_.get(short(dest)), now, need_vms=False)
+        if problem:
+            return {"node": source, "ok": None, "value": f"{dest}: {problem}", "moves": []}
+        free[dest] = locals_[short(dest)]["freeMb"] - CAPACITY_RESERVE_MB
+    moves, misfits = [], []
+    for vm in sorted(running, key=lambda v: (-v["neededMb"], _vm_key(v.get("name")))):
+        role = roles.get(_vm_key(vm.get("name")))
+        preferred = [d for p in ((role or {}).get("preferredOwners") or []) for d in dests if short(d) == short(p)]
+        rest = sorted((d for d in dests if d not in preferred), key=lambda d: (-free[d], d.lower()))
+        to = next((d for d in preferred + rest if free[d] >= vm["neededMb"]), None)
+        if to is None:
+            misfits.append(vm)
+            continue
+        free[to] -= vm["neededMb"]
+        moves.append({"vm": vm.get("name"), "mb": vm["neededMb"], "to": to, "clustered": role is not None,
+                      "estimated": bool(vm.get("estimated"))})
+    need = sum(v["neededMb"] for v in running)
+    after = ", ".join(f"{d} {_gb(free[d] + CAPACITY_RESERVE_MB)}" for d in dests)
+    if misfits:
+        largest = misfits[0]
+        value = (f"{source}: {len(running)} running VM(s), {_gb(need)}; {largest.get('name')} ({_gb(largest['neededMb'])}) does "
+                 f"not fit - free after the others (with {_gb(CAPACITY_RESERVE_MB)} kept per node): {after}")
+        return {"node": source, "ok": False, "value": value, "moves": moves, "needMb": need}
+    value = f"{source}: {len(running)} running VM(s), {_gb(need)} fit; free after the drain: {after}"
+    unmatched = [m["vm"] for m in moves if not m["clustered"]]
+    if unmatched:
+        value += f" (counted as moving, no VM role found: {_names(unmatched)})"
+    return {"node": source, "ok": True, "value": value, "moves": moves, "needMb": need}
+
+
+def capacity(parts: dict, members: list, now: Optional[datetime] = None) -> list:
+    """N-1: for every node, whether its running VMs fit on the others (fit_node), from the values each agent reported"""
+    now = now or datetime.now(timezone.utc)
+    nodes = _items(parts, "nodes") or []
+    up = [n["name"] for n in nodes if isinstance(n, dict) and n.get("name") and n.get("state") == 0]
+    locals_ = {short(m.get("hostname")): m.get("local") for m in members}
+    roles = vm_roles(parts)
+    return [fit_node(n["name"], up, locals_, roles, now) for n in nodes if isinstance(n, dict) and n.get("name")]
+
+
+def capacity_check(fit: dict) -> dict:
+    """The capacity as a check of the drain step (the same shape as the agent's checks)"""
+    return {"id": "capacity", "label": "The node's running VMs fit on the other nodes (checked by the server)",
+            "reads": f"each node's free memory and VMs (Win32_OperatingSystem, Msvm_MemorySettingData), {CAPACITY_RESERVE_MB} MB kept per node",
+            "value": fit["value"], "expected": "every running VM fits", "ok": fit["ok"]}
+
+
+def related_note(rel: dict) -> str:
+    names = ", ".join(rel.get("nodes") or []) or "-"
+    if rel["relation"] == "guest":
+        return f"guest cluster {rel.get('name') or '-'}: its nodes ({names}) are VMs on this cluster and move live during this run"
+    return f"host cluster {rel.get('name') or '-'}: this cluster's nodes ({names}) are VMs on it"
+
+
 def refusals(cluster: dict, parts: dict, members: list, order: list, mode: str) -> list:
     """Why a run may not start now (empty: it may). `members`: the Octofleet nodes linked to the cluster, each with
     hostname and the agent's cluster report (runVersion). Each refusal: code, message (English, for the log and the
@@ -273,12 +401,32 @@ def refusals(cluster: dict, parts: dict, members: list, order: list, mode: str) 
 CLUSTER_SQL = """
 SELECT c.id, c.name, c.s2d, c.parts, c.reported_at,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('nodeId', n.id, 'hostname', n.hostname, 'agentVersion', n.agent_version,
-                                                    'cluster', sc.cluster) ORDER BY LOWER(n.hostname))
+                                                    'cluster', sc.cluster, 'local', m.local) ORDER BY LOWER(n.hostname))
                    FROM failover_cluster_nodes m JOIN nodes n ON n.id = m.node_id
                    LEFT JOIN system_current sc ON sc.node_id = m.node_id
                   WHERE m.cluster_id = c.id), '[]'::jsonb) AS members,
        (SELECT jsonb_build_object('id', r.id, 'mode', r.mode, 'state', r.state, 'startedAt', r.started_at, 'startedBy', r.started_by)
-          FROM cluster_runs r WHERE r.cluster_id = c.id AND r.state IN ('running', 'waiting', 'stopping') LIMIT 1) AS active
+          FROM cluster_runs r WHERE r.cluster_id = c.id AND r.state IN ('running', 'waiting', 'stopping') LIMIT 1) AS active,
+       -- related clusters (guest: its nodes are VMs on this cluster; host: this cluster's nodes are VMs on it), each with
+       -- the nodes concerned and its active run (indexed: vm_names GIN, members by host and by cluster)
+       COALESCE((SELECT jsonb_agg(x ORDER BY x->>'relation', LOWER(COALESCE(x->>'name', ''))) FROM (
+           SELECT jsonb_build_object('relation', 'guest', 'clusterId', g.id, 'name', g.name,
+                      'nodes', (SELECT jsonb_agg(gn.hostname ORDER BY LOWER(gn.hostname)) FROM failover_cluster_nodes gm
+                                  JOIN nodes gn ON gn.id = gm.node_id WHERE gm.cluster_id = g.id AND gm.host = ANY(c.vm_names)),
+                      'activeRun', (SELECT jsonb_build_object('id', r.id, 'mode', r.mode, 'state', r.state) FROM cluster_runs r
+                                     WHERE r.cluster_id = g.id AND r.state IN ('running', 'waiting', 'stopping') LIMIT 1)) AS x
+             FROM failover_clusters g
+            WHERE g.id <> c.id AND g.id IN (SELECT m.cluster_id FROM failover_cluster_nodes m WHERE m.host = ANY(c.vm_names))
+           UNION ALL
+           SELECT jsonb_build_object('relation', 'host', 'clusterId', h.id, 'name', h.name,
+                      'nodes', (SELECT jsonb_agg(gn.hostname ORDER BY LOWER(gn.hostname)) FROM failover_cluster_nodes gm
+                                  JOIN nodes gn ON gn.id = gm.node_id WHERE gm.cluster_id = c.id AND gm.host = ANY(h.vm_names)),
+                      'activeRun', (SELECT jsonb_build_object('id', r.id, 'mode', r.mode, 'state', r.state) FROM cluster_runs r
+                                     WHERE r.cluster_id = h.id AND r.state IN ('running', 'waiting', 'stopping') LIMIT 1))
+             FROM failover_clusters h
+            WHERE h.id <> c.id
+              AND h.vm_names && ARRAY(SELECT m.host FROM failover_cluster_nodes m WHERE m.cluster_id = c.id AND m.host <> '')) y(x)),
+                '[]'::jsonb) AS related
   FROM failover_clusters c
  WHERE c.id = $1
 """
@@ -293,14 +441,29 @@ async def preview(conn, cluster_id, mode: str = "pretend") -> Optional[dict]:
     members = _json(row["members"]) or []
     for m in members:
         m["cluster"] = _json(m.get("cluster"))
+    for m in members:
+        m["local"] = _json(m.get("local"))
     order = plan_order(parts)
     refused = refusals({"s2d": row["s2d"]}, parts, members, order, mode)
     active = _json(row["active"])
     if active:
         refused.insert(0, {"code": "run_active", "message": "another run of this cluster is active", "runId": active["id"]})
+    related = _json(row["related"]) or []
+    for rel in related:
+        rel["note"] = related_note(rel)
+        if rel.get("activeRun"):
+            # a guest cluster's nodes move while its host cluster drains: never two runs of related clusters at once
+            refused.append({"code": "related_run_active", "message": f"a run of the related cluster {rel.get('name') or '-'} is active "
+                            f"({rel['relation']} cluster): one run at a time for clusters that run on each other",
+                            "cluster": rel.get("name"), "clusterId": str(rel["clusterId"]), "runId": str(rel["activeRun"]["id"])})
+    fits = capacity(parts, members)
+    if mode != "pretend":
+        for fit in fits:
+            if fit["ok"] is not True:
+                refused.append({"code": "capacity", "message": "capacity: " + fit["value"], "node": fit["node"], "value": fit["value"]})
     nodes_part = parts.get("nodes") if isinstance(parts.get("nodes"), dict) else {}
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
-            "refusals": refused, "canStart": not refused, "activeRun": active,
+            "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),
             "settings": {"nodeMinutes": PRETEND_NODE_MINUTES, "maintenanceWaitSeconds": MAINTENANCE_WAIT_SECONDS,
                          "healthWaitMinutes": HEALTH_WAIT_MINUTES}}
@@ -337,6 +500,8 @@ async def audit(conn, user_id, action: str, run_id, details: dict, ip: Optional[
 async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optional[str], note: Optional[str] = None) -> dict:
     """Starts a run (in the caller's transaction) and hands the first node its job; Refused with the reasons otherwise.
     The plan is fixed at the start and kept with the run."""
+    # one start at a time: the related-cluster refusal reads other clusters' runs (the unique index covers one cluster only)
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:cluster-run-start'))")
     plan = await preview(conn, cluster_id, mode)
     if plan is None:
         raise LookupError("cluster")
@@ -344,6 +509,7 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
         raise Refused(plan["refusals"])
     order = [{k: n[k] for k in ("position", "name", "nodeId", "reason", "owned", "preferredOf", "tier")} for n in plan["order"]]
     settings = dict(plan["settings"])
+    settings["related"] = [{k: r.get(k) for k in ("relation", "clusterId", "name", "nodes", "note")} for r in plan["related"]]
     run_id = uuid.uuid4()
     try:
         async with conn.transaction():
@@ -359,7 +525,8 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     await event(conn, run_id, "start", result="running", by_user=username,
                 message=f"{mode} run started by {username}: {len(order)} nodes in this order: "
                         + ", ".join(n["name"] for n in order),
-                detail={"plan": order, "settings": settings, "inventoryAt": plan["inventoryAt"], "note": note})
+                detail={"plan": order, "settings": settings, "inventoryAt": plan["inventoryAt"], "note": note,
+                        "capacity": plan["capacity"]})
     await audit(conn, user_id, "cluster_run.start", run_id,
                 {"by": username, "cluster": plan["cluster"], "clusterId": str(cluster_id), "mode": mode,
                  "order": [n["name"] for n in order], "note": note, "outcome": "started"}, ip)
@@ -379,7 +546,8 @@ async def dispatch(conn, run) -> None:
     payload = {"runId": str(run["id"]), "mode": "pretend", "node": node["name"], "clusterId": str(run["cluster_id"]),
                "position": position, "count": len(plan), "last": position == len(plan),
                "maintenanceWaitSeconds": settings.get("maintenanceWaitSeconds", MAINTENANCE_WAIT_SECONDS),
-               "healthWaitMinutes": settings.get("healthWaitMinutes", HEALTH_WAIT_MINUTES)}
+               "healthWaitMinutes": settings.get("healthWaitMinutes", HEALTH_WAIT_MINUTES),
+               "updates": await approved_updates(conn, node["nodeId"])}
     job_id, instance_id = uuid.uuid4(), uuid.uuid4()
     minutes = settings.get("nodeMinutes", PRETEND_NODE_MINUTES)
     await conn.execute("""
@@ -402,6 +570,14 @@ async def dispatch(conn, run) -> None:
                 message=f"pretend job for {node['name']} ({position}/{len(plan)}) handed out; answer expected within {minutes} min",
                 detail={"jobId": str(job_id), "payload": payload})
     agent_wait.notify(str(node["nodeId"]), "jobs")
+
+
+async def approved_updates(conn, node_id) -> list:
+    """The KB IDs "Install updates" would hand the node now (patch_approval.windows_install_selection, the node's driver
+    setting, no Defender signature update)"""
+    drivers = (await update_settings.effective(conn, str(node_id))).get("include_drivers", update_settings.DEFAULT_INCLUDE_DRIVERS)
+    _, kb_ids = await patch_approval.windows_install_selection(conn, str(node_id), False, drivers)
+    return kb_ids
 
 
 def parse_report(stdout: Optional[str]) -> Optional[dict]:
@@ -451,8 +627,52 @@ async def on_job_result(conn, instance_id: str, success: bool, stdout: Optional[
     return True
 
 
+def apply_capacity(report: dict, fit: dict) -> None:
+    """The server's capacity check joins the node's drain step; a node whose VMs do not fit (or whose fit is unknown)
+    stops the run at the drain - before anything is touched - unless it stopped earlier"""
+    steps = [s for s in (report.get("steps") or []) if isinstance(s, dict)]
+    drain = next((s for s in steps if s.get("step") == "drain"), None)
+    if drain is None:
+        return
+    drain["checks"] = [c for c in (drain.get("checks") or []) if isinstance(c, dict)] + [capacity_check(fit)]
+    if fit["ok"] is True:
+        return
+    stop = report.get("stopStep")
+    if stop in STEPS and STEPS.index(stop) <= STEPS.index("drain"):
+        return
+    reason = ("the VMs do not fit: " if fit["ok"] is False else "the capacity is unknown: ") + fit["value"]
+    report["stopStep"], report["stopReason"] = "drain", reason
+    drain["decision"], drain["reason"] = "would_stop", reason
+    for step in steps[steps.index(drain) + 1:]:
+        step["decision"], step["reason"] = "not_reached", "not reached: the run would stop at drain"
+
+
+CAPACITY_SQL = """
+SELECT c.parts,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('hostname', n.hostname, 'local', m.local))
+                   FROM failover_cluster_nodes m JOIN nodes n ON n.id = m.node_id WHERE m.cluster_id = c.id), '[]'::jsonb) AS members
+  FROM failover_clusters c WHERE c.id = $1
+"""
+
+
+async def node_capacity(conn, run, node: dict, report: dict) -> dict:
+    """fit_node for the node of a report: its own values fresh from the report, the others' as their agents last sent"""
+    row = await conn.fetchrow(CAPACITY_SQL, run["cluster_id"])
+    parts = _json(row["parts"]) if row else {}
+    members = _json(row["members"]) if row else []
+    for m in members or []:
+        m["local"] = _json(m.get("local"))
+    up = [n["name"] for n in (_items(parts or {}, "nodes") or []) if isinstance(n, dict) and n.get("name") and n.get("state") == 0]
+    locals_ = {short(m.get("hostname")): m.get("local") for m in members or []}
+    fresh = cluster_inventory.local_values(report.get("local"))
+    if fresh is not None:
+        locals_[short(node["name"])] = fresh
+    return fit_node(node["name"], up, locals_, vm_roles(parts or {}), datetime.now(timezone.utc), fresh)
+
+
 async def record_report(conn, run, node: dict, report: dict, duration: Optional[int], instance_id) -> None:
     """A node's report: one event with the cost and the log excerpt, one per step with its checks and decision"""
+    apply_capacity(report, await node_capacity(conn, run, node, report))
     meta = {k: report.get(k) for k in ("readAt", "readMs", "planMs", "cpuMs", "partMs", "agentVersion", "stopStep",
                                        "stopReason", "cluster", "clusterId", "s2d", "log")}
     summary = ("every step would run" if not report.get("stopStep")
@@ -677,6 +897,9 @@ def as_text(run: dict) -> str:
              "", "Planned order:"]
     for n in run["plan"]:
         lines.append(f"  {n['position']}. {n['name']} - {n['reason']}")
+    related = (run.get("settings") or {}).get("related") or []
+    if related:
+        lines += ["", "Related clusters:"] + [f"  {r.get('note') or related_note(r)}" for r in related if isinstance(r, dict)]
     for node in run["nodes"]:
         lines.append("")
         report = node.get("report")

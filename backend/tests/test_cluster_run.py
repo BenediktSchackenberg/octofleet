@@ -30,7 +30,7 @@ S2D_PARTS = {
 }
 
 
-def members(names, run_version=1):
+def members(names, run_version=2):
     return [{"nodeId": f"00000000-0000-0000-0000-00000000000{i}", "hostname": f"{n}.example.test", "agentVersion": "0.12.2.0",
              "cluster": {"runVersion": run_version}} for i, n in enumerate(names, 1)]
 
@@ -110,6 +110,8 @@ class RefusalTests(unittest.TestCase):
         old = members(["S2N1", "S2N2", "S2N3"])
         old[0]["cluster"] = {"state": "member"}  # before runVersion
         self.assertEqual(self.codes(S2D_PARTS, old)[0], ["agent_too_old"])
+        old[0]["cluster"] = {"runVersion": 1}  # pretend without the node's own values (memory, VMs, PowerShell)
+        self.assertEqual(self.codes(S2D_PARTS, old)[0], ["agent_too_old"])
 
     def test_setting_off_and_modes(self):
         cluster_setting.apply("off")
@@ -175,7 +177,7 @@ class ViewTests(unittest.TestCase):
 
     def test_versions(self):
         self.assertEqual(cluster_run.versions(cluster_run.detail_view(self.row())),
-                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 1})
+                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 2})
 
 
 class SchemaTests(unittest.TestCase):
@@ -199,6 +201,130 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual((target.table, target.time_column, target.keep_days, target.kind, target.time_index),
                          ("cluster_runs", "finished_at", 90, "rows", "idx_cluster_runs_finished_at"))
         self.assertIn("idx_cluster_runs_finished_at ON cluster_runs (finished_at)", cluster_run.SCHEMA)
+
+
+# --- C7 capacity (invented values; the reserve per destination node is CAPACITY_RESERVE_MB = 4 GB) ---
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+NOW = datetime(2026, 12, 17, 9, 0, tzinfo=timezone.utc)
+GB = 1024
+
+
+def vm(name, gb, running=True, estimated=False):
+    return {"name": name, "running": running, "neededMb": gb * GB if running else 0, "estimated": estimated}
+
+
+def local(free_gb, vms=(), at=NOW):
+    return {"readAt": at.isoformat().replace("+00:00", "Z"), "totalMb": 256 * GB, "freeMb": free_gb * GB, "vms": list(vms)}
+
+
+def with_local(names, values):
+    out = members(names)
+    for m, v in zip(out, values):
+        m["local"] = v
+    return out
+
+
+S2D_VM_PARTS = {
+    "nodes": part([node("S2N1"), node("S2N2"), node("S2N3")]),
+    "roles": part([role("Cluster Group", "S2N1", None, 1, True), role("VM1", "S2N2", ["S2N2", "S2N3"]),
+                   role("VM2", "S2N2", ["S2N1", "S2N2"]), role("VM3", "S2N3", None)]),
+}
+
+
+class CapacityTests(unittest.TestCase):
+    def fits(self, values, parts=S2D_VM_PARTS):
+        return {f["node"]: f for f in cluster_run.capacity(parts, with_local(["S2N1", "S2N2", "S2N3"], values), NOW)}
+
+    def test_fits_n_minus_one_with_preferred_owners(self):
+        fits = self.fits([local(64), local(40, [vm("VM1", 16), vm("VM2", 8)]), local(32, [vm("VM3", 24)])])
+        self.assertTrue(all(f["ok"] is True for f in fits.values()), fits)
+        moves = {m["vm"]: m["to"] for m in fits["S2N2"]["moves"]}
+        self.assertEqual(moves, {"VM1": "S2N3", "VM2": "S2N1"})  # each to its next preferred owner
+        self.assertIn("S2N2: 2 running VM(s), 24.0 GB fit", fits["S2N2"]["value"])
+
+    def test_does_not_fit(self):
+        # S2N2's 48 GB VM: S2N1 has 40 - 4 GB, S2N3 20 - 4 GB
+        fits = self.fits([local(40), local(64, [vm("VM1", 48)]), local(20)])
+        self.assertIs(fits["S2N2"]["ok"], False)
+        self.assertIn("VM1 (48.0 GB) does not fit", fits["S2N2"]["value"])
+        self.assertIn("S2N1 40.0 GB, S2N3 20.0 GB", fits["S2N2"]["value"])
+
+    def test_the_vms_fit_one_by_one_not_only_in_sum(self):
+        # 2 x 20 GB from S2N3: 26 + 26 GB free, each takes one (sum 40 < 44, and each fits only once per node)
+        fits = self.fits([local(26), local(26), local(64, [vm("VM3", 20), vm("VMX", 20)])])
+        self.assertIs(fits["S2N3"]["ok"], True)
+        self.assertEqual(sorted(m["to"] for m in fits["S2N3"]["moves"]), ["S2N1", "S2N2"])
+        fits = self.fits([local(26), local(20), local(64, [vm("VM3", 20), vm("VMX", 20)])])
+        self.assertIs(fits["S2N3"]["ok"], False)
+
+    def test_off_vms_need_nothing_and_an_unmatched_vm_counts_as_moving(self):
+        fits = self.fits([local(10), local(10), local(64, [vm("OFFVM", 64, running=False), vm("LOCALVM", 4)])])
+        self.assertIs(fits["S2N3"]["ok"], True)
+        self.assertIn("counted as moving, no VM role found: LOCALVM", fits["S2N3"]["value"])
+
+    def test_the_vm_role_by_its_resource_name(self):
+        parts = {**S2D_VM_PARTS, "roles": part([role("app-role", "S2N2", ["S2N2", "S2N3"],
+                                                     resources=[{"name": "Virtual Machine APP01", "type": "Virtual Machine"}])])}
+        fits = self.fits([local(64), local(64, [vm("app01", 8)]), local(16)], parts)
+        self.assertEqual(fits["S2N2"]["moves"][0]["to"], "S2N3")
+        self.assertTrue(fits["S2N2"]["moves"][0]["clustered"])
+
+    def test_unknown_is_never_fine(self):
+        cases = [
+            ([local(64), None, local(64)], "S2N2", "were not reported"),
+            ([local(64), local(64, [vm("VM1", 8)], at=NOW - timedelta(hours=4)), local(64)], "S2N2", "older than 180 min"),
+            ([local(64), {**local(64), "vms": None, "vmsError": "access denied"}, local(64)], "S2N2", "VMs were not read: access denied"),
+            ([local(64), local(64, [{"name": "VM1", "running": True, "neededMb": None}]), local(64)], "S2N2", "memory of VM1 is unknown"),
+            ([{**local(0), "freeMb": None}, local(64, [vm("VM1", 8)]), local(64)], "S2N2", "S2N1: its free memory was not read"),
+        ]
+        for values, name, text in cases:
+            fit = self.fits(values)[name]
+            self.assertIsNone(fit["ok"], text)
+            self.assertIn(text, fit["value"])
+
+    def test_no_other_node_up(self):
+        parts = {**S2D_VM_PARTS, "nodes": part([node("S2N1", 1), node("S2N2"), node("S2N3", 1)])}
+        fit = self.fits([local(64), local(64, [vm("VM1", 8)]), local(64)], parts)["S2N2"]
+        self.assertIs(fit["ok"], False)
+        self.assertEqual(fit["value"], "S2N2: no other node is Up")
+
+    def test_a_changing_run_is_refused_a_pretend_run_reports(self):
+        tight = with_local(["S2N1", "S2N2", "S2N3"], [local(40), local(64, [vm("VM1", 48)]), local(20)])
+        fits = cluster_run.capacity(S2D_VM_PARTS, tight, NOW)
+        self.assertEqual([f["node"] for f in fits if f["ok"] is not True], ["S2N2"])
+        check = cluster_run.capacity_check(fits[1])
+        self.assertEqual((check["id"], check["ok"], check["expected"]), ("capacity", False, "every running VM fits"))
+
+    def test_the_drain_step_stops_before_anything_is_touched(self):
+        steps = [{"step": s, "decision": "would_do", "reason": "-", "checks": []} for s in cluster_run.STEPS]
+        report = {"stopStep": None, "steps": steps}
+        cluster_run.apply_capacity(report, {"node": "S2N2", "ok": False, "value": "S2N2: VM1 (48.0 GB) does not fit", "moves": []})
+        self.assertEqual(report["stopStep"], "drain")
+        self.assertTrue(report["stopReason"].startswith("the VMs do not fit: "))
+        self.assertEqual([s["decision"] for s in steps][:3], ["would_do", "would_stop", "not_reached"])
+        self.assertEqual(steps[1]["checks"][-1]["id"], "capacity")
+        # an earlier stop stays; a later one moves to the drain; unknown stops too
+        report = {"stopStep": "precheck", "steps": [dict(s, checks=[]) for s in steps]}
+        cluster_run.apply_capacity(report, {"node": "S2N2", "ok": None, "value": "x", "moves": []})
+        self.assertEqual(report["stopStep"], "precheck")
+        steps = [{"step": s, "decision": "would_do", "reason": "-", "checks": []} for s in cluster_run.STEPS]
+        report = {"stopStep": "failback", "steps": steps}
+        cluster_run.apply_capacity(report, {"node": "S2N2", "ok": None, "value": "S2N2: x", "moves": []})
+        self.assertEqual((report["stopStep"], steps[1]["decision"]), ("drain", "would_stop"))
+        self.assertTrue(report["stopReason"].startswith("the capacity is unknown: "))
+        ok = {"stopStep": None, "steps": [{"step": "drain", "decision": "would_do", "checks": []}]}
+        cluster_run.apply_capacity(ok, {"node": "S2N2", "ok": True, "value": "fits", "moves": []})
+        self.assertIsNone(ok["stopStep"])
+        self.assertIs(ok["steps"][0]["checks"][0]["ok"], True)
+
+
+class RelatedTests(unittest.TestCase):
+    def test_notes(self):
+        self.assertEqual(cluster_run.related_note({"relation": "guest", "name": "FSCLU", "nodes": ["fsn1", "fsn2"]}),
+                         "guest cluster FSCLU: its nodes (fsn1, fsn2) are VMs on this cluster and move live during this run")
+        self.assertEqual(cluster_run.related_note({"relation": "host", "name": "S2DCLU", "nodes": ["fsn1"]}),
+                         "host cluster S2DCLU: this cluster's nodes (fsn1) are VMs on it")
 
 
 if __name__ == "__main__":
