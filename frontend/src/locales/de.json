@@ -8051,7 +8051,7 @@
       "restart": "Knoten nach dem Neustart zurück",
       "maintenance_off": "Speicherwartung aus",
       "resume": "Fortsetzen",
-      "wait_healthy": "Auf die Reparatur warten",
+      "wait_healthy": "Warten, bis der Cluster fehlerfrei ist",
       "failback": "Failback",
       "post_script": "Nachher-Skript",
       "rebalance": "Rollen zum ersten bevorzugten Besitzer"
@@ -8069,6 +8069,16 @@
     "reads": "{count} Abfragen",
     "guestNodes": "Gastcluster {name}, seine Knoten (Stand {time}):",
     "guestNodesUnknown": "Knotenzustände nicht gelesen",
+    "healthWaitTitle": "Warten, bis der Cluster fehlerfrei ist",
+    "healthWaitSetting": "Einstellung",
+    "healthWaitValue": "Wert",
+    "healthWaitName": {
+      "minWaitSeconds": "Mindestwartezeit, nachdem der Knoten zurück ist (Sekunden)",
+      "healthyReads": "Fehlerfreie Abfragen in Folge",
+      "readIntervalSeconds": "Sekunden zwischen den Abfragen",
+      "stuckMinutes": "Eine Reparatur ohne Fortschritt seit (Minuten) stoppt den Lauf"
+    },
+    "healthWaitHint": "Für danach gestartete Läufe. Mindestwartezeit und Abfragen müssen in das Zeitlimit des Wartens passen. Eine fehlgeschlagene Reparatur (ein Job angehalten oder fehlgeschlagen, ein Datenträger fehlerhaft, ein virtueller Datenträger getrennt oder unvollständig) stoppt den Lauf sofort.",
     "roleTypes": "Rollentypen",
     "roleTypesTitle": "Rollentypen und wie jeder verschoben wird",
     "does": "Was der Lauf tut",

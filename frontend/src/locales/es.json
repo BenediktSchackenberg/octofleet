@@ -8051,7 +8051,7 @@
       "restart": "Nodo de vuelta tras su reinicio",
       "maintenance_off": "Mantenimiento del almacenamiento desactivado",
       "resume": "Reanudar",
-      "wait_healthy": "Esperar a la reparación",
+      "wait_healthy": "Esperar hasta que el clúster esté en buen estado",
       "failback": "Conmutación por recuperación",
       "post_script": "Script posterior",
       "rebalance": "Roles a su primer propietario preferido"
@@ -8069,6 +8069,16 @@
     "reads": "{count} lecturas",
     "guestNodes": "Clúster invitado {name}, sus nodos a las {time}:",
     "guestNodesUnknown": "estados de los nodos no leídos",
+    "healthWaitTitle": "Esperar hasta que el clúster esté en buen estado",
+    "healthWaitSetting": "Ajuste",
+    "healthWaitValue": "Valor",
+    "healthWaitName": {
+      "minWaitSeconds": "Espera mínima tras volver el nodo (segundos)",
+      "healthyReads": "Lecturas en buen estado seguidas",
+      "readIntervalSeconds": "Segundos entre lecturas",
+      "stuckMinutes": "Una reparación sin progreso durante (minutos) detiene la ejecución"
+    },
+    "healthWaitHint": "Para las ejecuciones iniciadas después. La espera mínima y las lecturas deben caber en el límite de tiempo de la espera. Una reparación fallida (un trabajo suspendido o fallido, un disco en mal estado, un disco virtual desconectado o incompleto) detiene la ejecución de inmediato.",
     "roleTypes": "Tipos de rol",
     "roleTypesTitle": "Tipos de rol y cómo se mueve cada uno",
     "does": "Qué hace la ejecución",

@@ -19,7 +19,9 @@ test(`cluster run: automatic runs refused before N confirmed runs, scripts, time
     roles: { ok: true, ms: 12, items: [] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 2,
+    const local = { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
+                    policy: { locked: false, reason: 'full language mode' } };
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 3, local,
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -57,13 +59,16 @@ test(`cluster run: automatic runs refused before N confirmed runs, scripts, time
     await expect(admin.getByTestId('cluster-run-admin-required')).toHaveValue('3');
     await expect(admin.getByTestId('cluster-run-timeout-drain')).toHaveAttribute('placeholder', '30');
     await admin.getByTestId('cluster-run-timeout-drain').fill('45');
+    await expect(admin.getByTestId('cluster-run-health-wait-minWaitSeconds')).toHaveAttribute('placeholder', '60');
+    await admin.getByTestId('cluster-run-health-wait-healthyReads').fill('4');
     await admin.getByTestId('cluster-run-admin-save').click();
     await expect(page.getByText('Cluster run settings saved')).toBeVisible();
     const saved = await (await request.get(`${API_URL}/api/v1/settings/cluster-runs`, { headers })).json();
     expect(saved.effectiveTimeouts.drain).toBe(45);
+    expect(saved.effectiveHealthWait).toEqual({ minWaitSeconds: 60, healthyReads: 4, readIntervalSeconds: 30, stuckMinutes: 20 });
     await admin.screenshot({ path: `screenshots/cluster-run-admin-${scheme}.png` });
   } finally {
-    await request.put(`${API_URL}/api/v1/settings/cluster-runs`, { headers, data: { confirmedRunsRequired: 3, timeouts: {} } });
+    await request.put(`${API_URL}/api/v1/settings/cluster-runs`, { headers, data: { confirmedRunsRequired: 3, timeouts: {}, healthWait: {} } });
   }
 });
 }

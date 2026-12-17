@@ -11,7 +11,7 @@ import { Section } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { announceClusterSetting, CLUSTER_SETTING_PATH, type ClusterMode, type ClusterSetting } from "@/lib/cluster-setting";
 import { KillSwitchLine } from "@/components/cluster-runs";
-import { TIMEOUT_KEYS, type KillState, type RunAdminSettings } from "@/lib/cluster-runs";
+import { HEALTH_WAIT_KEYS, TIMEOUT_KEYS, type KillState, type RunAdminSettings } from "@/lib/cluster-runs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 const KILL_PATH = "/settings/cluster-runs/kill-switch";
@@ -43,14 +43,15 @@ export default function FailoverClusterSettingPage() {
   }, [killTick]);
 
   const [runSettings, setRunSettings] = useState<RunAdminSettings | null>(null);
-  const [draft, setDraft] = useState<{ required: string; timeouts: Record<string, string> } | null>(null);
+  const [draft, setDraft] = useState<{ required: string; timeouts: Record<string, string>; wait: Record<string, string> } | null>(null);
   useEffect(() => {
     let cancelled = false;
     apiClient.request<RunAdminSettings>("/settings/cluster-runs", { showErrorToast: false }).then((res) => {
       if (!cancelled && res.ok && res.data) {
         setRunSettings(res.data);
         setDraft({ required: String(res.data.confirmedRunsRequired),
-          timeouts: Object.fromEntries(Object.entries(res.data.timeouts).map(([k, v]) => [k, String(v)])) });
+          timeouts: Object.fromEntries(Object.entries(res.data.timeouts).map(([k, v]) => [k, String(v)])),
+          wait: Object.fromEntries(Object.entries(res.data.healthWait ?? {}).map(([k, v]) => [k, String(v)])) });
       }
     });
     return () => { cancelled = true; };
@@ -59,8 +60,9 @@ export default function FailoverClusterSettingPage() {
   async function saveRunSettings() {
     if (!draft) return;
     const timeouts = Object.fromEntries(Object.entries(draft.timeouts).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
+    const healthWait = Object.fromEntries(Object.entries(draft.wait).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
     const res = await apiClient.request<RunAdminSettings>("/settings/cluster-runs", {
-      method: "PUT", body: JSON.stringify({ confirmedRunsRequired: Number(draft.required), timeouts }),
+      method: "PUT", body: JSON.stringify({ confirmedRunsRequired: Number(draft.required), timeouts, healthWait }),
       headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
     if (res.ok && res.data) { setRunSettings(res.data); toast.success(t("clusterRuns.adminSaved")); }
@@ -168,6 +170,29 @@ export default function FailoverClusterSettingPage() {
               </TableBody>
             </Table>
             <p className="text-xs text-muted-foreground">{t("clusterRuns.adminHint")}</p>
+            <h3 className="font-medium">{t("clusterRuns.healthWaitTitle")}</h3>
+            <Table data-testid="cluster-run-admin-health-wait">
+              <TableHeader><TableRow>
+                <TableHead>{t("clusterRuns.healthWaitSetting")}</TableHead>
+                <TableHead className="w-40">{t("clusterRuns.healthWaitValue")}</TableHead>
+                <TableHead className="w-32">{t("clusterRuns.adminDefault")}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {HEALTH_WAIT_KEYS.map(({ key, min, max }) => (
+                  <TableRow key={key}>
+                    <TableCell className="whitespace-normal">{t(`clusterRuns.healthWaitName.${key}`)}</TableCell>
+                    <TableCell>
+                      <input type="number" min={min} max={max} value={draft.wait[key] ?? ""} disabled={!canEdit}
+                        placeholder={String(runSettings.defaults.healthWait?.[key] ?? "")} aria-label={t(`clusterRuns.healthWaitName.${key}`)}
+                        onChange={(e) => setDraft({ ...draft, wait: { ...draft.wait, [key]: e.target.value } })}
+                        className="h-8 w-24 rounded-md border bg-background px-2" data-testid={`cluster-run-health-wait-${key}`} />
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{runSettings.defaults.healthWait?.[key]}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <p className="text-xs text-muted-foreground">{t("clusterRuns.healthWaitHint")}</p>
             {canEdit && <Button type="button" size="sm" onClick={saveRunSettings} data-testid="cluster-run-admin-save"><Save aria-hidden="true" /> {t("common.save")}</Button>}
           </div>
         </Section>

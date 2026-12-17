@@ -8051,7 +8051,7 @@
       "restart": "Node back after its restart",
       "maintenance_off": "Storage maintenance off",
       "resume": "Resume",
-      "wait_healthy": "Wait for the repair",
+      "wait_healthy": "Wait until the cluster is healthy",
       "failback": "Failback",
       "post_script": "Post script",
       "rebalance": "Roles to their first preferred owner"
@@ -8069,6 +8069,16 @@
     "reads": "{count} reads",
     "guestNodes": "Guest cluster {name}, its nodes as of {time}:",
     "guestNodesUnknown": "node states not read",
+    "healthWaitTitle": "Wait until the cluster is healthy",
+    "healthWaitSetting": "Setting",
+    "healthWaitValue": "Value",
+    "healthWaitName": {
+      "minWaitSeconds": "Minimum wait after the node is back (seconds)",
+      "healthyReads": "Healthy reads in a row",
+      "readIntervalSeconds": "Seconds between reads",
+      "stuckMinutes": "A repair whose progress does not move for (minutes) stops the run"
+    },
+    "healthWaitHint": "For runs started afterwards. The minimum wait and the reads must fit in the time limit of the wait. A failed repair (a job suspended or failed, a disk unhealthy, a virtual disk detached or incomplete) stops the run at once.",
     "roleTypes": "Role types",
     "roleTypesTitle": "Role types and how each moves",
     "does": "What the run does",

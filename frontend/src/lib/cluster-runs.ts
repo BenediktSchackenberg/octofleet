@@ -206,10 +206,16 @@ export interface ClusterRunSettings {
 
 /** GET /settings/cluster-runs */
 export interface RunAdminSettings {
-  confirmedRunsRequired: number; timeouts: Record<string, number>;
-  defaults: { confirmedRunsRequired: number; timeouts: Record<string, number> };
-  effectiveTimeouts: Record<string, number>;
+  confirmedRunsRequired: number; timeouts: Record<string, number>; healthWait: Record<string, number>;
+  defaults: { confirmedRunsRequired: number; timeouts: Record<string, number>; healthWait: Record<string, number> };
+  effectiveTimeouts: Record<string, number>; effectiveHealthWait: Record<string, number>;
 }
+
+/** "Wait until the cluster is healthy": its settings with their limits (as the server checks them) */
+export const HEALTH_WAIT_KEYS: { key: string; min: number; max: number }[] = [
+  { key: "minWaitSeconds", min: 0, max: 3600 }, { key: "healthyReads", min: 1, max: 20 },
+  { key: "readIntervalSeconds", min: 5, max: 600 }, { key: "stuckMinutes", min: 1, max: 600 },
+];
 
 /** The time limits in the order of a run */
 export const TIMEOUT_KEYS = ["preview", "confirm", "pre_script", "drain", "maintenance_on", "install", "restart", "maintenance_off",
