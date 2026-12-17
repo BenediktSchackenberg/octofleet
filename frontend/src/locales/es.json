@@ -7937,7 +7937,32 @@
       "other": "{state} {time}",
       "node_deleted": "agente eliminado {date} (nodo eliminado)",
       "uninstalled": "agente eliminado {date} (desinstalado)"
-    }
+    },
+    "type": "Tipo",
+    "allTypes": "Todos los tipos",
+    "osFamily": "SO",
+    "allOs": "Todos los sistemas operativos",
+    "osName": "Nombre del SO",
+    "types": {
+      "vm": "Máquina virtual",
+      "pc": "PC / portátil",
+      "server": "Servidor",
+      "storage": "Almacenamiento",
+      "switch": "Switch / red",
+      "printer": "Impresora",
+      "bmc": "BMC",
+      "hypervisor": "Hipervisor",
+      "appliance": "Appliance",
+      "cluster": "Clúster",
+      "unknown": "Desconocido"
+    },
+    "osFamilies": {
+      "windows": "Windows",
+      "linux": "Linux",
+      "other": "Otro",
+      "unknown": "Desconocido"
+    },
+    "osLine": "SO: {family} ({confidence})"
   },
   "enrollment": {
     "title": "Tokens de inscripción",

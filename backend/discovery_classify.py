@@ -152,6 +152,81 @@ SHIPPED: list[Rule] = [
     _shipped("ptr-hypervisor", "ptr", r"(^|[-.])(esx|esxi|hv|hyperv|pve|proxmox|xen)([-.0-9]|$)", "hypervisor", "low", "Name suggests a hypervisor"),
 ]
 
+# --- type and operating system: the two filters of the Discovered list --------------------------------------------
+
+# A device's type (what it is) - the kind, with "linux"/"windows" (an OS, not a type) made a server or a PC
+TYPES = ("vm", "pc", "server", "storage", "switch", "printer", "bmc", "hypervisor", "appliance", "cluster", "unknown")
+OS_FAMILIES = ("windows", "linux", "other", "unknown")
+
+
+def type_of(kind: str, os: dict | None, evidence: list[dict]) -> str:
+    if kind == "computer":
+        return "pc"
+    if kind == "windows":
+        server = (os or {}).get("product") == "windows-server" or any(
+            e["type"] == "ad_os" and re.match(r"Windows Server", e["value"]) for e in evidence)
+        return "server" if server else "pc"
+    if kind == "linux":
+        return "server"
+    return kind if kind in TYPES else "unknown"
+
+
+# What says which operating system a device runs, independent of its type: a VM or a BMC runs one too. The SSH
+# banner names the distribution's OpenSSH package (Debian-7 is Debian 13's first package, before any +debNNu
+# update), AD its operatingSystem; a name or reverse DNS name is a hint, the IP TTL a weak one (64: Linux/Unix,
+# 128: Windows; most switches answer 64 or 255 too - low only, and only where a method records it).
+OS_HINTS: list[tuple[str, str, str, str, str]] = [
+    # (evidence, pattern, family, confidence, why)
+    ("ssh_banner", r"OpenSSH_for_Windows", "windows", "high", "OpenSSH for Windows"),
+    ("ssh_banner", r"Ubuntu-\d|\+deb\d+u|Raspbian|\bel\d|Red Hat|RHEL|SUSE|Fedora|Alpine|Arch Linux", "linux", "high",
+     "the SSH banner names a Linux distribution's OpenSSH package"),
+    ("ssh_banner", r"Debian-\d+$", "linux", "medium",
+     "Debian OpenSSH package (a Debian release before its first update, or Debian-based firmware)"),
+    ("ssh_banner", r"dropbear", "linux", "low", "Dropbear SSH: embedded Linux"),
+    ("ssh_banner", r"FreeBSD|OpenBSD|NetBSD|Cisco|mpSSH|Mocana|ROSSSH|Comware|HUAWEI|RomSShell|Data ONTAP", "other", "medium",
+     "the SSH banner names another system"),
+    ("ad_os", r"^Windows", "windows", "high", "AD operatingSystem"),
+    ("ad_os", r"Linux|Ubuntu|Red Hat|CentOS|Rocky|AlmaLinux|SUSE|Debian|Fedora", "linux", "high", "AD operatingSystem"),
+    ("ad_os", r".", "other", "medium", "AD operatingSystem"),
+    ("service", r"^winrm$", "windows", "medium", "WinRM answered"),
+    ("name", r"(^|[-.])(linux|lnx|ubuntu|ubu|debian\d*|deb\d*|rhel\d*|centos|rocky|alma|suse|sles|fedora)([-.0-9]|$)", "linux", "low",
+     "the name suggests Linux"),
+    ("name", r"(^|[-.])(win|windows|win\d+|w\d{2}|wks|ws\d+)([-.0-9]|$)", "windows", "low", "the name suggests Windows"),
+    ("ptr", r"(^|[-.])(linux|lnx|ubuntu|ubu|debian\d*|deb\d*|rhel\d*|centos|rocky|alma|suse|sles|fedora)([-.0-9]|$)", "linux", "low",
+     "the reverse DNS name suggests Linux"),
+    ("ptr", r"(^|[-.])(win|windows|win\d+|wks)([-.0-9]|$)", "windows", "low", "the reverse DNS name suggests Windows"),
+    ("ttl", r"^(6[0-4]|[1-5]\d|\d)$", "linux", "low", "IP TTL 64 (Linux/Unix - weak)"),
+    ("ttl", r"^(12[0-8]|1[01]\d|9\d|8\d|7\d|6[5-9])$", "windows", "low", "IP TTL 128 (Windows - weak)"),
+]
+_OS_HINTS = [(evidence, re.compile(pattern, re.IGNORECASE), family, level, why)
+             for evidence, pattern, family, level, why in OS_HINTS]
+
+
+def os_family_of(evidence: list[dict], os: dict | None) -> dict:
+    """{"family", "confidence", "evidence": [{type, value, why}]}: the strongest family; a tie lowers the confidence.
+    An OS the kind rules named (os.name) counts as medium evidence of its family."""
+    votes: dict[str, int] = {}
+    used: list[dict] = []
+    for item in evidence:
+        for kind, regex, family, level, why in _OS_HINTS:
+            if kind == item["type"] and regex.search(item["value"]):
+                votes[family] = votes.get(family, 0) + WEIGHT[level]
+                used.append({"type": item["type"], "value": item["value"], "family": family, "confidence": level, "why": why})
+                break  # the first hint of an evidence item decides it
+    name = (os or {}).get("name") or ""
+    if name:
+        family = "windows" if name.lower().startswith("windows") else (
+            "linux" if re.search(r"Linux|Ubuntu|Debian|Red Hat|SUSE|CentOS|Rocky|Alma", name) else "other")
+        votes[family] = votes.get(family, 0) + WEIGHT["medium"]
+    if not votes:
+        return {"family": "unknown", "confidence": "low", "evidence": []}
+    family = sorted(votes, key=lambda f: (-votes[f], OS_FAMILIES.index(f)))[0]
+    score = min(votes[family], 3)
+    if any(other != family and votes[other] >= votes[family] for other in votes):
+        score = max(1, score - 1)
+    return {"family": family, "confidence": LEVEL[score], "evidence": [u for u in used if u["family"] == family]}
+
+
 SCHEMA = """
     CREATE TABLE IF NOT EXISTS discovery_classification_rules (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -176,6 +251,13 @@ SCHEMA = """
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS class_version integer;
     CREATE INDEX IF NOT EXISTS discovery_hosts_unclassified_idx ON discovery_hosts (id) WHERE class_version IS NULL;
     CREATE INDEX IF NOT EXISTS discovery_hosts_kind_idx ON discovery_hosts (kind);
+    ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS device_type text;
+    ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS os_family text;
+    ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS os_confidence text;
+    CREATE INDEX IF NOT EXISTS discovery_hosts_device_type_idx ON discovery_hosts (device_type);
+    CREATE INDEX IF NOT EXISTS discovery_hosts_os_family_idx ON discovery_hosts (os_family);
+    -- rows classified before type and OS existed: once more (the worker does it in batches)
+    UPDATE discovery_hosts SET class_version = NULL WHERE device_type IS NULL AND class_version IS NOT NULL;
 """
 # the PXE registry (created by schema-full.sql; an install without it skips these)
 PXE_SCHEMA = """
@@ -188,6 +270,12 @@ PXE_SCHEMA = """
         ON discovered_systems (lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')));
     CREATE INDEX IF NOT EXISTS discovered_systems_ip_idx ON discovered_systems (ip_address);
     CREATE INDEX IF NOT EXISTS discovered_systems_kind_idx ON discovered_systems (kind);
+    ALTER TABLE discovered_systems ADD COLUMN IF NOT EXISTS device_type text;
+    ALTER TABLE discovered_systems ADD COLUMN IF NOT EXISTS os_family text;
+    ALTER TABLE discovered_systems ADD COLUMN IF NOT EXISTS os_confidence text;
+    CREATE INDEX IF NOT EXISTS discovered_systems_device_type_idx ON discovered_systems (device_type);
+    CREATE INDEX IF NOT EXISTS discovered_systems_os_family_idx ON discovered_systems (os_family);
+    UPDATE discovered_systems SET class_version = NULL WHERE device_type IS NULL AND class_version IS NOT NULL;
 """
 
 _wake = asyncio.Event()
@@ -280,6 +368,9 @@ def evidence_of(rows: list[dict]) -> list[dict]:  # noqa: C901
             _add(items, "service", details.get("service"))
         if row.get("source") == "ad":
             _add(items, "ad_os", row.get("os_name"))
+        for name in (row.get("hostname"), row.get("fqdn")):
+            _add(items, "name", name.lower() if isinstance(name, str) else None)
+        _add(items, "ttl", details.get("ttl"))
         if row.get("manufacturer"):
             _add(items, "pxe_vendor", row.get("manufacturer"))
         if row.get("model"):
@@ -320,18 +411,25 @@ def classify(evidence: list[dict], rules: list[Rule]) -> dict:
             votes[rule.kind] = votes.get(rule.kind, 0) + WEIGHT[weight_name(rule, item)]
     if admin is not None:
         rule, _, match = admin
-        return {"kind": rule.kind, "confidence": rule.confidence, "os": os_of(rule, match, matched),
-                "evidence": out_evidence, "by": "admin"}
+        return _with_type_os({"kind": rule.kind, "confidence": rule.confidence, "os": os_of(rule, match, matched),
+                              "evidence": out_evidence, "by": "admin"}, evidence)
     if not votes:
-        return {"kind": "unknown", "confidence": "low", "os": None, "evidence": out_evidence, "by": None}
+        return _with_type_os({"kind": "unknown", "confidence": "low", "os": None, "evidence": out_evidence, "by": None}, evidence)
     kind = sorted(votes, key=lambda k: (-votes[k], SPECIFIC.index(k)))[0]
     score = min(votes[kind], 3)
     level = LEVEL[score]
     if any(other != kind and votes[other] >= votes[kind] for other in votes):
         level = LEVEL[max(1, score - 1)]
     best = next(((r, m) for r, _, m in sorted(matched, key=lambda x: -WEIGHT[x[0].confidence]) if r.kind == kind and r.os_name), None)
-    return {"kind": kind, "confidence": level, "os": os_of(best[0], best[1], matched) if best else None,
-            "evidence": out_evidence, "by": "rules"}
+    return _with_type_os({"kind": kind, "confidence": level, "os": os_of(best[0], best[1], matched) if best else None,
+                          "evidence": out_evidence, "by": "rules"}, evidence)
+
+
+def _with_type_os(result: dict, evidence: list[dict]) -> dict:
+    """The type and the OS family next to the kind: "type", "osFamily" {family, confidence, evidence}"""
+    result["type"] = type_of(result["kind"], result["os"], evidence)
+    result["osFamily"] = os_family_of(evidence, result["os"])
+    return result
 
 
 def weight_name(rule: Rule, item: dict) -> str:
@@ -354,9 +452,10 @@ def os_of(rule: Rule, match: re.Match, matched) -> dict | None:
 # --- the background classification --------------------------------------------------------------------------------
 
 # xmin: the row's version as read; the result is written only if the row is still that version (see classify_pending)
-HOST_FIELDS = "id, xmin::text AS xmin, source, mac, ip, os_name, details, NULL::text AS manufacturer, NULL::text AS model"
+HOST_FIELDS = ("id, xmin::text AS xmin, source, mac, ip, os_name, details, NULL::text AS manufacturer, NULL::text AS model, "
+               "hostname, fqdn")
 PXE_FIELDS = ("id, xmin::text AS xmin, 'pxe' AS source, lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) AS mac, "
-              "ip_address AS ip, NULL::text AS os_name, '{}'::jsonb AS details, manufacturer, model")
+              "ip_address AS ip, NULL::text AS os_name, '{}'::jsonb AS details, manufacturer, model, hostname, NULL::text AS fqdn")
 
 
 def classify_rows(rows: list[dict], rules: list[Rule]) -> dict:
@@ -369,7 +468,7 @@ def classify_rows(rows: list[dict], rules: list[Rule]) -> dict:
         for key in (("mac", row["mac"]), ("ip", row["ip"])):
             if key[1]:
                 by_key.setdefault(key, []).append(row)
-    results = {"host": ([], [], [], [], []), "pxe": ([], [], [], [], [])}
+    results = {"host": ([], [], [], [], [], [], [], []), "pxe": ([], [], [], [], [], [], [], [])}
     for row in rows:
         group = {id(row): row}
         for key in (("mac", row["mac"]), ("ip", row["ip"])):
@@ -384,7 +483,10 @@ def classify_rows(rows: list[dict], rules: list[Rule]) -> dict:
                     seen.add((item["type"], item["value"]))
                     items.append(item)
         result = classify(items, rules)
-        ids, kinds, levels, docs, xmins = results[row["table"]]
+        ids, kinds, levels, docs, xmins, types, families, os_levels = results[row["table"]]
+        types.append(result["type"])
+        families.append(result["osFamily"]["family"])
+        os_levels.append(result["osFamily"]["confidence"])
         ids.append(row["id"])
         kinds.append(result["kind"])
         levels.append(result["confidence"])
@@ -421,16 +523,18 @@ async def classify_pending(pool, limit: int = BATCH) -> int:
                 " OR ip_address = ANY($2::text[]) LIMIT $3", macs, ips, LINKED_MAX)]
         rows = {(r["table"], r["id"]): r for r in linked + due}
         results = await asyncio.to_thread(classify_rows, list(rows.values()), rules)
-        for table, (ids, kinds, levels, docs, xmins) in results.items():
+        for table, (ids, kinds, levels, docs, xmins, types, families, os_levels) in results.items():
             if not ids:
                 continue
             name = "discovery_hosts" if table == "host" else "discovered_systems"
             await conn.execute(f"""
-                UPDATE {name} t SET kind = u.kind, kind_confidence = u.level, classification = u.doc::jsonb, class_version = $5
-                  FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[]) AS u(id, kind, level, doc, xmin)
+                UPDATE {name} t SET kind = u.kind, kind_confidence = u.level, classification = u.doc::jsonb, class_version = $5,
+                       device_type = u.type, os_family = u.family, os_confidence = u.os_level
+                  FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[], $7::text[], $8::text[], $9::text[])
+                       AS u(id, kind, level, doc, xmin, type, family, os_level)
                  WHERE t.id = u.id AND t.xmin::text = u.xmin
                    AND (SELECT version FROM discovery_classification_state WHERE id) = $5""",
-                ids, kinds, levels, docs, version, xmins)
+                ids, kinds, levels, docs, version, xmins, types, families, os_levels)
         return len(rows)
 
 

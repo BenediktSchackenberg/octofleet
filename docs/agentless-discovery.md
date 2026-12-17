@@ -42,8 +42,18 @@ PTR name), the members and history only for the rows of the page.
   unknown),
   with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
   **Add rule from this**.
-- **Filters**: source, kind, operating system, OU, search (name, IP or MAC in any notation), ignored rows, stale AD
-  entries. The filters are kept in the URL. The OU column shows the OU path (*Units/Workstations*), the full
+- **Type and OS** are two separate things, each with its confidence: the **type** says what the device is (virtual
+  machine, PC / notebook, server, storage, switch / network, printer, BMC, hypervisor, appliance, cluster, unknown),
+  the **OS** which operating system it runs (Windows, Linux, other, unknown). A Linux VM is type *Virtual machine*, OS
+  *Linux*. The OS comes from the SSH banner (the distribution's OpenSSH package: `Debian-2+deb12u3`, `Ubuntu-3ubuntu13`;
+  a bare `Debian-7` is a Debian release before its first update or Debian-based firmware: *medium*), AD's
+  operatingSystem (*high*), WinRM answering (*medium*), the host or reverse DNS name (`srv-debian13-01`,
+  `wks-042`: *low*, a hint) and, where a method records it, the IP TTL (64 Linux/Unix, 128 Windows: *low*). Hovering
+  the *OS* line in the Kind column lists the evidence. Both are stored on the row (indexed) when it is classified;
+  rows classified before this are classified again once, in the background.
+- **Filters**: source, type, OS, OS name (text, AD's operatingSystem), OU, search (name, IP or MAC in any
+  notation), ignored rows, stale AD entries. The filters are kept in the URL; an older link `?kind=linux` opens the
+  list filtered by OS *Linux* (`kind=computer`: type *PC / notebook*). API: `GET /api/v1/discovered?device_type=vm&os_family=linux`. The OU column shows the OU path (*Units/Workstations*), the full
   distinguished name on hover; the OU filter matches any part of it.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
   *ignored*.

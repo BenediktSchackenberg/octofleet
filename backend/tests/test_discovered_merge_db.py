@@ -54,7 +54,8 @@ class DeviceRows(unittest.IsolatedAsyncioTestCase):
                 '{"ptr": {"name": "%s"}}' % ptr if ptr else "{}")
 
     async def listing(self, **kwargs):
-        args = dict(source=None, os_name=None, ou=None, search=None, kind=None, include_ignored=False,
+        args = dict(source=None, os_name=None, ou=None, search=None, kind=None, device_type=None, os_family=None,
+                    include_ignored=False,
                     include_stale=False, limit=200, offset=0)
         args.update(kwargs)
         return await discovered.list_discovered(**args, db=self.pool, _user=None)
@@ -132,3 +133,22 @@ class DeviceRows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.listing())["total"], 0)
         await discovered.ignore_row("host", lead, discovered.IgnoreBody(ignored=False), self.pool, self.user)
         self.assertEqual((await self.listing())["total"], 1)
+
+    async def test_the_linux_filter_finds_a_linux_vm(self):
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac, ip, last_seen, details) VALUES
+                ('probe:10.0.0.41', 'probe', '005056000041', '10.0.0.41', now(),
+                 '{"ssh": {"status": "banner", "banner": "SSH-2.0-OpenSSH_10.0p2 Debian-7"}}'::jsonb),
+                ('ad:w42', 'ad', NULL, NULL, now(), '{}'::jsonb)""")
+            await conn.execute("""UPDATE discovery_hosts SET hostname = 'WKS-42', os_name = 'Windows 11 Pro', source_id = $1,
+                                         last_logon = now(), pwd_last_set = now() WHERE identity_key = 'ad:w42'""", self.source)
+        while await discovery_classify.classify_pending(self.pool):
+            pass
+        vm = (await self.listing(os_family="linux"))["rows"]
+        self.assertEqual([(r["ip"], r["device_type"], r["os_family"], r["os_confidence"]) for r in vm],
+                         [("10.0.0.41", "vm", "linux", "medium")])
+        self.assertEqual([r["ip"] for r in (await self.listing(kind="linux"))["rows"]], ["10.0.0.41"])  # old URLs
+        self.assertEqual([r["ip"] for r in (await self.listing(device_type="vm"))["rows"]], ["10.0.0.41"])
+        self.assertEqual([r["hostname"] for r in (await self.listing(os_family="windows", device_type="pc"))["rows"]], ["WKS-42"])
+        page = await self.listing(os_family="unknown")
+        self.assertEqual(page["total"], 0)

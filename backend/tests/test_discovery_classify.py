@@ -169,7 +169,7 @@ def test_the_worker_classifies_due_rows_with_their_linked_rows(monkeypatch):
     assert asyncio.run(dc.classify_pending(Pool(hosts))) == 2
     pool = Pool(hosts)
     asyncio.run(dc.classify_pending(pool))
-    ids, kinds, levels, docs, version, xmins = pool.writes[0]
+    ids, kinds, levels, docs, version, xmins = pool.writes[0][:6]
     assert ids == ["b", "a"] or ids == ["a", "b"]
     assert set(kinds) == {"bmc"} and version == 7  # the neighbor row learned the probe row's banner
     assert sorted(xmins) == ["100", "101"]  # written only if the rows are still as read

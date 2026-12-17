@@ -7937,7 +7937,32 @@
       "other": "{state} {time}",
       "node_deleted": "Agent entfernt {date} (Node gelöscht)",
       "uninstalled": "Agent entfernt {date} (deinstalliert)"
-    }
+    },
+    "type": "Typ",
+    "allTypes": "Alle Typen",
+    "osFamily": "BS",
+    "allOs": "Alle Betriebssysteme",
+    "osName": "BS-Name",
+    "types": {
+      "vm": "Virtuelle Maschine",
+      "pc": "PC / Notebook",
+      "server": "Server",
+      "storage": "Speicher",
+      "switch": "Switch / Netzwerk",
+      "printer": "Drucker",
+      "bmc": "BMC",
+      "hypervisor": "Hypervisor",
+      "appliance": "Appliance",
+      "cluster": "Cluster",
+      "unknown": "Unbekannt"
+    },
+    "osFamilies": {
+      "windows": "Windows",
+      "linux": "Linux",
+      "other": "Andere",
+      "unknown": "Unbekannt"
+    },
+    "osLine": "BS: {family} ({confidence})"
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

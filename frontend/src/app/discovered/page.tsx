@@ -19,7 +19,7 @@ import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { PushHistory, PushState, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
-import { KINDS } from "@/components/discovery/kinds";
+import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -39,8 +39,10 @@ export type DiscoveredRow = {
   ignored_rule: { id: string; name: string } | null;
   eol: Eol | null;
   kind: string | null; kind_confidence: string | null;
+  device_type?: string | null; os_family?: string | null; os_confidence?: string | null;
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
-    evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
+    evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[];
+    osFamily?: { family: string; confidence: string; evidence: { type: string; value: string; why: string }[] } } | null;
 };
 
 const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
@@ -49,9 +51,9 @@ type Account = { id: string; name: string; kind: string };
 
 const PAGE = 50;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
-const FILTER_KEYS = ["source", "kind", "os", "ou", "search"] as const;
+const FILTER_KEYS = ["source", "type", "os", "osName", "ou", "search"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { ignored: boolean; stale: boolean };
-const EMPTY: Filters = { source: "", kind: "", os: "", ou: "", search: "", ignored: false, stale: false };
+const EMPTY: Filters = { source: "", type: "", os: "", osName: "", ou: "", search: "", ignored: false, stale: false };
 
 /** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
@@ -59,7 +61,13 @@ const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
 /** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list. */
 function readFilters(): Filters {
   const params = new URLSearchParams(window.location.search);
-  return { source: params.get("source") ?? "", kind: params.get("kind") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
+  // older links: ?kind=linux / windows is the OS, another kind the type; ?os=<text> was the OS name filter
+  const kind = params.get("kind") ?? "";
+  const os = params.get("os") ?? "";
+  const family = (OS_FAMILIES as readonly string[]).includes(os) ? os : (kind === "linux" || kind === "windows" ? kind : "");
+  const type = params.get("type") ?? (kind && kind !== "linux" && kind !== "windows" ? (kind === "computer" ? "pc" : kind) : "");
+  return { source: params.get("source") ?? "", type: (TYPES as readonly string[]).includes(type) ? type : "", os: family,
+    osName: params.get("osName") ?? (os && !(OS_FAMILIES as readonly string[]).includes(os) ? os : ""), ou: params.get("ou") ?? "",
     search: params.get("search") ?? "", ignored: params.get("ignored") === "1", stale: params.get("stale") === "1" };
 }
 
@@ -88,8 +96,9 @@ export default function DiscoveredPage() {
     if (!filters) return;
     const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
     if (filters.source) params.set("source", filters.source);
-    if (filters.kind) params.set("kind", filters.kind);
-    if (filters.os) params.set("os_name", filters.os);
+    if (filters.type) params.set("device_type", filters.type);
+    if (filters.os) params.set("os_family", filters.os);
+    if (filters.osName) params.set("os_name", filters.osName);
     if (filters.ou) params.set("ou", filters.ou);
     if (filters.search) params.set("search", filters.search);
     if (filters.ignored) params.set("include_ignored", "true");
@@ -174,15 +183,20 @@ export default function DiscoveredPage() {
           <option value="">{d("allSources")}</option>
           {SOURCES.map((s) => <option key={s} value={s}>{d(`sources.${s}`)}</option>)}
         </select>
-        <select aria-label={d("kind")} className={SELECT_FIELD} value={f.kind} onChange={(ev) => update({ kind: ev.target.value })}
-          data-testid="discovered-kind">
-          <option value="">{d("allKinds")}</option>
-          {KINDS.map((k) => <option key={k} value={k}>{d(`kinds.${k}`)}</option>)}
+        <select aria-label={d("type")} className={SELECT_FIELD} value={f.type} onChange={(ev) => update({ type: ev.target.value })}
+          data-testid="discovered-type">
+          <option value="">{d("allTypes")}</option>
+          {TYPES.map((k) => <option key={k} value={k}>{d(`types.${k}`)}</option>)}
+        </select>
+        <select aria-label={d("osFamily")} className={SELECT_FIELD} value={f.os} onChange={(ev) => update({ os: ev.target.value })}
+          data-testid="discovered-os">
+          <option value="">{d("allOs")}</option>
+          {OS_FAMILIES.map((k) => <option key={k} value={k}>{d(`osFamilies.${k}`)}</option>)}
         </select>
         {/* text filters with a visible label and an "e.g." example, so an empty field never looks like a filter */}
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("os")}
-          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={f.os}
-            onChange={(ev) => update({ os: ev.target.value })} /></label>
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={f.osName}
+            onChange={(ev) => update({ osName: ev.target.value })} /></label>
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("ou")}
           <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={f.ou}
             onChange={(ev) => update({ ou: ev.target.value })} /></label>
@@ -295,6 +309,10 @@ function KindCell({ row }: { row: DiscoveredRow }) {
         {c.by === "admin" && <span className="text-muted-foreground"> - {d("byAdminRule")}</span>}</div>
       {decided.length > 0 && <div className="text-muted-foreground" data-testid="discovered-kind-evidence">
         {decided.map((e) => e.rules!.filter((r) => r.kind === c.kind).map((r) => r.name).join(", ")).join("; ")}</div>}
+      {c.osFamily && c.osFamily.family !== "unknown" && <div data-testid="discovered-os-line"
+        title={c.osFamily.evidence.map((e) => `${e.why}: ${e.value}`).join("\n")}>
+        {d("osLine", { family: d(`osFamilies.${c.osFamily.family}`), confidence: d(`confidence.${c.osFamily.confidence}`) })}
+        {c.osFamily.evidence[0] && <span className="text-muted-foreground"> - {c.osFamily.evidence[0].why}</span>}</div>}
       {c.kind === "unknown" && raw && (
         <Link className="underline hover:text-foreground" data-testid="discovered-add-rule"
           href={`/settings/discovery?ruleEvidence=${encodeURIComponent(raw.type)}&ruleValue=${encodeURIComponent(raw.value)}#discovery-rules`}>

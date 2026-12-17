@@ -563,3 +563,33 @@ test('one row per device: the other rows are listed as members, and the install 
   await expect(shown.getByTestId('discovered-push-history')).toHaveText(/^Installed .+ - agent removed .+ \(node deleted\)$/);
   await expect(page.locator('[data-testid^="discovered-row-"]')).toHaveCount(1);
 });
+
+test('discovered: Type and OS are two filters; an old ?kind=linux link filters by OS, a Linux VM shows its OS', async ({ page }) => {
+  const asked: string[] = [];
+  const vm = { ...row, push: null, kind: 'vm', device_type: 'vm', os_family: 'linux', os_confidence: 'medium',
+    classification: { kind: 'vm', confidence: 'high', by: 'rules', os: null, type: 'vm', evidence: [
+      { type: 'mac_prefix', value: '005056', rules: [{ name: 'VMware virtual NIC', kind: 'vm', origin: 'shipped' }] },
+      { type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_10.0p2 Debian-7' }],
+      osFamily: { family: 'linux', confidence: 'medium', evidence: [{ type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_10.0p2 Debian-7',
+        why: 'Debian OpenSSH package (a Debian release before its first update, or Debian-based firmware)' }] } } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    asked.push(new URL(route.request().url()).search);
+    return json(route, { rows: [vm], total: 1 });
+  });
+  await page.goto('/discovered?kind=linux&os=Debian');
+  await expect(page.getByTestId('discovered-os')).toHaveValue('linux');
+  await expect(page.getByTestId('discovered-type')).toHaveValue('');
+  await expect(page.getByPlaceholder(/e\.g\./).first()).toBeVisible();
+  await expect.poll(() => asked.at(-1)).toContain('os_family=linux');
+  expect(asked.at(-1)).toContain('os_name=Debian');
+  expect(asked.at(-1)).not.toContain('kind=');
+  const cell = page.getByTestId(`discovered-row-${vm.key}`).getByTestId('discovered-kind-cell');
+  await expect(cell).toContainText('Virtual machine high');
+  await expect(cell.getByTestId('discovered-os-line')).toHaveText(/^OS: Linux \(medium\) - Debian OpenSSH package/);
+  await page.getByTestId('discovered-type').selectOption('vm');
+  await expect.poll(() => asked.at(-1)).toContain('device_type=vm');
+  await expect(page).toHaveURL(/type=vm/);
+  await expect(page).toHaveURL(/os=linux/);
+  await page.goto('/discovered?kind=computer');
+  await expect(page.getByTestId('discovered-type')).toHaveValue('pc');
+});

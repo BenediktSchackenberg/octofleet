@@ -103,7 +103,7 @@ ROWS = f"""
     SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
            h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored, h.details,
            {STALE} AS stale, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
-           h.kind, h.kind_confidence, h.classification
+           h.kind, h.kind_confidence, h.classification, h.device_type, h.os_family, h.os_confidence
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.hostname', 'h.mac', 'h.ip')}
@@ -112,7 +112,8 @@ ROWS = f"""
     UNION ALL
     SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
-           false, ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification
+           false, ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification,
+           ds.device_type, ds.os_family, ds.os_confidence
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'ds.hostname', PXE_MAC, 'ds.ip_address')}
        AND NOT {discovered_merge.PXE_COVERED.format(mac=PXE_MAC)}
@@ -140,17 +141,22 @@ def rows_sql(with_rules: bool) -> str:
     return f"""SELECT r.origin, r.id, r.source, r.source_id, r.object_guid, r.hostname, r.fqdn, r.mac, r.ip, r.os_name,
                       r.ou, r.last_logon, r.pwd_last_set, r.first_seen, r.last_seen,
                       r.ignored OR m.rule IS NOT NULL AS ignored, r.details, r.stale, r.pxe_status, r.manufacturer,
-                      r.model, r.kind, r.kind_confidence, r.classification, m.rule AS ignored_rule
+                      r.model, r.kind, r.kind_confidence, r.classification, r.device_type, r.os_family, r.os_confidence,
+                      m.rule AS ignored_rule
                  FROM ({ROWS}) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
 
 
-def filters(source, os_name, ou, search, kind=None) -> str:
+def filters(source, os_name, ou, search, kind=None, device_type=None, os_family=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything)"""
     conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
     if source:
         conditions.append("r.source = @source")
     if kind:
         conditions.append("COALESCE(r.kind, 'unknown') = @kind")
+    if device_type:
+        conditions.append("COALESCE(r.device_type, 'unknown') = @device_type")
+    if os_family:
+        conditions.append("COALESCE(r.os_family, 'unknown') = @os_family")
     if os_name:
         conditions.append("r.os_name ILIKE '%' || @os || '%'")
     if ou:
@@ -219,6 +225,7 @@ def row_out(row) -> dict:
 @router.get("/discovered")
 async def list_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
                           search: str | None = None, kind: str | None = None,
+                          device_type: str | None = None, os_family: str | None = None,
                           include_ignored: bool = False, include_stale: bool = False,
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                           db: asyncpg.Pool = Depends(get_db),
@@ -228,13 +235,21 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
         raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
     if kind and kind not in discovery_classify.KINDS:
         raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if kind in ("linux", "windows") and not os_family:
+        # "linux"/"windows" are an operating system, not a type: the OS filter (a Linux VM is kind vm)
+        kind, os_family = None, kind
+    if device_type and device_type not in discovery_classify.TYPES:
+        raise HTTPException(400, f"device_type: one of {', '.join(discovery_classify.TYPES)}")
+    if os_family and os_family not in discovery_classify.OS_FAMILIES:
+        raise HTTPException(400, f"os_family: one of {', '.join(discovery_classify.OS_FAMILIES)}")
     values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind,
+              "device_type": device_type, "os_family": os_family,
               # a MAC in any notation (aa:bb.., AA-BB.., aabb..); a search with a dot is a name or an address
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               **discovered_merge.search_values(search),
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset}
-    where = filters(source, os_name, ou, search, kind)
+    where = filters(source, os_name, ou, search, kind, device_type, os_family)
     async with db.acquire() as conn:
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
     ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
