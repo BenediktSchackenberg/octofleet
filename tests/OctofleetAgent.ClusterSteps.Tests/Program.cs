@@ -399,6 +399,30 @@ var poller = File.ReadAllText(Path.Combine(repo, "src/OctofleetAgent.Service/Job
 Assert(poller.IndexOf("ExecuteClusterStepAsync(baseUrl, job, ct)", StringComparison.Ordinal) is > 0 and var at
     && at < poller.IndexOf("job.PreScript", StringComparison.Ordinal) && poller.Contains("RestartCaller.ClusterRun, _clusterRunLogger, out _, permit)"),
     "JobPoller: cluster_step before any pre/post script; its restart goes through the guard with the permit");
+Assert(poller.Split("await ReportClusterResultAsync(baseUrl, result, ct);").Length == 3,
+    "JobPoller: the results of cluster pretend and step jobs are sent again while the server is away");
+
+// === the server away (a restart, the live migration of its VM): the result is sent again, bounded ===
+async Task<(bool Sent, int Tries, List<TimeSpan> Pauses, List<string> Lines)> Send(params int?[] answers)
+{
+    var tries = 0;
+    var pauses = new List<TimeSpan>();
+    var lines = new List<string>();
+    var sent = await ClusterResultRetry.SendAsync(() => Task.FromResult(answers[Math.Min(tries++, answers.Length - 1)]),
+        (p, _) => { pauses.Add(p); return Task.CompletedTask; }, lines.Add, CancellationToken.None);
+    return (sent, tries, pauses, lines);
+}
+var away = await Send(null, null, 502, 503, 200);
+Assert(away.Sent && away.Tries == 5 && away.Pauses.Select(p => (int)p.TotalSeconds).SequenceEqual(new[] { 5, 10, 20, 30 })
+    && away.Lines.Last() == "result sent on try 5", "no answer, 502, 503, then 200: sent on the 5th try, pauses 5/10/20/30 s");
+var refusedResult = await Send(404);
+Assert(!refusedResult.Sent && refusedResult.Tries == 1 && refusedResult.Lines.Single().Contains("not sent again"), "a 404: final, not sent again");
+var lost = await Send(new int?[] { null });
+Assert(!lost.Sent && lost.Tries == ClusterResultRetry.Pauses.Length + 1 && lost.Pauses.Sum(p => p.TotalSeconds) == 1025
+    && lost.Lines.Last().Contains("given up"), "the server away for good: 11 tries over 17 min, then given up (the run's time limit stops it)");
+Assert(ClusterResultRetry.Again(429) && ClusterResultRetry.Again(408) && !ClusterResultRetry.Again(400) && !ClusterResultRetry.Again(401),
+    "429 and 408 again; 400 and 401 not");
+
 var restartSource = File.ReadAllText(Path.Combine(repo, "src/OctofleetAgent.Service/SystemRestart.cs"));
 Assert(restartSource.Contains("if (RefusedOnCluster(caller, logger, permit) is { } refusal)"), "SystemRestart asks the guard with the permit right before the call");
 

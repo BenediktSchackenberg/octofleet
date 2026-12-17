@@ -309,7 +309,7 @@ public class JobPoller : BackgroundService
         result.CompletedAt = DateTime.UtcNow;
         _logger.LogInformation("Cluster run {RunId}: pretend job {InstanceId} for {Node} done ({Result})",
             report.RunId, job.InstanceId, report.Node, report.Error ?? (report.StopStep == null ? "would run every step" : $"would stop at {report.StopStep}"));
-        await ReportJobResultAsync(baseUrl, result, ct);
+        await ReportClusterResultAsync(baseUrl, result, ct);
     }
 
     private async Task ExecuteClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct)
@@ -338,7 +338,7 @@ public class JobPoller : BackgroundService
         result.CompletedAt = DateTime.UtcNow;
         _logger.LogInformation("Cluster run {RunId}: step {Step} on {Node} (job {InstanceId}): {Result} - {Reason}",
             step.RunId, step.Step, step.Node, job.InstanceId, step.Result, step.Reason);
-        await ReportJobResultAsync(baseUrl, result, CancellationToken.None);
+        await ReportClusterResultAsync(baseUrl, result, ct);
     }
 
     // E3-08: Helper for executing inline script content
@@ -957,7 +957,17 @@ if ($svc) {{
         }
     }
 
-    private async Task ReportJobResultAsync(string baseUrl, JobResult result, CancellationToken ct)
+    private async Task ReportJobResultAsync(string baseUrl, JobResult result, CancellationToken ct) =>
+        await SendJobResultAsync(baseUrl, result, ct);
+
+    /// <summary>A cluster run's result: sent again while the server is away (ClusterResultRetry)</summary>
+    private async Task ReportClusterResultAsync(string baseUrl, JobResult result, CancellationToken ct) =>
+        await Cluster.Run.ClusterResultRetry.SendAsync(() => SendJobResultAsync(baseUrl, result, CancellationToken.None),
+            (pause, token) => Task.Delay(pause, token),
+            line => _clusterRunLogger.LogWarning("Job {InstanceId}: {Line}", result.InstanceId, line), ct);
+
+    /// <summary>The HTTP status of the answer, null when there was none</summary>
+    private async Task<int?> SendJobResultAsync(string baseUrl, JobResult result, CancellationToken ct)
     {
         var url = $"{baseUrl}/api/v1/jobs/instances/{result.InstanceId}/result";
         
@@ -984,10 +994,12 @@ if ($svc) {{
                 _logger.LogInformation("Job result reported: {InstanceId} (success: {Success})", 
                     result.InstanceId, result.Success);
             }
+            return (int)response.StatusCode;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error reporting job result for {InstanceId}", result.InstanceId);
+            return null;
         }
     }
 
