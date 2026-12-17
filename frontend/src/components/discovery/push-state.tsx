@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -41,8 +41,10 @@ export function usePushPolling(jobs: (PushJob | null | undefined)[], reload: () 
  * (the internal step only on hover), the attempt, the error, and the two actions it may need - approve the SSH host
  * key (in a dialog: the fingerprint typed or pasted from the target, exactly) or retry now.
  */
-export function PushState({ job, canPush, onChanged, target, openApproval = false }: {
+export function PushState({ job, canPush, onChanged, target, openApproval = false, removed = null }: {
   job: PushJob; canPush: boolean; onChanged: () => void | Promise<void>; target?: string;
+  /** What became of the agent this job installed (the device's newest history item): its state comes first */
+  removed?: AgentRemoval | null;
   /** Open the approval dialog right away (a link from the bell, the Tasks page or an event) */
   openApproval?: boolean;
 }) {
@@ -56,6 +58,15 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   const retry = async () => {
     if (await apiClient.post(`/client-push/jobs/${job.id}/retry`, {})) await onChanged();
   };
+  // installed, then the agent removed: the device's state is the removal ("Agent removed on the device 17.12 14:40"),
+  // the install a line under it
+  if (job.status === "succeeded" && removed)
+    return (
+      <div data-testid={`push-state-${job.id}`} className="space-y-1">
+        <div data-testid="push-state-text"><StateText tone="warn">{d(`push.gone.${removed.how}`, { time: formatDateTime(removed.at) })}</StateText></div>
+        {job.updated_at && <div className="text-muted-foreground">{d("history.installed", { time: formatDateTime(job.updated_at) })}</div>}
+      </div>
+    );
   return (
     <div data-testid={`push-state-${job.id}`} className="space-y-1">
       <div title={job.step} data-testid="push-state-text"><StateText tone={TONE[job.status]}>{state}</StateText>
@@ -84,30 +95,36 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   );
 }
 
+/** What became of an installed agent: removed on the device (its goodbye), uninstalled from the console, node deleted */
+export type AgentRemoval = { at: string; how: "node_deleted" | "uninstalled" | "removed_on_device" };
+
 /** One install job of a device (any of its rows), and what became of its agent (discovered_merge.HISTORY_OF) */
 export type PushHistoryItem = { id: string; status: string; step: string; createdAt: string; updatedAt: string;
-  error: string | null; removed: { at: string; how: "node_deleted" | "uninstalled" } | null };
+  error: string | null; removed: AgentRemoval | null };
 
 /**
- * The install history of a device - every job of every row the device has, newest first: "Installed 16.12 21:03 -
- * agent removed 17.12 (node deleted)", "Failed 15.12 08:06". The newest job is the state above it, so it is listed
- * here only when its agent was removed since.
+ * The earlier installs of a device - every job of every row the device has but the newest, which is the state above
+ * it (PushState, with its removal): folded as "4 earlier installs", each on hover and when opened with what became of
+ * its agent - "Installed 17.12 14:30 - agent removed on the device 17.12 14:40", "Failed 15.12 08:06".
  */
 export function PushHistory({ items }: { items: PushHistoryItem[] }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
-  const shown = items.filter((item, index) => index > 0 || item.removed);
-  if (!shown.length) return null;
+  const earlier = items.slice(1);
+  if (!earlier.length) return null;
+  const line = (item: PushHistoryItem) =>
+    (item.status === "succeeded" ? d("history.installed", { time: formatDateTime(item.updatedAt) })
+      : d("history.other", { state: PUSH_STATES.includes(item.status) ? d(`push.${item.status}`) : item.status,
+        time: formatDateTime(item.updatedAt) }))
+    + (item.removed ? ` - ${d(`history.${item.removed.how}`, { date: formatDateTime(item.removed.at) })}` : "");
+  const lines = earlier.map(line);
   return (
-    <ul className="mt-1 space-y-0.5 text-muted-foreground" data-testid="discovered-push-history">
-      {shown.map((item) => (
-        <li key={item.id}>
-          {item.status === "succeeded" ? d("history.installed", { time: formatDateTime(item.updatedAt) })
-            : d("history.other", { state: PUSH_STATES.includes(item.status) ? d(`push.${item.status}`) : item.status,
-              time: formatDateTime(item.updatedAt) })}
-          {item.removed && ` - ${d(`history.${item.removed.how}`, { date: formatDate(item.removed.at) })}`}
-        </li>
-      ))}
-    </ul>
+    <details className="mt-1 text-muted-foreground" data-testid="discovered-push-history">
+      <summary className="cursor-pointer hover:text-foreground" title={lines.join("\n")}>
+        {earlier.length === 1 ? d("history.earlierOne") : d("history.earlier", { n: earlier.length })}</summary>
+      <ul className="mt-1 space-y-0.5">
+        {earlier.map((item, index) => <li key={item.id}>{lines[index]}</li>)}
+      </ul>
+    </details>
   );
 }

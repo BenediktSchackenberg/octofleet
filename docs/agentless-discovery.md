@@ -31,9 +31,13 @@ The device's row is led by the strongest source - **AD > manual > neighbor > pro
 as *Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:21* (a member ignored on its own says *ignored there*). The
 list, its total, the filters, the search (a member's whole MAC or address finds the device) and the CSV all read
 this one definition. **Ignore** and **Restore** act on the device: every member, PXE rows of its MACs included.
-The install state is the newest job of any member, and below it the earlier jobs: *Installed 16.12.2026 21:05 -
-agent removed 17.12.2026 (node deleted)* - the node an installation ended in is kept with the job, and the node's
-deletion or uninstall in the audit log names when. Each join is one indexed lookup per row (MAC, address, FQDN,
+The install state is the newest job of any member - the latest state first: when that install's agent was removed
+since, the state is the removal (*Agent removed on the device 17.12.2026 14:40*, *Agent uninstalled ...*, *Node
+deleted ...*) with *Installed ...* under it. The earlier jobs are folded as *4 earlier installs* (each on hover and
+when opened): *Installed 16.12.2026 21:05 - agent removed on the device 17.12.2026 14:40*. The node an installation
+ended in is kept with the job; its first removal after the job (the agent's goodbye, an uninstall from the console
+or the node's deletion, in the audit log) names when - so a device installed and removed several times lists each
+removal at its own install. Up to 10 jobs per device. Each join is one indexed lookup per row (MAC, address, FQDN,
 PTR name), the members and history only for the rows of the page.
 
 - **Kind** (Linux, Windows, storage, appliance, switch/network, printer, BMC, hypervisor, virtual machine, computer,

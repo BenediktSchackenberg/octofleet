@@ -593,13 +593,19 @@ test('discovered: the OU column shows the OU path with the full DN on hover; tex
 
 
 test('one row per device: the other rows are listed as members, and the install history of all of them', async ({ page }) => {
-  const device = { ...row, source: 'manual', sources: ['manual', 'neighbor', 'probe'], push: null,
+  // installed twice, the agent removed after each: the state is the newest removal, the earlier install is folded
+  const newest = { id: '00000000-0000-0000-0000-0000000000f8', status: 'succeeded', step: 'agent_online', createdAt: '2026-12-17T13:30:00Z',
+    updatedAt: '2026-12-17T13:32:00Z', error: null, removed: { at: '2026-12-17T13:40:00Z', how: 'removed_on_device' } };
+  const device = { ...row, source: 'manual', sources: ['manual', 'neighbor', 'probe'],
+    push: { id: newest.id, status: 'succeeded', step: 'agent_online', attempt: 1, error: null, host_fingerprint: null,
+      transport: 'ssh', updated_at: newest.updatedAt },
+    agent_removed: { at: '2026-12-17T13:40:00Z', node: '00000000-0000-0000-0000-0000000000f9', hostname: 'srv-01' },
     members: [
       { origin: 'host', id: '00000000-0000-0000-0000-0000000000f5', source: 'neighbor', hostname: null, ip: '10.0.0.21',
         mac: '02a7000000f5', ignored: true },
       { origin: 'host', id: '00000000-0000-0000-0000-0000000000f6', source: 'probe', hostname: null, ip: '10.0.0.21', mac: null,
         ignored: false }],
-    history: [
+    history: [newest,
       { id: '00000000-0000-0000-0000-0000000000f7', status: 'succeeded', step: 'agent_online', createdAt: '2026-12-16T20:03:00Z',
         updatedAt: '2026-12-16T20:05:00Z', error: null, removed: { at: '2026-12-17T08:00:00Z', how: 'node_deleted' } }] };
   await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [device], total: 1 }));
@@ -608,7 +614,15 @@ test('one row per device: the other rows are listed as members, and the install 
   await expect(shown.getByTestId('discovered-source-badge')).toHaveText(['Manual', 'Neighbor', 'Probe']);
   await expect(shown.getByTestId('discovered-member')).toHaveText([
     'Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:f5 - ignored there', 'Also seen by Probe: 10.0.0.21']);
-  await expect(shown.getByTestId('discovered-push-history')).toHaveText(/^Installed .+ - agent removed .+ \(node deleted\)$/);
+  // the latest state first: the removal, the install under it - and said once (not again under the name)
+  await expect(shown.getByTestId('push-state-text')).toHaveText(/^Agent removed on the device .+$/);
+  await expect(shown.getByTestId('discovered-agent-removed')).toHaveCount(0);
+  const history = shown.getByTestId('discovered-push-history');
+  await expect(history.locator('summary')).toHaveText('1 earlier install');
+  await expect(history.locator('summary')).toHaveAttribute('title', /^Installed .+ - agent removed .+ \(node deleted\)$/);
+  await expect(history.locator('li')).toBeHidden();
+  await history.locator('summary').click();
+  await expect(history.locator('li')).toHaveText([/^Installed .+ - agent removed .+ \(node deleted\)$/]);
   await expect(page.locator('[data-testid^="discovered-row-"]')).toHaveCount(1);
 });
 

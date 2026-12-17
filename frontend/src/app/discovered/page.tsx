@@ -274,7 +274,8 @@ function DiscoveredList() {
                     {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
                   {(row.manufacturer || row.model) &&
                     <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
-                  {row.agent_removed && <div className="text-xs" data-testid="discovered-agent-removed">
+                  {/* the removal is the install state's first line when the device's newest install is the agent removed */}
+                  {row.agent_removed && !(row.push?.status === "succeeded" && row.history?.[0]?.removed) && <div className="text-xs" data-testid="discovered-agent-removed">
                     <StateText tone="warn">{t("discovery.presence.removed", { time: formatDateTime(row.agent_removed.at) })}</StateText></div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
@@ -308,7 +309,8 @@ function DiscoveredList() {
                   {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}
                 </TableCell>
                 <TableCell className="max-w-80 whitespace-normal text-xs">
-                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} target={name(row)} /> : <span className="text-muted-foreground">-</span>}
+                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} target={name(row)}
+                    removed={row.history?.[0]?.id === row.push.id ? row.history[0].removed : null} /> : <span className="text-muted-foreground">-</span>}
                   {row.history && <PushHistory items={row.history} />}
                 </TableCell>
                 <TableCell className="text-right">
