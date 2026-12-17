@@ -706,19 +706,32 @@ every trust decision in one table:
 | Host CA | an `@cert-authority` line, or a certified key a job pinned because the CA signed it |
 | Revoked | an `@revoked` line or a revoked key: refused everywhere |
 
-Each row shows the host or pattern (IPv4, IPv6, names, `*.example.com`; a hashed name stays hidden), the key type,
-the SHA256 fingerprint (**Copy**), the source, who added it and when, and when a push job last relied on it. The list
-is paged on the server (50 rows); the search finds a host, an address (an IPv6 address in any notation), a
-fingerprint or a user; filters by source and key type; sorted by date, last use or host.
+**One entry per key and host.** A key is pinned per name a Test or a job used, and an imported line names the hosts
+it lists - so one host often has several decisions: a Test against `srv-01`, a push to `srv-01.example.com`, a push
+to `192.0.2.96` and an imported line for `192.0.2.96`. The list shows them as **one entry** with every alias of the
+host (names first, then addresses) and every decision in it. Decisions are one entry only when they are about the
+**same key** and their names meet: the same name or address, the address the key was read at (each pin keeps the
+address its Test or job connected to), names the discovery data knows as one device (host name, FQDN, address, PTR
+name), or an imported line whose pattern (`*.example.com`, a hashed name) matches the other's names. **A shared key
+alone never joins two hosts:** cloned VMs with the same host key but other names and addresses stay separate
+entries - a search for the fingerprint shows all of them.
 
-- **Forget** - the host was reinstalled or got a new key on purpose: the decision is removed, and the next push to
-  that host asks for an approval again (unless an imported line or a host CA decides). Forgetting a revoked entry
-  takes the refusal back.
+Each entry shows the host and its aliases (IPv4, IPv6, names, `*.example.com`; a hashed name stays hidden), the key
+type, the SHA256 fingerprint (**Copy**), its sources, who added it and when, and when a push job last relied on it.
+The list is paged on the server (50 entries); the search finds an entry by any alias - a part of a name, an FQDN, an
+address (an IPv6 address in any notation) -, a fingerprint or a user; filters by source and key type; sorted by date,
+last use or host. Each change of a decision rebuilds the entries of its key only (one indexed read), so the page
+reads one table, sorted by its indexes.
+
+- **Forget** - the host was reinstalled or got a new key on purpose: the **whole entry** is removed - every pin and
+  imported line of that key for the host's aliases -, and the next push to the host asks for an approval again
+  (unless another imported line or a host CA decides). Forgetting a revoked entry takes the refusal back.
 - **Revoke** - the key must never be trusted again (a compromised host, a key that leaked, a retired image): it
-  becomes an `@revoked` entry for every host, its pins and host lines are removed, and a push that meets it stops
-  with *The SSH host key of ... was refused* (not retried). Revoking a host CA's key also removes the CA entry.
+  becomes an `@revoked` entry for every host, and every pin and host line with that key is removed - of this host
+  and of any other host that shares the key. A push that meets it stops with *The SSH host key of ... was refused*
+  (not retried). Revoking a host CA's key also removes the CA entry.
 
-Both work on one row or on the rows chosen (at most 500 at a time) after a confirm that names the count. They need
+Both work on one entry or on the entries chosen (at most 500 at a time) after a confirm. They need
 `nodes:push` (reading the list needs `settings:read`) and are audited as `client_push.forget_host_key` and
 `client_push.revoke_host_key` with the hosts and fingerprints.
 

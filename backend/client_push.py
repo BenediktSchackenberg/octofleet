@@ -275,7 +275,7 @@ async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool
                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
-            SELECT j.host_key, j.host_fingerprint, COALESCE(h.fqdn, h.ip, h.hostname) AS target
+            SELECT j.host_key, j.host_fingerprint, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ip
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
              WHERE j.id = $1 AND j.status = 'awaiting_host_key' FOR UPDATE OF j
         """, job_id)
@@ -283,13 +283,8 @@ async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool
             raise HTTPException(404, "Job is not waiting for a host key")
         if body.fingerprint != row["host_fingerprint"]:
             raise HTTPException(400, "Fingerprint mismatch")
-        await conn.execute("""
-            INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by)
-            VALUES ($1,$2,$3,$4)
-            ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key,
-                fingerprint = EXCLUDED.fingerprint, approved_by = EXCLUDED.approved_by,
-                approved_at = now()
-        """, row["target"], row["host_key"], row["host_fingerprint"], user.username)
+        await push_host_keys.store_pin(conn, row["target"], row["host_key"], row["host_fingerprint"], user.username,
+                                       row["ip"])
         await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now() WHERE id = $1", job_id)
         await log_audit(conn, user.id, "client_push.trust_host_key", "client_push_job", str(job_id),
                         {"fingerprint": body.fingerprint, "target": row["target"]})
@@ -328,7 +323,8 @@ async def approve_test_host_key(credential_id: UUID, body: TestHostKeyApproval, 
     if body.fingerprint.strip() != fingerprint:
         raise HTTPException(400, "Fingerprint mismatch: the host presents another key than the one typed")
     async with db.acquire() as conn, conn.transaction():
-        await pin_host_key(conn, target, public_key, user.username, user.id, "discovery_credential", str(credential_id))
+        await pin_host_key(conn, target, public_key, user.username, user.id, "discovery_credential", str(credential_id),
+                           decision.address)
     return {"approved": True, "fingerprint": fingerprint}
 
 
@@ -369,6 +365,8 @@ async def import_known_hosts(body: KnownHostsImport, db: asyncpg.Pool = Depends(
             """, entry["kind"], entry["hosts"], entry["key_type"], entry["key_base64"], entry["fingerprint"], user.username)
             if inserted:
                 added[entry["kind"]] += 1
+        # the new lines join the entries of the hosts they name (Trusted host keys)
+        await push_host_keys.regroup(conn, [entry["key_base64"] for entry in entries])
         await log_audit(conn, user.id, "client_push.known_hosts_import", "client_push", None,
                         {"added": added, "alreadyKnown": len(entries) - sum(added.values()), "skipped": len(skipped),
                          "caFingerprints": [e["fingerprint"] for e in entries if e["kind"] == "ca"][:20]})
@@ -380,9 +378,11 @@ async def import_known_hosts(body: KnownHostsImport, db: asyncpg.Pool = Depends(
 async def delete_known_host(entry_id: UUID, db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("nodes:push"))):
     async with db.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow("DELETE FROM client_push_known_hosts WHERE id = $1 RETURNING kind, fingerprint", entry_id)
+        row = await conn.fetchrow("DELETE FROM client_push_known_hosts WHERE id = $1 RETURNING kind, fingerprint, key_base64",
+                                  entry_id)
         if not row:
             raise HTTPException(404, "Entry not found")
+        await push_host_keys.regroup(conn, [row["key_base64"]])
         await log_audit(conn, user.id, "client_push.known_hosts_delete", "client_push", str(entry_id),
                         {"kind": row["kind"], "fingerprint": row["fingerprint"]})
     return {"status": "deleted"}
@@ -408,11 +408,8 @@ async def approve_known(db: asyncpg.Pool = Depends(get_db),
             verdict = push_trust.decide(applicable, job["host_key"])
             fingerprint = host_key_fingerprint(job["host_key"])
             if verdict == "approved":
-                await conn.execute("""
-                    INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by) VALUES ($1,$2,$3,$4)
-                    ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key,
-                        fingerprint = EXCLUDED.fingerprint, approved_by = EXCLUDED.approved_by, approved_at = now()
-                """, job["target"], job["host_key"], fingerprint, user.username)
+                # approved by the imported line (the approval's user is in the audit entry)
+                await push_host_keys.store_pin(conn, job["target"], job["host_key"], fingerprint, "known_hosts", job["ip"])
                 await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now(), updated_at = now() WHERE id = $1", job["id"])
                 await log_audit(conn, user.id, "client_push.trust_host_key", "client_push_job", str(job["id"]),
                                 {"target": job["target"], "fingerprint": fingerprint, "via": "known_hosts"})
@@ -624,7 +621,7 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                 return {"ok": False, "error": f"The SSH host key of {target} has not been approved yet",
                         "hostKey": {"target": target, "address": address, "fingerprint": fingerprint}}
             if via != "pinned":
-                await pin_host_key(conn, target, key, via, user.id, "discovery_credential", str(credential_id))
+                await pin_host_key(conn, target, key, via, user.id, "discovery_credential", str(credential_id), address)
             trusted = key
     try:
         login = login_of(dict(credential)) if credential["kind"] == "ssh" \
@@ -823,14 +820,11 @@ async def checked_in(conn, job):
     """, job["host_id"], job["created_at"], job["enrollment_token_id"])
 
 
-async def pin_host_key(conn, target: str, key: str, via: str, user_id, resource_type: str, resource_id: str) -> None:
-    """Pin `key` for `target` (approved by hand, by an imported line, a host CA, SSHFP or on first use), audited"""
-    await conn.execute("""
-        INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by)
-        VALUES ($1,$2,$3,$4)
-        ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key,
-            fingerprint = EXCLUDED.fingerprint, approved_by = EXCLUDED.approved_by, approved_at = now()
-    """, target, key, host_key_fingerprint(key), via[:200])
+async def pin_host_key(conn, target: str, key: str, via: str, user_id, resource_type: str, resource_id: str,
+                       address: str | None = None) -> None:
+    """Pin `key` for `target` (approved by hand, by an imported line, a host CA, SSHFP or on first use) with the
+    address it was read at - one entry on Trusted host keys with the host's other names -, audited"""
+    await push_host_keys.store_pin(conn, target, key, host_key_fingerprint(key), via, address)
     await log_audit(conn, user_id, "client_push.trust_host_key", resource_type, resource_id,
                     {"target": target, "fingerprint": host_key_fingerprint(key), "via": via})
 
@@ -845,7 +839,8 @@ async def host_key_verdict(conn, target: str, address: str, names: list, public_
     3. SSHFP records, only when the answer is DNSSEC-validated (push_sshfp);
     4. trust on first use, when the account allows it and nothing is pinned yet ('approved', via "first use");
     else None: the job waits for an approval by hand."""
-    trusted = await conn.fetchrow("SELECT public_key, approved_by FROM client_push_host_keys WHERE hostname = $1", target)
+    trusted = await conn.fetchrow("SELECT public_key, approved_by FROM client_push_host_keys WHERE hostname = $1",
+                                  target.strip().lower())
     names = [name for name in names if name]
     contradicted = push_trust.decide(push_trust.for_names(await known_entries(conn), names), public_key) == "mismatch"
     if trusted and trusted["public_key"] == public_key and not contradicted:
@@ -941,9 +936,9 @@ async def process_job(pool, job_id: UUID):
                         host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
                 """, job_id, public_key, fingerprint)
             elif via != "pinned":
-                await pin_host_key(conn, job["target"], key, via, None, "client_push_job", str(job_id))
+                await pin_host_key(conn, job["target"], key, via, None, "client_push_job", str(job_id), address)
             if verdict == "approved":
-                await push_host_keys.mark_used(conn, job["target"], via, key.split(" ", 1)[1])
+                await push_host_keys.mark_used(conn, job["target"], via, key)
                 public_key = key
         if verdict is None:
             await push_waiting.announce(pool, job_id)  # one event: nobody would know it waits
@@ -960,7 +955,7 @@ async def process_job(pool, job_id: UUID):
         # every use of an installation account's key is audited (which account, which job and host; never the key)
         await log_audit(conn, None, "discovery_credential.use", "discovery_credential", str(job["credential_id"]),
                         {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
-        await push_host_keys.mark_used(conn, job["target"])  # "last used" on Trusted host keys
+        await push_host_keys.mark_used(conn, job["target"], None, public_key)  # "last used" on Trusted host keys
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
     try:
         await asyncio.to_thread(run_ssh, address, job["username"], login,
@@ -984,7 +979,7 @@ async def remove_access_after_install(conn, job):
     the line by hand). Never for an imported key: its line belongs to the automation account."""
     if not removes_access(job):
         return
-    trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", job["target"])
+    trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = lower($1)", job["target"])
     try:
         if not trusted:
             raise PushStepError("no approved host key")

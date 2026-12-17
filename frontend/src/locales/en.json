@@ -7826,7 +7826,7 @@
       "mismatchJobs": "{n} jobs stopped by a key mismatch in the last {days} days",
       "line": "{n} trusted host keys",
       "manage": "Manage",
-      "search": "Search host, address, fingerprint or user",
+      "search": "Search a name, FQDN, address, fingerprint or user",
       "source": "Source",
       "allSources": "All sources",
       "sources": {
@@ -7850,7 +7850,7 @@
       "empty": "No trusted host keys yet: every new host key needs an approval by hand, or import known_hosts below.",
       "chooseAll": "Choose all on this page",
       "choose": "Choose {host}",
-      "hosts": "Host or pattern",
+      "hosts": "Host and its aliases",
       "fingerprint": "Key (SHA256 fingerprint)",
       "added": "Added",
       "lastUsed": "Last used",

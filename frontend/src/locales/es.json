@@ -7826,7 +7826,7 @@
       "mismatchJobs": "{n} trabajos detenidos por una clave distinta en los últimos {days} días",
       "line": "{n} claves de host de confianza",
       "manage": "Administrar",
-      "search": "Buscar host, dirección, huella o usuario",
+      "search": "Buscar un nombre, FQDN, dirección, huella o usuario",
       "source": "Origen",
       "allSources": "Todos los orígenes",
       "sources": {
@@ -7850,7 +7850,7 @@
       "empty": "Aún no hay claves de host de confianza: cada clave nueva necesita una aprobación a mano, o importe known_hosts abajo.",
       "chooseAll": "Seleccionar todas en esta página",
       "choose": "Seleccionar {host}",
-      "hosts": "Host o patrón",
+      "hosts": "Host y sus alias",
       "fingerprint": "Clave (huella SHA256)",
       "added": "Añadida",
       "lastUsed": "Último uso",

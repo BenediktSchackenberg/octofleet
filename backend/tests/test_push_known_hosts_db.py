@@ -13,6 +13,7 @@ import asyncpg
 
 import agentless_discovery
 import client_push
+import push_host_keys
 import push_keys
 import push_trust
 from auth import CurrentUser
@@ -35,6 +36,7 @@ class KnownHosts(unittest.IsolatedAsyncioTestCase):
         await client_push.ensure_schema(self.pool)
         await push_keys.ensure_schema(self.pool)
         await push_trust.ensure_schema(self.pool)
+        await push_host_keys.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
 
     async def asyncTearDown(self):

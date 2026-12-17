@@ -7826,7 +7826,7 @@
       "mismatchJobs": "{n} Aufträge in den letzten {days} Tagen wegen abweichendem Schlüssel gestoppt",
       "line": "{n} vertrauenswürdige Host-Schlüssel",
       "manage": "Verwalten",
-      "search": "Host, Adresse, Fingerprint oder Benutzer suchen",
+      "search": "Name, FQDN, Adresse, Fingerprint oder Benutzer suchen",
       "source": "Quelle",
       "allSources": "Alle Quellen",
       "sources": {
@@ -7850,7 +7850,7 @@
       "empty": "Noch keine vertrauenswürdigen Host-Schlüssel: jeder neue Host-Schlüssel braucht eine Bestätigung von Hand, oder importieren Sie unten known_hosts.",
       "chooseAll": "Alle auf dieser Seite auswählen",
       "choose": "{host} auswählen",
-      "hosts": "Host oder Muster",
+      "hosts": "Host und seine Aliasse",
       "fingerprint": "Schlüssel (SHA256-Fingerprint)",
       "added": "Hinzugefügt",
       "lastUsed": "Zuletzt genutzt",

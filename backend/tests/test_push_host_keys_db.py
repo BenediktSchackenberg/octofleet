@@ -42,8 +42,7 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         await self.admin.close()
 
     async def pin(self, conn, host: str, key: str, by: str) -> None:
-        await conn.execute("INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by) VALUES ($1, $2, $3, $4)",
-                           host, key, client_push.host_key_fingerprint(key), by)
+        await push_host_keys.store_pin(conn, host, key, client_push.host_key_fingerprint(key), by)
 
     async def job(self, conn, host: str, ip: str) -> uuid.UUID:
         credential = await conn.fetchval("""INSERT INTO discovery_credentials (name, kind, username, secret, auth)
@@ -69,18 +68,18 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(r["source"] for r in everything["rows"]), ["ca", "hand", "hand", "imported"])
         self.assertEqual(everything["keyTypes"], ["ssh-ed25519"])
         # search by user, by an IPv6 address in any notation, by fingerprint; filter; paging
-        self.assertEqual([r["hosts"] for r in (await self.listing(search="operator"))["rows"]], ["2001:db8::7"])
-        self.assertEqual([r["hosts"] for r in (await self.listing(search="2001:DB8:0::7"))["rows"]], ["2001:db8::7"])
+        self.assertEqual([r["aliases"] for r in (await self.listing(search="operator"))["rows"]], [["2001:db8::7"]])
+        self.assertEqual([r["aliases"] for r in (await self.listing(search="2001:DB8:0::7"))["rows"]], [["2001:db8::7"]])
         fingerprint = client_push.host_key_fingerprint(hand)
-        self.assertEqual([r["hosts"] for r in (await self.listing(search=fingerprint[7:20]))["rows"]], ["srv-01.example.com"])
-        self.assertEqual([r["hosts"] for r in (await self.listing(source="ca"))["rows"]], ["*.example.com"])
+        self.assertEqual([r["aliases"] for r in (await self.listing(search=fingerprint[7:20]))["rows"]], [["srv-01.example.com"]])
+        self.assertEqual([r["aliases"] for r in (await self.listing(source="ca"))["rows"]], [["*.example.com"]])
         page = await self.listing(limit=3, offset=3)
         self.assertEqual((page["total"], len(page["rows"])), (4, 1))
         summary = await push_host_keys.host_keys_summary(self.pool, self.user)
         self.assertEqual(summary["counts"], {"hand": 2, "first_use": 0, "sshfp": 0, "imported": 1, "ca": 1, "revoked": 0})
 
         # Forget: the next push to that host asks again
-        key_of = {r["hosts"]: r["key"] for r in everything["rows"]}
+        key_of = {r["aliases"][0]: r["key"] for r in everything["rows"]}
         self.assertEqual(await push_host_keys.forget_host_keys(push_host_keys.HostKeyAction(keys=[key_of["srv-01.example.com"]]),
                                                                self.pool, self.user), {"forgotten": 1})
         async with self.pool.acquire() as conn:
@@ -96,7 +95,7 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
                                                                self.pool, self.user), {"revoked": 1})
         self.assertEqual([r["source"] for r in (await self.listing(search="2001:db8::7"))["rows"]], [])
         revoked = (await self.listing(source="revoked"))["rows"]
-        self.assertEqual([(r["hosts"], r["fingerprint"]) for r in revoked], [("*", client_push.host_key_fingerprint(ipv6))])
+        self.assertEqual([(r["aliases"], r["fingerprint"]) for r in revoked], [(["*"], client_push.host_key_fingerprint(ipv6))])
         async with self.pool.acquire() as conn:
             stopped = await self.job(conn, "2001:db8::7", "2001:db8::7")
         with mock.patch.object(client_push, "ssh_host_key", lambda *_: (ipv6, client_push.host_key_fingerprint(ipv6))):
@@ -115,3 +114,50 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Exception) as caught:
             await push_host_keys.forget_host_keys(push_host_keys.HostKeyAction(keys=["other:x"]), self.pool, self.user)
         self.assertIn("not a host key row", str(caught.exception.detail))
+
+    async def test_one_entry_per_key_and_host_with_its_aliases(self):
+        """A Test against srv-01, a push to its FQDN, a push to its address and an imported line for the address:
+        four decisions, one entry. A clone with the same key under another name and address stays its own entry; the
+        discovery data (a PTR name) and a pattern line join decisions too."""
+        key, ptr_key, lab_key = key_line(), key_line(), key_line()
+        fingerprint = client_push.host_key_fingerprint(key)
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (source, identity_key, ip, details)
+                                  VALUES ('probe', 'probe:192.0.2.98', '192.0.2.98', '{"ptr": {"name": "srv-03.example.com"}}')""")
+            await client_push.pin_host_key(conn, "SRV-01", key, "admin", None, "discovery_credential", "t", "192.0.2.96")
+            await client_push.pin_host_key(conn, "srv-01.example.com", key, "first use", None, "client_push_job", "j", "192.0.2.96")
+            await client_push.pin_host_key(conn, "192.0.2.96", key, "operator", None, "client_push_job", "j", "192.0.2.96")
+            await client_push.pin_host_key(conn, "srv-02.example.com", key, "admin", None, "client_push_job", "j", "192.0.2.97")
+            await client_push.pin_host_key(conn, "srv-03.example.com", ptr_key, "admin", None, "client_push_job", "j", None)
+            await client_push.pin_host_key(conn, "db-01.lab.example.com", lab_key, "admin", None, "client_push_job", "j", "192.0.2.99")
+        await client_push.import_known_hosts(client_push.KnownHostsImport(
+            text=f"192.0.2.96 {key}\n192.0.2.98 {ptr_key}\n*.lab.example.com {lab_key}\n"), self.pool, self.user)
+        by_key = (await self.listing(search=fingerprint))["rows"]
+        self.assertEqual(sorted(r["aliases"] for r in by_key),
+                         [["srv-01", "srv-01.example.com", "192.0.2.96"], ["srv-02.example.com", "192.0.2.97"]])
+        srv01 = next(r for r in by_key if "srv-01" in r["aliases"])
+        self.assertEqual((srv01["sources"], srv01["users"]), (["hand", "first_use", "imported"], ["admin", "operator"]))
+        self.assertEqual(sorted(d["host"] for d in srv01["decisions"]), ["192.0.2.96", "192.0.2.96", "srv-01", "srv-01.example.com"])
+        # any alias finds it: a part of the name, the address, the fingerprint
+        for search in ("srv-01", "192.0.2.96", fingerprint[7:30]):
+            self.assertIn(srv01["key"], [r["key"] for r in (await self.listing(search=search))["rows"]], search)
+        self.assertEqual(len((await self.listing(search="srv-0"))["rows"]), 3)
+        ptr = (await self.listing(search="192.0.2.98"))["rows"]
+        self.assertEqual([r["aliases"] for r in ptr], [["srv-03.example.com", "192.0.2.98"]])
+        lab = (await self.listing(search="lab.example.com"))["rows"]
+        self.assertEqual([r["aliases"] for r in lab], [["*.lab.example.com", "db-01.lab.example.com", "192.0.2.99"]])
+        self.assertEqual((await push_host_keys.host_keys_summary(self.pool, self.user))["total"], 4)
+
+        # Forget acts on the whole entry: every pin and the line of srv-01 go, the clone stays
+        self.assertEqual(await push_host_keys.forget_host_keys(push_host_keys.HostKeyAction(keys=[srv01["key"]]),
+                                                               self.pool, self.user), {"forgotten": 1})
+        async with self.pool.acquire() as conn:
+            left = await conn.fetch("SELECT hostname FROM client_push_host_keys WHERE fingerprint = $1", fingerprint)
+            lines = await conn.fetchval("SELECT count(*) FROM client_push_known_hosts WHERE fingerprint = $1", fingerprint)
+        self.assertEqual(([r["hostname"] for r in left], lines), (["srv-02.example.com"], 0))
+        # the startup pass groups decisions that have no entry yet, and keeps the others as they are
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_host_keys SET group_id = NULL")
+            await conn.execute("DELETE FROM client_push_host_key_groups")
+        await push_host_keys.ensure_schema(self.pool)
+        self.assertEqual((await self.listing())["total"], 3)

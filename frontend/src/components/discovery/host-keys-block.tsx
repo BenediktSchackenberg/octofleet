@@ -14,9 +14,13 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LOADING, LoadedList, load, type Loaded } from "./loaded";
 
-/** One trust decision (push_host_keys.py): a key pinned for one host, or an imported known_hosts line */
-type HostKey = { key: string; pinned: boolean; source: Source; hosts: string; keyType: string;
-  fingerprint: string; by: string | null; at: string; lastUsedAt: string | null };
+/** One decision of an entry: a key pinned for one name, or an imported known_hosts line */
+type Decision = { source: Source; host: string; by: string | null; at: string; pinned: boolean };
+/** One entry (push_host_keys.py): one key and one host with all its aliases - names, FQDN, addresses, patterns -
+ * and every decision about it */
+type HostKey = { key: string; kind: "host" | "ca" | "revoked"; pinned: boolean; source: Source; sources: Source[];
+  aliases: string[]; keyType: string; fingerprint: string; by: string | null; users: string[]; decisions: Decision[];
+  at: string; lastUsedAt: string | null };
 type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
 export type HostKeysSummary = { counts: Partial<Record<Source, number>>; total: number; mismatchJobs: number;
   mismatchDays: number };
@@ -65,11 +69,27 @@ export function HostKeysLine() {
   );
 }
 
+/** A hashed known_hosts name stays hidden */
+const shown = (alias: string, hashed: string) => (alias.startsWith("|1|") ? hashed : alias);
+
+/** An entry's host: its first alias, the other names and addresses below it */
+function Aliases({ aliases, hashed }: { aliases: string[]; hashed: string }) {
+  const [first, ...others] = aliases.map((alias) => shown(alias, hashed));
+  return (
+    <>
+      <div className="font-mono text-xs">{first}</div>
+      {others.length > 0 && <div className="font-mono text-xs text-muted-foreground" data-testid="discovery-host-key-aliases">
+        {others.join(", ")}</div>}
+    </>
+  );
+}
+
 /**
- * Every trust decision about SSH host keys in one table, paged on the server: hand approvals, imported known_hosts
- * lines, host CAs and revoked keys. Search by host, address, fingerprint or user; filters by source and key type;
- * sorted by date or last use. Forget (the next push asks again) and Revoke (refused everywhere), one row or the
- * chosen ones, each after a confirm that names the count.
+ * Every trust decision about SSH host keys in one table, paged on the server: one entry per key and host, with the
+ * host's aliases (a Test against srv-01, a push to its FQDN and an imported line for its address are one entry) -
+ * hand approvals, imported known_hosts lines, host CAs and revoked keys. Search by any alias, fingerprint or user;
+ * filters by source and key type; sorted by date or last use. Forget (the whole entry: the next push asks again) and
+ * Revoke (the key is refused everywhere), one entry or the chosen ones, each after a confirm.
  */
 export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: boolean; version: number; onChanged: () => void }) {
   const { t } = useI18n();
@@ -146,23 +166,24 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
           <TableBody>
             {items.map((row) => (
               <TableRow key={row.key} data-testid={`discovery-host-key-${row.key}`}>
-                {canEdit && <TableCell><input type="checkbox" aria-label={k("choose", { host: row.hosts })} checked={chosen.includes(row.key)}
+                {canEdit && <TableCell><input type="checkbox" aria-label={k("choose", { host: shown(row.aliases[0] ?? "", k("hashed")) })} checked={chosen.includes(row.key)}
                   onChange={(e) => setChosen((list) => e.target.checked ? [...list, row.key] : list.filter((key) => key !== row.key))} /></TableCell>}
-                <TableCell className="max-w-72 whitespace-normal font-mono text-xs [overflow-wrap:anywhere]" title={row.hosts}>
-                  {row.hosts.startsWith("|1|") ? <span className="font-sans text-muted-foreground">{k("hashed")}</span> : row.hosts}</TableCell>
+                <TableCell className="max-w-72 whitespace-normal [overflow-wrap:anywhere]" data-testid="discovery-host-key-hosts">
+                  <Aliases aliases={row.aliases} hashed={k("hashed")} /></TableCell>
                 <TableCell className="whitespace-normal text-xs">
                   <div className="font-mono [overflow-wrap:anywhere]">{row.keyType}</div>
                   <div className="flex flex-wrap items-center gap-2"><span className="font-mono [overflow-wrap:anywhere]">{row.fingerprint}</span>
-                    <CopyButton text={row.fingerprint} ariaLabel={k("copy", { host: row.hosts })} /></div></TableCell>
+                    <CopyButton text={row.fingerprint} ariaLabel={k("copy", { host: shown(row.aliases[0] ?? "", k("hashed")) })} /></div></TableCell>
                 <TableCell className="whitespace-normal text-xs" data-testid="discovery-host-key-source">
-                  {row.source === "revoked" ? <StateText tone="bad">{k("sources.revoked")}</StateText> : k(`sources.${row.source}`)}
+                  {row.kind === "revoked" ? <StateText tone="bad">{k("sources.revoked")}</StateText>
+                    : row.sources.map((source) => k(`sources.${source}`)).join(", ")}
                   {row.pinned && row.source !== "hand" && <div className="text-muted-foreground">{k("pinnedFor")}</div>}</TableCell>
-                <TableCell className="whitespace-normal text-xs">{formatDateTime(row.at)}{row.by ? <div className="text-muted-foreground">{row.by}</div> : null}</TableCell>
+                <TableCell className="whitespace-normal text-xs">{formatDateTime(row.at)}{row.users.length > 0 ? <div className="text-muted-foreground">{row.users.join(", ")}</div> : null}</TableCell>
                 <TableCell className="text-xs">{row.lastUsedAt ? formatDateTime(row.lastUsedAt) : <span className="text-muted-foreground">{k("never")}</span>}</TableCell>
                 <TableCell className="text-right">
                   {canEdit && <div className="flex justify-end gap-2">
                     <Button size="sm" variant="outline" onClick={() => void act("forget", [row.key])}>{k("forget")}</Button>
-                    {row.source !== "revoked" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
+                    {row.kind !== "revoked" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
                       onClick={() => void act("revoke", [row.key])}>{k("revoke")}</Button>}
                   </div>}
                 </TableCell>

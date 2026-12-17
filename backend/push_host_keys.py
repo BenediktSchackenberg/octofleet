@@ -1,27 +1,42 @@
-"""Settings -> Discovery -> Trusted host keys: every trust decision about SSH host keys in one list.
+"""Settings -> Discovery -> Trusted host keys: every trust decision about SSH host keys in one list - one entry per key
+and host, with the host's aliases.
 
-Two tables hold them: `client_push_host_keys`, the key pinned per target (approved by hand in the dialog, or by an
-imported known_hosts line or a trusted host CA when a job ran), and `client_push_known_hosts`, the imported lines
-(host keys, @cert-authority, @revoked). The list is their union, paged on the server: search by host or address,
-fingerprint or who approved it; filters by source and key type; sorted by date or by last use. At 10,000 hosts a
-search reads the two tables once (an ILIKE over some 10,000 short rows, a few milliseconds); paging and sorting use
-the indexes on the dates.
+Two tables hold the decisions: `client_push_host_keys`, the key pinned per target name (approved by hand in the
+dialog, or by an imported known_hosts line, a host CA, SSHFP or on first use when a job or a Test ran), and
+`client_push_known_hosts`, the imported lines (host keys, @cert-authority, @revoked). One host is often known by
+several names - a Test against `srv-01`, a push to `srv-01.example.com`, an imported line for `192.0.2.96` - and each
+spelling has its own pin or line. The list shows them as ONE entry: `client_push_host_key_groups` holds one row per
+key and host (regroup(), run whenever a decision is added or removed), with every alias of the host.
 
-- **Forget** removes the decision: the next push to that host asks again (or an imported line decides).
-- **Revoke** refuses the key everywhere: it becomes an @revoked entry (hosts *), and its pins and host lines go.
-  A job that meets the key stops with "was refused".
-Both for one row or many (at most BULK_MAX), audited as client_push.forget_host_key / client_push.revoke_host_key
+Which decisions are one host (the design call): only decisions about the SAME key are ever grouped, and of those only
+the ones whose names meet - the same name or address, an address the key was read at (a pin keeps the address its
+Test or job connected to), or names the discovery data says are one device (discovery_hosts hostname, FQDN, address
+and PTR name), or an imported line whose pattern (`*.example.com`, a hashed name) matches the other's names. Two
+cloned VMs that share a key but have other names and addresses stay two entries: a shared key alone never merges.
+
+The list is paged on the server from the group table: sorted by its indexes on the date, the last use or the first
+alias; the search (an alias - name, FQDN, address -, a fingerprint or a user) reads one short lowercase text column
+per entry (some 10,000 rows, a few milliseconds).
+
+- **Forget** removes the whole entry - every pin and line of that key for the host's aliases: the next push to the
+  host asks again (or an imported line decides).
+- **Revoke** refuses the key everywhere: it becomes an @revoked entry (hosts *), and every pin and host line with that
+  key goes - for this host and any other that shares the key.
+Both for one entry or many (at most BULK_MAX), audited as client_push.forget_host_key / client_push.revoke_host_key
 with the hosts and fingerprints - no user data beyond the acting user's id of the audit entry itself.
 """
 from __future__ import annotations
 
 import ipaddress
+import json
+import uuid
 from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import push_trust
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -29,56 +44,264 @@ router = APIRouter(prefix="/api/v1", tags=["Client push"], dependencies=[Depends
 
 BULK_MAX = 500
 SOURCES = ("hand", "first_use", "sshfp", "imported", "ca", "revoked")
-SORTS = {"date": "t.at DESC, t.key", "last_used": "t.last_used_at DESC NULLS LAST, t.at DESC, t.key",
-         "host": "lower(t.hosts), t.key"}
+SORTS = {"date": "g.at DESC, g.id", "last_used": "g.last_used_at DESC NULLS LAST, g.at DESC, g.id",
+         "host": "g.sort_host, g.id"}
 MISMATCH_DAYS = 7
+MAX_ALIASES = 50
 
 
 async def ensure_schema(pool) -> None:
     async with pool.acquire() as conn:
-        # a pinned key gets an id of its own (actions name rows by it) and both tables when a job last relied on them
+        # a pinned key gets an id of its own, both tables when a job last relied on them, the address the key was
+        # read at and the entry (group) a decision belongs to
         await conn.execute("""
             ALTER TABLE client_push_host_keys ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid();
             ALTER TABLE client_push_host_keys ADD COLUMN IF NOT EXISTS last_used_at timestamptz;
+            ALTER TABLE client_push_host_keys ADD COLUMN IF NOT EXISTS address text;
+            ALTER TABLE client_push_host_keys ADD COLUMN IF NOT EXISTS group_id uuid;
             ALTER TABLE client_push_known_hosts ADD COLUMN IF NOT EXISTS last_used_at timestamptz;
+            ALTER TABLE client_push_known_hosts ADD COLUMN IF NOT EXISTS group_id uuid;
             CREATE UNIQUE INDEX IF NOT EXISTS client_push_host_keys_id_idx ON client_push_host_keys (id);
             CREATE INDEX IF NOT EXISTS client_push_host_keys_approved_idx ON client_push_host_keys (approved_at DESC);
+            CREATE INDEX IF NOT EXISTS client_push_host_keys_key_idx ON client_push_host_keys (split_part(public_key, ' ', 2));
+            CREATE INDEX IF NOT EXISTS client_push_host_keys_group_idx ON client_push_host_keys (group_id);
             CREATE INDEX IF NOT EXISTS client_push_known_hosts_created_idx ON client_push_known_hosts (created_at DESC);
+            CREATE INDEX IF NOT EXISTS client_push_known_hosts_key_idx ON client_push_known_hosts (key_base64);
+            CREATE INDEX IF NOT EXISTS client_push_known_hosts_group_idx ON client_push_known_hosts (group_id);
+            CREATE TABLE IF NOT EXISTS client_push_host_key_groups (
+                id uuid PRIMARY KEY,
+                kind text NOT NULL,             -- host (a host key), ca (a host CA), revoked
+                key_base64 text NOT NULL, key_type text NOT NULL, fingerprint text NOT NULL,
+                aliases text[] NOT NULL,        -- names, FQDNs, addresses, patterns of the host
+                sort_host text NOT NULL,
+                sources text[] NOT NULL,        -- hand, first_use, sshfp, imported, ca, revoked
+                users text[] NOT NULL,          -- who approved or imported (account names)
+                members jsonb NOT NULL,         -- each decision: its source, name, who, when
+                search text NOT NULL,           -- lowercase: aliases, fingerprint, users
+                at timestamptz NOT NULL, last_used_at timestamptz
+            );
+            CREATE INDEX IF NOT EXISTS client_push_host_key_groups_at_idx ON client_push_host_key_groups (at DESC);
+            CREATE INDEX IF NOT EXISTS client_push_host_key_groups_used_idx
+                ON client_push_host_key_groups (last_used_at DESC NULLS LAST);
+            CREATE INDEX IF NOT EXISTS client_push_host_key_groups_host_idx ON client_push_host_key_groups (sort_host);
+            CREATE INDEX IF NOT EXISTS client_push_host_key_groups_key_idx ON client_push_host_key_groups (key_base64);
         """)
+        # a pin is found by its name in lowercase (a Test typed "SRV-01", a job's target is lowercase)
+        await conn.execute("""
+            UPDATE client_push_host_keys k SET hostname = lower(k.hostname)
+             WHERE k.hostname <> lower(k.hostname)
+               AND NOT EXISTS (SELECT 1 FROM client_push_host_keys o WHERE o.hostname = lower(k.hostname))
+        """)
+        # decisions from before the groups (or added while no group was made): grouped once
+        keys = [r["key"] for r in await conn.fetch("""
+            SELECT split_part(public_key, ' ', 2) AS key FROM client_push_host_keys WHERE group_id IS NULL
+            UNION SELECT key_base64 FROM client_push_known_hosts WHERE group_id IS NULL""")]
+        async with conn.transaction():
+            await regroup(conn, keys)
 
 
-# one row per decision; `pinned`: the key this server pins for one host (else an imported line)
-TRUST = """
-    SELECT 'pin:' || k.id AS key, true AS pinned,
-           CASE WHEN k.approved_by = 'known_hosts' THEN 'imported' WHEN k.approved_by LIKE 'host CA%' THEN 'ca'
-                WHEN k.approved_by LIKE 'SSHFP%' THEN 'sshfp' WHEN k.approved_by = 'first use' THEN 'first_use'
-                ELSE 'hand' END AS source,
-           k.hostname AS hosts, split_part(k.public_key, ' ', 1) AS key_type, k.fingerprint,
-           CASE WHEN k.approved_by = 'known_hosts' OR k.approved_by LIKE 'host CA%' OR k.approved_by LIKE 'SSHFP%'
-                     OR k.approved_by = 'first use' THEN NULL ELSE k.approved_by END AS by,
-           k.approved_at AS at, k.last_used_at
-      FROM client_push_host_keys k
-    UNION ALL
-    SELECT 'entry:' || e.id, false, CASE e.kind WHEN 'host' THEN 'imported' WHEN 'ca' THEN 'ca' ELSE 'revoked' END,
-           e.hosts, e.key_type, e.fingerprint, e.created_by, e.created_at, e.last_used_at
-      FROM client_push_known_hosts e"""
+def pin_source(approved_by: str | None) -> tuple[str, str | None]:
+    """A pin's source and the user who approved it (None for an automatic approval)"""
+    via = approved_by or ""
+    if via == "known_hosts":
+        return "imported", None
+    if via.startswith("host CA"):
+        return "ca", None
+    if via.startswith("SSHFP"):
+        return "sshfp", None
+    if via == "first use":
+        return "first_use", None
+    return "hand", approved_by
+
+
+def address_of(name: str | None) -> str | None:
+    """An IPv4/IPv6 address in its compressed form, else None"""
+    try:
+        return ipaddress.ip_address((name or "").strip().strip("[]")).compressed
+    except ValueError:
+        return None
+
+
+def alias(name: str | None) -> str | None:
+    """A name or address as it is compared: lowercase, no trailing dot, an address compressed"""
+    text = (name or "").strip().rstrip(".").lower()
+    return (address_of(text) or text) or None
+
+
+def plain_names(hosts: str) -> list[str]:
+    """The names of a known_hosts host list that are one host each (no pattern, negation or hashed name)"""
+    if hosts.startswith("|1|"):
+        return []
+    names = []
+    for pattern in hosts.split(","):
+        if pattern.startswith("!") or "*" in pattern or "?" in pattern:
+            continue
+        name = alias(push_trust._plain(pattern))
+        if name and name != "\0":
+            names.append(name)
+    return names
+
+
+async def discovery_aliases(conn, names: set[str]) -> dict[str, set[str]]:
+    """name -> every name and address the discovery data knows for the device(s) with that name (index-backed: one
+    query over discovery_hosts by lower(hostname), lower(fqdn), ip and the PTR name)"""
+    if not names:
+        return {}
+    rows = await conn.fetch("""
+        SELECT hostname, fqdn, ip, details->'ptr'->>'name' AS ptr FROM discovery_hosts
+         WHERE lower(hostname) = ANY($1::text[]) OR lower(fqdn) = ANY($1::text[]) OR ip = ANY($1::text[])
+            OR lower(details->'ptr'->>'name') = ANY($1::text[])
+    """, sorted(names))
+    found: dict[str, set[str]] = {}
+    for row in rows:
+        known = {a for a in (alias(row["hostname"]), alias(row["fqdn"]), alias(row["ip"]), alias(row["ptr"])) if a}
+        for name in known & names:
+            found.setdefault(name, set()).update(known)
+    return found
+
+
+def members_of(pins, lines) -> list[dict]:
+    members = []
+    for pin in pins:
+        source, by = pin_source(pin["approved_by"])
+        key_type, key_base64 = pin["public_key"].split(" ", 1)
+        names = [a for a in (alias(pin["hostname"]), alias(pin["address"])) if a]
+        members.append({"table": "pin", "id": pin["id"], "kind": "host", "source": source, "by": by,
+                        "host": pin["hostname"], "names": list(dict.fromkeys(names)), "hosts": None,
+                        "key_type": key_type, "key_base64": key_base64, "fingerprint": pin["fingerprint"],
+                        "at": pin["approved_at"], "last_used_at": pin["last_used_at"], "group_id": pin["group_id"]})
+    for line in lines:
+        source = {"host": "imported", "ca": "ca"}.get(line["kind"], "revoked")
+        members.append({"table": "entry", "id": line["id"], "kind": line["kind"], "source": source,
+                        "by": line["created_by"], "host": line["hosts"],
+                        "names": plain_names(line["hosts"]) if line["kind"] == "host" else [], "hosts": line["hosts"],
+                        "key_type": line["key_type"], "key_base64": line["key_base64"], "fingerprint": line["fingerprint"],
+                        "at": line["created_at"], "last_used_at": line["last_used_at"], "group_id": line["group_id"]})
+    return members
+
+
+def components(members: list[dict]) -> list[list[dict]]:
+    """The decisions of one key that are about one host (see the module's docstring): host decisions join when
+    their aliases meet or a line's pattern matches the other's aliases; a CA or a revoked entry stands alone."""
+    parent = list(range(len(members)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    hosts = [i for i, m in enumerate(members) if m["kind"] == "host"]
+    by_alias: dict[tuple[str, str], int] = {}
+    for i in hosts:
+        for name in members[i]["aliases"]:
+            j = by_alias.setdefault((members[i]["key_base64"], name), i)
+            parent[find(i)] = find(j)
+    for i in hosts:
+        line = members[i]
+        if line["hosts"] is None or len(line["names"]) == len(line["hosts"].split(",")):
+            continue  # a pin, or a line of plain names only (joined by its aliases above)
+        for j in hosts:
+            other = members[j]
+            if j != i and other["key_base64"] == line["key_base64"] and other["aliases"] \
+                    and push_trust.host_matches(line["hosts"], sorted(other["aliases"])):
+                parent[find(j)] = find(i)
+    groups: dict[int, list[dict]] = {}
+    for i, member in enumerate(members):
+        groups.setdefault(find(i), []).append(member)
+    return list(groups.values())
+
+
+def sorted_aliases(group: list[dict]) -> list[str]:
+    """The entry's aliases - what its decisions name and what the discovery data adds: names, then addresses, hashed
+    names last"""
+    own = []
+    for member in group:
+        own += [alias(member["host"]) or member["host"]] if member["hosts"] is None else [
+            p if p[:1] in ("!", "|", "[") or "*" in p or "?" in p else alias(p) for p in member["hosts"].split(",")]
+        own += member["names"]
+    ordered = list(dict.fromkeys(n for n in own + [a for m in group for a in sorted(m["aliases"])] if n))
+    return sorted(ordered, key=lambda n: (n.startswith("|1|"), address_of(n) is not None, n))[:MAX_ALIASES]
+
+
+async def regroup(conn, keys) -> None:
+    """Make the entries (client_push_host_key_groups) of these keys again from their decisions - after a decision was
+    added or removed. One read per table (by the key's index), one of the discovery data, one write per table."""
+    keys = sorted({k for k in keys if k})
+    if not keys:
+        return
+    pins = await conn.fetch("""
+        SELECT id, hostname, address, public_key, fingerprint, approved_by, approved_at, last_used_at, group_id
+          FROM client_push_host_keys WHERE split_part(public_key, ' ', 2) = ANY($1::text[])""", keys)
+    lines = await conn.fetch("""
+        SELECT id, kind, hosts, key_type, key_base64, fingerprint, created_by, created_at, last_used_at, group_id
+          FROM client_push_known_hosts WHERE key_base64 = ANY($1::text[])""", keys)
+    members = members_of(pins, lines)
+    known = await discovery_aliases(conn, {name for m in members for name in m["names"]})
+    for member in members:
+        member["aliases"] = set(member["names"]).union(*(known.get(name, set()) for name in member["names"]))
+    taken: set[UUID] = set()
+    rows, pin_ids, pin_groups, line_ids, line_groups = [], [], [], [], []
+    for group in sorted(components(members), key=lambda g: min(m["at"] for m in g)):
+        # an entry keeps its id while it exists (a page that lists it can still act on it)
+        olds = sorted({m["group_id"] for m in group if m["group_id"] and m["group_id"] not in taken},
+                      key=lambda old: (-sum(m["group_id"] == old for m in group), str(old)))
+        group_id = olds[0] if olds else uuid.uuid4()
+        taken.add(group_id)
+        first = group[0]
+        aliases = sorted_aliases(group)
+        sources = sorted({m["source"] for m in group}, key=SOURCES.index)
+        users = sorted({m["by"] for m in group if m["by"]})
+        decisions = [{"source": m["source"], "host": m["host"], "by": m["by"], "at": m["at"].isoformat(),
+                      "pinned": m["table"] == "pin"} for m in sorted(group, key=lambda m: m["at"])][:MAX_ALIASES]
+        used = [m["last_used_at"] for m in group if m["last_used_at"]]
+        rows.append((group_id, first["kind"], first["key_base64"], first["key_type"], first["fingerprint"], aliases,
+                     (aliases[0] if aliases else "").lower(), sources, users, json.dumps(decisions),
+                     " ".join(aliases + [first["fingerprint"]] + users).lower(), min(m["at"] for m in group),
+                     max(used) if used else None))
+        for member in group:
+            (pin_ids if member["table"] == "pin" else line_ids).append(member["id"])
+            (pin_groups if member["table"] == "pin" else line_groups).append(group_id)
+    await conn.execute("DELETE FROM client_push_host_key_groups WHERE key_base64 = ANY($1::text[])", keys)
+    await conn.executemany("""
+        INSERT INTO client_push_host_key_groups (id, kind, key_base64, key_type, fingerprint, aliases, sort_host, sources,
+                                                 users, members, search, at, last_used_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13)""", rows)
+    await conn.execute("""UPDATE client_push_host_keys k SET group_id = u.g FROM unnest($1::uuid[], $2::uuid[]) u(id, g)
+                           WHERE k.id = u.id AND k.group_id IS DISTINCT FROM u.g""", pin_ids, pin_groups)
+    await conn.execute("""UPDATE client_push_known_hosts e SET group_id = u.g FROM unnest($1::uuid[], $2::uuid[]) u(id, g)
+                           WHERE e.id = u.id AND e.group_id IS DISTINCT FROM u.g""", line_ids, line_groups)
+
+
+async def store_pin(conn, target: str, key: str, fingerprint: str, via: str, address: str | None = None) -> None:
+    """Pin `key` for the name `target` (lowercase), with the address it was read at, and regroup its entry"""
+    name = target.strip().lower()
+    old = await conn.fetchval("SELECT split_part(public_key, ' ', 2) FROM client_push_host_keys WHERE hostname = $1", name)
+    await conn.execute("""
+        INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by, address)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key, fingerprint = EXCLUDED.fingerprint,
+            approved_by = EXCLUDED.approved_by, approved_at = now(),
+            address = COALESCE(EXCLUDED.address, client_push_host_keys.address)
+    """, name, key, fingerprint, via[:200], address_of(address))
+    await regroup(conn, [key.split(" ", 1)[1], old])
 
 
 def search_text(search: str | None) -> str | None:
-    """A whole IPv4/IPv6 address in the form hosts are stored in (compressed); anything else as typed"""
+    """A whole IPv4/IPv6 address in the form hosts are stored in (compressed); anything else as typed, lowercase"""
     text = (search or "").strip()
     if not text:
         return None
-    try:
-        return ipaddress.ip_address(text.strip("[]")).compressed
-    except ValueError:
-        return text
+    return address_of(text) or text.lower()
 
 
 def row_out(row) -> dict:
-    return {"key": row["key"], "pinned": row["pinned"], "source": row["source"], "hosts": row["hosts"],
-            "keyType": row["key_type"], "fingerprint": row["fingerprint"], "by": row["by"], "at": row["at"],
-            "lastUsedAt": row["last_used_at"]}
+    members = json.loads(row["members"]) if isinstance(row["members"], str) else row["members"]
+    sources = list(row["sources"])
+    return {"key": f"group:{row['id']}", "kind": row["kind"], "source": sources[0], "sources": sources,
+            "pinned": any(m["pinned"] for m in members), "aliases": list(row["aliases"]),
+            "keyType": row["key_type"], "fingerprint": row["fingerprint"], "by": row["users"][0] if row["users"] else None,
+            "users": list(row["users"]), "decisions": members, "at": row["at"], "lastUsedAt": row["last_used_at"]}
 
 
 @router.get("/client-push/host-keys")
@@ -94,36 +317,38 @@ async def list_host_keys(search: str | None = None, source: str | None = None, k
     text = search_text(search)
     if text:
         args.append(text)
-        conditions.append(f"(t.hosts ILIKE '%' || ${len(args)} || '%' OR t.fingerprint ILIKE '%' || ${len(args)} || '%'"
-                          f" OR t.by ILIKE '%' || ${len(args)} || '%')")
+        conditions.append(f"strpos(g.search, ${len(args)}) > 0")
     if source:
         args.append(source)
-        conditions.append(f"t.source = ${len(args)}")
+        conditions.append(f"${len(args)} = ANY(g.sources)")
     if key_type:
         args.append(key_type)
-        conditions.append(f"t.key_type = ${len(args)}")
+        conditions.append(f"g.key_type = ${len(args)}")
     where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
     args += [limit, offset]
     async with db.acquire() as conn:
         rows = await conn.fetch(f"""
-            SELECT t.*, count(*) OVER () AS total FROM ({TRUST}) t {where}
+            SELECT g.*, count(*) OVER () AS total FROM client_push_host_key_groups g {where}
              ORDER BY {SORTS[sort]} LIMIT ${len(args) - 1} OFFSET ${len(args)}""", *args)
-        total = rows[0]["total"] if rows else await conn.fetchval(f"SELECT count(*) FROM ({TRUST}) t {where}", *args[:-2])
-        types = [r["key_type"] for r in await conn.fetch(f"SELECT DISTINCT key_type FROM ({TRUST}) t ORDER BY 1")]
+        total = rows[0]["total"] if rows else await conn.fetchval(
+            f"SELECT count(*) FROM client_push_host_key_groups g {where}", *args[:-2])
+        types = [r["key_type"] for r in await conn.fetch("SELECT DISTINCT key_type FROM client_push_host_key_groups ORDER BY 1")]
     return {"total": total, "rows": [row_out(row) for row in rows], "keyTypes": types}
 
 
 @router.get("/client-push/host-keys/summary")
 async def host_keys_summary(db: asyncpg.Pool = Depends(get_db),
                             _user: CurrentUser = Depends(require_user_permission("settings:read"))):
-    """The card on Settings -> Discovery and the line on the Client push page: counts per source, and the jobs a
+    """The card on Settings -> Discovery and the line on the Client push page: entries per source, and the jobs a
     key mismatch stopped in the last MISMATCH_DAYS days"""
     async with db.acquire() as conn:
-        counts = dict(await conn.fetch(f"SELECT t.source, count(*) FROM ({TRUST}) t GROUP BY t.source"))
+        counts = dict(await conn.fetch(
+            "SELECT s, count(*) FROM client_push_host_key_groups g, unnest(g.sources) s GROUP BY s"))
+        total = await conn.fetchval("SELECT count(*) FROM client_push_host_key_groups")
         stopped = await conn.fetchval(f"""
             SELECT count(*) FROM client_push_jobs
              WHERE step = 'host_key_mismatch' AND updated_at > now() - interval '{MISMATCH_DAYS} days'""")
-    return {"counts": {source: counts.get(source, 0) for source in SOURCES}, "total": sum(counts.values()),
+    return {"counts": {source: counts.get(source, 0) for source in SOURCES}, "total": total,
             "mismatchJobs": stopped, "mismatchDays": MISMATCH_DAYS}
 
 
@@ -131,43 +356,42 @@ class HostKeyAction(BaseModel):
     keys: list[str] = Field(min_length=1, max_length=BULK_MAX)
 
 
-def split_keys(keys: list[str]) -> tuple[list[UUID], list[UUID]]:
-    pins, entries = [], []
+def group_ids(keys: list[str]) -> list[UUID]:
+    ids = []
     for key in keys:
         kind, _, value = key.partition(":")
         try:
-            (pins if kind == "pin" else entries if kind == "entry" else None).append(UUID(value))
-        except (AttributeError, ValueError):
+            if kind != "group":
+                raise ValueError(kind)
+            ids.append(UUID(value))
+        except ValueError:
             raise HTTPException(400, f"not a host key row: {key[:80]}") from None
-    return pins, entries
+    return ids
 
 
-async def chosen(conn, pins: list[UUID], entries: list[UUID]) -> list[dict]:
-    rows = await conn.fetch("""
-        SELECT 'pin' AS table_name, id, hostname AS hosts, split_part(public_key, ' ', 1) AS key_type,
-               split_part(public_key, ' ', 2) AS key_base64, fingerprint, NULL AS kind
-          FROM client_push_host_keys WHERE id = ANY($1::uuid[])
-        UNION ALL
-        SELECT 'entry', id, hosts, key_type, key_base64, fingerprint, kind FROM client_push_known_hosts WHERE id = ANY($2::uuid[])
-    """, pins, entries)
+async def chosen(conn, ids: list[UUID]) -> list[dict]:
+    rows = await conn.fetch("""SELECT id, kind, key_base64, key_type, fingerprint, aliases, users, members
+                                 FROM client_push_host_key_groups WHERE id = ANY($1::uuid[])""", ids)
     return [dict(row) for row in rows]
 
 
 def audit_details(rows: list[dict]) -> dict:
-    return {"count": len(rows), "hosts": [r["hosts"] for r in rows[:50]],
+    return {"count": len(rows), "hosts": [", ".join(r["aliases"]) for r in rows[:50]],
             "fingerprints": sorted({r["fingerprint"] for r in rows})[:50]}
 
 
 @router.post("/client-push/host-keys/forget")
 async def forget_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_db),
                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
-    """Forget decisions: the next push to such a host asks again (unless another imported line decides). Forgetting
-    an @revoked entry takes the refusal back."""
-    pins, entries = split_keys(body.keys)
+    """Forget entries - each with every pin and imported line of its key for the host's aliases: the next push to
+    such a host asks again (unless another imported line decides). Forgetting an @revoked entry takes the refusal
+    back."""
+    ids = group_ids(body.keys)
     async with db.acquire() as conn, conn.transaction():
-        rows = await chosen(conn, pins, entries)
-        await conn.execute("DELETE FROM client_push_host_keys WHERE id = ANY($1::uuid[])", pins)
-        await conn.execute("DELETE FROM client_push_known_hosts WHERE id = ANY($1::uuid[])", entries)
+        rows = await chosen(conn, ids)
+        await conn.execute("DELETE FROM client_push_host_keys WHERE group_id = ANY($1::uuid[])", ids)
+        await conn.execute("DELETE FROM client_push_known_hosts WHERE group_id = ANY($1::uuid[])", ids)
+        await regroup(conn, [r["key_base64"] for r in rows])
         await log_audit(conn, user.id, "client_push.forget_host_key", "client_push_host_key", None, audit_details(rows))
     return {"forgotten": len(rows)}
 
@@ -175,11 +399,12 @@ async def forget_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_d
 @router.post("/client-push/host-keys/revoke")
 async def revoke_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_db),
                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
-    """Refuse keys everywhere: each becomes an @revoked entry; the pins and host lines with that key, and a revoked
-    host CA's entry, are removed. A job that meets the key stops ("was refused"), it never asks for a click."""
-    pins, entries = split_keys(body.keys)
+    """Refuse keys everywhere: each becomes an @revoked entry; every pin and host line with that key (of this host and
+    of any other host that shares it), and a revoked host CA's entry, are removed. A job that meets the key stops
+    ("was refused"), it never asks for a click."""
+    ids = group_ids(body.keys)
     async with db.acquire() as conn, conn.transaction():
-        rows = [r for r in await chosen(conn, pins, entries) if r["kind"] != "revoked"]
+        rows = [r for r in await chosen(conn, ids) if r["kind"] != "revoked"]
         keys = sorted({r["key_base64"] for r in rows})
         for row in {r["key_base64"]: r for r in rows}.values():
             await conn.execute("""
@@ -188,16 +413,27 @@ async def revoke_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_d
             """, row["key_type"], row["key_base64"], row["fingerprint"], user.username)
         await conn.execute("DELETE FROM client_push_host_keys WHERE split_part(public_key, ' ', 2) = ANY($1::text[])", keys)
         await conn.execute("DELETE FROM client_push_known_hosts WHERE kind IN ('host', 'ca') AND key_base64 = ANY($1::text[])", keys)
+        await regroup(conn, keys)
         await log_audit(conn, user.id, "client_push.revoke_host_key", "client_push_host_key", None, audit_details(rows))
     return {"revoked": len(keys)}
 
 
-async def mark_used(conn, target: str, via: str | None = None, key_base64: str | None = None) -> None:
-    """A job relied on the pin of `target` (and, when an imported line or a host CA approved it, on that entry)"""
-    await conn.execute("UPDATE client_push_host_keys SET last_used_at = now() WHERE hostname = $1", target)
+async def mark_used(conn, target: str, via: str | None = None, key: str | None = None) -> None:
+    """A login relied on the pin of `target` for `key` ("type base64") - and, when an imported line or a host CA
+    approved it, on that entry: "last used" on Trusted host keys"""
+    name = target.strip().lower()
+    groups = [r["group_id"] for r in await conn.fetch("""
+        UPDATE client_push_host_keys SET last_used_at = now()
+         WHERE hostname = $1 AND ($2::text IS NULL OR public_key = $2) RETURNING group_id""", name, key)]
+    key_base64 = key.split(" ", 1)[1] if key else None
     if via == "known_hosts" and key_base64:
-        await conn.execute("UPDATE client_push_known_hosts SET last_used_at = now() WHERE kind = 'host' AND key_base64 = $1",
-                           key_base64)
+        groups += [r["group_id"] for r in await conn.fetch("""
+            UPDATE client_push_known_hosts SET last_used_at = now()
+             WHERE kind = 'host' AND key_base64 = $1 AND group_id = ANY($2::uuid[]) RETURNING group_id""",
+            key_base64, groups)]
     elif via and via.startswith("host CA"):
-        await conn.execute("UPDATE client_push_known_hosts SET last_used_at = now() WHERE kind = 'ca' AND position(fingerprint in $1) > 0",
-                           via)
+        groups += [r["group_id"] for r in await conn.fetch("""
+            UPDATE client_push_known_hosts SET last_used_at = now()
+             WHERE kind = 'ca' AND position(fingerprint in $1) > 0 RETURNING group_id""", via)]
+    await conn.execute("UPDATE client_push_host_key_groups SET last_used_at = now() WHERE id = ANY($1::uuid[])",
+                       [g for g in groups if g])
