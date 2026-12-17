@@ -564,7 +564,9 @@ host*). A host that already has an agent is named in the form - *192.0.2.96 alre
 linked by its id (the API answers 409 with `{"code": "has_agent", "message", "target", "node": {"id", "hostname"}}`);
 other refusals (scope, an active job) are shown there too, in the API's words. An
 administrator can request **Retry now** for a failed or delayed job; this revokes its previous enrollment token and
-starts a fresh seven-day window.
+starts a fresh seven-day window. **Details** under a job's state (in the job list and in the Discovered row) opens
+the job: its timeline per attempt, the installer's output and **Download diagnostics** - see
+[Troubleshooting a push job](#troubleshooting-a-push-job-timeline-installer-output-diagnostics-logs-audit).
 
 ### An installation account's scope
 
@@ -850,8 +852,84 @@ the install.
 | *SSH password login to ... was refused* | a password account with a wrong password, or the target allows keys only | switch the account to a key |
 | *The SSH host key of ... does not match the approved key* | the host was reinstalled, or something else answers on its address | approve the new key only if you know why it changed |
 | *SSH connection to ... was closed before the SSH greeting: ... PerSourcePenalties ... MaxStartups* | OpenSSH 9.8+ refuses an address for a while after failed logins; or too many connections at once | wait, fix the cause of the failed logins |
-| *SSH installation failed: the staged files did not check out, or sudo -n refused* | no sudoers line, or one for another path | add the sudoers line from the account's commands |
+| *SSH installation failed with exit code 1: sudo: a password is required - the account needs root or the sudoers line for .../install.sh* | no sudoers line, or one for another path | add the sudoers line from the account's commands |
+| *SSH installation failed with exit code N: ... - the staged files did not check out* | a staged file changed on the way (`sha256sum -c`) | push again; check disk space and the account's home on the target |
+| *SSH installation failed with exit code N: <the installer's line> - the installer output is on the job* | the installer stopped (packages, the server not reachable from the target, enrollment not approved) | read the output in the job's **Details** |
+| *SSH host key could not be read: ...* | the target closed the connection or did not answer on port 22 (the reason follows) | as for the connection messages above |
 | *SSH connection to ...:22 failed (...)* | no route, port closed, timeout | network and firewall |
+
+### Troubleshooting a push job: timeline, installer output, diagnostics, logs, audit
+
+**Timeline.** Every job records each step of each attempt with its start, duration, result and our words
+(`client_push_job_steps`; a job keeps its last 200 steps, they go with the job). **Details** shows them per attempt:
+
+| Step | What it says |
+|---|---|
+| *Queued* | transport, target and the account's name |
+| *Scope checked* | the address this attempt connects to, or why the target is out of scope / does not resolve yet |
+| *Connected - host key read* | the fingerprint the target presented, or why it could not be read (connection closed, timeout) |
+| *Host key decision* | OK *via pinned*, *via known_hosts*, *via host CA ...*, *via SSHFP (DNSSEC) ...*, *via first use*, *approved by hand*; Waiting *for an approval of SHA256:...*; Failed *refused: ...* |
+| *Logged in*, *Files staged*, *Installer ran* | the login, the staged files, the installer's exit code (and on failure the line that says why) |
+| *Agent online* | the agent checked in (duration: since the install) |
+| *Access removed* | lines removed, none found, or why the removal failed |
+| *Retried* | the next attempt in an hour and why, *Retry now*, or that the agent did not check in within an hour |
+| *Succeeded*, *Failed*, *Expired*, *Cancelled* | how the job ended, with the reason |
+
+An attempt is counted when the installer starts; the steps before it (scope, host key) belong to the attempt they
+lead to. The timeline is read only for one job's detail and its diagnostics, never for a list. Other code records
+a step or an outcome with `push_log.record_step(conn, job_id, attempt, step, result, detail=None, started=None)` and
+`push_log.record_outcome(conn, job_id, outcome, reason)`.
+
+**Installer output.** The installer runs with its output read (stdout and stderr together, stdin closed). The job
+keeps the latest attempt's last 200 lines (at most 16 KiB) and its exit code, masked before they are stored: the
+enrollment token, the account's password or key passphrase, private key blocks, Bearer/Basic credentials and the
+values of token, secret, password and API key options and fields. A failed install's error names the exit code and
+the installer's line that says why.
+
+**Diagnostics.** **Download diagnostics** in the job's detail (`GET /api/v1/client-push/jobs/{id}/diagnostics`,
+`nodes:read`, audited as `client_push.diagnostics`) saves one JSON file: the job's facts (ids, target, transport,
+status, attempts, the account's name, kind, login type and scope - not its user name), the timeline, the installer
+output, the host key received, the pinned key (fingerprint, how it was approved) and every host key decision, the
+server version (`OCTOFLEET_VERSION`, when set), the Linux agent version this server offers and the paramiko version,
+and this backend process's log lines of the job (the last 5000 lines of all jobs since the backend started; older
+ones are in the container log). No password, key, token or enrollment token: the file is masked once more as a
+whole. `GET /api/v1/client-push/jobs/{id}` (`nodes:read`) answers the detail as JSON.
+
+**Log lines.** Each step is one line of the logger `client_push` - INFO, WARNING when the step failed:
+
+```text
+2026-12-17T09:14:03+0000 WARNING [Api] client_push: job=6f1c2d3e-0000-4000-8000-000000000001 attempt=2 target=srv-01.example.com account="Linux install" step=installed result=failed ms=4210 reason="SSH installation failed with exit code 1: sudo: a password is required - ..."
+```
+
+paramiko's lines of a job's connections come from `paramiko.transport.client_push` (an account Test's from
+`paramiko.transport.client_push_test`, tagged `job=account-test`) and name the job; a connection the target closed
+before its greeting (sshd `PerSourcePenalties` after failed logins, or `MaxStartups`) is one WARNING line
+*SSH connection ended: ... (traceback left out)* instead of an ERROR and a traceback. A failure of the push worker
+itself is one ERROR line with the job id. No line carries a password, key, token, enrollment token or user name -
+the account appears by its name. To read them: `docker logs <backend container> 2>&1 | grep 'client_push'`, one
+job: `grep 'job=<job id>'`.
+
+**Audit log.** What client push records (filter the audit log by these actions):
+
+| Action | When | Details |
+|---|---|---|
+| `client_push.settings` | client push switched on or off | `enabled` |
+| `client_push.manual_target` | a manual target was entered | target, transport |
+| `client_push.queue` | a job was queued | host id, target, transport, account name and UUID |
+| `client_push.retry_now` | Retry now | - |
+| `discovery_credential.test` | an account Test - every answer | target, `ok`, the reason when it failed, the address the target saw |
+| `discovery_credential.use` | a job logs in with an account | job, target, login type |
+| `client_push.trust_host_key` | a host key pinned (by hand, known_hosts, host CA, SSHFP, first use) | target, fingerprint, `via` |
+| `client_push.host_key_refused` | a job stopped at a host key | target, fingerprint, reason |
+| `client_push.host_key_expired` | a waiting job reached its deadline | target, fingerprint |
+| `client_push.job_succeeded`, `.job_failed`, `.job_expired`, `.job_cancelled` | how a job ended | target, account name and UUID, attempt, reason |
+| `client_push.access_removed`, `.access_removal_failed` | the key line removed after the install, or why not | target, account name and UUID, lines or reason |
+| `client_push.diagnostics` | a job's diagnostics downloaded | target |
+| `client_push.known_hosts_import`, `.known_hosts_delete`, `.forget_host_key`, `.revoke_host_key` | Trusted host keys changed | counts, fingerprints |
+
+**On the target.** `journalctl -u octofleet-agent` (and `/var/log/octofleet-agent/*.log`) once the agent is
+installed; `journalctl -u ssh` (or `-u sshd`) and `/var/log/auth.log` for refused logins, `from=` mismatches
+(*Connection from ...*) and `PerSourcePenalties` (*drop connection ... penalty*).
 
 Windows client push is not available. It used WinRM with NTLM, and Octofleet does not support NTLM:
 Microsoft is deprecating it, and it is weaker than Kerberos. New WinRM accounts and Windows push jobs
@@ -1052,5 +1130,7 @@ and error reasons only, never device names, user names or secrets.
 
 **Client push keys.** An account stores its key pair (the private key encrypted), its `from=` addresses and who
 created or rotated it (audit log, without key material). A push job stores the target, its steps and whether
-access was removed. The key line names the account's ID, no person. The setup commands create a technical user
+access was removed; its timeline (at most 200 steps, deleted with the job) holds our words, and the installer output
+of its latest attempt is masked (token, passwords, keys, credentials) before it is stored. The log lines name the
+account by its name, never a user name, password, key or token. The key line names the account's ID, no person. The setup commands create a technical user
 (`octofleet-push`) on the targets, not a personal one.
