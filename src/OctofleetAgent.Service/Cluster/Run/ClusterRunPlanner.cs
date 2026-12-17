@@ -36,6 +36,8 @@ public static class ClusterRunPlanner
             ClusterId = snapshot.Id,
             S2d = snapshot.S2d,
         };
+        if (request.From != null)
+            return EvaluateFrom(snapshot, request, localName, report);
         var steps = new List<RunStepReport>
         {
             Precheck(snapshot, request, localName),
@@ -73,6 +75,54 @@ public static class ClusterRunPlanner
             report.Steps.Add(step);
             if (step.Decision == RunDecisions.WouldStop)
                 report.SetStop(step.Step, step.ReasonText);
+        }
+        return report;
+    }
+
+    /// <summary>A fresh pretend before a confirmation (confirmed runs): the step asked for and the ones after it, the step's
+    /// own checks being exactly those the agent makes before running it (ClusterStepRules.Preconditions). A failing one
+    /// means the step would be refused - and the run stops there.</summary>
+    private static NodeRunReport EvaluateFrom(ClusterSnapshot s, PretendRequest r, string localName, NodeRunReport report)
+    {
+        report.From = r.From;
+        var all = new List<RunStepReport>
+        {
+            Drain(s, r.Node), MaintenanceOn(s, r), Install(r.Node), Restart(s, r.Node), MaintenanceOff(s, r.Node),
+            Resume(r.Node), WaitHealthy(s, r), Failback(s, r.Node), Rebalance(s, r.Node, r.Last),
+        };
+        var start = all.FindIndex(x => x.Step == r.From);
+        if (start < 0)
+        {
+            report.Error = $"unknown step {r.From}";
+            return report;
+        }
+        for (var i = start; i < all.Count; i++)
+        {
+            var step = Bounded(all[i]);
+            if (i == start && step.Step != RunSteps.Install)
+            {
+                var pre = ClusterStepRules.Preconditions(step.Step, s, r.Node, r.ClusterId, localName);
+                var command = ClusterStepRules.Command(step.Step, s, r.Node, out var skip);
+                var failed = pre.FirstOrDefault(c => c.Ok == false);
+                step = step with
+                {
+                    Checks = pre.Concat(step.Checks.Where(c => pre.All(p => p.Id != c.Id))).ToList(),
+                    Command = command ?? step.Command,
+                    Decision = failed != null ? RunDecisions.WouldStop : skip != null && step.Step is not (RunSteps.Restart or RunSteps.WaitHealthy) ? RunDecisions.Skip : step.Decision == RunDecisions.Skip ? RunDecisions.WouldDo : step.Decision,
+                    Reason = failed != null ? $"{failed.Label}: {failed.Value} (expected {failed.Expected})" : skip ?? "every check passed",
+                };
+            }
+            if (report.StopStep != null)
+            {
+                report.Steps.Add(step with { Decision = RunDecisions.NotReached, Reason = $"not reached: the run would stop at {report.StopStep}" });
+                continue;
+            }
+            report.Steps.Add(step);
+            if (step.Decision == RunDecisions.WouldStop)
+            {
+                report.StopStep = step.Step;
+                report.StopReason = step.Reason;
+            }
         }
         return report;
     }

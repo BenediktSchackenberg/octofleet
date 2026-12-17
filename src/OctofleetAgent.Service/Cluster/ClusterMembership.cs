@@ -62,10 +62,11 @@ public sealed class ClusterReport
 public static class ClusterRunProtocol
 {
     /// <summary>1: pretend runs (cluster_pretend); 2: with the node's own values (memory, VMs, PowerShell lockdown), possible
-    /// owners and status codes; 4: with Hyper-V, the VMs' stop action, build, pending restart, update source and policy,
-    /// Exchange, the access point, role kinds, the update check line and the next node (3 is a confirmed-run protocol of
-    /// an earlier build)</summary>
-    public const int Version = 4;
+    /// owners and status codes; 3: confirmed runs (cluster_step, the restart permit, pretend from a step); 4: pretend with
+    /// Hyper-V, the VMs' stop action, build, pending restart, update source and policy, Exchange, the access point, role
+    /// kinds, the update check line and the next node; 5: confirmed runs of round 3 (the update check step, the background
+    /// wait, the cancel)</summary>
+    public const int Version = 5;
 }
 
 /// <summary>
@@ -160,9 +161,20 @@ public static class ClusterRestartGuard
     /// <summary>The restart report's state for a refused restart (POST /api/v1/agent/restart/{node})</summary>
     public const string ReportState = "blocked_cluster";
 
-    /// <summary>Null: the restart may happen; else why not (the log line, the job output). The same for every caller.</summary>
-    public static string? Decide(ClusterMembership membership, RestartCaller caller) =>
-        membership.Blocks ? Refusal(membership) : null;
+    /// <summary>Null: the restart may happen; else why not (the log line, the job output). The same for every caller -
+    /// except a cluster run's restart step (caller ClusterRun) with a permit its own fresh read produced: then the node
+    /// must be the one named, paused, own no role and with S2D have all its disks In Maintenance Mode, read at most
+    /// <see cref="ClusterRestartPermit.MaxAge"/> ago. Anything else is refused as before.</summary>
+    public static string? Decide(ClusterMembership membership, RestartCaller caller, ClusterRestartPermit? permit = null,
+        DateTimeOffset? now = null, string? localName = null)
+    {
+        if (!membership.Blocks)
+            return null;
+        if (caller != RestartCaller.ClusterRun || permit == null)
+            return Refusal(membership);
+        var problem = permit.Problem(now ?? DateTimeOffset.UtcNow, localName ?? Environment.MachineName);
+        return problem == null ? null : $"Restart refused: the cluster run's permit does not hold ({problem}); Octofleet does not restart cluster nodes otherwise";
+    }
 
     /// <summary>"Restart refused: this machine is a node of failover cluster FS-CLU (S2D: yes); Octofleet does not restart
     /// cluster nodes" - or, unknown, why it could not be read</summary>
@@ -176,5 +188,33 @@ public static class ClusterRestartGuard
         }
         return $"Restart refused: this machine may be a failover cluster node (cluster state unknown: {membership.Error}); " +
                "Octofleet does not restart cluster nodes";
+    }
+}
+
+/// <summary>A cluster run's restart permit: what the restart step read right before the restart (Steps/ClusterStepExecutor).
+/// The restart guard lets a cluster node restart only with one whose facts hold (Problem null).</summary>
+public sealed record ClusterRestartPermit(string RunId, string Node, DateTimeOffset ReadAt, bool Paused, int RolesOwned,
+    bool? S2d, int Disks, int DisksInMaintenance)
+{
+    public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(120);
+
+    /// <summary>Null: the permit holds; else why not</summary>
+    public string? Problem(DateTimeOffset now, string localName)
+    {
+        if (string.IsNullOrWhiteSpace(RunId))
+            return "no run";
+        if (!string.Equals(Node.Split('.')[0], localName.Split('.')[0], StringComparison.OrdinalIgnoreCase))
+            return $"it is for {Node}, this is {localName}";
+        if (now - ReadAt > MaxAge || ReadAt - now > TimeSpan.FromSeconds(5))
+            return $"read {(now - ReadAt).TotalSeconds:0} s ago, at most {MaxAge.TotalSeconds:0} s";
+        if (!Paused)
+            return "the node is not paused";
+        if (RolesOwned != 0)
+            return $"the node owns {RolesOwned} role(s)";
+        if (S2d is null)
+            return "S2D state unknown";
+        if (S2d == true && (Disks == 0 || DisksInMaintenance != Disks))
+            return $"{DisksInMaintenance} of {Disks} disks In Maintenance Mode";
+        return null;
     }
 }

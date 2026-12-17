@@ -192,6 +192,12 @@ public class JobPoller : BackgroundService
             await ExecuteClusterPretendAsync(baseUrl, job, ct);
             return;
         }
+        // a changing step of a confirmed or automatic cluster run: its own path too (no pre/post script, no script runner)
+        if (job.CommandType == Cluster.Steps.ClusterStepExecutor.CommandType)
+        {
+            await ExecuteClusterStepAsync(baseUrl, job, ct);
+            return;
+        }
 
         var result = new JobResult
         {
@@ -304,6 +310,35 @@ public class JobPoller : BackgroundService
         _logger.LogInformation("Cluster run {RunId}: pretend job {InstanceId} for {Node} done ({Result})",
             report.RunId, job.InstanceId, report.Node, report.Error ?? (report.StopStep == null ? "would run every step" : $"would stop at {report.StopStep}"));
         await ReportJobResultAsync(baseUrl, result, ct);
+    }
+
+    private async Task ExecuteClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var result = new JobResult { InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow };
+        void Log(string level, string line)
+        {
+            var lvl = level switch { "error" => LogLevel.Error, "warn" => LogLevel.Warning, _ => LogLevel.Information };
+            _clusterRunLogger.Log(lvl, "{Line}", line);
+        }
+        var executor = new Cluster.Steps.ClusterStepExecutor(new Cluster.Run.WmiClusterReader(), new Cluster.Steps.ClusterActions(),
+            permit =>
+            {
+                var comment = Notifications.RestartComment.Build($"restart in cluster run {permit.RunId}");
+                var restart = SystemRestart.Restart(Cluster.Steps.ClusterStepExecutor.RestartGraceSeconds, comment, RestartCause.Updates,
+                    RestartCaller.ClusterRun, _clusterRunLogger, out _, permit);
+                return restart.Ok ? null : restart.ToString();
+            },
+            (pause, token) => token.WaitHandle.WaitOne(pause),
+            () => DateTimeOffset.UtcNow, Log);
+        var step = await Task.Run(() => executor.Run(job.CommandPayload ?? "", AgentVersion.Running, ct), CancellationToken.None);
+        result.Stdout = JsonSerializer.Serialize(step, JsonOptions);
+        result.Stderr = step.Result is "done" or "skipped" ? "" : step.Reason;
+        result.ExitCode = step.Result is "done" or "skipped" ? 0 : 1;
+        result.Success = result.ExitCode == 0;
+        result.CompletedAt = DateTime.UtcNow;
+        _logger.LogInformation("Cluster run {RunId}: step {Step} on {Node} (job {InstanceId}): {Result} - {Reason}",
+            step.RunId, step.Step, step.Node, job.InstanceId, step.Result, step.Reason);
+        await ReportJobResultAsync(baseUrl, result, CancellationToken.None);
     }
 
     // E3-08: Helper for executing inline script content

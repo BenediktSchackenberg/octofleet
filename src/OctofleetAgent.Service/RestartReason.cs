@@ -20,6 +20,9 @@ public enum RestartCaller
     AfterJob,
     /// <summary>PatchInstaller: after an installation, an older server (no notification policy)</summary>
     AfterInstallation,
+    /// <summary>Steps/ClusterStepExecutor: a cluster run's restart step - the only restart of a cluster node, and only with a
+    /// permit that holds (Cluster.ClusterRestartGuard)</summary>
+    ClusterRun,
 }
 
 /// <summary>The reason codes of InitiateShutdownW (reason.h). Pure, tested off Windows (OctofleetAgent.Reboot.Tests).</summary>

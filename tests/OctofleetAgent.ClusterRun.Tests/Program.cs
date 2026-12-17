@@ -425,7 +425,7 @@ Assert(run.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { ty
 var root = FindRepo();
 var sources = new[]
 {
-    "Cluster/Run/ClusterRunModel.cs", "Cluster/Run/ClusterSnapshot.cs", "Cluster/Run/ClusterRunPlanner.cs",
+    "Cluster/Run/ClusterRunModel.cs", "Cluster/Run/ClusterSnapshot.cs", "Cluster/Run/ClusterRunPlanner.cs", "Cluster/Run/ClusterStepRules.cs",
     "Cluster/Run/ClusterPretendExecutor.cs", "Cluster/Run/WmiClusterReader.cs", "Cluster/ClusterInventoryProbe.cs", "Cluster/ClusterProbe.cs",
 };
 var forbiddenApis = new[] { "Process.Start", "ProcessStartInfo", "InvokeMethod", "SystemRestart", "RestartCall", ".Put(", "SetValue(",

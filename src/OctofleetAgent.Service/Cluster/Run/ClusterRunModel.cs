@@ -158,13 +158,17 @@ public sealed class NodeRunReport
     /// <summary>The node has nothing to install and no restart pending - it is not touched (every step skipped; a pretend
     /// run and a confirmed run's check before the drain); null otherwise</summary>
     public bool? Untouched { get; set; }
+    /// <summary>When this machine booted (UTC, ISO 8601): the server checks with it that a restart happened</summary>
+    public string? BootedAt { get; set; }
+    /// <summary>A fresh pretend before a confirmation: the step it was asked for (the steps before it are left out)</summary>
+    public string? From { get; set; }
 }
 
 /// <summary>A pretend job's payload (`cluster_pretend`): which run, which node, where it is in the order</summary>
 /// <param name="Updates">the KB IDs the server would hand the node (approved, pending on it); null: not sent</param>
 /// <param name="Next">the next node in the run's order (null: this is the last)</param>
 public sealed record PretendRequest(string RunId, string Node, string? ClusterId, int Position, int Count, bool Last,
-    int MaintenanceWaitSeconds, int HealthWaitMinutes, List<string>? Updates = null, string? Next = null)
+    int MaintenanceWaitSeconds, int HealthWaitMinutes, string? From = null, List<string>? Updates = null, string? Next = null)
 {
     public const int MaxUpdates = 200;
     public const int DefaultMaintenanceWaitSeconds = 120;
@@ -173,3 +177,47 @@ public sealed record PretendRequest(string RunId, string Node, string? ClusterId
 
 /// <summary>One query of the cluster read as reported (QueryCost)</summary>
 public sealed record QueryCostReport(string Query, int Rows, long Ms, double? CpuMs, string? Error);
+
+/// <summary>A changing step's payload (`cluster_step`, confirmed and automatic runs): which run, node and step. The agent
+/// builds the command itself from the step and what it reads (ClusterStepRules); the server never sends a command.</summary>
+public sealed record StepRequest(string RunId, string Node, string? ClusterId, string Step, int Attempt, int TimeoutSeconds,
+    int PollSeconds = 15, string Mode = "confirm");
+
+/// <summary>The state around a step, short: per node its state, the roles on the target, its disks, storage health</summary>
+public sealed record StateSummary(string Nodes, string RolesOnTarget, string TargetDisks, string Storage, string ReadAt);
+
+/// <summary>A node's answer to a `cluster_step` job</summary>
+public sealed class StepResult
+{
+    public string Kind { get; set; } = "cluster_step_result";
+    public int Version { get; set; } = 1;
+    public string RunId { get; set; } = "";
+    public string Node { get; set; } = "";
+    public string Step { get; set; } = "";
+    public int Attempt { get; set; } = 1;
+    /// <summary>done, skipped (nothing to do), refused (a precondition failed: nothing was done), failed (the command
+    /// failed or the end state was not reached in time: the node is left as it is)</summary>
+    public string Result { get; set; } = "failed";
+    public string Reason { get; set; } = "";
+    public string? Command { get; set; }
+    public int? ExitCode { get; set; }
+    public string? Output { get; set; }
+    public List<RunCheck> Checks { get; set; } = new();
+    /// <summary>The end state the step waited for, and the value at the end</summary>
+    public string? DoneValue { get; set; }
+    public StateSummary? Before { get; set; }
+    public StateSummary? After { get; set; }
+    public List<string> ManualContinue { get; set; } = new();
+    public List<string> ManualRollback { get; set; } = new();
+    public long DurationMs { get; set; }
+    public long ReadMs { get; set; }
+    public long CpuMs { get; set; }
+    public string? BootedAt { get; set; }
+    public string? AgentVersion { get; set; }
+    public List<string> Log { get; set; } = new();
+}
+
+public static class StepResults
+{
+    public const string Done = "done", Skipped = "skipped", Refused = "refused", Failed = "failed";
+}

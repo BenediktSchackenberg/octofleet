@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net10.0: the steps run against fake clusters (FakeCluster.cs) and fake actions; nothing reaches Windows. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterMembership.cs" Link="ClusterMembership.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterInventory.cs" Link="ClusterInventory.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterRunModel.cs" Link="Run/ClusterRunModel.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterSnapshot.cs" Link="Run/ClusterSnapshot.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterRunPlanner.cs" Link="Run/ClusterRunPlanner.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterStepRules.cs" Link="Run/ClusterStepRules.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterPretendExecutor.cs" Link="Run/ClusterPretendExecutor.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/CpuTime.cs" Link="CpuTime.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/ClusterActions.cs" Link="Steps/ClusterActions.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/ClusterStepExecutor.cs" Link="Steps/ClusterStepExecutor.cs" />
+  </ItemGroup>
+</Project>

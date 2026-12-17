@@ -45,9 +45,9 @@ public static class SystemRestart
     /// ...; Octofleet does not restart cluster nodes"), already logged. Callers that plan a restart ask before planning
     /// (no card for a restart that will not happen); <see cref="Restart"/> asks again right before the call.
     /// </summary>
-    public static string? RefusedOnCluster(RestartCaller caller, ILogger logger)
+    public static string? RefusedOnCluster(RestartCaller caller, ILogger logger, Cluster.ClusterRestartPermit? permit = null)
     {
-        var refusal = Cluster.ClusterRestartGuard.Decide(Cluster.ClusterProbe.Refresh(), caller);
+        var refusal = Cluster.ClusterRestartGuard.Decide(Cluster.ClusterProbe.Refresh(), caller, permit);
         if (refusal != null)
             logger.LogWarning("{Refusal} (asked by {Caller})", refusal, caller);
         return refusal;
@@ -61,13 +61,14 @@ public static class SystemRestart
     /// (RestartCall.FallBack); the result names both errors when that fails too. Never on a failover cluster node
     /// (<see cref="RefusedOnCluster"/>): the result is then <see cref="Result.BlockedByCluster"/>, nothing is called.
     /// </summary>
-    public static Result Restart(int graceSeconds, string comment, RestartCause cause, RestartCaller caller, ILogger logger, out bool replaced)
+    public static Result Restart(int graceSeconds, string comment, RestartCause cause, RestartCaller caller, ILogger logger, out bool replaced,
+        Cluster.ClusterRestartPermit? permit = null)
     {
         replaced = false;
         if (!OperatingSystem.IsWindows())
             return new Result(RestartCall.ERROR_NOT_SUPPORTED, "not supported off Windows");
         // a failover cluster node: never (draining it and its storage is the cluster's own procedure)
-        if (RefusedOnCluster(caller, logger) is { } refusal)
+        if (RefusedOnCluster(caller, logger, permit) is { } refusal)
             return new Result(ERROR_REFUSED_CLUSTER_NODE, refusal) { BlockedByCluster = true };
         // one call per restart: a later trigger (the card closing during the shutdown, a timer) does nothing
         if (!Once.MayStart())
