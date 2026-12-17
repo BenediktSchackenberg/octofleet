@@ -25,6 +25,7 @@ JOB_COMMAND_TYPES = (
 # allowed by the database check, refused by check_command_type
 SERVER_ONLY_TYPES = (
     "cluster_pretend",
+    "cluster_step",
 )
 
 

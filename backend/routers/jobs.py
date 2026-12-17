@@ -14,6 +14,7 @@ import agent_capabilities
 import agent_wait
 import alert_notify
 import cluster_run
+import cluster_run_steps
 import cluster_window
 import job_failures
 import job_results
@@ -827,6 +828,13 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
                                                       instance_id)
         except Exception:  # the result itself is stored; the agent does not send it again
             logger.exception("Processing the result of job instance %s failed", instance_id)
+        if job and job["command_type"] in cluster_window.INSTALL_TYPES:
+            # a confirmed cluster run waiting for this node's installations moves on (else its upkeep does)
+            try:
+                async with conn.transaction():
+                    await cluster_run_steps.on_install_result(conn, row["node_id"])
+            except Exception:
+                logger.exception("Cluster run: the install result of job instance %s was not taken up", instance_id)
         if not success and job:
             hostname = await conn.fetchval(
                 "SELECT hostname FROM nodes WHERE id::text = $1 OR node_id = $1 LIMIT 1", row["node_id"])

@@ -58,6 +58,16 @@ DISPATCH_HOLD_MINUTES = 30
 NO_WINDOW = "no_window"          # no maintenance window applies to the node
 WINDOW_CLOSED = "window_closed"  # windows apply, none is open now
 NODE_BUSY = "cluster_busy"       # a window is open, another node of the cluster is installing
+CLUSTER_RUN = "cluster_run"      # a confirmed cluster run is active: only its node at its install step installs
+
+# A confirmed (or automatic) cluster run of the node's cluster that is active: while it runs, the cluster's installs wait
+# except the node the run is at, during its install step (drained, storage in maintenance). One indexed query.
+RUN_HOLD_SQL = """
+SELECT r.id, r.current_node_id, r.current_step, r.phase FROM cluster_runs r
+  JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
+ WHERE m.node_id = $1::uuid AND r.mode <> 'pretend' AND r.state IN ('running', 'waiting', 'stopping')
+ LIMIT 1
+"""
 
 # the waiting columns, for each place work waits in
 TABLES = ("job_instances", "remediation_jobs", "deployment_status")
@@ -182,6 +192,10 @@ async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]
     cluster = cluster_guard.as_dict(cluster)
     if not cluster_guard.blocks(cluster):
         return None
+    run = await conn.fetchrow(RUN_HOLD_SQL, str(node_uuid))
+    if run is not None and not (str(run["current_node_id"]) == str(node_uuid) and run["current_step"] == "install"
+                                and run["phase"] == "execute"):
+        return {**_detail(cluster, CLUSTER_RUN, []), "run_id": str(run["id"])}
     if forced:
         open_windows = []
     else:

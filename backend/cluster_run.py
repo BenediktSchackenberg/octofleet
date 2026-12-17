@@ -28,6 +28,7 @@ user names of who started or stopped it - no other personal data.
 """
 import json
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -197,8 +198,13 @@ MODES = ("pretend", "confirm", "auto")
 ACTIVE_STATES = ("running", "waiting", "stopping")
 STATES = ACTIVE_STATES + ("finished", "stopped", "failed")
 PRETEND_JOB = "cluster_pretend"
+STEP_JOB = "cluster_step"
 # Job types only this module creates (POST /jobs refuses them: job_types.SERVER_ONLY)
-JOB_TYPES = (PRETEND_JOB,)
+JOB_TYPES = (PRETEND_JOB, STEP_JOB)
+# The modes this version starts (auto: cluster_run_auto, a later step)
+AVAILABLE_MODES = ("pretend", "confirm")
+# Settings -> Failover clusters: the global kill switch (system_settings)
+KILL_KEY = "cluster_runs_kill"
 STEPS = ("precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy",
          "update_check", "failback", "rebalance")
 # What the run page, the text and the log call a step (the ids stay: "failback" is Microsoft's term for "move roles back")
@@ -213,6 +219,8 @@ HEALTH_WAIT_MINUTES = 60
 # 2: the agent reports its node's own values (memory, VMs, PowerShell lockdown), possible owners and status codes; 4: also
 # Hyper-V, the VMs' stop action, build, pending restart, update source and policy, Exchange, the access point, role kinds
 RUN_PROTOCOL = 4
+# the agent's run protocol a mode needs (ClusterRunProtocol.Version: 4 pretend, 5 confirmed steps of round 3)
+MODE_PROTOCOL = {"pretend": 4, "confirm": 5, "auto": 5}
 VM_GROUP_TYPE = 111
 # Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
 CAPACITY_RESERVE_MB = 4096
@@ -288,6 +296,26 @@ END $$;
 DROP TRIGGER IF EXISTS cluster_runs_mode_fixed ON cluster_runs;
 CREATE TRIGGER cluster_runs_mode_fixed BEFORE UPDATE OF mode ON cluster_runs
     FOR EACH ROW EXECUTE FUNCTION cluster_runs_mode_fixed();
+-- confirmed runs (cluster_run_steps): where the run is within a step, the node it is at, a restart, a stop's details
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS phase text;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS current_node_id uuid;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS step_started_at timestamptz;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS restart_at timestamptz;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS node_retries integer NOT NULL DEFAULT 0;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS install_instances uuid[];
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS confirmed_by text;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS stop_detail jsonb;
+CREATE INDEX IF NOT EXISTS idx_cluster_runs_active_node ON cluster_runs (current_node_id)
+    WHERE state IN ('running', 'waiting', 'stopping');
+-- per cluster: the kill switch (stops its runs between steps; no run starts while it is on)
+CREATE TABLE IF NOT EXISTS cluster_run_settings (
+    cluster_id uuid PRIMARY KEY REFERENCES failover_clusters(id) ON DELETE CASCADE,
+    kill boolean NOT NULL DEFAULT false,
+    kill_reason text,
+    kill_by text,
+    kill_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT NOW()
+);
 """
 
 
@@ -931,8 +959,8 @@ def refusals(cluster: dict, parts: dict, members: list, order: list, mode: str) 
 
     if mode not in MODES:
         refuse("mode", f"mode must be one of {', '.join(MODES)}")
-    if mode != "pretend":
-        refuse("mode_not_available", "only pretend runs are available in this version")
+    if mode in MODES and mode not in AVAILABLE_MODES:
+        refuse("mode_not_available", f"{mode} runs are not available in this version")
     if not cluster_setting.detail():
         refuse("setting_off", "Settings -> Failover clusters is Off: the agents do not read the cluster")
     nodes = _items(parts, "nodes")
@@ -966,7 +994,7 @@ def refusals(cluster: dict, parts: dict, members: list, order: list, mode: str) 
             continue
         node["nodeId"] = str(member["nodeId"])
         report = member.get("cluster") or {}
-        if not isinstance(report.get("runVersion"), int) or report["runVersion"] < RUN_PROTOCOL:
+        if not isinstance(report.get("runVersion"), int) or report["runVersion"] < MODE_PROTOCOL.get(mode, RUN_PROTOCOL):
             refuse("agent_too_old", f"the agent on {node['name']} ({member.get('agentVersion') or 'version unknown'}) does not "
                    "know cluster runs; update it first", node=node["name"], agentVersion=member.get("agentVersion"))
     if nodes is not None and len(order) < 2:
@@ -1066,6 +1094,8 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
             if fit["ok"] is not True:
                 refused.append({"code": "capacity", "message": "capacity: " + fit["value"], "node": fit["node"], "value": fit["value"],
                                 **({"t": {"value": fit["t"]["value"]}} if (fit.get("t") or {}).get("value") else {})})
+    if mode in AVAILABLE_MODES and mode != "pretend":
+        refused.extend(await change_refusals(conn, row["id"], order))
     nodes_part = parts.get("nodes") if isinstance(parts.get("nodes"), dict) else {}
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
@@ -1077,6 +1107,84 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),
             "settings": {"nodeMinutes": PRETEND_NODE_MINUTES, "maintenanceWaitSeconds": MAINTENANCE_WAIT_SECONDS,
                          "healthWaitMinutes": HEALTH_WAIT_MINUTES}}
+
+
+async def change_refusals(conn, cluster_id, order: list) -> list:
+    """What only a run that changes the cluster needs: no kill switch on, and a maintenance window open now for every
+    node (installs on cluster nodes only in a window - cluster_window - and a run is not started outside one)"""
+    import cluster_run_steps
+    out = []
+    kill = await cluster_run_steps.kill_switch(conn, cluster_id)
+    if kill:
+        out.append({"code": "kill_switch", "message": kill})
+    import cluster_window
+    busy = await conn.fetch("""
+        SELECT DISTINCT n.hostname FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+          JOIN nodes n ON n.id::text = ji.node_id
+         WHERE ji.node_id = ANY($1::text[]) AND ji.status IN ('queued', 'running') AND j.command_type = ANY($2::text[])
+    """, [str(n["nodeId"]) for n in order if n.get("nodeId")], list(cluster_window.INSTALL_TYPES))
+    for row in busy:
+        out.append({"code": "install_running", "message": f"an installation is running on {row['hostname']}: a run starts "
+                    "when it ended", "node": row["hostname"]})
+    for node in order:
+        if not node.get("nodeId"):
+            continue
+        windows = await cluster_window.windows_of(conn, node["nodeId"])
+        if not windows:
+            out.append({"code": "no_window", "message": f"no maintenance window applies to {node['name']}", "node": node["name"]})
+        elif not any(w["open"] for w in windows):
+            out.append({"code": "window_closed", "message": f"no maintenance window of {node['name']} is open now "
+                        "(a run is started inside a window)", "node": node["name"]})
+    return out
+
+
+async def kill_state(conn, cluster_id=None) -> dict:
+    """The global kill switch and (with cluster_id) the cluster's"""
+    glob = _json(await conn.fetchval("SELECT value FROM system_settings WHERE key = $1", KILL_KEY)) or {}
+    out = {"global": {"on": bool(glob.get("on")), "reason": glob.get("reason"), "by": glob.get("by"), "at": glob.get("at")}}
+    if cluster_id is not None:
+        row = await conn.fetchrow("SELECT * FROM cluster_run_settings WHERE cluster_id = $1", cluster_id)
+        out["cluster"] = {"on": bool(row and row["kill"]), "reason": row["kill_reason"] if row else None,
+                          "by": row["kill_by"] if row else None, "at": _when(row["kill_at"]) if row else None}
+    return out
+
+
+async def set_kill(conn, cluster_id, on: bool, reason: Optional[str], username: str, user_id, ip: Optional[str]) -> dict:
+    """Switches a kill switch (cluster_id None: the global one). On: every active run it covers is asked to stop - between
+    steps; nothing is undone. Audited (cluster_run.kill_switch)."""
+    now = datetime.now(timezone.utc)
+    if cluster_id is None:
+        await conn.execute("""
+            INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ($1, $2, NOW(), $3)
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+        """, KILL_KEY, json.dumps({"on": on, "reason": reason, "by": username, "at": now.isoformat()}), username)
+        runs = await conn.fetch("SELECT id FROM cluster_runs WHERE state IN ('running', 'waiting', 'stopping') AND mode <> 'pretend'")
+    else:
+        await conn.execute("""
+            INSERT INTO cluster_run_settings (cluster_id, kill, kill_reason, kill_by, kill_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, NOW())
+            ON CONFLICT (cluster_id) DO UPDATE SET kill = EXCLUDED.kill, kill_reason = EXCLUDED.kill_reason,
+                   kill_by = EXCLUDED.kill_by, kill_at = EXCLUDED.kill_at, updated_at = NOW()
+        """, cluster_id, on, reason, username, now)
+        runs = await conn.fetch("""
+            SELECT id FROM cluster_runs WHERE cluster_id = $1 AND state IN ('running', 'waiting', 'stopping') AND mode <> 'pretend'
+        """, cluster_id)
+    stopped = []
+    if on:
+        for run in runs:
+            answer = await request_stop(conn, run["id"], username, user_id, ip,
+                                        "kill switch" + (f": {reason}" if reason else ""), audit_it=False)
+            stopped.append({"id": str(run["id"]), "outcome": (answer or {}).get("outcome")})
+    await conn.execute("""
+        INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+        VALUES ($1, 'cluster_run.kill_switch', 'cluster_run_settings', $2, $3::jsonb, $4::inet)
+    """, user_id, str(cluster_id) if cluster_id else "global",
+        json.dumps({"by": username, "scope": "cluster" if cluster_id else "global", "on": on, "reason": reason,
+                    "runs": stopped, "outcome": f"{'on' if on else 'off'}; {len(stopped)} run(s) asked to stop"}), ip)
+    log.warning("Cluster run kill switch (%s) %s by %s%s; %d run(s) asked to stop",
+                "cluster " + str(cluster_id) if cluster_id else "global", "on" if on else "off", username,
+                f": {reason}" if reason else "", len(stopped))
+    return {"on": on, "runsStopped": stopped}
 
 
 # --- start, hand out, results, stop ---
@@ -1111,7 +1219,7 @@ async def audit(conn, user_id, action: str, run_id, details: dict, ip: Optional[
 
 
 async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optional[str], note: Optional[str] = None,
-                accept: Optional[dict] = None) -> dict:
+                options: Optional[dict] = None, accept: Optional[dict] = None) -> dict:
     """Starts a run (in the caller's transaction) and hands the first node its job; Refused with the reasons otherwise.
     The plan is fixed at the start and kept with the run."""
     # one start at a time: the related-cluster refusal reads other clusters' runs (the unique index covers one cluster only)
@@ -1124,6 +1232,12 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     order = [{k: n.get(k) for k in ("position", "name", "nodeId", "reason", "t", "owned", "preferredOf", "tier", "fixed",
                                     "touch", "updates", "restartPending", "build")} for n in plan["order"]]
     settings = dict(plan["settings"])
+    if mode != "pretend":
+        import cluster_run_steps
+        try:
+            settings = cluster_run_steps.run_settings(options or {}, settings, len(order))
+        except ValueError as exc:
+            raise Refused([{"code": "settings", "message": str(exc)}]) from None
     # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
     settings["accept"] = plan["accept"]
     settings["related"] = [{k: r.get(k) for k in ("relation", "clusterId", "name", "nodes", "note", "moving", "staying", "hosts")
@@ -1134,9 +1248,10 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
         async with conn.transaction():
             await conn.execute("""
                 INSERT INTO cluster_runs (id, cluster_id, cluster_name, mode, state, started_by, started_by_id, plan, settings,
-                                          position, reason)
-                VALUES ($1, $2, $3, $4, 'running', $5, $6, $7::jsonb, $8::jsonb, 1, $9)
-            """, run_id, cluster_id, plan["cluster"], mode, username, user_id, json.dumps(order), json.dumps(settings), note)
+                                          position, reason, current_step)
+                VALUES ($1, $2, $3, $4, 'running', $5, $6, $7::jsonb, $8::jsonb, 1, $9, $10)
+            """, run_id, cluster_id, plan["cluster"], mode, username, user_id, json.dumps(order), json.dumps(settings), note,
+                None if mode == "pretend" else "drain")
     except Exception as exc:
         if isinstance(exc, asyncpg.UniqueViolationError):
             raise Refused([{"code": "run_active", "message": "another run of this cluster is active"}]) from None
@@ -1152,7 +1267,11 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     step_line(run_id, plan["cluster"], None, "start", mode, 1, None, "running",
               f"started by {username}; order {', '.join(n['name'] for n in order)}")
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run_id)
-    await dispatch(conn, run)
+    if mode == "pretend":
+        await dispatch(conn, run)
+    else:
+        import cluster_run_steps
+        await cluster_run_steps.begin(conn, run)
     return {"id": str(run_id), "mode": mode, "state": "running", "plan": order}
 
 
@@ -1227,9 +1346,17 @@ async def on_job_result(conn, instance_id: str, success: bool, stdout: Optional[
         return False
     plan = _json(run["plan"]) or []
     node = plan[run["position"] - 1]
-    report = parse_report(stdout)
     started = await conn.fetchval("SELECT started_at FROM job_instances WHERE id = $1::uuid", instance_id)
     duration = int((datetime.now(timezone.utc) - started).total_seconds() * 1000) if started else None
+    if run["mode"] != "pretend":
+        import cluster_run_steps
+        if run["phase"] == "preview":
+            await cluster_run_steps.on_preview(conn, run, parse_report(stdout), success, error, duration, instance_id)
+        else:
+            await cluster_run_steps.on_step_result(conn, run, cluster_run_steps.parse_step_result(stdout), success, error,
+                                                   duration, instance_id)
+        return True
+    report = parse_report(stdout)
     if report is None or report.get("error") or not success:
         reason = (text_of(report, "error") if (report or {}).get("error") else Tx(error) if error else tx("event.no_report"))
         message = tx("event.not_evaluated", node=node["name"], reason=reason)
@@ -1475,7 +1602,8 @@ async def record_report(conn, run, node: dict, report: dict, duration: Optional[
         no_hyper_v_texts(report)
     apply_capacity(report, fit, (_json(run["settings"]) or {}).get("accept") or {}, node["name"], fit.pop("roles", None))
     meta = {k: report.get(k) for k in ("readAt", "readMs", "planMs", "cpuMs", "partMs", "agentVersion", "stopStep",
-                                       "stopReason", "cluster", "clusterId", "s2d", "log")}
+                                       "stopReason", "cluster", "clusterId", "s2d", "log", "bootedAt", "from",
+                                       "manualContinue", "manualRollback")}
     untouched = is_untouched(report)
     meta["cpuText"] = cpu_text(report.get("cpuMs"))
     own = report.get("queryCpuMs")
@@ -1568,7 +1696,8 @@ def stopped_tx(code: str, by, node, reason) -> Tx:
     return tx(code + "_because", by=by, node=node, reason=reason) if reason else tx(code, by=by, node=node)
 
 
-async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], reason: Optional[str]) -> Optional[dict]:
+async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], reason: Optional[str],
+                       audit_it: bool = True) -> Optional[dict]:
     """A stop asked for: honoured between nodes (pretend: a job not yet picked up is cancelled and the run ends now).
     None: no such run. Audited with its outcome."""
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 FOR UPDATE", run_id)
@@ -1588,43 +1717,80 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
                     else tx("event.stop_asked", by=username))
         cancelled = None
         if run["current_instance"]:
+            # a job not picked up yet is cancelled; a confirmed run's read-only check also when it was picked up (it
+            # changes nothing; its late answer is kept on the job only) - a step that changes something is never cut off
+            statuses = ["pending"] + (["queued", "running"] if run["mode"] != "pretend" and run["phase"] == "preview" else [])
             cancelled = await conn.fetchval("""
                 UPDATE job_instances SET status = 'cancelled', completed_at = NOW(), updated_at = NOW(),
                        error_message = 'Cancelled: the cluster run was stopped'
-                 WHERE id = $1 AND status = 'pending' RETURNING id
-            """, run["current_instance"])
+                 WHERE id = $1 AND status = ANY($2::text[]) RETURNING id
+            """, run["current_instance"], statuses)
         run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run_id)
-        if cancelled or not run["current_instance"]:
-            node = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name", "-")
-            await finish(conn, run, "stopped", "stopped", stopped_tx("finish.stopped_before", username, node, reason))
+        node = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name", "-")
+        installing = run["mode"] != "pretend" and run["current_step"] == "install" and run["phase"] == "execute"
+        if (cancelled or not run["current_instance"]) and not installing:
+            if run["mode"] == "pretend":
+                await finish(conn, run, "stopped", "stopped", stopped_tx("finish.stopped_before", username, node, reason))
+            else:
+                await finish(conn, run, "stopped", "stopped", f"stopped by {username} before {run['current_step']} of {node}"
+                             + (f": {reason}" if reason else "") + "; the node is left as it is")
             outcome = "stopped"
         else:
-            outcome = "stopping after the current node"
-    await audit(conn, user_id, "cluster_run.stop", run_id,
-                {"by": username, "cluster": run["cluster_name"], "mode": run["mode"], "reason": reason, "outcome": outcome}, ip)
+            outcome = "stopping after the current node" if run["mode"] == "pretend" else \
+                f"stopping after the current step ({run['current_step']} of {node})"
+    if audit_it:
+        await audit(conn, user_id, "cluster_run.stop", run_id,
+                    {"by": username, "cluster": run["cluster_name"], "mode": run["mode"], "reason": reason, "outcome": outcome}, ip)
     log.info("Cluster run %s: stop asked by %s - %s", run_id, username, outcome)
     return {"id": str(run_id), "outcome": outcome}
 
 
-UPKEEP_INTERVAL_SECONDS = 60
+UPKEEP_INTERVAL_SECONDS = float(os.getenv("CLUSTER_RUN_UPKEEP_INTERVAL", "60"))
 
 
 async def upkeep_once(pool) -> int:
     """Runs whose node did not answer in time fail with the reason (the job is cancelled when it was not picked up)"""
+    import cluster_run_steps
     count = 0
     async with pool.acquire() as conn:
+        # installs of a confirmed run: moved on as soon as they ended (also when routers/jobs missed it)
+        for row in await conn.fetch("""
+            SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND current_step = 'install' AND phase = 'execute'
+        """):
+            async with conn.transaction():
+                run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 AND phase = 'execute' AND current_step = 'install' "
+                                          "AND state IN ('running', 'stopping') FOR UPDATE SKIP LOCKED", row["id"])
+                if run is not None:
+                    import cluster_run_steps
+                    count += int(await cluster_run_steps.check_install(conn, run))
+        # after a restart: the checks before the next step, once the node had time to go down
+        for row in await conn.fetch("""
+            SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND phase = 'boot_wait'
+               AND restart_at < NOW() - make_interval(secs => $1)
+        """, cluster_run_steps.BOOT_WAIT_SECONDS):
+            async with conn.transaction():
+                run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 AND phase = 'boot_wait' "
+                                          "AND state IN ('running', 'stopping') FOR UPDATE SKIP LOCKED", row["id"])
+                if run is not None:
+                    await cluster_run_steps.after_boot_wait(conn, run)
+                    count += 1
         rows = await conn.fetch("""
             SELECT r.id FROM cluster_runs r
-             WHERE r.state IN ('running', 'stopping') AND r.step_deadline IS NOT NULL AND r.step_deadline < NOW()
+             WHERE r.state IN ('running', 'waiting', 'stopping') AND r.step_deadline IS NOT NULL AND r.step_deadline < NOW()
              LIMIT 100
         """)
         for row in rows:
             async with conn.transaction():
                 run = await conn.fetchrow("""
-                    SELECT * FROM cluster_runs WHERE id = $1 AND state IN ('running', 'stopping') AND step_deadline < NOW()
+                    SELECT * FROM cluster_runs WHERE id = $1 AND state IN ('running', 'waiting', 'stopping') AND step_deadline < NOW()
                     FOR UPDATE SKIP LOCKED
                 """, row["id"])
                 if run is None:
+                    continue
+                if run["mode"] != "pretend":
+                    import cluster_run_steps
+                    await cluster_run_steps.upkeep(conn, run)
+                    count += 1
                     continue
                 status = await conn.fetchval("SELECT status FROM job_instances WHERE id = $1", run["current_instance"])
                 await conn.execute("""
@@ -1665,7 +1831,10 @@ def run_row(row) -> dict:
             "stopReason": row["stop_reason"], "failedNodes": row["failed_nodes"],
             "t": {"reason": _json(_col(row, "reason_t"))} if _col(row, "reason_t") else None,
             "plan": _json(row["plan"]) or [], "settings": _json(row["settings"]) or {},
-            "wouldStop": _json(row["would_stop"]) or []}
+            "wouldStop": _json(row["would_stop"]) or [],
+            "phase": row["phase"],
+            "currentNodeId": str(row["current_node_id"]) if row["current_node_id"] else None,
+            "confirmedBy": row["confirmed_by"], "stopDetail": _json(row["stop_detail"])}
 
 
 LIST_SQL = """
@@ -1686,9 +1855,11 @@ SELECT r.*, c.s2d,
                                                                'durationMs', e.duration_ms, 'detail', e.detail - 'log')
                                        ELSE jsonb_build_object('kind', e.kind, 'at', e.at, 'nodeId', e.node_id, 'node', e.node,
                                                                'position', e.position, 'step', e.step, 'attempt', e.attempt,
-                                                               'result', e.result, 'detail', e.detail) END
+                                                               'result', e.result, 'message', e.message, 'by', e.by_user,
+                                                               'durationMs', e.duration_ms, 'detail', e.detail - 'log') END
                                   ORDER BY e.id)
-                   FROM cluster_run_events e WHERE e.run_id = r.id AND e.kind IN ('report', 'step')), '[]'::jsonb) AS events,
+                   FROM cluster_run_events e WHERE e.run_id = r.id
+                    AND e.kind IN ('report', 'step', 'step_result', 'waiting', 'confirm')), '[]'::jsonb) AS events,
        (SELECT COUNT(*) FROM cluster_run_events e WHERE e.run_id = r.id) AS event_count
   FROM cluster_runs r LEFT JOIN failover_clusters c ON c.id = r.cluster_id
  WHERE r.id = $1
@@ -1699,7 +1870,8 @@ def detail_view(row) -> dict:
     run = run_row(row)
     run["s2d"] = row["s2d"]
     run["eventCount"] = row["event_count"]
-    nodes = {n["position"]: {**n, "report": None, "steps": []} for n in run["plan"]}
+    nodes = {n["position"]: {**n, "report": None, "steps": [], "results": []} for n in run["plan"]}
+    waiting = None
     for e in _json(row["events"]) or []:
         node = nodes.get(e.get("position"))
         if node is None:
@@ -1712,10 +1884,19 @@ def detail_view(row) -> dict:
                 # one rule for the CPU time (reports stored before round 4 have no text)
                 node["report"]["detail"] = {**node["report"]["detail"], "cpuText": cpu_text(node["report"]["detail"].get("cpuMs")),
                                             "costText": cost_text(node["report"]["detail"])}
-            node["steps"] = []  # a later report (never in pretend; a retry later) replaces the earlier steps
-        else:
+            node["steps"] = []  # a later report (a fresh check before a step) replaces the earlier steps
+        elif e["kind"] == "step":
             node["steps"].append({"step": e.get("step"), "attempt": e.get("attempt"), "at": e.get("at"), **(e.get("detail") or {})})
+        elif e["kind"] in ("step_result", "confirm"):
+            # what was done (confirmed runs): each step's result with the state before and after, and who confirmed it
+            node["results"].append({"kind": e["kind"], "step": e.get("step"), "attempt": e.get("attempt"), "at": e.get("at"),
+                                    "result": e.get("result"), "message": e.get("message"), "by": e.get("by"),
+                                    "durationMs": e.get("durationMs"), **({"detail": e.get("detail")} if e["kind"] == "step_result" else {})})
+        elif e["kind"] == "waiting":
+            waiting = {"position": e.get("position"), "node": e.get("node"), "step": e.get("step"), "at": e.get("at"),
+                       "preview": (e.get("detail") or {}).get("step")}
     run["nodes"] = [nodes[p] for p in sorted(nodes)]
+    run["waiting"] = waiting if row["state"] == "waiting" and row["phase"] == "confirm" else None
     return run
 
 
@@ -1799,6 +1980,26 @@ def as_text(run: dict) -> str:
                 count = len(hidden.get("details") or []) + len(hidden.get("checks") or [])
                 lines.append(f"      nothing moves: the node is not touched ({_count(count, 'line', 'lines')} of what it would do "
                              "if it were touched: collapsed on the run page)")
+        if node.get("results"):
+            lines.append("  done:")
+        for result in node.get("results") or []:
+            if result["kind"] == "confirm":
+                lines.append(f"  {result.get('at')} {result.get('step')}: {result.get('message')}")
+                continue
+            detail = result.get("detail") or {}
+            lines.append(f"  {result.get('at')} {result.get('step')}: {result.get('result')} - {detail.get('reason') or result.get('message')}")
+            if detail.get("command"):
+                lines.extend(f"      > {c}" for c in detail["command"].splitlines())
+            for side in ("before", "after"):
+                state = detail.get(side) or {}
+                if state:
+                    lines.append(f"      {side}: nodes {state.get('nodes')}; roles on the node {state.get('rolesOnTarget')}; "
+                                 f"its disks {state.get('targetDisks')}; storage {state.get('storage')}")
+    stop = run.get("stopDetail") or {}
+    if run.get("state") in ("stopped", "failed") and (stop.get("manualContinue") or stop.get("manualRollback")):
+        lines += ["", f"Stopped at {stop.get('node')}, step {stop.get('step')} - the node is left as it is.",
+                  "To continue by hand:"] + [f"  {c}" for c in stop.get("manualContinue") or []] + \
+                 ["To roll back by hand:"] + [f"  {c}" for c in stop.get("manualRollback") or []]
     return "\n".join(lines) + "\n"
 
 
@@ -1809,4 +2010,4 @@ def versions(run: dict) -> dict:
         meta = ((node.get("report") or {}).get("detail") or {})
         if meta.get("agentVersion"):
             agents[node["name"]] = meta["agentVersion"]
-    return {"agents": agents, "runProtocol": RUN_PROTOCOL}
+    return {"agents": agents, "runProtocol": MODE_PROTOCOL.get(run.get("mode"), RUN_PROTOCOL)}

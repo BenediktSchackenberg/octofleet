@@ -150,12 +150,16 @@ class RefusalTests(unittest.TestCase):
         cluster_setting.apply("off")
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]))[0], ["setting_off"])
         cluster_setting.apply("auto")
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="confirm")[0], ["mode_not_available"])
-        unknown = members(["S2N1", "S2N2", "S2N3"])
+        # confirmed runs need agents with run protocol 5; automatic runs are not available yet
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="confirm")[0], ["agent_too_old"] * 3)
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 5), mode="confirm")[0], [])
+        self.assertIn("mode_not_available", self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 5), mode="auto")[0])
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode"])
+        # whether Exchange is installed: a pretend run reports the agent's "not read", a confirmed run refuses
+        unknown = members(["S2N1", "S2N2", "S2N3"], 5)
         unknown[1]["local"] = {}
-        self.assertEqual(self.codes(S2D_PARTS, unknown)[0], [])  # pretend: the agent's check says "not read"
-        self.assertEqual(self.codes(S2D_PARTS, unknown, mode="confirm")[0], ["mode_not_available", "exchange_unknown"])
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode", "mode_not_available"])
+        self.assertEqual(self.codes(S2D_PARTS, unknown)[0], [])
+        self.assertEqual(self.codes(S2D_PARTS, unknown, mode="confirm")[0], ["exchange_unknown"])
 
     def test_one_node_is_not_a_cluster_run(self):
         parts = {"nodes": part([node("ONE")]), "roles": part([])}
@@ -192,6 +196,7 @@ class ViewTests(unittest.TestCase):
                 "started_by": "admin", "started_at": "2026-12-17T09:00:00+00:00", "finished_at": None, "position": 2,
                 "current_step": "evaluate", "step_deadline": None, "stop_requested_at": None, "stop_requested_by": None,
                 "stop_reason": None, "failed_nodes": 0, "plan": json.dumps(plan), "settings": "{}", "would_stop": "[]",
+                "phase": None, "current_node_id": None, "confirmed_by": None, "stop_detail": None,
                 "s2d": False, "event_count": 6, "events": json.dumps(events)}
 
     def test_nodes_with_their_report_and_steps(self):
