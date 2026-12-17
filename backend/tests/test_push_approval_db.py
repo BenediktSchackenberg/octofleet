@@ -82,7 +82,7 @@ class Approval(unittest.IsolatedAsyncioTestCase):
     async def push(self, job_id, key):
         fingerprint = client_push.host_key_fingerprint(key)
         with mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, fingerprint)), \
-                mock.patch.object(client_push, "run_ssh", lambda *_: None):
+                mock.patch.object(client_push, "run_ssh", lambda *_, **__: None):
             await client_push.process_job(self.pool, job_id)
         async with self.pool.acquire() as conn:
             return await conn.fetchrow("SELECT status, step, error FROM client_push_jobs WHERE id = $1", job_id)

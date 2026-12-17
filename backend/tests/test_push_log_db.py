@@ -1,0 +1,174 @@
+"""A client push job's timeline, against PostgreSQL: every step of every attempt with its time, duration and words,
+bounded per job, read only for one job's detail; record_step / record_outcome for other code (a Cancel action).
+TEST_DATABASE_URL must permit CREATE DATABASE."""
+import os
+import unittest
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+import asyncpg
+
+import agentless_discovery
+import alert_notify
+import client_push
+import push_host_keys
+import push_keys
+import push_log
+import push_sshfp
+import push_trust
+import push_waiting
+from auth import CurrentUser
+
+
+def key_line() -> str:
+    return push_keys.generate()[1]
+
+
+def fake_install(*_args, timeline=None, **_kw):
+    timeline.mark("connected", "ok", "logged in at 192.0.2.21")
+    timeline.mark("staged", "ok", "3 files")
+    timeline.mark("installed", "ok", "exit code 0")
+
+
+def failing_install(*_args, timeline=None, **_kw):
+    timeline.mark("connected", "ok", "logged in at 192.0.2.21")
+    timeline.mark("staged", "ok", "3 files")
+    timeline.mark("installed", "failed", "SSH installation failed with exit code 1: sudo: a password is required")
+    raise client_push.PushStepError("SSH installation failed with exit code 1: sudo: a password is required")
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
+class Timeline(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.admin = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        self.name = "dpushlog_" + uuid.uuid4().hex
+        await self.admin.execute(f'CREATE DATABASE "{self.name}"')
+        self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=3)
+        async with self.pool.acquire() as conn:
+            await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
+        for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys, push_waiting, push_log):
+            await module.ensure_schema(self.pool)
+        self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
+
+        async def trigger(_pool, _event, _data):
+            return None
+        patches = [mock.patch.object(alert_notify, "trigger_alert", trigger),
+                   mock.patch.object(client_push, "ssh_host_key_offer", lambda *_: (None, None, None)),
+                   mock.patch.object(client_push, "login_of", lambda _job: client_push.Login("password", b"not-used")),
+                   mock.patch.object(push_sshfp, "query", lambda _name: (False, []))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        push_waiting._next_check = datetime.min.replace(tzinfo=timezone.utc)
+
+    async def asyncTearDown(self):
+        await self.pool.close()
+        await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
+        await self.admin.close()
+
+    async def account(self, first_use=True, name="push-linux") -> uuid.UUID:
+        async with self.pool.acquire() as conn:
+            account = await conn.fetchval("""INSERT INTO discovery_credentials (name, kind, username, secret, auth)
+                                             VALUES ($1, 'ssh', 'octofleet-push', '\\x00', 'password') RETURNING id""", name)
+        if first_use:
+            await agentless_discovery.update_credential(account, agentless_discovery.CredentialUpdate(trustFirstUse=True),
+                                                        self.pool, self.user)
+        return account
+
+    async def job(self, account, host: str) -> uuid.UUID:
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchval("""INSERT INTO discovery_hosts (source, identity_key, hostname, fqdn, ip)
+                                         VALUES ('manual', $1, $2, $1, '192.0.2.21') RETURNING id""",
+                                      host, host.split(".")[0])
+            job = await conn.fetchval("""INSERT INTO client_push_jobs (host_id, credential_id, transport, server_url)
+                                         VALUES ($1, $2, 'ssh', 'https://octofleet.example.com') RETURNING id""", row, account)
+            await push_log.record_step(conn, job, 1, "queued", "ok", "test")
+        return job
+
+    async def push(self, job_id, key, install=fake_install):
+        fingerprint = client_push.host_key_fingerprint(key)
+        with mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, fingerprint)), \
+                mock.patch.object(client_push, "run_ssh", install):
+            await client_push.process_job(self.pool, job_id)
+
+    async def steps(self, job_id):
+        return [(s["attempt"], s["step"], s["result"]) for s in
+                (await client_push.job_detail(job_id, self.pool, self.user))["steps"]]
+
+    async def test_an_attempt_is_listed_step_by_step_and_only_in_the_detail(self):
+        job = await self.job(await self.account(), "srv-01.example.com")
+        await self.push(job, key_line())
+        self.assertEqual(await self.steps(job), [
+            (1, "queued", "ok"), (1, "scope_checked", "ok"), (1, "host_key_read", "ok"), (1, "host_key_decision", "ok"),
+            (1, "connected", "ok"), (1, "staged", "ok"), (1, "installed", "ok")])
+        detail = await client_push.job_detail(job, self.pool, self.user)
+        self.assertEqual(detail["account"]["name"], "push-linux")
+        self.assertEqual(detail["status"], "waiting_for_agent")
+        decision = next(s for s in detail["steps"] if s["step"] == "host_key_decision")
+        self.assertEqual(decision["detail"], "via first use")
+        self.assertIsInstance(decision["durationMs"], int)
+        listed = (await client_push.list_jobs(self.pool, self.user))["jobs"]
+        self.assertNotIn("steps", listed[0])
+        # the agent checks in: agent online and the outcome, audited
+        async with self.pool.acquire() as conn:
+            await conn.execute("INSERT INTO nodes (node_id, hostname, last_seen) VALUES ('srv-01', 'srv-01', now())")
+        await client_push.process_job(self.pool, job)
+        self.assertEqual((await self.steps(job))[-2:], [(1, "agent_online", "ok"), (1, "succeeded", "ok")])
+        async with self.pool.acquire() as conn:
+            audit = await conn.fetchrow("SELECT resource_id, details::jsonb AS d FROM audit_log WHERE action = 'client_push.job_succeeded'")
+        self.assertEqual(audit["resource_id"], str(job))
+        self.assertIn('"account": "push-linux"', audit["d"])
+
+    async def test_a_host_key_wait_and_a_failed_install_say_so(self):
+        waiting = await self.job(await self.account(first_use=False, name="push-wait"), "srv-02.example.com")
+        await self.push(waiting, key_line())
+        steps = await client_push.job_detail(waiting, self.pool, self.user)
+        self.assertEqual(steps["steps"][-1]["step"], "host_key_decision")
+        self.assertEqual(steps["steps"][-1]["result"], "waiting")
+        self.assertIn("waiting for an approval of SHA256:", steps["steps"][-1]["detail"])
+        await client_push.approve_host_key(waiting, client_push.HostKeyApproval(fingerprint=steps["host_fingerprint"]),
+                                           self.pool, self.user)
+        self.assertEqual((await self.steps(waiting))[-1], (1, "host_key_decision", "ok"))
+
+        failed = await self.job(await self.account(name="push-fail"), "srv-03.example.com")
+        await self.push(failed, key_line(), failing_install)
+        self.assertEqual((await self.steps(failed))[-2:], [(1, "installed", "failed"), (1, "retried", "retry")])
+        await client_push.retry_now(failed, self.pool, self.user)
+        self.assertEqual((await self.steps(failed))[-1], (2, "retried", "ok"))
+
+    async def test_the_timeline_is_bounded_and_goes_with_its_job(self):
+        job = await self.job(await self.account(), "srv-04.example.com")
+        start = datetime.now(timezone.utc) + timedelta(minutes=1)
+        async with self.pool.acquire() as conn:
+            for n in range(push_log.STEPS_KEPT + 50):
+                await push_log.record_step(conn, job, 1, "retried", "retry", f"step {n}", start + timedelta(seconds=n), 5)
+            count = await conn.fetchval("SELECT count(*) FROM client_push_job_steps WHERE job_id = $1", job)
+            self.assertLessEqual(count, push_log.STEPS_KEPT + 1)
+            newest = await conn.fetchval("""SELECT detail FROM client_push_job_steps WHERE job_id = $1
+                                            ORDER BY started_at DESC LIMIT 1""", job)
+            self.assertEqual(newest, f"step {push_log.STEPS_KEPT + 49}")
+            self.assertIsNone(await push_log.record_step(conn, uuid.uuid4(), 1, "queued", "ok"))
+            await conn.execute("DELETE FROM client_push_jobs WHERE id = $1", job)
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM client_push_job_steps WHERE job_id = $1", job), 0)
+
+    async def test_record_outcome_for_other_code_audits_the_outcome(self):
+        job = await self.job(await self.account(name="push-cancel"), "srv-05.example.com")
+        async with self.pool.acquire() as conn:
+            await push_log.record_outcome(conn, job, "cancelled", "Cancelled by an administrator")
+            with self.assertRaises(ValueError):
+                await push_log.record_outcome(conn, job, "vanished", "no such outcome")
+            audit = await conn.fetchval("""SELECT details::jsonb FROM audit_log WHERE action = 'client_push.job_cancelled'
+                                           AND resource_id = $1""", str(job))
+        self.assertIn('"reason": "Cancelled by an administrator"', audit)
+        self.assertIn('"account": "push-cancel"', audit)
+        self.assertEqual((await self.steps(job))[-1], (1, "cancelled", "cancelled"))
+
+    async def test_a_waiting_job_that_expires_ends_its_timeline(self):
+        job = await self.job(await self.account(first_use=False, name="push-expire"), "srv-06.example.com")
+        await self.push(job, key_line())
+        await push_waiting.tick(self.pool, datetime.now(timezone.utc) + timedelta(days=8))
+        self.assertEqual((await self.steps(job))[-1], (1, "expired", "failed"))
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM audit_log WHERE action = 'client_push.job_expired'"), 1)

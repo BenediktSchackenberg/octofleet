@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 import asyncpg
 from fastapi import APIRouter, Depends
 
+import push_log
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -79,6 +80,7 @@ async def tick(pool, now: datetime | None = None) -> dict:
         for job in expired:
             await log_audit(conn, None, "client_push.host_key_expired", "client_push_job", str(job["id"]),
                             {"target": job["target"], "fingerprint": job["host_fingerprint"]})
+            await push_log.record_outcome(conn, job["id"], "expired", EXPIRED)
         due = await conn.fetch("""
             UPDATE client_push_jobs j SET announced_at = $1 FROM discovery_hosts h
              WHERE h.id = j.host_id AND j.status = 'awaiting_host_key'

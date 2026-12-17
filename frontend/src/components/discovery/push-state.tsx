@@ -8,6 +8,7 @@ import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { HostKeyDialog } from "./host-key-approval";
+import { PushJobDetailDialog } from "./push-job-detail";
 import { HOST_KEYS_HREF } from "./host-keys-block";
 
 export type PushJob = { id: string; status: string; step: string; attempt: number; error: string | null;
@@ -39,7 +40,8 @@ export function usePushPolling(jobs: (PushJob | null | undefined)[], reload: () 
 /**
  * A push job's state where the device is listed (Discovered row, Settings -> Discovery, Jobs): the state in words
  * (the internal step only on hover), the attempt, the error, and the two actions it may need - approve the SSH host
- * key (in a dialog: the fingerprint typed or pasted from the target, exactly) or retry now.
+ * key (in a dialog: the fingerprint typed or pasted from the target, exactly) or retry now. Details opens the job's
+ * timeline (read only then: the lists never read it).
  */
 export function PushState({ job, canPush, onChanged, target, openApproval = false, removed = null }: {
   job: PushJob; canPush: boolean; onChanged: () => void | Promise<void>; target?: string;
@@ -53,6 +55,7 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   const state = job.status === "failed" && FAILED_STEPS.includes(job.step) ? d(`push.steps.${job.step}`)
     : PUSH_STATES.includes(job.status) ? d(`push.${job.status}`) : job.status;
   const [approving, setApproving] = useState(openApproval && job.status === "awaiting_host_key");
+  const [details, setDetails] = useState(false);
   // a refused host key: Retry would be refused again until a host key decision changed - check the trusted keys first
   const refused = job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
   const retry = async () => {
@@ -83,6 +86,9 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
         href={`${HOST_KEYS_HREF}${target ? `?search=${encodeURIComponent(target)}` : ""}`}>{d("push.checkHostKeys")}</Link>}
       {canPush && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" && !refused &&
         <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
+      <button type="button" className="block underline hover:text-foreground" onClick={() => setDetails(true)}
+        data-testid="push-details">{d("push.details")}</button>
+      {details && <PushJobDetailDialog jobId={job.id} onClose={() => setDetails(false)} />}
       {approving && job.host_fingerprint && <HostKeyDialog id={job.id} fingerprint={job.host_fingerprint} target={target}
         onClose={() => setApproving(false)} approve={async (fingerprint) => {
           const result = await apiClient.richPost(`/client-push/jobs/${job.id}/approve-host-key`, { fingerprint }, { showErrorToast: false });

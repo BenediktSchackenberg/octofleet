@@ -1475,3 +1475,39 @@ test('a refused host key offers Check host keys, not a retry that fails again; R
   await expect(page.getByTestId('discovery-host-keys-search')).toHaveValue('srv-01.example.com');
   await expect.poll(() => queries.at(-1)).toBe('srv-01.example.com');
 });
+
+test('a push job opens its timeline from the job list and from the Discovered row; lists never read it', async ({ page }) => {
+  const failed = { ...job, status: 'retry', step: 'retry', attempt: 1, error: 'SSH installation failed with exit code 1: sudo: a password is required' };
+  const detail = { ...failed, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
+    account: { id: sshAccount.id, name: sshAccount.name },
+    steps: [
+      { attempt: 1, step: 'queued', startedAt: '2026-12-15T08:05:00Z', durationMs: null, result: 'ok', detail: 'SSH to srv-01.example.com with the account Linux install' },
+      { attempt: 1, step: 'host_key_decision', startedAt: '2026-12-15T08:05:02Z', durationMs: 12, result: 'ok', detail: 'via pinned' },
+      { attempt: 1, step: 'installed', startedAt: '2026-12-15T08:05:03Z', durationMs: 4200, result: 'failed', detail: failed.error },
+      { attempt: 1, step: 'retried', startedAt: '2026-12-15T08:05:08Z', durationMs: null, result: 'retry', detail: 'next attempt in an hour' },
+    ] };
+  const reads: string[] = [];
+  await page.route((url) => url.pathname.includes('/client-push/jobs'), (route) => {
+    const path = new URL(route.request().url()).pathname;
+    reads.push(path);
+    return path.endsWith(`/client-push/jobs/${job.id}`) ? json(route, detail) : json(route, { jobs: [failed] });
+  });
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) =>
+    json(route, { rows: [{ ...row, push: failed }], total: 1 }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`push-state-${job.id}`)).toBeVisible();
+  expect(reads.filter((path) => path.endsWith(job.id))).toEqual([]);
+  await page.getByTestId(`push-state-${job.id}`).getByTestId('push-details').click();
+  const dialog = page.getByTestId('push-job-detail');
+  await expect(dialog.getByRole('heading', { name: 'Installation on srv-01.example.com' })).toBeVisible();
+  await expect(dialog).toContainText('Linux install');
+  await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('Host key decision');
+  await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('via pinned');
+  await expect(dialog.getByTestId('push-step-installed')).toContainText('4.2 s');
+  await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
+  await dialog.getByRole('button', { name: 'Close' }).first().click();
+  await expect(dialog).toHaveCount(0);
+  await page.goto('/discovered');
+  await page.getByTestId(`discovered-row-${row.key}`).getByTestId('push-details').click();
+  await expect(page.getByTestId('push-job-detail').getByTestId('push-step-retried')).toContainText('Retry');
+});

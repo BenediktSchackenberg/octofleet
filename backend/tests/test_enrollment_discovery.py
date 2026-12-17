@@ -223,7 +223,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
             assert state["status"] == "awaiting_host_key", dict(state)
         await client_push.approve_host_key(job_id, client_push.HostKeyApproval(fingerprint="SHA256:TEST"), pool, user)
         captured = []
-        monkeypatch.setattr(client_push, "run_ssh", lambda *args: captured.append(args[-1]))
+        monkeypatch.setattr(client_push, "run_ssh", lambda *args, **_: captured.append(args[-1]))
         await client_push.process_job(pool, job_id)
         assert len(captured) == 1
         async with pool.acquire() as conn:

@@ -21,6 +21,7 @@ import discovery_trust
 import enrollment_tokens
 import push_host_keys
 import push_keys
+import push_log
 import push_scope
 import push_sshfp
 import push_trust
@@ -74,6 +75,7 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS enrollment_token_id uuid")
         # the node an installation ended in (Discovered: "agent removed ... (node deleted)" after it is gone)
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS node_id uuid")
+    await push_log.ensure_schema(pool)  # the jobs' timeline (client_push_job_steps)
 
 
 @router.get("/client-push/settings")
@@ -196,7 +198,8 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
         target = host["fqdn"] or host["ip"] or host["hostname"]
         if not target:
             raise HTTPException(400, "Host has no reachable address")
-        credential = await conn.fetchrow("SELECT kind, scope FROM discovery_credentials WHERE id = $1", body.credentialId)
+        credential = await conn.fetchrow("SELECT kind, scope, name FROM discovery_credentials WHERE id = $1",
+                                         body.credentialId)
         if credential is None or credential["kind"] != body.transport:
             raise HTTPException(400, "Installation credential and transport do not match")
         decision = await scope_check(conn, target, credential["scope"], [host["ip"]], [host["fqdn"], host["hostname"]],
@@ -217,6 +220,8 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
         """, host_id, body.credentialId, body.transport, base_url, user.username)
         await log_audit(conn, user.id, "client_push.queue", "client_push_job", str(row["id"]),
                         {"hostId": str(host_id), "transport": body.transport})
+        await push_log.record_step(conn, row["id"], 1, "queued", "ok",
+                                   f"{body.transport.upper()} to {target} with the account {credential['name']}")
     return {"id": str(row["id"]), "status": "queued"}
 
 
@@ -233,6 +238,35 @@ async def list_jobs(db: asyncpg.Pool = Depends(get_db),
              ORDER BY j.created_at DESC LIMIT 200
         """)
     return {"jobs": [{**dict(row), "id": str(row["id"]), "host_id": str(row["host_id"])} for row in rows]}
+
+
+async def job_facts(conn, job_id: UUID) -> dict:
+    """One job with its account (name and id) and its timeline - for its detail and its diagnostics; 404 if gone"""
+    row = await conn.fetchrow(f"""
+        SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, COALESCE(h.fqdn, h.ip, h.hostname) AS target, j.transport,
+               j.status, j.step, j.attempt, j.next_attempt_at, j.deadline_at, j.error, j.host_fingerprint, j.created_at,
+               j.updated_at, j.remote_installed_at, j.access_removal, j.access_error, j.node_id, j.credential_id,
+               c.name AS account_name, {trust_changed_sql()} AS trust_changed
+          FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
+          LEFT JOIN discovery_credentials c ON c.id = j.credential_id
+         WHERE j.id = $1
+    """, job_id)
+    if row is None:
+        raise HTTPException(404, "Push job not found")
+    facts = dict(row)
+    for key in ("id", "host_id", "node_id", "credential_id"):
+        facts[key] = str(facts[key]) if facts[key] else None
+    facts["account"] = {"id": facts.pop("credential_id"), "name": facts.pop("account_name")}
+    facts["steps"] = await push_log.read_steps(conn, job_id)
+    return facts
+
+
+@router.get("/client-push/jobs/{job_id}")
+async def job_detail(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                     _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+    """One job: its state, account, and the timeline of its attempts (read only here, never for a list)"""
+    async with db.acquire() as conn:
+        return await job_facts(conn, job_id)
 
 
 # The decisions that change what a host key check answers: forgotten or revoked keys, an imported or deleted
@@ -271,6 +305,7 @@ async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
             await conn.execute("UPDATE enrollment_tokens SET is_active = false, revoked_at = now() WHERE id = $1",
                                row["enrollment_token_id"])
         await log_audit(conn, user.id, "client_push.retry_now", "client_push_job", str(job_id))
+        await push_log.record_step(conn, job_id, None, "retried", "ok", "Retry now")
     return {"status": "queued"}
 
 
@@ -296,6 +331,8 @@ async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool
         await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now() WHERE id = $1", job_id)
         await log_audit(conn, user.id, "client_push.trust_host_key", "client_push_job", str(job_id),
                         {"fingerprint": body.fingerprint, "target": row["target"]})
+        await push_log.record_step(conn, job_id, None, "host_key_decision", "ok",
+                                   f"approved by hand ({body.fingerprint}) - queued again")
     return {"status": "queued"}
 
 
@@ -422,6 +459,8 @@ async def approve_known(db: asyncpg.Pool = Depends(get_db),
                 await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now(), updated_at = now() WHERE id = $1", job["id"])
                 await log_audit(conn, user.id, "client_push.trust_host_key", "client_push_job", str(job["id"]),
                                 {"target": job["target"], "fingerprint": fingerprint, "via": "known_hosts"})
+                await push_log.record_step(conn, job["id"], None, "host_key_decision", "ok",
+                                           f"approved via known_hosts ({fingerprint}) - queued again")
                 result["approved"] += 1
             elif verdict == "mismatch":
                 await conn.execute("""
@@ -431,9 +470,14 @@ async def approve_known(db: asyncpg.Pool = Depends(get_db),
                                 "imported known_hosts entry. Check the host before you push to it")
                 await log_audit(conn, user.id, "client_push.host_key_refused", "client_push_job", str(job["id"]),
                                 {"target": job["target"], "fingerprint": fingerprint, "reason": "known_hosts"})
+                await push_log.record_step(conn, job["id"], None, "host_key_decision", "failed",
+                                           f"refused: the host key ({fingerprint}) does not match the imported known_hosts entry")
+                await push_log.record_outcome(conn, job["id"], "failed", "the host key was refused (known_hosts)", user.id)
                 result["refused"] += 1
             elif applicable["ca"] or applicable["host"]:
                 await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now(), updated_at = now() WHERE id = $1", job["id"])
+                await push_log.record_step(conn, job["id"], None, "host_key_decision", "info",
+                                           "queued again: an imported entry or host CA covers it - the next attempt checks the key")
                 result["queued"] += 1
             else:
                 result["waiting"] += 1
@@ -759,14 +803,18 @@ def linux_files() -> list[Path]:
 
 
 def run_ssh(target: str, username: str, login: "Login | str", trusted_key: str,
-            api_url: str, token: str) -> None:
+            api_url: str, token: str, timeline: "push_log.Timeline | None" = None) -> None:
     """Stage the agent files in ~/octofleet-stage of the account (a fixed path the sudoers line can name, in a
     directory only that account can write), check them, run install.sh as root (directly as root, else with
-    sudo -n), and remove the staged files."""
+    sudo -n), and remove the staged files. Each part (connected, staged, installed) is marked on `timeline`."""
+    timeline = timeline or push_log.Timeline()
     client = pinned_client(target, trusted_key)
     stage = None
+    part = "connected"
     try:
         ssh_connect(client, target, username, login)
+        timeline.mark("connected", "ok", f"logged in at {target}")
+        part = "staged"
         sftp = client.open_sftp()
         try:
             stage = sftp.normalize(".").rstrip("/") + "/" + push_keys.STAGE_DIR
@@ -779,17 +827,26 @@ def run_ssh(target: str, username: str, login: "Login | str", trusted_key: str,
             checks = "\n".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in linux_files())
             with sftp.open(stage + "/SHA256SUMS", "w") as handle:
                 handle.write(checks + "\n")
+        except (OSError, FileNotFoundError) as exc:
+            raise PushStepError(f"Staging the agent files in ~/{push_keys.STAGE_DIR} failed ({type(exc).__name__})") from exc
         finally:
             sftp.close()
+        timeline.mark("staged", "ok", f"{len(linux_files())} files and SHA256SUMS in {stage}")
+        part = "installed"
         installer = shlex.quote(stage + "/install.sh")
         script_args = f"--api-url {shlex.quote(api_url)} --enroll-token {shlex.quote(token)}"
         install = (f"cd {shlex.quote(stage)} && sha256sum -c --quiet SHA256SUMS && "
                    f"if [ \"$(id -u)\" -eq 0 ]; then {installer} {script_args}; "
                    f"else sudo -n {installer} {script_args}; fi")
         _, stdout, _ = client.exec_command(f"({install}) >/dev/null 2>&1", timeout=900)
-        if stdout.channel.recv_exit_status() != 0:
+        code = stdout.channel.recv_exit_status()
+        if code != 0:
             raise PushStepError("SSH installation failed: the staged files did not check out, or sudo -n refused "
                                 f"(the account needs root or the sudoers line for {stage}/install.sh)")
+        timeline.mark("installed", "ok", "exit code 0")
+    except Exception as exc:
+        timeline.mark(part, "failed", ssh_error_message(exc, target, getattr(login, "auth", "password")))
+        raise
     finally:
         if stage:
             try:
@@ -897,50 +954,75 @@ async def process_job(pool, job_id: UUID):
         """, job_id)
         if not job:
             return
+        # the attempt this run belongs to: counted when the installer starts (job.attempt + 1 until then)
+        attempt = job["attempt"] + 1
         node = await checked_in(conn, job)
         if node:
             # the node it ended in: Discovered shows later what became of that agent (node deleted, uninstalled)
             await conn.execute("""UPDATE client_push_jobs SET status = 'succeeded', step = 'agent_online', node_id = $2,
                                       updated_at = now() WHERE id = $1""", job_id, node)
+            started = job["remote_installed_at"]
+            await push_log.record_step(conn, job_id, job["attempt"] or 1, "agent_online", "ok",
+                                       "the agent checked in", started=started)
+            await push_log.record_outcome(conn, job_id, "succeeded", "the agent checked in", attempt=job["attempt"] or 1)
             if removes_access(job) and job["access_removal"] is None:
                 await remove_access_after_install(conn, job)
             return
         if datetime.now(timezone.utc) >= job["deadline_at"]:
             await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'expired', error = 'Agent did not check in within seven days', updated_at = now() WHERE id = $1", job_id)
+            await push_log.record_outcome(conn, job_id, "expired", "Agent did not check in within seven days",
+                                          attempt=job["attempt"] or 1)
             return
         if job["step"] == "waiting_for_agent":
             if job["remote_installed_at"] and datetime.now(timezone.utc) < job["remote_installed_at"] + RETRY:
                 await conn.execute("UPDATE client_push_jobs SET status = 'waiting_for_agent', next_attempt_at = now() + interval '1 minute', updated_at = now() WHERE id = $1", job_id)
             else:
                 await conn.execute("UPDATE client_push_jobs SET status = 'retry', step = 'retry_due', next_attempt_at = now() WHERE id = $1", job_id)
+                await push_log.record_step(conn, job_id, job["attempt"] or 1, "retried", "retry",
+                                           "the agent did not check in within an hour of the install - installing again",
+                                           started=job["remote_installed_at"])
             return
         if job["transport"] == "winrm":
             await conn.execute("""
                 UPDATE client_push_jobs SET status = 'failed', step = 'windows_push_unavailable', error = $2,
                     updated_at = now() WHERE id = $1
             """, job_id, WINDOWS_PUSH_OFF)
+            await push_log.record_outcome(conn, job_id, "failed", WINDOWS_PUSH_OFF, attempt=attempt)
             return
         if not job["username"] or not job["secret"] or job["kind"] != job["transport"]:
             await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'credential_missing', error = 'Installation credential is missing', updated_at = now() WHERE id = $1", job_id)
+            await push_log.record_outcome(conn, job_id, "failed", "Installation credential is missing", attempt=attempt)
             return
+        started = datetime.now(timezone.utc)
         decision = await scope_check(conn, job["target"], job["scope"], [job["ip"]], [job["fqdn"], job["hostname"]], job["ou"])
         if decision.error and not decision.error.endswith("(DNS)"):
             await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'scope_changed', error = $2, updated_at = now() WHERE id = $1",
                                job_id, decision.error)
+            await push_log.record_step(conn, job_id, attempt, "scope_checked", "failed", decision.error, started)
+            await push_log.record_outcome(conn, job_id, "failed", decision.error, attempt=attempt)
             return
+        await push_log.record_step(conn, job_id, attempt, "scope_checked", "retry" if decision.error else "ok",
+                                   decision.error or f"in scope, connecting to {decision.address}", started)
     if decision.error:  # a name that does not resolve now may resolve later: retried
-        await retry_job(pool, job_id, decision.error)
+        await retry_job(pool, job_id, decision.error, attempt)
         return
     address = decision.address  # every connection of this attempt goes to this address (no second lookup)
 
     via = None
     if job["transport"] == "ssh":
+        started = datetime.now(timezone.utc)
         try:
             public_key, fingerprint = await asyncio.to_thread(ssh_host_key, address)
-        except Exception:
-            await retry_job(pool, job_id, "SSH host key could not be read")
+        except Exception as exc:
+            message = f"SSH host key could not be read: {ssh_error_message(exc, job['target'])}"
+            async with pool.acquire() as conn:
+                await push_log.record_step(conn, job_id, attempt, "host_key_read", "failed", message, started)
+            await retry_job(pool, job_id, message, attempt)
             return
         async with pool.acquire() as conn:
+            await push_log.record_step(conn, job_id, attempt, "host_key_read", "ok", f"{address} presented {fingerprint}",
+                                       started)
+            started = datetime.now(timezone.utc)
             verdict, key, via = await host_key_verdict(conn, job["target"], address,
                                                        [job["target"], job["fqdn"], job["hostname"], job["ip"], address],
                                                        public_key, job["trust_first_use"])
@@ -953,15 +1035,22 @@ async def process_job(pool, job_id: UUID):
                     f"The SSH host key of {job['target']} was refused: {via}. Check the host before you push to it")
                 await log_audit(conn, None, "client_push.host_key_refused", "client_push_job", str(job_id),
                                 {"target": job["target"], "fingerprint": host_key_fingerprint(key), "reason": via})
+                await push_log.record_step(conn, job_id, attempt, "host_key_decision", "failed", f"refused: {via}", started)
+                await push_log.record_outcome(conn, job_id, "failed", f"the SSH host key was refused: {via}",
+                                              attempt=attempt)
                 return
             if verdict is None:
                 await conn.execute("""
                     UPDATE client_push_jobs SET status = 'awaiting_host_key', step = 'host_key_approval',
                         host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
                 """, job_id, public_key, fingerprint)
+                await push_log.record_step(conn, job_id, attempt, "host_key_decision", "waiting",
+                                           f"waiting for an approval of {fingerprint}: not pinned, no known_hosts entry, "
+                                           f"host CA or validated SSHFP record, trust on first use off", started)
             elif via != "pinned":
                 await pin_host_key(conn, job["target"], key, via, None, "client_push_job", str(job_id), address, "push")
             if verdict == "approved":
+                await push_log.record_step(conn, job_id, attempt, "host_key_decision", "ok", f"via {via}", started)
                 public_key = key
         if verdict is None:
             await push_waiting.announce(pool, job_id)  # one event: nobody would know it waits
@@ -971,7 +1060,10 @@ async def process_job(pool, job_id: UUID):
         if login.auth == "imported":
             login.connect_args()  # the key still loads (passphrase): else say so instead of a refused login
     except (InvalidToken, UnicodeDecodeError, HTTPException, push_keys.KeyProblem):
-        await retry_job(pool, job_id, "Installation credential cannot be decrypted")
+        async with pool.acquire() as conn:
+            await push_log.record_step(conn, job_id, attempt, "credential", "failed",
+                                       "Installation credential cannot be decrypted")
+        await retry_job(pool, job_id, "Installation credential cannot be decrypted", attempt)
         return
     async with pool.acquire() as conn:
         token, token_id = await new_one_use_token(conn, job_id)
@@ -979,12 +1071,14 @@ async def process_job(pool, job_id: UUID):
         await log_audit(conn, None, "discovery_credential.use", "discovery_credential", str(job["credential_id"]),
                         {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
+    timeline = push_log.Timeline()
     try:
         await asyncio.to_thread(run_ssh, address, job["username"], login,
-                                public_key, job["server_url"], token)
+                                public_key, job["server_url"], token, timeline=timeline)
         async with pool.acquire() as conn:
             # "last push" on Trusted host keys: the login relied on the pinned key
             await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
+            await timeline.save(conn, job_id, attempt)
             await conn.execute("""
                 UPDATE client_push_jobs SET status = 'waiting_for_agent', step = 'waiting_for_agent',
                     remote_installed_at = now(), next_attempt_at = now() + interval '1 minute',
@@ -992,7 +1086,9 @@ async def process_job(pool, job_id: UUID):
             """, job_id)
     except Exception as exc:
         # Remote exceptions can contain the command line with the token or the account name: our words only.
-        await retry_job(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]))
+        async with pool.acquire() as conn:
+            await timeline.save(conn, job_id, attempt)
+        await retry_job(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]), attempt)
         async with pool.acquire() as conn:
             if key_was_used(exc):
                 await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
@@ -1005,6 +1101,7 @@ async def remove_access_after_install(conn, job):
     the line by hand). Never for an imported key: its line belongs to the automation account."""
     if not removes_access(job):
         return
+    started = datetime.now(timezone.utc)
     trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = lower($1)", job["target"])
     try:
         if not trusted:
@@ -1021,22 +1118,32 @@ async def remove_access_after_install(conn, job):
             UPDATE client_push_jobs SET step = 'access_removal_failed', access_removal = 'failed', access_error = $2,
                    updated_at = now() WHERE id = $1
         """, job["id"], f"Access was not removed: {message}")
+        await push_log.record_step(conn, job["id"], None, "access_removed", "failed", message, started)
         return
     await conn.execute("""
         UPDATE client_push_jobs SET step = 'access_removed', access_removal = $2, access_error = NULL,
                access_removed_at = now(), updated_at = now() WHERE id = $1
     """, job["id"], "removed" if removed else "not_found")
+    await push_log.record_step(conn, job["id"], None, "access_removed", "ok" if removed else "info",
+                               f"{removed} key line(s) removed" if removed else "no key line of this account was found",
+                               started)
 
 
-async def retry_job(pool, job_id: UUID, message: str):
+async def retry_job(pool, job_id: UUID, message: str, attempt: int | None = None):
+    """The attempt failed: again in an hour, or the job fails when its deadline comes first"""
     async with pool.acquire() as conn:
-        await conn.execute("""
+        status = await conn.fetchval("""
             UPDATE client_push_jobs SET status = CASE WHEN deadline_at <= now() + interval '1 hour'
                                                      THEN 'failed' ELSE 'retry' END,
                 step = 'retry', error = $2,
                 next_attempt_at = now() + interval '1 hour', updated_at = now()
-             WHERE id = $1
+             WHERE id = $1 RETURNING status
         """, job_id, message)
+        if status == "failed":
+            await push_log.record_outcome(conn, job_id, "failed", f"{message} - no attempt left before the deadline",
+                                          attempt=attempt)
+        elif status:
+            await push_log.record_step(conn, job_id, attempt, "retried", "retry", f"next attempt in an hour: {message}")
 
 
 async def worker(pool):
