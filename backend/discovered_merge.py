@@ -18,7 +18,7 @@ it is not stale by its logon (unless stale rows are shown), as before.
 The other rows are the lead's members (MEMBERS_OF, for the rows of a page only): their sources, "seen by", their
 ignore state and the install jobs of every member (HISTORY_OF), with what happened to the agent afterwards (the
 node-deletion audit). Index-backed: discovery_hosts (mac), (ip), (lower(fqdn)) and the PTR name; each check is one
-indexed lookup per row, as the neighbor/probe checks were.
+indexed lookup per row for the rows of a page; which rows are covered is one set-based pass per query (COVERED_HOSTS).
 """
 from __future__ import annotations
 
@@ -57,21 +57,27 @@ COUNTS = """(o.source <> 'ad' OR @include_stale OR (
         AND o.pwd_last_set >= now() - COALESCE(os.stale_days, 90) * interval '1 day'))"""
 
 
-def _higher(match: str, t: str) -> str:
-    """EXISTS a higher-ranked row of discovery_hosts `o` of the same device as row `t` by `match` (one index each)"""
-    return (f"EXISTS (SELECT 1 FROM discovery_hosts o LEFT JOIN discovery_sources os ON os.id = o.source_id"
-            f" WHERE ({match}) AND o.id <> {t}.id AND ({rank('o')} < {rank(t)} OR ({rank('o')} = {rank(t)} AND o.id < {t}.id))"
-            f" AND {COUNTS})")
+def _higher_part(match: str) -> str:
+    """The rows t of discovery_hosts for which a higher-ranked row o of the same device by `match` exists"""
+    return (f"SELECT t.id FROM discovery_hosts t JOIN discovery_hosts o ON ({match}) AND o.id <> t.id"
+            f" LEFT JOIN discovery_sources os ON os.id = o.source_id"
+            f" WHERE ({rank('o')} < {rank('t')} OR ({rank('o')} = {rank('t')} AND o.id < t.id)) AND {COUNTS}")
+
+
+# The discovery_hosts rows another row of the same device leads (they are listed as members, not as rows): computed
+# once per query, set-based - one hash join per key over the table (MAC, address, FQDN, PTR name = FQDN) - instead of
+# one index probe per key and row (at 55,000 rows: ~60 ms instead of ~190 ms). The list reads it as an anti-join.
+COVERED_HOSTS = "covered_host AS MATERIALIZED (" + " UNION ".join([
+    _higher_part("o.mac = t.mac"),
+    _higher_part(f"o.ip = t.ip AND {no_contradiction('o', 't')} AND {near('o', 't')}"),
+    _higher_part(f"lower(o.fqdn) = lower(t.fqdn) AND {no_contradiction('o', 't')}"),
+    _higher_part(f"lower(o.fqdn) = lower(t.details->'ptr'->>'name') AND {no_contradiction('o', 't')}"),
+]) + ")"
 
 
 def covered(t: str = "h") -> str:
-    """A discovery_hosts row `t` that another row of the same device leads (it is listed as a member, not a row)"""
-    return "(" + " OR ".join([
-        f"({t}.mac IS NOT NULL AND {_higher(f'o.mac = {t}.mac', t)})",
-        f"({t}.ip IS NOT NULL AND {_higher(f'o.ip = {t}.ip AND {no_contradiction('o', t)} AND {near('o', t)}', t)})",
-        f"({t}.fqdn IS NOT NULL AND {_higher(f'lower(o.fqdn) = lower({t}.fqdn) AND {no_contradiction('o', t)}', t)})",
-        f"({t}.details->'ptr'->>'name' IS NOT NULL AND {_higher(f'lower(o.fqdn) = lower({t}.details->{chr(39)}ptr{chr(39)}->>{chr(39)}name{chr(39)}) AND {no_contradiction('o', t)}', t)})",
-    ]) + ")"
+    """A discovery_hosts row `t` that another row of the same device leads (needs the COVERED_HOSTS CTE)"""
+    return f"EXISTS (SELECT 1 FROM covered_host c WHERE c.id = {t}.id)"
 
 
 # a PXE row (discovered_systems, lowest rank) is a member of any discovery_hosts row with its MAC, or its address

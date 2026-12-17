@@ -86,8 +86,8 @@ AGENTS = """
           LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array' THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr),
     -- the registry's MACs in discovery_hosts' notation, converted once (not a regex per discovery_hosts row)
     pxe_mac AS MATERIALIZED (
-        SELECT lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) AS v FROM discovered_systems)
-"""
+        SELECT lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) AS v FROM discovered_systems),
+""" + discovered_merge.COVERED_HOSTS + "\n"  # the rows another row of their device leads (one row per device)
 
 
 def _no_agent(guid: str, hostname: str, mac: str, ip: str) -> str:
