@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import csv
 import io
+import ipaddress
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -264,6 +265,44 @@ SORTS = {"kind": "r.rank, COALESCE(r.kind, 'unknown'), lower(COALESCE(r.fqdn, r.
          "last_seen": "r.last_seen DESC, r.id"}
 
 
+def search_values(search: str | None) -> dict:
+    """The list's search, as its SQL needs it. A whole IPv4 or IPv6 address in its compressed form (the form every
+    address is stored in: "2001:DB8:0:0::1" finds 2001:db8::1), also among a row's other addresses (an AD computer's
+    PTR addresses, a cluster name's addresses); a MAC in any notation (aa:bb.., AA-BB.., aabb..), but not a part of an
+    IPv6 address ("2001:db8"); anything else as text (case-insensitive: ILIKE)."""
+    text = (search or "").strip()
+    if not text:
+        return {"search": search, "search_mac": "", "search_ip": ""}
+    try:
+        address = ipaddress.ip_address(text).compressed
+        return {"search": address, "search_mac": "", "search_ip": address}
+    except ValueError:
+        pass
+    # MAC groups have one or two digits (aa:bb, AA-BB) or none at all (aabbcc); "2001:db8" is part of an IPv6 address
+    mac = (re.sub("[^0-9a-f]", "", text.lower())
+           if re.fullmatch(r"[0-9A-Fa-f]{1,2}([:-][0-9A-Fa-f]{1,2})+[:-]?|[0-9A-Fa-f]{4,12}", text) else "")
+    return {"search": text, "search_mac": mac, "search_ip": ""}
+
+
+def addresses_of(out: dict, linked: list[dict]) -> list[str]:
+    """Every address the row is known at, its own first: a cluster name's floating addresses, the addresses its PTR
+    records give, and what the other methods saw (`linked`) - compressed (IPv6 in lower case), each once. The list
+    shows the first of each family and "+N more"; the CSV lists them all."""
+    found: list[str] = []
+    values = [out.get("ip"), *[(host or {}).get("ip") for host in out.get("clusterHosts") or []],
+              *(out.get("alsoAt") or []), *[item.get("ip") for item in linked]]
+    for value in values:
+        if not value:
+            continue
+        try:
+            value = ipaddress.ip_address(str(value)).compressed
+        except ValueError:
+            value = str(value)
+        if value not in found:
+            found.append(value)
+    return found
+
+
 def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=None, ignore_rule=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything).
     `row`: one row by its UUID (a link from another row), whatever the other filters say. `view`: one of VIEWS;
@@ -295,7 +334,8 @@ def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=No
         conditions.append(f"""(r.hostname ILIKE '%' || @search || '%' OR r.fqdn ILIKE '%' || @search || '%'
             OR r.ip ILIKE '%' || @search || '%' OR r.details->'ptr'->>'name' ILIKE '%' || @search || '%'
             OR (@search_mac <> '' AND r.mac LIKE '%' || @search_mac || '%')
-            OR {discovered_merge.MEMBER_SEARCH})""")
+            OR (@search_ip <> '' AND (r.details->'ptrAddresses' ? @search_ip
+                OR r.details->'clusterHosts' @> jsonb_build_array(jsonb_build_object('ip', @search_ip::text)))))""")
     return " WHERE " + " AND ".join(conditions)
 
 
@@ -416,6 +456,10 @@ def row_out(row) -> dict:
     out["sources"] = sorted({item["source"] for item in linked} | ({"pxe"} if row["pxe_seen"] else set())) or [row["source"]]
     out.pop("pxe_seen", None)
     names_of(out, linked)
+    out["addresses"] = addresses_of(out, linked)
+    out["ip"] = out["addresses"][0] if out["ip"] else None
+    # an AD computer has no MAC of its own: the one a neighbor or the probe saw of it (shown once, in its column)
+    out["mac"] = out["mac"] or next((item["mac"] for item in linked if item.get("mac")), None)
     out["push"] = _json(row["push"])
     out["member_ids"] = [str(x) for x in row["member_ids"] or []]
     out["members"] = (_json(row["members"]) or []) + (_json(row["pxe_members"]) or [])
@@ -427,7 +471,7 @@ def row_out(row) -> dict:
     out["classification"] = _json(row["classification"])
     out["ignored_rule"] = _json(row["ignored_rule"])
     # the MAC's vendor from the IEEE registry (in memory), or {"local": true} for a randomised/virtual MAC
-    out["vendor"] = oui.lookup(row["mac"])
+    out["vendor"] = oui.lookup(out["mac"])
     # end of life of its operating system (endoflife.date, overrides), or None when the OS is not a known product
     out["eol"] = os_eol.status_of(out)
     out["id"] = str(row["id"])
@@ -472,11 +516,7 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
     rows of that view, sorted by kind (install candidates first, then unknown) unless `sort=last_seen`; without it,
     the list as before, newest first."""
     check_list_args(source, kind, view, sort)
-    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind,
-              "device_type": device_type, "os_family": os_family,
-              # a MAC in any notation (aa:bb.., AA-BB.., aabb..); a search with a dot is a name or an address
-              "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
-              **discovered_merge.search_values(search),
+    values = {"source": source, "os": os_name, "ou": ou, "kind": kind, **search_values(search),
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset, "row": row, "ignore_rule": str(ignore_rule) if ignore_rule else None}
     if view:  # a neighbor always merges with its AD row, stale or ignored: one device, one row, in that row's view
@@ -580,7 +620,8 @@ async def refresh_eol_states(pool) -> int:
 # the CSV export's columns: what the list shows, flat (one row per device), no evidence details
 EXPORT_COLUMNS = ("key", "origin", "sources", "kind", "kind_confidence", "hostname", "fqdn", "ip", "mac", "vendor",
                   "os_name", "os_detected", "os_eol_state", "os_eol_from", "ou", "first_seen", "last_seen", "last_logon", "stale",
-                  "stale_reasons", "disabled", "not_seen", "misses", "ignored", "ignored_by_rule", "manufacturer", "model", "push_status")
+                  "stale_reasons", "disabled", "not_seen", "misses", "ignored", "ignored_by_rule", "manufacturer", "model", "push_status",
+                  "addresses")
 EXPORT_BATCH = 2000
 # a cell starting with one of these is a formula in a spreadsheet; names come from AD, DNS and devices
 _FORMULA = ("=", "+", "-", "@", "\t", "\r")
@@ -595,6 +636,7 @@ def export_cells(row: dict) -> list:
               "os_detected": eol.get("display"), "os_eol_state": eol.get("state"), "os_eol_from": eol.get("eolFrom"),
               "ignored_by_rule": (row.get("ignored_rule") or {}).get("name"),
               "stale_reasons": " ".join(row.get("stale_reasons") or []),
+              "addresses": " ".join(row.get("addresses") or []),
               "push_status": (row.get("push") or {}).get("status")}
     out = []
     for column in EXPORT_COLUMNS:
@@ -620,14 +662,13 @@ async def export_discovered(source: str | None = None, os_name: str | None = Non
     personal), never with the rows."""
     check_list_args(source, kind, view, sort)
     chosen = check_keys(keys.split(",")) if keys else None
-    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind, "view": view, "keys": chosen,
-              "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
+    values = {"source": source, "os": os_name, "ou": ou, "kind": kind, "view": view, "keys": chosen, **search_values(search),
               "include_ignored": include_ignored, "include_stale": include_stale}
     if view:
         values.update(include_ignored=True, include_stale=True)
     where = filters(source, os_name, ou, search, kind, None, view, chosen)
     order = SORTS[sort or ("kind" if view else "last_seen")]
-    filters_used = {k: v for k, v in values.items() if v and k not in ("search_mac", "keys")}
+    filters_used = {k: v for k, v in values.items() if v and k not in ("search_mac", "search_ip", "keys")}
     if chosen:
         filters_used["chosenRows"] = len(chosen)
 
