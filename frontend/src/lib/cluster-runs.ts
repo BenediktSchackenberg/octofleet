@@ -117,7 +117,31 @@ export interface NodeReport {
             agentVersion?: string | null; stopStep?: string | null; stopReason?: string | null; t?: RunTexts };
 }
 
-export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[] }
+/** What a step of a confirmed run found and did (agent: cluster_step_result) */
+export interface StateSummary { nodes?: string; rolesOnTarget?: number | null; targetDisks?: string | null; storage?: string | null; readAt?: string }
+
+export interface StepDone {
+  result?: string; reason?: string; command?: string | null; exitCode?: number | null; output?: string | null;
+  checks?: RunCheck[]; doneValue?: string | null; before?: StateSummary | null; after?: StateSummary | null;
+  manualContinue?: string[]; manualRollback?: string[]; durationMs?: number | null;
+}
+
+/** A confirmed run's record per node: each click (kind confirm) and each step's result (kind step_result) */
+export interface RunResult {
+  kind: "confirm" | "step_result"; step: string; attempt?: number; at: string; result: string | null;
+  message: string | null; by: string | null; durationMs: number | null; detail?: StepDone;
+}
+
+export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[]; results?: RunResult[] }
+
+/** The step a confirmed run waits for, with the fresh check the agent just made */
+export interface RunWaiting { position: number; node: string; step: string; at: string; preview: RunStep | null }
+
+export interface StopDetail { node?: string; nodeId?: string; position?: number; step?: string | null;
+  manualContinue?: string[]; manualRollback?: string[] }
+
+/** GET /clusters/{id}/run-settings: the kill switches */
+export interface KillState { on: boolean; reason: string | null; by: string | null; at: string | null }
 
 export interface ClusterRunSummary {
   id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;
@@ -131,7 +155,9 @@ export interface ClusterRun extends ClusterRunSummary {
   s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
   stepDeadline: string | null; stopReason: string | null;
   wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts }[];
-  settings: Record<string, number> & { related?: RelatedCluster[]; accept?: RunAccept };
+  settings: Record<string, unknown> & { related?: RelatedCluster[]; accept?: RunAccept };
+  phase: "preview" | "confirm" | "execute" | "boot_wait" | null;
+  confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
 }
 
 export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
@@ -156,9 +182,9 @@ export function isActive(state: RunState | string | null | undefined): boolean {
 /** The colour of a run's end or a step's decision: green fine, amber would stop / stopped, red failed */
 export function outcomeTone(value: string | null | undefined): "good" | "bad" | "warn" | undefined {
   if (!value) return undefined;
-  if (["would_complete", "would_do", "completed", "ok", "finished", "nothing_to_do"].includes(value)) return "good";
-  if (["failed", "timeout"].includes(value)) return "bad";
-  if (["would_stop", "stopped", "stopping"].includes(value)) return "warn";
+  if (["would_complete", "would_do", "completed", "ok", "finished", "done", "confirmed", "nothing_to_do"].includes(value)) return "good";
+  if (["failed", "timeout", "refused"].includes(value)) return "bad";
+  if (["would_stop", "stopped", "stopping", "waiting_for_confirmation", "retry"].includes(value)) return "warn";
   return undefined;
 }
 

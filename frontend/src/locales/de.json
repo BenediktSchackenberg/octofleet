@@ -3596,7 +3596,8 @@
     "wait": {
       "none": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
       "closed": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, gerade ist keins offen ({windows})",
-      "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters"
+      "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters",
+      "run": "Wartet: ein Clusterlauf von {cluster} ist aktiv - nur der Knoten in seinem Installationsschritt installiert"
     },
     "node": {
       "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
@@ -7429,7 +7430,7 @@
   "clusters": {
     "title": "Failover-Cluster",
     "description": "Windows-Failover-Cluster, wie ihre Knoten sie melden: Knoten, Rollen, CSVs und der Zustand von Storage Spaces Direct.",
-    "readOnly": "Diese Seite zeigt, was die Knoten des Clusters melden. Ein Probelauf unten sagt nur, was ein Clusterlauf tun würde - am Cluster ändert sich nichts.",
+    "readOnly": "Diese Seite zeigt, was die Knoten des Clusters melden. Ein Probelauf unten sagt nur, was ein Clusterlauf tun würde - am Cluster ändert sich nichts. Ein bestätigter Lauf ändert den Cluster Schritt für Schritt, jeden Schritt erst nach einem Klick.",
     "search": "Cluster suchen",
     "loadError": "Die Cluster konnten nicht geladen werden.",
     "notFound": "Dieser Cluster ist nicht bekannt.",
@@ -7667,7 +7668,7 @@
   },
   "clusterRuns": {
     "title": "Clusterläufe",
-    "intro": "Octofleets eigener clusterfähiger Lauf: ein Knoten nach dem anderen - Prüfungen, Drain, Speicherwartungsmodus (S2D), Installation, Neustart, Wartung aus, Fortsetzen, warten bis der Cluster gesund ist, Updates prüfen, Rollen zurückverschieben, Rollen zu ihrem ersten bevorzugten Besitzer. Ein Knoten ohne zu installierende Updates und ohne ausstehenden Neustart wird nicht angefasst. Ein Probelauf liest nur und sagt je Knoten und Schritt, was er tun würde.",
+    "intro": "Octofleets eigener clusterbewusster Lauf: ein Knoten nach dem anderen - Prüfungen, Drain, Speicherwartungsmodus (S2D), Installation, Neustart, Wartung aus, Fortsetzen, Warten, bis der Cluster fehlerfrei ist, Updates prüfen, Rollen zurückverschieben, Rollen zu ihrem ersten bevorzugten Besitzer. Ein Knoten ohne zu installierende Updates und ohne ausstehenden Neustart wird nicht angefasst. Ein Probelauf liest nur und sagt je Knoten und Schritt, was er tun würde; ein bestätigter Lauf wartet vor jedem Schritt, der etwas ändert, auf einen Klick.",
     "pretendRun": "Probelauf",
     "none": "Noch kein Clusterlauf.",
     "started": "Gestartet",
@@ -7676,7 +7677,6 @@
     "run": "Lauf",
     "by": "Von",
     "result": "Ergebnis",
-    "planTitle": "Plan des Probelaufs",
     "planPretend": "Nur lesend: Der Agent jedes Knotens liest den Cluster und sagt, was er tun würde. Nichts wird ausgeglichen, angehalten, in Wartung versetzt, installiert oder neu gestartet.",
     "planAsOf": "Reihenfolge aus dem Clusterinventar vom {time}; jeder Knoten prüft direkt vor seinem Zug erneut.",
     "why": "Warum hier",
@@ -7713,7 +7713,7 @@
     },
     "refusal": {
       "mode": "Unbekannte Art von Lauf.",
-      "mode_not_available": "In dieser Version gibt es nur Probeläufe.",
+      "mode_not_available": "Automatische Läufe gibt es in dieser Version noch nicht.",
       "setting_off": "Einstellungen -> Failovercluster ist Aus: Die Agents lesen den Cluster nicht.",
       "nodes_unknown": "Die Knoten des Clusters wurden nicht gelesen.",
       "roles_unknown": "Die Rollen des Clusters wurden nicht gelesen - ob Windows Cluster-Aware Updating eingerichtet ist, ist unbekannt.",
@@ -7728,6 +7728,12 @@
       "agent_too_old": "Der Agent auf {node} ist für diese Version der Clusterläufe zu alt; zuerst aktualisieren.",
       "too_few_nodes": "Ein Clusterlauf braucht mindestens zwei Knoten.",
       "run_active": "Ein anderer Lauf dieses Clusters ist aktiv.",
+      "kill_switch": "Ein Not-Aus ist an: kein Lauf, der den Cluster ändert, startet.",
+      "no_window": "Für {node} gilt kein Wartungsfenster: ein Lauf, der den Cluster ändert, startet nur in einem.",
+      "window_closed": "Kein Wartungsfenster von {node} ist jetzt offen: ein Lauf, der den Cluster ändert, startet nur in einem.",
+      "install_running": "Auf {node} läuft eine Installation: der Lauf startet, wenn sie beendet ist.",
+      "settings": "Die Einstellungen des Laufs sind ungültig.",
+      "not_waiting": "Der Lauf wartet nicht (mehr) auf diesen Schritt: laden Sie die Seite neu.",
       "related_run_active": "Ein Lauf des verbundenen Clusters {cluster} ist aktiv: Cluster, die aufeinander laufen, nur einer nach dem anderen.",
       "capacity": "Kapazität von {node}: {value}",
       "exchange_dag": "Auf {node} ist Exchange Server installiert: eine Exchange-DAG wird nicht von einem Clusterlauf neu gestartet (sie braucht ihre eigene Wartungsreihenfolge: StartDagServerMaintenance, StopDagServerMaintenance).",
@@ -7813,12 +7819,83 @@
       "step": "Schritt",
       "stop_request": "Anhalten angefordert",
       "error": "Fehler",
-      "finish": "Ende"
+      "finish": "Ende",
+      "waiting": "Wartet auf Klick",
+      "confirm": "Bestätigung",
+      "step_result": "Ergebnis des Schritts",
+      "install": "Installationen freigegeben",
+      "boot_wait": "Neustart"
     },
     "allRuns": {
       "one": "Der {count} Lauf",
       "other": "Alle {count} Läufe"
     },
+    "confirmRun": "Bestätigter Lauf",
+    "startedConfirmToast": "Bestätigter Lauf gestartet - er wartet vor der ersten Änderung auf Ihren Klick",
+    "planTitles": {
+      "pretend": "Plan des Probelaufs",
+      "confirm": "Plan des bestätigten Laufs",
+      "auto": "Plan des automatischen Laufs"
+    },
+    "planConfirm": "Ein Knoten nach dem anderen, ein Schritt nach dem anderen. Vor jedem Schritt, der etwas ändert, prüft der Agent des Knotens genau dann noch einmal, und der Lauf wartet auf Ihren Klick. Eine fehlgeschlagene Prüfung oder ein fehlgeschlagener Schritt hält den Lauf an und lässt den Knoten, wie er ist - mit den Befehlen, um von Hand weiterzumachen. Installationen nur in einem Wartungsfenster.",
+    "startConfirm": "Bestätigten Lauf starten",
+    "option": {
+      "maxRetriesPerNode": "Wiederholungen je Knoten (Installationen)",
+      "maxFailedNodes": "Fehlgeschlagene Knoten, bevor der Lauf anhält"
+    },
+    "optionHint": "Wie -MaxRetriesPerNode und -MaxFailedNodes von Windows CAU. 0 und 0: die erste fehlgeschlagene Installation hält den Lauf an. Eine fehlgeschlagene Prüfung hält ihn immer an.",
+    "kill": {
+      "cluster": "Not-Aus dieses Clusters",
+      "global": "Not-Aus aller Cluster",
+      "sectionTitle": "Clusterläufe: Not-Aus"
+    },
+    "killOn": "An (von {by}, {time})",
+    "killOff": "Aus",
+    "killSwitchOn": "Einschalten",
+    "killSwitchOff": "Ausschalten",
+    "killReasonPrompt": "Warum? (wird beim Schalter und im Audit-Log gespeichert)",
+    "killGlobalOn": "Der Not-Aus aller Cluster ist an (von {by}): kein Lauf, der einen Cluster ändert, läuft.",
+    "killHint": {
+      "cluster": "An: ein aktiver Lauf dieses Clusters hält vor seinem nächsten Schritt an (nichts wird rückgängig gemacht; ein laufender Schritt endet zuerst), und kein Lauf, der den Cluster ändert, startet. Probeläufe bleiben erlaubt.",
+      "global": "An: der aktive Lauf jedes Clusters hält vor seinem nächsten Schritt an (nichts wird rückgängig gemacht; ein laufender Schritt endet zuerst), und kein Lauf, der einen Cluster ändert, startet. Probeläufe bleiben erlaubt."
+    },
+    "killOnToast": "Not-Aus an",
+    "killOffToast": "Not-Aus aus",
+    "killFailed": "Der Not-Aus konnte nicht geändert werden",
+    "confirmedToast": "{step} auf {node} bestätigt",
+    "confirmFailed": "Der Schritt konnte nicht bestätigt werden",
+    "confirmLine": "Bestätigter Lauf: jeder Schritt, der etwas ändert, hat auf einen Klick gewartet; die Aufzeichnung unten sagt, wer geklickt hat und was jeder Schritt davor und danach vorfand.",
+    "atStep": {
+      "preview": "{node} ({position} von {count}): Prüfung vor {step}.",
+      "confirm": "{node} ({position} von {count}): wartet auf die Bestätigung von {step}.",
+      "execute": "{node} ({position} von {count}): {step} läuft.",
+      "boot_wait": "{node} ({position} von {count}): startet neu; danach {step}."
+    },
+    "notReached": "nicht erreicht",
+    "resultName": {
+      "done": "erledigt",
+      "skipped": "übersprungen",
+      "failed": "fehlgeschlagen",
+      "refused": "abgelehnt",
+      "retry": "wiederholt",
+      "confirmed": "bestätigt"
+    },
+    "waitingTitle": "Wartet auf Sie: {step} auf {node}",
+    "waitingText": "Der Agent hat um {time} noch einmal geprüft: das hat er vorgefunden und das würde er ausführen. Nichts passiert, bevor Sie bestätigen.",
+    "confirmStep": "Bestätigen: {step} auf {node}",
+    "confirmNeedsPermission": "Zum Bestätigen ist die Berechtigung für Clusterläufe nötig.",
+    "commandsCopied": "Die Befehle sind in der Zwischenablage",
+    "copyCommands": "Befehle kopieren",
+    "stoppedTitle": "Angehalten bei {node}, Schritt {step}",
+    "stoppedText": "Der Knoten wurde gelassen, wie er ist - nichts wurde rückgängig gemacht. Prüfen Sie den Cluster und machen Sie dann von Hand weiter oder setzen Sie mit diesen Befehlen zurück (PowerShell auf einem Clusterknoten, als Administrator):",
+    "manualContinue": "Von Hand weitermachen",
+    "manualRollback": "Von Hand zurücksetzen",
+    "rolesOnNode": "Rollen auf dem Knoten: {count}",
+    "doneColumn": "Was geschah",
+    "confirmedBy": "Bestätigt von {by}",
+    "before": "Davor",
+    "after": "Danach",
+    "took": "dauerte {ms} ms",
     "capacity": "Passt auf die anderen",
     "related": {
       "guest": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster und werden während dieses Laufs live verschoben",

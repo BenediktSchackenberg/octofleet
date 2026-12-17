@@ -21,12 +21,13 @@ import { useI18n } from "@/lib/i18n-context";
 export interface ClusterInstallWait {
   reason?: "cluster_maintenance_window";
   /** no_window: none applies to the node; window_closed: windows apply, none is open; cluster_busy: another node of
-   *  the cluster installs */
-  wait: "no_window" | "window_closed" | "cluster_busy";
+   *  the cluster installs; cluster_run: a confirmed cluster run is active - only its node at its install step installs */
+  wait: "no_window" | "window_closed" | "cluster_busy" | "cluster_run";
   cluster?: string | null;
   cluster_state?: "member" | "unknown";
   windows?: { id: string; name: string }[];
   busy_node?: string | null;
+  run_id?: string | null;
 }
 
 /** GET /nodes/{id}/reboot `install_window`: a cluster node's windows, whether one is open, its waiting installs */
@@ -59,7 +60,9 @@ function AddWindowLink() {
 export function ClusterInstallWaitLine({ detail, compact = false }: { detail: ClusterInstallWait; compact?: boolean }) {
   const { t } = useI18n();
   const names = (detail.windows ?? []).map((w) => w.name).join(", ");
-  const text = detail.wait === "cluster_busy"
+  const text = detail.wait === "cluster_run"
+    ? t("clusterWindow.wait.run", { cluster: detail.cluster ?? "" })
+    : detail.wait === "cluster_busy"
     ? t("clusterWindow.wait.busy", { cluster: detail.cluster ?? "", node: detail.busy_node ?? "" })
     : detail.wait === "window_closed"
       ? t("clusterWindow.wait.closed", { windows: names })

@@ -3596,7 +3596,8 @@
     "wait": {
       "none": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
       "closed": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna está abierta ahora ({windows})",
-      "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez"
+      "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez",
+      "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación"
     },
     "node": {
       "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
@@ -7429,7 +7430,7 @@
   "clusters": {
     "title": "Clústeres de conmutación por error",
     "description": "Clústeres de conmutación por error de Windows tal como los informan sus nodos: nodos, roles, CSV y estado de Storage Spaces Direct.",
-    "readOnly": "Esta página muestra lo que informan los nodos del clúster. Una ejecución de prueba abajo solo dice lo que haría una ejecución de clúster: en el clúster no cambia nada.",
+    "readOnly": "Esta página muestra lo que informan los nodos del clúster. Una ejecución de prueba abajo solo dice lo que haría una ejecución de clúster: en el clúster no cambia nada. Una ejecución confirmada cambia el clúster paso a paso, cada paso solo tras un clic.",
     "search": "Buscar clústeres",
     "loadError": "No se pudieron cargar los clústeres.",
     "notFound": "Este clúster no es conocido.",
@@ -7667,7 +7668,7 @@
   },
   "clusterRuns": {
     "title": "Ejecuciones de clúster",
-    "intro": "La ejecución propia de Octofleet que conoce el clúster: un nodo cada vez - comprobaciones, drenaje, modo de mantenimiento del almacenamiento (S2D), instalación, reinicio, fin del mantenimiento, reanudar, esperar a que el clúster esté sano, comprobar las actualizaciones, devolver los roles, roles a su primer propietario preferido. Un nodo sin nada que instalar y sin reinicio pendiente no se toca. Una ejecución simulada solo lee y dice por nodo y paso lo que haría.",
+    "intro": "La ejecución propia de Octofleet consciente del clúster: un nodo cada vez - comprobaciones, drenaje, modo de mantenimiento del almacenamiento (S2D), instalación, reinicio, fin del mantenimiento, reanudación, espera hasta que el clúster esté en buen estado, comprobar las actualizaciones, devolver los roles, roles a su primer propietario preferido. Un nodo sin nada que instalar y sin reinicio pendiente no se toca. Una ejecución de prueba solo lee y dice por nodo y paso lo que haría; una ejecución confirmada espera un clic antes de cada paso que cambia algo.",
     "pretendRun": "Ejecución de prueba",
     "none": "Todavía no hay ejecuciones de clúster.",
     "started": "Inicio",
@@ -7676,7 +7677,6 @@
     "run": "Ejecución",
     "by": "Por",
     "result": "Resultado",
-    "planTitle": "Plan de la ejecución de prueba",
     "planPretend": "Solo lectura: el agente de cada nodo lee el clúster y dice lo que haría. No se vacía, pausa, pone en mantenimiento, instala ni reinicia nada.",
     "planAsOf": "Orden según el inventario del clúster del {time}; cada nodo vuelve a comprobar justo antes de su turno.",
     "why": "Por qué aquí",
@@ -7713,7 +7713,7 @@
     },
     "refusal": {
       "mode": "Tipo de ejecución desconocido.",
-      "mode_not_available": "En esta versión solo hay ejecuciones de prueba.",
+      "mode_not_available": "Las ejecuciones automáticas aún no están disponibles en esta versión.",
       "setting_off": "Configuración -> Clústeres de conmutación por error está desactivado: los agentes no leen el clúster.",
       "nodes_unknown": "No se leyeron los nodos del clúster.",
       "roles_unknown": "No se leyeron los roles del clúster: no se sabe si Windows Cluster-Aware Updating está configurado.",
@@ -7728,6 +7728,12 @@
       "agent_too_old": "El agente de {node} es demasiado antiguo para esta versión de las ejecuciones de clúster; actualícelo primero.",
       "too_few_nodes": "Una ejecución de clúster necesita al menos dos nodos.",
       "run_active": "Hay otra ejecución activa de este clúster.",
+      "kill_switch": "Una parada de emergencia está activada: no empieza ninguna ejecución que cambie el clúster.",
+      "no_window": "Ninguna ventana de mantenimiento se aplica a {node}: una ejecución que cambia el clúster solo empieza dentro de una.",
+      "window_closed": "Ninguna ventana de mantenimiento de {node} está abierta ahora: una ejecución que cambia el clúster solo empieza dentro de una.",
+      "install_running": "Hay una instalación en curso en {node}: la ejecución empieza cuando haya terminado.",
+      "settings": "Los ajustes de la ejecución no son válidos.",
+      "not_waiting": "La ejecución no espera (ya) este paso: recargue la página.",
       "related_run_active": "Hay una ejecución activa del clúster relacionado {cluster}: una ejecución a la vez para clústeres que se ejecutan uno sobre otro.",
       "capacity": "Capacidad de {node}: {value}",
       "exchange_dag": "Exchange Server está instalado en {node}: una ejecución de clúster no reinicia un DAG de Exchange (necesita su propio orden de mantenimiento: StartDagServerMaintenance, StopDagServerMaintenance).",
@@ -7813,12 +7819,83 @@
       "step": "Paso",
       "stop_request": "Detención solicitada",
       "error": "Error",
-      "finish": "Fin"
+      "finish": "Fin",
+      "waiting": "Esperando un clic",
+      "confirm": "Confirmación",
+      "step_result": "Resultado del paso",
+      "install": "Instalaciones liberadas",
+      "boot_wait": "Reinicio"
     },
     "allRuns": {
       "one": "La {count} ejecución",
       "other": "Las {count} ejecuciones"
     },
+    "confirmRun": "Ejecución confirmada",
+    "startedConfirmToast": "Ejecución confirmada iniciada - espera su clic antes del primer cambio",
+    "planTitles": {
+      "pretend": "Plan de la ejecución de prueba",
+      "confirm": "Plan de la ejecución confirmada",
+      "auto": "Plan de la ejecución automática"
+    },
+    "planConfirm": "Un nodo cada vez, un paso cada vez. Antes de cada paso que cambia algo, el agente del nodo vuelve a comprobar en ese momento y la ejecución espera su clic. Una comprobación o un paso fallido detiene la ejecución y deja el nodo como está, con los comandos para continuar a mano. Instalaciones solo dentro de una ventana de mantenimiento.",
+    "startConfirm": "Iniciar ejecución confirmada",
+    "option": {
+      "maxRetriesPerNode": "Reintentos por nodo (instalaciones)",
+      "maxFailedNodes": "Nodos fallidos antes de detenerse"
+    },
+    "optionHint": "Como -MaxRetriesPerNode y -MaxFailedNodes de Windows CAU. 0 y 0: la primera instalación fallida detiene la ejecución. Una comprobación fallida siempre la detiene.",
+    "kill": {
+      "cluster": "Parada de emergencia de este clúster",
+      "global": "Parada de emergencia de todos los clústeres",
+      "sectionTitle": "Ejecuciones de clúster: parada de emergencia"
+    },
+    "killOn": "Activada (por {by}, {time})",
+    "killOff": "Desactivada",
+    "killSwitchOn": "Activar",
+    "killSwitchOff": "Desactivar",
+    "killReasonPrompt": "¿Por qué? (se guarda con el interruptor y en el registro de auditoría)",
+    "killGlobalOn": "La parada de emergencia de todos los clústeres está activada (por {by}): no se ejecuta nada que cambie un clúster.",
+    "killHint": {
+      "cluster": "Activada: una ejecución activa de este clúster se detiene antes de su siguiente paso (no se deshace nada; un paso en curso termina primero) y no empieza ninguna ejecución que cambie el clúster. Las ejecuciones de prueba siguen permitidas.",
+      "global": "Activada: la ejecución activa de cada clúster se detiene antes de su siguiente paso (no se deshace nada; un paso en curso termina primero) y no empieza ninguna ejecución que cambie un clúster. Las ejecuciones de prueba siguen permitidas."
+    },
+    "killOnToast": "Parada de emergencia activada",
+    "killOffToast": "Parada de emergencia desactivada",
+    "killFailed": "No se pudo cambiar la parada de emergencia",
+    "confirmedToast": "{step} en {node} confirmado",
+    "confirmFailed": "No se pudo confirmar el paso",
+    "confirmLine": "Ejecución confirmada: cada paso que cambia algo esperó un clic; el registro de abajo dice quién hizo clic y qué encontró cada paso antes y después.",
+    "atStep": {
+      "preview": "{node} ({position} de {count}): comprobando antes de {step}.",
+      "confirm": "{node} ({position} de {count}): esperando la confirmación de {step}.",
+      "execute": "{node} ({position} de {count}): {step} en curso.",
+      "boot_wait": "{node} ({position} de {count}): reiniciando; después {step}."
+    },
+    "notReached": "no alcanzado",
+    "resultName": {
+      "done": "hecho",
+      "skipped": "omitido",
+      "failed": "fallido",
+      "refused": "rechazado",
+      "retry": "reintentado",
+      "confirmed": "confirmado"
+    },
+    "waitingTitle": "Esperándole: {step} en {node}",
+    "waitingText": "El agente volvió a comprobar a las {time}: esto es lo que encontró y lo que ejecutaría. No pasa nada hasta que confirme.",
+    "confirmStep": "Confirmar: {step} en {node}",
+    "confirmNeedsPermission": "Para confirmar se necesita el permiso de ejecuciones de clúster.",
+    "commandsCopied": "Los comandos están en el portapapeles",
+    "copyCommands": "Copiar los comandos",
+    "stoppedTitle": "Detenida en {node}, paso {step}",
+    "stoppedText": "El nodo se dejó como está - no se deshizo nada. Revise el clúster y luego continúe a mano o revierta con estos comandos (PowerShell en un nodo del clúster, como administrador):",
+    "manualContinue": "Para continuar a mano",
+    "manualRollback": "Para revertir a mano",
+    "rolesOnNode": "roles en el nodo: {count}",
+    "doneColumn": "Qué pasó",
+    "confirmedBy": "Confirmado por {by}",
+    "before": "Antes",
+    "after": "Después",
+    "took": "tardó {ms} ms",
     "capacity": "Cabe en los demás",
     "related": {
       "guest": "clúster invitado - sus nodos ({nodes}) son VM en este clúster y se mueven en vivo durante esta ejecución",

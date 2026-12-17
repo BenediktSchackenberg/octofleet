@@ -78,10 +78,13 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('cluster-read-only')).toBeVisible();
-  // nothing that changes the cluster: the buttons open a node's disk list, and Pretend run (which only reads)
+  // the buttons open a node's disk list, plan a pretend run (which only reads) or a confirmed run (each change clicked
+  // after its plan), and the cluster's kill switch - nothing changes the cluster from this page directly
   await expect(page.getByTestId('cluster-disk-toggle')).toHaveCount(3);
   await expect(page.getByTestId('cluster-run-pretend')).toHaveText('Pretend run');
-  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(4);
+  await expect(page.getByTestId('cluster-run-confirm')).toHaveText('Confirmed run');
+  await expect(page.getByTestId('cluster-run-kill-cluster-on')).toHaveText('Switch on');
+  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(6);
 
   const nodes = page.getByTestId('cluster-nodes');
   await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page

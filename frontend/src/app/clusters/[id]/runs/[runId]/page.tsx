@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
-import { ClipboardCopy, Download, FlaskConical, History, ListOrdered, Server, Square } from "lucide-react";
+import { CheckCircle2, ClipboardCopy, Download, FlaskConical, Hand, History, ListChecks, ListOrdered, OctagonAlert, Server, Square } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { API_BASE } from "@/lib/api-config";
 import { getAuthHeader, useAuth } from "@/lib/auth-context";
@@ -14,8 +14,8 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RelatedClusters, runStateText } from "@/components/cluster-runs";
-import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type TimelineEvent } from "@/lib/cluster-runs";
-import { fieldText, listText, runText, type RunTextLocale, type RunTextNode } from "@/lib/run-text";
+import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting, type StateSummary,
+  type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
 import { runAsText } from "@/lib/run-copy-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -74,6 +74,18 @@ export default function ClusterRunPage() {
     URL.revokeObjectURL(url);
   };
 
+  const [confirming, setConfirming] = useState(false);
+  const confirmStep = async (w: RunWaiting) => {
+    setConfirming(true);
+    const res = await apiClient.request<{ outcome: string }>(`/cluster-runs/${runId}/confirm`, {
+      method: "POST", body: JSON.stringify({ step: w.step, position: w.position }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    setConfirming(false);
+    if (res.ok) toast.success(t("clusterRuns.confirmedToast", { step: t(`clusterRuns.step.${w.step}`), node: w.node }));
+    else toast.error(t("clusterRuns.confirmFailed"), { description: res.error ?? undefined });
+    setTick((n) => n + 1);
+  };
+
   const stop = async () => {
     if (!window.confirm(t("clusterRuns.stopConfirm"))) return;
     const res = await apiClient.request<{ outcome: string }>(`/cluster-runs/${runId}/stop`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
@@ -90,7 +102,9 @@ export default function ClusterRunPage() {
         <div className="space-y-1">
           <Link href={`/clusters/${id}`} className="text-sm text-muted-foreground hover:underline">← {run.cluster ?? t("clusters.title")}</Link>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <FlaskConical className="size-6 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {run.mode === "pretend"
+              ? <FlaskConical className="size-6 shrink-0 text-muted-foreground" aria-hidden="true" />
+              : <ListChecks className="size-6 shrink-0 text-muted-foreground" aria-hidden="true" />}
             {t(`clusterRuns.pageTitle.${run.mode}`)}
             <span className="text-base font-normal"><StateText tone={outcomeTone(run.outcome ?? run.state)}>{runStateText(t, run)}</StateText></span>
           </h1>
@@ -107,6 +121,7 @@ export default function ClusterRunPage() {
             </p>
           ) : null}
           {run.mode === "pretend" && <p className="text-sm font-medium text-green-700 dark:text-green-400" data-testid="cluster-run-pretend-line">{t("clusterRuns.pretendLine")}</p>}
+          {run.mode === "confirm" && <p className="text-sm text-muted-foreground" data-testid="cluster-run-confirm-line">{t("clusterRuns.confirmLine")}</p>}
         </div>
         <div className="flex flex-wrap gap-2" data-testid="cluster-run-actions">
           <Button size="sm" variant="outline" onClick={copyText} data-testid="cluster-run-copy"><ClipboardCopy aria-hidden="true" />{t("clusterRuns.copyText")}</Button>
@@ -120,10 +135,18 @@ export default function ClusterRunPage() {
       </div>
 
       <div className="space-y-14">
+        {run.waiting && <WaitingPanel t={t} lang={locale} waiting={run.waiting} canConfirm={hasPermission("clusters:run") && !run.stopRequestedAt}
+          busy={confirming} onConfirm={confirmStep} />}
+        {!active && run.stopDetail && <StoppedPanel t={t} reason={run.reason} detail={run.stopDetail} />}
         <Section title={t("clusterRuns.resultTitle")} icon={History} testId="cluster-run-result">
           <p className="text-sm" data-testid="cluster-run-reason">
             {active
-              ? (current ? t("clusterRuns.atNode", { node: current, position: run.position ?? 0, count: run.plan.length }) : t("clusterRuns.state.running"))
+              ? (current
+                ? (run.mode === "pretend" || !run.currentStep
+                  ? t("clusterRuns.atNode", { node: current, position: run.position ?? 0, count: run.plan.length })
+                  : t(`clusterRuns.atStep.${run.phase ?? "execute"}`, { node: current, position: run.position ?? 0, count: run.plan.length,
+                      step: t(`clusterRuns.step.${run.currentStep}`) }))
+                : t("clusterRuns.state.running"))
               : run.wouldStop.length > 0 ? null : <StateText tone={outcomeTone(run.outcome)}>{run.reason ? fieldText(locale, run, "reason") : "-"}</StateText>}
           </p>
           {run.stopRequestedAt && (
@@ -155,7 +178,9 @@ export default function ClusterRunPage() {
                   <TableCell>{n.position}</TableCell>
                   <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
                   <TableCell className="text-muted-foreground">{fieldText(locale, n, "reason")}</TableCell>
-                  <TableCell>{n.report
+                  <TableCell>{run.mode !== "pretend"
+                    ? <NodeProgress t={t} node={n} />
+                    : n.report
                     ? <StateText tone={outcomeTone(n.report.result)}>{t(`clusterRuns.outcome.${n.report.result}`)}</StateText>
                     : <span className="text-muted-foreground">{t("clusterRuns.notEvaluated")}</span>}</TableCell>
                 </TableRow>
@@ -164,11 +189,130 @@ export default function ClusterRunPage() {
           </Table>
         </Section>
 
-        {run.nodes.filter((n) => n.report || n.steps.length > 0).map((n) => <NodeSteps key={n.position} t={t} lang={locale} node={n} count={run.plan.length} />)}
+        {run.mode === "pretend"
+          ? run.nodes.filter((n) => n.report || n.steps.length > 0).map((n) => <NodeSteps key={n.position} t={t} lang={locale} node={n} count={run.plan.length} />)
+          : run.nodes.filter((n) => (n.results ?? []).length > 0).map((n) => <NodeDone key={n.position} t={t} node={n} count={run.plan.length} />)}
 
         <Timeline t={t} lang={locale} runId={runId} total={run.eventCount} tick={tick} />
       </div>
     </div>
+  );
+}
+
+/** A confirmed run's node in the order table: its last result (step and outcome), or not reached */
+function NodeProgress({ t, node }: { t: T; node: RunNode }) {
+  const last = [...(node.results ?? [])].reverse().find((r) => r.kind === "step_result");
+  if (!last) return <span className="text-muted-foreground">{t("clusterRuns.notReached")}</span>;
+  return <StateText tone={outcomeTone(last.result)}>{t(`clusterRuns.step.${last.step}`)}: {t(`clusterRuns.resultName.${last.result}`)}</StateText>;
+}
+
+/** The step the run waits for: the agent's fresh read-only check of exactly that step (the same preconditions it checks
+ *  again right before it acts), the command it would run, and Confirm */
+function WaitingPanel({ t, lang, waiting, canConfirm, busy, onConfirm }: {
+  t: T; lang: L; waiting: RunWaiting; canConfirm: boolean; busy: boolean; onConfirm: (w: RunWaiting) => void;
+}) {
+  const p = waiting.preview;
+  return (
+    <Section title={t("clusterRuns.waitingTitle", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })} icon={Hand} testId="cluster-run-waiting">
+      <div className="space-y-3 text-sm">
+        <p className="text-amber-700 dark:text-amber-400" role="status">{t("clusterRuns.waitingText", { time: formatDateTime(waiting.at) })}</p>
+        {p?.action && <p className="font-medium">{p.action}</p>}
+        {p?.reason && <p className="text-muted-foreground">{p.reason}</p>}
+        {p?.command && <CommandBlock t={t} lines={p.command.split("\n")} testId="cluster-run-waiting-command" />}
+        {(p?.checks ?? []).length > 0 && <ChecksTable t={t} lang={lang} checks={p?.checks ?? []} />}
+        {canConfirm
+          ? <Button size="sm" onClick={() => onConfirm(waiting)} disabled={busy} data-testid="cluster-run-confirm-step">
+              <CheckCircle2 aria-hidden="true" />{t("clusterRuns.confirmStep", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })}
+            </Button>
+          : <p className="text-xs text-muted-foreground">{t("clusterRuns.confirmNeedsPermission")}</p>}
+      </div>
+    </Section>
+  );
+}
+
+/** Lines to copy: a command, or the manual commands of a stop */
+function CommandBlock({ t, lines, testId }: { t: T; lines: string[]; testId?: string }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(lines.join("\n") + "\n");
+      toast.success(t("clusterRuns.commandsCopied"));
+    } catch {
+      toast.error(t("clusterRuns.copyFailed"));
+    }
+  };
+  return (
+    <div className="relative" data-testid={testId}>
+      <pre className="whitespace-pre-wrap rounded bg-muted px-2 py-1 pr-10 font-mono text-xs">{lines.join("\n")}</pre>
+      <Button size="sm" variant="ghost" className="absolute right-0 top-0" onClick={copy} aria-label={t("clusterRuns.copyCommands")}
+        title={t("clusterRuns.copyCommands")}><ClipboardCopy aria-hidden="true" /></Button>
+    </div>
+  );
+}
+
+/** Where a confirmed run stopped and how to go on by hand: it never undoes anything - the node is left as it is */
+function StoppedPanel({ t, reason, detail }: { t: T; reason: string | null; detail: StopDetail }) {
+  return (
+    <Section title={t("clusterRuns.stoppedTitle", { node: detail.node ?? "-", step: detail.step ? t(`clusterRuns.step.${detail.step}`) : "-" })}
+      icon={OctagonAlert} testId="cluster-run-stopped">
+      <div className="space-y-3 text-sm">
+        <p className="text-red-700 dark:text-red-400" role="alert">{reason ?? "-"}</p>
+        <p className="text-muted-foreground">{t("clusterRuns.stoppedText")}</p>
+        {(detail.manualContinue ?? []).length > 0 && (
+          <div className="space-y-1"><h3 className="font-medium">{t("clusterRuns.manualContinue")}</h3>
+            <CommandBlock t={t} lines={detail.manualContinue ?? []} testId="cluster-run-manual-continue" /></div>
+        )}
+        {(detail.manualRollback ?? []).length > 0 && (
+          <div className="space-y-1"><h3 className="font-medium">{t("clusterRuns.manualRollback")}</h3>
+            <CommandBlock t={t} lines={detail.manualRollback ?? []} testId="cluster-run-manual-rollback" /></div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function stateText(t: T, s: StateSummary | null | undefined): string {
+  if (!s) return "-";
+  return [s.nodes, s.rolesOnTarget != null ? t("clusterRuns.rolesOnNode", { count: s.rolesOnTarget }) : null, s.targetDisks, s.storage]
+    .filter(Boolean).join(" · ") || "-";
+}
+
+/** What a confirmed run did on a node: each click (who, when) and each step's result with the state before and after */
+function NodeDone({ t, node, count }: { t: T; node: RunNode; count: number }) {
+  return (
+    <Section title={t("clusterRuns.nodeTitle", { node: node.name, position: node.position, count })} icon={Server} testId={`cluster-run-node-${node.position}`}>
+      <Table>
+        <TableHeader><TableRow>
+          <TableHead className="w-44">{t("clusterRuns.time")}</TableHead>
+          <TableHead className="w-44">{t("clusterRuns.stepColumn")}</TableHead>
+          <TableHead className="w-32">{t("clusterRuns.result")}</TableHead>
+          <TableHead>{t("clusterRuns.doneColumn")}</TableHead>
+        </TableRow></TableHeader>
+        <TableBody>
+          {(node.results ?? []).map((r: RunResult, i) => (
+            <TableRow key={`${r.at}-${i}`} data-testid={`cluster-run-done-${r.kind}-${r.step}`}>
+              <TableCell className="whitespace-nowrap align-top text-muted-foreground">{formatDateTime(r.at)}</TableCell>
+              <TableCell className="align-top font-medium">{t(`clusterRuns.step.${r.step}`)}</TableCell>
+              <TableCell className="align-top"><StateText tone={outcomeTone(r.result)}>{t(`clusterRuns.resultName.${r.result}`)}</StateText></TableCell>
+              <TableCell className="align-top">
+                {r.kind === "confirm"
+                  ? <span>{t("clusterRuns.confirmedBy", { by: r.by ?? "-" })}</span>
+                  : <div className="space-y-1">
+                      <div>{r.detail?.reason ?? r.message}</div>
+                      {r.detail?.command && <pre className="whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs">{r.detail.command}</pre>}
+                      {(r.detail?.before || r.detail?.after) && (
+                        <dl className="grid grid-cols-[6rem_1fr] gap-x-2 text-xs text-muted-foreground" data-testid="cluster-run-before-after">
+                          <dt>{t("clusterRuns.before")}</dt><dd>{stateText(t, r.detail?.before)}</dd>
+                          <dt>{t("clusterRuns.after")}</dt><dd>{stateText(t, r.detail?.after)}</dd>
+                        </dl>
+                      )}
+                      {r.durationMs != null && <div className="text-xs text-muted-foreground">{t("clusterRuns.took", { ms: formatNumber(r.durationMs) })}</div>}
+                    </div>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Section>
   );
 }
 

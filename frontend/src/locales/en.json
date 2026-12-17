@@ -3596,7 +3596,8 @@
     "wait": {
       "none": "Waiting: cluster node - installs only in a maintenance window, none applies to this node",
       "closed": "Waiting: cluster node - installs only in a maintenance window, none is open now ({windows})",
-      "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time"
+      "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time",
+      "run": "Waiting: a cluster run of {cluster} is active - only the node at its install step installs"
     },
     "node": {
       "none": "Cluster node - installs only in a maintenance window, none applies to this node",
@@ -7429,7 +7430,7 @@
   "clusters": {
     "title": "Failover clusters",
     "description": "Windows failover clusters as their nodes report them: nodes, roles, CSVs and Storage Spaces Direct health.",
-    "readOnly": "This page shows what the cluster's nodes report. A pretend run below only says what a cluster run would do - nothing on the cluster changes.",
+    "readOnly": "This page shows what the cluster's nodes report. A pretend run below only says what a cluster run would do - nothing on the cluster changes. A confirmed run changes the cluster one step at a time, each step only after a click.",
     "search": "Search clusters",
     "loadError": "The clusters could not be loaded.",
     "notFound": "This cluster is not known.",
@@ -7667,7 +7668,7 @@
   },
   "clusterRuns": {
     "title": "Cluster runs",
-    "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait until the cluster is healthy, check the updates, move the roles back, roles to their first preferred owner. A node with nothing to install and no restart pending is not touched. A pretend run only reads and says per node and step what it would do.",
+    "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait until the cluster is healthy, check the updates, move the roles back, roles to their first preferred owner. A node with nothing to install and no restart pending is not touched. A pretend run only reads and says per node and step what it would do; a confirmed run waits for a click before every step that changes something.",
     "pretendRun": "Pretend run",
     "none": "No cluster run yet.",
     "started": "Started",
@@ -7676,7 +7677,6 @@
     "run": "Run",
     "by": "By",
     "result": "Result",
-    "planTitle": "Plan of the pretend run",
     "planPretend": "Read-only: each node's agent reads the cluster and says what it would do. Nothing is drained, paused, put into maintenance, installed or restarted.",
     "planAsOf": "Order from the cluster's inventory as of {time}; each node checks again right before its turn.",
     "why": "Why here",
@@ -7713,7 +7713,7 @@
     },
     "refusal": {
       "mode": "Unknown kind of run.",
-      "mode_not_available": "Only pretend runs are available in this version.",
+      "mode_not_available": "Automatic runs are not available in this version.",
       "setting_off": "Settings -> Failover clusters is Off: the agents do not read the cluster.",
       "nodes_unknown": "The cluster's nodes were not read.",
       "roles_unknown": "The cluster's roles were not read - whether Windows Cluster-Aware Updating is configured is unknown.",
@@ -7728,6 +7728,12 @@
       "agent_too_old": "The agent on {node} is too old for this version of cluster runs; update it first.",
       "too_few_nodes": "A cluster run needs at least two nodes.",
       "run_active": "Another run of this cluster is active.",
+      "kill_switch": "A kill switch is on: no run that changes the cluster starts.",
+      "no_window": "No maintenance window applies to {node}: a run that changes the cluster starts only inside one.",
+      "window_closed": "No maintenance window of {node} is open now: a run that changes the cluster starts only inside one.",
+      "install_running": "An installation is running on {node}: the run starts when it has ended.",
+      "settings": "The run's settings are not valid.",
+      "not_waiting": "The run does not wait for this step (any more): reload the page.",
       "related_run_active": "A run of the related cluster {cluster} is active: one run at a time for clusters that run on each other.",
       "capacity": "Capacity of {node}: {value}",
       "exchange_dag": "Exchange Server is installed on {node}: an Exchange DAG is not restarted by a cluster run (it needs its own maintenance order: StartDagServerMaintenance, StopDagServerMaintenance).",
@@ -7813,12 +7819,83 @@
       "step": "Step",
       "stop_request": "Stop asked",
       "error": "Error",
-      "finish": "End"
+      "finish": "End",
+      "waiting": "Waiting for a click",
+      "confirm": "Confirmation",
+      "step_result": "Step result",
+      "install": "Installs released",
+      "boot_wait": "Restart"
     },
     "allRuns": {
       "one": "The {count} run",
       "other": "All {count} runs"
     },
+    "confirmRun": "Confirmed run",
+    "startedConfirmToast": "Confirmed run started - it waits for your click before the first change",
+    "planTitles": {
+      "pretend": "Plan of the pretend run",
+      "confirm": "Plan of the confirmed run",
+      "auto": "Plan of the automatic run"
+    },
+    "planConfirm": "One node at a time, one step at a time. Before every step that changes something, the node's agent checks again right then and the run waits for your click. A failed check or step stops the run and leaves the node as it is, with the commands to go on by hand. Installs only inside a maintenance window.",
+    "startConfirm": "Start confirmed run",
+    "option": {
+      "maxRetriesPerNode": "Retries per node (installs)",
+      "maxFailedNodes": "Failed nodes before the run stops"
+    },
+    "optionHint": "Like Windows CAU's -MaxRetriesPerNode and -MaxFailedNodes. 0 and 0: the first failed install stops the run. A failed check always stops it.",
+    "kill": {
+      "cluster": "Kill switch of this cluster",
+      "global": "Kill switch of all clusters",
+      "sectionTitle": "Cluster runs: kill switch"
+    },
+    "killOn": "On (by {by}, {time})",
+    "killOff": "Off",
+    "killSwitchOn": "Switch on",
+    "killSwitchOff": "Switch off",
+    "killReasonPrompt": "Why? (kept with the switch and in the audit log)",
+    "killGlobalOn": "The kill switch of all clusters is on (by {by}): no run that changes a cluster runs.",
+    "killHint": {
+      "cluster": "On: an active run of this cluster stops before its next step (nothing is undone; a running step ends first) and no run that changes the cluster starts. Pretend runs are still allowed.",
+      "global": "On: every cluster's active run stops before its next step (nothing is undone; a running step ends first) and no run that changes a cluster starts. Pretend runs are still allowed."
+    },
+    "killOnToast": "Kill switch on",
+    "killOffToast": "Kill switch off",
+    "killFailed": "The kill switch could not be changed",
+    "confirmedToast": "{step} on {node} confirmed",
+    "confirmFailed": "The step could not be confirmed",
+    "confirmLine": "Confirmed run: every step that changes something waited for a click; the record below says who clicked and what each step found before and after.",
+    "atStep": {
+      "preview": "{node} ({position} of {count}): checking before {step}.",
+      "confirm": "{node} ({position} of {count}): waiting for the confirmation of {step}.",
+      "execute": "{node} ({position} of {count}): {step} runs.",
+      "boot_wait": "{node} ({position} of {count}): restarting; next {step}."
+    },
+    "notReached": "not reached",
+    "resultName": {
+      "done": "done",
+      "skipped": "skipped",
+      "failed": "failed",
+      "refused": "refused",
+      "retry": "retried",
+      "confirmed": "confirmed"
+    },
+    "waitingTitle": "Waiting for you: {step} on {node}",
+    "waitingText": "The agent checked again at {time}: this is what it found and what it would run. Nothing happens until you confirm.",
+    "confirmStep": "Confirm: {step} on {node}",
+    "confirmNeedsPermission": "Confirming needs the permission to run cluster runs.",
+    "commandsCopied": "The commands are in the clipboard",
+    "copyCommands": "Copy the commands",
+    "stoppedTitle": "Stopped at {node}, step {step}",
+    "stoppedText": "The node was left as it is - nothing was undone. Check the cluster, then go on by hand or roll back with these commands (PowerShell on a cluster node, as an administrator):",
+    "manualContinue": "To continue by hand",
+    "manualRollback": "To roll back by hand",
+    "rolesOnNode": "roles on the node: {count}",
+    "doneColumn": "What happened",
+    "confirmedBy": "Confirmed by {by}",
+    "before": "Before",
+    "after": "After",
+    "took": "took {ms} ms",
     "capacity": "Fits on the others",
     "related": {
       "guest": "guest cluster - its nodes ({nodes}) are VMs on this cluster and move live during this run",
