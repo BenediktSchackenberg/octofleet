@@ -6,11 +6,16 @@
   duration and our words for what happened (never a secret).
 - One insert per step; a job keeps its last STEPS_KEPT steps (the same statement trims older ones). The timeline is
   read only for one job's detail and its diagnostics - never for a list.
+- The installer's combined output of the latest attempt is kept on the job (install_output: its last OUTPUT_LINES
+  lines, at most OUTPUT_BYTES), masked first: the enrollment token and the account's password or passphrase (known
+  to the caller), private key blocks, Bearer/Basic credentials, and values of token, secret, password and API key
+  options or fields.
 - record_step and record_outcome are the helpers other code calls (a Cancel action: record_outcome(..., "cancelled",
   reason)); record_outcome also audits the outcome (client_push.job_<outcome>).
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime, timezone
 from uuid import UUID
@@ -18,6 +23,10 @@ from uuid import UUID
 from dependencies import log_audit
 
 STEPS_KEPT = 200
+OUTPUT_LINES = 200
+OUTPUT_BYTES = 16 * 1024
+READ_BYTES = 256 * 1024  # what a run keeps while it reads (the tail); masked, then cut to OUTPUT_LINES / OUTPUT_BYTES
+MASK = "***"
 OUTCOMES = {"succeeded": "ok", "failed": "failed", "expired": "failed", "cancelled": "cancelled"}
 # the attempt a step belongs to when the caller does not say: the installer counts an attempt when it starts, so a
 # step before it (scope, host key) belongs to the next one
@@ -39,7 +48,58 @@ async def ensure_schema(pool) -> None:
                 detail text
             );
             CREATE INDEX IF NOT EXISTS client_push_job_steps_job_idx ON client_push_job_steps (job_id, started_at);
+            ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS install_output text;
+            ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS install_exit_code integer;
         """)
+
+
+PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.S)
+# the end of a key block whose start was cut off (the output's tail)
+KEY_TAIL = re.compile(r"\A.*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.S)
+AUTH_HEADER = re.compile(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{6,}")
+SECRET_OPTION = re.compile(r"(?i)(--(?:enroll-token|api-key|token|password|passphrase|secret|registration-secret)(?:=|\s+))"
+                           r"(\S+)")
+SECRET_FIELD = re.compile(r"(?i)(\b[a-z0-9_-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|apikey)[\"']?"
+                          r"\s*[:=]\s*[\"']?)([^\s\"',;&]+)")
+
+
+def mask(text: str | None, secrets: tuple[str, ...] | list[str] = ()) -> str | None:
+    """`text` without secrets: each of `secrets` (the token, a password - what the caller knows), private key
+    blocks, Bearer/Basic credentials, and the values of token / secret / password / API key options and fields."""
+    if not text:
+        return text
+    for secret in sorted((s for s in secrets if s and len(s) >= 4), key=len, reverse=True):
+        text = text.replace(secret, MASK)
+    text = PRIVATE_KEY.sub("[private key removed]", text)
+    if "PRIVATE KEY-----" in text:
+        text = KEY_TAIL.sub("[private key removed]", text)
+    text = AUTH_HEADER.sub(lambda m: f"{m.group(1)}{m.group(2)}{MASK}", text)
+    text = SECRET_OPTION.sub(lambda m: m.group(1) + MASK, text)
+    return SECRET_FIELD.sub(lambda m: m.group(1) + (m.group(2) if m.group(2) == MASK else MASK), text)
+
+
+def output_tail(raw: bytes, secrets: tuple[str, ...] | list[str] = ()) -> str:
+    """What is kept of an installer's output: decoded, masked, its last OUTPUT_LINES lines and OUTPUT_BYTES"""
+    text = mask(raw.decode("utf-8", "replace").replace("\r\n", "\n"), secrets) or ""
+    lines = text.rstrip("\n").split("\n")[-OUTPUT_LINES:]
+    text = "\n".join(lines)
+    data = text.encode("utf-8")
+    if len(data) > OUTPUT_BYTES:
+        text = data[-OUTPUT_BYTES:].decode("utf-8", "ignore")
+        text = text.split("\n", 1)[1] if "\n" in text else text
+    return text
+
+
+ERROR_WORDS = re.compile(r"(?i)\b(error|failed|fail|denied|refused|not found|required|cannot|unable|did not|no such)\b|sudo:")
+
+
+def last_line(text: str | None) -> str | None:
+    """The line that says why: the last one that names an error, else the last one with words"""
+    lines = [line.strip() for line in (text or "").split("\n") if re.search(r"[A-Za-z0-9]", line)]
+    for line in reversed(lines):
+        if ERROR_WORDS.search(line):
+            return clip(line, 300)
+    return clip(lines[-1], 300) if lines else None
 
 
 def clip(text: str | None, limit: int = 2000) -> str | None:
@@ -56,6 +116,7 @@ async def record_step(conn, job_id: UUID, attempt: int | None, step: str, result
     job no longer exists."""
     if started is not None and duration_ms is None:
         duration_ms = max(0, int((datetime.now(timezone.utc) - started).total_seconds() * 1000))
+    detail = mask(detail)
     row = await conn.fetchrow(f"""
         WITH added AS (
             INSERT INTO client_push_job_steps (job_id, attempt, step, started_at, duration_ms, result, detail)

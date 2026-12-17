@@ -15,6 +15,8 @@ export type PushJobDetail = {
   id: string; target: string | null; transport: string; status: string; step: string; attempt: number;
   error: string | null; host_fingerprint: string | null; created_at: string; updated_at: string | null;
   next_attempt_at: string | null; deadline_at: string | null; account: { id: string | null; name: string | null };
+  /** the installer's combined output of the latest attempt (its tail, secrets masked by the server) */
+  install_output: string | null; install_exit_code: number | null;
   steps: PushStep[];
 };
 
@@ -35,7 +37,9 @@ function duration(ms: number | null): string {
 /**
  * One installation job in detail (a dialog from its state - the job list, a Discovered row): its facts, and the
  * timeline of every attempt - each step with its time, duration, result and our words (the host key decision says
- * how: pinned, known_hosts, host CA, SSHFP, first use, waiting, refused). Read only when opened: lists never read it.
+ * how: pinned, known_hosts, host CA, SSHFP, first use, waiting, refused) - and what the installer printed in the
+ * latest attempt (its last lines; the server masked the token, passwords and keys). Read only when opened: lists
+ * never read it.
  */
 export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose: () => void }) {
   const { t } = useI18n();
@@ -94,6 +98,15 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
                 </Table>
               </div>
             ))}
+          </div>
+          <div className="space-y-2" data-testid="push-job-output">
+            <h3 className="font-semibold">{p("output")}
+              {data.install_exit_code !== null && <span className="ml-2 font-normal text-muted-foreground">
+                {p("exitCode", { code: data.install_exit_code })}</span>}</h3>
+            {data.install_output
+              ? <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded border bg-muted/40 p-2 font-mono text-xs">
+                {data.install_output}</pre>
+              : <p className="text-muted-foreground">{p("noOutput")}</p>}
           </div>
         </div>}
         <div className="flex justify-end">

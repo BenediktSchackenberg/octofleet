@@ -8061,7 +8061,10 @@
           "retry": "Retry",
           "info": "Note",
           "cancelled": "Cancelled"
-        }
+        },
+        "output": "Installer output (latest attempt)",
+        "exitCode": "exit code {code}",
+        "noOutput": "None yet: the installer has not run in this attempt, or it printed nothing."
       },
       "gone": {
         "removed_on_device": "Agent removed on the device {time}",

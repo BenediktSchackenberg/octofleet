@@ -246,7 +246,7 @@ async def job_facts(conn, job_id: UUID) -> dict:
         SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, COALESCE(h.fqdn, h.ip, h.hostname) AS target, j.transport,
                j.status, j.step, j.attempt, j.next_attempt_at, j.deadline_at, j.error, j.host_fingerprint, j.created_at,
                j.updated_at, j.remote_installed_at, j.access_removal, j.access_error, j.node_id, j.credential_id,
-               c.name AS account_name, {trust_changed_sql()} AS trust_changed
+               j.install_output, j.install_exit_code, c.name AS account_name, {trust_changed_sql()} AS trust_changed
           FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
           LEFT JOIN discovery_credentials c ON c.id = j.credential_id
          WHERE j.id = $1
@@ -512,6 +512,17 @@ class Login:
             return {"pkey": kind.from_private_key(io.StringIO(push_keys.openssh_private(key))), "password": None}
         return {"password": self._secret.decode("utf-8")}
 
+    def secrets(self) -> list[str]:
+        """What must never show in an output: the password, a key's passphrase (a key itself is masked as a block)"""
+        found = []
+        for value in (self._secret if self.auth == "password" else None, self._passphrase):
+            if value:
+                try:
+                    found.append(value.decode("utf-8"))
+                except UnicodeDecodeError:
+                    pass
+        return found
+
 
 def login_of(row) -> "Login":
     """The Login of a discovery_credentials row (secret and passphrase decrypted)."""
@@ -581,6 +592,43 @@ def key_was_used(error: Exception) -> bool:
     refused, or a step after it failed - the pinned key was used"""
     import paramiko
     return isinstance(error, (paramiko.AuthenticationException, PushStepError))
+
+
+class InstallFailed(PushStepError):
+    """The installer ended with an exit code other than 0 (or did not end): `output` is its masked tail."""
+
+    def __init__(self, message: str, exit_code: int | None, output: str):
+        super().__init__(message)
+        self.exit_code = exit_code
+        self.output = output
+
+
+def read_output(channel, limit: int = push_log.READ_BYTES) -> bytes:
+    """A command's output until it ends, keeping its last `limit` bytes"""
+    kept = bytearray()
+    while True:
+        chunk = channel.recv(32768)
+        if not chunk:
+            return bytes(kept)
+        kept += chunk
+        if len(kept) > limit:
+            del kept[:len(kept) - limit]
+
+
+def install_error(code: int | None, output: str, stage: str) -> str:
+    """A failed install in words: the exit code and the line of the output that says why"""
+    line = push_log.last_line(output)
+    said = f": {line}" if line else " and printed nothing"
+    if code is None:
+        message = f"SSH installation did not finish within 15 minutes{said}"
+    else:
+        message = f"SSH installation failed with exit code {code}{said}"
+    lower = (line or "").lower()
+    if "sudo" in lower:
+        return f"{message} - the account needs root or the sudoers line for {stage}/install.sh"
+    if "checksum" in lower or lower.endswith(": failed"):
+        return f"{message} - the staged files did not check out"
+    return f"{message} - the installer output is on the job (Details)"
 
 
 def test_connection(kind: str, target: str | None, username: str, password: "str | Login",
@@ -803,11 +851,14 @@ def linux_files() -> list[Path]:
 
 
 def run_ssh(target: str, username: str, login: "Login | str", trusted_key: str,
-            api_url: str, token: str, timeline: "push_log.Timeline | None" = None) -> None:
+            api_url: str, token: str, timeline: "push_log.Timeline | None" = None) -> dict:
     """Stage the agent files in ~/octofleet-stage of the account (a fixed path the sudoers line can name, in a
     directory only that account can write), check them, run install.sh as root (directly as root, else with
-    sudo -n), and remove the staged files. Each part (connected, staged, installed) is marked on `timeline`."""
+    sudo -n), and remove the staged files. Each part (connected, staged, installed) is marked on `timeline`.
+    Returns {"exitCode", "output"}: the installer's combined output, masked (the token, the account's password or
+    passphrase, key blocks, credentials) and cut to its tail; a failed install raises InstallFailed with both."""
     timeline = timeline or push_log.Timeline()
+    secrets = [token] + (login.secrets() if isinstance(login, Login) else [login])
     client = pinned_client(target, trusted_key)
     stage = None
     part = "connected"
@@ -838,12 +889,18 @@ def run_ssh(target: str, username: str, login: "Login | str", trusted_key: str,
         install = (f"cd {shlex.quote(stage)} && sha256sum -c --quiet SHA256SUMS && "
                    f"if [ \"$(id -u)\" -eq 0 ]; then {installer} {script_args}; "
                    f"else sudo -n {installer} {script_args}; fi")
-        _, stdout, _ = client.exec_command(f"({install}) >/dev/null 2>&1", timeout=900)
-        code = stdout.channel.recv_exit_status()
+        # stdout and stderr together, read as it comes (the tail kept); stdin closed: sudo -n never waits
+        _, stdout, _ = client.exec_command(f"({install}) </dev/null 2>&1", timeout=900)
+        try:
+            raw = read_output(stdout.channel)
+            code = stdout.channel.recv_exit_status()
+        except TimeoutError:
+            raw, code = b"", None
+        output = push_log.output_tail(raw, secrets)
         if code != 0:
-            raise PushStepError("SSH installation failed: the staged files did not check out, or sudo -n refused "
-                                f"(the account needs root or the sudoers line for {stage}/install.sh)")
+            raise InstallFailed(install_error(code, output, stage), code, output)
         timeline.mark("installed", "ok", "exit code 0")
+        return {"exitCode": code, "output": output}
     except Exception as exc:
         timeline.mark(part, "failed", ssh_error_message(exc, target, getattr(login, "auth", "password")))
         raise
@@ -1070,11 +1127,13 @@ async def process_job(pool, job_id: UUID):
         # every use of an installation account's key is audited (which account, which job and host; never the key)
         await log_audit(conn, None, "discovery_credential.use", "discovery_credential", str(job["credential_id"]),
                         {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
-        await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
+        await conn.execute("""UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1,
+                                  install_output = NULL, install_exit_code = NULL, updated_at = now() WHERE id = $1""",
+                           job_id, token_id)
     timeline = push_log.Timeline()
     try:
-        await asyncio.to_thread(run_ssh, address, job["username"], login,
-                                public_key, job["server_url"], token, timeline=timeline)
+        installed = await asyncio.to_thread(run_ssh, address, job["username"], login,
+                                            public_key, job["server_url"], token, timeline=timeline) or {}
         async with pool.acquire() as conn:
             # "last push" on Trusted host keys: the login relied on the pinned key
             await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
@@ -1082,12 +1141,15 @@ async def process_job(pool, job_id: UUID):
             await conn.execute("""
                 UPDATE client_push_jobs SET status = 'waiting_for_agent', step = 'waiting_for_agent',
                     remote_installed_at = now(), next_attempt_at = now() + interval '1 minute',
-                    error = NULL, updated_at = now() WHERE id = $1
-            """, job_id)
+                    error = NULL, install_output = $2, install_exit_code = $3, updated_at = now() WHERE id = $1
+            """, job_id, installed.get("output"), installed.get("exitCode"))
     except Exception as exc:
         # Remote exceptions can contain the command line with the token or the account name: our words only.
         async with pool.acquire() as conn:
             await timeline.save(conn, job_id, attempt)
+            if isinstance(exc, InstallFailed):  # the installer's masked output: what it said before it failed
+                await conn.execute("UPDATE client_push_jobs SET install_output = $2, install_exit_code = $3 WHERE id = $1",
+                                   job_id, exc.output, exc.exit_code)
         await retry_job(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]), attempt)
         async with pool.acquire() as conn:
             if key_was_used(exc):

@@ -8061,7 +8061,10 @@
           "retry": "Reintento",
           "info": "Nota",
           "cancelled": "Cancelado"
-        }
+        },
+        "output": "Salida del instalador (último intento)",
+        "exitCode": "código de salida {code}",
+        "noOutput": "Ninguna todavía: el instalador no se ha ejecutado en este intento o no imprimió nada."
       },
       "gone": {
         "removed_on_device": "Agente eliminado en el dispositivo {time}",

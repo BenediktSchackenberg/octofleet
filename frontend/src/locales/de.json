@@ -8061,7 +8061,10 @@
           "retry": "Wiederholung",
           "info": "Hinweis",
           "cancelled": "Abgebrochen"
-        }
+        },
+        "output": "Ausgabe des Installers (letzter Versuch)",
+        "exitCode": "Exit-Code {code}",
+        "noOutput": "Noch keine: Der Installer ist in diesem Versuch nicht gelaufen oder hat nichts ausgegeben."
       },
       "gone": {
         "removed_on_device": "Agent auf dem Gerät entfernt {time}",

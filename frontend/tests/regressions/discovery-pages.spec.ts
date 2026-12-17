@@ -1480,6 +1480,7 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   const failed = { ...job, status: 'retry', step: 'retry', attempt: 1, error: 'SSH installation failed with exit code 1: sudo: a password is required' };
   const detail = { ...failed, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
     account: { id: sshAccount.id, name: sshAccount.name },
+    install_output: 'Installing agent to /opt/octofleet-agent...\nsudo: a password is required', install_exit_code: 1,
     steps: [
       { attempt: 1, step: 'queued', startedAt: '2026-12-15T08:05:00Z', durationMs: null, result: 'ok', detail: 'SSH to srv-01.example.com with the account Linux install' },
       { attempt: 1, step: 'host_key_decision', startedAt: '2026-12-15T08:05:02Z', durationMs: 12, result: 'ok', detail: 'via pinned' },
@@ -1505,6 +1506,8 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('via pinned');
   await expect(dialog.getByTestId('push-step-installed')).toContainText('4.2 s');
   await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
+  await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
+  await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(dialog).toHaveCount(0);
   await page.goto('/discovered');

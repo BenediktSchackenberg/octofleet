@@ -32,6 +32,14 @@ def fake_install(*_args, timeline=None, **_kw):
     timeline.mark("installed", "ok", "exit code 0")
 
 
+def install_failing_with_output(*_args, timeline=None, **_kw):
+    timeline.mark("connected", "ok", "logged in at 192.0.2.21")
+    timeline.mark("staged", "ok", "3 files")
+    message = client_push.install_error(1, "Installing...\nsudo: a password is required", "/home/octo-install/octofleet-stage")
+    timeline.mark("installed", "failed", message)
+    raise client_push.InstallFailed(message, 1, "Installing...\nsudo: a password is required")
+
+
 def failing_install(*_args, timeline=None, **_kw):
     timeline.mark("connected", "ok", "logged in at 192.0.2.21")
     timeline.mark("staged", "ok", "3 files")
@@ -172,3 +180,17 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.steps(job))[-1], (1, "expired", "failed"))
         async with self.pool.acquire() as conn:
             self.assertEqual(await conn.fetchval("SELECT count(*) FROM audit_log WHERE action = 'client_push.job_expired'"), 1)
+
+    async def test_the_installer_output_of_the_latest_attempt_is_on_the_job_detail_only(self):
+        job = await self.job(await self.account(name="push-output"), "srv-07.example.com")
+        key = key_line()
+        await self.push(job, key, install_failing_with_output)
+        detail = await client_push.job_detail(job, self.pool, self.user)
+        self.assertEqual((detail["install_exit_code"], detail["install_output"]), (1, "Installing...\nsudo: a password is required"))
+        self.assertTrue(detail["error"].startswith("SSH installation failed with exit code 1: sudo: a password is required"))
+        listed = (await client_push.list_jobs(self.pool, self.user))["jobs"]
+        self.assertNotIn("install_output", listed[0])
+        # the next attempt starts without the old output; a successful one keeps its own
+        await self.push(job, key, lambda *_a, timeline=None, **_k: {"exitCode": 0, "output": "installed"})
+        detail = await client_push.job_detail(job, self.pool, self.user)
+        self.assertEqual((detail["install_exit_code"], detail["install_output"]), (0, "installed"))
