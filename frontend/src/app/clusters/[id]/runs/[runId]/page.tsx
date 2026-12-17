@@ -195,14 +195,14 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
                 <TableCell className="align-top font-medium">{t(`clusterRuns.step.${s.step}`)}</TableCell>
                 <TableCell className="align-top"><StateText tone={DECISION_TONE[s.decision ?? ""]}>{t(`clusterRuns.decisionName.${s.decision}`)}</StateText></TableCell>
                 <TableCell className="align-top">
-                  <div>{s.action}</div>
-                  {s.reason && <div className="text-xs text-muted-foreground">{s.reason}</div>}
+                  <div className="whitespace-normal break-words">{s.action}</div>
+                  {s.reason && <div className="whitespace-normal break-words text-xs text-muted-foreground">{s.reason}</div>}
                   {s.command && <pre className="mt-1 whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs">{s.command}</pre>}
                   {(s.details ?? []).length > 0 && (
-                    <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">{(s.details ?? []).map((d) => <li key={d}>{d}</li>)}</ul>
+                    <ul className="mt-1 list-disc whitespace-normal break-words pl-5 text-xs text-muted-foreground">{(s.details ?? []).map((d) => <li key={d}>{d}</li>)}</ul>
                   )}
                   {(s.checks ?? []).length > 0 && (
-                    <table className="mt-2 w-full text-xs" data-testid="cluster-run-checks">
+                    <table className="mt-2 w-full table-fixed whitespace-normal text-xs" data-testid="cluster-run-checks">
                       <tbody>
                         {(s.checks ?? []).map((c) => (
                           <tr key={c.id} className="border-t border-border align-top" title={`${c.reads}\n${t("clusterRuns.expected")}: ${c.expected}`}>
@@ -212,7 +212,7 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
                               </StateText>
                             </td>
                             <td className="w-1/4 py-1 pr-2 text-muted-foreground">{c.label}</td>
-                            <td className="py-1 pr-2 font-mono">{c.value}</td>
+                            <td className="break-words py-1 pr-2 font-mono">{c.value}</td>
                             <td className="w-1/5 py-1 text-muted-foreground" data-testid="cluster-run-check-expected">{t("clusterRuns.expected")}: {c.expected}</td>
                           </tr>
                         ))}
