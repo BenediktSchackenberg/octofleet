@@ -152,3 +152,18 @@ class DeviceRows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["hostname"] for r in (await self.listing(os_family="windows", device_type="pc"))["rows"]], ["WKS-42"])
         page = await self.listing(os_family="unknown")
         self.assertEqual(page["total"], 0)
+
+    async def test_the_version_moves_when_a_node_registers_or_goes_not_when_rows_are_seen(self):
+        version = lambda: discovered.discovered_version(self.pool, None)  # noqa: E731
+        await self.host("neighbor", "02a700000051", None, None, "02a700000051", "10.0.0.51")
+        first = (await version())["version"]
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_hosts SET last_seen = now() + interval '1 minute'")
+        self.assertEqual((await version())["version"], first)  # seen again: no change
+        async with self.pool.acquire() as conn:
+            node = await conn.fetchval("INSERT INTO nodes (node_id, hostname) VALUES ('srv-51', 'srv-51') RETURNING id")
+        registered = (await version())["version"]
+        self.assertNotEqual(registered, first)
+        async with self.pool.acquire() as conn:
+            await conn.execute("DELETE FROM nodes WHERE id = $1", node)
+        self.assertNotEqual((await version())["version"], registered)

@@ -42,6 +42,11 @@ PTR name), the members and history only for the rows of the page.
   unknown),
   with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
   **Add rule from this**.
+- **The list keeps up**: an open page asks every 30 s (while visible) and when the window gets the focus whether
+  anything the list depends on changed - an agent registered, a node was deleted, a new device was found, a row was
+  ignored (`GET /api/v1/discovered/version`: counts and the newest first sighting, from indexes; not the list).
+  Coming back to the window reloads at once; otherwise the page says *The list changed* with **Refresh**. Install
+  states of queued installations follow on their own.
 - **Type and OS** are two separate things, each with its confidence: the **type** says what the device is (virtual
   machine, PC / notebook, server, storage, switch / network, printer, BMC, hypervisor, appliance, cluster, unknown),
   the **OS** which operating system it runs (Windows, Linux, other, unknown). A Linux VM is type *Virtual machine*, OS

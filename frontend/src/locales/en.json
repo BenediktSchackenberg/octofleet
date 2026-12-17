@@ -7962,7 +7962,8 @@
       "other": "Other",
       "unknown": "Unknown"
     },
-    "osLine": "OS: {family} ({confidence})"
+    "osLine": "OS: {family} ({confidence})",
+    "listChanged": "The list changed (an agent registered, a node was deleted or a device was found)."
   },
   "enrollment": {
     "title": "Enrollment tokens",

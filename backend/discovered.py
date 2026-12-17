@@ -17,6 +17,7 @@ left out too, and the covering row lists every method that saw the device (`sour
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from uuid import UUID
@@ -61,6 +62,9 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         for statement in SCHEMA:
             await conn.execute(statement)
+        # VERSION reads these from an index, not the table
+        await conn.execute("CREATE INDEX IF NOT EXISTS discovery_hosts_first_seen_idx ON discovery_hosts (first_seen)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS discovery_hosts_ignored_idx ON discovery_hosts (id) WHERE ignored")
         await discovered_merge.ensure_schema(conn)
 
 
@@ -220,6 +224,27 @@ def row_out(row) -> dict:
     out["source_id"] = str(row["source_id"]) if row["source_id"] else None
     out["key"] = f"{row['origin']}:{row['id']}"
     return out
+
+
+# What changes the list without a push job of its own: an agent registers or a node is deleted (its device leaves or
+# returns), a method finds a new device, a PXE machine registers. Counts and the newest first sighting, each from an
+# index or a small table - the page asks every 30 s and on focus, and reloads only when it changed (not the full
+# list every few seconds at 10,000 nodes). Last-seen updates do not count: they change all the time.
+VERSION = """
+    SELECT concat_ws(':', (SELECT count(*) FROM nodes), (SELECT max(first_seen) FROM nodes),
+                     (SELECT count(*) FROM discovery_hosts), (SELECT max(first_seen) FROM discovery_hosts),
+                     (SELECT count(*) FROM discovery_hosts WHERE ignored),
+                     CASE WHEN to_regclass('public.discovered_systems') IS NOT NULL
+                          THEN (SELECT count(*) FROM discovered_systems) END)"""
+
+
+@router.get("/discovered/version")
+async def discovered_version(db: asyncpg.Pool = Depends(get_db),
+                             _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+    """A cheap fingerprint of what the Discovered list depends on: the page shows "The list changed" when it moves"""
+    async with db.acquire() as conn:
+        raw = await conn.fetchval(VERSION)
+    return {"version": hashlib.sha256(raw.encode()).hexdigest()[:16]}
 
 
 @router.get("/discovered")

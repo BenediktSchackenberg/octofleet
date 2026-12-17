@@ -7962,7 +7962,8 @@
       "other": "Otro",
       "unknown": "Desconocido"
     },
-    "osLine": "SO: {family} ({confidence})"
+    "osLine": "SO: {family} ({confidence})",
+    "listChanged": "La lista cambió (un agente se registró, se eliminó un nodo o se encontró un dispositivo)."
   },
   "enrollment": {
     "title": "Tokens de inscripción",

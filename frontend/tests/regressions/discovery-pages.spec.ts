@@ -593,3 +593,30 @@ test('discovered: Type and OS are two filters; an old ?kind=linux link filters b
   await page.goto('/discovered?kind=computer');
   await expect(page.getByTestId('discovered-type')).toHaveValue('pc');
 });
+
+test('discovered: the list says when it changed (a node registered or was deleted) and reloads on focus', async ({ page }) => {
+  let version = 'v1';
+  let lists = 0;
+  await page.clock.install();
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered/version'), (route) => json(route, { version }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    lists += 1;
+    return json(route, { rows: [{ ...row, push: null }], total: 1 });
+  });
+  await page.goto('/discovered');
+  await expect(page.getByTestId(`discovered-row-${row.key}`)).toBeVisible();
+  const loads = lists;
+  await page.clock.runFor(31_000);
+  await expect(page.getByTestId('discovered-changed')).toHaveCount(0);  // nothing changed: nothing said, nothing loaded
+  expect(lists).toBe(loads);
+  version = 'v2';
+  await page.clock.runFor(31_000);
+  await expect(page.getByTestId('discovered-changed')).toContainText('The list changed');
+  expect(lists).toBe(loads);  // only the cheap check, not the list
+  await page.getByTestId('discovered-changed').getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('discovered-changed')).toHaveCount(0);
+  expect(lists).toBe(loads + 1);
+  version = 'v3';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => lists).toBe(loads + 2);  // back to the window with a change: reloaded at once
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -20,6 +20,7 @@ import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/l
 import { PushHistory, PushState, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
+import { useListVersion } from "@/components/discovery/list-version";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -92,6 +93,7 @@ export default function DiscoveredPage() {
 
   useEffect(() => { setFilters(readFilters()); }, []);
 
+  const versionLoaded = useRef<() => Promise<void>>(async () => {});
   const reload = useCallback(async () => {
     if (!filters) return;
     const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
@@ -108,8 +110,12 @@ export default function DiscoveredPage() {
     setTotal(found.data?.total ?? 0);
     const status = await load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods);
     setMethods(status.data ?? []);
+    await versionLoaded.current();
   }, [filters, offset]);
   useEffect(() => { void reload(); }, [reload]);
+  // an agent registered, a node was deleted, a new device: "The list changed" (a cheap check, not the list)
+  const listVersion = useListVersion(reload);
+  useEffect(() => { versionLoaded.current = listVersion.loaded; }, [listVersion.loaded]);
 
   useEffect(() => {
     if (!canPush) return;
@@ -208,6 +214,8 @@ export default function DiscoveredPage() {
           onClick={() => update(EMPTY)}>{d("resetFilters")}</button>}
         <Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button>
       </div>
+      {listVersion.changed && <p className="flex items-center gap-3 text-sm" role="status" data-testid="discovered-changed">
+        {d("listChanged")}<Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button></p>}
       <MethodFailures list={methods} />
       {canPush && accounts.length === 0 &&
         <p className="text-sm text-muted-foreground" data-testid="discovered-no-account">{d("noInstallAccount")}</p>}

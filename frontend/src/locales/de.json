@@ -7962,7 +7962,8 @@
       "other": "Andere",
       "unknown": "Unbekannt"
     },
-    "osLine": "BS: {family} ({confidence})"
+    "osLine": "BS: {family} ({confidence})",
+    "listChanged": "Die Liste hat sich geändert (ein Agent hat sich registriert, ein Node wurde gelöscht oder ein Gerät gefunden)."
   },
   "enrollment": {
     "title": "Enrollment-Tokens",
