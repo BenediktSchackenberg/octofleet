@@ -51,6 +51,8 @@ async def ensure_schema(pool) -> None:
             ALTER TABLE nodes ADD COLUMN IF NOT EXISTS agent_removed_at timestamptz;
             ALTER TABLE nodes ADD COLUMN IF NOT EXISTS agent_lost_at timestamptz;
             CREATE INDEX IF NOT EXISTS nodes_last_seen_idx ON nodes (last_seen);
+            -- the few nodes whose agent said goodbye: Discovered matches its rows against these only
+            CREATE INDEX IF NOT EXISTS nodes_agent_removed_idx ON nodes (agent_removed_at) WHERE agent_removed_at IS NOT NULL;
             CREATE TABLE IF NOT EXISTS agent_presence_settings (
                 id boolean PRIMARY KEY DEFAULT true CHECK (id),
                 lost_days integer DEFAULT 3 CHECK (lost_days IS NULL OR lost_days BETWEEN 1 AND 365));

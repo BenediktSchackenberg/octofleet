@@ -194,15 +194,30 @@ SOURCES_OF = """(
         UNION ALL SELECT h.source FROM discovery_hosts h WHERE h.id = ANY(r.member_ids)
         UNION ALL SELECT 'pxe' FROM pxe_mac WHERE v IN (SELECT h.mac FROM discovery_hosts h WHERE h.id = ANY(r.member_ids))
     ) found)"""
-# the node whose agent was removed on this device (by name or MAC), for "Agent removed on the device <time>"
+# "Agent removed on the device": a node whose agent said goodbye, matched by the keys of every row of the device (the
+# lead may be a manual row with an address only, while its neighbor member has the MAC and its probe member the PTR
+# name): a name (host name, FQDN or PTR name, short or full), a MAC of the node's adapters, or an address of an adapter
+# whose MAC does not contradict the row's. Only nodes with agent_removed_at (a partial index) are looked at.
 REMOVED_OF = """(
     SELECT jsonb_build_object('at', n.agent_removed_at, 'node', n.id, 'hostname', n.hostname) FROM nodes n
-     WHERE n.agent_removed_at IS NOT NULL
-       AND (lower(n.hostname) = lower(r.hostname) OR lower(n.hostname) = lower(split_part(r.fqdn, '.', 1))
-            OR (r.mac IS NOT NULL AND EXISTS (
+     WHERE n.agent_removed_at IS NOT NULL AND EXISTS (
+        SELECT 1 FROM (SELECT r.hostname, r.fqdn, r.mac, r.ip, r.details->'ptr'->>'name' AS ptr
+                       UNION ALL
+                       SELECT m.hostname, m.fqdn, m.mac, m.ip, m.details->'ptr'->>'name' FROM discovery_hosts m
+                        WHERE m.id = ANY(r.member_ids) AND m.id <> r.id) k
+         WHERE lower(n.hostname) IN (lower(k.hostname), lower(k.fqdn), lower(split_part(k.fqdn, '.', 1)),
+                                     lower(k.ptr), lower(split_part(k.ptr, '.', 1)))
+            OR ((k.mac IS NOT NULL OR k.ip IS NOT NULL) AND EXISTS (
                 SELECT 1 FROM network_current nc,
                   LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a
-                 WHERE nc.node_id = n.id AND regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = r.mac)))
+                 WHERE nc.node_id = n.id
+                   AND (regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac
+                        OR (k.ip IS NOT NULL
+                            AND (k.mac IS NULL OR a->>'macAddress' IS NULL
+                                 OR regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac)
+                            AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array'
+                                                                             THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr
+                                         WHERE addr->>'address' = k.ip))))))
      ORDER BY n.agent_removed_at DESC LIMIT 1)"""
 
 DEVICE = (f"{SOURCES_OF} AS sources, {discovered_merge.PUSH_OF} AS push, {discovered_merge.MEMBERS_OF} AS members,"

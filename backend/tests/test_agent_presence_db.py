@@ -117,6 +117,34 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         self.assertIn("secret", await agent_presence.claim_goodbye_secret("srv-11", self.pool))
         self.assertEqual((await self.listing())["total"], 0)
 
+    async def test_a_merged_device_shows_the_removal_by_any_member(self):
+        # the live case: the device's lead is a manual row (an address only), its neighbor member has the MAC and its
+        # probe member the PTR name - the node is found by a member's keys, not only by the lead's
+        by_mac = await self.node("srv-31", "02:A7:00:00:00:31", "10.0.0.99")   # its address changed since
+        by_ptr = await self.node("srv-32", "02:A7:00:00:00:99", "10.0.0.98")
+        async with self.pool.acquire() as conn:
+            for ip in ("10.0.0.31", "10.0.0.32"):
+                await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, ip) VALUES ($1, 'manual', $2)""",
+                                   "manual:" + ip, ip)
+        await self.seen("neighbor", "02a700000031", "10.0.0.31")
+        await self.seen("probe", None, "10.0.0.32", ptr="srv-32.example.com")
+        for name, node in (("srv-31", by_mac), ("srv-32", by_ptr)):
+            secret = (await agent_presence.claim_goodbye_secret(name, self.pool))["secret"]
+            await agent_presence.agent_removed(name, self.pool, secret)
+        page = await self.listing()
+        self.assertEqual(page["total"], 2)  # one row per device
+        removed = {row["ip"]: (row["source"], (row["agent_removed"] or {}).get("node")) for row in page["rows"]}
+        self.assertEqual(removed, {"10.0.0.31": ("manual", str(by_mac)), "10.0.0.32": ("manual", str(by_ptr))})
+
+    async def test_an_address_alone_does_not_match_a_node_whose_mac_differs(self):
+        node = await self.node("srv-41", "02:A7:00:00:00:41", "10.0.0.41")
+        await self.seen("neighbor", "02a7000000ff", "10.0.0.41")  # another device on the reused address
+        secret = (await agent_presence.claim_goodbye_secret("srv-41", self.pool))["secret"]
+        await agent_presence.agent_removed("srv-41", self.pool, secret)
+        rows = (await self.listing())["rows"]
+        self.assertEqual([row["agent_removed"] for row in rows], [None])
+        self.assertTrue(node)
+
     async def test_a_console_removal_keeps_its_own_flow(self):
         node = await self.node("srv-13", "02:A7:00:00:00:13", "10.0.0.13")
         secret = (await agent_presence.claim_goodbye_secret("srv-13", self.pool))["secret"]
