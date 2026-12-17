@@ -137,6 +137,10 @@ def test_what_failed_in_words():
     assert "PerSourcePenalties" in words(paramiko.SSHException("Error reading SSH protocol banner"), "srv-01")
     assert words(ConnectionRefusedError(111, "refused"), "srv-01") == "SSH connection to srv-01:22 failed (ConnectionRefusedError)"
     assert words(RuntimeError("token=abc"), "srv-01") == "SSH failed (RuntimeError)"
+    # with the account: which key line is missing, where, and how to check it on the host
+    named = words(refused, "srv-01", "key", (ACCOUNT, "svc-install"))
+    assert f"the key line ending octofleet-push-{ACCOUNT} is missing in ~svc-install/.ssh/authorized_keys" in named
+    assert f"grep -c 'octofleet-push-{ACCOUNT}' ~svc-install/.ssh/authorized_keys" in named
 
 
 def test_the_api_never_shows_the_private_key():

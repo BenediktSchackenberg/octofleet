@@ -262,12 +262,21 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
             await self.push(job, key_line(), failing_install)
             async with self.pool.acquire() as conn:
                 await push_log.record_step(conn, job, 1, "installed", "failed", "--enroll-token Zt0k3nEXAMPLE1234 failed")
+                await push_log.record_step(conn, job, 1, "connected", "failed", "missing in ~octofleet-push/.ssh/authorized_keys")
         lines = [line for line in logs.output if f"job={job}" in line]
         self.assertIn(f"WARNING:client_push:job={job} attempt=1 target=srv-08.example.com account=push-log step=installed "
                       "result=failed ms=", "\n".join(lines))
         self.assertTrue(any("step=host_key_decision result=ok" in line and 'reason="via first use"' in line for line in lines))
         self.assertTrue(any("step=failed result=failed" in line for line in lines))  # sudo refused: needs action
+        self.assertTrue(any("missing in ~<user>/.ssh/authorized_keys" in line for line in lines))
         self.assertFalse(any("Zt0k3nEXAMPLE1234" in line or "octofleet-push" in line for line in lines))
+        # a refused key login names the account's home on the job, not in the log
+        async with self.pool.acquire() as conn:
+            info = await push_log.record_step(conn, job, 1, "connected", "failed",
+                                              "the key line ... is missing in ~octofleet-push/.ssh/authorized_keys")
+            stored = await conn.fetchval("SELECT string_agg(detail, ' ') FROM client_push_job_steps WHERE job_id = $1", job)
+        self.assertEqual(info["username"], "octofleet-push")
+        self.assertIn("~octofleet-push/.ssh", stored)
 
     async def audit(self, action):
         async with self.pool.acquire() as conn:

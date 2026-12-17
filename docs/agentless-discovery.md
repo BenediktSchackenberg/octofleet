@@ -838,7 +838,12 @@ echo 'octofleet-push ALL=(root) NOPASSWD: /home/octofleet-push/octofleet-stage/i
 ```
 
 Roll them out the way you roll out other configuration (Ansible, a golden image, cloud-init). The comment
-`octofleet-push-<account id>` names the account; the server finds the line by it. **Rotate key** creates a new
+`octofleet-push-<account id>` names the account; the server finds the line by it. The section shows the commands of
+**one account** at a time, picked by its name and user (*Linux install (user octofleet-push)*): with every account's
+block on the page, the wrong one was easy to copy. A refused key login names the line it expected - *the key line
+ending octofleet-push-<account id> is missing in ~octofleet-push/.ssh/authorized_keys* - and the check to run on the
+host: `grep -c 'octofleet-push-<account id>' ~octofleet-push/.ssh/authorized_keys` (0: the line is not there; the
+job's log line says `~<user>` instead of the user name). **Rotate key** creates a new
 pair: pushes use it at once, and the old line stays shown until you have removed it from the targets and click
 **Removed from the targets**. Accounts created before keys keep logging in with their password and are marked
 *Password - switch to a key*; **Switch to a key** replaces the password with a key pair (the password is deleted,
@@ -891,7 +896,7 @@ the install.
 
 | Message | Cause | Fix |
 |---|---|---|
-| *SSH key login to ... was refused: the account's key line is missing ..., was removed after an install, or its from= does not allow ...* | the line is not in `~/.ssh/authorized_keys` of that user, it was removed, or `from=` lists another address than the target sees | put the line on the target; check `from=` against the address in the target's `/var/log/auth.log` (*Connection from ...*) |
+| *SSH key login to ... was refused: the key line ending octofleet-push-<id> is missing in ~<user>/.ssh/authorized_keys (check on the host: grep -c ...), was removed after an install, or its from= does not allow ...* | the line is not in `~/.ssh/authorized_keys` of that user (often: another account's line was copied), it was removed, or `from=` lists another address than the target sees | run the `grep -c` from the message on the host (0: the line is missing - copy it from that account, picked in the SSH keys section); check `from=` against the address in the target's `/var/log/auth.log` (*Connection from ...*) |
 | *SSH password login to ... was refused* | a password account with a wrong password, or the target allows keys only | switch the account to a key |
 | *The SSH host key of ... does not match the approved key* | the host was reinstalled, or something else answers on its address | approve the new key only if you know why it changed |
 | *SSH connection to ... was closed before the SSH greeting: ... PerSourcePenalties ... MaxStartups* | OpenSSH 9.8+ refuses an address for a while after failed logins; or too many connections at once | wait, fix the cause of the failed logins |

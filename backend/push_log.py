@@ -127,6 +127,8 @@ def log_value(value) -> str:
 def log_step(job_id, info: dict | None, step: str, result: str, duration_ms: int | None, detail: str | None) -> None:
     """The step's log line (masked like everything a job writes)"""
     info = info or {}
+    if detail and info.get("username"):  # the job's words may name the account's home (~user/.ssh): not in the log
+        detail = detail.replace(f"~{info['username']}/", "~<user>/")
     log.log(logging.WARNING if result == "failed" else logging.INFO,
             "job=%s attempt=%s target=%s account=%s step=%s result=%s ms=%s reason=%s", job_id,
             log_value(info.get("attempt")), log_value(info.get("target")), log_value(info.get("account")), step, result,
@@ -249,7 +251,8 @@ async def record_step(conn, job_id: UUID, attempt: int | None, step: str, result
                 SELECT k.started_at FROM client_push_job_steps k WHERE k.job_id = $1
                  ORDER BY k.started_at DESC OFFSET $8 LIMIT 1)
         )
-        SELECT a.attempt, COALESCE(h.fqdn, h.ip, h.hostname) AS target, c.name AS account, c.id AS account_id
+        SELECT a.attempt, COALESCE(h.fqdn, h.ip, h.hostname) AS target, c.name AS account, c.id AS account_id,
+               c.username
           FROM added a JOIN client_push_jobs j ON j.id = a.job_id JOIN discovery_hosts h ON h.id = j.host_id
           LEFT JOIN discovery_credentials c ON c.id = j.credential_id
     """, job_id, attempt, step, started, duration_ms, result, clip(detail), STEPS_KEPT - 1)

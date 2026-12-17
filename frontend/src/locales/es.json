@@ -7732,7 +7732,10 @@
       "useSeen": "Usarla",
       "seenSaved": "from= permite ahora {address}. Actualice la línea de clave en los destinos.",
       "fromSaved": "Guardado. Actualice la línea de clave en los destinos.",
-      "seenFromMatches": "el destino ve este servidor como {address} (coincide con from=)"
+      "seenFromMatches": "el destino ve este servidor como {address} (coincide con from=)",
+      "account": "Cuenta de instalación",
+      "accountHelp": "Los comandos de abajo son solo para esta cuenta: su línea de clave termina en octofleet-push-<su id>.",
+      "accountOption": "{name} (usuario {user})"
     },
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",

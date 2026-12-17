@@ -769,8 +769,10 @@ def ssh_connect(client, target: str, username: str, login: "Login | str") -> Non
                    allow_agent=False, look_for_keys=False, **login.connect_args())
 
 
-def ssh_error_message(error: Exception, target: str, auth: str = "password") -> str:
-    """An SSH failure in words; never the exception text (it can carry the command line or the account)."""
+def ssh_error_message(error: Exception, target: str, auth: str = "password",
+                      account: "tuple[UUID | str, str] | None" = None) -> str:
+    """An SSH failure in words; never the exception text (it can carry the command line or the account). `account`
+    (its id and user name): a refused key login names the key line that is missing and where."""
     import paramiko
     if isinstance(error, paramiko.BadHostKeyException):
         return (f"The SSH host key of {target} does not match the approved key. Approve the new key only if you "
@@ -780,6 +782,12 @@ def ssh_error_message(error: Exception, target: str, auth: str = "password") -> 
             return (f"SSH key login to {target} was refused: the automation account's key is not authorized there "
                     f"for this user (its line in ~/.ssh/authorized_keys, or a from= that does not allow Octofleet's "
                     f"address), or the account is not on that host")
+        if auth == "key" and account:
+            # the SSH keys section lists one block per account: say which line, so the right one is copied
+            line, user = push_keys.comment(account[0]), account[1]
+            return (f"SSH key login to {target} was refused: the key line ending {line} is missing in "
+                    f"~{user}/.ssh/authorized_keys (check on the host: grep -c '{line}' ~{user}/.ssh/authorized_keys), "
+                    f"was removed after an install, or its from= does not allow the address this server connects from")
         if auth == "key":
             return (f"SSH key login to {target} was refused: the account's key line is missing in "
                     f"~/.ssh/authorized_keys, was removed after an install, or its from= does not allow the address "
@@ -958,7 +966,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
         try:
             public_key, fingerprint = await asyncio.to_thread(ssh_host_key, address)
         except Exception as exc:
-            return await audited({"ok": False, "error": ssh_error_message(exc, target, credential["auth"])})
+            return await audited({"ok": False, "error": ssh_error_message(exc, target, credential["auth"],
+                                                                          (credential_id, credential["username"]))})
         async with db.acquire() as conn:
             verdict, key, via = await host_key_verdict(conn, target, address, [target, address], public_key,
                                                        credential["trust_first_use"])
@@ -990,7 +999,7 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
     except Exception as exc:
         # what failed in words: the raw exception text can carry the account name
         if credential["kind"] == "ssh" and not (isinstance(exc, ValueError) and "host key" in str(exc)):
-            message = ssh_error_message(exc, target, credential["auth"])
+            message = ssh_error_message(exc, target, credential["auth"], (credential_id, credential["username"]))
         else:
             message = await asyncio.to_thread(connection_error_message, credential["kind"], exc, target or ad_domain,
                                               certificates)
@@ -1418,8 +1427,8 @@ async def run_job(pool, job_id: UUID):
             if isinstance(exc, InstallFailed):  # the installer's masked output: what it said before it failed
                 await conn.execute("UPDATE client_push_jobs SET install_output = $2, install_exit_code = $3 WHERE id = $1 AND status <> 'cancelled'",
                                    job_id, exc.output, exc.exit_code)
-        await (retry_job if transient(exc) else needs_action)(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]),
-                                                              attempt)
+        message = ssh_error_message(exc, job["target"], job["auth"], (job["credential_id"], job["username"]))
+        await (retry_job if transient(exc) else needs_action)(pool, job_id, message, attempt)
         async with pool.acquire() as conn:
             if key_was_used(exc):
                 await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)

@@ -5,7 +5,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
-import { FormField } from "@/components/ui/form-field";
+import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,6 +39,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
 }) {
   const { t } = useI18n();
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const [keyFor, setKeyFor] = useState<string | null>(null);
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [editing, setEditing] = useState<Account | null>(null);
   // the add/edit form is a dialog, opened from the section header (Add) or a row (Edit)
@@ -133,6 +134,9 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
     if (await apiClient.delete(`/discovery/credentials/${account.id}`)) await onChanged();
   };
 
+  // the SSH keys section shows the commands of one account, picked by name and user (the first one by default)
+  const sshAccounts = (accounts.data ?? []).filter((a) => a.kind === "ssh");
+  const keyAccount = sshAccounts.find((a) => a.id === keyFor) ?? sshAccounts[0];
   const isAd = kind === "ad";
   const importing = !isAd && !editing && imported;
   // a new SSH account gets a key, an SSH key account has no password; only AD and older SSH accounts have one
@@ -214,13 +218,21 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
         <Button size="sm" variant="ghost" onClick={() => setSeen(null)}>{t("common.cancel")}</Button>
       </div>}
 
-      {newKind === "ssh" && !!accounts.data?.some((a) => a.kind === "ssh") && (
+      {newKind === "ssh" && keyAccount && (
         <div className="mt-6 space-y-3">
           <h4 className="text-sm font-medium">{d("key.title")}</h4>
           <p className="max-w-4xl text-sm text-muted-foreground">{d("key.note")}</p>
-          {accounts.data.filter((a) => a.kind === "ssh").map((account) =>
-            <SshKeyPanel key={account.id} account={account} canEdit={account.auth === "imported" ? canImport : canEdit}
-              onChanged={onChanged} />)}
+          {/* one account's commands at a time: with every block listed, the wrong account's line got copied */}
+          {sshAccounts.length > 1 && (
+            <FormField label={d("key.account")} htmlFor="discovery-key-account" help={d("key.accountHelp")} className="w-96">
+              <select id="discovery-key-account" className={SELECT_FIELD} value={keyAccount.id} data-testid="discovery-key-account"
+                onChange={(e) => setKeyFor(e.target.value)}>
+                {sshAccounts.map((a) => <option key={a.id} value={a.id}>{d("key.accountOption", { name: a.name, user: a.username })}</option>)}
+              </select>
+            </FormField>
+          )}
+          <SshKeyPanel key={keyAccount.id} account={keyAccount} canEdit={keyAccount.auth === "imported" ? canImport : canEdit}
+            onChanged={onChanged} />
         </div>
       )}
 

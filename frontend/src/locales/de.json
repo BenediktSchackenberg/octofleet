@@ -7732,7 +7732,10 @@
       "useSeen": "Übernehmen",
       "seenSaved": "from= erlaubt jetzt {address}. Aktualisiere die Schlüsselzeile auf den Zielen.",
       "fromSaved": "Gespeichert. Aktualisiere die Schlüsselzeile auf den Zielen.",
-      "seenFromMatches": "das Ziel sieht diesen Server als {address} (passt zu from=)"
+      "seenFromMatches": "das Ziel sieht diesen Server als {address} (passt zu from=)",
+      "account": "Installationskonto",
+      "accountHelp": "Die Befehle unten gelten nur für dieses Konto: seine Schlüsselzeile endet auf octofleet-push-<seine ID>.",
+      "accountOption": "{name} (Benutzer {user})"
     },
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",

@@ -805,6 +805,12 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   await panel.getByRole('button', { name: 'Save from=' }).click();
   await expect.poll(() => patched).toEqual({ keyFrom: ['192.0.2.10', '198.51.100.0/24'] });
   await expect(page.getByTestId(`discovery-account-${legacy.id}`).getByTestId('discovery-account-login')).toHaveText('Password - switch to a key');
+  // one account's commands at a time, picked by name and user: the other account's block is not on the page
+  await expect(page.getByTestId(`discovery-key-${legacy.id}`)).toHaveCount(0);
+  await expect(page.getByTestId('discovery-key-account').locator('option')).toHaveText(
+    ['Linux push key (user octofleet-push)', 'Linux install (user octo-install)']);
+  await page.getByTestId('discovery-key-account').selectOption(legacy.id);
+  await expect(panel).toHaveCount(0);
   const old = page.getByTestId(`discovery-key-${legacy.id}`);
   await expect(old).toContainText('This account logs in with a password');
   page.once('dialog', (dialog) => void dialog.accept());

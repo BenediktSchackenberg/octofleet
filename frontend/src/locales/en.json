@@ -7732,7 +7732,10 @@
       "useSeen": "Use it",
       "seenSaved": "from= now allows {address}. Update the key line on the targets.",
       "fromSaved": "Saved. Update the key line on the targets.",
-      "seenFromMatches": "the target sees this server as {address} (matches from=)"
+      "seenFromMatches": "the target sees this server as {address} (matches from=)",
+      "account": "Installation account",
+      "accountHelp": "The commands below are for this account only: its key line ends with octofleet-push-<its id>.",
+      "accountOption": "{name} (user {user})"
     },
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
