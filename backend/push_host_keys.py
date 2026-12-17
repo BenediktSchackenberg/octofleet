@@ -400,7 +400,7 @@ def row_out(row) -> dict:
 async def list_host_keys(search: str | None = None, source: str | None = None, key_type: str | None = None,
                          sort: str = "date", limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                          db: asyncpg.Pool = Depends(get_db),
-                         _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                         _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     if source and source not in SOURCES:
         raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
     if sort not in SORTS:
@@ -430,9 +430,9 @@ async def list_host_keys(search: str | None = None, source: str | None = None, k
 
 @router.get("/client-push/host-keys/summary")
 async def host_keys_summary(db: asyncpg.Pool = Depends(get_db),
-                            _user: CurrentUser = Depends(require_user_permission("settings:read"))):
-    """The card on Settings -> Discovery and the line on the Client push page: entries per source, trusted and revoked
-    entries, and the jobs a key mismatch stopped in the last MISMATCH_DAYS days - those a revoked key stopped apart"""
+                            _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    """The card on Settings -> Discovery and the line on the Client push page: counts per source, and the jobs a
+    key mismatch stopped in the last MISMATCH_DAYS days"""
     async with db.acquire() as conn:
         counts = dict(await conn.fetch(
             "SELECT s, count(*) FROM client_push_host_key_groups g, unnest(g.sources) s GROUP BY s"))
