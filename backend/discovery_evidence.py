@@ -17,6 +17,7 @@ SSH banner (`ssh`):
   so an admin can add a rule for it
 - `timeout`: the port is open but sent no banner within BANNER_TIMEOUT
 - `reset`: the server closed or reset the connection before sending one
+- `closed`: port 22 was closed when a banner missing on a stored row was read later (read_missing_banners)
 (A refused connection is not a hit: the port is closed.)
 """
 from __future__ import annotations

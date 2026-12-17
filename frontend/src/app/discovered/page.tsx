@@ -174,6 +174,7 @@ export default function DiscoveredPage() {
     if (ssh?.status === "banner" && ssh.banner) lines.push(d("evidence.banner", { banner: ssh.banner }));
     else if (ssh?.status === "timeout") lines.push(d("evidence.noBanner"));
     else if (ssh?.status === "reset") lines.push(d("evidence.reset"));
+    else if (ssh?.status === "closed") lines.push(d("evidence.closed"));
     return lines;
   };
   const f = filters ?? EMPTY;

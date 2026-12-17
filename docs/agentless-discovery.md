@@ -111,7 +111,11 @@ For each hit the probe also keeps, without logging in:
 - **The SSH banner**: an SSH server sends its identification line first (`SSH-2.0-OpenSSH_9.9`). The probe
   reads it on the connection it opened anyway - at most 255 bytes within 3 seconds, no key exchange, no login,
   then it closes. An open port that sends nothing within 3 seconds is *SSH port open, no banner (timeout)*; a
-  server that closes or resets the connection first is *closed or reset before a banner*.
+  server that closes or resets the connection first is *closed or reset before a banner*. A probe row without a
+  banner (stored before the probe read banners, e.g. by an older version) gets one in the background while
+  probing is on: every ten minutes 50 such rows, one connection to port 22 each (*SSH port closed when the banner
+  was read later* if it no longer answers). Its operating system then comes from the banner, not only from its
+  DNS name.
 - **The reverse DNS name** (PTR), one query per hit through the server's DNS configuration: a name, *no PTR
   record* (NXDOMAIN or no PTR answer), or *lookup failed* with the reason (timeout, server failure, no DNS server
   configured). Failed lookups are asked again after an hour, missing records after a week. If every lookup of a run

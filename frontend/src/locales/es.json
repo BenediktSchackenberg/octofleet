@@ -7791,7 +7791,8 @@
       "ptrFailed": "falló la consulta PTR ({reason})",
       "banner": "Banner SSH: {banner}",
       "noBanner": "Puerto SSH abierto, sin banner (tiempo agotado)",
-      "reset": "Conexión SSH cerrada o restablecida antes de un banner"
+      "reset": "Conexión SSH cerrada o restablecida antes de un banner",
+      "closed": "Puerto SSH cerrado al leer el banner más tarde"
     },
     "localMac": "administrada localmente (aleatoria o virtual) - sin fabricante",
     "data": {

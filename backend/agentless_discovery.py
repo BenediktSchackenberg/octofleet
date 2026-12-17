@@ -74,6 +74,8 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS discovery_hosts_host_idx ON discovery_hosts (lower(hostname));
             CREATE INDEX IF NOT EXISTS discovery_hosts_mac_idx ON discovery_hosts (mac);
             CREATE INDEX IF NOT EXISTS discovery_hosts_ip_idx ON discovery_hosts (ip);
+            CREATE INDEX IF NOT EXISTS discovery_hosts_no_banner_idx ON discovery_hosts (id)
+                WHERE source = 'probe' AND details->>'service' = 'ssh' AND NOT (details ? 'ssh');
             CREATE TABLE IF NOT EXISTS discovery_neighbor_groups (
                 group_id uuid PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
                 enabled boolean NOT NULL DEFAULT false
@@ -788,6 +790,7 @@ async def worker(pool):
             next_ptr_retry = datetime.now(timezone.utc) + timedelta(minutes=10)
             try:
                 await retry_reverse_dns(pool)
+                await read_missing_banners(pool)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -1137,6 +1140,36 @@ async def store_probe_host(pool, ip: str, kind: str, evidence: dict | None = Non
             ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now(),
                 mac = COALESCE(EXCLUDED.mac, discovery_hosts.mac), class_version = NULL
         """, "probe:" + ip, ip, json.dumps({"service": kind, **(evidence or {})}), mac)
+
+
+async def read_missing_banners(pool, probe=probe_address) -> int:
+    """Read the SSH banner of probe rows that have none (an SSH hit stored before the probe read banners, or before an
+    upgrade): RETRY_BATCH at a time, one connection each to port 22 as the probe makes, only while probing is on.
+    Without it, such a row's OS comes only from its DNS name until the subnet is probed again."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, ip FROM discovery_hosts
+             WHERE source = 'probe' AND details->>'service' = 'ssh' AND NOT (details ? 'ssh') AND ip IS NOT NULL
+               AND (SELECT enabled FROM discovery_probe_settings WHERE id)
+             ORDER BY id LIMIT $1
+        """, discovery_evidence.RETRY_BATCH)
+    if not rows:
+        return 0
+    results = []
+    for row in rows:
+        found = await probe(row["ip"], ports=((22, "ssh"),))
+        # port 22 closed now: say so on the row instead of asking again every ten minutes
+        ssh = found[1].get("ssh") if found else {"status": "closed"}
+        results.append(ssh)
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_hosts SET details = jsonb_set(details, '{ssh}', $2::jsonb), class_version = NULL WHERE id = $1",
+                               row["id"], json.dumps(ssh))
+    summary = discovery_evidence.banner_summary([r for r in results if r["status"] != "closed"])
+    async with pool.acquire() as conn:
+        await discovery_status.record(conn, "ssh_banner", counts={**summary, "closed": len(results) - summary["total"],
+                                                                  "retry": True})
+    discovery_classify.wake()
+    return len(rows)
 
 
 async def retry_reverse_dns(pool, resolve=None, now: datetime | None = None) -> int:

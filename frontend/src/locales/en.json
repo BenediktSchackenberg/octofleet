@@ -7791,7 +7791,8 @@
       "ptrFailed": "PTR lookup failed ({reason})",
       "banner": "SSH banner: {banner}",
       "noBanner": "SSH port open, no banner (timeout)",
-      "reset": "SSH connection closed or reset before a banner"
+      "reset": "SSH connection closed or reset before a banner",
+      "closed": "SSH port closed when the banner was read later"
     },
     "localMac": "locally administered (randomised or virtual) - no vendor",
     "data": {

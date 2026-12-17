@@ -7791,7 +7791,8 @@
       "ptrFailed": "PTR-Abfrage fehlgeschlagen ({reason})",
       "banner": "SSH-Banner: {banner}",
       "noBanner": "SSH-Port offen, kein Banner (Zeitüberschreitung)",
-      "reset": "SSH-Verbindung vor einem Banner geschlossen oder zurückgesetzt"
+      "reset": "SSH-Verbindung vor einem Banner geschlossen oder zurückgesetzt",
+      "closed": "SSH-Port beim späteren Lesen des Banners geschlossen"
     },
     "localMac": "lokal verwaltet (zufällig oder virtuell) - kein Hersteller",
     "data": {

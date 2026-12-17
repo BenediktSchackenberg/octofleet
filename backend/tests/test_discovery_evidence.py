@@ -226,3 +226,25 @@ def test_retry_looks_up_due_rows_again():
     updates = {args[0]: json.loads(args[1]) for args in pool.statements("UPDATE discovery_hosts SET details")}
     assert updates["h1"]["name"] == "srv-01.example.com" and updates["h2"]["status"] == "nxdomain"
     assert asyncio.run(agentless_discovery.retry_reverse_dns(Recorder([]), resolve=fake_resolve, now=NOW)) == 0
+
+
+def test_a_probe_row_without_a_banner_gets_one_later():
+    # rows stored before the probe read banners (an upgrade): their OS came only from the DNS name
+    rows = [{"id": "h1", "ip": "10.9.0.1"}, {"id": "h2", "ip": "10.9.0.2"}]
+    pool = Recorder(rows)
+    asked = []
+
+    async def fake_probe(address, ports):
+        asked.append((address, ports))
+        if address == "10.9.0.1":
+            return ("ssh", {"ssh": {"status": "banner", "banner": "SSH-2.0-OpenSSH_10.0p2 Debian-7"}})
+        return None  # port 22 closed by now
+    assert asyncio.run(agentless_discovery.read_missing_banners(pool, probe=fake_probe)) == 2
+    assert asked == [("10.9.0.1", ((22, "ssh"),)), ("10.9.0.2", ((22, "ssh"),))]  # SSH only, no WinRM
+    due_sql = next(sql for sql, _ in pool.calls if sql.startswith("SELECT id, ip"))
+    assert "NOT (details ? 'ssh')" in due_sql and "discovery_probe_settings" in due_sql  # only while probing is on
+    updates = {args[0]: json.loads(args[1]) for args in pool.statements("UPDATE discovery_hosts SET details")}
+    assert updates["h1"]["banner"].startswith("SSH-2.0-OpenSSH") and updates["h2"] == {"status": "closed"}
+    methods = {args[0]: args for args in pool.statements("INSERT INTO discovery_method_status")}
+    assert "ssh_banner" in methods
+    assert asyncio.run(agentless_discovery.read_missing_banners(Recorder([]), probe=fake_probe)) == 0
