@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { chromium, test, expect, type Route } from '@playwright/test';
+import { chromium, test, expect, type Locator, type Page, type Route } from '@playwright/test';
 
 // Settings -> Discovery, Settings -> Enrollment tokens and Fleet -> Discovered in the house style (docs/UI-STYLE.md):
 // back link to Settings, sections with a heading, grey examples in the fields, empty states, and an account edit
@@ -1608,4 +1608,84 @@ test('install dialog: outside the scope it says so and Install stays off; an unk
   await page.getByTestId(`discovered-row-${free.key}`).getByRole('button', { name: 'Install agent' }).click();
   await expect(dialog.getByTestId('install-dialog-check')).toContainText('the install waits until you approve it');
   await expect(dialog.getByTestId('install-dialog-install')).toBeEnabled();
+});
+
+/** Click an app dialog's button by mouse (no force), after checking that it is what the mouse would hit: no overlay -
+ * of its own dialog or of one opened before - lies on top of it */
+async function clickOnTop(page: Page, button: Locator) {
+  await expect(button).toBeVisible();
+  await button.click({ trial: true }); // visible, stable (the dialog's zoom-in is over), receives the pointer
+  const box = await button.boundingBox();
+  if (!box) throw new Error('no box');
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('data-testid'),
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  expect(hit).toBe(await button.getAttribute('data-testid'));
+  // and it stays so: the dialog lies inside its own overlay (one portal) - an overlay beside it in <body> could be
+  // mounted after it and cover it (the click then only closed the dialog), whatever the timing
+  expect(await button.evaluate((b) => b.closest('[role="dialog"]')?.parentElement?.matches('.fixed.inset-0[data-state="open"]'))).toBe(true);
+  await button.click();
+}
+
+test('every app confirm takes a mouse click on its button, also after other dialogs were opened and closed', async ({ page }) => {
+  // Settings -> Discovery: the account form opened and closed twice, a job's Details opened and closed - then Delete
+  const open = { ...job, status: 'retry', step: 'retry' };
+  const deletes: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [open] }));
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${open.id}`), (route) => json(route, { ...open, target: 'srv-01.example.com',
+    account: { id: sshAccount.id, name: sshAccount.name }, install_output: null, install_exit_code: null, steps: [] }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}/open-jobs`), (route) => json(route, { openJobs: 0 }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}`), (route) => {
+    deletes.push(route.request().method());
+    return json(route, { status: 'deleted', cancelledJobs: 0 });
+  });
+  await page.goto('/settings/discovery');
+  for (let round = 0; round < 2; round += 1) {
+    await page.getByTestId('discovery-ssh-account-add').click();
+    await expect(page.getByTestId('discovery-ssh-account-form')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('discovery-ssh-account-form')).toHaveCount(0);
+  }
+  await page.getByTestId(`push-state-${open.id}`).getByTestId('push-details').click();
+  await expect(page.getByTestId('push-job-detail')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('push-job-detail')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete Linux install' }).click();
+  await clickOnTop(page, page.getByTestId('discovery-account-delete-confirm-confirm'));
+  await expect.poll(() => deletes).toEqual(['DELETE']);
+
+  // Discovered: Cancel install declined once, the job's Details opened and closed - then Cancel install
+  const cancels: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [{ ...row, push: open }], total: 1 }));
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${open.id}/cancel`), (route) => {
+    cancels.push(route.request().method());
+    return json(route, { id: open.id, status: 'cancelled' });
+  });
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${open.id}`);
+  await state.getByTestId('push-cancel').click();
+  await clickOnTop(page, page.getByTestId('push-cancel-confirm-cancel'));
+  await state.getByTestId('push-details').click();
+  await expect(page.getByTestId('push-job-detail')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await state.getByTestId('push-cancel').click();
+  await clickOnTop(page, page.getByTestId('push-cancel-confirm-confirm'));
+  await expect.poll(() => cancels).toEqual(['POST']);
+
+  // Trusted host keys: Revoke's confirm opened and declined - then Forget
+  const entry = hostKeyRow({ aliases: ['srv-01', '192.0.2.96'] });
+  const forgets: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [entry] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/forget'), (route) => {
+    forgets.push(route.request().postDataJSON());
+    return json(route, { forgotten: 1 });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  const keyRow = page.getByTestId(`discovery-host-key-${entry.key}`);
+  await keyRow.getByRole('button', { name: 'Revoke' }).click();
+  await clickOnTop(page, page.getByTestId('discovery-host-keys-confirm-cancel'));
+  await keyRow.getByRole('button', { name: 'Forget' }).click();
+  await clickOnTop(page, page.getByTestId('discovery-host-keys-confirm-confirm'));
+  await expect.poll(() => forgets).toEqual([{ keys: [entry.key] }]);
 });

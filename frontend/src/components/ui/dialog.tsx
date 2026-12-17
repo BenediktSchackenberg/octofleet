@@ -30,8 +30,11 @@ const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
+  // the content INSIDE its overlay: Radix gives each child of a Portal its own portal into <body>, so an overlay
+  // beside the content could be mounted after it (both z-50) and lie on top - a mouse click on the dialog's button then
+  // only closed it. One portal, the overlay under its content whatever else is open.
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay>
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
@@ -46,6 +49,7 @@ const DialogContent = React.forwardRef<
         <span className="sr-only"><CloseLabel /></span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
+    </DialogOverlay>
   </DialogPortal>
 ))
 DialogContent.displayName = DialogPrimitive.Content.displayName
