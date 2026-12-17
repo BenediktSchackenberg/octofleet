@@ -539,10 +539,17 @@ def test_scripts_frame_each_node_when_set():
 
 def test_admin_settings_and_scripts_are_validated():
     import cluster_run_auto as auto
-    assert auto.validate_settings({}) == {"confirmedRunsRequired": 3, "timeouts": {}}
-    assert auto.validate_settings({"confirmedRunsRequired": 5, "timeouts": {"drain": 45}}) == {"confirmedRunsRequired": 5, "timeouts": {"drain": 45}}
+    assert auto.validate_settings({}) == {"confirmedRunsRequired": 3, "timeouts": {}, "healthWait": {}}
+    assert auto.validate_settings({"confirmedRunsRequired": 5, "timeouts": {"drain": 45}}) == \
+        {"confirmedRunsRequired": 5, "timeouts": {"drain": 45}, "healthWait": {}}
+    assert auto.validate_settings({"healthWait": {"minWaitSeconds": 300, "healthyReads": 5}})["healthWait"] == \
+        {"minWaitSeconds": 300, "healthyReads": 5}
     for bad in ({"confirmedRunsRequired": 0}, {"confirmedRunsRequired": 51}, {"confirmedRunsRequired": True},
-                {"timeouts": {"drain": 0}}, {"timeouts": {"drain": 1441}}, {"timeouts": {"nonsense": 5}}, {"timeouts": []}, []):
+                {"timeouts": {"drain": 0}}, {"timeouts": {"drain": 1441}}, {"timeouts": {"nonsense": 5}}, {"timeouts": []}, [],
+                {"healthWait": {"healthyReads": 0}}, {"healthWait": {"stuckMinutes": 601}}, {"healthWait": {"x": 1}},
+                {"healthWait": {"readIntervalSeconds": True}}, {"healthWait": []},
+                # the minimum wait and the reads must fit in wait_healthy's time limit
+                {"healthWait": {"minWaitSeconds": 3600}}, {"timeouts": {"wait_healthy": 2}}):
         with pytest.raises(ValueError):
             auto.validate_settings(bad)
     assert auto.validate_scripts({"pre": "Write-Output 1\n", "post": ""}) == ("Write-Output 1", None)

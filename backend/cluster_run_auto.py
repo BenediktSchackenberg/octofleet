@@ -74,7 +74,9 @@ async def ensure_schema(pool) -> None:
 # --- the admin's settings: N confirmed runs, the time limits ---
 
 def validate_settings(data: dict) -> dict:
-    """{"confirmedRunsRequired": 1-50, "timeouts": {step: 1-1440 minutes}}; ValueError naming the field"""
+    """{"confirmedRunsRequired": 1-50, "timeouts": {step: 1-1440 minutes}, "healthWait": {minWaitSeconds, healthyReads,
+    readIntervalSeconds, stuckMinutes}}; ValueError naming the field. The health wait's minimum wait and reads must fit in
+    the time limit of wait_healthy."""
     if not isinstance(data, dict):
         raise ValueError("a JSON object is needed")
     import cluster_run_steps as steps
@@ -90,19 +92,38 @@ def validate_settings(data: dict) -> dict:
             raise ValueError(f"timeouts.{key}: unknown (known: {', '.join(steps.DEFAULT_TIMEOUTS)})")
         if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TIMEOUT_MINUTES:
             raise ValueError(f"timeouts.{key}: whole minutes from 1 to {MAX_TIMEOUT_MINUTES}")
-    return {"confirmedRunsRequired": required, "timeouts": {k: timeouts[k] for k in steps.DEFAULT_TIMEOUTS if k in timeouts}}
+    wait = data.get("healthWait")
+    wait = {} if wait is None else wait
+    if not isinstance(wait, dict):
+        raise ValueError("healthWait: an object")
+    for key, value in wait.items():
+        if key not in steps.HEALTH_WAIT_LIMITS:
+            raise ValueError(f"healthWait.{key}: unknown (known: {', '.join(steps.HEALTH_WAIT_LIMITS)})")
+        low, high = steps.HEALTH_WAIT_LIMITS[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f"healthWait.{key}: a whole number from {low} to {high}")
+    effective = {**steps.DEFAULT_HEALTH_WAIT, **wait}
+    needs = effective["minWaitSeconds"] + effective["healthyReads"] * effective["readIntervalSeconds"]
+    limit = {**steps.DEFAULT_TIMEOUTS, **timeouts}["wait_healthy"] * 60
+    if needs >= limit:
+        raise ValueError(f"healthWait: the minimum wait and the healthy reads take {needs} s - they must fit in the time limit "
+                         f"of wait_healthy ({limit // 60} min)")
+    return {"confirmedRunsRequired": required, "timeouts": {k: timeouts[k] for k in steps.DEFAULT_TIMEOUTS if k in timeouts},
+            "healthWait": {k: wait[k] for k in steps.HEALTH_WAIT_LIMITS if k in wait}}
 
 
 async def load_settings(conn) -> dict:
     import cluster_run_steps as steps
     raw = cr._json(await conn.fetchval("SELECT value FROM system_settings WHERE key = $1", SETTINGS_KEY)) or {}
     try:
-        saved = validate_settings(raw) if raw else {"confirmedRunsRequired": DEFAULT_REQUIRED, "timeouts": {}}
+        saved = validate_settings(raw) if raw else validate_settings({})
     except ValueError:
         log.warning("Stored cluster run settings are invalid; using the defaults")
-        saved = {"confirmedRunsRequired": DEFAULT_REQUIRED, "timeouts": {}}
-    return {**saved, "defaults": {"confirmedRunsRequired": DEFAULT_REQUIRED, "timeouts": dict(steps.DEFAULT_TIMEOUTS)},
-            "effectiveTimeouts": {**steps.DEFAULT_TIMEOUTS, **saved["timeouts"]}}
+        saved = validate_settings({})
+    return {**saved, "defaults": {"confirmedRunsRequired": DEFAULT_REQUIRED, "timeouts": dict(steps.DEFAULT_TIMEOUTS),
+                                  "healthWait": dict(steps.DEFAULT_HEALTH_WAIT)},
+            "effectiveTimeouts": {**steps.DEFAULT_TIMEOUTS, **saved["timeouts"]},
+            "effectiveHealthWait": {**steps.DEFAULT_HEALTH_WAIT, **saved["healthWait"]}}
 
 
 async def save_settings(conn, data: dict, username: str, user_id, ip: Optional[str]) -> dict:
@@ -113,7 +134,7 @@ async def save_settings(conn, data: dict, username: str, user_id, ip: Optional[s
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
     """, SETTINGS_KEY, json.dumps(value), username)
     await _audit(conn, user_id, "cluster_run.settings", "global",
-                 {"by": username, "before": {k: before[k] for k in ("confirmedRunsRequired", "timeouts")}, "after": value}, ip)
+                 {"by": username, "before": {k: before[k] for k in ("confirmedRunsRequired", "timeouts", "healthWait")}, "after": value}, ip)
     log.info("Cluster run settings changed by %s: %s", username, value)
     return await load_settings(conn)
 

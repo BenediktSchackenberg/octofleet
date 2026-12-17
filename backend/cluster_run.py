@@ -1356,7 +1356,8 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
         admin = await cluster_run_auto.load_settings(conn)
         scripts = await cluster_run_auto.snapshot_scripts(conn, cluster_id)
         try:
-            settings = cluster_run_steps.run_settings(options or {}, {**settings, "timeouts": admin["timeouts"]}, len(order))
+            settings = cluster_run_steps.run_settings(options or {}, {**settings, "timeouts": admin["timeouts"],
+                                                                      "healthWait": admin["healthWait"]}, len(order))
         except ValueError as exc:
             raise Refused([{"code": "settings", "message": str(exc)}]) from None
         settings["scripts"] = {k: cluster_run_auto._digest(v) for k, v in scripts.items()}

@@ -61,7 +61,7 @@ def automatic_run(cid):
 
 
 def restore():
-    put(SETTINGS, {"confirmedRunsRequired": 3, "timeouts": {}})
+    put(SETTINGS, {"confirmedRunsRequired": 3, "timeouts": {}, "healthWait": {}})
 
 
 def script_result(job, success=True, output="pre ok"):
@@ -213,11 +213,19 @@ def test_admin_time_limits_apply_to_new_runs_and_settings_are_validated(cluster)
         r = put(SETTINGS, {"confirmedRunsRequired": 3, "timeouts": {"drain": 45, "pre_script": 5}})
         assert r.status_code == 200, r.text
         assert r.json()["effectiveTimeouts"]["drain"] == 45 and r.json()["effectiveTimeouts"]["failback"] == 30
-        for bad in ({"confirmedRunsRequired": 0}, {"timeouts": {"drain": 0}}, {"timeouts": {"nonsense": 5}}):
+        for bad in ({"confirmedRunsRequired": 0}, {"timeouts": {"drain": 0}}, {"timeouts": {"nonsense": 5}},
+                    {"healthWait": {"healthyReads": 0}}, {"healthWait": {"minWaitSeconds": 3600}}):
             assert put(SETTINGS, bad).status_code == 422
+        # the health wait: 2 min minimum, 4 healthy reads in a row (the rest: defaults)
+        r = put(SETTINGS, {"confirmedRunsRequired": 3, "timeouts": {"drain": 45, "pre_script": 5},
+                           "healthWait": {"minWaitSeconds": 120, "healthyReads": 4}})
+        assert r.status_code == 200, r.text
+        assert r.json()["effectiveHealthWait"] == {"minWaitSeconds": 120, "healthyReads": 4, "readIntervalSeconds": 30, "stuckMinutes": 20}
         cid, first, _, _ = cluster()
         run_id = start(cid).json()["id"]
         assert run(run_id)["settings"]["timeouts"]["drain"] == 45
+        assert run(run_id)["settings"]["healthWait"] == {"minWaitSeconds": 120, "healthyReads": 4, "readIntervalSeconds": 30,
+                                                        "stuckMinutes": 20}
         requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
         audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.settings", "limit": 20}, timeout=10)
         assert audit.json()["entries"], audit.text
@@ -271,4 +279,45 @@ def test_alerts_on_waiting_and_on_stop(cluster):
     finally:
         for rule in rules:
             requests.delete(f"{API_URL}/api/v1/alert-rules/{rule}", headers=HEADERS, timeout=10)
+        requests.delete(f"{API_URL}/api/v1/alert-channels/{channel['id']}", headers=HEADERS, timeout=10)
+
+
+def test_a_stuck_repair_stops_the_run_and_its_alert_says_why(cluster):
+    """wait_healthy: the agent reports a stuck repair (failed) - the run stops there, the node is left as it is, and the
+    stop alert carries the agent's reason"""
+    cid, first, _, _ = cluster()
+    channel = requests.post(f"{API_URL}/api/v1/alert-channels", headers=HEADERS, timeout=10, json={
+        "name": f"crun-{uuid.uuid4().hex[:6]}", "channel_type": "discord", "config": {"webhook_url": "http://127.0.0.1:9/hook"}}).json()
+    rule = requests.post(f"{API_URL}/api/v1/alert-rules", headers=HEADERS, timeout=10, json={
+        "name": "crun stuck", "event_type": "cluster_run_stopped", "condition": {"cluster_id": cid}, "channel_id": channel["id"],
+        "cooldown_minutes": 0}).json()["id"]
+    try:
+        run_id = start(cid).json()["id"]
+        for step, how in (("drain", "confirm"), ("maintenance_on", "skip"), ("install", "confirm"), ("maintenance_off", "skip"),
+                          ("resume", "confirm")):
+            job = one(first, "cluster_pretend")
+            assert json.loads(job["commandPayload"])["from"] == step
+            if how == "skip":
+                answer(job, preview(job, "skip", "not S2D"))
+                continue
+            answer(job, preview(job))
+            assert confirm(run_id, step, 1).status_code == 200
+            if step != "install":
+                job = one(first, "cluster_step")
+                answer(job, step_result(job, drained=[] if step == "drain" else None))
+        job = one(first, "cluster_step")
+        assert json.loads(job["commandPayload"])["step"] == "wait_healthy"
+        why = "the storage repair is stuck: job Repair0 at 40% has not moved for 20 min; the run stops here, the node is left as it is"
+        answer(job, step_result(job, "failed", why), success=False)
+        r = run(run_id)
+        assert r["state"] == "failed" and why in r["reason"] and r["stopDetail"]["step"] == "wait_healthy", r
+
+        def sent():
+            rows = requests.get(f"{API_URL}/api/v1/alert-history?limit=200", headers=HEADERS, timeout=10).json()
+            return [h for h in rows if (json.loads(h["event_data"]) if isinstance(h["event_data"], str) else h["event_data"]).get("run_id") == run_id]
+        rows = wait_for(sent, 20)
+        data = json.loads(rows[0]["event_data"]) if isinstance(rows[0]["event_data"], str) else rows[0]["event_data"]
+        assert data["step"] == "wait_healthy" and data["node"] == first and "the storage repair is stuck: job Repair0 at 40%" in data["message"]
+    finally:
+        requests.delete(f"{API_URL}/api/v1/alert-rules/{rule}", headers=HEADERS, timeout=10)
         requests.delete(f"{API_URL}/api/v1/alert-channels/{channel['id']}", headers=HEADERS, timeout=10)
