@@ -7963,7 +7963,9 @@
       "unknown": "Unknown"
     },
     "osLine": "OS: {family} ({confidence})",
-    "listChanged": "The list changed (an agent registered, a node was deleted or a device was found)."
+    "listChanged": "The list changed (an agent registered, a node was deleted or a device was found).",
+    "installConfirm": "Installs the agent on {host} as {account}.",
+    "installNow": "Install"
   },
   "enrollment": {
     "title": "Enrollment tokens",

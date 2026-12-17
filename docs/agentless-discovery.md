@@ -70,8 +70,10 @@ PTR name), the members and history only for the rows of the page.
   do not stop a method from seeing the devices. The list only looks at the rules when one is enabled; with three
   rules a page of 55,000 rows takes about 0.15 s longer. API: `GET`/`POST /api/v1/discovery/ignore-rules`,
   `PUT`/`DELETE /{id}` (`settings:read` / `settings:write`, changes audited).
-- **Install agent** (client push, `nodes:push`) queues an installation with an SSH installation account
-  (with several accounts, pick one). The row shows the installation's state, step, attempt and error inline,
+- **Install agent** (client push, `nodes:push`) queues an installation with an SSH installation account. It
+  never starts on the first click: the accounts are read again (one added or deleted since the page opened is
+  there or gone), the row says *Installs the agent on srv-01.example.com as Linux install (octo-install).* - with
+  several accounts after you pick one - and only **Install** starts it. The row shows the installation's state, step, attempt and error inline,
   with **Approve SSH host key** and **Retry now** where they apply. A PXE row has **Provision** instead.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.

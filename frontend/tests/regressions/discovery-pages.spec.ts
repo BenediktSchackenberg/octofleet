@@ -362,7 +362,10 @@ test('discovered: ignore a row and install with the chosen account', async ({ pa
   await line.getByRole('button', { name: 'Ignore' }).click();
   await expect.poll(() => calls[0]).toBe(`PATCH /api/v1/discovered/host/${free.id}/ignore {"ignored":true}`);
   await line.getByRole('button', { name: 'Install agent' }).click();
-  await line.getByLabel('Install with account').selectOption({ label: 'Second' });
+  await line.getByLabel('Install with account').selectOption({ label: 'Second (octo-install)' });
+  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Second (octo-install).');
+  expect(calls).toHaveLength(1);  // chosen, not started
+  await line.getByTestId('discovered-install-chooser').getByRole('button', { name: 'Install', exact: true }).click();
   await expect.poll(() => calls[1]).toBe(
     `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a3","transport":"ssh"}`);
 });
@@ -619,4 +622,42 @@ test('discovered: the list says when it changed (a node registered or was delete
   version = 'v3';
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => lists).toBe(loads + 2);  // back to the window with a change: reloaded at once
+});
+
+test('discovered: one account still asks - the accounts are read again when Install agent opens', async ({ page }) => {
+  const calls: string[] = [];
+  let accounts = [sshAccount];
+  let credentialReads = 0;
+  const free = { ...row, push: null };
+  await page.route((url) => url.pathname.includes('/api/v1/discovered') || url.pathname.includes('/push')
+    || url.pathname.endsWith('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/discovery/credentials')) { credentialReads += 1; return json(route, { credentials: accounts }); }
+    if (request.method() !== 'GET') calls.push(`${request.method()} ${path} ${request.postData() ?? ''}`);
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
+    return json(route, { ok: true }, 202);
+  });
+  await page.goto('/discovered');
+  const line = page.getByTestId(`discovered-row-${free.key}`);
+  await expect(line.getByRole('button', { name: 'Install agent' })).toBeVisible();
+  const reads = credentialReads;
+  // an account added in another tab after the page loaded: the chooser has it, and asks which one
+  accounts = [sshAccount, { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a4', name: 'Added later', username: 'svc-octofleet' }];
+  await line.getByRole('button', { name: 'Install agent' }).click();
+  await expect.poll(() => credentialReads).toBe(reads + 1);
+  const chooser = line.getByTestId('discovered-install-chooser');
+  await expect(chooser.getByRole('button', { name: 'Install', exact: true })).toBeDisabled();
+  await expect(line.getByLabel('Install with account').locator('option')).toHaveText(
+    ['Install with account', 'Linux install (octo-install)', 'Added later (svc-octofleet)']);
+  await chooser.getByRole('button', { name: 'Cancel' }).click();
+  expect(calls).toEqual([]);
+  // with one account: named and confirmed, never started by the first click
+  accounts = [sshAccount];
+  await line.getByRole('button', { name: 'Install agent' }).click();
+  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Linux install (octo-install).');
+  expect(calls).toEqual([]);
+  await chooser.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect.poll(() => calls[0]).toBe(
+    `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh"}`);
 });

@@ -7963,7 +7963,9 @@
       "unknown": "Unbekannt"
     },
     "osLine": "BS: {family} ({confidence})",
-    "listChanged": "Die Liste hat sich geändert (ein Agent hat sich registriert, ein Node wurde gelöscht oder ein Gerät gefunden)."
+    "listChanged": "Die Liste hat sich geändert (ein Agent hat sich registriert, ein Node wurde gelöscht oder ein Gerät gefunden).",
+    "installConfirm": "Installiert den Agent auf {host} als {account}.",
+    "installNow": "Installieren"
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

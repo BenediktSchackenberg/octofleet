@@ -7963,7 +7963,9 @@
       "unknown": "Desconocido"
     },
     "osLine": "SO: {family} ({confidence})",
-    "listChanged": "La lista cambió (un agente se registró, se eliminó un nodo o se encontró un dispositivo)."
+    "listChanged": "La lista cambió (un agente se registró, se eliminó un nodo o se encontró un dispositivo).",
+    "installConfirm": "Instala el agente en {host} como {account}.",
+    "installNow": "Instalar"
   },
   "enrollment": {
     "title": "Tokens de inscripción",

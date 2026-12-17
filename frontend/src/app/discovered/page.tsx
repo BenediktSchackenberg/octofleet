@@ -48,7 +48,7 @@ export type DiscoveredRow = {
 
 const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:text-green-500", medium: "text-amber-600 dark:text-amber-500",
   low: "text-muted-foreground" };
-type Account = { id: string; name: string; kind: string };
+type Account = { id: string; name: string; kind: string; username?: string; scope?: string | null };
 
 const PAGE = 50;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
@@ -117,6 +117,8 @@ export default function DiscoveredPage() {
   const listVersion = useListVersion(reload);
   useEffect(() => { versionLoaded.current = listVersion.loaded; }, [listVersion.loaded]);
 
+  const readAccounts = () => load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"));
+  const loadAccounts = async () => setAccounts((await readAccounts()).data ?? []);
   useEffect(() => {
     if (!canPush) return;
     void load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"))
@@ -145,9 +147,11 @@ export default function DiscoveredPage() {
     setChoosing(null);
     if (await apiClient.post(`/without-agent/${row.id}/push`, { credentialId: accountId, transport: "ssh" })) await reload();
   };
+  // Install agent never starts at once: the accounts are read again (one added or deleted since the page loaded), the
+  // chooser names the account and the host, and only its Install button starts the push
   const startInstall = (row: DiscoveredRow) => {
-    if (accounts.length === 1) void install(row, accounts[0].id);
-    else setChoosing(row.key);
+    setChoosing(row.key);
+    void loadAccounts();
   };
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
   const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row)
@@ -274,11 +278,8 @@ export default function DiscoveredPage() {
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
                     {canInstall(row) && (choosing === row.key
-                      ? <select aria-label={d("installWith")} className={SELECT_FIELD} defaultValue=""
-                          onChange={(ev) => ev.target.value && void install(row, ev.target.value)}>
-                          <option value="">{d("installWith")}</option>
-                          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                        </select>
+                      ? <InstallChooser host={name(row)} accounts={accounts} onCancel={() => setChoosing(null)}
+                          onInstall={(accountId) => void install(row, accountId)} />
                       : <Button size="sm" onClick={() => startInstall(row)}>{d("install")}</Button>)}
                     {canWrite && row.origin === "pxe" && row.pxe_status === "discovered" &&
                       <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
@@ -303,6 +304,33 @@ export default function DiscoveredPage() {
 }
 
 /** Kind, confidence and the evidence that decided it; an unknown row: "Add rule from this" with its evidence */
+/** Which account installs on which host - named before anything starts; Install is the confirmation */
+function InstallChooser({ host, accounts, onInstall, onCancel }: {
+  host: string; accounts: Account[]; onInstall: (accountId: string) => void; onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
+  const [picked, setPicked] = useState("");
+  const chosen = accounts.find((a) => a.id === picked) ?? (accounts.length === 1 ? accounts[0] : undefined);
+  return (
+    <div className="flex max-w-80 flex-col items-end gap-1.5 text-left" data-testid="discovered-install-chooser">
+      {accounts.length > 1 && <select aria-label={d("installWith")} className={SELECT_FIELD} value={picked}
+        onChange={(ev) => setPicked(ev.target.value)}>
+        <option value="">{d("installWith")}</option>
+        {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.username ? ` (${a.username})` : ""}</option>)}
+      </select>}
+      {chosen
+        ? <p className="text-xs" data-testid="discovered-install-confirm">{d("installConfirm", { host,
+          account: chosen.username ? `${chosen.name} (${chosen.username})` : chosen.name })}</p>
+        : accounts.length === 0 && <p className="text-xs text-muted-foreground">{d("noInstallAccount")}</p>}
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={onCancel}>{t("common.cancel")}</Button>
+        <Button size="sm" disabled={!chosen} onClick={() => chosen && onInstall(chosen.id)}>{d("installNow")}</Button>
+      </div>
+    </div>
+  );
+}
+
 function KindCell({ row }: { row: DiscoveredRow }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
