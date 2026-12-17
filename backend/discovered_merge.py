@@ -22,6 +22,8 @@ indexed lookup per row for the rows of a page; which rows are covered is one set
 """
 from __future__ import annotations
 
+import push_host_keys
+
 IP_WINDOW_DAYS = 7
 MEMBERS_MAX = 20
 HISTORY_MAX = 10
@@ -149,11 +151,8 @@ PUSH_OF = """(
                               'access_error', j.access_error,
                               -- its installation account was deleted: Install agent (another account), not Retry
                               'account_gone', j.credential_id IS NULL,
-                              'trust_changed', CASE WHEN j.step = 'host_key_mismatch' THEN EXISTS (
-                                  SELECT 1 FROM audit_log a WHERE a.timestamp > j.updated_at
-                                     AND a.action IN ('client_push.forget_host_key', 'client_push.revoke_host_key',
-                                                      'client_push.known_hosts_import', 'client_push.known_hosts_delete',
-                                                      'client_push.trust_host_key')) END)
+                              -- a host key refusal: a retry passes the check now (the current trust state)
+                              'trust_changed', """ + push_host_keys.trust_changed_sql("j") + """)
       FROM client_push_jobs j WHERE j.host_id = ANY(r.member_ids) ORDER BY j.created_at DESC LIMIT 1)"""
 
 

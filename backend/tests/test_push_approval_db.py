@@ -16,6 +16,12 @@ import asyncpg
 import agentless_discovery
 import alert_notify
 import client_push
+import discovered
+import discovered_systems
+import discovery_classify
+import discovery_status
+import os_eol
+import oui
 import push_host_keys
 import push_keys
 import push_sshfp
@@ -41,7 +47,8 @@ class Approval(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=3)
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
-        for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys, push_waiting):
+        for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys, push_waiting,
+                       discovery_status, oui, os_eol, discovered, discovered_systems, discovery_classify):
             await module.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
         self.events = []
@@ -263,25 +270,51 @@ class Approval(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(again["ok"], True)
         self.assertEqual(connected, [key])  # the login used the pinned key
 
-    async def test_after_a_refused_host_key_retry_waits_for_a_trust_decision(self):
+    async def test_after_a_refused_host_key_the_action_follows_the_current_key_state(self):
+        """A job stopped by a revoked key: Check host keys, not Retry now. The revoked key forgotten: Retry now. Revoked
+        once more: Check host keys again - the current state decides, not what happened since the stop. Another key
+        pinned for the host's address refuses too; that pin forgotten, a retry may pass."""
+        refused_key, other = key_line(), key_line()
         async with self.pool.acquire() as conn:
             host = await conn.fetchval("""INSERT INTO discovery_hosts (identity_key, source, ip, last_seen)
                                           VALUES ('manual:192.0.2.61', 'manual', '192.0.2.61', now()) RETURNING id""")
             account = await conn.fetchval("""INSERT INTO discovery_credentials (name, kind, username, secret)
                                              VALUES ('Example', 'ssh', 'svc-octofleet', '\\x00') RETURNING id""")
             job = await conn.fetchval("""INSERT INTO client_push_jobs (host_id, credential_id, transport, server_url, status, step,
-                                         error, updated_at)
-                VALUES ($1, $2, 'ssh', 'https://octofleet.example.com', 'failed', 'host_key_mismatch', 'refused',
-                        now() - interval '1 minute') RETURNING id""", host, account)
-        listed = [j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"] if j["id"] == str(job)]
-        self.assertIs(listed[0]["trust_changed"], False)
+                                         error, host_key, updated_at)
+                VALUES ($1, $2, 'ssh', 'https://octofleet.example.com', 'failed', 'host_key_mismatch', 'refused', $3,
+                        now() - interval '1 minute') RETURNING id""", host, account, refused_key)
+            await client_push.pin_host_key(conn, "192.0.2.61", refused_key, "admin", None, "client_push_job", "j")
+
+        async def offered():
+            listed = [j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"] if j["id"] == str(job)]
+            row = await discovered.list_discovered(source=None, os_name=None, ou=None, search="192.0.2.61", kind=None,
+                                                   include_ignored=True, include_stale=True, limit=10, offset=0,
+                                                   db=self.pool, _user=self.user)
+            self.assertEqual(row["rows"][0]["push"]["trust_changed"], listed[0]["trust_changed"])  # one rule
+            return listed[0]["trust_changed"]
+
+        async def act(action, key_of):
+            entry = next(r["key"] for r in (await push_host_keys.list_host_keys(
+                search=client_push.host_key_fingerprint(key_of), source=None, key_type=None, sort="date", limit=50,
+                offset=0, db=self.pool, _user=self.user))["rows"])
+            await action(push_host_keys.HostKeyAction(keys=[entry]), self.pool, self.user)
+        await act(push_host_keys.revoke_host_keys, refused_key)
+        self.assertIs(await offered(), False)
         with self.assertRaises(client_push.HTTPException) as refused:
             await client_push.retry_now(job, self.pool, self.user)
         self.assertEqual(refused.exception.status_code, 409)
-        self.assertIn("Trusted host keys", refused.exception.detail)
-        async with self.pool.acquire() as conn:  # an admin forgets the pinned key
-            await conn.execute("""INSERT INTO audit_log (action, resource_type, details)
-                                  VALUES ('client_push.forget_host_key', 'client_push_host_key', '{}'::jsonb)""")
-        listed = [j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"] if j["id"] == str(job)]
-        self.assertIs(listed[0]["trust_changed"], True)
+        self.assertIn("still refused", refused.exception.detail)
+        await act(push_host_keys.forget_host_keys, refused_key)  # the revoked entry forgotten: the refusal taken back
+        self.assertIs(await offered(), True)
+        async with self.pool.acquire() as conn:  # trusted once more by hand, then revoked again
+            await client_push.pin_host_key(conn, "192.0.2.61", refused_key, "admin", None, "client_push_job", "j")
+        await act(push_host_keys.revoke_host_keys, refused_key)
+        self.assertIs(await offered(), False)
+        await act(push_host_keys.forget_host_keys, refused_key)
+        async with self.pool.acquire() as conn:  # another key pinned for the address: still refused
+            await client_push.pin_host_key(conn, "192.0.2.61", other, "admin", None, "client_push_job", "j")
+        self.assertIs(await offered(), False)
+        await act(push_host_keys.forget_host_keys, other)
+        self.assertIs(await offered(), True)
         self.assertEqual(await client_push.retry_now(job, self.pool, self.user), {"status": "queued"})

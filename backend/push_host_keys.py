@@ -489,6 +489,32 @@ async def revoke_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_d
     return {"revoked": len(keys)}
 
 
+def refused_now_sql(job: str = "j") -> str:
+    """SQL: the key job `job` stopped at (its host_key, "type base64") would be refused again now - decided by the
+    current trust state, not by what happened since the stop (a key forgotten and revoked again is refused again):
+    the key is revoked, the job's host name or address has a pin with another key, or an imported line names the host
+    or address (plainly, no pattern) with another key of that type. Index-backed lookups, only for such jobs. Patterns,
+    host CAs and SSHFP are left to the check itself: a retry they refuse stops again with its reason."""
+    key = f"split_part({job}.host_key, ' ', 2)"
+    key_type = f"split_part({job}.host_key, ' ', 1)"
+    return f"""({job}.host_key IS NULL
+        OR EXISTS (SELECT 1 FROM client_push_known_hosts e WHERE e.key_base64 = {key} AND e.kind = 'revoked')
+        OR EXISTS (SELECT 1 FROM discovery_hosts h JOIN client_push_host_keys k
+                     ON k.hostname IN (lower(COALESCE(h.fqdn, h.ip, h.hostname)), h.ip)
+                    WHERE h.id = {job}.host_id AND k.public_key <> {job}.host_key)
+        OR EXISTS (SELECT 1 FROM discovery_hosts h JOIN client_push_known_hosts e
+                     ON e.kind = 'host' AND e.key_type = {key_type} AND e.key_base64 <> {key}
+                    AND (lower(COALESCE(h.fqdn, h.ip, h.hostname)) = ANY(string_to_array(lower(e.hosts), ','))
+                         OR h.ip = ANY(string_to_array(e.hosts, ',')))
+                    WHERE h.id = {job}.host_id))"""
+
+
+def trust_changed_sql(job: str = "j") -> str:
+    """SQL: for a job stopped at a host key refusal (step host_key_mismatch), true when a retry would pass the host
+    key check now (refused_now_sql); NULL for any other job"""
+    return f"CASE WHEN {job}.step = 'host_key_mismatch' THEN NOT {refused_now_sql(job)} END"
+
+
 USES = ("push", "test")
 
 

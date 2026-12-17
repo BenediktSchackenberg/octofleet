@@ -656,9 +656,12 @@ reinstalled, Forget its key under Trusted host keys and push again*). Every auto
 Trusted host keys with its source and audited (`client_push.trust_host_key` with `via`).
 
 Such a job offers **Check host keys** (Trusted host keys, searched for the target), not **Retry now**: a retry
-would only be refused again. Retry comes back - and the server accepts it (`POST /client-push/jobs/{id}/retry`, else
-409) - once a host key decision was made after the job stopped: a key forgotten, revoked or approved, a known_hosts
-entry imported or deleted (read from the audit log by its timestamp index).
+would only be refused again. Which of the two the row offers - and whether the server accepts a retry
+(`POST /client-push/jobs/{id}/retry`, else 409) - follows the **current** trust state of the key the job stopped at,
+not what happened since the stop: it is still refused while the key is revoked, while the host's name or address has
+a pin with another key, or while an imported line names the host or address (plainly) with another key of that type.
+A revoked key that is forgotten offers Retry now; revoked again, Check host keys again. Patterns, host CAs and SSHFP
+are left to the check itself: a retry they refuse stops again with its reason.
 
 **SSHFP and DNSSEC.** The server asks its resolver for the SSHFP records (RFC 4255) of the target's FQDN with the
 DNSSEC OK and AD bits set, and counts the answer only when the reply has **AD** (Authenticated Data): the resolver

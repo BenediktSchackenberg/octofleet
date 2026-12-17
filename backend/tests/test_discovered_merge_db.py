@@ -20,6 +20,7 @@ import discovery_status
 import os_eol
 import oui
 import push_keys
+import push_trust
 from auth import CurrentUser
 
 
@@ -32,7 +33,7 @@ class DeviceRows(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=4)
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
-        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, push_keys, discovered, discovered_systems,
+        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, push_keys, push_trust, discovered, discovered_systems,
                        discovery_classify):
             await module.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)

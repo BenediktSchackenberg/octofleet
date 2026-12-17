@@ -22,6 +22,7 @@ import node_status
 import os_eol
 import oui
 import push_keys
+import push_trust
 from auth import CurrentUser
 
 
@@ -35,7 +36,7 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
             await node_removal.ensure_schema(conn)
-        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, push_keys, discovered, discovery_classify,
+        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, push_keys, push_trust, discovered, discovery_classify,
                        agent_presence):
             await module.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)

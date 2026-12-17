@@ -470,19 +470,10 @@ async def job_diagnostics(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
         "Content-Disposition": f'attachment; filename="client-push-{job_id}.json"', "Cache-Control": "no-store"})
 
 
-# The decisions that change what a host key check answers: forgotten or revoked keys, an imported or deleted
-# known_hosts entry or CA, a key approved by hand. After a host key refusal (step host_key_mismatch) a retry would only
-# fail again - unless one of these happened since the job stopped.
-TRUST_ACTIONS = ("client_push.forget_host_key", "client_push.revoke_host_key", "client_push.known_hosts_import",
-                 "client_push.known_hosts_delete", "client_push.trust_host_key")
-
-
 def trust_changed_sql(job: str = "j") -> str:
-    """SQL: true when a trust decision was made after job `job` stopped at a host key refusal (the audit log's
-    timestamp index: only the entries since then are read); NULL for any other job"""
-    actions = ", ".join(f"'{a}'" for a in TRUST_ACTIONS)
-    return (f"CASE WHEN {job}.step = 'host_key_mismatch' THEN EXISTS (SELECT 1 FROM audit_log a"
-            f" WHERE a.timestamp > {job}.updated_at AND a.action IN ({actions})) END")
+    """SQL for a job stopped at a host key refusal: would a retry pass the host key check now (push_host_keys.
+    refused_now_sql - the CURRENT trust state)? NULL for any other job"""
+    return push_host_keys.trust_changed_sql(job)
 
 
 @router.post("/client-push/jobs/{job_id}/cancel")
@@ -505,8 +496,8 @@ async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
     async with db.acquire() as conn, conn.transaction():
         if await conn.fetchval(f"SELECT {trust_changed_sql()} IS FALSE FROM client_push_jobs j WHERE j.id = $1", job_id):
-            raise HTTPException(409, "The host key was refused and no host key decision changed since: check Trusted host "
-                                     "keys (forget, revoke or import the right key) - a retry would only be refused again")
+            raise HTTPException(409, "The host key is still refused (revoked, or another key is pinned or imported for "
+                                     "this host): check Trusted host keys - a retry would only be refused again")
         job = await conn.fetchrow("SELECT status, credential_id FROM client_push_jobs WHERE id = $1", job_id)
         if job is not None and job["status"] == "cancelled":
             raise HTTPException(409, "This install was cancelled: start a new one with Install agent")
