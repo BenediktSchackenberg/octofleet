@@ -1746,6 +1746,47 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
 
 
 UPKEEP_INTERVAL_SECONDS = float(os.getenv("CLUSTER_RUN_UPKEEP_INTERVAL", "60"))
+# The server's own outage (a restart, the live migration of its VM): the upkeep writes a heartbeat each round; when the
+# last one is older than OUTAGE_GAP_SECONDS, the active runs' deadlines move by the gap first - a run never fails only
+# because the server itself was away. The state is in the database; the agents send their results again.
+HEARTBEAT_KEY = "cluster_runs_upkeep_heartbeat"
+OUTAGE_GAP_SECONDS = max(3 * UPKEEP_INTERVAL_SECONDS, 30.0)
+
+
+def outage_gap(last: Optional[str], now: datetime) -> Optional[float]:
+    """Seconds the server was away (None: no outage - no heartbeat yet, unreadable, or within OUTAGE_GAP_SECONDS)"""
+    if not isinstance(last, str):
+        return None
+    try:
+        then = datetime.fromisoformat(last)
+    except ValueError:
+        return None
+    if then.tzinfo is None:
+        return None
+    gap = (now - then).total_seconds()
+    return gap if gap > OUTAGE_GAP_SECONDS else None
+
+
+async def outage_shift(conn) -> Optional[float]:
+    """The heartbeat; after an outage the active runs' deadlines move by its length (an event on each run)"""
+    async with conn.transaction():
+        await conn.execute("INSERT INTO system_settings (key, value) VALUES ($1, NULL) ON CONFLICT (key) DO NOTHING", HEARTBEAT_KEY)
+        last = await conn.fetchval("SELECT value FROM system_settings WHERE key = $1 FOR UPDATE", HEARTBEAT_KEY)
+        now = await conn.fetchval("SELECT clock_timestamp()")
+        gap = outage_gap(last, now)
+        if gap is not None:
+            moved = await conn.fetch("""
+                UPDATE cluster_runs SET step_deadline = step_deadline + make_interval(secs => $1), updated_at = NOW()
+                 WHERE state IN ('running', 'waiting', 'stopping') AND step_deadline IS NOT NULL
+                RETURNING id, current_step, position
+            """, gap)
+            for row in moved:
+                await event(conn, row["id"], "outage", position=row["position"], step=row["current_step"], result="deadline_moved",
+                            message=f"the server was away for {int(gap)} s: the step's deadline moved by {int(gap)} s")
+            if moved:
+                log.warning("cluster runs: the server was away for %d s; %d run deadline(s) moved", int(gap), len(moved))
+        await conn.execute("UPDATE system_settings SET value = $2, updated_at = NOW() WHERE key = $1", HEARTBEAT_KEY, now.isoformat())
+    return gap
 
 
 async def upkeep_once(pool) -> int:
@@ -1753,6 +1794,8 @@ async def upkeep_once(pool) -> int:
     import cluster_run_steps
     count = 0
     async with pool.acquire() as conn:
+        # first: the server's own outage moves the deadlines (before any of them is looked at)
+        await outage_shift(conn)
         # installs of a confirmed run: moved on as soon as they ended (also when routers/jobs missed it)
         for row in await conn.fetch("""
             SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND current_step = 'install' AND phase = 'execute'
@@ -1859,8 +1902,23 @@ SELECT r.*, c.s2d,
                                                                'durationMs', e.duration_ms, 'detail', e.detail - 'log') END
                                   ORDER BY e.id)
                    FROM cluster_run_events e WHERE e.run_id = r.id
-                    AND e.kind IN ('report', 'step', 'step_result', 'waiting', 'confirm')), '[]'::jsonb) AS events,
-       (SELECT COUNT(*) FROM cluster_run_events e WHERE e.run_id = r.id) AS event_count
+                    AND e.kind IN ('report', 'step', 'step_result', 'waiting', 'confirm', 'install', 'outage')), '[]'::jsonb) AS events,
+       (SELECT COUNT(*) FROM cluster_run_events e WHERE e.run_id = r.id) AS event_count,
+       -- guest clusters (their nodes are VMs on this cluster and move live during the run): their nodes' states as their
+       -- agents last reported them, with that time
+       COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                   'clusterId', g.id, 'name', g.name, 'readAt', g.reported_at,
+                   'ok', COALESCE(g.parts->'nodes'->>'ok', 'false') = 'true',
+                   'nodes', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', n->>'name', 'state', n->'state',
+                                                                          'stateName', n->>'stateName') ORDER BY LOWER(n->>'name'))
+                                        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.parts->'nodes'->'items') = 'array'
+                                                                       THEN g.parts->'nodes'->'items' ELSE '[]'::jsonb END) n), '[]'::jsonb))
+                   ORDER BY LOWER(COALESCE(g.name, '')))
+                   FROM failover_clusters g
+                  WHERE g.id IN (SELECT (x->>'clusterId')::uuid
+                                   FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.settings->'related') = 'array'
+                                                                  THEN r.settings->'related' ELSE '[]'::jsonb END) x
+                                  WHERE x->>'relation' = 'guest' AND x->>'clusterId' ~ '^[0-9a-fA-F-]{36}$')), '[]'::jsonb) AS guests
   FROM cluster_runs r LEFT JOIN failover_clusters c ON c.id = r.cluster_id
  WHERE r.id = $1
 """
@@ -1870,6 +1928,7 @@ def detail_view(row) -> dict:
     run = run_row(row)
     run["s2d"] = row["s2d"]
     run["eventCount"] = row["event_count"]
+    run["guests"] = _json(row["guests"]) or []
     nodes = {n["position"]: {**n, "report": None, "steps": [], "results": []} for n in run["plan"]}
     waiting = None
     for e in _json(row["events"]) or []:
@@ -1887,11 +1946,13 @@ def detail_view(row) -> dict:
             node["steps"] = []  # a later report (a fresh check before a step) replaces the earlier steps
         elif e["kind"] == "step":
             node["steps"].append({"step": e.get("step"), "attempt": e.get("attempt"), "at": e.get("at"), **(e.get("detail") or {})})
-        elif e["kind"] in ("step_result", "confirm"):
-            # what was done (confirmed runs): each step's result with the state before and after, and who confirmed it
+        elif e["kind"] in ("step_result", "confirm", "install", "outage"):
+            # what was done (confirmed runs): each step's result with the state before and after, who confirmed it, what
+            # the install let through, a deadline moved after the server's own outage
             node["results"].append({"kind": e["kind"], "step": e.get("step"), "attempt": e.get("attempt"), "at": e.get("at"),
                                     "result": e.get("result"), "message": e.get("message"), "by": e.get("by"),
-                                    "durationMs": e.get("durationMs"), **({"detail": e.get("detail")} if e["kind"] == "step_result" else {})})
+                                    "durationMs": e.get("durationMs"),
+                                    **({"detail": e.get("detail")} if e["kind"] in ("step_result", "install") else {})})
         elif e["kind"] == "waiting":
             waiting = {"position": e.get("position"), "node": e.get("node"), "step": e.get("step"), "at": e.get("at"),
                        "preview": (e.get("detail") or {}).get("step")}

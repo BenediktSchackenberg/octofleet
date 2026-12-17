@@ -414,6 +414,10 @@ def test_related_clusters_one_run_at_a_time_and_the_plan_says_so():
     assert [x["code"] for x in start(gid, ADMIN).json()["refusals"]] == ["related_run_active"]
     d = run(host_run.json()["id"])
     assert d["settings"]["related"][0]["clusterId"] == gid and d["settings"]["related"][0]["staying"] == sorted([g1, g2])
+    # the run shows the guest cluster's node states as its agents last reported them (the wait step's view)
+    guest = d["guests"]
+    assert [(x["clusterId"], x["ok"], [(n["name"], n["state"], n["stateName"]) for n in x["nodes"]]) for x in guest] == \
+        [(gid, True, sorted([(g1, 0, "Up"), (g2, 0, "Up")]))] and guest[0]["readAt"]
     text = requests.get(f"{API_URL}/api/v1/cluster-runs/{d['id']}/text", headers=HEADERS, timeout=10).text
     assert "Related clusters:\n  guest cluster " in text
     requests.post(f"{API_URL}/api/v1/cluster-runs/{d['id']}/stop", headers=ADMIN, json={}, timeout=10)

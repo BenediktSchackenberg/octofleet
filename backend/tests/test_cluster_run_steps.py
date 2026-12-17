@@ -85,13 +85,89 @@ def test_the_modes_this_version_starts_and_the_agent_protocol_they_need():
     assert cluster_run.MODE_PROTOCOL["confirm"] == 3 and cluster_run.MODE_PROTOCOL["pretend"] == 2
 
 
-def test_auto_is_refused_and_confirm_needs_protocol_2(monkeypatch):
+def test_auto_is_refused_and_confirm_needs_protocol_3(monkeypatch):
     monkeypatch.setattr(cluster_run.cluster_setting, "detail", lambda: True)
     parts = {"nodes": {"ok": True, "items": [{"name": "A", "state": 0}, {"name": "B", "state": 0}]},
              "roles": {"ok": True, "items": []}}
     order = [{"name": "A"}, {"name": "B"}]
-    members = [{"hostname": "a", "nodeId": "1", "cluster": {"runVersion": 1}}, {"hostname": "b", "nodeId": "2", "cluster": {"runVersion": 2}}]
+    members = [{"hostname": "a", "nodeId": "1", "cluster": {"runVersion": 2}}, {"hostname": "b", "nodeId": "2", "cluster": {"runVersion": 3}}]
     codes = lambda mode: [r["code"] for r in cluster_run.refusals({"s2d": False}, parts, members, [dict(n) for n in order], mode)]  # noqa: E731
     assert codes("pretend") == []
     assert codes("confirm") == ["agent_too_old"]
     assert "mode_not_available" in codes("auto")
+
+
+def test_the_health_wait_settings_have_defaults_and_limits():
+    assert steps.health_wait({}) == {"minWaitSeconds": 60, "healthyReads": 3, "readIntervalSeconds": 30, "stuckMinutes": 20}
+    own = steps.health_wait({"healthWait": {"minWaitSeconds": 120, "healthyReads": 5, "readIntervalSeconds": 4,
+                                            "stuckMinutes": True, "x": 1}})
+    # out of its limits or not a whole number: the default
+    assert own == {"minWaitSeconds": 120, "healthyReads": 5, "readIntervalSeconds": 30, "stuckMinutes": 20}
+    assert steps.run_settings({}, {}, 3)["healthWait"] == steps.DEFAULT_HEALTH_WAIT
+
+
+def test_the_drained_roles_are_checked_and_unknown_stays_unknown():
+    assert steps.drained_roles(None) is None and steps.drained_roles("VM1") is None
+    assert steps.drained_roles([]) == []
+    roles = steps.drained_roles([{"name": "Cluster Group", "type": 1, "core": True, "state": 0},
+                                 {"name": "VM1", "type": 111, "core": "yes", "state": None},
+                                 {"name": "  "}, {"type": 111}, "VM2", {"name": "x" * 300, "type": True, "state": "0"}])
+    assert roles == [{"name": "Cluster Group", "type": 1, "core": True, "state": 0},
+                     {"name": "VM1", "type": 111, "core": False, "state": None},
+                     {"name": "x" * 256, "type": 0, "core": False, "state": None}]
+    assert len(steps.drained_roles([{"name": f"VM{i}"} for i in range(1500)])) == steps.MAX_DRAINED
+
+
+def test_the_updates_of_waiting_installations():
+    rows = [{"command_type": "patch_install", "name": "Install updates", "command_data": json.dumps({"kb_ids": ["KB5050001", " KB5050002 ", 7]})},
+            {"command_type": "patch_install", "name": "Patch deployment", "command_data": {"microsoft_update": {"kb_ids": ["KB5050003", "KB5050001"]}}},
+            {"command_type": "install_package", "name": "Install 7-Zip 24.08 (a very long name of the package itself)", "command_data": {}}]
+    assert steps._updates(rows) == ["KB5050001", "KB5050002", "KB5050003", "Install 7-Zip 24.08 (a very long name of"]
+    assert steps._updates([]) == []
+
+
+def test_the_servers_own_outage_moves_the_deadlines(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    now = datetime(2026, 12, 17, 9, 0, tzinfo=timezone.utc)
+    gap = cluster_run.OUTAGE_GAP_SECONDS
+    assert cluster_run.outage_gap(None, now) is None  # no heartbeat yet
+    assert cluster_run.outage_gap("not a time", now) is None and cluster_run.outage_gap("2026-12-17T08:59:00", now) is None
+    assert cluster_run.outage_gap((now - timedelta(seconds=gap)).isoformat(), now) is None  # an upkeep round or two late
+    assert cluster_run.outage_gap((now - timedelta(seconds=600)).isoformat(), now) == 600  # a 10-minute outage
+
+    class Conn:
+        def __init__(self, last):
+            self.last, self.calls, self.events = last, [], []
+
+        def transaction(self):
+            class T:
+                async def __aenter__(s):
+                    return s
+
+                async def __aexit__(s, *a):
+                    return False
+            return T()
+
+        async def execute(self, sql, *args):
+            self.calls.append((" ".join(sql.split()), args))
+
+        async def fetchval(self, sql, *args):
+            return now if "clock_timestamp" in sql else self.last
+
+        async def fetch(self, sql, *args):
+            self.calls.append((" ".join(sql.split()), args))
+            return [{"id": "r1", "current_step": "wait_healthy", "position": 2}]
+
+    async def event(conn, run_id, kind, **kw):
+        conn.events.append((run_id, kind, kw["message"]))
+    monkeypatch.setattr(cluster_run, "event", event)
+    import asyncio
+    away = Conn((now - timedelta(seconds=600)).isoformat())
+    assert asyncio.run(cluster_run.outage_shift(away)) == 600
+    moved = [c for c in away.calls if c[0].startswith("UPDATE cluster_runs SET step_deadline = step_deadline + make_interval")]
+    assert len(moved) == 1 and moved[0][1] == (600.0,) and "state IN ('running', 'waiting', 'stopping')" in moved[0][0]
+    assert away.events == [("r1", "outage", "the server was away for 600 s: the step's deadline moved by 600 s")]
+    assert away.calls[-1][1] == (cluster_run.HEARTBEAT_KEY, now.isoformat())  # the heartbeat written last
+    steady = Conn((now - timedelta(seconds=60)).isoformat())
+    assert asyncio.run(cluster_run.outage_shift(steady)) is None and steady.events == []
+    assert not any("step_deadline +" in c[0] for c in steady.calls)

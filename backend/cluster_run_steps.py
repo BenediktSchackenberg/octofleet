@@ -54,6 +54,13 @@ DEFAULT_TIMEOUTS = {
     "maintenance_off": 10, "resume": 10, "wait_healthy": 60, "failback": 30, "rebalance": 60,
 }
 MAX_RETRIES = 5
+# wait_healthy (agent): no healthy read counts before minWaitSeconds after the step started; done after healthyReads
+# healthy reads in a row, readIntervalSeconds apart; a repair whose progress does not move for stuckMinutes stops the run.
+# Admin-settable (C).
+DEFAULT_HEALTH_WAIT = {"minWaitSeconds": 60, "healthyReads": 3, "readIntervalSeconds": 30, "stuckMinutes": 20}
+HEALTH_WAIT_LIMITS = {"minWaitSeconds": (0, 3600), "healthyReads": (1, 20), "readIntervalSeconds": (5, 600), "stuckMinutes": (1, 600)}
+# the roles a drain moved (the agent's list): what is kept per role, and at most how many
+MAX_DRAINED = 1000
 # a cluster_step job's own margin over the agent's time limit (the agent's poll, the answer)
 JOB_MARGIN_MINUTES = 5
 # after a restart was initiated (grace 30 s on the agent), the next check is handed out this much later - never to the
@@ -63,6 +70,33 @@ BOOT_WAIT_SECONDS = float(os.getenv("CLUSTER_RUN_BOOT_WAIT_SECONDS", "90"))
 
 def timeouts(settings: dict) -> dict:
     return {**DEFAULT_TIMEOUTS, **{k: v for k, v in (settings.get("timeouts") or {}).items() if k in DEFAULT_TIMEOUTS}}
+
+
+def health_wait(settings: dict) -> dict:
+    """The wait_healthy settings of a run (defaults for what is missing or out of its limits)"""
+    own = settings.get("healthWait") or {}
+    out = dict(DEFAULT_HEALTH_WAIT)
+    for key, (low, high) in HEALTH_WAIT_LIMITS.items():
+        value = own.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and low <= value <= high:
+            out[key] = value
+    return out
+
+
+def drained_roles(value) -> Optional[list]:
+    """The drain result's list of the roles it moved, checked; None when there is none (unknown: the failback refuses)"""
+    if not isinstance(value, list):
+        return None
+    out = []
+    for item in value[:MAX_DRAINED]:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"].strip():
+            continue
+        state, kind = item.get("state"), item.get("type")
+        out.append({"name": item["name"][:256],
+                    "type": kind if isinstance(kind, int) and not isinstance(kind, bool) else 0,
+                    "core": item.get("core") is True,
+                    "state": state if isinstance(state, int) and not isinstance(state, bool) else None})
+    return out
 
 
 def run_settings(data: dict, plan_settings: dict, nodes: int) -> dict:
@@ -75,7 +109,8 @@ def run_settings(data: dict, plan_settings: dict, nodes: int) -> dict:
     return {**plan_settings,
             "maxRetriesPerNode": number("maxRetriesPerNode", 0, 0, MAX_RETRIES),
             "maxFailedNodes": number("maxFailedNodes", 0, 0, max(0, nodes - 1)),
-            "timeouts": timeouts(plan_settings)}
+            "timeouts": timeouts(plan_settings),
+            "healthWait": health_wait(plan_settings)}
 
 
 def steps_of(run) -> list:
@@ -168,7 +203,11 @@ async def dispatch_preview(conn, run) -> None:
     payload = {"runId": str(run["id"]), "mode": "pretend", "node": node["name"], "clusterId": str(run["cluster_id"]),
                "position": run["position"], "count": len(plan), "last": run["position"] == len(plan),
                "maintenanceWaitSeconds": settings.get("maintenanceWaitSeconds", cr.MAINTENANCE_WAIT_SECONDS),
-               "healthWaitMinutes": limits["wait_healthy"], "from": run["current_step"]}
+               "healthWaitMinutes": limits["wait_healthy"], "from": run["current_step"],
+               # what the install step lets through: the node's waiting installations
+               "updates": await waiting_updates(conn, node["nodeId"])}
+    if (drained := (settings.get("drained") or {}).get(node["name"])) is not None:
+        payload["drained"] = drained
     instance_id = await _job(conn, run, node, cr.PRETEND_JOB, payload, minutes,
                              f"Cluster run (check before {run['current_step']}) {run['cluster_name'] or ''}: {node['name']}",
                              f"Cluster run {run['id']}: fresh read-only checks of {node['name']} before {run['current_step']}")
@@ -236,6 +275,9 @@ async def on_preview(conn, run, report: Optional[dict], success: bool, error: Op
                    detail=_manual_from(report))
         return
     if decision == "skip":
+        if step == "install":
+            await _nothing_installed(conn, run, node)
+            run = await _reload(conn, run["id"])
         await record_skip(conn, run, node, first.get("reason") or "nothing to do")
         await go_next(conn, run)
         return
@@ -346,8 +388,14 @@ async def dispatch_step(conn, run) -> None:
     minutes = limits.get(step, 30)
     seconds = (cr._json(run["settings"]) or {}).get("maintenanceWaitSeconds", cr.MAINTENANCE_WAIT_SECONDS) \
         if step == "maintenance_on" else minutes * 60
+    settings = cr._json(run["settings"]) or {}
     payload = {"runId": str(run["id"]), "mode": run["mode"], "node": node["name"], "clusterId": str(run["cluster_id"]),
                "step": step, "attempt": 1, "timeoutSeconds": int(seconds), "pollSeconds": 15}
+    if step == "wait_healthy":
+        payload["healthWait"] = health_wait(settings)
+    if step == "failback" and (drained := (settings.get("drained") or {}).get(node["name"])) is not None:
+        # exactly the roles this run's drain moved from the node (none sent: unknown, the agent refuses)
+        payload["roles"] = drained
     instance_id = await _job(conn, run, node, STEP_JOB, payload, seconds / 60 + JOB_MARGIN_MINUTES,
                              f"Cluster run: {step} {node['name']} ({run['cluster_name'] or ''})",
                              f"Cluster run {run['id']}: {step} of {node['name']}")
@@ -385,9 +433,18 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
                    detail=await last_manual(conn, run))
         return
     kind = result.get("result")
-    detail = {k: result.get(k) for k in ("result", "reason", "command", "exitCode", "output", "checks", "doneValue", "before",
-                                         "after", "manualContinue", "manualRollback", "durationMs", "readMs", "cpuMs",
-                                         "bootedAt", "agentVersion", "log")}
+    detail = {k: result.get(k) for k in ("result", "reason", "command", "exitCode", "output", "error", "checks", "doneValue",
+                                         "before", "after", "manualContinue", "manualRollback", "durationMs", "readMs", "cpuMs",
+                                         "bootedAt", "agentVersion", "log", "reads")}
+    if step == "drain":
+        # the roles the drain moved, kept for the failback (also when the drain failed: the manual commands use them)
+        drained = drained_roles(result.get("drained"))
+        detail["drained"] = drained
+        if drained is not None:
+            settings = cr._json(run["settings"]) or {}
+            settings.setdefault("drained", {})[node["name"]] = drained
+            await _set(conn, run["id"], settings=json.dumps(settings))
+            run = await _reload(conn, run["id"])
     await cr.event(conn, run["id"], "step_result", node_id=node["nodeId"], node=node["name"], position=run["position"], step=step,
                    result=kind, message=f"{step} of {node['name']}: {kind} - {result.get('reason')}", detail=detail,
                    duration_ms=result.get("durationMs") if isinstance(result.get("durationMs"), int) else duration,
@@ -433,6 +490,45 @@ async def go_next(conn, run) -> None:
 
 # --- install: the node's waiting installations, through the maintenance-window gate ---
 
+async def _nothing_installed(conn, run, node: dict) -> None:
+    settings = cr._json(run["settings"]) or {}
+    settings.setdefault("installedNothing", {})[node["name"]] = True
+    await _set(conn, run["id"], settings=json.dumps(settings))
+
+
+WAITING_UPDATES_SQL = """
+SELECT j.command_type, j.name, j.command_data FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+ WHERE ji.node_id = $1::text AND ji.status IN ('pending', 'queued', 'running') AND j.command_type = ANY($2::text[])
+ ORDER BY ji.queued_at, ji.id
+"""
+RELEASED_UPDATES_SQL = """
+SELECT j.command_type, j.name, j.command_data FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+ WHERE ji.id = ANY($1::uuid[]) ORDER BY ji.queued_at, ji.id
+"""
+
+
+def _updates(rows) -> list:
+    out = []
+    for row in rows:
+        data = cr._json(row["command_data"]) or {}
+        kbs = None
+        if isinstance(data, dict):
+            kbs = data.get("kb_ids")
+            if kbs is None and isinstance(data.get("microsoft_update"), dict):
+                kbs = data["microsoft_update"].get("kb_ids")
+        if row["command_type"] == "patch_install" and isinstance(kbs, list):
+            out += [k.strip()[:40] for k in kbs if isinstance(k, str) and k.strip()]
+        else:
+            out.append((row["name"] or row["command_type"]).strip()[:40])
+    return list(dict.fromkeys(out))[:200]
+
+
+async def waiting_updates(conn, node_id) -> list:
+    """What the install step would let through, for the plan's line: the KB IDs of the node's waiting update installs,
+    the name of any other waiting installation (at most 200 entries, each at most 40 characters)"""
+    return _updates(await conn.fetch(WAITING_UPDATES_SQL, str(node_id), list(cluster_window.INSTALL_TYPES)))
+
+
 INSTALL_PENDING_SQL = """
 SELECT ji.id FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
  WHERE ji.node_id = $1::text AND ji.status IN ('pending', 'queued', 'running') AND j.command_type = ANY($2::text[])
@@ -443,9 +539,7 @@ async def start_install(conn, run) -> None:
     node = await _node(run)
     ids = [r["id"] for r in await conn.fetch(INSTALL_PENDING_SQL, str(node["nodeId"]), list(cluster_window.INSTALL_TYPES))]
     if not ids:
-        settings = cr._json(run["settings"]) or {}
-        settings.setdefault("installedNothing", {})[node["name"]] = True
-        await _set(conn, run["id"], settings=json.dumps(settings))
+        await _nothing_installed(conn, run, node)
         await record_skip(conn, run, node, "no installation waits for this node")
         await go_next(conn, await _reload(conn, run["id"]))
         return
@@ -455,9 +549,10 @@ async def start_install(conn, run) -> None:
     await _set(conn, run["id"], phase="execute", state="running" if run["state"] != "stopping" else "stopping", current_instance=None,
                install_instances=ids, current_node_id=uuid.UUID(str(node["nodeId"])), step_deadline=_in(minutes),
                step_started_at=datetime.now(timezone.utc))
+    updates = _updates(await conn.fetch(RELEASED_UPDATES_SQL, ids))
     await cr.event(conn, run["id"], "install", node_id=node["nodeId"], node=node["name"], position=run["position"], step="install",
                    result="released", message=f"{len(ids)} installation(s) of {node['name']} let through the maintenance-window gate "
-                   f"(at most {minutes} min)", detail={"instances": [str(i) for i in ids]})
+                   f"(at most {minutes} min): {', '.join(updates) or '-'}", detail={"instances": [str(i) for i in ids], "updates": updates})
     agent_wait.notify(str(node["nodeId"]), "jobs")
 
 
@@ -466,14 +561,22 @@ async def check_install(conn, run) -> bool:
     ids = list(run["install_instances"] or [])
     rows = await conn.fetch("SELECT id, status, error_message FROM job_instances WHERE id = ANY($1::uuid[])", ids)
     if any(r["status"] in ("pending", "queued", "running") for r in rows):
+        # the next released installation of the node is due at its next poll (not only at the gate's next recheck)
+        pending = [r["id"] for r in rows if r["status"] == "pending"]
+        if pending and not any(r["status"] in ("queued", "running") for r in rows):
+            await conn.execute("UPDATE job_instances SET waiting_checked_at = NULL WHERE id = ANY($1::uuid[]) AND status = 'pending'",
+                               pending)
+            agent_wait.notify(str((await _node(run))["nodeId"]), "jobs")
         return False
     node = await _node(run)
     failed = [r for r in rows if r["status"] not in ("completed", "success", "succeeded")]
     settings = cr._json(run["settings"]) or {}
     if not failed:
+        updates = _updates(await conn.fetch(RELEASED_UPDATES_SQL, ids))
+        reason = f"{len(rows)} installation(s) finished: {', '.join(updates) or '-'}"
         await cr.event(conn, run["id"], "step_result", node_id=node["nodeId"], node=node["name"], position=run["position"],
-                       step="install", result="done", message=f"install of {node['name']}: {len(rows)} installation(s) finished",
-                       detail={"result": "done", "reason": f"{len(rows)} installation(s) finished"})
+                       step="install", result="done", message=f"install of {node['name']}: {reason}",
+                       detail={"result": "done", "reason": reason, "updates": updates})
         await go_next(conn, run)
         return True
     if run["node_retries"] < settings.get("maxRetriesPerNode", 0):

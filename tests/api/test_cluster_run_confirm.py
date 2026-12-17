@@ -22,9 +22,16 @@ WINDOWS = {"name": "Microsoft Windows Server 2025 Datacenter"}
 BOOTED_LONG_AGO = "2026-01-01T00:00:00Z"
 
 
-def push(hostname, cid, name, parts, run_version=2):
+def local():
+    """The node's own values (cluster.local): read now, plenty of free memory, no VM - the capacity check passes"""
+    return {"readAt": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"), "totalMb": 256 * 1024,
+            "freeMb": 128 * 1024, "vms": [], "policy": {"locked": False, "reason": "full language mode"}}
+
+
+def push(hostname, cid, name, parts, run_version=3):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": False, "error": None, "runVersion": run_version,
-               "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": False, "readAt": "2026-12-17T09:00:00Z", "parts": parts}}
+               "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": False, "readAt": "2026-12-17T09:00:00Z", "parts": parts},
+               "local": local()}
     r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=AGENT, timeout=30,
                       json={"hostname": hostname, "nodeId": hostname, "system": {"os": WINDOWS, "cluster": cluster}})
     assert r.status_code == 200, r.text
@@ -52,9 +59,9 @@ def windows():
 
 @pytest.fixture
 def cluster(windows):
-    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 2, a window open now
+    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 3, a window open now
     for both nodes. Returns (cid, first, second, ids): the run takes `first` (no role) first."""
-    def make(run_version=2, open_now=True, window=True):
+    def make(run_version=3, open_now=True, window=True):
         tag = uuid.uuid4().hex[:6]
         cid = str(uuid.uuid4())
         n1, n2 = f"cfa{tag}", f"cfb{tag}"
@@ -109,14 +116,15 @@ def preview(job, decision="would_do", reason="every check passed", booted=BOOTED
             "readMs": 300, "planMs": 1, "cpuMs": 10, "agentVersion": "0.12.2.0", "log": [], "error": None}
 
 
-def step_result(job, result="done", reason="done"):
+def step_result(job, result="done", reason="done", drained=None):
     p = json.loads(job["commandPayload"])
     state = {"nodes": "all Up", "rolesOnTarget": 0, "targetDisks": None, "storage": None, "readAt": "2026-12-17T09:06:00Z"}
     return {"kind": "cluster_step_result", "runId": p["runId"], "node": p["node"], "step": p["step"], "result": result,
             "reason": reason, "command": f"{p['step']}-command", "exitCode": 0 if result == "done" else 1, "output": "",
             "checks": [], "doneValue": "ok", "before": state, "after": state,
             "manualContinue": [f"Resume-ClusterNode -Name '{p['node']}'"], "manualRollback": [f"# roll back {p['node']}"],
-            "durationMs": 1500, "readMs": 300, "cpuMs": 12, "agentVersion": "0.12.2.0", "log": []}
+            "durationMs": 1500, "readMs": 300, "cpuMs": 12, "agentVersion": "0.12.2.0", "log": [],
+            **({"drained": drained} if drained is not None else {})}
 
 
 def confirm(run_id, step, position, headers=HEADERS):
@@ -131,18 +139,26 @@ def one(hostname, kind):
     return found[0]
 
 
-def through(run_id, host, position, plan):
-    """Takes `host` through its node steps: plan maps step -> 'confirm' | 'skip' | 'none' (no job: decided by the server)"""
+def through(run_id, host, position, plan, drained=()):
+    """Takes `host` through its node steps: plan maps step -> 'confirm' | 'skip' | 'none' (no job: decided by the server);
+    the drain reports `drained` as the roles it moved"""
+    moved = [{"name": n, "type": 100, "core": n == "Cluster Group", "state": 0} for n in drained]
     for step in ("drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy", "failback"):
         how = plan.get(step, "confirm")
         if how == "none":
             continue
         if step == "wait_healthy":
             job = one(host, "cluster_step")
+            # no click; the wait's settings go with it
+            assert json.loads(job["commandPayload"])["healthWait"] == {"minWaitSeconds": 60, "healthyReads": 3,
+                                                                       "readIntervalSeconds": 30, "stuckMinutes": 20}
             answer(job, step_result(job))
             continue
         job = one(host, "cluster_pretend")
-        assert json.loads(job["commandPayload"])["from"] == step
+        payload = json.loads(job["commandPayload"])
+        assert payload["from"] == step and payload["updates"] == []  # nothing waits to be installed
+        if step == "failback":
+            assert payload["drained"] == moved  # the fresh check knows what the drain moved
         if how == "skip":
             answer(job, preview(job, "skip", "not S2D: no storage maintenance"))
             continue
@@ -156,8 +172,11 @@ def through(run_id, host, position, plan):
         if step == "install":
             continue  # nothing waits to be installed: skipped by the server, the restart too
         job = one(host, "cluster_step")
-        assert json.loads(job["commandPayload"])["step"] == step
-        answer(job, step_result(job))
+        payload = json.loads(job["commandPayload"])
+        assert payload["step"] == step
+        if step == "failback":
+            assert payload["roles"] == moved  # exactly the roles this run's drain moved, nothing else
+        answer(job, step_result(job, drained=moved if step == "drain" else None))
 
 
 NO_STORAGE = {"maintenance_on": "skip", "restart": "none", "maintenance_off": "skip"}
@@ -173,7 +192,7 @@ def test_a_confirmed_run_step_by_step_with_a_click_before_each_change(cluster):
     assert jobs(second) == []  # one node at a time
     through(run_id, first, 1, NO_STORAGE)
     assert jobs(first) == []
-    through(run_id, second, 2, NO_STORAGE)
+    through(run_id, second, 2, NO_STORAGE, drained=("Cluster Group", "FS-DATA"))
     job = one(second, "cluster_pretend")
     assert json.loads(job["commandPayload"])["from"] == "rebalance"
     answer(job, preview(job))
@@ -188,6 +207,9 @@ def test_a_confirmed_run_step_by_step_with_a_click_before_each_change(cluster):
     assert ("step_result", "install", "skipped") in results and ("step_result", "restart", "skipped") in results
     drained = next(x for x in r["nodes"][0]["results"] if x["kind"] == "step_result" and x["step"] == "drain")
     assert drained["detail"]["before"]["nodes"] == "all Up" and drained["detail"]["after"]["rolesOnTarget"] == 0
+    assert drained["detail"]["drained"] == []
+    assert r["settings"]["drained"] == {first: [], second: [{"name": "Cluster Group", "type": 100, "core": True, "state": 0},
+                                                            {"name": "FS-DATA", "type": 100, "core": False, "state": 0}]}
     text = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/text", headers=HEADERS, timeout=10).text
     assert "drain: done" in text and "before: nodes all Up" in text
     # every click is audited with the step and the node
@@ -308,7 +330,7 @@ def test_no_confirmed_run_outside_a_maintenance_window_nor_with_old_agents(clust
     assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"window_closed"}
     cid, _, _, _ = cluster(window=False)
     assert {x["code"] for x in start(cid).json()["refusals"]} == {"no_window"}
-    cid, _, _, _ = cluster(run_version=1)
+    cid, _, _, _ = cluster(run_version=2)
     r = start(cid)
     assert {x["code"] for x in r.json()["refusals"]} == {"agent_too_old"}
     pretend = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "pretend"}, timeout=10)
@@ -324,6 +346,27 @@ def install_job(node_uuid):
     r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
         "name": "crun install", "targetType": "device", "targetId": node_uuid, "commandType": "install_package",
         "commandData": {"packageId": str(uuid.uuid4()), "versionId": str(uuid.uuid4())}})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def approved_kb(hostname):
+    kb = f"KB58{uuid.uuid4().int % 90000 + 10000}"
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=AGENT, timeout=10, json={
+        "node_id": hostname, "scan": {"status": "succeeded", "source": "wsus"},
+        "patches": [{"kb_id": kb, "title": f"2026-12 Cumulative Update ({kb})", "category": "security",
+                     "severity": "Critical", "update_id": str(uuid.uuid4())}]})
+    assert r.status_code == 200, r.text
+    r = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10)
+    entry = next(p for p in r.json()["items"] if p["kb_id"] == kb)
+    assert requests.patch(f"{API_URL}/api/v1/patches/catalog/{entry['id']}/approve", headers=HEADERS, timeout=10).status_code == 200
+    return kb
+
+
+def update_job(node_uuid, kbs):
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+        "name": "crun updates", "targetType": "device", "targetId": node_uuid, "commandType": "patch_install",
+        "commandData": {"kb_ids": kbs, "timeout": 1800}})
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
@@ -348,6 +391,8 @@ def test_installs_only_for_the_node_at_its_install_step_then_restart_and_boot(cl
     cid, first, second, ids = cluster()
     run_id = start(cid, maxRetriesPerNode=1).json()["id"]
     mine, other = install_job(ids[first]), install_job(ids[second])
+    kbs = sorted(approved_kb(first) for _ in range(2))
+    updates = update_job(ids[first], kbs)
     # held: the run is at drain - neither node gets its installation (the node's poll hands out the run's check only)
     job = one(first, "cluster_pretend")
     assert jobs(second, other) == []
@@ -361,14 +406,21 @@ def test_installs_only_for_the_node_at_its_install_step_then_restart_and_boot(cl
     job = one(first, "cluster_pretend")
     answer(job, preview(job, "skip", "not S2D"))
     job = one(first, "cluster_pretend")
-    assert json.loads(job["commandPayload"])["from"] == "install"
+    payload = json.loads(job["commandPayload"])
+    # the check before the install names what it lets through: the KB IDs of the waiting updates, else the job's name
+    assert payload["from"] == "install" and payload["updates"] == ["crun install", *kbs]
     answer(job, preview(job))
     assert confirm(run_id, "install", 1).status_code == 200
-    inst = one(first, mine)
+    released = [x for x in run(run_id)["nodes"][0]["results"] if x["kind"] == "install"][-1]
+    assert released["detail"]["updates"] == ["crun install", *kbs] and ", ".join(kbs) in released["message"]
+    handed = {str(j["jobId"]): j for j in jobs(first)}
+    inst = handed[str(mine)]
+    upd = handed.get(str(updates))
     assert jobs(second, other) == []  # the other node still waits
     assert job_detail(other)["instances"][0]["waiting_detail"]["wait"] == "cluster_run"
-    # a failed install is tried again (maxRetriesPerNode 1)
+    # the node's other installation ends; a failed install is tried again once all ended (maxRetriesPerNode 1)
     answer(inst, {"kind": "x"}, success=False)
+    answer(upd or wait_for(lambda: jobs(first, updates))[0], {"kind": "x"})
     inst = wait_for(lambda: jobs(first, mine))[0]
     answer(inst, {"kind": "x"})
     # installed: the restart is checked and clicked
