@@ -104,6 +104,13 @@ async def scope_check(conn, target: str, scope: str | None, known: list[str | No
     return push_scope.check(scope, target, addresses, [n for n in names or [] if n], ou)
 
 
+def has_agent(target: str | None, node) -> dict:
+    """The structured 409 of a push to a host that already has an agent: the form says "192.0.2.96 already has an
+    agent: srv-01" and links the node by its id"""
+    return {"code": "has_agent", "message": f"{target} already has an agent: {node['hostname']}", "target": target,
+            "node": {"id": str(node["id"]), "hostname": node["hostname"]}}
+
+
 class PushCreate(BaseModel):
     credentialId: UUID
     transport: str = Field(pattern="^(ssh|winrm)$")
@@ -160,8 +167,8 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
         host = await conn.fetchrow("SELECT * FROM discovery_hosts WHERE id = $1 AND NOT ignored", host_id)
         if host is None:
             raise HTTPException(404, "Discovered host not found")
-        if await conn.fetchval("""
-            SELECT 1 FROM discovery_hosts h CROSS JOIN nodes n WHERE h.id = $1
+        node = await conn.fetchrow("""
+            SELECT n.id, n.hostname FROM discovery_hosts h CROSS JOIN nodes n WHERE h.id = $1
               -- a node whose agent was removed on the device has none; one whose agent is lost may be reinstalled
               AND n.agent_removed_at IS NULL AND NOT ($2 AND n.agent_lost_at IS NOT NULL) AND (
                 (h.object_guid IS NOT NULL AND n.ad_object_guid = h.object_guid)
@@ -178,8 +185,9 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
                     )
                 )
             ) LIMIT 1
-        """, host_id, body.reinstall):
-            raise HTTPException(409, "Host already has an agent")
+        """, host_id, body.reinstall)
+        if node:
+            raise HTTPException(409, has_agent(host["fqdn"] or host["ip"] or host["hostname"], node))
         os_name = (host["os_name"] or "").lower()
         if body.transport == "winrm" or "windows" in os_name:
             raise HTTPException(409, WINDOWS_PUSH_OFF)

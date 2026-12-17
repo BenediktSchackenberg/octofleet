@@ -7842,7 +7842,6 @@
         "sshfpOne": "{n} por SSHFP"
       },
       "mismatchJobs": "{n} trabajos detenidos por una clave distinta en los últimos {days} días",
-      "line": "{n} claves de host de confianza",
       "manage": "Administrar",
       "search": "Buscar un nombre, FQDN, dirección, huella o usuario",
       "source": "Origen",
@@ -7925,7 +7924,11 @@
           "sshfp": "aprobada por SSHFP (DNSSEC)",
           "revoked": "revocada"
         }
-      }
+      },
+      "lineTrusted": "{n} claves de host de confianza",
+      "lineTrustedOne": "{n} clave de host de confianza",
+      "lineRevoked": "{n} revocadas",
+      "lineRevokedOne": "{n} revocada"
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",
@@ -7951,7 +7954,8 @@
       "reinstallWith": "Reinstalar con {account}",
       "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?"
     },
-    "waitingApprovalOne": "{n} instalación espera la aprobación de una clave de host"
+    "waitingApprovalOne": "{n} instalación espera la aprobación de una clave de host",
+    "hasAgent": "{target} ya tiene un agente: {node}"
   },
   "discovered": {
     "title": "Descubiertos",

@@ -305,7 +305,7 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
     '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
     '/discovery/ignore-rules': { rules: [ignoreRule] },
-    '/client-push/host-keys/summary': { counts: { hand: 1, imported: 0, ca: 1, revoked: 0 }, total: 2, mismatchJobs: 0, mismatchDays: 7 },
+    '/client-push/host-keys/summary': { counts: { hand: 1, imported: 0, ca: 1, revoked: 0 }, trusted: 2, revoked: 0, total: 2, mismatchJobs: 0, mismatchDays: 7 },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
@@ -319,7 +319,7 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
   await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
-  await expect(page.getByTestId('discovery-host-keys-line')).toHaveText('2 trusted host keys - Manage');
+  await expect(page.getByTestId('discovery-host-keys-line')).toHaveText('2 trusted host keys, 0 revoked - Manage');
   await expect(page.getByTestId(`discovery-rule-${adminRule.id}`)).toContainText('Example appliances');
   await expect(page.getByTestId(`discovery-rule-${shippedRule.id}`)).toContainText('Shipped');
   await expect(page.getByTestId(`discovery-ignore-rule-${ignoreRule.id}`)).toContainText(
@@ -1096,7 +1096,7 @@ test('trusted host keys: one paged list of every decision, searched on the serve
     return json(route, { total: 120, keyTypes: ['ssh-ed25519'], rows: found });
   });
   await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
-    json(route, { counts: { hand: 2, imported: 1, ca: 1, revoked: 1 }, total: 5, mismatchJobs: 3, mismatchDays: 7 }));
+    json(route, { counts: { hand: 2, imported: 1, ca: 1, revoked: 1 }, trusted: 4, revoked: 1, total: 5, mismatchJobs: 3, mismatchDays: 7 }));
   const actions: { path: string; body: unknown }[] = [];
   await page.route((url) => /\/client-push\/host-keys\/(forget|revoke)$/.test(url.pathname), (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop() ?? '';
@@ -1108,7 +1108,7 @@ test('trusted host keys: one paged list of every decision, searched on the serve
 
   // Client push keeps one line; it leads to the page
   await page.goto('/settings/discovery');
-  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('5 trusted host keys - Manage');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('4 trusted host keys, 1 revoked - Manage');
   await expect(page.getByTestId('discovery-host-keys-line')).toContainText('3 jobs stopped by a key mismatch in the last 7 days');
   await page.getByTestId('discovery-host-keys-line').getByRole('link', { name: 'Manage' }).click();
   await expect(page).toHaveURL(/\/settings\/discovery\/host-keys$/);
@@ -1238,6 +1238,33 @@ test('trusted host keys: a revoked key keeps the hosts it was trusted for and wh
   await expect(record).toContainText('Was trusted for srv-01, 192.0.2.96');
   await expect(record).toContainText('imported by admin, approved on first use; revoked by operator at ');
   await expect(page.getByTestId(`discovery-host-key-${revoked.key}`).getByTestId('discovery-host-key-source')).toHaveText('Revoked');
+});
+
+test('client push: a revoked key is not counted as trusted; a host with an agent is named in the form, its node linked', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 0, imported: 0, ca: 0, revoked: 1 }, trusted: 0, revoked: 1, total: 1, mismatchJobs: 1, mismatchDays: 7 }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), (route) =>
+    json(route, { credentials: [sshAccount], outboundAddresses: [] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [] }));
+  const nodeId = '00000000-0000-0000-0000-0000000000d1';
+  let sent: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/client-push/manual'), (route) => {
+    sent = route.request().postDataJSON();
+    return json(route, { detail: { code: 'has_agent', message: '192.0.2.96 already has an agent: srv-01', target: '192.0.2.96',
+      node: { id: nodeId, hostname: 'srv-01' } } }, 409);
+  });
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('0 trusted host keys, 1 revoked - Manage');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('1 job stopped by a key mismatch in the last 7 days');
+  const jobs = page.getByTestId('discovery-push-jobs');
+  await jobs.getByLabel('Installation account').selectOption({ label: sshAccount.name });
+  await jobs.getByLabel('Install on (host)').fill('192.0.2.96');
+  await jobs.getByRole('button', { name: 'Install agent', exact: true }).click();
+  await expect.poll(() => sent).toEqual({ credentialId: sshAccount.id, transport: 'ssh', target: '192.0.2.96' });
+  const refused = jobs.getByTestId('settings-push-jobs-refused');
+  await expect(refused).toHaveText('192.0.2.96 already has an agent: srv-01');
+  await expect(refused.getByRole('link', { name: 'srv-01' })).toHaveAttribute('href', `/nodes/${nodeId}`);
+  await expect(page.getByText('API error')).toHaveCount(0); // no generic toast
 });
 
 test('trusted host keys: read-only for a user without nodes:push', async ({ page }) => {

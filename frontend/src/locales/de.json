@@ -7842,7 +7842,6 @@
         "sshfpOne": "{n} per SSHFP"
       },
       "mismatchJobs": "{n} Aufträge in den letzten {days} Tagen wegen abweichendem Schlüssel gestoppt",
-      "line": "{n} vertrauenswürdige Host-Schlüssel",
       "manage": "Verwalten",
       "search": "Name, FQDN, Adresse, Fingerprint oder Benutzer suchen",
       "source": "Quelle",
@@ -7925,7 +7924,11 @@
           "sshfp": "per SSHFP (DNSSEC) bestätigt",
           "revoked": "gesperrt"
         }
-      }
+      },
+      "lineTrusted": "{n} vertrauenswürdige Host-Schlüssel",
+      "lineTrustedOne": "{n} vertrauenswürdiger Host-Schlüssel",
+      "lineRevoked": "{n} gesperrt",
+      "lineRevokedOne": "{n} gesperrt"
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",
@@ -7951,7 +7954,8 @@
       "reinstallWith": "Neu installieren mit {account}",
       "reinstallConfirm": "Den Agent auf {host} mit dem Konto {account} erneut installieren?"
     },
-    "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels"
+    "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels",
+    "hasAgent": "{target} hat bereits einen Agent: {node}"
   },
   "discovered": {
     "title": "Entdeckt",

@@ -27,8 +27,8 @@ type HostKey = { key: string; kind: "host" | "ca" | "revoked"; pinned: boolean; 
   /** a revoked key: the hosts it was trusted for and who had trusted it - the record only, never matched */
   former: { hosts: string[]; trustedBy: { source: Source; by: string | null }[] } | null };
 type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
-export type HostKeysSummary = { counts: Partial<Record<Source, number>>; total: number; mismatchJobs: number;
-  mismatchDays: number };
+export type HostKeysSummary = { counts: Partial<Record<Source, number>>; trusted: number; revoked: number; total: number;
+  mismatchJobs: number; mismatchDays: number };
 
 export const HOST_KEYS_HREF = "/settings/discovery/host-keys";
 const PAGE = 50;
@@ -66,13 +66,15 @@ export function HostKeysCounts({ summary }: { summary: HostKeysSummary }) {
   );
 }
 
-/** Client push page: one line instead of the whole list - "N trusted host keys - Manage" */
+/** Client push page: one line instead of the whole list - "2 trusted host keys, 1 revoked - Manage" (a revoked key is
+ * not a trusted one) */
 export function HostKeysLine() {
   const { t } = useI18n();
   const summary = useHostKeysSummary();
   return (
     <p className="text-sm" data-testid="discovery-host-keys-line">
-      {summary ? t("discovery.hostKeys.line", { n: formatNumber(summary.total) }) : t("discovery.hostKeys.title")}{" - "}
+      {summary ? `${plural(t, "discovery.hostKeys.lineTrusted", summary.trusted ?? 0)}, ${plural(t, "discovery.hostKeys.lineRevoked", summary.revoked ?? 0)}`
+        : t("discovery.hostKeys.title")}{" - "}
       <Link className="underline hover:text-foreground" href={HOST_KEYS_HREF}>{t("discovery.hostKeys.manage")}</Link>
       {summary && summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">
         {plural(t, "discovery.hostKeys.mismatchJobs", summary.mismatchJobs, { days: summary.mismatchDays })}</StateText></>}

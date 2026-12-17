@@ -10,6 +10,8 @@ export interface ApiResponse<T> {
   data: T | null;
   error: string | null;
   status: number;
+  /** the error body's `detail` as sent - an object for the API's structured errors (e.g. `{ code, message, ... }`) */
+  detail?: unknown;
 }
 
 interface RequestOptions extends RequestInit {
@@ -156,7 +158,8 @@ async function apiRequestRich<T>(endpoint: string, options: RequestOptions = {})
 
       if (response.status === 401 && onUnauthorized) { onUnauthorized(); }
 
-      return { ok: false, data: null, error: errorMessage, status: response.status };
+      return { ok: false, data: null, error: errorMessage, status: response.status,
+        detail: (errorData as { detail?: unknown } | null)?.detail };
     }
 
     let data = await response.json() as T;

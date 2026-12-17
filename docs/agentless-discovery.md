@@ -560,7 +560,9 @@ for a host key approval is highlighted, with a count above the list. Under **Age
 enter a host name or an IPv4 or IPv6 address with an installation account to queue a manual target; the same
 account scope and known-agent checks apply. The account list follows the accounts on the page (one added a moment ago is offered
 at once), and **Install agent** says what is missing while it is disabled (*Pick an installation account and a
-host*). An
+host*). A host that already has an agent is named in the form - *192.0.2.96 already has an agent: srv-01*, the node
+linked by its id (the API answers 409 with `{"code": "has_agent", "message", "target", "node": {"id", "hostname"}}`);
+other refusals (scope, an active job) are shown there too, in the API's words. An
 administrator can request **Retry now** for a failed or delayed job; this revokes its previous enrollment token and
 starts a fresh seven-day window.
 
@@ -694,7 +696,7 @@ deleting needs `nodes:push`.
 #### Trusted host keys
 
 **Settings -> Discovery -> Trusted host keys** (`/settings/discovery/host-keys`; the Client push section shows one
-line, *N trusted host keys - Manage*, and how many jobs a key mismatch stopped in the last 7 days, in amber) lists
+line, *N trusted host keys, M revoked - Manage* - a revoked key is never counted as trusted -, and how many jobs a key mismatch stopped in the last 7 days, in amber) lists
 every trust decision in one table:
 
 | Source | What it is |

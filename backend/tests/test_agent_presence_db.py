@@ -208,9 +208,11 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         try:
             await client_push.queue_push(host, body, request, self.pool, self.user)
         except HTTPException as error:
-            self.assertNotEqual(error.detail, "Host already has an agent")  # past the agent check (scope, account ...)
+            self.assertNotEqual(getattr(error.detail, "get", lambda _: None)("code"), "has_agent")  # past the agent check
         async with self.pool.acquire() as conn:
             await conn.execute("UPDATE nodes SET agent_lost_at = NULL WHERE id = $1", node)
         with self.assertRaises(HTTPException) as not_lost:
             await client_push.queue_push(host, body, request, self.pool, self.user)
-        self.assertEqual(not_lost.exception.detail, "Host already has an agent")
+        # the form says which node has the agent, and links it by its id
+        self.assertEqual(not_lost.exception.detail, {"code": "has_agent", "message": "10.0.0.31 already has an agent: srv-31",
+                                                     "target": "10.0.0.31", "node": {"id": str(node), "hostname": "srv-31"}})

@@ -373,17 +373,19 @@ async def list_host_keys(search: str | None = None, source: str | None = None, k
 @router.get("/client-push/host-keys/summary")
 async def host_keys_summary(db: asyncpg.Pool = Depends(get_db),
                             _user: CurrentUser = Depends(require_user_permission("settings:read"))):
-    """The card on Settings -> Discovery and the line on the Client push page: entries per source, and the jobs a
-    key mismatch stopped in the last MISMATCH_DAYS days"""
+    """The card on Settings -> Discovery and the line on the Client push page: entries per source, trusted and revoked
+    entries, and the jobs a key mismatch stopped in the last MISMATCH_DAYS days"""
     async with db.acquire() as conn:
         counts = dict(await conn.fetch(
             "SELECT s, count(*) FROM client_push_host_key_groups g, unnest(g.sources) s GROUP BY s"))
-        total = await conn.fetchval("SELECT count(*) FROM client_push_host_key_groups")
+        kinds = dict(await conn.fetch("SELECT kind = 'revoked', count(*) FROM client_push_host_key_groups GROUP BY 1"))
         stopped = await conn.fetchval(f"""
             SELECT count(*) FROM client_push_jobs
              WHERE step = 'host_key_mismatch' AND updated_at > now() - interval '{MISMATCH_DAYS} days'""")
-    return {"counts": {source: counts.get(source, 0) for source in SOURCES}, "total": total,
-            "mismatchJobs": stopped, "mismatchDays": MISMATCH_DAYS}
+    # trusted (host keys and host CAs) and revoked apart: one revoked key is not "1 trusted host key"
+    trusted, revoked = kinds.get(False, 0), kinds.get(True, 0)
+    return {"counts": {source: counts.get(source, 0) for source in SOURCES}, "trusted": trusted, "revoked": revoked,
+            "total": trusted + revoked, "mismatchJobs": stopped, "mismatchDays": MISMATCH_DAYS}
 
 
 class HostKeyAction(BaseModel):

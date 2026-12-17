@@ -18,6 +18,18 @@ import { FINAL_PUSH_STATES, PushState, type PushJob } from "@/components/discove
 
 type Job = PushJob & { host_id: string; hostname: string | null; fqdn: string | null; ip: string | null; created_at: string };
 type Account = { id: string; name: string; kind: string };
+/** The API's 409 when the target already has an agent (client_push.has_agent) */
+type HasAgent = { code: "has_agent"; target: string; node: { id: string; hostname: string } };
+const hasAgent = (detail: unknown): detail is HasAgent =>
+  !!detail && typeof detail === "object" && (detail as { code?: unknown }).code === "has_agent";
+
+/** "192.0.2.96 already has an agent: srv-01" - the node by its name, linked by its id */
+function HasAgentText({ detail }: { detail: HasAgent }) {
+  const { t } = useI18n();
+  const [before, after = ""] = t("discovery.hasAgent", { target: detail.target }).split("{node}");
+  return <>{before}<Link className="underline hover:text-foreground" href={`/nodes/${encodeURIComponent(detail.node.id)}`}>
+    {detail.node.hostname}</Link>{after}</>;
+}
 
 /** First reload after 3 s, then 1.5 times longer each time nothing changed, at most a minute */
 const POLL_FIRST = 3000;
@@ -48,6 +60,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
   const accounts = (pageAccounts ?? ownAccounts).filter((a) => a.kind === "ssh");
   const [accountId, setAccountId] = useState("");
   const [target, setTarget] = useState("");
+  // why the install did not start, in the form: "... already has an agent: <node>" or the API's words
+  const [refused, setRefused] = useState<{ detail?: HasAgent; text?: string } | null>(null);
 
   const reload = useCallback(async () => { setJobs(await fetchPushJobs()); }, []);
   // state is set in the callback, never in the effect
@@ -83,10 +97,15 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
     await reload();
   };
   const pushManual = async () => {
-    if (await apiClient.post("/client-push/manual", { credentialId: pickedAccount, transport: "ssh", target: target.trim() })) {
+    setRefused(null);
+    const answer = await apiClient.richPost("/client-push/manual", { credentialId: pickedAccount, transport: "ssh", target: target.trim() },
+      { showErrorToast: false });
+    if (answer.ok) {
       setTarget("");
       await reload();
+      return;
     }
+    setRefused(hasAgent(answer.detail) ? { detail: answer.detail } : { text: answer.error ?? "" });
   };
 
   // an account deleted meanwhile is no longer picked
@@ -107,13 +126,16 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
             </select>
           </FormField>
           <FormField label={t("discovery.manualTarget")} htmlFor={`${testId}-target`} help={t("discovery.manualTargetHelp")} className="w-80">
-            <Input id={`${testId}-target`} value={target} placeholder={EXAMPLES.manualTarget} onChange={(ev) => setTarget(ev.target.value)} />
+            <Input id={`${testId}-target`} value={target} placeholder={EXAMPLES.manualTarget}
+              onChange={(ev) => { setTarget(ev.target.value); setRefused(null); }} />
           </FormField>
           <Button className="mt-6" variant="outline" disabled={!pickedAccount || !target.trim()} onClick={() => void pushManual()}>
             {t("discovery.install")}</Button>
           {(!pickedAccount || !target.trim()) && <p className="mt-8 text-sm text-muted-foreground" data-testid={`${testId}-missing`}>
             {!pickedAccount && !target.trim() ? t("discovery.installMissingBoth")
               : !pickedAccount ? t("discovery.installMissingAccount") : t("discovery.installMissingHost")}</p>}
+          {refused && <p role="alert" className="mt-8 text-sm" data-testid={`${testId}-refused`}>
+            <StateText tone={refused.detail ? "warn" : "bad"}>{refused.detail ? <HasAgentText detail={refused.detail} /> : refused.text}</StateText></p>}
         </div>
       )}
       {waiting > 0 && <div className="flex flex-wrap items-center gap-3 text-sm" role="status" data-testid={`${testId}-waiting`}>

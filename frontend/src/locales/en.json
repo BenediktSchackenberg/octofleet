@@ -7842,7 +7842,6 @@
         "sshfpOne": "{n} by SSHFP"
       },
       "mismatchJobs": "{n} jobs stopped by a key mismatch in the last {days} days",
-      "line": "{n} trusted host keys",
       "manage": "Manage",
       "search": "Search a name, FQDN, address, fingerprint or user",
       "source": "Source",
@@ -7925,7 +7924,11 @@
           "sshfp": "approved by SSHFP (DNSSEC)",
           "revoked": "revoked"
         }
-      }
+      },
+      "lineTrusted": "{n} trusted host keys",
+      "lineTrustedOne": "{n} trusted host key",
+      "lineRevoked": "{n} revoked",
+      "lineRevokedOne": "{n} revoked"
     },
     "presence": {
       "title": "Agents removed or lost",
@@ -7951,7 +7954,8 @@
       "reinstallWith": "Reinstall with {account}",
       "reinstallConfirm": "Install the agent again on {host} with the account {account}?"
     },
-    "waitingApprovalOne": "{n} installation waits for a host key approval"
+    "waitingApprovalOne": "{n} installation waits for a host key approval",
+    "hasAgent": "{target} already has an agent: {node}"
   },
   "discovered": {
     "title": "Discovered",
