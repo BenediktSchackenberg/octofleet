@@ -2,7 +2,9 @@
 
 Open **Fleet → Discovered** for the devices found without an agent, and **Settings → Discovery**
 to set the methods up. Sizing, network traffic, monitoring and troubleshooting for large networks are in
-[Operating discovery](discovery-operations.md). Every method and client push start disabled. This guide goes
+[Operating discovery](discovery-operations.md); client push step by step, its pitfalls, every error message it can
+show and a test lab with a complete revert are in the [client push guide](client-push-guide.md). Every method and
+client push start disabled. This guide goes
 from the methods that need nothing to the ones that need setup.
 
 **Settings → Discovery** is an overview on one screen: one card per method - Active Directory, passive neighbor
@@ -1033,7 +1035,7 @@ Discovered row (the rows follow a moving job every 5 s), the installations list 
 to look for it:
 
 - **The bell** and **Tasks** show *N installations wait for a host key approval* to users with `discovery:push`; the
-  entry opens the oldest job's approval dialog (`/settings/discovery?approve=<job>`).
+  entry opens the oldest job's approval dialog (`/settings/discovery/push?approve=<job>`).
 - **Events**: `client_push_host_key_waiting` once per job when it starts to wait and once a day while it waits
   (*still waits*), `client_push_host_key_expired` when its deadline (7 days after it was queued) passes - to the
   channels of the alert rules for these events (Alerts -> Rules), with the cooldown of the rule. They carry the
@@ -1131,7 +1133,7 @@ reads one table, sorted by its indexes.
   still names `*`, the record never makes the key match a host.
 
 Both work on one row or on the rows chosen (at most 500 at a time) after a confirm that names the count. They need
-`discovery:push` (reading the list needs `settings:read`) and are audited as `client_push.forget_host_key` and
+`discovery:push` (reading the list needs `discovery:read`) and are audited as `client_push.forget_host_key` and
 `client_push.revoke_host_key` with the hosts and fingerprints.
 
 ### Using an existing automation account's key
@@ -1203,7 +1205,7 @@ container, and the targets see the Docker host's address (or a NAT gateway's), n
 limited to the container's address (such as 172.18.0.2) could never log in.
 
 The account's **Test** logs in to a target and reads `$SSH_CLIENT` there - the address the target really sees - and
-offers *The target sees 203.0.113.5 - use it for from=?*; **Use it** puts it into `from=` (replacing any address of
+offers *The target sees this server as 192.0.2.4 - use it for from=?*; **Use it** puts it into `from=` (replacing any address of
 the container's own networks). An empty list leaves out `from=` (any address) and the account shows a warning; a
 `from=` with an address of the backend container's own networks shows another one. **Save from=** confirms with
 *Saved*. When the server moves to another address, update `from=` and the line on the targets before the next push.
