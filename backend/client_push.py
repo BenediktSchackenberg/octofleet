@@ -219,7 +219,8 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
             VALUES ($1,$2,$3,$4,$5) RETURNING id
         """, host_id, body.credentialId, body.transport, base_url, user.username)
         await log_audit(conn, user.id, "client_push.queue", "client_push_job", str(row["id"]),
-                        {"hostId": str(host_id), "transport": body.transport})
+                        {"hostId": str(host_id), "transport": body.transport, "target": target,
+                         "account": credential["name"], "accountId": str(body.credentialId)})
         await push_log.record_step(conn, row["id"], 1, "queued", "ok",
                                    f"{body.transport.upper()} to {target} with the account {credential['name']}")
     return {"id": str(row["id"]), "status": "queued"}
@@ -713,6 +714,14 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                 raise HTTPException(403, decision.error)
             address = decision.address
         certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
+    async def audited(result: dict) -> dict:
+        """Every Test is audited with its answer: ok, or the reason in our words (never the exception text)"""
+        async with db.acquire() as conn:
+            await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
+                            {"target": target or ad_domain, "dc": result.get("dc"), "seenFrom": result.get("seenFrom"),
+                             "ok": result["ok"], **({} if result["ok"] else {"reason": result.get("error")})})
+        return result
+
     trusted = via = None
     if credential["kind"] == "ssh":
         # the same decision as an installation job: pinned, known_hosts / host CA, SSHFP (DNSSEC), first use - else
@@ -720,15 +729,15 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
         try:
             public_key, fingerprint = await asyncio.to_thread(ssh_host_key, address)
         except Exception as exc:
-            return {"ok": False, "error": ssh_error_message(exc, target, credential["auth"])}
+            return await audited({"ok": False, "error": ssh_error_message(exc, target, credential["auth"])})
         async with db.acquire() as conn:
             verdict, key, via = await host_key_verdict(conn, target, address, [target, address], public_key,
                                                        credential["trust_first_use"])
             if verdict == "mismatch":
-                return {"ok": False, "error": f"The SSH host key of {target} was refused: {via}"}
+                return await audited({"ok": False, "error": f"The SSH host key of {target} was refused: {via}"})
             if verdict is None:
-                return {"ok": False, "error": f"The SSH host key of {target} has not been approved yet",
-                        "hostKey": {"target": target, "address": address, "fingerprint": fingerprint}}
+                return await audited({"ok": False, "error": f"The SSH host key of {target} has not been approved yet",
+                                      "hostKey": {"target": target, "address": address, "fingerprint": fingerprint}})
             if via != "pinned":
                 await pin_host_key(conn, target, key, via, user.id, "discovery_credential", str(credential_id), address,
                                    "test")
@@ -763,10 +772,7 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
     async with db.acquire() as conn:
         if used:  # "last test" on Trusted host keys: this Test's login relied on the pinned key
             await push_host_keys.mark_used(conn, target, "test", trusted, via)
-        await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
-                        {"target": target or ad_domain, "dc": result.get("dc"), "seenFrom": result.get("seenFrom"),
-                         "ok": result["ok"]})
-    return result
+    return await audited(result)
 
 
 def ssh_host_key(target: str, algorithms: tuple[str, ...] | None = None) -> tuple[str, str]:
@@ -1013,7 +1019,7 @@ async def run_job(pool, job_id: UUID):
         job = await conn.fetchrow("""
             SELECT j.*, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ou, h.fqdn, h.hostname, h.ip,
                    c.username, c.secret, c.scope, c.kind, c.auth, c.remove_after_install, c.key_passphrase,
-                   c.trust_first_use
+                   c.trust_first_use, c.name AS account_name
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
               LEFT JOIN discovery_credentials c ON c.id = j.credential_id
              WHERE j.id = $1
@@ -1190,6 +1196,9 @@ async def remove_access_after_install(conn, job):
                    updated_at = now() WHERE id = $1
         """, job["id"], f"Access was not removed: {message}")
         await push_log.record_step(conn, job["id"], None, "access_removed", "failed", message, started)
+        await log_audit(conn, None, "client_push.access_removal_failed", "client_push_job", str(job["id"]),
+                        {"target": job["target"], "account": job.get("account_name"),
+                         "accountId": str(job["credential_id"]), "reason": message})
         return
     await conn.execute("""
         UPDATE client_push_jobs SET step = 'access_removed', access_removal = $2, access_error = NULL,
@@ -1198,6 +1207,9 @@ async def remove_access_after_install(conn, job):
     await push_log.record_step(conn, job["id"], None, "access_removed", "ok" if removed else "info",
                                f"{removed} key line(s) removed" if removed else "no key line of this account was found",
                                started)
+    await log_audit(conn, None, "client_push.access_removed", "client_push_job", str(job["id"]),
+                    {"target": job["target"], "account": job.get("account_name"),
+                     "accountId": str(job["credential_id"]), "lines": removed})
 
 
 async def retry_job(pool, job_id: UUID, message: str, attempt: int | None = None):

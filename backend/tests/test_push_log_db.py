@@ -13,6 +13,7 @@ import asyncpg
 import agentless_discovery
 import alert_notify
 import client_push
+import node_removal
 import push_host_keys
 import push_keys
 import push_log
@@ -56,6 +57,7 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=3)
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
+            await node_removal.ensure_schema(conn)
         for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys, push_waiting, push_log):
             await module.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
@@ -207,3 +209,64 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("step=host_key_decision result=ok" in line and 'reason="via first use"' in line for line in lines))
         self.assertTrue(any("step=retried result=retry" in line for line in lines))
         self.assertFalse(any("Zt0k3nEXAMPLE1234" in line or "octofleet-push" in line for line in lines))
+
+    async def audit(self, action):
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch("SELECT resource_id, details::jsonb AS d FROM audit_log WHERE action = $1 ORDER BY id", action)
+        import json
+        return [(row["resource_id"], json.loads(row["d"])) for row in rows]
+
+    async def test_audit_names_the_account_on_queue_and_the_reason_of_a_failed_test(self):
+        account = await self.account(first_use=False, name="push-audit")
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_settings SET enabled = true WHERE id")
+            host = await conn.fetchval("""INSERT INTO discovery_hosts (source, identity_key, hostname, fqdn, ip, os_name)
+                                          VALUES ('manual', 'srv-09', 'srv-09', 'srv-09.example.com', '192.0.2.29', 'Linux')
+                                          RETURNING id""")
+
+        async def server(_conn, _request):
+            return "https://octofleet.example.com"
+        with mock.patch.object(client_push, "server_url", server):
+            queued = await client_push.queue_push(host, client_push.PushCreate(credentialId=account, transport="ssh"),
+                                                  None, self.pool, self.user)
+        [(resource, details)] = await self.audit("client_push.queue")
+        self.assertEqual(resource, queued["id"])
+        self.assertEqual((details["account"], details["accountId"], details["target"]),
+                         ("push-audit", str(account), "srv-09.example.com"))
+
+        key = key_line()
+        with mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, client_push.host_key_fingerprint(key))):
+            answer = await client_push.test_credential(account, client_push.CredentialTest(target="192.0.2.29"),
+                                                       self.pool, self.user)
+        with mock.patch.object(client_push, "ssh_host_key", mock.Mock(side_effect=TimeoutError())):
+            unreachable = await client_push.test_credential(account, client_push.CredentialTest(target="192.0.2.29"),
+                                                            self.pool, self.user)
+        tests = [details for _, details in await self.audit("discovery_credential.test")]
+        self.assertEqual([(t["ok"], t["reason"]) for t in tests], [(False, answer["error"]), (False, unreachable["error"])])
+        self.assertIn("has not been approved yet", tests[0]["reason"])
+        self.assertIn("192.0.2.29:22 failed (TimeoutError)", tests[1]["reason"])
+
+    async def test_access_removal_is_audited_either_way(self):
+        from cryptography.fernet import Fernet
+        os.environ.setdefault("OCTOFLEET_DISCOVERY_KEY", Fernet.generate_key().decode())
+        account = await self.account(name="push-remove")
+        job_id = await self.job(account, "srv-10.example.com")
+        key = key_line()
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO client_push_host_keys (hostname, public_key, fingerprint) VALUES
+                                  ('srv-10.example.com', $1, 'SHA256:x')""", key)
+        job = {"id": job_id, "auth": "key", "remove_after_install": True, "target": "srv-10.example.com",
+               "secret": agentless_discovery.cipher().encrypt(b"not-a-real-key"), "scope": None, "ip": "192.0.2.30",
+               "fqdn": "srv-10.example.com", "hostname": "srv-10", "ou": None, "username": "octofleet-push",
+               "credential_id": account, "account_name": "push-remove"}
+        async with self.pool.acquire() as conn:
+            with mock.patch.object(client_push, "remove_access", lambda *_: 1):
+                await client_push.remove_access_after_install(conn, job)
+            with mock.patch.object(client_push, "remove_access", mock.Mock(side_effect=client_push.PushStepError("rewrite failed"))):
+                await client_push.remove_access_after_install(conn, job)
+        [(resource, removed)] = await self.audit("client_push.access_removed")
+        self.assertEqual((resource, removed["account"], removed["lines"]), (str(job_id), "push-remove", 1))
+        [(_, failed)] = await self.audit("client_push.access_removal_failed")
+        self.assertEqual((failed["account"], failed["reason"]), ("push-remove", "rewrite failed"))
+        self.assertEqual([s for s in await self.steps(job_id) if s[1] == "access_removed"],
+                         [(1, "access_removed", "ok"), (1, "access_removed", "failed")])
