@@ -86,6 +86,19 @@ class UpgradeRegressions(unittest.IsolatedAsyncioTestCase):
                                          "AND proc_name='policy_retention'")
             self.assertEqual((policy["scheduled"], policy["keep"]), (True, "45 days"))
 
+    async def test_vulnerability_schema_starts_without_the_checks_table(self):
+        # A database last run on v0.8.x has no software_vulnerability_checks (schema-full.sql has it since v0.9.0).
+        # msrc's product findings view joins it, so vulnerability.ensure_schema must create the table before
+        # msrc.ensure_schema: in the other order the backend did not start on such a database (UndefinedTableError).
+        async with self.pool.acquire() as conn:
+            await conn.execute("DROP TABLE software_vulnerability_checks CASCADE")
+        await vulnerability.ensure_schema(self.pool)
+        await vulnerability.ensure_schema(self.pool)  # the second start changes nothing and does not fail
+        async with self.pool.acquire() as conn:
+            self.assertIsNotNone(await conn.fetchval("SELECT to_regclass('software_vulnerability_checks')"))
+            self.assertIsNotNone(await conn.fetchval("SELECT to_regclass('msrc_product_node_findings')"))
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM msrc_product_node_findings"), 0)
+
     async def test_fresh_install_activates_defaults(self):
         # the tables of the plain-table targets that modules create at start (main.py: before retention)
         async with self.pool.acquire() as conn:
