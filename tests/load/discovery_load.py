@@ -165,9 +165,14 @@ CASES = {"page1": {"limit": 50}, "offset10000": {"limit": 50, "offset": 10000}, 
          # the views of the summary line (the default view of the page is needs_action, sorted by kind)
          "needs_action": {"view": "needs_action", "limit": 50}, "needs_action_offset10000": {"view": "needs_action", "limit": 50, "offset": 10000},
          "stale": {"view": "stale", "limit": 50}, "not_seen": {"view": "not_seen", "limit": 50},
-         "needs_action_search": {"view": "needs_action", "search": "load-pc-12", "limit": 50}}
-# routes without the list's paging: the summary line and the ignore rules with their counts
-OTHER = {"summary": "/api/v1/discovered/summary", "ignore_rules": "/api/v1/discovery/ignore-rules"}
+         "needs_action_search": {"view": "needs_action", "search": "load-pc-12", "limit": 50},
+         # the Type and OS filters, and a whole address (it also finds the device whose member has it)
+         "type": {"view": "all", "device_type": "server", "limit": 50}, "os": {"view": "all", "os_family": "linux", "limit": 50},
+         "search_address": {"view": "all", "search": "10.240.1.17", "limit": 50}}
+# routes without the list's paging: the summary line, the ignore rules with their counts, the list's version (asked
+# every 30 s by every open page) and the lost agents
+OTHER = {"summary": "/api/v1/discovered/summary", "ignore_rules": "/api/v1/discovery/ignore-rules",
+         "version": "/api/v1/discovered/version", "lost_agents": "/api/v1/discovery/lost-agents"}
 
 
 async def list_p95(client, calls: int) -> dict:
