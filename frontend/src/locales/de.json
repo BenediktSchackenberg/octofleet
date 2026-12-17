@@ -8626,7 +8626,8 @@
       "pushNeeds": "SSH-Push braucht ein Installationskonto (ein SSH-Login, das sudo -n ausführen kann, empfohlen: ein eigener Benutzer mit einer sudoers-Zeile), Port 22 und curl, jq, bc auf dem Gerät.",
       "pushNeedsShort": "Noch kein Installationskonto",
       "addAccount": "Konto hinzufügen",
-      "docs": "Was es braucht"
+      "docs": "Was es braucht",
+      "keepUnmanagedShort": "Nicht verwalten"
     },
     "missedProbe": "Nicht gesehen seit {date} ({n} Scans ohne Antwort).",
     "missedNeighbor": "Nicht gesehen seit {date} (seine Nachbarn melden seit {days} Tagen ohne ihn).",
@@ -8660,7 +8661,13 @@
       "ptr": "{named} von {total} benannt",
       "adDns": "{ok} von {total} Namen aufgelöst",
       "ssh": "{banner} von {total} mit SSH-Banner"
-    }
+    },
+    "addressesMore": "+{n} weitere",
+    "addressesFewer": "weniger",
+    "moreActions": "Weitere Aktionen für {name}",
+    "otherMac": "MAC {mac}",
+    "countShown": "{shown} von {count} Geräten angezeigt",
+    "loadMore": "{n} weitere laden"
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

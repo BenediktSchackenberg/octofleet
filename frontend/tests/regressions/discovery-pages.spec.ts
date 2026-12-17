@@ -444,7 +444,7 @@ test('enrollment tokens and discovered: lists load before any empty state', asyn
   // one row per device: a badge per method, first and last seen, the install state inline
   const hostRow = page.getByTestId(`discovered-row-${row.key}`);
   await expect(hostRow.getByTestId('discovered-source-badge')).toHaveText(['AD', 'Neighbor']);
-  await expect(hostRow).toContainText('first ');
+  await expect(hostRow.getByTestId('discovered-last-seen')).toHaveAttribute('title', /^first /);
   await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('Host key needs approval');
   await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('SHA256:ExampleFingerprint');
   await expect(hostRow.getByRole('button', { name: 'Approve SSH host key' })).toBeVisible();
@@ -508,7 +508,8 @@ test('discovered: ignore a row and install with the chosen account', async ({ pa
   await precheckOk(page);
   await page.goto('/discovered');
   const line = page.getByTestId(`discovered-row-${free.key}`);
-  await line.getByRole('button', { name: 'Ignore' }).click();
+  await line.getByRole('button', { name: 'More actions for srv-01.example.com' }).click();
+  await page.getByRole('menuitem', { name: 'Ignore', exact: true }).click();
   await expect.poll(() => calls[0]).toBe(`PATCH /api/v1/discovered/host/${free.id}/ignore {"ignored":true}`);
   await line.getByRole('button', { name: 'Install agent' }).click();
   const dialog = page.getByTestId('install-dialog');
@@ -764,6 +765,7 @@ test('discovered: a row hidden by an ignore rule names the rule and has no Resto
   const shown = page.getByTestId(`discovered-row-${row.key}`);
   await expect(shown.getByTestId('discovered-ignored')).toHaveText('ignored by rule Example lab');
   await expect(shown.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+  await expect(shown.getByTestId('discovered-more')).toHaveCount(0);  // nothing to do on it: no menu
 });
 
 test('ignore page: what a rule hides (linked), a preview before save, and the rows ignored one by one', async ({ page }) => {
@@ -808,7 +810,8 @@ test('discovered: "Ignore similar" opens the ignore page with the row\'s subnet,
   await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [device], total: 1 }));
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/ignore-rules/preview'), (route) => json(route, { count: 7, rows: [] }));
   await page.goto('/discovered');
-  await page.getByTestId(`discovered-row-${row.key}`).getByTestId('discovered-ignore-similar').click();
+  await page.getByTestId(`discovered-row-${row.key}`).getByTestId('discovered-more').click();
+  await page.getByTestId('discovered-ignore-similar').click();
   await expect(page).toHaveURL(/\/settings\/discovery\/ignore\?add=1/);
   const panel = page.getByTestId('discovery-ignore-panel');
   await expect(panel.getByTestId('discovery-ignore-device')).toContainText('Started from srv-01.example.com');
@@ -817,7 +820,7 @@ test('discovered: "Ignore similar" opens the ignore page with the row\'s subnet,
   await expect(panel.getByTestId('discovery-ignore-preview')).toContainText('Would hide 7 devices');
 });
 
-test('discovered: the OU column shows the OU path with the full DN on hover; text filters have labels and examples', async ({ page }) => {
+test('discovered: the OU path is a line under the device with the full DN on hover; text filters have labels and examples', async ({ page }) => {
   const pc = { ...row, key: 'host:00000000-0000-0000-0000-0000000000d1', id: '00000000-0000-0000-0000-0000000000d1',
     ou: 'CN=PC-0101,OU=Workstations,OU=Units,DC=example,DC=com' };
   const inContainer = { ...pc, key: 'host:00000000-0000-0000-0000-0000000000d2', id: '00000000-0000-0000-0000-0000000000d2',
@@ -1671,14 +1674,15 @@ test('discovery settings: interfaces to skip are listed one per line and saved a
 test('discovered: one device seen by AD and a neighbor, and an old computer account on its address', async ({ page }) => {
   const node = '00000000-0000-0000-0000-00000000aa01';
   const newPc = { ...row, key: 'host:00000000-0000-0000-0000-0000000000f6', id: '00000000-0000-0000-0000-0000000000f6', push: null,
-    hostname: 'NEW-PC', fqdn: 'new-pc.example.com', ip: '10.0.0.50', mac: null, os_name: 'Windows 11 Enterprise', sources: ['ad', 'neighbor'],
+    hostname: 'NEW-PC', fqdn: 'new-pc.example.com', ip: '10.0.0.50', addresses: ['10.0.0.50'], mac: '02a700000050', vendor: null,
+    os_name: 'Windows 11 Enterprise', sources: ['ad', 'neighbor'],
     alsoKnownAs: ['old-pc.example.com'], conflict: { ip: '10.0.0.50', count: 1, others: [{ id: '00000000-0000-0000-0000-0000000000f7', name: 'OLD-PC' }] },
     linked: [{ source: 'ad', id: '00000000-0000-0000-0000-0000000000f6', ip: '10.0.0.50', mac: null, lastSeen: '2026-12-16T08:00:00Z', ptr: null,
                interface: null, reportingNodeId: null, reportingNode: null, service: null, banner: null },
              { source: 'neighbor', id: '00000000-0000-0000-0000-0000000000f8', ip: '10.0.0.50', mac: '02a700000050',
                lastSeen: '2026-12-16T08:00:00Z', ptr: 'old-pc.example.com', interface: 'Ethernet', reportingNodeId: node,
                reportingNode: 'SRV-01', service: null, banner: null }] };
-  const oldPc = { ...newPc, key: 'host:00000000-0000-0000-0000-0000000000f7', id: '00000000-0000-0000-0000-0000000000f7', hostname: 'OLD-PC',
+  const oldPc = { ...newPc, key: 'host:00000000-0000-0000-0000-0000000000f7', id: '00000000-0000-0000-0000-0000000000f7', hostname: 'OLD-PC', addresses: [], mac: null,
     fqdn: 'old-pc.example.com', ip: null, os_name: 'Windows 7 Professional', sources: ['ad'], alsoKnownAs: [], last_logon: '2026-09-21T08:00:00Z',
     conflict: { ip: '10.0.0.50', owner: { kind: 'ad', id: newPc.id, name: 'NEW-PC' } }, linked: [] };
   await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [newPc, oldPc], total: 2 }));
@@ -1686,7 +1690,9 @@ test('discovered: one device seen by AD and a neighbor, and an old computer acco
   const merged = page.getByTestId(`discovered-row-${newPc.key}`);
   await expect(merged.getByTestId('discovered-source-badge')).toHaveText(['AD', 'Neighbor']);
   await expect(merged.getByTestId('discovered-aka')).toHaveText('also known as old-pc.example.com (reverse DNS)');
-  await expect(merged.getByTestId('discovered-linked')).toHaveText('Neighbor: 10.0.0.50, 02:a7:00:00:00:50 - seen by SRV-01 (Ethernet)');
+  // only what the other columns do not show: the address and the MAC are in IP / MAC, the methods in Seen
+  await expect(merged.getByTestId('discovered-linked')).toHaveText('seen by SRV-01 (Ethernet)');
+  await expect(merged.getByTestId('discovered-address-cell')).toHaveText(/^10\.0\.0\.5002:a7:00:00:00:50/);
   await expect(merged.getByTestId('discovered-linked').getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
   await expect(merged.getByTestId('discovered-conflict-others')).toContainText('1 other computer account(s) point to 10.0.0.50 too: OLD-PC');
   await expect(merged.getByTestId('discovered-conflict-others').getByRole('link')).toHaveAttribute('href', `/discovered?row=${oldPc.id}`);
@@ -1807,7 +1813,7 @@ test('discovered: the actions per kind - Windows install command, Linux push nee
   await expect(needs).toContainText('No installation account yetAdd an account - What it needs');
   await expect(needs).toHaveAttribute('title', /sudo -n/);
   // a network device: keep it as unmanaged
-  await page.getByTestId(`discovered-row-${sw.key}`).getByRole('button', { name: 'Keep as unmanaged device' }).click();
+  await page.getByTestId(`discovered-row-${sw.key}`).getByRole('button', { name: 'Keep unmanaged' }).click();
   await expect.poll(() => unmanaged).toEqual({ unmanaged: true });
   // bulk: choose two rows, set their kind
   await page.getByRole('checkbox', { name: 'Choose pc-0101.example.com' }).check();
@@ -1941,33 +1947,173 @@ test('discovery status: a skipped domain controller has a line of its own under 
   await expect(dc).toContainText('port 636 is closed');
 });
 
-test('discovered: the row actions stay visible - no sideways overflow at 1280 px, a sticky actions column at 1024 px', async ({ page }) => {
-  const windows = { ...row, key: 'host:00000000-0000-0000-0000-0000000000e1', id: '00000000-0000-0000-0000-0000000000e1', push: null,
-    source: 'ad', sources: ['ad'], hostname: 'PC-0101', fqdn: 'pc-0101.example.com', mac: null, os_name: 'Windows 11 Enterprise',
-    ou: 'CN=PC-0101,OU=Workstations,OU=Department Example Long Name,OU=Units,DC=example,DC=com', kind: 'windows', kind_confidence: 'high',
-    classification: { kind: 'windows', confidence: 'high', evidence: [{ type: 'ad_os', value: 'Windows 11 Enterprise',
-      rules: [{ id: 'r1', name: 'AD: Windows client', kind: 'windows', confidence: 'high' }] }] } };
-  const neighbor = { ...windows, key: 'host:00000000-0000-0000-0000-0000000000e2', id: '00000000-0000-0000-0000-0000000000e2',
-    source: 'neighbor', sources: ['neighbor'], hostname: null, fqdn: null, os_name: null, ou: null, mac: '02a7000000e2', kind: 'linux',
-    kind_confidence: 'low', classification: null };
-  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [windows, neighbor], total: 2 }));
-  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), (route) => json(route, { credentials: [] }));
+/** Round 3 rows: a Windows PC with its OU, a Linux server at several IPv4 and IPv6 addresses, a switch, an unknown
+ * device known only by a long IPv6 address, and a computer that may be an appliance PC */
+const r3 = (n: string, extra: object) => ({ ...row, key: `host:00000000-0000-0000-0000-00000003${n}`, id: `00000000-0000-0000-0000-00000003${n}`,
+  push: null, disabled: false, stale_reasons: [], installRequest: null, unmanaged: false, unmanagedBy: null, kindSet: null, linked: [],
+  alsoKnownAs: [], conflict: null, ...extra });
+const LONG_V6 = '2001:db8:1234:5678:9abc:def0:1234:5678';
+const r3Rows = [
+  r3('0001', { kind: 'windows', hostname: 'PC-0101', fqdn: 'pc-0101.example.com', os_name: 'Windows 11 Enterprise', classification: null, eol: null,
+    ou: 'CN=PC-0101,OU=Workstations,OU=Units,DC=example,DC=com', ip: '10.0.0.101', addresses: ['10.0.0.101'], mac: null, vendor: null, sources: ['ad'] }),
+  r3('0002', { kind: 'linux', ip: '10.0.0.21', addresses: ['10.0.0.21', '2001:db8::21', '10.0.1.21', LONG_V6], ou: null, source: 'neighbor',
+    sources: ['neighbor', 'probe'], vendor: { vendor: 'Example Networks Inc.' } }),
+  r3('0003', { kind: 'switch', hostname: null, fqdn: null, os_name: null, ip: '10.0.0.2', addresses: ['10.0.0.2'], mac: '02a700000302', ou: null,
+    classification: null, eol: null, source: 'neighbor', sources: ['neighbor'], vendor: null }),
+  r3('0004', { kind: 'unknown', hostname: null, fqdn: null, os_name: null, ip: LONG_V6, addresses: [LONG_V6], mac: '02a700000304', ou: null,
+    classification: null, eol: null, source: 'neighbor', sources: ['neighbor'], vendor: { local: true } }),
+  r3('0005', { kind: 'computer', hostname: 'KIOSK-01', fqdn: 'kiosk-01.example.com', os_name: null, ip: '10.0.0.105', addresses: ['10.0.0.105'],
+    mac: null, vendor: null, ou: null, classification: null, eol: null, sources: ['ad'] }),
+];
+
+/** the text of an element line by line, as the browser broke it */
+const linesOf = (element: Element) => {
+  const out: string[] = [];
+  let top: number | null = null;
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let i = 0; i < node.textContent!.length; i += 1) {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const at = Math.round(range.getBoundingClientRect().top);
+      if (top === null || at > top + 2) { out.push(''); top = at; }
+      out[out.length - 1] += node.textContent![i];
+    }
+  }
+  return out;
+};
+
+test('discovered: IP / MAC is bounded - a full IPv6 address wraps after a ":" group, never cut; first of each family, "+N more"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: r3Rows, total: r3Rows.length }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/discovered');
-  const actions = page.getByTestId(`discovered-row-${windows.key}`).getByTestId('discovered-actions');
-  const install = actions.getByRole('button', { name: 'Install agent' });
-  await expect(install).toBeInViewport();
-  const container = page.locator('[data-slot="table-container"]');
-  const fits = await container.evaluate((element) => element.scrollWidth <= element.clientWidth);
-  expect(fits).toBe(true);
-  // no button breaks into single words: each is one line high
-  for (const button of await actions.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeLessThan(40);
-  // the neighbor row's hint is short, its long text on hover
-  await expect(page.getByTestId(`discovered-row-${neighbor.key}`).getByTestId('discovered-push-needs')).toHaveAttribute('title', /sudo -n/);
+  const server = page.getByTestId(`discovered-row-${r3Rows[1].key}`).getByTestId('discovered-address-cell');
+  await expect(server.getByTestId('discovered-address')).toHaveText(['10.0.0.21', '2001:db8::21']);
+  const more = server.getByTestId('discovered-address-more');
+  await expect(more).toHaveText('+2 more');
+  await expect(more).toHaveAttribute('title', ['10.0.0.21', '2001:db8::21', '10.0.1.21', LONG_V6].join('\n'));
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(server.getByTestId('discovered-address')).toHaveText(['10.0.0.21', '2001:db8::21', '10.0.1.21', LONG_V6]);
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  // the longest IPv6 address: two lines, the first ends with ":", nothing cut off; the column stays 10.5 rem
+  const cell = page.getByTestId(`discovered-row-${r3Rows[3].key}`).getByTestId('discovered-address-cell');
+  const lines = await cell.getByTestId('discovered-address').evaluate(linesOf);
+  expect(lines.join('')).toBe(LONG_V6);
+  expect(lines).toHaveLength(2);
+  expect(lines[0].endsWith(':')).toBe(true);
+  expect(await cell.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect((await cell.boundingBox())!.width).toBeLessThanOrEqual(10.5 * 16 + 1);
+  await expect(cell.getByTestId('discovered-mac')).toHaveText('02:a7:00:00:03:04');
+  // the same address as the device's name wraps inside the device cell
+  const name = page.getByTestId(`discovered-row-${r3Rows[3].key}`).locator('td').nth(1);
+  expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  // no OU column: the OU path is a grey line under an AD row's name; when it was first seen is on hover
+  await expect(page.getByRole('columnheader', { name: 'OU', exact: true })).toHaveCount(0);
+  const pc = page.getByTestId(`discovered-row-${r3Rows[0].key}`);
+  await expect(pc.getByTestId('discovered-ou')).toHaveText('Units/Workstations');
+  await expect(pc.getByTestId('discovered-last-seen')).toHaveAttribute('title', /^first /);
+  await expect(pc).not.toContainText('first ');
+});
+
+test('discovered: every row has the same actions - one primary button and "..." in the same place; the menu works by keyboard', async ({ page }) => {
+  const unmanaged: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: r3Rows, total: r3Rows.length }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), (route) => json(route, { credentials: [] }));
+  await page.route((url) => url.pathname.endsWith('/unmanaged'), (route) => { unmanaged.push(new URL(route.request().url()).pathname); return json(route, {}); });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/discovered');
+  const rowOf = (index: number) => page.getByTestId(`discovered-row-${r3Rows[index].key}`);
+  // agent-capable: Install agent (a Linux row without an installation account: disabled, what it needs under it);
+  // agent-less: Keep unmanaged; unknown: Set kind
+  await expect(rowOf(0).getByTestId('discovered-primary')).toHaveText('Install agent');
+  await expect(rowOf(1).getByTestId('discovered-primary').getByRole('button')).toBeDisabled();
+  await expect(rowOf(2).getByTestId('discovered-primary')).toHaveText('Keep unmanaged');
+  await expect(rowOf(3).getByTestId('discovered-primary')).toHaveText('Set kind');
+  // the same place and width on every row
+  const slots = await Promise.all(r3Rows.map(async (_, index) => ({ primary: (await rowOf(index).getByTestId('discovered-primary').boundingBox())!,
+    more: (await rowOf(index).getByTestId('discovered-more').boundingBox())! })));
+  for (const slot of slots) {
+    expect(Math.round(slot.primary.x)).toBe(Math.round(slots[0].primary.x));
+    expect(Math.round(slot.primary.width)).toBe(Math.round(slots[0].primary.width));
+    expect(Math.round(slot.more.x)).toBe(Math.round(slots[0].more.x));
+    expect(slot.primary.height).toBeLessThan(40);  // one line
+  }
+  // the rest is in "...", by keyboard: Enter opens it on its first item, Escape closes it and gives the focus back
+  const more = rowOf(4).getByRole('button', { name: 'More actions for kiosk-01.example.com' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByTestId('discovered-menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Keep as unmanaged device', 'Set kind', 'Ignore', 'Ignore similar']);
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(more).toBeFocused();
+  // a computer can be kept unmanaged too (an appliance PC)
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => unmanaged).toEqual([`/api/v1/discovered/host/${r3Rows[4].id}/unmanaged`]);
+  // 1024 px (menu open): the same rows fit without sideways scrolling, the OS is a line in the kind cell
   await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(install).toBeInViewport();  // sticky on the right edge while the other columns scroll
-  expect(await container.evaluate((element) => getComputedStyle(element).overflowX)).toBe('auto');
-  await install.click();
-  await expect(page.getByTestId('discovered-install-panel')).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Operating system', exact: true })).toHaveCount(0);
+  await expect(rowOf(0).getByTestId('discovered-os-line')).toHaveText('Windows 11 Enterprise');
+  expect(await page.locator('main').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  // read-only: no buttons and no menus, the same columns
+  await page.route((url) => url.pathname.endsWith('/api/v1/auth/me'), (route) => json(route, { ...user, is_superuser: false, roles: ['viewer'] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/auth/permissions'), (route) => json(route, { permissions: ['discovery:read'] }));
+  await page.reload();
+  await expect(rowOf(0)).toBeVisible();
+  await expect(page.getByTestId('discovered-more')).toHaveCount(0);
+  await expect(page.getByTestId('discovered-actions').getByRole('button')).toHaveCount(0);
+});
+
+test('discovered: no scroll box of its own - header and kind groups stick while the page scrolls; 200 rows, then "Load more"; fits 1920, 1280, 1024 px', async ({ page }) => {
+  const asked: string[] = [];
+  const many = Array.from({ length: 450 }, (_, index) => r3(index.toString(16).padStart(4, '0'), {
+    kind: index < 150 ? 'windows' : 'linux', hostname: `PC-${index}`, fqdn: `pc-${index}.example.com`, ip: `10.0.${index >> 8}.${index & 255}`,
+    addresses: [`10.0.${index >> 8}.${index & 255}`], mac: null, vendor: null, ou: null, classification: null, eol: null, sources: ['ad'] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = Number(query.get('offset')); const limit = Number(query.get('limit'));
+    asked.push(`${offset}+${limit}`);
+    return json(route, { rows: many.slice(offset, offset + limit), total: many.length });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/discovered');
+  const rows = page.locator('[data-testid^="discovered-row-"]');
+  await expect(rows).toHaveCount(200);
+  await expect(page.getByTestId('discovered-count')).toHaveText('200 of 450 devices shown');
+  await page.getByRole('button', { name: 'Load 200 more' }).click();
+  await expect(rows).toHaveCount(400);
+  await page.getByRole('button', { name: 'Load 50 more' }).click();
+  await expect(rows).toHaveCount(450);
+  await expect(page.getByTestId('discovered-count')).toHaveText('450 devices');
+  await expect(page.getByTestId('discovered-load-more')).toHaveCount(0);
+  expect([...new Set(asked)]).toEqual(['0+200', '200+200', '400+200']);  // never more than 200 rows per request
+  // the page scrolls, not a box in it
+  expect(await page.locator('[data-slot="table-container"]').evaluate((element) => getComputedStyle(element).overflowX)).toBe('visible');
+  const main = page.locator('main');
+  const top = (await main.boundingBox())!.y;
+  const header = page.getByRole('columnheader', { name: 'Device' });
+  // in the middle of the Windows group: the header at the top, the group's header right under it
+  await rows.nth(100).scrollIntoViewIfNeeded();
+  await main.evaluate((element) => element.scrollBy(0, 200));
+  await expect.poll(async () => Math.round((await header.boundingBox())!.y)).toBe(Math.round(top));
+  const groups = page.getByTestId('discovered-group').locator('td');
+  const headerBottom = (await header.boundingBox())!.y + (await header.boundingBox())!.height;
+  expect(Math.abs((await groups.first().boundingBox())!.y - headerBottom)).toBeLessThanOrEqual(1);
+  // in the Linux group: its header has pushed Windows' away
+  await rows.nth(300).scrollIntoViewIfNeeded();
+  await main.evaluate((element) => element.scrollBy(0, 200));
+  await expect.poll(async () => Math.round((await groups.nth(1).boundingBox())!.y)).toBe(Math.round(headerBottom));
+  await expect(groups.nth(1)).toHaveText('Linux');
+  // the whole table fits at each width: nothing scrolls sideways, the primary button is in view
+  for (const width of [1920, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await main.evaluate((element) => element.scrollTo(0, 0));
+    expect(await main.evaluate((element) => element.scrollWidth <= element.clientWidth), `${width} px`).toBe(true);
+    await expect(rows.first().getByTestId('discovered-primary')).toBeInViewport();
+  }
 });
 

@@ -80,7 +80,10 @@ probably stale, not seen recently, not a cluster name - grouped by kind, install
 then unknown devices, then the other kinds (network devices, printers, storage ...). An AD computer is therefore
 never buried behind pages of neighbor rows that were seen more recently; **Sort** switches to *Last seen first*.
 Views, filters, sort and paging run on the server (one query per page and one for the summary line), and the view
-is in the URL (`?view=stale`; the old `?stale=1` and `?ignored=1` links open those views).
+is in the URL (`?view=stale`; the old `?stale=1` and `?ignored=1` links open those views). The list shows the
+first 200 rows, then **Load 200 more** adds the next ones ("200 of 12,345 devices shown"); the API never answers
+with more than 200 rows at once, and the counts of the summary line are exact. The page scrolls as a whole (no
+scroll box inside it): the column headers and the kind's group header (*Windows*, *Storage* ...) stay on top.
 
 **Probably stale** (AD computers only - a device another method sees today is not stale) gives its reasons on the
 row: *no logon* within the source's **Stale after** days (`lastLogonTimestamp` / `pwdLastSet`), *its DNS name points
@@ -93,12 +96,22 @@ names (CNO/VCO) offer no install.
   cluster name, unknown),
   with its confidence and the rules that decided it; see [Classification](#classification). An unknown row has
   **Add rule from this**.
-- **Columns**: device, kind, operating system, address, OU, seen (by which methods, then when) and the actions. The
-  actions column stays on the right edge: at 1280 px with the menu open the table fits; in a narrower window the
-  other columns scroll sideways under it. An agent install in progress shows its state above the row's buttons.
+- **Columns**: device, kind, operating system, IP / MAC, seen and the actions. The table fits 1024 px with the
+  menu open; under 1280 px the operating system is a line in the kind cell. Each fact is shown once:
+  - **Device**: the name; for an AD computer its OU path (*Units/Workstations*, the full distinguished name on
+    hover) as a grey line; then what the other columns do not show - *seen by SRV-01 (Ethernet 3)* with the
+    reporting node linked, a MAC other than the row's, an SSH banner, other names, warnings.
+  - **IP / MAC** has a fixed width: the first IPv4 and the first IPv6 address, **+N more** for the others (all of
+    them on hover and, clicked, in the cell), then the MAC and its vendor. An IPv6 address is shown compressed and
+    breaks only after a `:` group: a full one (39 characters) is two lines, never cut off. The addresses are the
+    row's own, a cluster name's addresses, the ones its PTR records give and what the other methods saw.
+  - **Seen**: a badge per method and when it was last seen; when it was first seen is on hover.
+  - **Actions**: the same layout on every row - one primary button and **...** with the rest (see below). An agent
+    install in progress shows its state above them.
 - **Filters**: source, kind, operating system, OU, search (name, IP or MAC in any notation), within the view. The
-  filters are kept in the URL. The OU column shows the OU path (*Units/Workstations*), the full distinguished name
-  on hover; the OU filter matches any part of it.
+  filters are kept in the URL. The OU filter matches any part of the distinguished name. A whole IPv4 or IPv6
+  address is searched in its compressed form, case-insensitive (*2001:DB8:0:0::1* finds *2001:db8::1*), also
+  among a row's other addresses; a part of an IPv6 address (*2001:db8*) is searched as text, not as a MAC.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
   *ignored*.
 - **Ignore similar** on a row opens **Settings → Discovery → Ignore rules** with a new rule started from the row:
@@ -112,7 +125,12 @@ names (CNO/VCO) offer no install.
   do not stop a method from seeing the devices. The list only looks at the rules when one is enabled; with three
   rules a page of 55,000 rows takes about 0.15 s longer. API: `GET`/`POST /api/v1/discovery/ignore-rules`,
   `PUT`/`DELETE /{id}` (`discovery:read` / `discovery:manage`, changes audited).
-- **Actions per row**, by kind (each audited, each with who and when on the row):
+- **Actions per row**: one primary button in the same place and width on every row - **Install agent** for
+  kinds an agent belongs on, **Keep unmanaged** for agent-less kinds, **Set kind** for an unknown device,
+  **Restore** for an ignored one, **Provision** for a PXE row - and **...** with the rest (**Keep as unmanaged
+  device** also for a computer, e.g. an appliance PC; **Set kind**; **Ignore**; **Ignore similar**; **Delete** for
+  a PXE row). The menu works by keyboard (Enter or Space opens it, arrow keys, Escape closes it); both show only
+  what the user's permissions allow. By kind (each audited, each with who and when on the row):
   - **Windows - Install agent** (`discovery:push`): creates an enrollment token for this one computer (one use,
     valid 24 hours; stored as its digest, named after the device in Settings → Enrollment tokens) and shows its
     PowerShell one-liner once, with the ways to roll the MSI out to many computers (Group Policy, ConfigMgr,
@@ -246,8 +264,9 @@ one-liners once).
 `GET /api/v1/discovered/export` with the same query parameters, or `keys=host:<uuid>,...` for chosen rows
 (`discovery:read`). One line per device with
 key, origin, sources, kind and confidence, host name, FQDN, IP, MAC, MAC vendor, OS (reported and detected), OS
-end of life, OU, first/last seen, last logon, stale, ignored (and by which rule), PXE manufacturer/model and the
-push state - no evidence details. The file is UTF-8 with a BOM and CRLF line ends (Excel opens it right); a cell
+end of life, OU, first/last seen, last logon, stale, ignored (and by which rule), PXE manufacturer/model, the
+push state and, last, `addresses` (every address of the row, space-separated, IPv6 compressed) - no evidence
+details. The file is UTF-8 with a BOM and CRLF line ends (Excel opens it right); a cell
 that a spreadsheet would run as a formula starts with an apostrophe. The rows are streamed from a database cursor
 in batches of 2,000, so memory stays flat: 55,000 rows (11 MB) took 17 s on the load-test stack. Each export is
 in the audit log with its filters (an export of data that can be personal), never with its rows. For other tools

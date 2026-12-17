@@ -8626,7 +8626,8 @@
       "pushNeeds": "El envío por SSH necesita una cuenta de instalación (un inicio de sesión SSH que pueda ejecutar sudo -n; recomendado: un usuario propio con una línea en sudoers), el puerto 22 y curl, jq y bc en el dispositivo.",
       "pushNeedsShort": "Aún no hay cuenta de instalación",
       "addAccount": "Añadir una cuenta",
-      "docs": "Qué necesita"
+      "docs": "Qué necesita",
+      "keepUnmanagedShort": "No administrar"
     },
     "missedProbe": "Sin ver desde {date} ({n} sondeos sin respuesta).",
     "missedNeighbor": "Sin ver desde {date} (sus vecinos informan sin él desde hace {days} días).",
@@ -8660,7 +8661,13 @@
       "ptr": "{named} de {total} con nombre",
       "adDns": "{ok} de {total} nombres resueltos",
       "ssh": "{banner} de {total} enviaron un banner SSH"
-    }
+    },
+    "addressesMore": "+{n} más",
+    "addressesFewer": "mostrar menos",
+    "moreActions": "Más acciones para {name}",
+    "otherMac": "MAC {mac}",
+    "countShown": "{shown} de {count} dispositivos mostrados",
+    "loadMore": "Cargar {n} más"
   },
   "enrollment": {
     "title": "Tokens de inscripción",

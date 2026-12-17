@@ -8626,7 +8626,8 @@
       "pushNeeds": "SSH push needs an installation account (an SSH login that can run sudo -n, recommended: a dedicated user with one sudoers line), port 22 and curl, jq, bc on the device.",
       "pushNeedsShort": "No installation account yet",
       "addAccount": "Add an account",
-      "docs": "What it needs"
+      "docs": "What it needs",
+      "keepUnmanagedShort": "Keep unmanaged"
     },
     "missedProbe": "Not seen since {date} (missed {n} probes).",
     "missedNeighbor": "Not seen since {date} (its neighbors have reported without it for {days} days).",
@@ -8660,7 +8661,13 @@
       "ptr": "{named} of {total} named",
       "adDns": "{ok} of {total} names resolved",
       "ssh": "{banner} of {total} sent an SSH banner"
-    }
+    },
+    "addressesMore": "+{n} more",
+    "addressesFewer": "show less",
+    "moreActions": "More actions for {name}",
+    "otherMac": "MAC {mac}",
+    "countShown": "{shown} of {count} devices shown",
+    "loadMore": "Load {n} more"
   },
   "enrollment": {
     "title": "Enrollment tokens",

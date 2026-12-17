@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDate } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
+import { formatMac } from "@/components/discovery/address-cell";
 
 /** What another discovery method saw of the same device (the API's `linked`) */
 export type LinkedRow = { source: string; id: string; ip: string | null; mac: string | null; lastSeen: string;
@@ -16,23 +17,24 @@ export type AddressConflict = { ip: string; owner?: { kind: "ad" | "node"; id: s
 /** A failover cluster name's address (discovery_names): the node that reports it now, if any agent does */
 export type ClusterHost = { ip: string; node: { id: string; name: string | null } | null };
 
-const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
 /** a discovered row by its UUID (the list filtered to that row); a node by its UUID */
 const rowHref = (id: string) => `/discovered?row=${encodeURIComponent(id)}`;
 const nodeHref = (id: string) => `/nodes/${encodeURIComponent(id)}`;
 
 /**
  * Under a row's name: the PTR names it is also known as (the weakest name, never the row's name when it has a
- * stronger one), a shared address with the other computer accounts on it, and per method what it saw - "seen by
- * SRV-01 (Ethernet)" with the reporting node linked by its UUID. A failover cluster name's addresses float: each
+ * stronger one), a shared address with the other computer accounts on it, and per method only what the other columns
+ * do not show: "seen by SRV-01 (Ethernet)" with the reporting node linked by its UUID, a MAC other than the row's,
+ * an SSH banner. The addresses are in the IP / MAC column, the methods in Seen. A failover cluster name's addresses float: each
  * says which node holds it now ("currently on SRV-01"), never a conflict.
  */
-export function RowNames({ alsoKnownAs, alsoAt = [], conflict, clusterHosts = [], linked, lastLogon, source }: { alsoKnownAs: string[];
-  alsoAt?: string[]; conflict: AddressConflict | null; clusterHosts?: ClusterHost[]; linked: LinkedRow[]; lastLogon: string | null;
-  source: string }) {
+export function RowNames({ alsoKnownAs, alsoAt = [], conflict, clusterHosts = [], linked, lastLogon, source, mac = null }: {
+  alsoKnownAs: string[]; alsoAt?: string[]; conflict: AddressConflict | null; clusterHosts?: ClusterHost[]; linked: LinkedRow[];
+  lastLogon: string | null; source: string; mac?: string | null }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
-  const others = linked.filter((item) => item.source !== source || item.source === "neighbor");
+  const others = linked.filter((item) => (item.source !== source || item.source === "neighbor")
+    && (item.reportingNodeId || (item.mac && item.mac !== mac) || item.banner));
   return (
     <div className="space-y-0.5 font-normal text-xs text-muted-foreground">
       {alsoKnownAs.length > 0 && <div data-testid="discovered-aka">{d("alsoKnownAs", { names: alsoKnownAs.join(", ") })}</div>}
@@ -53,12 +55,12 @@ export function RowNames({ alsoKnownAs, alsoAt = [], conflict, clusterHosts = []
             <Link className="underline hover:text-foreground" href={rowHref(other.id)}>{other.name ?? other.id}</Link></span>)}</StateText></div>)}
       {others.map((item) => (
         <div key={item.id} data-testid="discovered-linked">
-          <span className="font-medium">{d(`sources.${item.source}`)}:</span>{" "}
-          {[item.ip, item.mac && formatMac(item.mac)].filter(Boolean).join(", ")}
-          {item.reportingNodeId && <>{" - "}{d("seenBy")}{" "}
+          {item.reportingNodeId && <>{d("seenBy")}{" "}
             <Link className="underline hover:text-foreground" href={nodeHref(item.reportingNodeId)}>{item.reportingNode ?? item.reportingNodeId}</Link>
             {item.interface && ` (${item.interface})`}</>}
-          {item.banner && <span className="break-all"> - {item.banner}</span>}
+          {item.mac && item.mac !== mac && <>{item.reportingNodeId && ", "}{d("otherMac", { mac: formatMac(item.mac) })}</>}
+          {item.banner && <span className="break-all">{(item.reportingNodeId || (item.mac && item.mac !== mac)) && " - "}
+            {d("evidence.banner", { banner: item.banner })}</span>}
         </div>
       ))}
     </div>

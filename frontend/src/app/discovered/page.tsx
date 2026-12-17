@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -30,10 +30,12 @@ import { BulkBar, InstallPanel, PushPrerequisites, RowDecisions, UNMANAGED_KINDS
 import { ConfidenceInfo, ConfidenceLegend, KIND_HINTS } from "@/components/discovery/confidence";
 import { MissInfo, type MissSettings } from "@/components/discovery/miss-settings-block";
 import { RowNames, type AddressConflict, type ClusterHost, type LinkedRow } from "@/components/discovery/row-names";
+import { AddressCell, formatMac } from "@/components/discovery/address-cell";
+import { PRIMARY, RowActions, type RowMenuItem } from "@/components/discovery/row-menu";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
-  hostname: string | null; fqdn: string | null; ip: string | null; mac: string | null;
+  hostname: string | null; fqdn: string | null; ip: string | null; mac: string | null; addresses?: string[];
   os_name: string | null; ou: string | null; first_seen: string | null; last_seen: string;
   last_logon: string | null; stale: boolean; ignored: boolean; pxe_status: string | null;
   manufacturer: string | null; model: string | null;
@@ -65,7 +67,8 @@ const CONFIDENCE_TONE: Record<string, string> = { high: "text-green-600 dark:tex
   low: "text-muted-foreground" };
 type Account = { id: string; name: string; kind: string; username?: string; scope?: string | null };
 
-const PAGE = 50;
+/** rows per request: the first 200, then "Load 200 more" (the API never returns every row; the counts are exact) */
+const PAGE = 200;
 const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
 /** The list's views, in the summary line's order (discovered.VIEWS on the server) */
 const VIEWS = ["needs_action", "requested", "unmanaged", "not_seen", "stale", "disabled", "cluster", "ignored", "all"] as const;
@@ -89,9 +92,6 @@ const ignoreHref = (row: { id: string; ip: string | null; kind: string | null; s
   query.set("source", row.source);
   return `/settings/discovery/ignore?${query}`;
 };
-
-/** aabbccddeeff -> aa:bb:cc:dd:ee:ff (both tables' notations end up the same) */
-const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
 
 /** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list.
  * Before the views, "stale=1" and "ignored=1" were checkboxes: they open those views. */
@@ -126,11 +126,24 @@ function filterParams(filters: Filters, extra: Record<string, string> = {}): URL
  * configuration: the methods, accounts and switches are in Settings -> Discovery.
  */
 /**
- * The actions column stays visible: sticky on the right edge of the table's scroll area, with its own background
- * and a line on its left, and wide enough that a button never breaks into single words. The table scrolls
- * sideways (the shared Table's overflow-x-auto) when the other columns need more room than the window has.
+ * The list has no scroll box of its own: the page scrolls, the column headers and the kind group headers stick to
+ * the top. The columns fit 1024 px with the menu open (under 1280 px the OS is a line in the kind cell, useWide); IP / MAC
+ * and the actions have a fixed width, the device takes what is left. Should a window still be too narrow, the page
+ * scrolls sideways and the actions stay on its right edge.
  */
-const ACTIONS_COLUMN = "sticky right-0 z-10 min-w-[11rem] w-[14rem] max-w-[14rem] whitespace-normal bg-background shadow-[inset_1px_0_0_var(--border)]";
+const ACTIONS_COLUMN = "sticky right-0 w-[10.25rem] min-w-[10.25rem] whitespace-normal bg-background shadow-[inset_1px_0_0_var(--border)]";
+/** a full IPv6 address is two lines of 20 characters here (Address breaks only after a ":") */
+const ADDRESS_COLUMN = "w-[10.5rem] min-w-[10.5rem] max-w-[10.5rem] whitespace-normal";
+const HEAD = "sticky top-0 z-20 bg-background shadow-[inset_0_-1px_0_var(--border)]";
+
+/** 1280 px and wider: the OS has its own column; narrower, it is a line in the kind cell (rendered once, not hidden by CSS) */
+const WIDE = "(min-width: 1280px)";
+const onWide = (change: () => void) => {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+};
+const useWide = () => useSyncExternalStore(onWide, () => window.matchMedia(WIDE).matches, () => true);
 
 export default function DiscoveredPage() {
   return <Suspense fallback={null}><DiscoveredList /></Suspense>;
@@ -145,10 +158,23 @@ function DiscoveredList() {
   const params = useSearchParams();
   const canPush = hasPermission("discovery:push");
   const canWrite = hasPermission("discovery:manage");
+  const wide = useWide();
+  // the group headers stick right under the column headers, whose height depends on the window (a header can wrap)
+  const [headHeight, setHeadHeight] = useState(32);
+  const headObserver = useRef<ResizeObserver | null>(null);
+  const headRef = useCallback((head: HTMLTableSectionElement | null) => {
+    headObserver.current?.disconnect();
+    if (!head) return;
+    headObserver.current = new ResizeObserver(() => setHeadHeight(head.getBoundingClientRect().height));
+    headObserver.current.observe(head);
+  }, []);
   const filters = useMemo(() => readFilters(new URLSearchParams(params.toString())), [params]);
   const [rows, setRows] = useState<Loaded<DiscoveredRow[]>>(LOADING);
   const [total, setTotal] = useState(0);
-  const [offset, setOffset] = useState(0);
+  // how many pages are loaded: a reload (after an action) refreshes them all, in order, so the place in the list stays
+  const pages = useRef(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -168,18 +194,48 @@ function DiscoveredList() {
     setExporting(false);
   };
 
-  const query = filterParams(filters, { limit: String(PAGE), offset: String(offset) }).toString();
+  const query = filterParams(filters).toString();
+  const page = (offset: number) => load(`/discovered?${query}&limit=${PAGE}&offset=${offset}`,
+    (r: { rows: DiscoveredRow[]; total: number }) => r);
   useEffect(() => {
     let current = true;
-    void load(`/discovered?${query}`, (r: { rows: DiscoveredRow[]; total: number }) => r).then((found) => {
-      if (!current) return;
-      setRows({ data: found.data?.rows ?? null, error: found.error });
-      setTotal(found.data?.total ?? 0);
-    });
+    void (async () => {
+      const list: DiscoveredRow[] = [];
+      let count = 0;
+      for (let index = 0; index < pages.current; index += 1) {
+        const found = await page(index * PAGE);
+        if (!current) return;
+        if (!found.data) {
+          if (index === 0) { setRows({ data: null, error: found.error }); setTotal(0); return; }
+          break;
+        }
+        list.push(...found.data.rows.filter((row) => !list.some((other) => other.key === row.key)));
+        count = found.data.total;
+        if (found.data.rows.length < PAGE) break;
+      }
+      pages.current = Math.max(1, Math.ceil(list.length / PAGE));
+      setRows({ data: list, error: null });
+      setTotal(count);
+    })();
     void load("/discovered/summary", (r: Summary) => r).then((found) => { if (current) setSummary(found.data); });
     void load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods).then((found) => { if (current) setMethods(found.data ?? []); });
     return () => { current = false; };
+    // page() reads the same query; listing it would refetch on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, version]);
+  const shown = rows.data?.length ?? 0;
+  const loadMore = async () => {
+    setLoadingMore(true);
+    setMoreError(null);
+    const found = await page(shown);
+    setLoadingMore(false);
+    if (!found.data) { setMoreError(found.error); return; }
+    const next = found.data;
+    setRows((list) => ({ data: [...(list.data ?? []), ...next.rows.filter((row) => !list.data?.some((other) => other.key === row.key))],
+      error: null }));
+    setTotal(next.total);
+    pages.current += 1;
+  };
 
   const readAccounts = () => load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"));
   const loadAccounts = async () => setAccounts((await readAccounts()).data ?? []);
@@ -196,7 +252,7 @@ function DiscoveredList() {
 
   const update = (change: Partial<Filters>) => {
     const next = { ...filters, ...change };
-    setOffset(0);
+    pages.current = 1;
     setChosen([]);
     const url = new URLSearchParams();
     if (next.view !== "needs_action") url.set("view", next.view);
@@ -268,6 +324,48 @@ function DiscoveredList() {
     else if (ssh?.status === "closed") lines.push(d("evidence.closed"));
     return [...lines, ...fpLines];
   };
+  // Every row has the same actions layout: one primary button (install an agent where one belongs, keep an agent-less
+  // device as unmanaged, set the kind of an unknown one, show an ignored row again, provision a PXE row), the rest in "...".
+  const agentless = (row: DiscoveredRow) => UNMANAGED_KINDS.includes(row.kind ?? "");
+  const canKeepUnmanaged = (row: DiscoveredRow) => canWrite && row.origin === "host" && !row.unmanaged && !row.ignored;
+  const primaryOf = (row: DiscoveredRow) => {
+    if (canWrite && row.ignored && !row.ignored_rule)
+      return <Button size="sm" variant="outline" className={PRIMARY} onClick={() => void ignore(row)}>{d("restore")}</Button>;
+    if (row.origin === "pxe")
+      return canWrite && row.pxe_status === "discovered"
+        ? <Button size="sm" className={PRIMARY} onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button> : null;
+    if (canInstallWindows(row))
+      return <Button size="sm" className={PRIMARY} aria-expanded={installing === row.key}
+        onClick={() => setInstalling(installing === row.key ? null : row.key)}>{d("install")}</Button>;
+    if (canInstall(row)) return choosing === row.key
+      ? <select aria-label={d("installWith")} className={`${SELECT_FIELD} h-8 w-full text-xs`} defaultValue=""
+          onChange={(ev) => ev.target.value && void install(row, ev.target.value)}>
+          <option value="">{d("installWith")}</option>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      : <Button size="sm" className={PRIMARY} onClick={() => startInstall(row)}>{d("install")}</Button>;
+    // a Linux row without an installation account: the button says it cannot yet, the line under it what it needs
+    if (canPushRow(row)) return <Button size="sm" className={PRIMARY} disabled title={d("actions.pushNeeds")}>{d("install")}</Button>;
+    if (agentless(row) && canKeepUnmanaged(row))
+      return <Button size="sm" variant="outline" className={PRIMARY} title={d("actions.keepUnmanaged")}
+        onClick={() => void keepUnmanaged(row)}>{d("actions.keepUnmanagedShort")}</Button>;
+    if (canWrite && row.origin === "host" && !row.ignored && (row.kind ?? "unknown") === "unknown")
+      return <Button size="sm" variant="outline" className={PRIMARY} asChild><Link href={setKindHref(row)}>{d("actions.setKind")}</Link></Button>;
+    return null;
+  };
+  const menuOf = (row: DiscoveredRow): RowMenuItem[] => {
+    if (!canWrite) return [];
+    const items: RowMenuItem[] = [];
+    // a computer can be kept unmanaged too (an appliance PC); for agent-less kinds it is the primary button
+    if (canKeepUnmanaged(row) && !agentless(row)) items.push({ label: d("actions.keepUnmanaged"), onSelect: () => void keepUnmanaged(row),
+      testId: "discovered-menu-unmanaged" });
+    if (row.origin === "host" && !row.ignored && (row.kind ?? "unknown") !== "unknown")
+      items.push({ label: d("actions.setKind"), href: setKindHref(row), testId: "discovered-menu-kind" });
+    if (!row.ignored) items.push({ label: d("ignore"), onSelect: () => void ignore(row), testId: "discovered-menu-ignore" });
+    if (!row.ignored && row.origin === "host") items.push({ label: d("ignoreSimilar"), href: ignoreHref(row), testId: "discovered-ignore-similar" });
+    if (row.origin === "pxe") items.push({ label: t("common.delete"), onSelect: () => void remove(row), danger: true, testId: "discovered-menu-delete" });
+    return items;
+  };
   const filtered = FILTER_KEYS.some((key) => filters[key]);
   const grouped = filters.sort === "kind";
 
@@ -316,33 +414,38 @@ function DiscoveredList() {
       <MethodFailures list={methods} />
       {canWrite && <BulkBar keys={chosen} onClear={() => setChosen([])} onDone={reload} />}
       <LoadedList list={rows} empty={filtered || filters.view !== "needs_action" ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
-        <Table>
-          <TableHeader><TableRow>
-            {canWrite && <TableHead className="w-8"><input type="checkbox" aria-label={d("actions.chooseAll")}
+        <Table pageScroll>
+          <TableHeader ref={headRef}><TableRow>
+            {canWrite && <TableHead className={`${HEAD} w-8`}><input type="checkbox" aria-label={d("actions.chooseAll")}
               data-testid="discovered-choose-all"
               checked={items.length > 0 && items.every((row) => chosen.includes(row.key))}
               onChange={(ev) => setChosen(ev.target.checked ? items.map((row) => row.key) : [])} /></TableHead>}
-            <TableHead>{d("device")}</TableHead><TableHead>{d("kind")}</TableHead>
-            <TableHead className="whitespace-normal">{d("os")}</TableHead><TableHead>{d("address")}</TableHead><TableHead>{d("ou")}</TableHead>
-            <TableHead>{d("seen")}</TableHead>
-            <TableHead className={ACTIONS_COLUMN}><span className="sr-only">{t("common.actions")}</span></TableHead>
+            <TableHead className={HEAD}>{d("device")}</TableHead><TableHead className={HEAD}>{d("kind")}</TableHead>
+            {wide && <TableHead className={`${HEAD} whitespace-normal`}>{d("os")}</TableHead>}
+            <TableHead className={`${HEAD} ${ADDRESS_COLUMN}`}>{d("address")}</TableHead>
+            <TableHead className={`${HEAD} w-[7rem]`}>{d("seen")}</TableHead>
+            <TableHead className={`${HEAD} ${ACTIONS_COLUMN} z-30`}><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {items.map((row, index) => (
               <Fragment key={row.key}>
+                {/* the kind's group header sticks under the column headers until the next group pushes it away */}
                 {grouped && (index === 0 || (items[index - 1].kind ?? "unknown") !== (row.kind ?? "unknown")) && (
-                  <TableRow className="bg-muted/40 hover:bg-muted/40" data-testid="discovered-group">
-                    <TableCell colSpan={canWrite ? 8 : 7} className="py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <TableRow className="hover:bg-transparent" data-testid="discovered-group">
+                    <TableCell colSpan={(canWrite ? 6 : 5) + (wide ? 1 : 0)} style={{ top: headHeight }}
+                      className="sticky z-10 bg-muted py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {d(`kinds.${row.kind ?? "unknown"}`)}</TableCell>
                   </TableRow>)}
               <TableRow data-testid={`discovered-row-${row.key}`}>
                 {canWrite && <TableCell><input type="checkbox" aria-label={d("actions.choose", { name: name(row) })}
                   checked={chosen.includes(row.key)} onChange={(ev) => choose(row.key, ev.target.checked)} /></TableCell>}
-                {/* notes under the name (stale reasons, address conflicts, what each method saw) wrap instead of widening the table */}
-                <TableCell className="min-w-[12rem] max-w-[24rem] whitespace-normal font-medium">{name(row)}
+                {/* notes under the name (OU, stale reasons, address conflicts, what each method saw) wrap instead of widening the table */}
+                <TableCell className="min-w-[9rem] whitespace-normal font-medium [overflow-wrap:anywhere]">{name(row)}
                   {row.disabled && <span className="ml-2 text-xs" data-testid="discovered-disabled"><StateText tone="warn">{d("disabledInAd")}</StateText></span>}
                   {row.ignored && <span className="ml-2 text-xs text-muted-foreground" data-testid="discovered-ignored">
                     {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
+                  {/* an AD row's OU path (the full DN on hover): one grey line instead of a mostly empty column */}
+                  {row.ou && <div className="text-xs font-normal text-muted-foreground" title={row.ou} data-testid="discovered-ou">{ouPath(row.ou)}</div>}
                   {row.stale && row.stale_reasons?.length > 0 && <div className="text-xs font-normal" data-testid="discovered-stale">
                     <StateText tone="warn">{d("probablyStale", { reasons: row.stale_reasons.map((r) => d(`staleReason.${r}`)).join(", ") })}</StateText>
                     {" "}<button type="button" className="underline hover:text-foreground" aria-expanded={reviewing === row.key}
@@ -371,20 +474,16 @@ function DiscoveredList() {
                   <RowDecisions rowId={row.id} install={row.installRequest ?? null} unmanaged={row.unmanagedBy ?? null}
                     kindSet={row.kindSet ?? null} canPush={canPush} canWrite={canWrite} onChanged={reload} />
                   <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} clusterHosts={row.clusterHosts ?? []} alsoAt={row.alsoAt ?? []} linked={row.linked ?? []}
-                    lastLogon={row.last_logon} source={row.source} />
+                    lastLogon={row.last_logon} source={row.source} mac={row.mac} />
                 </TableCell>
-                <TableCell className="max-w-64 whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} /></TableCell>
-                <TableCell className="min-w-[6rem] max-w-28 whitespace-normal">{row.os_name || (row.classification?.os
-                  ? [row.classification.os.name, row.classification.os.release].filter(Boolean).join(" ")
-                  : <span className="text-muted-foreground">-</span>)}
-                  {row.eol && <div><EolLine eol={row.eol} /></div>}</TableCell>
-                <TableCell className="font-mono text-xs">{row.ip || "-"}{row.mac && <div>{formatMac(row.mac)}</div>}
-                  {row.vendor && <div className="font-sans text-muted-foreground" data-testid="discovered-vendor">
-                    {row.vendor.local ? d("localMac") : row.vendor.vendor}</div>}</TableCell>
-                <TableCell className="max-w-32 truncate" title={row.ou || ""} data-testid="discovered-ou">
-                  {row.ou ? ouPath(row.ou) : <span className="text-muted-foreground">-</span>}</TableCell>
-                {/* seen: by which methods (badges), then when */}
-                <TableCell className="text-xs">
+                <TableCell className="whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} />
+                  {/* under 1280 px the OS column is folded into this cell */}
+                  {!wide && <div className="mt-1 text-xs" data-testid="discovered-os-line"><OsText row={row} /></div>}</TableCell>
+                {wide && <TableCell className="min-w-[6rem] max-w-36 whitespace-normal" data-testid="discovered-os"><OsText row={row} /></TableCell>}
+                <TableCell className={ADDRESS_COLUMN} data-testid="discovered-address-cell">
+                  <AddressCell addresses={row.addresses ?? (row.ip ? [row.ip] : [])} mac={row.mac} vendor={row.vendor} /></TableCell>
+                {/* seen: by which methods (badges), then when; when it was first seen on hover */}
+                <TableCell className="w-[7rem] whitespace-normal text-xs">
                   <div className="mb-1 flex flex-wrap gap-1">
                     {(row.sources?.length ? row.sources : [row.source]).map((s) => (
                       <span key={s} className="rounded-full border px-2 py-0.5" data-testid="discovered-source-badge">
@@ -392,33 +491,15 @@ function DiscoveredList() {
                     ))}
                   </div>
                   {row.pxe_status && <div className="text-muted-foreground">{t(`discoveredPage.status.${row.pxe_status}`)}</div>}
-                  <div>{d("lastSeen", { date: formatDate(row.last_seen) })}</div>
-                  {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}
+                  <div data-testid="discovered-last-seen" title={row.first_seen ? d("firstSeen", { date: formatDate(row.first_seen) }) : undefined}>
+                    {d("lastSeen", { date: formatDate(row.last_seen) })}</div>
                 </TableCell>
-                <TableCell className={`${ACTIONS_COLUMN} text-right`} data-testid="discovered-actions">
-                  {/* the agent install state of this device, next to the buttons that start one */}
+                {/* above the other cells when the page scrolls sideways, below the stuck group header */}
+                <TableCell className={`${ACTIONS_COLUMN} z-[1]`} data-testid="discovered-actions">
+                  {/* the agent install state of this device, above the buttons that start one */}
                   {row.push && <div className="mb-1 text-left text-xs" data-testid="discovered-push-state">
                     <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} /></div>}
-                  <div className="flex flex-wrap justify-end gap-2 [&>*]:whitespace-nowrap">
-                    {canInstallWindows(row) && installing !== row.key &&
-                      <Button size="sm" onClick={() => setInstalling(row.key)}>{d("install")}</Button>}
-                    {canInstall(row) && (choosing === row.key
-                      ? <InstallChooser host={name(row)} accounts={accounts} onCancel={() => setChoosing(null)}
-                          onInstall={(accountId) => void install(row, accountId)} />
-                      : <Button size="sm" onClick={() => startInstall(row)}>{d("install")}</Button>)}
-                    {canWrite && row.origin === "host" && !row.unmanaged && !row.ignored && UNMANAGED_KINDS.includes(row.kind ?? "") &&
-                      <Button size="sm" variant="outline" onClick={() => void keepUnmanaged(row)}>{d("actions.keepUnmanaged")}</Button>}
-                    {canWrite && row.origin === "host" && !row.ignored && (row.kind ?? "unknown") === "unknown" &&
-                      <Button size="sm" variant="outline" asChild><Link href={setKindHref(row)}>{d("actions.setKind")}</Link></Button>}
-                    {canWrite && row.origin === "pxe" && row.pxe_status === "discovered" &&
-                      <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
-                    {canWrite && !row.ignored_rule && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
-                      {row.ignored ? d("restore") : d("ignore")}</Button>}
-                    {canWrite && !row.ignored && row.origin === "host" && <Button size="sm" variant="ghost" asChild>
-                      <Link href={ignoreHref(row)} data-testid="discovered-ignore-similar">{d("ignoreSimilar")}</Link></Button>}
-                    {canWrite && row.origin === "pxe" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
-                      onClick={() => void remove(row)}>{t("common.delete")}</Button>}
-                  </div>
+                  <RowActions name={String(name(row))} primary={primaryOf(row)} items={menuOf(row)} />
                   {canPushRow(row) && accounts.length === 0 && <PushPrerequisites />}
                   {installing === row.key && <InstallPanel rowId={row.id} onDone={() => { setInstalling(null); reload(); }} />}
                 </TableCell>
@@ -428,15 +509,12 @@ function DiscoveredList() {
           </TableBody>
         </Table>
       )}</LoadedList>
-      {(() => {
-        const row = choosing ? (rows.data ?? []).find((r) => r.key === choosing) : undefined;
-        return row && <InstallDialog hosts={[{ id: row.id, name: name(row), ip: row.ip, mac: row.mac }]} accounts={accounts}
-          onClose={() => setChoosing(null)} onDone={reload} />;
-      })()}
-      <div className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground" data-testid="discovered-count">{d(countKey("count", total), { count: formatNumber(total) })}</span>
-        <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t("discovery.previous")}</Button>
-        <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>{t("discovery.next")}</Button>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground" data-testid="discovered-count">{shown < total
+          ? d("countShown", { shown: formatNumber(shown), count: formatNumber(total) }) : d("count", { count: formatNumber(total) })}</span>
+        {shown < total && <Button size="sm" variant="outline" disabled={loadingMore} data-testid="discovered-load-more"
+          onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : d("loadMore", { n: formatNumber(Math.min(PAGE, total - shown)) })}</Button>}
+        {moreError && <span role="alert"><StateText tone="bad">{moreError}</StateText></span>}
       </div>
     </div>
   );
@@ -488,7 +566,7 @@ function KindCell({ row }: { row: DiscoveredRow }) {
   const raw = c.evidence.find((e) => ["ssh_banner", "http_title", "snmp_descr", "redfish", "tls_subject"].includes(e.type)) ?? c.evidence[0];
   return (
     // wide enough that a written-out kind ("Computer (PC or notebook)") is not broken after every word
-    <div className="min-w-[8rem] max-w-[12rem] space-y-1 text-xs">
+    <div className="min-w-[7rem] max-w-[12rem] space-y-1 text-xs">
       <div className="text-sm"><span className="font-medium">{d(`kinds.${kind}`)}</span>{" "}
         {row.kindSet ? <span className="text-muted-foreground">{d("setByHand")}</span>
           : <ConfidenceInfo kind={kind} confidence={c.confidence} deciding={deciding} toneClass={CONFIDENCE_TONE[c.confidence] ?? ""}
@@ -507,4 +585,12 @@ function KindCell({ row }: { row: DiscoveredRow }) {
           {d("addRule")}</Link>)}
     </div>
   );
+}
+
+/** The operating system: AD's, else what the classification found; its end of life under it */
+function OsText({ row }: { row: DiscoveredRow }) {
+  return <>{row.os_name || (row.classification?.os
+    ? [row.classification.os.name, row.classification.os.release].filter(Boolean).join(" ")
+    : <span className="text-muted-foreground">-</span>)}
+    {row.eol && <div><EolLine eol={row.eol} /></div>}</>;
 }
