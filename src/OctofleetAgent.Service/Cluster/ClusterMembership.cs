@@ -53,13 +53,17 @@ public sealed class ClusterReport
     /// null when not read</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ClusterInventoryReport? Inventory { get; set; }
+    /// <summary>This node's own values for the run's checks (memory, VMs, PowerShell lockdown): stored per node</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NodeLocalReport? Local { get; set; }
 }
 
 /// <summary>The cluster run protocol of this agent, reported with the membership</summary>
 public static class ClusterRunProtocol
 {
-    /// <summary>1: pretend runs (cluster_pretend)</summary>
-    public const int Version = 1;
+    /// <summary>1: pretend runs (cluster_pretend); 2: with the node's own values (memory, VMs, PowerShell lockdown), possible
+    /// owners and status codes</summary>
+    public const int Version = 2;
 }
 
 /// <summary>

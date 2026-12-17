@@ -166,15 +166,28 @@ Assert(csv is { OwnerNode: "S2N2", StateName: "Online", FaultStateName: "No faul
 Assert(((List<ClusterRoleItem>)sd.Parts["roles"].Items!).Single() is { TypeName: "Virtual machine", PreferredOwners.Count: 0 },
     "a VM role without preferred owners: an empty list, not unknown");
 
-// without the documented-only names: the undocumented code shown as hex; maintenance from OperationalDetails
+// without the class definition's names: the code shown as hex, and still counted as maintenance - decisions go by the
+// codes (0xD011 starting, 0xD012 in, 0xD013 stopping), never by names, which a machine may give in its own language
 var noNames = ClusterInventory.Build(s2d with { StatusNames = null });
 var group3 = ((List<StorageNodeDisks>)noNames.Parts["disks"].Items!)[2];
-Assert(group3.Disks[0].OperationalStatus.SequenceEqual(new[] { "0xD012" }) && group3.Maintenance == 0,
-    "without the class definition: the code as hex, not counted as maintenance (unknown, not guessed)");
+Assert(group3.Disks[0].OperationalStatus.SequenceEqual(new[] { "0xD012" }) && group3.Maintenance == 4 && group3.InMaintenance == 4,
+    "without the class definition: the code as hex, counted as maintenance by its code");
+var localized = ClusterInventory.Build(s2d with { StatusNames = new Dictionary<string, IReadOnlyDictionary<int, string>>
+{
+    ["MSFT_PhysicalDisk.OperationalStatus"] = new Dictionary<int, string> { [2] = "OK", [0xD012] = "Im Wartungsmodus" },
+} });
+Assert(((List<StorageNodeDisks>)localized.Parts["disks"].Items!)[2] is { Maintenance: 4, InMaintenance: 4 }
+       && ((List<StorageNodeDisks>)localized.Parts["disks"].Items!)[0].Disks.All(d => d.Ok),
+    "a German status name changes nothing: maintenance and OK by the codes");
 var withDetails = disks.Select(d => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(d, StringComparer.OrdinalIgnoreCase)).ToList();
-((Dictionary<string, object?>)withDetails[8])["OperationalDetails"] = new[] { "In Maintenance Mode" };
+((Dictionary<string, object?>)withDetails[0])["OperationalDetails"] = new[] { "In Maintenance Mode" };
 var details = ClusterInventory.Build(s2d with { StatusNames = null, PhysicalDisks = new WmiRows(withDetails, null, 1) });
-Assert(((List<StorageNodeDisks>)details.Parts["disks"].Items!)[2].Maintenance == 1, "maintenance from OperationalDetails");
+Assert(((List<StorageNodeDisks>)details.Parts["disks"].Items!)[0].Maintenance == 0, "OperationalDetails text decides nothing");
+var starting = disks.Select(d => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(d, StringComparer.OrdinalIgnoreCase)).ToList();
+foreach (var i in new[] { 8, 9 })
+    ((Dictionary<string, object?>)starting[i])["OperationalStatus"] = new ushort[] { 0xD011 };
+var half = ((List<StorageNodeDisks>)ClusterInventory.Build(s2d with { PhysicalDisks = new WmiRows(starting, null, 1) }).Parts["disks"].Items!)[2];
+Assert(half is { Maintenance: 4, InMaintenance: 2 }, "two disks still starting maintenance: in maintenance for 'none', not for 'all'");
 
 // disks per node unknown (association failed): one group without a node and a note
 var noLinks = ClusterInventory.Build(s2d with { NodeDisks = WmiRows.Failed("Access denied") });

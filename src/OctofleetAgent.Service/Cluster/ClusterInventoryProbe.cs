@@ -60,6 +60,8 @@ public static class ClusterInventoryProbe
             Resources = Query(cluster, "SELECT * FROM MSCluster_Resource", "Name", "Type", "State", "OwnerNode", "IsClusterSharedVolume",
                 "PrivateProperties"),
             GroupResources = Query(cluster, "SELECT * FROM MSCluster_ResourceGroupToResource", "GroupComponent", "PartComponent"),
+            // the nodes each resource may run on: a role goes back to a node only when all its resources may run there
+            PossibleOwners = Query(cluster, "SELECT * FROM MSCluster_ResourceToPossibleOwner", "GroupComponent", "PartComponent"),
             Csvs = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolume", "__RELPATH", "Name", "VolumeName", "FaultState", "BackupState"),
             // the CSV's resource (its owner node and state): the CSV's Name is its path, not the resource's name
             CsvResources = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolumeToResource", Refs),
@@ -127,6 +129,67 @@ public static class ClusterInventoryProbe
             watch.ElapsedMilliseconds, cpuMs, string.Join(", ", report.Parts.Select(p => $"{p.Key} {p.Value.Ms} ms")),
             failed.Count > 0 ? "; unknown: " + string.Join("; ", failed) : "");
         return report;
+    }
+
+    /// <summary>What only this node can tell (NodeLocal): its memory, its Hyper-V VMs with their memory, the PowerShell
+    /// lockdown values - WMI SELECTs and registry values only, each query with its time limit; never throws</summary>
+    public static NodeLocalReport? ReadLocal()
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+        var cimv2 = new ManagementScope(@"\\.\root\cimv2", new ConnectionOptions { Timeout = QueryTimeout });
+        var input = new NodeLocalInput
+        {
+            ReadAt = DateTimeOffset.UtcNow,
+            Os = QueryOnce(cimv2, "SELECT TotalVisibleMemorySize, FreePhysicalMemory FROM Win32_OperatingSystem", QueryTimeout,
+                new[] { "TotalVisibleMemorySize", "FreePhysicalMemory" }),
+        };
+        var virtualization = new ManagementScope(@"\\.\root\virtualization\v2", new ConnectionOptions { Timeout = QueryTimeout });
+        // Hyper-V installed: its management service exists (a registry key - no error text is ever compared)
+        bool hyperV;
+        try
+        {
+            using var vmms = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\vmms");
+            hyperV = vmms != null;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            hyperV = true;   // not known: read the VMs (a failed read is then reported, never "no VM")
+        }
+        var vms = hyperV ? QueryOnce(virtualization, "SELECT Name, ElementName, EnabledState FROM Msvm_ComputerSystem", QueryTimeout,
+            new[] { "Name", "ElementName", "EnabledState" }) : WmiRows.Of();
+        if (hyperV)
+            input = input with
+            {
+                Vms = vms,
+                MemorySettings = QueryOnce(virtualization, "SELECT InstanceID, VirtualQuantity, DynamicMemoryEnabled, Limit, Reservation FROM Msvm_MemorySettingData",
+                    QueryTimeout, new[] { "InstanceID", "VirtualQuantity", "DynamicMemoryEnabled", "Limit", "Reservation" }),
+                Balancer = QueryOnce(cimv2, "SELECT Name, PhysicalMemory FROM Win32_PerfFormattedData_BalancerStats_HyperVDynamicMemoryVM",
+                    QueryTimeout, new[] { "Name", "PhysicalMemory" }),
+            };
+        try
+        {
+            using var env = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
+            using var applocker = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2\Script");
+            var guard = QueryOnce(new ManagementScope(@"\\.\root\Microsoft\Windows\DeviceGuard", new ConnectionOptions { Timeout = QueryTimeout }),
+                "SELECT UsermodeCodeIntegrityPolicyEnforcementStatus FROM Win32_DeviceGuard", QueryTimeout,
+                new[] { "UsermodeCodeIntegrityPolicyEnforcementStatus" });
+            var guardValue = guard.Ok ? guard.Rows!.FirstOrDefault()?.GetValueOrDefault("UsermodeCodeIntegrityPolicyEnforcementStatus") : null;
+            input = input with
+            {
+                PolicyRead = true,
+                LockdownPolicy = Convert.ToString(env?.GetValue("__PSLockdownPolicy"), System.Globalization.CultureInfo.InvariantCulture),
+                AppLockerScriptMode = applocker?.GetValue("EnforcementMode") is int mode ? mode : null,
+                // Device Guard not available on this edition: no WDAC enforcement to report
+                UserModeCodeIntegrity = guardValue == null ? null : Convert.ToInt32(guardValue, System.Globalization.CultureInfo.InvariantCulture),
+            };
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException
+                                   or FormatException or InvalidCastException or OverflowException)
+        {
+            input = input with { PolicyRead = false, PolicyError = $"{ex.GetType().Name}: {ex.Message}" };
+        }
+        return NodeLocal.Build(input);
     }
 
     /// <summary>HKLM\Cluster ClusterInstanceID: the cluster's unique Id when MSCluster_Cluster has no Id</summary>

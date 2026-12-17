@@ -153,6 +153,8 @@ public static class SystemCollector
             var membership = OctofleetAgent.Service.Cluster.ClusterProbe.Refresh();
             var report = membership.Report();
             report.Inventory = ReadClusterInventory(membership);
+            if (report.Inventory != null)
+                report.Local = ReadNodeLocal();
             return report;
         }
         catch (Exception ex)
@@ -175,6 +177,20 @@ public static class SystemCollector
         catch (Exception ex)
         {
             Log.Warning("Failover cluster inventory not read: {Error}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>This node's memory, VMs and PowerShell lockdown values (cluster runs); never fails the inventory</summary>
+    private static Cluster.NodeLocalReport? ReadNodeLocal()
+    {
+        try
+        {
+            return OctofleetAgent.Service.Cluster.ClusterInventoryProbe.ReadLocal();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("Cluster node values (memory, VMs) not read: {Error}", ex.Message);
             return null;
         }
     }
