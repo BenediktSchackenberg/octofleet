@@ -164,11 +164,14 @@ def _step(found: str) -> str:
 SEARCH_HIT = """(x.hostname ILIKE '%' || @search || '%' OR x.fqdn ILIKE '%' || @search || '%'
                  OR x.ip ILIKE '%' || @search || '%' OR x.details->'ptr'->>'name' ILIKE '%' || @search || '%'
                  OR (@search_mac <> '' AND x.mac LIKE '%' || @search_mac || '%'))"""
+# DISTINCT over UNION ALL (not UNION): the planner then estimates few ids and keeps "r.id IN (...)" a hashed subplan.
+# With UNION it estimated the sum of the joins, too big to hash, and scanned all hits once per list row: a search
+# that matches 27,000 of 55,000 rows took 14 s instead of 0.3 s (tests/load/discovery_load.py, case "search").
 MEMBER_SEARCH = f"""(r.origin = 'host' AND r.id IN (
     WITH hit0 AS MATERIALIZED (SELECT x.id FROM discovery_hosts x WHERE {SEARCH_HIT}),
          hit1 AS MATERIALIZED ({_step("hit0")}),
          hit2 AS MATERIALIZED ({_step("hit1")})
-    SELECT id FROM hit1 UNION SELECT id FROM hit2))"""
+    SELECT DISTINCT id FROM (SELECT id FROM hit1 UNION ALL SELECT id FROM hit2) u))"""
 
 
 def search_values(search: str | None) -> dict:
