@@ -61,11 +61,11 @@ def audit_details(account_id):
 def test_edit_an_account_keeps_the_password_when_left_empty(account):
     renamed = f"ad-reader-{uuid.uuid4().hex[:6]}"
     r = requests.patch(f"{BASE}/credentials/{account}", headers=HEADERS, timeout=10, json={
-        "name": renamed, "username": "svc-reader@example.com", "password": "", "scope": "OU=Ignored"})
+        "name": renamed, "username": "svc-reader@example.com", "password": "", "scope": "ou:OU=Ignored,DC=example,DC=com"})
     assert r.status_code == 200, r.text
     row = account_row(account)
     assert (row["name"], row["username"], row["kind"], row["scope"]) == \
-        (renamed, "svc-reader@example.com", "ad", "OU=Ignored")
+        (renamed, "svc-reader@example.com", "ad", "ou:OU=Ignored,DC=example,DC=com")
     assert "password" not in row and "secret" not in row
     # the scope can be cleared, the password replaced; neither value appears in an answer
     r = requests.patch(f"{BASE}/credentials/{account}", headers=HEADERS, timeout=10,

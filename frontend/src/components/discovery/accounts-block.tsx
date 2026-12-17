@@ -81,12 +81,15 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
     setTestResult(null);
     setSeen(null);
     const result = await apiClient.richPost<{ ok: boolean; error?: string; dc?: string; seenFrom?: string;
-      seenFromAllowed?: boolean }>(
+      seenFromAllowed?: boolean; fromSet?: boolean }>(
       `/discovery/credentials/${account.id}/test`, { target: testTarget.trim() || null }, { showErrorToast: false });
     setTesting(null);
     if (!result.ok || !result.data) setTestResult({ ok: false, text: `${account.name}: ${result.error ?? ""}` });
     else setTestResult(result.data.ok
-      ? { ok: true, text: `${account.name}: ${d("testPassed")}${result.data.dc ? ` (${d("answeredBy", { dc: result.data.dc })})` : ""}` }
+      ? { ok: true, text: `${account.name}: ${d("testPassed")}${result.data.dc ? ` (${d("answeredBy", { dc: result.data.dc })})` : ""}`
+          // a key account whose from= lets this address in: said, so nobody has to wonder
+          + (account.auth === "key" && result.data.seenFrom && result.data.fromSet && result.data.seenFromAllowed
+            && !account.fromInContainer?.length ? ` - ${d("key.seenFromMatches", { address: result.data.seenFrom })}` : "") }
       : { ok: false, text: `${account.name}: ${d("testFailed")} - ${result.data.error ?? ""}` });
     const address = result.data?.ok ? result.data.seenFrom : undefined;
     if (address && account.auth === "key" && (!account.keyFrom?.length || !result.data?.seenFromAllowed
@@ -203,7 +206,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
                 placeholder={editing ? d("passwordKeepShort") : ""} onChange={(e) => setPassword(e.target.value)} />
             </FormField>}
             {!isAd && (
-              <FormField label={d("scopeColumn")} htmlFor={`discovery-${newKind}-account-scope`} help={d("scopeHelp")} className="w-96">
+              <FormField label={d("scopeLabel")} htmlFor={`discovery-${newKind}-account-scope`}
+                help={d("scopeHelp", { examples: EXAMPLES.scope })} className="w-[32rem]">
                 <Input id={`discovery-${newKind}-account-scope`} value={scope} placeholder={EXAMPLES.scope}
                   onChange={(e) => setScope(e.target.value)} />
               </FormField>

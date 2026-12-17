@@ -140,6 +140,23 @@ def test_a_wrong_host_key_fails_readably(account):
     assert status != 0  # nothing ran
 
 
+def test_a_host_name_is_resolved_checked_by_its_address_and_the_login_goes_to_that_address(account):
+    import asyncio
+
+    import push_scope
+    name = os.environ.get("SSH_TARGET_NAME")
+    if not name:
+        pytest.skip("SSH_TARGET_NAME not set (tests/sshpush/run.sh sets it)")
+    addresses = asyncio.run(push_scope.resolve(None, name))
+    assert addresses == [TARGET]
+    decision = push_scope.check(f"{TARGET}/32", name, addresses)
+    assert decision == push_scope.Decision(TARGET, None)
+    assert client_push.test_connection("ssh", decision.address, push_keys.PUSH_USER, account["login"], host_key()) == own_address()
+    outside = push_scope.check("192.0.2.0/24", name, addresses)
+    assert outside.error == f"{name} = {TARGET} is outside the scope 192.0.2.0/24"
+    assert asyncio.run(push_scope.resolve(None, "nothing-here.invalid")) == []
+
+
 def test_a_password_account_from_before_keys_still_works():
     login = client_push.Login("password", b"octo-test-legacy-password")
     assert client_push.test_connection("ssh", TARGET, "legacy-push", login, host_key()) == own_address()

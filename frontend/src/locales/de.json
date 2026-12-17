@@ -7646,7 +7646,7 @@
     "windowsPushOff": "Client Push installiert Linux-Agents über SSH. Windows-Push ist nicht verfügbar: Er bräuchte NTLM, das Octofleet nicht unterstützt - installieren Sie Windows-Agents mit einem Registrierungstoken.",
     "loadFailed": "Konnte nicht geladen werden: {error}",
     "scopeColumn": "Geltungsbereich",
-    "scopeHelp": "Optional: nur Ziele in diesem DNS-Suffix, CIDR oder ou:DN.",
+    "scopeHelp": "Optional; mehrere Einträge durch Kommas getrennt, z. B. {examples}. IPv6 geht auch. Ein Hostname wird über die Adresse geprüft, in die er aufgelöst wird (Discovery-Daten, sonst DNS), und die Anmeldung geht an diese Adresse.",
     "edit": "Bearbeiten",
     "editNamed": "{name} bearbeiten",
     "deleteNamed": "{name} löschen",
@@ -7727,7 +7727,8 @@
       "seenFrom": "Das Ziel sieht diesen Server als {address} - für from= übernehmen?",
       "useSeen": "Übernehmen",
       "seenSaved": "from= erlaubt jetzt {address}. Aktualisiere die Schlüsselzeile auf den Zielen.",
-      "fromSaved": "Gespeichert. Aktualisiere die Schlüsselzeile auf den Zielen."
+      "fromSaved": "Gespeichert. Aktualisiere die Schlüsselzeile auf den Zielen.",
+      "seenFromMatches": "das Ziel sieht diesen Server als {address} (passt zu from=)"
     },
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",
@@ -7800,7 +7801,8 @@
       "pushHave": "Ein Konto, das es auf den Zielen schon gibt: ein vorhandenes Automatisierungskonto oder eines, das Ihr Konfigurationsmanagement oder Golden Image dort angelegt hat",
       "pushUse": "Client-Push (unten). Dafür Hosts einzeln vorzubereiten lohnt sich nie: das ist mehr Arbeit als der Einzeiler.",
       "hint": "Client-Push lohnt sich nur, wenn es auf den Zielen schon ein Konto gibt - sonst den Einzeiler oder Ihr Verteilwerkzeug verwenden:"
-    }
+    },
+    "scopeLabel": "Bereich: IP-Adressen, Netze, Domänen oder eine OU"
   },
   "discovered": {
     "title": "Entdeckt",

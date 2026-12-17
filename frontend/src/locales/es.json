@@ -7646,7 +7646,7 @@
     "windowsPushOff": "El envío de cliente instala agentes Linux por SSH. El envío a Windows no está disponible: necesitaría NTLM, que Octofleet no admite; instale los agentes de Windows con un token de inscripción.",
     "loadFailed": "No se pudo cargar: {error}",
     "scopeColumn": "Ámbito",
-    "scopeHelp": "Opcional: solo destinos de este sufijo DNS, CIDR u ou:DN.",
+    "scopeHelp": "Opcional; varias entradas separadas por comas, p. ej. {examples}. También IPv6. Un nombre de host se comprueba por la dirección a la que resuelve (datos de descubrimiento, si no DNS), y el inicio de sesión va a esa dirección.",
     "edit": "Editar",
     "editNamed": "Editar {name}",
     "deleteNamed": "Eliminar {name}",
@@ -7727,7 +7727,8 @@
       "seenFrom": "El destino ve este servidor como {address}: ¿usarla para from=?",
       "useSeen": "Usarla",
       "seenSaved": "from= permite ahora {address}. Actualice la línea de clave en los destinos.",
-      "fromSaved": "Guardado. Actualice la línea de clave en los destinos."
+      "fromSaved": "Guardado. Actualice la línea de clave en los destinos.",
+      "seenFromMatches": "el destino ve este servidor como {address} (coincide con from=)"
     },
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",
@@ -7800,7 +7801,8 @@
       "pushHave": "Una cuenta que ya existe en los destinos: una cuenta de automatización existente, o una que su gestión de configuración o imagen base puso allí",
       "pushUse": "client push (abajo). Nunca vale la pena preparar hosts uno a uno para ello: es más trabajo que el comando de una línea.",
       "hint": "El client push solo compensa si ya existe una cuenta en los destinos; si no, use el comando de una línea o su herramienta de despliegue:"
-    }
+    },
+    "scopeLabel": "Ámbito: direcciones IP, redes, dominios o una OU"
   },
   "discovered": {
     "title": "Descubiertos",

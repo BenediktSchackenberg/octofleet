@@ -4,7 +4,7 @@ export const EXAMPLES = {
   domain: "example.com",
   upn: "svc-octofleet@example.com",
   sshUser: "octofleet-push",
-  scope: "*.example.com",
+  scope: "192.0.2.96, 192.0.2.0/24, *.example.com, ou:OU=Servers,DC=example,DC=com",
   baseDns: "OU=Workstations,DC=example,DC=com\nOU=Servers,DC=example,DC=com",
   filter: "(operatingSystem=Windows*)",
   cidr: "10.0.0.0/24",

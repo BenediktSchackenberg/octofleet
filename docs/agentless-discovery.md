@@ -553,12 +553,38 @@ installations** and on the **Jobs** page (*Agent installations*; they target a d
 are not in the job counts). While a job is not final (installed or failed) the list reloads itself - after 3 s,
 then less often while nothing changes, at most once a minute - and stops when every job is final; a job that waits
 for a host key approval is highlighted, with a count above the list. Under **Agent installations** you can also
-enter a hostname or IPv4 address with an installation account to queue a manual target; the same account scope
-and known-agent checks apply. The account list follows the accounts on the page (one added a moment ago is offered
+enter a host name or an IPv4 or IPv6 address with an installation account to queue a manual target; the same
+account scope and known-agent checks apply. The account list follows the accounts on the page (one added a moment ago is offered
 at once), and **Install agent** says what is missing while it is disabled (*Pick an installation account and a
 host*). An
 administrator can request **Retry now** for a failed or delayed job; this revokes its previous enrollment token and
 starts a fresh seven-day window.
+
+### An installation account's scope
+
+**Scope: IP addresses, networks, domains or an OU** limits where an account may be used (Test, Install agent,
+the installation job and the removal of its key line). Several entries are separated by commas, like `from=`:
+
+| Entry | Example | Matches |
+|---|---|---|
+| an IPv4 or IPv6 address | `192.0.2.96`, `2001:db8::96` | that address (shown without `/32`) |
+| a network | `192.0.2.0/24`, `2001:db8::/64` | every address in it |
+| a domain | `*.example.com` or `example.com` | the name itself and every name under it |
+| an OU | `ou:OU=Servers,DC=example,DC=com` | an AD computer in that OU or below it (the commas of the DN belong to the entry) |
+
+A target given by name is **resolved first**: from the discovery data (the addresses its discovered rows have),
+else from DNS (A and AAAA, 3 s timeout, never on the server's main loop). The address entries are checked against
+those addresses, and the SSH connection goes to exactly the address that passed - there is no second lookup
+between the check and the login, so a DNS answer that changes in between cannot send the login elsewhere. The
+pinned host key stays the protection of the connection itself. A failed check says why: *srv-push-01 =
+192.0.2.96 is outside the scope 10.0.0.0/8*, *srv-push-01 does not resolve (DNS)* (an installation job
+retries that later), and for domain and OU entries which part did not match (*its name is not in *.example.com*,
+*its OU ... is not in OU=Servers,...*). A new or changed scope is checked entry by entry; a bad entry is named in
+the answer (400). Scopes saved before lists existed (one value) keep working.
+
+**Test** with a key account also says what the target saw: *Connection succeeded - the target sees this server as
+192.0.2.4 (matches from=)*, or, when `from=` does not allow that address (or is empty), it offers it for
+`from=`. Both `from=` and the scope take IPv6.
 
 ### What the installation account needs
 
@@ -607,8 +633,8 @@ installation account form choose **Use an existing automation account's key** an
 key file, with its passphrase if it has one (needs `nodes:push`).
 
 - **What it means:** Octofleet then holds a key that is root on every host that account reaches - the same trust
-  as ConfigMgr's client push account. Give the account a **scope** (DNS suffix, CIDR or `ou:`): the form and the
-  account warn while it has none, and a job outside the scope is refused.
+  as ConfigMgr's client push account. Give the account a **scope** ([addresses, networks, domains or an OU](#an-installation-accounts-scope)):
+  the form and the account warn while it has none, and a job outside the scope is refused.
 - **Accepted:** OpenSSH or PEM (PKCS#1, SEC1, PKCS#8) files; Ed25519, ECDSA (P-256, P-384, P-521) or RSA with at
   least 3072 bits; no DSA. The key is loaded once to check it (a wrong or missing passphrase, a short RSA key or
   another type is refused in words).

@@ -22,6 +22,8 @@ import os_eol
 import oui
 import pending_registration
 import push_keys
+import push_scope
+import push_trust
 from auth import CurrentUser
 from routers import nodes
 
@@ -53,7 +55,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
         await enrollment_tokens.ensure_schema(pool)
         # the discovery schema steps in main.py's order
         for module in (discovery_status, oui, os_eol, agentless_discovery, discovery_fingerprint, client_push, push_keys,
-                       discovery_classify):
+                       push_trust, discovery_classify):
             await module.ensure_schema(pool)
         raw, digest = enrollment_tokens.issue()
         async with pool.acquire() as conn:
@@ -250,11 +252,6 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 def test_normalization_and_scope():
     assert agentless_discovery.normal_mac("AA-BB-CC-01-02-03") == "aabbcc010203"
     assert agentless_discovery.normal_mac("00:00:00:00:00:00") is None
-    assert client_push.in_scope("pc.example.com", "*.example.com")
-    assert not client_push.in_scope("pc.evil-example.com", "*.example.com")
-    assert client_push.in_scope("192.168.10.5", "192.168.10.0/24")
-    assert not client_push.in_scope("192.168.11.5", "192.168.10.0/24")
-    assert client_push.in_scope("pc.example.com", "ou:OU=Servers,DC=example,DC=com",
-                                "CN=PC,OU=Servers,DC=example,DC=com")
-    assert not client_push.in_scope("pc.example.com", "ou:OU=Servers,DC=example,DC=com",
-                                    "CN=PC,OU=Clients,DC=example,DC=com")
+    # the scope check itself: tests/test_push_scope.py
+    assert push_scope.check("*.example.com", "pc.example.com", ["10.0.0.5"]).address == "10.0.0.5"
+    assert push_scope.check("*.example.com", "pc.evil-example.com", ["10.0.0.5"]).error

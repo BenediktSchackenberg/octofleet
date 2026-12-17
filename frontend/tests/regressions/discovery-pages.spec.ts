@@ -852,6 +852,40 @@ test('client push from=: never the container address - Test shows what the targe
   await expect(panel.getByTestId(`discovery-key-from-saved-${keyAccount.id}`)).toHaveText('Saved. Update the key line on the targets.');
 });
 
+test('client push scope: the field says what it takes, a bad entry is named; Test confirms from= when it matches', async ({ page }) => {
+  const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a6', name: 'Linux push key', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['192.0.2.4'], fromInContainer: [], removeAfterInstall: true, scope: '192.0.2.96, *.example.com',
+    keyLine: 'from="192.0.2.4",no-agent-forwarding ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a6',
+    setupCommand: 'id octofleet-push' };
+  const tested: unknown[] = [];
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.url().endsWith('/test')) {
+      tested.push(request.postDataJSON());
+      return json(route, { ok: true, address: '192.0.2.96', seenFrom: '192.0.2.4', seenFromAllowed: true, fromSet: true });
+    }
+    if (request.method() === 'PATCH') return json(route, { detail: "scope: 'srv_01' is not an IP address, network, domain or OU (e.g. ...)" }, 400);
+    return json(route, { credentials: [keyAccount], outboundAddresses: [] });
+  });
+  await page.goto('/settings/discovery');
+  const account = page.getByTestId(`discovery-account-${keyAccount.id}`);
+  await expect(account).toContainText('192.0.2.96, *.example.com');  // a single host without /32
+  await page.getByLabel('Test against (host)').last().fill('srv-push-01');
+  await account.getByRole('button', { name: 'Test' }).click();
+  await expect(page.getByTestId('discovery-ssh-test-result')).toHaveText(
+    'Linux push key: Connection succeeded - the target sees this server as 192.0.2.4 (matches from=)');
+  await expect(page.getByTestId('discovery-ssh-seen-from')).toHaveCount(0);
+  expect(tested).toEqual([{ target: 'srv-push-01' }]);
+  await account.getByRole('button', { name: 'Edit' }).click();
+  const scope = page.getByLabel('Scope: IP addresses, networks, domains or an OU');
+  await expect(scope).toHaveValue('192.0.2.96, *.example.com');
+  await expect(page.getByText(/several entries comma-separated, e\.g\. 192\.0\.2\.96, 192\.0\.2\.0\/24, \*\.example\.com, ou:OU=Servers/))
+    .toBeVisible();
+  await scope.fill('192.0.2.96, srv_01');
+  await page.getByRole('button', { name: 'Save account' }).click();
+  await expect(page.getByText("scope: 'srv_01' is not an IP address")).toBeVisible();
+});
+
 test('copy over plain HTTP: the SSH key line copies without navigator.clipboard, a failed copy says so and selects the text', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'maps a LAN name with a Chromium switch');
   // a LAN name, not localhost: the page is not a secure context and has no navigator.clipboard

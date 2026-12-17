@@ -20,6 +20,7 @@ import discovered_merge
 import discovery_trust
 import enrollment_tokens
 import push_keys
+import push_scope
 import push_trust
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -92,17 +93,12 @@ async def set_settings(body: PushSettings, db: asyncpg.Pool = Depends(get_db),
     return {"enabled": body.enabled}
 
 
-def in_scope(host: str, scope: str | None, ou: str | None = None) -> bool:
-    if not scope:
-        return True
-    if scope.lower().startswith("ou:"):
-        suffix = scope[3:].strip().lower()
-        return bool(ou and suffix and (ou.lower() == suffix or ou.lower().endswith("," + suffix)))
-    try:
-        return ipaddress.ip_address(host) in ipaddress.ip_network(scope, strict=False)
-    except ValueError:
-        suffix = scope.lower().lstrip("*.")
-        return host.lower() == suffix or host.lower().endswith("." + suffix)
+async def scope_check(conn, target: str, scope: str | None, known: list[str | None] | None = None,
+                      names: list[str | None] | None = None, ou: str | None = None) -> push_scope.Decision:
+    """Resolve the target once (discovery data, else DNS) and check it against the account's scope: the decision
+    names the one address to connect to, so no second lookup can change where the login goes (push_scope)."""
+    addresses = await push_scope.resolve(conn, target, [k for k in known or [] if k])
+    return push_scope.check(scope, target, addresses, [n for n in names or [] if n], ou)
 
 
 class PushCreate(BaseModel):
@@ -121,15 +117,13 @@ async def queue_manual_push(body: ManualPush, request: Request,
     if body.transport == "winrm":
         raise HTTPException(409, WINDOWS_PUSH_OFF)
     target = body.target.strip().lower()
-    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", target) or ".." in target:
-        raise HTTPException(400, "Target must be a hostname or IPv4 address")
     try:
-        parsed_ip = ipaddress.ip_address(target)
-        if parsed_ip.version != 4:
-            raise HTTPException(400, "Only IPv4 addresses are supported for manual push")
-        ip = str(parsed_ip)
+        ip = ipaddress.ip_address(target.strip("[]")).compressed
         hostname = None
+        target = ip
     except ValueError:
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", target) or ".." in target:
+            raise HTTPException(400, "Target must be a host name or an IPv4 or IPv6 address") from None
         ip = None
         hostname = target
     async with db.acquire() as conn, conn.transaction():
@@ -190,8 +184,12 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
         credential = await conn.fetchrow("SELECT kind, scope FROM discovery_credentials WHERE id = $1", body.credentialId)
         if credential is None or credential["kind"] != body.transport:
             raise HTTPException(400, "Installation credential and transport do not match")
-        if not in_scope(target, credential["scope"], host["ou"]):
-            raise HTTPException(403, "Host is outside the credential scope")
+        decision = await scope_check(conn, target, credential["scope"], [host["ip"]], [host["fqdn"], host["hostname"]],
+                                     host["ou"])
+        # outside the scope: refused; a name that does not resolve yet is queued (each attempt resolves and checks
+        # again, and the job says "does not resolve (DNS)" until it does)
+        if decision.error and not decision.error.endswith("(DNS)"):
+            raise HTTPException(403, decision.error)
         if await conn.fetchval("""
             SELECT 1 FROM client_push_jobs WHERE host_id = $1
              AND status IN ('queued','retry','running','awaiting_host_key','waiting_for_agent')
@@ -533,24 +531,33 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                     target, ad_domain = source["host"], source["domain"]
         if not target and not ad_domain:
             raise HTTPException(400, "Target hostname is required")
+        address = None
         if target:
-            host_ou = await conn.fetchval("""
-                SELECT ou FROM discovery_hosts WHERE fqdn = $1 OR hostname = $1 OR ip = $1
+            host = await conn.fetchrow("""
+                SELECT ou, fqdn, hostname FROM discovery_hosts
+                 WHERE lower(fqdn) = lower($1) OR lower(hostname) = lower($1) OR ip = $1
                  ORDER BY CASE WHEN ou IS NULL THEN 1 ELSE 0 END LIMIT 1
             """, target)
-            if not in_scope(target, credential["scope"], host_ou):
-                raise HTTPException(403, "Target is outside the credential scope")
+            decision = await scope_check(conn, target, credential["scope"], None,
+                                         [host["fqdn"], host["hostname"]] if host else None, host["ou"] if host else None)
+            if decision.error:
+                raise HTTPException(403, decision.error)
+            address = decision.address
         trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", target) \
             if target else None
         certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
     try:
         login = login_of(dict(credential)) if credential["kind"] == "ssh" \
             else agentless_discovery.cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
-        answer = await asyncio.to_thread(test_connection, credential["kind"], target,
+        # SSH logs in at the address that passed the scope check; an AD DC by its name (its certificate names it)
+        answer = await asyncio.to_thread(test_connection, credential["kind"],
+                                         address if credential["kind"] == "ssh" else target,
                                          credential["username"], login, trusted, certificates, ad_domain)
         if credential["kind"] == "ssh":
             # the target's view of this server's address: offered for from= when the line does not name it yet
-            result = {"ok": True, **({"seenFrom": answer, "seenFromAllowed": push_keys.allows(credential["key_from"], answer),
+            result = {"ok": True, "address": address,
+                      **({"seenFrom": answer, "seenFromAllowed": push_keys.allows(credential["key_from"], answer),
+                          "fromSet": bool(credential["key_from"]),
                                       "seenFromContainer": bool(push_keys.container_entries(
                                           [answer], push_keys.container_networks()))} if answer else {})}
         else:
@@ -767,23 +774,29 @@ async def process_job(pool, job_id: UUID):
         if not job["username"] or not job["secret"] or job["kind"] != job["transport"]:
             await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'credential_missing', error = 'Installation credential is missing', updated_at = now() WHERE id = $1", job_id)
             return
-        if not in_scope(job["target"], job["scope"], job["ou"]):
-            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'scope_changed', error = 'Target is outside credential scope', updated_at = now() WHERE id = $1", job_id)
+        decision = await scope_check(conn, job["target"], job["scope"], [job["ip"]], [job["fqdn"], job["hostname"]], job["ou"])
+        if decision.error and not decision.error.endswith("(DNS)"):
+            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'scope_changed', error = $2, updated_at = now() WHERE id = $1",
+                               job_id, decision.error)
             return
+    if decision.error:  # a name that does not resolve now may resolve later: retried
+        await retry_job(pool, job_id, decision.error)
+        return
+    address = decision.address  # every connection of this attempt goes to this address (no second lookup)
 
     if job["transport"] == "ssh":
         try:
-            public_key, fingerprint = await asyncio.to_thread(ssh_host_key, job["target"])
+            public_key, fingerprint = await asyncio.to_thread(ssh_host_key, address)
         except Exception:
             await retry_job(pool, job_id, "SSH host key could not be read")
             return
         async with pool.acquire() as conn:
             trusted = await conn.fetchrow("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", job["target"])
-            names = [job["target"], job["fqdn"], job["hostname"], job["ip"]]
+            names = [job["target"], job["fqdn"], job["hostname"], job["ip"], address]
             # an approved key that an imported entry contradicts (or revokes) is checked again
             contradicted = push_trust.decide(push_trust.for_names(await known_entries(conn), names), public_key) == "mismatch"
             if not trusted or trusted["public_key"] != public_key or contradicted:
-                verdict, key, via = await check_known_hosts(conn, names, public_key, job["target"])
+                verdict, key, via = await check_known_hosts(conn, names, public_key, address)
                 if verdict == "mismatch":
                     # what pinning is for: stop, do not retry, do not ask for a click
                     await conn.execute("""
@@ -824,7 +837,7 @@ async def process_job(pool, job_id: UUID):
                         {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
     try:
-        await asyncio.to_thread(run_ssh, job["target"], job["username"], login,
+        await asyncio.to_thread(run_ssh, address, job["username"], login,
                                 public_key, job["server_url"], token)
         async with pool.acquire() as conn:
             await conn.execute("""
@@ -849,8 +862,11 @@ async def remove_access_after_install(conn, job):
     try:
         if not trusted:
             raise PushStepError("no approved host key")
+        decision = await scope_check(conn, job["target"], job["scope"], [job["ip"]], [job["fqdn"], job["hostname"]], job["ou"])
+        if decision.error:
+            raise PushStepError(decision.error)
         login = Login("key", agentless_discovery.cipher().decrypt(bytes(job["secret"])))
-        removed = await asyncio.to_thread(remove_access, job["target"], job["username"], login, trusted,
+        removed = await asyncio.to_thread(remove_access, decision.address, job["username"], login, trusted,
                                           job["credential_id"])
     except Exception as exc:
         message = ssh_error_message(exc, job["target"], "key")

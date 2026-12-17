@@ -7646,7 +7646,7 @@
     "windowsPushOff": "Client push installs Linux agents over SSH. Windows push is not available: it would need NTLM, which Octofleet does not support - install Windows agents with an enrollment token.",
     "loadFailed": "Could not load: {error}",
     "scopeColumn": "Scope",
-    "scopeHelp": "Optional: only targets in this DNS suffix, CIDR or ou:DN.",
+    "scopeHelp": "Optional; several entries comma-separated, e.g. {examples}. IPv6 works too. A host name is checked by the address it resolves to (discovery data, else DNS), and the login goes to that address.",
     "edit": "Edit",
     "editNamed": "Edit {name}",
     "deleteNamed": "Delete {name}",
@@ -7727,7 +7727,8 @@
       "seenFrom": "The target sees this server as {address} - use it for from=?",
       "useSeen": "Use it",
       "seenSaved": "from= now allows {address}. Update the key line on the targets.",
-      "fromSaved": "Saved. Update the key line on the targets."
+      "fromSaved": "Saved. Update the key line on the targets.",
+      "seenFromMatches": "the target sees this server as {address} (matches from=)"
     },
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
@@ -7800,7 +7801,8 @@
       "pushHave": "An account that already exists on the targets: an existing automation account, or one your configuration management or golden image put there",
       "pushUse": "client push (below). Never worth preparing hosts one by one for it: that is more work than the one-liner.",
       "hint": "Client push pays off only when an account already exists on the targets - otherwise use the one-liner or your rollout tool:"
-    }
+    },
+    "scopeLabel": "Scope: IP addresses, networks, domains or an OU"
   },
   "discovered": {
     "title": "Discovered",

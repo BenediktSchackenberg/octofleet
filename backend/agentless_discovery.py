@@ -21,6 +21,7 @@ import discovery_fingerprint
 import discovery_status
 import discovery_trust
 import push_keys
+import push_scope
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -153,9 +154,17 @@ class CredentialCreate(BaseModel):
     kind: str = Field(pattern="^(ad|ssh|winrm)$")
     username: str = Field(min_length=1, max_length=255)
     password: str | None = None
-    scope: str | None = Field(default=None, max_length=255)
+    scope: str | None = Field(default=None, max_length=1000)
     keyFrom: list[str] | None = None
     removeAfterInstall: bool = True
+
+
+def checked_scope(value: str | None) -> str | None:
+    """A new scope as stored: its entries validated and normalized (push_scope), a 400 naming the bad entry"""
+    try:
+        return push_scope.normalize(value)
+    except ValueError as error:
+        raise HTTPException(400, f"scope: {error}") from None
 
 
 NEW_SSH_PASSWORD = ("New SSH accounts use a key: leave the password empty, then put the key line the account shows "
@@ -166,6 +175,7 @@ def credential_out(row) -> dict:
     """An account as the API shows it: never its password or private key. A key account carries its
     authorized_keys line, the line of the key it replaced (until dismissed) and the commands for a target."""
     out = {key: row[key] for key in ("name", "kind", "username", "scope", "created_by", "created_at")}
+    out["scope"] = push_scope.display(row["scope"])  # a single host without /32
     out["id"] = str(row["id"])
     if row["kind"] == "ssh":
         out["auth"] = row["auth"]
@@ -224,13 +234,14 @@ async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(g
             raise HTTPException(400, f"from=: {error}") from None
         private, public_key = push_keys.generate()
         secret = cipher().encrypt(private)
+    scope = checked_scope(body.scope)
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(f"""
             INSERT INTO discovery_credentials (name, kind, username, secret, scope, created_by, auth, public_key,
                                                key_from, key_created_at, remove_after_install)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $8::text IS NULL THEN NULL ELSE now() END, $10)
             RETURNING {CREDENTIAL_COLUMNS}
-        """, body.name, body.kind, body.username, secret, body.scope, user.username,
+        """, body.name, body.kind, body.username, secret, scope, user.username,
             "key" if public_key else "password", public_key, key_from, body.removeAfterInstall)
         await log_audit(conn, user.id, "discovery_credential.create", "discovery_credential", str(row["id"]),
                         {"kind": body.kind, "name": body.name, **({"auth": "key", "from": key_from} if public_key else {})})
@@ -246,7 +257,7 @@ class ImportedKey(BaseModel):
 class ImportedKeyCreate(ImportedKey):
     name: str = Field(min_length=1, max_length=255)
     username: str = Field(min_length=1, max_length=255)
-    scope: str | None = Field(default=None, max_length=255)
+    scope: str | None = Field(default=None, max_length=1000)
 
 
 def check_imported(body: ImportedKey) -> tuple[bytes, bytes | None, str, dict]:
@@ -275,15 +286,16 @@ async def import_key(body: ImportedKeyCreate, db: asyncpg.Pool = Depends(get_db)
     already on the targets, so nothing is set up there - and Octofleet now holds a key that is root on them. Its
     line is never removed after an install."""
     secret, passphrase, public_key, described = check_imported(body)
+    scope = checked_scope(body.scope)
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(f"""
             INSERT INTO discovery_credentials (name, kind, username, secret, scope, created_by, auth, public_key,
                                                key_passphrase, key_created_at, remove_after_install)
             VALUES ($1, 'ssh', $2, $3, $4, $5, 'imported', $6, $7, now(), false)
             RETURNING {CREDENTIAL_COLUMNS}
-        """, body.name, body.username, secret, body.scope or None, user.username, public_key, passphrase)
+        """, body.name, body.username, secret, scope, user.username, public_key, passphrase)
         await log_audit(conn, user.id, "discovery_credential.import_key", "discovery_credential", str(row["id"]),
-                        {"name": body.name, "scope": body.scope or None, **audit_key(described)})
+                        {"name": body.name, "scope": scope, **audit_key(described)})
     return credential_out(row)
 
 
@@ -314,7 +326,7 @@ class CredentialUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     username: str | None = Field(default=None, min_length=1, max_length=255)
     password: str | None = None
-    scope: str | None = Field(default=None, max_length=255)
+    scope: str | None = Field(default=None, max_length=1000)
     keyFrom: list[str] | None = None
     removeAfterInstall: bool | None = None
 
@@ -353,7 +365,7 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
                 raise HTTPException(400, str(error)) from None
         secret = cipher().encrypt(new_password.encode("utf-8")) if new_password else None
         name = body.name if "name" in fields and body.name else current["name"]
-        scope = (body.scope or None) if "scope" in fields else current["scope"]
+        scope = checked_scope(body.scope) if "scope" in fields else current["scope"]
         row = await conn.fetchrow(f"""
             UPDATE discovery_credentials SET name = $2, username = $3, scope = $4, secret = COALESCE($5, secret),
                    key_from = $6, remove_after_install = $7
