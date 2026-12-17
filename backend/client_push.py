@@ -585,8 +585,12 @@ def ssh_host_key(target: str, algorithms: tuple[str, ...] | None = None) -> tupl
 
 def ssh_host_key_offer(target: str, algorithms: tuple[str, ...] | None = None) -> tuple[str, str, bytes | None]:
     """As ssh_host_key, plus the host certificate when one of `algorithms` is a certificate type the host has."""
+    import socket
+
     import paramiko
-    transport = paramiko.Transport((target, 22))
+    # connect with a timeout: paramiko.Transport((host, port)) waits for the system's connect timeout (minutes) on an
+    # address that does not answer, and the one push worker with it
+    transport = paramiko.Transport(socket.create_connection((target, 22), timeout=10))
     try:
         transport.banner_timeout = 10
         if algorithms:
