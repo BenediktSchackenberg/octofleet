@@ -125,6 +125,7 @@ export default function ClusterRunPage() {
           {run.mode !== "pretend" && <GuestClusterNodes t={t} guests={run.guests} />}
           {run.mode === "pretend" && <p className="text-sm font-medium text-green-700 dark:text-green-400" data-testid="cluster-run-pretend-line">{t("clusterRuns.pretendLine")}</p>}
           {run.mode === "confirm" && <p className="text-sm text-muted-foreground" data-testid="cluster-run-confirm-line">{t("clusterRuns.confirmLine")}</p>}
+          {run.mode === "auto" && <p className="text-sm text-muted-foreground" data-testid="cluster-run-auto-line">{t("clusterRuns.autoLine")}</p>}
         </div>
         <div className="flex flex-wrap gap-2" data-testid="cluster-run-actions">
           <Button size="sm" variant="outline" onClick={copyText} data-testid="cluster-run-copy"><ClipboardCopy aria-hidden="true" />{t("clusterRuns.copyText")}</Button>
@@ -310,8 +311,10 @@ function NodeDone({ t, lang, node, count }: { t: T; lang: L; node: RunNode; coun
                         </div>
                       )}
                       {r.detail?.output && (
-                        <div className="space-y-0.5 text-xs"><div className="text-muted-foreground">{t("clusterRuns.output")}</div>
-                          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted px-2 py-1 font-mono">{r.detail.output}</pre></div>
+                        <details data-testid="cluster-run-output">
+                          <summary className="cursor-pointer text-xs text-muted-foreground">{t("clusterRuns.output")}</summary>
+                          <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs">{r.detail.output}</pre>
+                        </details>
                       )}
                       {r.detail?.error && (
                         <div className="space-y-0.5 text-xs" data-testid="cluster-run-error-output"><div className="text-muted-foreground">{t("clusterRuns.errorOutput")}</div>

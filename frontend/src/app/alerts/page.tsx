@@ -70,6 +70,9 @@ const EVENT_TYPES = [
   { value: 'vulnerability_coverage_drop', icon: '📉' },
   { value: 'vulnerability_unknown_program', icon: '❓' },
   { value: 'remediation_fix_source_behind', icon: '⏸️' },
+  { value: 'cluster_run_stopped', icon: '🛑' },
+  { value: 'cluster_run_finished', icon: '🏁' },
+  { value: 'cluster_run_waiting_for_confirmation', icon: '✋' },
 ];
 
 /** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */
