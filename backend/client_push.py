@@ -4,6 +4,8 @@ import asyncio
 import base64
 import hashlib
 import ipaddress
+import json
+import os
 import re
 import shlex
 from datetime import datetime, timedelta, timezone
@@ -12,7 +14,7 @@ from uuid import UUID
 
 import asyncpg
 from cryptography.fernet import InvalidToken
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 import agentless_discovery
@@ -241,6 +243,42 @@ async def list_jobs(db: asyncpg.Pool = Depends(get_db),
     return {"jobs": [{**dict(row), "id": str(row["id"]), "host_id": str(row["host_id"])} for row in rows]}
 
 
+DIAGNOSTICS_ABOUT = ("Octofleet client push diagnostics of one job: its facts, the timeline of its attempts, the "
+                     "installer output of the latest attempt (masked), the host key decision, the versions, and this "
+                     "backend process's log lines of the job. No password, key, token or enrollment token.")
+
+
+async def diagnostics_of(conn, job_id: UUID) -> dict:
+    """Everything about one job that helps to find why it failed - without any secret (masked once more as text)"""
+    facts = await job_facts(conn, job_id)
+    account = await conn.fetchrow("""SELECT kind, auth, scope, remove_after_install, trust_first_use
+                                       FROM discovery_credentials WHERE id = $1""", UUID(facts["account"]["id"])) \
+        if facts["account"]["id"] else None
+    pinned = await conn.fetchrow("""
+        SELECT fingerprint, approved_at, last_used_at,
+               CASE WHEN approved_by = 'known_hosts' OR approved_by LIKE 'host CA%' OR approved_by LIKE 'SSHFP%'
+                         OR approved_by = 'first use' THEN approved_by ELSE 'by hand' END AS via
+          FROM client_push_host_keys WHERE hostname = $1""", facts["target"])
+    import paramiko
+    steps = facts.pop("steps")
+    output, code = facts.pop("install_output"), facts.pop("install_exit_code")
+    facts["account"] = {**facts["account"], **(dict(account) if account else {})}
+    return {
+        "about": DIAGNOSTICS_ABOUT,
+        "generatedAt": datetime.now(timezone.utc),
+        "job": facts,
+        "hostKey": {"received": facts.get("host_fingerprint"), "pinned": dict(pinned) if pinned else None,
+                    "decisions": [s for s in steps if s["step"] == "host_key_decision"]},
+        "timeline": steps,
+        "installer": {"exitCode": code, "output": output},
+        "versions": {"server": os.environ.get("OCTOFLEET_VERSION") or "not set (OCTOFLEET_VERSION)",
+                     "linuxAgentOffered": agent_releases.linux_agent_version(), "paramiko": paramiko.__version__},
+        "logs": {"lines": push_log.recent.of(job_id),
+                 "note": (f"This backend process's lines of the job (the last {push_log.RECENT_LINES} lines of all jobs, "
+                          f"since its start). All of them: docker logs <backend container> 2>&1 | grep 'job={job_id}'")},
+    }
+
+
 async def job_facts(conn, job_id: UUID) -> dict:
     """One job with its account (name and id) and its timeline - for its detail and its diagnostics; 404 if gone"""
     row = await conn.fetchrow(f"""
@@ -268,6 +306,19 @@ async def job_detail(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
     """One job: its state, account, and the timeline of its attempts (read only here, never for a list)"""
     async with db.acquire() as conn:
         return await job_facts(conn, job_id)
+
+
+@router.get("/client-push/jobs/{job_id}/diagnostics")
+async def job_diagnostics(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                          user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+    """One job's diagnostics as a JSON file to download (audited as a read: client_push.diagnostics)"""
+    async with db.acquire() as conn:
+        data = await diagnostics_of(conn, job_id)
+        await log_audit(conn, user.id, "client_push.diagnostics", "client_push_job", str(job_id),
+                        {"target": data["job"]["target"]})
+    text = push_log.mask(json.dumps(data, indent=2, default=str, ensure_ascii=False)) + "\n"
+    return Response(text, media_type="application/json", headers={
+        "Content-Disposition": f'attachment; filename="client-push-{job_id}.json"', "Cache-Control": "no-store"})
 
 
 # The decisions that change what a host key check answers: forgotten or revoked keys, an imported or deleted

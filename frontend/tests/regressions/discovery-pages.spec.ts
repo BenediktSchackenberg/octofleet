@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { chromium, test, expect, type Route } from '@playwright/test';
 
 // Settings -> Discovery, Settings -> Enrollment tokens and Fleet -> Discovered in the house style (docs/UI-STYLE.md):
@@ -1508,6 +1509,14 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
   await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
   await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');
+  const diagnostics = { about: 'Octofleet client push diagnostics', job: { id: job.id }, timeline: detail.steps };
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${job.id}/diagnostics`), (route) => json(route, diagnostics));
+  const download = page.waitForEvent('download');
+  await dialog.getByTestId('push-job-diagnostics').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(`client-push-${job.id}.json`);
+  const saved = readFileSync(await file.path(), 'utf8');
+  expect(JSON.parse(saved)).toEqual(diagnostics);
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(dialog).toHaveCount(0);
   await page.goto('/discovered');

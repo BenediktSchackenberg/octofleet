@@ -8064,7 +8064,10 @@
         },
         "output": "Salida del instalador (último intento)",
         "exitCode": "código de salida {code}",
-        "noOutput": "Ninguna todavía: el instalador no se ha ejecutado en este intento o no imprimió nada."
+        "noOutput": "Ninguna todavía: el instalador no se ha ejecutado en este intento o no imprimió nada.",
+        "diagnostics": "Descargar diagnóstico",
+        "diagnosticsHelp": "Un archivo JSON para un caso de soporte: datos, cronología, salida del instalador, decisión sobre la clave de host, versiones y las líneas de registro del backend de este trabajo - sin contraseñas, claves ni tokens.",
+        "downloadFailed": "No se pudo guardar el diagnóstico"
       },
       "gone": {
         "removed_on_device": "Agente eliminado en el dispositivo {time}",

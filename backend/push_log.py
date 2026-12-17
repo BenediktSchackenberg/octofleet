@@ -16,6 +16,8 @@
 - paramiko's lines of a job's connections go to PARAMIKO_JOB (an account Test's to PARAMIKO_TEST) and carry the job
   id; a connection the target closed (sshd PerSourcePenalties, MaxStartups) is one WARNING line instead of an ERROR
   and a traceback. paramiko's other loggers are left as they are.
+- This process keeps the last RECENT_LINES of these lines (both loggers) in memory, so a job's diagnostics file
+  carries its own lines; older ones and those of another backend process are in the container log.
 - record_step and record_outcome are the helpers other code calls (a Cancel action: record_outcome(..., "cancelled",
   reason)); record_outcome also audits the outcome (client_push.job_<outcome>).
 """
@@ -24,6 +26,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -187,6 +190,37 @@ class FoldParamiko(logging.Filter):
 
 logging.getLogger(PARAMIKO_JOB).addFilter(FoldParamiko())
 logging.getLogger(PARAMIKO_TEST).addFilter(FoldParamiko("account-test"))
+
+RECENT_LINES = 5000
+JOB_OF_LINE = re.compile(r"^job=([0-9a-f-]{36}) ")
+
+
+class RecentLines(logging.Handler):
+    """The last RECENT_LINES lines of push jobs in this process, by job id: a job's diagnostics read them (no file,
+    no query; the container log has them all)"""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.lines: deque[tuple[str, str]] = deque(maxlen=RECENT_LINES)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            message = record.getMessage()
+            job = JOB_OF_LINE.match(message)
+            if job:
+                at = datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds")
+                self.lines.append((job.group(1), f"{at} {record.levelname} {record.name}: {mask(message)}"))
+        except Exception:
+            pass  # a log line never breaks a job
+
+    def of(self, job_id) -> list[str]:
+        job = str(job_id)
+        return [line for owner, line in list(self.lines) if owner == job]
+
+
+recent = RecentLines()
+log.addHandler(recent)
+logging.getLogger(PARAMIKO_JOB).addHandler(recent)
 
 
 def clip(text: str | None, limit: int = 2000) -> str | None:

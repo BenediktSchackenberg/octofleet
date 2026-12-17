@@ -8064,7 +8064,10 @@
         },
         "output": "Ausgabe des Installers (letzter Versuch)",
         "exitCode": "Exit-Code {code}",
-        "noOutput": "Noch keine: Der Installer ist in diesem Versuch nicht gelaufen oder hat nichts ausgegeben."
+        "noOutput": "Noch keine: Der Installer ist in diesem Versuch nicht gelaufen oder hat nichts ausgegeben.",
+        "diagnostics": "Diagnose herunterladen",
+        "diagnosticsHelp": "Eine JSON-Datei für einen Support-Fall: Fakten, Zeitleiste, Installer-Ausgabe, Host-Schlüssel-Entscheidung, Versionen und die Log-Zeilen des Backends zu diesem Auftrag - ohne Passwörter, Schlüssel oder Tokens.",
+        "downloadFailed": "Die Diagnose konnte nicht gespeichert werden"
       },
       "gone": {
         "removed_on_device": "Agent auf dem Gerät entfernt {time}",

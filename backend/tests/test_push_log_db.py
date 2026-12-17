@@ -1,7 +1,10 @@
 """A client push job's timeline, against PostgreSQL: every step of every attempt with its time, duration and words,
 bounded per job, read only for one job's detail; record_step / record_outcome for other code (a Cancel action).
 TEST_DATABASE_URL must permit CREATE DATABASE."""
+import json
 import os
+import shutil
+import tempfile
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -21,6 +24,7 @@ import push_sshfp
 import push_trust
 import push_waiting
 from auth import CurrentUser
+from tests.test_push_log import KEY, PASSWORD, TOKEN, FakeClient, planted_output
 
 
 def key_line() -> str:
@@ -213,7 +217,6 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
     async def audit(self, action):
         async with self.pool.acquire() as conn:
             rows = await conn.fetch("SELECT resource_id, details::jsonb AS d FROM audit_log WHERE action = $1 ORDER BY id", action)
-        import json
         return [(row["resource_id"], json.loads(row["d"])) for row in rows]
 
     async def test_audit_names_the_account_on_queue_and_the_reason_of_a_failed_test(self):
@@ -270,3 +273,39 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((failed["account"], failed["reason"]), ("push-remove", "rewrite failed"))
         self.assertEqual([s for s in await self.steps(job_id) if s[1] == "access_removed"],
                          [(1, "access_removed", "ok"), (1, "access_removed", "failed")])
+
+    async def test_diagnostics_carry_the_story_of_a_job_and_no_secret(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        files = [folder / name for name in ("install.sh", "agent.sh", "octofleet-agent.service")]
+        for path in files:
+            path.write_text("#!/bin/sh\n")
+        job = await self.job(await self.account(name="push-diag"), "srv-11.example.com")
+        client = FakeClient(planted_output() + f"Authorization: Bearer {TOKEN}x\n".encode(), 1)
+        key = key_line()
+        with mock.patch.object(client_push, "linux_files", lambda: files), \
+                mock.patch.object(client_push, "pinned_client", lambda *_: client), \
+                mock.patch.object(client_push, "new_one_use_token", mock.AsyncMock(return_value=(TOKEN, None))), \
+                mock.patch.object(client_push, "login_of", lambda _job: client_push.Login("password", PASSWORD.encode())), \
+                mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, client_push.host_key_fingerprint(key))):
+            await client_push.process_job(self.pool, job)
+        self.assertTrue(any(TOKEN in command for command in client.commands))  # it was really on the command line
+        response = await client_push.job_diagnostics(job, self.pool, self.user)
+        self.assertIn(f'filename="client-push-{job}.json"', response.headers["content-disposition"])
+        text = response.body.decode()
+        for secret in (TOKEN, PASSWORD, "b3BlbnNzaC1rZXkt", KEY.split("\n")[1], "octofleet-push"):
+            self.assertNotIn(secret, text)
+        data = json.loads(text)
+        self.assertEqual(data["job"]["account"]["name"], "push-diag")
+        self.assertEqual(data["installer"]["exitCode"], 1)
+        self.assertIn("Installing agent to /opt/octofleet-agent...", data["installer"]["output"])
+        self.assertEqual([d["detail"] for d in data["hostKey"]["decisions"]], ["via first use"])
+        self.assertEqual(data["hostKey"]["pinned"]["via"], "first use")
+        self.assertEqual(data["timeline"][-1]["step"], "retried")
+        self.assertIn("linuxAgentOffered", data["versions"])
+        self.assertTrue(any(f"job={job}" in line and "step=installed result=failed" in line for line in data["logs"]["lines"]))
+        self.assertIn(f"grep 'job={job}'", data["logs"]["note"])
+        [(resource, details)] = await self.audit("client_push.diagnostics")
+        self.assertEqual((resource, details["target"]), (str(job), "srv-11.example.com"))
+        detail = await client_push.job_detail(job, self.pool, self.user)
+        self.assertNotIn(TOKEN, json.dumps(detail, default=str))

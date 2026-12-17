@@ -8064,7 +8064,10 @@
         },
         "output": "Installer output (latest attempt)",
         "exitCode": "exit code {code}",
-        "noOutput": "None yet: the installer has not run in this attempt, or it printed nothing."
+        "noOutput": "None yet: the installer has not run in this attempt, or it printed nothing.",
+        "diagnostics": "Download diagnostics",
+        "diagnosticsHelp": "A JSON file for a support case: facts, timeline, installer output, host key decision, versions and the backend's log lines of this job - no passwords, keys or tokens.",
+        "downloadFailed": "The diagnostics could not be saved"
       },
       "gone": {
         "removed_on_device": "Agent removed on the device {time}",

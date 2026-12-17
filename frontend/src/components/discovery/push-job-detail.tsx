@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { apiClient } from "@/lib/api-client";
+import { saveText } from "@/lib/download";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -39,7 +41,8 @@ function duration(ms: number | null): string {
  * timeline of every attempt - each step with its time, duration, result and our words (the host key decision says
  * how: pinned, known_hosts, host CA, SSHFP, first use, waiting, refused) - and what the installer printed in the
  * latest attempt (its last lines; the server masked the token, passwords and keys). Read only when opened: lists
- * never read it.
+ * never read it. Download diagnostics saves the job's diagnostics file (facts, timeline, output, host key decision,
+ * versions, the backend's lines of the job - no secrets; the server audits the download).
  */
 export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose: () => void }) {
   const { t } = useI18n();
@@ -49,6 +52,13 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
     void load(`/client-push/jobs/${encodeURIComponent(jobId)}`, (r: PushJobDetail) => r).then(setJob);
   }, [jobId]);
   const data = job.data;
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const download = async () => {
+    const answer = await apiClient.richGet<unknown>(`/client-push/jobs/${encodeURIComponent(jobId)}/diagnostics`,
+      { showErrorToast: false });
+    const saved = answer.ok && saveText(`client-push-${jobId}.json`, JSON.stringify(answer.data, null, 2) + "\n", "application/json");
+    setDownloadError(saved ? null : answer.error ?? p("downloadFailed"));
+  };
   const attempts = data ? [...new Set(data.steps.map((s) => s.attempt))] : [];
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -109,7 +119,11 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
               : <p className="text-muted-foreground">{p("noOutput")}</p>}
           </div>
         </div>}
-        <div className="flex justify-end">
+        {downloadError && <p role="alert" className="text-sm"><StateText tone="bad">{downloadError}</StateText></p>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="mr-auto text-xs text-muted-foreground">{p("diagnosticsHelp")}</span>
+          <Button variant="outline" onClick={() => void download()} disabled={!data} data-testid="push-job-diagnostics">
+            {p("diagnostics")}</Button>
           <Button variant="outline" onClick={onClose}>{p("close")}</Button>
         </div>
       </DialogContent>
