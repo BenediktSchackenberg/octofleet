@@ -122,6 +122,7 @@ Like the ConfigMgr client, the agent writes **one log per component** to `C:\Win
 | `Events.log` | event log push |
 | `LiveData.log` | live data |
 | `RemoteTools.log` | terminal, remote shell, screen sharing |
+| `Cluster.log` | cluster runs: per job the run, node and mode, every check with the value read, every decision with its reason, every command it would run (pretend) and the time and CPU of the reads - no secrets. See [CLUSTER-RUNS.md](CLUSTER-RUNS.md) |
 | `SelfUpdate.log` | agent self-update (the update script itself writes `update.log`) |
 
 A file is created when its component writes its first line. The lines are in the **CMTrace format**: open the folder with **CMTrace** or **OneTrace** to see warnings (yellow) and errors (red) highlighted, merge several logs by time, or follow a file live. They are still plain text (`<![LOG[message]LOG]!><time=… date=… component="Updates" … type="2" thread="12" file="PatchScanner">`; type 1 = information or debug, 2 = warning, 3 = error). Each file is rotated at 2 MB: the current file keeps its name, the full one is renamed to `Updates-20261124-153000.log`, and the 4 newest of those are kept (at most 10 MB per component).
@@ -144,7 +145,7 @@ The defaults can be changed in `service-config.json`, followed by a service rest
 |---|---|---|
 | `Format` | `CMTrace` or `Text` (`2026-11-24 15:30:00.123 +01:00 [WRN] [Updates] message`) | `CMTrace` |
 | `Level` | level of all components: `Debug`, `Information`, `Warning`, `Error` (`Verbose`, `Info`, `Warn` work too) | `Information` |
-| `Levels` | level per component, by the names above (`Agent`, `Inventory`, `Jobs`, `Updates`, `Remediation`, `Security`, `Events`, `LiveData`, `RemoteTools`, `SelfUpdate`) | – |
+| `Levels` | level per component, by the names above (`Agent`, `Inventory`, `Jobs`, `Updates`, `Remediation`, `Security`, `Events`, `LiveData`, `RemoteTools`, `SelfUpdate`, `Cluster`) | – |
 | `MaxFileSizeMB` | size at which a file is rotated | `2` |
 | `MaxOldFiles` | rotated files kept per component | `4` |
 
@@ -417,6 +418,7 @@ The agent writes one log per component to `/var/log/octofleet-agent/` (`LOG_DIR`
 | `Security.log` | File audit |
 | `LiveData.log` | Live data (debug only) |
 | `RemoteTools.log` | Terminal commands, screen capture |
+| `Cluster.log` | Cluster runs: checks, values, decisions, commands (pretend: what it would run) |
 | `SelfUpdate.log` | Self-update from the Octofleet server |
 
 A file appears with its first line. Each line has the time in ISO 8601 with milliseconds and the time zone offset, the level and the component:
