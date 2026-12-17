@@ -20,9 +20,10 @@ def window(name="Night", days=(1, 2, 3, 4, 5, 6, 7), start=time(22, 0), end=time
 
 
 class FakeConn:
-    def __init__(self, windows=(), busy=None):
+    def __init__(self, windows=(), busy=None, run=None):
         self.windows = list(windows) if windows is not None else None
         self.busy = busy
+        self.run = run
         self.locks = []
         self.busy_args = None
 
@@ -36,6 +37,9 @@ class FakeConn:
         self.locks.append(args[0])
 
     async def fetchrow(self, sql, *args):
+        if sql == cw.RUN_HOLD_SQL:
+            assert args == (NODE,)
+            return self.run
         assert sql == cw.BUSY_PEER_SQL
         self.busy_args = args
         return self.busy
@@ -95,6 +99,20 @@ class GateTests(unittest.TestCase):
         self.assertEqual(conn.locks, ["octofleet-cluster-install:clu-s2d"])
         self.assertEqual(conn.busy_args[:2], (NODE, "clu-s2d"))
         self.assertEqual(set(conn.busy_args[2]), set(cw.INSTALL_TYPES))
+
+    def test_a_cluster_run_holds_every_install_but_its_node_at_its_install_step(self):
+        run = {"id": "r1", "current_node_id": "other-node", "current_step": "install", "phase": "execute"}
+        detail = gate(FakeConn([window()], run=run), S2D)
+        self.assertEqual((detail["wait"], detail["run_id"]), (cw.CLUSTER_RUN, "r1"))
+        # this node, but not yet at its install step (draining): held too, even with an open window and forced
+        here = {**run, "current_node_id": NODE, "current_step": "drain"}
+        self.assertEqual(gate(FakeConn([window()], run=here), S2D)["wait"], cw.CLUSTER_RUN)
+        self.assertEqual(asyncio.run(cw.gate(FakeConn(None, run=here), NODE, S2D, forced=True))["wait"], cw.CLUSTER_RUN)
+        self.assertEqual(gate(FakeConn([window()], run={**here, "current_step": "install", "phase": "confirm"}), S2D)["wait"], cw.CLUSTER_RUN)
+        # at its install step: the normal rules (an open window, no other node installing)
+        installing = {**here, "current_step": "install", "phase": "execute"}
+        self.assertIsNone(gate(FakeConn([window()], run=installing), S2D))
+        self.assertEqual(gate(FakeConn([window(start=time(1), end=time(4))], run=installing), S2D)["wait"], cw.WINDOW_CLOSED)
 
     def test_another_node_of_the_cluster_installs(self):
         detail = gate(FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"}), S2D)
