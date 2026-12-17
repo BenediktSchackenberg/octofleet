@@ -7735,7 +7735,9 @@
       "seenFromMatches": "el destino ve este servidor como {address} (coincide con from=)",
       "account": "Cuenta de instalación",
       "accountHelp": "Los comandos de abajo son solo para esta cuenta: su línea de clave termina en octofleet-push-<su id>.",
-      "accountOption": "{name} (usuario {user})"
+      "accountOption": "{name} (usuario {user})",
+      "sudoersPerUser": "La línea de sudoers va a /etc/sudoers.d/{user}: un archivo por nombre de usuario, no por cuenta. Toda cuenta de instalación con el usuario {user} lo usa, y quitarlo detiene las instalaciones de todas ellas.",
+      "sudoersShared": "También lo usa: {names}."
     },
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",

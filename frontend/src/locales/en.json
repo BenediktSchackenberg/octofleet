@@ -7735,7 +7735,9 @@
       "seenFromMatches": "the target sees this server as {address} (matches from=)",
       "account": "Installation account",
       "accountHelp": "The commands below are for this account only: its key line ends with octofleet-push-<its id>.",
-      "accountOption": "{name} (user {user})"
+      "accountOption": "{name} (user {user})",
+      "sudoersPerUser": "The sudoers line goes to /etc/sudoers.d/{user} - one file per user name, not per account: every installation account with the user {user} uses it, and removing it stops the installs of all of them.",
+      "sudoersShared": "Also uses it: {names}."
     },
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",

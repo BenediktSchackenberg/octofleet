@@ -109,7 +109,11 @@ function ImportedKeyPanel({ account, canEdit, onChanged }: { account: Account; c
  * its from= list, and can rotate the key (the old line stays shown until it is removed from the targets); an account
  * from before keys has a password, a warning and "Switch to a key".
  */
-export function SshKeyPanel({ account, canEdit, onChanged }: { account: Account; canEdit: boolean; onChanged: () => Promise<void> }) {
+export function SshKeyPanel({ account, canEdit, onChanged, sameUser = [] }: {
+  account: Account; canEdit: boolean; onChanged: () => Promise<void>;
+  /** the other installation accounts with this account's user name: they share its sudoers file */
+  sameUser?: string[];
+}) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.key.${key}`, vars);
   const [from, setFrom] = useState<string | null>(null);
@@ -159,6 +163,10 @@ export function SshKeyPanel({ account, canEdit, onChanged }: { account: Account;
         <StateText tone="warn">{d("containerFrom", { addresses: account.fromInContainer.join(", ") })}</StateText></p>}
       {account.setupCommand && <CopyBlock text={account.setupCommand} label={d("setup")} testId={`discovery-key-setup-${account.id}`} />}
       <p className="max-w-4xl text-sm text-muted-foreground">{d("setupNote")}</p>
+      {/* /etc/sudoers.d/<user>: one file per user name, not per account (push_keys.setup_command) */}
+      <p className="max-w-4xl text-sm text-muted-foreground" data-testid={`discovery-key-sudoers-${account.id}`}>
+        {d("sudoersPerUser", { user: account.username })}
+        {sameUser.length > 0 && <> <StateText tone="warn">{d("sudoersShared", { names: sameUser.join(", ") })}</StateText></>}</p>
       {canEdit && (
         <div className="flex flex-wrap items-start gap-2">
           <FormField label={d("from")} htmlFor={`discovery-key-from-${account.id}`} help={d("fromHelp")} className="w-96">

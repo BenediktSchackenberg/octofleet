@@ -1695,3 +1695,21 @@ test('every app confirm takes a mouse click on its button, also after other dial
   await clickOnTop(page, page.getByTestId('discovery-host-keys-confirm-confirm'));
   await expect.poll(() => forgets).toEqual([{ keys: [entry.key] }]);
 });
+
+test('the sudoers file is per user: an account says which other accounts with its user share it', async ({ page }) => {
+  const line = (id: string) => `ssh-ed25519 AAAAC3Example octofleet-push-${id}`;
+  const first = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000b1', name: 'Site A', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['192.0.2.10'], keyLine: line('00000000-0000-0000-0000-0000000000b1'), setupCommand: 'useradd octofleet-push' };
+  const second = { ...first, id: '00000000-0000-0000-0000-0000000000b2', name: 'Site B', keyLine: line('00000000-0000-0000-0000-0000000000b2') };
+  const other = { ...first, id: '00000000-0000-0000-0000-0000000000b3', name: 'Lab', username: 'svc-lab', keyLine: line('00000000-0000-0000-0000-0000000000b3') };
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) =>
+    json(route, { credentials: [first, second, other], outboundAddresses: [] }));
+  await page.goto('/settings/discovery');
+  const sudoers = page.getByTestId(`discovery-key-sudoers-${first.id}`);
+  await expect(sudoers).toContainText('The sudoers line goes to /etc/sudoers.d/octofleet-push - one file per user name, not per account');
+  await expect(sudoers).toContainText('Also uses it: Site B.');
+  await page.getByTestId('discovery-key-account').selectOption(other.id);
+  await expect(page.getByTestId(`discovery-key-line-${other.id}`)).toHaveText(other.keyLine);
+  await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).toContainText('/etc/sudoers.d/svc-lab');
+  await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).not.toContainText('Also uses it');
+});

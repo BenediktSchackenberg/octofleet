@@ -849,6 +849,11 @@ pair: pushes use it at once, and the old line stays shown until you have removed
 *Password - switch to a key*; **Switch to a key** replaces the password with a key pair (the password is deleted,
 so put the new line on the targets first). A key account never sends a password, and the API refuses one for it.
 
+**The sudoers file is per user name, not per account.** `/etc/sudoers.d/octofleet-push` serves every installation
+account whose user is `octofleet-push` - two accounts with the same user (two key pairs, say, for two sites) share
+it; the section says which other accounts use it. Its line is the same for all of them; removing the file stops the
+installs of all of them.
+
 ### from=: the addresses the targets see
 
 `from=` limits the key to the addresses the targets see the Octofleet server connect from; a stolen private key is

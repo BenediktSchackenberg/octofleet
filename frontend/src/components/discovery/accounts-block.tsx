@@ -232,7 +232,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
             </FormField>
           )}
           <SshKeyPanel key={keyAccount.id} account={keyAccount} canEdit={keyAccount.auth === "imported" ? canImport : canEdit}
-            onChanged={onChanged} />
+            onChanged={onChanged}
+            sameUser={sshAccounts.filter((a) => a.id !== keyAccount.id && a.username === keyAccount.username).map((a) => a.name)} />
         </div>
       )}
 

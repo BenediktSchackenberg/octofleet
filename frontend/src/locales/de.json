@@ -7735,7 +7735,9 @@
       "seenFromMatches": "das Ziel sieht diesen Server als {address} (passt zu from=)",
       "account": "Installationskonto",
       "accountHelp": "Die Befehle unten gelten nur für dieses Konto: seine Schlüsselzeile endet auf octofleet-push-<seine ID>.",
-      "accountOption": "{name} (Benutzer {user})"
+      "accountOption": "{name} (Benutzer {user})",
+      "sudoersPerUser": "Die sudoers-Zeile kommt nach /etc/sudoers.d/{user} - eine Datei pro Benutzername, nicht pro Konto: Jedes Installationskonto mit dem Benutzer {user} nutzt sie, und wer sie entfernt, stoppt die Installationen aller dieser Konten.",
+      "sudoersShared": "Nutzt sie auch: {names}."
     },
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",
