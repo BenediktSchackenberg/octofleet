@@ -359,7 +359,8 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, client_push.host_key_fingerprint(key))):
             await client_push.process_job(self.pool, job)
         self.assertTrue(any(TOKEN in command for command in client.commands))  # it was really on the command line
-        response = await client_push.job_diagnostics(job, self.pool, self.user)
+        with mock.patch.dict(os.environ, {"OCTOFLEET_VERSION": "v0.12.0-12-gabc1234"}):  # baked in at build
+            response = await client_push.job_diagnostics(job, self.pool, self.user)
         self.assertIn(f'filename="client-push-{job}.json"', response.headers["content-disposition"])
         text = response.body.decode()
         for secret in (TOKEN, PASSWORD, "b3BlbnNzaC1rZXkt", KEY.split("\n")[1], "octofleet-push"):
@@ -372,6 +373,7 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["hostKey"]["pinned"]["via"], "first use")
         self.assertEqual(data["timeline"][-1]["step"], "failed")
         self.assertIn("linuxAgentOffered", data["versions"])
+        self.assertEqual(data["versions"]["server"], "v0.12.0-12-gabc1234")
         self.assertTrue(any(f"job={job}" in line and "step=installed result=failed" in line for line in data["logs"]["lines"]))
         self.assertIn(f"grep 'job={job}'", data["logs"]["note"])
         [(resource, details)] = await self.audit("client_push.diagnostics")

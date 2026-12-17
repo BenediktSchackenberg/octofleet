@@ -91,7 +91,7 @@ Use the same clean source commit as the Windows package:
 
 ```powershell
 $version = Read-Host 'Release version (without v)'
-docker build --platform linux/amd64 -t "octofleet-backend:$version" ./backend
+docker build --platform linux/amd64 --build-arg OCTOFLEET_VERSION="$version" -t "octofleet-backend:$version" ./backend
 docker build --platform linux/amd64 -t "octofleet-frontend:$version" ./frontend
 docker build --platform linux/amd64 -t "octofleet-pxe:$version" ./provisioning
 docker save --output "./release/v$version/images.tar" "octofleet-backend:$version" "octofleet-frontend:$version" "octofleet-pxe:$version"

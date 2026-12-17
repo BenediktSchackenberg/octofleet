@@ -19,6 +19,11 @@ RUN pip install --no-cache-dir --upgrade "pip>=26.2" && \
 # Copy application code
 COPY . .
 
+# The server's version as the build names it - a release tag or `git describe` (docker-compose.yml passes
+# OCTOFLEET_VERSION as a build argument; docs/UPGRADING.md). Diagnostics and support name it; empty when not given.
+ARG OCTOFLEET_VERSION=
+ENV OCTOFLEET_VERSION=${OCTOFLEET_VERSION}
+
 # Create non-root user
 # /data/repo: the software repository's files (a volume in docker-compose.yml takes this owner)
 # /app/agent-releases-mirror: agent releases downloaded from GitHub (a volume as well, see agent_mirror.py)

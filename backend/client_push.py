@@ -420,7 +420,8 @@ async def diagnostics_of(conn, job_id: UUID) -> dict:
                     "decisions": [s for s in steps if s["step"] == "host_key_decision"]},
         "timeline": steps,
         "installer": {"exitCode": code, "output": output},
-        "versions": {"server": os.environ.get("OCTOFLEET_VERSION") or "not set (OCTOFLEET_VERSION)",
+        "versions": {"server": os.environ.get("OCTOFLEET_VERSION")
+                     or "not set (build with OCTOFLEET_VERSION=$(git describe --tags --always --dirty), docs/UPGRADING.md)",
                      "linuxAgentOffered": agent_releases.linux_agent_version(), "paramiko": paramiko.__version__},
         "logs": {"lines": push_log.recent.of(job_id),
                  "note": (f"This backend process's lines of the job (the last {push_log.RECENT_LINES} lines of all jobs, "

@@ -47,6 +47,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      # baked into the image (not a runtime variable: an empty one would hide the baked version)
+      args:
+        OCTOFLEET_VERSION: ${OCTOFLEET_VERSION:-}
     container_name: octofleet-inventory-api
     logging: *logging
     environment:

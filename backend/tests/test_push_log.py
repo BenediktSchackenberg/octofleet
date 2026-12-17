@@ -236,3 +236,18 @@ def test_the_job_channel_reaches_the_thread_that_connects():
         with push_log.job_logging("job-1"):
             return await asyncio.to_thread(push_log.paramiko_channel)
     assert asyncio.run(run()) == push_log.PARAMIKO_JOB
+
+
+def test_the_server_version_is_baked_into_the_backend_image():
+    """Diagnostics name the server's version: the image gets OCTOFLEET_VERSION as a build argument (docker-compose.yml
+    passes it; not as a runtime variable, whose empty default would hide the baked one)"""
+    from pathlib import Path
+    backend_dir = Path(__file__).resolve().parents[1]
+    root = backend_dir.parent
+    dockerfile = (backend_dir / "Dockerfile").read_text()
+    assert "ARG OCTOFLEET_VERSION=" in dockerfile and "ENV OCTOFLEET_VERSION=${OCTOFLEET_VERSION}" in dockerfile
+    if (root / "docker-compose.yml").exists():  # the backend folder alone in some test runs
+        compose = (root / "docker-compose.yml").read_text()
+        backend = compose[compose.index("\n  backend:"):compose.index("\n  frontend:")]
+        assert "OCTOFLEET_VERSION: ${OCTOFLEET_VERSION:-}" in backend.split("environment:")[0]  # under build: args
+        assert "OCTOFLEET_VERSION" not in backend.split("environment:")[1].split("volumes:")[0]
