@@ -373,7 +373,9 @@ node left as it is:
 | a physical disk Unhealthy or with Lost Communication | `MSFT_PhysicalDisk.HealthStatus` 2, `OperationalStatus` 13 |
 | a virtual disk Detached or Incomplete | `MSFT_VirtualDisk.OperationalStatus` 0xD002, 0xD003 |
 
-The four values (60 s, 3 reads, 30 s, 20 minutes) are kept with each run.
+The four values (defaults 60 s, 3 reads, 30 s, 20 minutes) are set in *Settings -> Failover clusters* (*Wait until the
+cluster is healthy*) for runs started afterwards; each run keeps the values it started with. The minimum wait and the
+reads must fit in the wait's time limit (else the settings are refused).
 
 ### Check the updates
 
