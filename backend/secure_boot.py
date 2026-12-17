@@ -19,7 +19,7 @@ def secure_boot_issues(enabled: Optional[bool], certs: Any) -> list[dict]:
     - bootManager2011: the 2023 CA is in db, but the boot manager is still signed with the 2011 PCA (warning).
       Not when the 2011 PCA is revoked (in dbx): a device that boots with Secure Boot on then cannot be
       running a 2011-signed boot manager - the file the agent reads is the one Windows keeps, and
-      Windows keeps the 2011 one in boot\EFI next to the 2023 one in boot\EFI_EX
+      Windows keeps the 2011 one in boot\\EFI next to the 2023 one in boot\\EFI_EX
 
     Nothing when Secure Boot is off or unknown, or the agent sends no certificate data (older agents):
     an unknown answer (null) never counts as missing.
