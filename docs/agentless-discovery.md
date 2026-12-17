@@ -75,8 +75,13 @@ PTR name), the members and history only for the rows of the page.
   `PUT`/`DELETE /{id}` (`settings:read` / `settings:write`, changes audited).
 - **Install agent** (client push, `nodes:push`) queues an installation with an SSH installation account. It
   never starts on the first click: the accounts are read again (one added or deleted since the page opened is
-  there or gone), the row says *Installs the agent on srv-01.example.com as Linux install (octo-install).* - with
-  several accounts after you pick one - and only **Install** starts it. The row shows the installation's state, step, attempt and error inline,
+  there or gone) and a dialog names the host (name, IP and MAC) and the account (name, user and scope), and says
+  *Installs the agent on srv-01.example.com as Linux install (octo-install).* Before anything starts the server
+  checks the host with that account (`POST /client-push/precheck {hostIds, credentialId}`, nothing is queued): outside
+  the account's scope, an agent on the device already (the node linked), an open install, Windows - each refuses it,
+  in words - and whether the SSH host key is known (pinned, an imported line or a host CA), trusted on first use by
+  the account, or must be approved (*the install waits until you approve it*). A name that does not resolve now is
+  a warning: each attempt resolves it again. Only **Install** starts it; Cancel starts nothing. The row shows the installation's state, step, attempt and error inline,
   with **Approve SSH host key**, **Retry now** and **Cancel install** where they apply. A PXE row has **Provision** instead.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.
@@ -577,7 +582,11 @@ open install - queued, waiting for a retry or a host key approval, running, or w
 a wrong account): asked in the app's dialog naming the host, the job becomes *Cancelled*, its one-use enrollment token
 is revoked (an installer still running cannot enroll with it), and a run already under way does not change it back.
 It is audited as `client_push.job_cancelled` with who cancelled it. A cancelled job has no **Retry now**: start a new
-one with **Install agent**. **Details** under a job's state (in the job list and in the Discovered row) opens
+one with **Install agent**. Several devices at once (`POST /client-push/bulk {hostIds, credentialId}`, at most 200): the same
+checks run again in the transaction that queues, the hosts that pass are queued (each audited as `client_push.queue`,
+plus one `client_push.bulk` entry with the counts) and the others are answered as skipped with their reason. The checks
+read the chosen hosts set-based - their agents (AD GUID, name, an adapter's MAC or address), open installs, pinned and
+imported keys - in a handful of queries, whatever the count; DNS only for a name without a known address. **Details** under a job's state (in the job list and in the Discovered row) opens
 the job: its timeline per attempt, the installer's output and **Download diagnostics** - see
 [Troubleshooting a push job](#troubleshooting-a-push-job-timeline-installer-output-diagnostics-logs-audit).
 

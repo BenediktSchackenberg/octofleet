@@ -389,6 +389,17 @@ test('discovered: a failed load shows the error, not "no devices"', async ({ pag
   await expect(page.getByTestId('discovered-empty')).toHaveCount(0);
 });
 
+/** The install dialog's pre-check (client_push.precheck): every chosen host can be installed, its key known */
+async function precheckOk(page: import('@playwright/test').Page, hostKey = 'known') {
+  const asked: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/precheck'), (route) => {
+    const body = route.request().postDataJSON() as { hostIds: string[]; credentialId: string };
+    asked.push(body);
+    return json(route, { hosts: body.hostIds.map((hostId) => ({ hostId, address: '10.0.0.21', ok: true, problems: [], hostKey })) });
+  });
+  return asked;
+}
+
 test('discovered: ignore a row and install with the chosen account', async ({ page }) => {
   const calls: string[] = [];
   const free = { ...row, push: null };
@@ -403,15 +414,17 @@ test('discovered: ignore a row and install with the chosen account', async ({ pa
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
     return json(route, { ok: true }, request.method() === 'POST' ? 202 : 200);
   });
+  await precheckOk(page);
   await page.goto('/discovered');
   const line = page.getByTestId(`discovered-row-${free.key}`);
   await line.getByRole('button', { name: 'Ignore' }).click();
   await expect.poll(() => calls[0]).toBe(`PATCH /api/v1/discovered/host/${free.id}/ignore {"ignored":true}`);
   await line.getByRole('button', { name: 'Install agent' }).click();
-  await line.getByLabel('Install with account').selectOption({ label: 'Second (octo-install)' });
-  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Second (octo-install).');
+  const dialog = page.getByTestId('install-dialog');
+  await dialog.getByTestId('install-dialog-account').selectOption({ label: 'Second - user octo-install - scope *.example.com' });
+  await expect(dialog.getByTestId('install-dialog-sentence')).toHaveText('Installs the agent on srv-01.example.com as Second (octo-install).');
   expect(calls).toHaveLength(1);  // chosen, not started
-  await line.getByTestId('discovered-install-chooser').getByRole('button', { name: 'Install', exact: true }).click();
+  await dialog.getByTestId('install-dialog-install').click();
   await expect.poll(() => calls[1]).toBe(
     `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a3","transport":"ssh"}`);
 });
@@ -698,26 +711,31 @@ test('discovered: one account still asks - the accounts are read again when Inst
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
     return json(route, { ok: true }, 202);
   });
+  await precheckOk(page);
   await page.goto('/discovered');
   const line = page.getByTestId(`discovered-row-${free.key}`);
   await expect(line.getByRole('button', { name: 'Install agent' })).toBeVisible();
   const reads = credentialReads;
-  // an account added in another tab after the page loaded: the chooser has it, and asks which one
+  // an account added in another tab after the page loaded: the dialog has it, and asks which one
   accounts = [sshAccount, { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a4', name: 'Added later', username: 'svc-octofleet' }];
   await line.getByRole('button', { name: 'Install agent' }).click();
   await expect.poll(() => credentialReads).toBe(reads + 1);
-  const chooser = line.getByTestId('discovered-install-chooser');
-  await expect(chooser.getByRole('button', { name: 'Install', exact: true })).toBeDisabled();
-  await expect(line.getByLabel('Install with account').locator('option')).toHaveText(
-    ['Install with account', 'Linux install (octo-install)', 'Added later (svc-octofleet)']);
-  await chooser.getByRole('button', { name: 'Cancel' }).click();
+  const dialog = page.getByTestId('install-dialog');
+  await expect(dialog.getByTestId('install-dialog-install')).toBeDisabled();
+  await expect(dialog.getByTestId('install-dialog-account').locator('option')).toHaveText(
+    ['Choose an account', 'Linux install - user octo-install - scope *.example.com',
+      'Added later - user svc-octofleet - scope *.example.com']);
+  await dialog.getByRole('button', { name: 'Cancel' }).first().click();
   expect(calls).toEqual([]);
   // with one account: named and confirmed, never started by the first click
   accounts = [sshAccount];
   await line.getByRole('button', { name: 'Install agent' }).click();
-  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Linux install (octo-install).');
+  await expect(dialog.getByTestId('install-dialog-sentence')).toHaveText('Installs the agent on srv-01.example.com as Linux install (octo-install).');
+  await expect(dialog.getByTestId('install-dialog-host')).toContainText('10.0.0.21');
+  await expect(dialog.getByTestId('install-dialog-host')).toContainText('02:a7:00:00:00:f1');
+  await expect(dialog.getByTestId('install-dialog-check')).toHaveText('The SSH host key is known: the install starts without a question.');
   expect(calls).toEqual([]);
-  await chooser.getByRole('button', { name: 'Install', exact: true }).click();
+  await dialog.getByTestId('install-dialog-install').click();
   await expect.poll(() => calls[0]).toBe(
     `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh"}`);
 });
@@ -1526,7 +1544,7 @@ test('a push job opens its timeline from the job list and from the Discovered ro
 
 test('Cancel install: an open install is cancelled after the app confirm naming the host; a cancelled job offers no Retry', async ({ page }) => {
   const waiting = { ...row, push: { ...job } };
-  let current = waiting;
+  let current: object = waiting;
   const calls: string[] = [];
   await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [current], total: 1 }));
   await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${job.id}/cancel`), (route) => {
@@ -1571,4 +1589,23 @@ test('deleting an installation account names its open installs; a failed job who
   await expect(confirm).toContainText('It cancels its 2 open installs');
   await confirm.getByTestId('discovery-account-delete-confirm-confirm').click();
   await expect.poll(() => deleted).toBe(true);
+});
+
+test('install dialog: outside the scope it says so and Install stays off; an unknown host key waits for an approval', async ({ page }) => {
+  const free = { ...row, push: null };
+  let answer: object = { hostId: free.id, address: null, ok: false, hostKey: null,
+    problems: [{ code: 'outside_scope', text: 'srv-01.example.com is outside the scope', scope: 'example.org' }] };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [free], total: 1 }));
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/precheck'), (route) => json(route, { hosts: [answer] }));
+  await page.goto('/discovered');
+  await page.getByTestId(`discovered-row-${free.key}`).getByRole('button', { name: 'Install agent' }).click();
+  const dialog = page.getByTestId('install-dialog');
+  await expect(dialog.getByTestId('install-dialog-check')).toHaveText("Outside the account's scope (example.org).");
+  await expect(dialog.getByTestId('install-dialog-install')).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).first().click();
+  answer = { hostId: free.id, address: '10.0.0.21', ok: true, problems: [], hostKey: 'approval' };
+  await page.getByTestId(`discovered-row-${free.key}`).getByRole('button', { name: 'Install agent' }).click();
+  await expect(dialog.getByTestId('install-dialog-check')).toContainText('the install waits until you approve it');
+  await expect(dialog.getByTestId('install-dialog-install')).toBeEnabled();
 });

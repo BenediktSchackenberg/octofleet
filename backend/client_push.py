@@ -163,6 +163,148 @@ async def queue_manual_push(body: ManualPush, request: Request,
                                                 transport=body.transport), request, db, user)
 
 
+# Install agent for several devices at once (the Discovered list's choice) is checked and queued in one request
+BULK_HOSTS = 200
+
+# Which of the chosen hosts already have an agent, in one pass (as queue_push decides for one host): the same keys -
+# AD object GUID, host name or FQDN, an adapter's MAC or IPv4 address - read once, hash-joined to the chosen hosts
+AGENT_OF_HOSTS = """
+    WITH h AS (SELECT id, object_guid, lower(hostname) AS hn, lower(fqdn) AS fq, mac, ip
+                 FROM discovery_hosts WHERE id = ANY($1::uuid[])),
+    live AS MATERIALIZED (SELECT id, hostname, ad_object_guid FROM nodes
+                           WHERE agent_removed_at IS NULL AND NOT ($2 AND agent_lost_at IS NOT NULL)),
+    adapter AS MATERIALIZED (
+        SELECT nc.node_id, a FROM network_current nc JOIN live ON live.id = nc.node_id,
+          LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a),
+    hit AS (
+        SELECT h.id AS host_id, live.id AS node FROM h JOIN live ON live.ad_object_guid = h.object_guid
+        UNION ALL SELECT h.id, live.id FROM h JOIN live ON lower(live.hostname) IN (h.hn, h.fq)
+        UNION ALL SELECT h.id, ad.node_id FROM h JOIN adapter ad
+                    ON regexp_replace(lower(ad.a->>'macAddress'), '[^0-9a-f]', '', 'g') = h.mac
+        UNION ALL SELECT h.id, ad.node_id FROM h JOIN adapter ad ON h.ip IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ad.a->'ipv4Addresses') = 'array'
+                        THEN ad.a->'ipv4Addresses' ELSE '[]'::jsonb END) addr WHERE addr->>'address' = h.ip))
+    SELECT DISTINCT ON (hit.host_id) hit.host_id, live.id, live.hostname
+      FROM hit JOIN live ON live.id = hit.node ORDER BY hit.host_id, live.hostname
+"""
+
+
+class HostChoice(BaseModel):
+    hostIds: list[UUID] = Field(min_length=1, max_length=BULK_HOSTS)
+    credentialId: UUID
+
+
+async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
+    """What Install agent would meet on each host with this account, before anything starts: the problems that
+    refuse it (outside the scope, an agent, an open install, Windows, no address, not in the list), the address it
+    connects to, and its SSH host key - known (pinned, an imported line, a host CA), trusted on first use by the
+    account, or to be approved by hand (the install waits). A name that does not resolve now is queued like a single
+    install: each attempt resolves it again. Set-based reads; DNS only for a name without a known address."""
+    ids = list(dict.fromkeys(host_ids))
+    hosts = {row["id"]: row for row in await conn.fetch(
+        "SELECT id, hostname, fqdn, ip, ou, os_name FROM discovery_hosts WHERE id = ANY($1::uuid[]) AND NOT ignored", ids)}
+    agents = {row["host_id"]: row for row in await conn.fetch(AGENT_OF_HOSTS, ids, False)}
+    active = {row["host_id"] for row in await conn.fetch(
+        f"SELECT DISTINCT host_id FROM client_push_jobs WHERE host_id = ANY($1::uuid[]) AND status IN {push_log.OPEN_STATES}", ids)}
+    targets = {i: (h["fqdn"] or h["ip"] or h["hostname"]) for i, h in hosts.items()}
+    names = sorted({t.lower() for t in targets.values() if t})
+    known: dict[str, list[str]] = {}
+    for row in await conn.fetch("""SELECT lower(fqdn) AS fq, lower(hostname) AS hn, ip FROM discovery_hosts
+                                    WHERE ip IS NOT NULL AND (lower(fqdn) = ANY($1::text[]) OR lower(hostname) = ANY($1::text[]))""",
+                                names):
+        for name in (row["fq"], row["hn"]):
+            if name:
+                known.setdefault(name, []).append(row["ip"])
+    pinned = {row["hostname"] for row in await conn.fetch(
+        "SELECT hostname FROM client_push_host_keys WHERE hostname = ANY($1::text[])", names)}
+    entries = await known_entries(conn)
+    checkable = [i for i in ids if i in hosts and i not in agents and i not in active and targets[i]
+                 and "windows" not in (hosts[i]["os_name"] or "").lower()]
+    addresses = await asyncio.gather(*(push_scope.resolve(None, targets[i], [hosts[i]["ip"], *known.get(targets[i].lower(), [])])
+                                       for i in checkable))
+    resolved = dict(zip(checkable, addresses))
+    out = []
+    for host_id in ids:
+        host, problems, address, host_key = hosts.get(host_id), [], None, None
+        if host is None:
+            problems.append({"code": "not_found", "text": "Discovered host not found"})
+        elif host_id in agents:
+            info = has_agent(targets[host_id], agents[host_id])
+            problems.append({"code": "has_agent", "text": info["message"], "node": info["node"]})
+        elif "windows" in (host["os_name"] or "").lower():
+            problems.append({"code": "windows", "text": WINDOWS_PUSH_OFF})
+        elif not targets[host_id]:
+            problems.append({"code": "no_address", "text": "Host has no reachable address"})
+        elif host_id in active:
+            problems.append({"code": "active_job", "text": "Host already has an active push job"})
+        if credential["kind"] != "ssh":
+            problems.append({"code": "wrong_kind", "text": "Installation credential and transport do not match"})
+        if host_id in resolved:
+            decision = push_scope.check(credential["scope"], targets[host_id], resolved[host_id],
+                                        [n for n in (host["fqdn"], host["hostname"]) if n], host["ou"])
+            if decision.error and decision.error.endswith("(DNS)"):
+                problems.append({"code": "unresolved", "text": decision.error, "warning": True})
+            elif decision.error:
+                problems.append({"code": "outside_scope", "text": decision.error,
+                                 "scope": push_scope.display(credential["scope"])})
+            address = decision.address
+            target = targets[host_id].strip().lower()
+            applicable = push_trust.for_names(entries, [n.lower() for n in (target, host["fqdn"], host["hostname"],
+                                                                              host["ip"], address) if n])
+            host_key = ("known" if target in pinned or applicable["host"] or applicable["ca"]
+                        else "first_use" if credential["trust_first_use"] else "approval")
+        out.append({"hostId": str(host_id), "target": targets.get(host_id), "address": address, "hostKey": host_key,
+                    "ok": not [p for p in problems if not p.get("warning")], "problems": problems})
+    return out
+
+
+async def install_credential(conn, credential_id: UUID):
+    credential = await conn.fetchrow("SELECT id, kind, scope, name, username, trust_first_use FROM discovery_credentials "
+                                     "WHERE id = $1", credential_id)
+    if credential is None:
+        raise HTTPException(404, "Installation account not found")
+    return credential
+
+
+@router.post("/client-push/precheck")
+async def precheck(body: HostChoice, db: asyncpg.Pool = Depends(get_db),
+                   _user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """Install agent's dialog: what the install would meet on each chosen host with this account - nothing starts"""
+    async with db.acquire() as conn:
+        return {"hosts": await check_hosts(conn, body.hostIds, await install_credential(conn, body.credentialId))}
+
+
+@router.post("/client-push/bulk", status_code=202)
+async def queue_bulk(body: HostChoice, request: Request, db: asyncpg.Pool = Depends(get_db),
+                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """Install agent on the devices chosen in the list, with one account: the hosts the pre-check passes are queued
+    (each audited as client_push.queue, like a single install, plus one client_push.bulk entry with the counts), the
+    others are skipped with their reason. Checked again here, in the transaction that queues."""
+    async with db.acquire() as conn, conn.transaction():
+        if not await conn.fetchval("SELECT enabled FROM client_push_settings WHERE id"):
+            raise HTTPException(409, "Client push is disabled")
+        credential = await install_credential(conn, body.credentialId)
+        checks = await check_hosts(conn, body.hostIds, credential)
+        ready = [c for c in checks if c["ok"]]
+        base_url = await server_url(conn, request)
+        rows = await conn.fetch("""
+            INSERT INTO client_push_jobs (host_id, credential_id, transport, server_url, created_by)
+            SELECT host, $2, 'ssh', $3, $4 FROM unnest($1::uuid[]) AS host RETURNING id, host_id
+        """, [UUID(c["hostId"]) for c in ready], credential["id"], base_url, user.username)
+        job_of = {str(row["host_id"]): row["id"] for row in rows}
+        for check in ready:
+            job_id = job_of[check["hostId"]]
+            await log_audit(conn, user.id, "client_push.queue", "client_push_job", str(job_id),
+                            {"hostId": check["hostId"], "transport": "ssh", "target": check["target"],
+                             "account": credential["name"], "accountId": str(credential["id"]), "bulk": True})
+            await push_log.record_step(conn, job_id, 1, "queued", "ok",
+                                       f"SSH to {check['target']} with the account {credential['name']}")
+        skipped = [{"hostId": c["hostId"], "text": "; ".join(p["text"] for p in c["problems"])} for c in checks if not c["ok"]]
+        await log_audit(conn, user.id, "client_push.bulk", "discovery_credential", str(credential["id"]),
+                        {"account": credential["name"], "chosen": len(checks), "queued": len(rows), "skipped": len(skipped)})
+    return {"queued": [{"hostId": c["hostId"], "jobId": str(job_of[c["hostId"]])} for c in ready], "skipped": skipped}
+
+
 @router.post("/without-agent/{host_id}/push", status_code=202)
 async def queue_push(host_id: UUID, body: PushCreate, request: Request,
                      db: asyncpg.Pool = Depends(get_db),

@@ -20,6 +20,7 @@ import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { LostAgents, useLostCount } from "@/components/discovery/agent-presence";
+import { InstallDialog } from "@/components/discovery/install-dialog";
 import { PushHistory, PushState, usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
@@ -171,15 +172,12 @@ function DiscoveredList() {
   const provision = async (row: DiscoveredRow) => {
     if (await apiClient.patch(`/discovered-systems/${row.id}`, { status: "pending" })) await reload();
   };
-  const install = async (row: DiscoveredRow, accountId: string) => {
-    setChoosing(null);
-    if (await apiClient.post(`/without-agent/${row.id}/push`, { credentialId: accountId, transport: "ssh" })) await reload();
-  };
   // Install agent never starts at once: the accounts are read again (one added or deleted since the page loaded), the
-  // chooser names the account and the host, and only its Install button starts the push
-  const startInstall = (row: DiscoveredRow) => {
+  // dialog names the host (name, IP, MAC) and the account, the server checks scope and host key first, and only its
+  // Install button starts the push
+  const startInstall = async (row: DiscoveredRow) => {
+    await loadAccounts();
     setChoosing(row.key);
-    void loadAccounts();
   };
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
   const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row)
@@ -315,10 +313,7 @@ function DiscoveredList() {
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
-                    {canInstall(row) && (choosing === row.key
-                      ? <InstallChooser host={name(row)} accounts={accounts} onCancel={() => setChoosing(null)}
-                          onInstall={(accountId) => void install(row, accountId)} />
-                      : <Button size="sm" onClick={() => startInstall(row)}>{d("install")}</Button>)}
+                    {canInstall(row) && <Button size="sm" onClick={() => void startInstall(row)}>{d("install")}</Button>}
                     {canWrite && row.origin === "pxe" && row.pxe_status === "discovered" &&
                       <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
                     {canWrite && !row.ignored_rule && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
@@ -332,6 +327,11 @@ function DiscoveredList() {
           </TableBody>
         </Table>
       )}</LoadedList>
+      {(() => {
+        const row = choosing ? (rows.data ?? []).find((r) => r.key === choosing) : undefined;
+        return row && <InstallDialog hosts={[{ id: row.id, name: name(row), ip: row.ip, mac: row.mac }]} accounts={accounts}
+          onClose={() => setChoosing(null)} onDone={reload} />;
+      })()}
       <div className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground" data-testid="discovered-count">{d(countKey("count", total), { count: formatNumber(total) })}</span>
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t("discovery.previous")}</Button>
@@ -342,33 +342,6 @@ function DiscoveredList() {
 }
 
 /** Kind, confidence and the evidence that decided it; an unknown row: "Add rule from this" with its evidence */
-/** Which account installs on which host - named before anything starts; Install is the confirmation */
-function InstallChooser({ host, accounts, onInstall, onCancel }: {
-  host: string; accounts: Account[]; onInstall: (accountId: string) => void; onCancel: () => void;
-}) {
-  const { t } = useI18n();
-  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
-  const [picked, setPicked] = useState("");
-  const chosen = accounts.find((a) => a.id === picked) ?? (accounts.length === 1 ? accounts[0] : undefined);
-  return (
-    <div className="flex max-w-80 flex-col items-end gap-1.5 text-left" data-testid="discovered-install-chooser">
-      {accounts.length > 1 && <select aria-label={d("installWith")} className={SELECT_FIELD} value={picked}
-        onChange={(ev) => setPicked(ev.target.value)}>
-        <option value="">{d("installWith")}</option>
-        {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.username ? ` (${a.username})` : ""}</option>)}
-      </select>}
-      {chosen
-        ? <p className="text-xs" data-testid="discovered-install-confirm">{d("installConfirm", { host,
-          account: chosen.username ? `${chosen.name} (${chosen.username})` : chosen.name })}</p>
-        : accounts.length === 0 && <p className="text-xs text-muted-foreground">{d("noInstallAccount")}</p>}
-      <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={onCancel}>{t("common.cancel")}</Button>
-        <Button size="sm" disabled={!chosen} onClick={() => chosen && onInstall(chosen.id)}>{d("installNow")}</Button>
-      </div>
-    </div>
-  );
-}
-
 function KindCell({ row }: { row: DiscoveredRow }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
