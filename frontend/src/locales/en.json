@@ -8109,15 +8109,7 @@
       "reinstallWith": "Reinstall with {account}",
       "reinstallConfirm": "Install the agent again on {host} with the account {account}?"
     },
-    "waitingApprovalOne": "{n} installation waits for a host key approval",
-    "hasAgent": "{target} already has an agent: {node}",
-    "deleteAccount": {
-      "title": "Delete the account {name}?",
-      "ad": "AD sources that use it stop scanning.",
-      "noOpenJobs": "No install with it is open. Finished installs keep their history.",
-      "openJobsOne": "It cancels its 1 open install (queued, waiting or running); its enrollment token is revoked.",
-      "openJobs": "It cancels its {n} open installs (queued, waiting or running); their enrollment tokens are revoked."
-    }
+    "pushDocsLink": "Documentation: client push guide"
   },
   "discovered": {
     "title": "Discovered",
@@ -8171,80 +8163,8 @@
         "needs_action": "Failed - needs action",
         "install_timeout_retry": "Installer timed out - one automatic retry"
       },
-      "checkHostKeys": "Check host keys - a retry only works after the entry that refused the key is forgotten or replaced",
-      "details": "Details",
-      "detail": {
-        "title": "Installation",
-        "titleNamed": "Installation on {target}",
-        "intro": "Every attempt step by step: when it started, how long it took, and what happened.",
-        "account": "Account",
-        "accountDeleted": "(account deleted)",
-        "transport": "Transport",
-        "state": "State",
-        "attempts": "Installer runs",
-        "queued": "Queued",
-        "updated": "Last change",
-        "nextAttempt": "Next attempt",
-        "deadline": "Deadline",
-        "fingerprint": "Host key received",
-        "copyFingerprint": "Copy the host key fingerprint",
-        "copyError": "Copy the error",
-        "error": "Error",
-        "timeline": "Timeline",
-        "noSteps": "No steps recorded (a job from before the timeline existed).",
-        "attempt": "Attempt {n}",
-        "time": "Time",
-        "step": "Step",
-        "duration": "Duration",
-        "result": "Result",
-        "detail": "Detail",
-        "close": "Close",
-        "steps": {
-          "queued": "Queued",
-          "scope_checked": "Scope checked",
-          "host_key_read": "Connected - host key read",
-          "host_key_decision": "Host key decision",
-          "credential": "Account secret",
-          "connected": "Logged in",
-          "staged": "Files staged",
-          "installed": "Installer ran",
-          "agent_online": "Agent online",
-          "access_removed": "Access removed",
-          "retried": "Retried",
-          "succeeded": "Succeeded",
-          "failed": "Failed",
-          "expired": "Expired",
-          "cancelled": "Cancelled"
-        },
-        "results": {
-          "ok": "OK",
-          "failed": "Failed",
-          "waiting": "Waiting",
-          "retry": "Retry",
-          "info": "Note",
-          "cancelled": "Cancelled"
-        },
-        "output": "Installer output (latest attempt)",
-        "exitCode": "exit code {code}",
-        "noOutput": "None yet: the installer has not run in this attempt, or it printed nothing.",
-        "diagnostics": "Download diagnostics",
-        "diagnosticsHelp": "A JSON file for a support case: facts, timeline, installer output, host key decision, versions and the backend's log lines of this job - no passwords, keys or tokens.",
-        "downloadFailed": "The diagnostics could not be saved"
-      },
-      "gone": {
-        "removed_on_device": "Agent removed on the device {time}",
-        "uninstalled": "Agent uninstalled {time}",
-        "node_deleted": "Node deleted {time}"
-      },
-      "cancelled": "Cancelled",
-      "cancel": {
-        "action": "Cancel install",
-        "title": "Cancel this install?",
-        "titleNamed": "Cancel the install on {target}?",
-        "body": "It stops now: a waiting host key approval is dropped and its one-use enrollment token revoked. Start a new one with Install agent.",
-        "confirm": "Cancel install"
-      },
-      "accountGone": "Its installation account was deleted: install again with another account (Install agent)."
+      "checkHostKeys": "Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced",
+      "checkHostKeysShort": "Check host keys"
     },
     "installations": "Agent installations",
     "installationsNote": "Every installation started in Fleet -> Discovered or on an address entered here, with its state. The Jobs page lists them too.",

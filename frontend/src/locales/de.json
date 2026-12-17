@@ -8109,15 +8109,7 @@
       "reinstallWith": "Neu installieren mit {account}",
       "reinstallConfirm": "Den Agent auf {host} mit dem Konto {account} erneut installieren?"
     },
-    "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels",
-    "hasAgent": "{target} hat bereits einen Agent: {node}",
-    "deleteAccount": {
-      "title": "Das Konto {name} löschen?",
-      "ad": "AD-Quellen, die es verwenden, scannen nicht mehr.",
-      "noOpenJobs": "Keine Installation damit ist offen. Abgeschlossene Installationen behalten ihren Verlauf.",
-      "openJobsOne": "Es bricht seine 1 offene Installation ab (eingereiht, wartend oder laufend); ihr Anmeldetoken wird widerrufen.",
-      "openJobs": "Es bricht seine {n} offenen Installationen ab (eingereiht, wartend oder laufend); ihre Anmeldetokens werden widerrufen."
-    }
+    "pushDocsLink": "Dokumentation: Client-Push-Leitfaden"
   },
   "discovered": {
     "title": "Entdeckt",
@@ -8171,80 +8163,8 @@
         "needs_action": "Fehlgeschlagen - Eingriff nötig",
         "install_timeout_retry": "Installer-Zeitlimit überschritten - ein automatischer neuer Versuch"
       },
-      "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der Eintrag, der den Schlüssel abgelehnt hat, vergessen oder ersetzt ist",
-      "details": "Details",
-      "detail": {
-        "title": "Installation",
-        "titleNamed": "Installation auf {target}",
-        "intro": "Jeder Versuch Schritt für Schritt: wann er begann, wie lange er dauerte und was geschah.",
-        "account": "Konto",
-        "accountDeleted": "(Konto gelöscht)",
-        "transport": "Transport",
-        "state": "Status",
-        "attempts": "Installer-Läufe",
-        "queued": "Eingereiht",
-        "updated": "Letzte Änderung",
-        "nextAttempt": "Nächster Versuch",
-        "deadline": "Frist",
-        "fingerprint": "Empfangener Host-Schlüssel",
-        "copyFingerprint": "Fingerabdruck des Host-Schlüssels kopieren",
-        "copyError": "Fehler kopieren",
-        "error": "Fehler",
-        "timeline": "Zeitleiste",
-        "noSteps": "Keine Schritte aufgezeichnet (ein Auftrag von vor der Zeitleiste).",
-        "attempt": "Versuch {n}",
-        "time": "Zeit",
-        "step": "Schritt",
-        "duration": "Dauer",
-        "result": "Ergebnis",
-        "detail": "Detail",
-        "close": "Schließen",
-        "steps": {
-          "queued": "Eingereiht",
-          "scope_checked": "Bereich geprüft",
-          "host_key_read": "Verbunden - Host-Schlüssel gelesen",
-          "host_key_decision": "Host-Schlüssel-Entscheidung",
-          "credential": "Konto-Geheimnis",
-          "connected": "Angemeldet",
-          "staged": "Dateien bereitgestellt",
-          "installed": "Installer gelaufen",
-          "agent_online": "Agent online",
-          "access_removed": "Zugang entfernt",
-          "retried": "Wiederholt",
-          "succeeded": "Erfolgreich",
-          "failed": "Fehlgeschlagen",
-          "expired": "Abgelaufen",
-          "cancelled": "Abgebrochen"
-        },
-        "results": {
-          "ok": "OK",
-          "failed": "Fehlgeschlagen",
-          "waiting": "Wartet",
-          "retry": "Wiederholung",
-          "info": "Hinweis",
-          "cancelled": "Abgebrochen"
-        },
-        "output": "Ausgabe des Installers (letzter Versuch)",
-        "exitCode": "Exit-Code {code}",
-        "noOutput": "Noch keine: Der Installer ist in diesem Versuch nicht gelaufen oder hat nichts ausgegeben.",
-        "diagnostics": "Diagnose herunterladen",
-        "diagnosticsHelp": "Eine JSON-Datei für einen Support-Fall: Fakten, Zeitleiste, Installer-Ausgabe, Host-Schlüssel-Entscheidung, Versionen und die Log-Zeilen des Backends zu diesem Auftrag - ohne Passwörter, Schlüssel oder Tokens.",
-        "downloadFailed": "Die Diagnose konnte nicht gespeichert werden"
-      },
-      "gone": {
-        "removed_on_device": "Agent auf dem Gerät entfernt {time}",
-        "uninstalled": "Agent deinstalliert {time}",
-        "node_deleted": "Node gelöscht {time}"
-      },
-      "cancelled": "Abgebrochen",
-      "cancel": {
-        "action": "Installation abbrechen",
-        "title": "Diese Installation abbrechen?",
-        "titleNamed": "Die Installation auf {target} abbrechen?",
-        "body": "Sie stoppt sofort: eine wartende Hostschlüssel-Freigabe entfällt, ihr Einmal-Anmeldetoken wird widerrufen. Eine neue startet mit Agent installieren.",
-        "confirm": "Installation abbrechen"
-      },
-      "accountGone": "Sein Installationskonto wurde gelöscht: mit einem anderen Konto neu installieren (Agent installieren)."
+      "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der vertraute Schlüssel vergessen, widerrufen oder ersetzt ist",
+      "checkHostKeysShort": "Host-Schlüssel prüfen"
     },
     "installations": "Agent-Installationen",
     "installationsNote": "Jede Installation aus Fleet -> Entdeckt oder auf einer hier eingegebenen Adresse, mit ihrem Zustand. Die Jobs-Seite listet sie auch.",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Compass, History, KeyRound, Radar, Send, ShieldCheck } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -15,6 +15,8 @@ import { INSTALL_WAYS_ID, InstallWays } from "@/components/discovery/install-way
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { DiscoverySubPage, More, SettingsCard } from "@/components/discovery/settings-layout";
 
+const PUSH_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/client-push-guide.md";
+
 /**
  * Settings -> Discovery -> Client push: first which way to install agents (client push only where an account
  * already exists on the targets), then the switch, the SSH installation accounts, a line on the trusted host keys (their own page), the
@@ -24,6 +26,7 @@ export default function DiscoveryPushPage() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const { hasPermission } = useAuth();
+  const addAccount = useRef<(() => void) | null>(null);
   const canEdit = hasPermission("discovery:manage");
   const canPush = hasPermission("discovery:push");
   const [accounts, setAccounts] = useState<Loaded<Account[]>>(LOADING);
@@ -56,10 +59,14 @@ export default function DiscoveryPushPage() {
         <More>
           <p className="max-w-[90ch] text-sm text-muted-foreground">{d("pushNote")}</p>
           <p className="max-w-[90ch] text-sm text-muted-foreground">{d("windowsPushOff")}</p>
+          <p className="text-sm"><a className="text-primary underline-offset-2 hover:underline" href={PUSH_DOCS} target="_blank"
+            rel="noreferrer" data-testid="discovery-push-docs">{d("pushDocsLink")}</a></p>
         </More>
       </SettingsCard>
-      <SettingsCard title={d("sshAccounts")} icon={KeyRound} testId="discovery-push-accounts">
-        <AccountsBlock kind="ssh" accounts={accounts} canEdit={canEdit} canImport={canPush} onChanged={reload} bare />
+      <SettingsCard title={d("sshAccounts")} icon={KeyRound} testId="discovery-push-accounts"
+        action={canEdit ? <Button size="sm" onClick={() => addAccount.current?.()} data-testid="discovery-ssh-account-add">
+          {d("addSshAccount")}</Button> : undefined}>
+        <AccountsBlock kind="ssh" accounts={accounts} canEdit={canEdit} canImport={canPush} onChanged={reload} bare addRef={addAccount} />
       </SettingsCard>
       <SettingsCard id="discovery-known-hosts" title={d("hostKeys.title")} icon={ShieldCheck} testId="discovery-push-known-hosts">
         <HostKeysLine />

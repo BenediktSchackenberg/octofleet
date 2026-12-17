@@ -371,7 +371,8 @@ function DiscoveredList() {
     if (canPush && job && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm") {
       if (refusedKey(job))
         return <Button size="sm" variant="outline" className={PRIMARY} asChild>
-          <Link href={checkHostKeysHref(String(name(row)))} data-testid="push-check-host-keys">{d("push.checkHostKeys")}</Link></Button>;
+          <Link href={checkHostKeysHref(String(name(row)))} data-testid="push-check-host-keys" title={d("push.checkHostKeys")}>
+            {d("push.checkHostKeysShort")}</Link></Button>;
       return <Button size="sm" className={PRIMARY} data-testid="discovered-retry" onClick={() => void retry(job.id)}>{t("discovery.retryNow")}</Button>;
     }
     if (canInstall(row)) return <Button size="sm" className={PRIMARY} onClick={() => startInstall(row)}>{d("install")}</Button>;

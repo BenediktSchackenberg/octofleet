@@ -8109,15 +8109,7 @@
       "reinstallWith": "Reinstalar con {account}",
       "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?"
     },
-    "waitingApprovalOne": "{n} instalación espera la aprobación de una clave de host",
-    "hasAgent": "{target} ya tiene un agente: {node}",
-    "deleteAccount": {
-      "title": "¿Eliminar la cuenta {name}?",
-      "ad": "Los orígenes AD que la usan dejan de escanear.",
-      "noOpenJobs": "No hay ninguna instalación abierta con ella. Las instalaciones terminadas conservan su historial.",
-      "openJobsOne": "Cancela su 1 instalación abierta (en cola, en espera o en curso); se revoca su token de inscripción.",
-      "openJobs": "Cancela sus {n} instalaciones abiertas (en cola, en espera o en curso); se revocan sus tokens de inscripción."
-    }
+    "pushDocsLink": "Documentación: guía de instalación remota"
   },
   "discovered": {
     "title": "Descubiertos",
@@ -8171,80 +8163,8 @@
         "needs_action": "Fallido - requiere acción",
         "install_timeout_retry": "El instalador superó el tiempo límite - un reintento automático"
       },
-      "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar o sustituir la entrada que rechazó la clave",
-      "details": "Detalles",
-      "detail": {
-        "title": "Instalación",
-        "titleNamed": "Instalación en {target}",
-        "intro": "Cada intento paso a paso: cuándo empezó, cuánto duró y qué pasó.",
-        "account": "Cuenta",
-        "accountDeleted": "(cuenta eliminada)",
-        "transport": "Transporte",
-        "state": "Estado",
-        "attempts": "Ejecuciones del instalador",
-        "queued": "En cola",
-        "updated": "Último cambio",
-        "nextAttempt": "Próximo intento",
-        "deadline": "Plazo",
-        "fingerprint": "Clave de host recibida",
-        "copyFingerprint": "Copiar la huella de la clave de host",
-        "copyError": "Copiar el error",
-        "error": "Error",
-        "timeline": "Cronología",
-        "noSteps": "Sin pasos registrados (un trabajo de antes de la cronología).",
-        "attempt": "Intento {n}",
-        "time": "Hora",
-        "step": "Paso",
-        "duration": "Duración",
-        "result": "Resultado",
-        "detail": "Detalle",
-        "close": "Cerrar",
-        "steps": {
-          "queued": "En cola",
-          "scope_checked": "Ámbito comprobado",
-          "host_key_read": "Conectado - clave de host leída",
-          "host_key_decision": "Decisión sobre la clave de host",
-          "credential": "Secreto de la cuenta",
-          "connected": "Sesión iniciada",
-          "staged": "Archivos preparados",
-          "installed": "Instalador ejecutado",
-          "agent_online": "Agente en línea",
-          "access_removed": "Acceso eliminado",
-          "retried": "Reintentado",
-          "succeeded": "Correcto",
-          "failed": "Fallido",
-          "expired": "Caducado",
-          "cancelled": "Cancelado"
-        },
-        "results": {
-          "ok": "OK",
-          "failed": "Fallido",
-          "waiting": "En espera",
-          "retry": "Reintento",
-          "info": "Nota",
-          "cancelled": "Cancelado"
-        },
-        "output": "Salida del instalador (último intento)",
-        "exitCode": "código de salida {code}",
-        "noOutput": "Ninguna todavía: el instalador no se ha ejecutado en este intento o no imprimió nada.",
-        "diagnostics": "Descargar diagnóstico",
-        "diagnosticsHelp": "Un archivo JSON para un caso de soporte: datos, cronología, salida del instalador, decisión sobre la clave de host, versiones y las líneas de registro del backend de este trabajo - sin contraseñas, claves ni tokens.",
-        "downloadFailed": "No se pudo guardar el diagnóstico"
-      },
-      "gone": {
-        "removed_on_device": "Agente eliminado en el dispositivo {time}",
-        "uninstalled": "Agente desinstalado {time}",
-        "node_deleted": "Nodo eliminado {time}"
-      },
-      "cancelled": "Cancelada",
-      "cancel": {
-        "action": "Cancelar instalación",
-        "title": "¿Cancelar esta instalación?",
-        "titleNamed": "¿Cancelar la instalación en {target}?",
-        "body": "Se detiene ahora: se descarta una aprobación de clave de host pendiente y se revoca su token de inscripción de un solo uso. Inicie una nueva con Instalar agente.",
-        "confirm": "Cancelar instalación"
-      },
-      "accountGone": "Su cuenta de instalación se eliminó: instale de nuevo con otra cuenta (Instalar agente)."
+      "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar, revocar o sustituir la clave de confianza",
+      "checkHostKeysShort": "Revisar claves de host"
     },
     "installations": "Instalaciones del agente",
     "installationsNote": "Cada instalación iniciada en Flota -> Descubiertos o en una dirección introducida aquí, con su estado. La página de trabajos también las muestra.",

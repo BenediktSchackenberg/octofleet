@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { FolderTree, KeyRound, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -22,6 +22,7 @@ export default function DiscoveryAdPage() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const { hasPermission } = useAuth();
+  const addAccount = useRef<(() => void) | null>(null);
   const canEdit = hasPermission("discovery:manage");
   const [accounts, setAccounts] = useState<Loaded<Account[]>>(LOADING);
   const [sources, setSources] = useState<Loaded<Source[]>>(LOADING);
@@ -48,8 +49,10 @@ export default function DiscoveryAdPage() {
       <SettingsCard title={d("adSources")} icon={FolderTree} testId="discovery-ad-sources">
         <SourcesBlock sources={sources} accounts={accounts.data ?? []} canEdit={canEdit} onChanged={reload} bare />
       </SettingsCard>
-      <SettingsCard title={d("adAccounts")} icon={KeyRound} testId="discovery-ad-accounts">
-        <AccountsBlock kind="ad" accounts={accounts} canEdit={canEdit} onChanged={reload} bare />
+      <SettingsCard title={d("adAccounts")} icon={KeyRound} testId="discovery-ad-accounts"
+        action={canEdit ? <Button size="sm" onClick={() => addAccount.current?.()} data-testid="discovery-ad-account-add">
+          {d("addAdAccount")}</Button> : undefined}>
+        <AccountsBlock kind="ad" accounts={accounts} canEdit={canEdit} onChanged={reload} bare addRef={addAccount} />
       </SettingsCard>
       <SettingsCard title={d("certificates")} icon={ShieldCheck} testId="discovery-ad-certificates">
         <CertificatesBlock certificates={certificates} canEdit={canEdit} onChanged={reload} bare />

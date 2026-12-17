@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -33,9 +33,14 @@ const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm
  * source that uses it), Edit opens it in the form below (the password field empty keeps the stored password).
  * `accounts` holds this method's accounts only; a new account gets `kind`.
  */
-export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = false, onChanged, bare = false }: {
+/** Set by AccountsBlock: opens its add dialog (a page whose card header holds the Add button) */
+export type AddAccountHandle = React.MutableRefObject<(() => void) | null>;
+
+export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = false, onChanged, bare = false, addRef }: {
   kind: "ad" | "ssh"; accounts: Loaded<Account[]>; canEdit: boolean; canImport?: boolean; onChanged: () => Promise<void>;
   bare?: boolean;
+  /** The page's own Add button (in its card header) opens the dialog through this; the block then shows none */
+  addRef?: AddAccountHandle;
 }) {
   const { t } = useI18n();
   const { confirm, dialog: confirmDialog } = useConfirm();
@@ -138,17 +143,21 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const sshAccounts = (accounts.data ?? []).filter((a) => a.kind === "ssh");
   const keyAccount = sshAccounts.find((a) => a.id === keyFor) ?? sshAccounts[0];
   const isAd = kind === "ad";
+  const openAdd = () => { reset(); setFormOpen(true); };
+  useEffect(() => {
+    if (addRef) addRef.current = openAdd;
+  });
   const importing = !isAd && !editing && imported;
   // a new SSH account gets a key, an SSH key account has no password; only AD and older SSH accounts have one
   const hasPassword = isAd || (editing !== null && editing.auth === "password");
   const canSave = name.trim() && username.trim() && (editing || password || !isAd) && (!importing || privateKey.trim());
   return (
     <div data-testid={`discovery-${newKind}-accounts`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {!(bare && addRef) && <div className="flex flex-wrap items-center justify-between gap-2">
         {bare ? <span /> : <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>}
-        {canEdit && <Button size="sm" onClick={() => { reset(); setFormOpen(true); }} data-testid={`discovery-${newKind}-account-add`}>
+        {canEdit && <Button size="sm" onClick={openAdd} data-testid={`discovery-${newKind}-account-add`}>
           {newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>}
-      </div>
+      </div>}
       <p className="mb-4 text-sm text-muted-foreground">{newKind === "ad" ? d("adAccountsNote") : d("sshAccountsNote")}</p>
       <LoadedList list={accounts} empty={newKind === "ad" ? d("noAdAccounts") : d("noSshAccounts")}
         testId={`discovery-${newKind}-accounts`}>{(items) => (
