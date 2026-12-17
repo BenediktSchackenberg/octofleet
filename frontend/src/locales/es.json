@@ -7802,7 +7802,59 @@
       "pushUse": "client push (abajo). Nunca vale la pena preparar hosts uno a uno para ello: es más trabajo que el comando de una línea.",
       "hint": "El client push solo compensa si ya existe una cuenta en los destinos; si no, use el comando de una línea o su herramienta de despliegue:"
     },
-    "scopeLabel": "Ámbito: direcciones IP, redes, dominios o una OU"
+    "scopeLabel": "Ámbito: direcciones IP, redes, dominios o una OU",
+    "hostKeys": {
+      "title": "Claves de host de confianza",
+      "description": "Cada decisión sobre claves de host SSH del client push: claves aprobadas a mano, líneas known_hosts importadas, CA de host y claves revocadas. Olvide una clave cuando un host se reinstaló (el próximo push vuelve a preguntar); revóquela cuando nunca deba volver a ser de confianza (host comprometido o retirado).",
+      "count": {
+        "hand": "{n} aprobadas a mano",
+        "imported": "{n} importadas",
+        "ca": "{n} CA de host",
+        "revoked": "{n} revocadas"
+      },
+      "mismatchJobs": "{n} trabajos detenidos por una clave distinta en los últimos {days} días",
+      "line": "{n} claves de host de confianza",
+      "manage": "Administrar",
+      "search": "Buscar host, dirección, huella o usuario",
+      "source": "Origen",
+      "allSources": "Todos los orígenes",
+      "sources": {
+        "hand": "Aprobada a mano",
+        "imported": "Importada",
+        "ca": "CA de host",
+        "revoked": "Revocada"
+      },
+      "keyType": "Tipo de clave",
+      "allKeyTypes": "Todos los tipos",
+      "sort": "Orden",
+      "sortDate": "Más recientes primero",
+      "sortLastUsed": "Último uso por un push",
+      "sortHost": "Host",
+      "chosen": "{n} seleccionadas",
+      "forget": "Olvidar",
+      "revoke": "Revocar",
+      "noMatches": "Ninguna clave de host coincide.",
+      "empty": "Aún no hay claves de host de confianza: cada clave nueva necesita una aprobación a mano, o importe known_hosts abajo.",
+      "chooseAll": "Seleccionar todas en esta página",
+      "choose": "Seleccionar {host}",
+      "hosts": "Host o patrón",
+      "fingerprint": "Clave (huella SHA256)",
+      "added": "Añadida",
+      "lastUsed": "Último uso",
+      "copy": "Copiar la huella de {host}",
+      "pinnedFor": "fijada para este host por un push",
+      "hashed": "(nombre de host con hash)",
+      "never": "nunca",
+      "total": "{n} entradas",
+      "confirm": {
+        "forget": "¿Olvidar {n} decisiones de claves de host? El próximo push a ese host vuelve a pedir aprobación.",
+        "revoke": "¿Revocar {n} claves de host? Cada clave se rechaza en todas partes: un push que la encuentre se detiene."
+      },
+      "done": {
+        "forget": "{n} olvidadas",
+        "revoke": "{n} claves revocadas"
+      }
+    }
   },
   "discovered": {
     "title": "Descubiertos",

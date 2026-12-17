@@ -606,7 +606,7 @@ with `sudo -n`), and removes the staged files.
 
 #### Approving host keys at scale: known_hosts and host CAs
 
-One click per host does not scale. **Known hosts and host CAs** (under the installation accounts) imports
+One click per host does not scale. **Import known_hosts** on [Trusted host keys](#trusted-host-keys) imports
 `known_hosts` lines - pasted, or read from a file: from `ssh-keyscan` run on a host you trust, or exported from
 Ansible, Puppet or another inventory that already knows the keys:
 
@@ -624,6 +624,35 @@ types makes the server ask the host for that type. **Approve waiting jobs from k
 installations, while jobs wait) runs the same check for every waiting job after an import. Imports and deletions are
 audited (counts and CA fingerprints); comments of the lines are not stored, as they often name a person. Importing and
 deleting needs `nodes:push`.
+
+#### Trusted host keys
+
+**Settings -> Discovery -> Trusted host keys** (`/settings/discovery/host-keys`; the Client push section shows one
+line, *N trusted host keys - Manage*, and how many jobs a key mismatch stopped in the last 7 days, in amber) lists
+every trust decision in one table:
+
+| Source | What it is |
+|---|---|
+| Approved by hand | a key an admin approved in a push job's dialog, pinned for that host |
+| Imported | an imported `known_hosts` line, or a key a job pinned because such a line matched |
+| Host CA | an `@cert-authority` line, or a certified key a job pinned because the CA signed it |
+| Revoked | an `@revoked` line or a revoked key: refused everywhere |
+
+Each row shows the host or pattern (IPv4, IPv6, names, `*.example.com`; a hashed name stays hidden), the key type,
+the SHA256 fingerprint (**Copy**), the source, who added it and when, and when a push job last relied on it. The list
+is paged on the server (50 rows); the search finds a host, an address (an IPv6 address in any notation), a
+fingerprint or a user; filters by source and key type; sorted by date, last use or host.
+
+- **Forget** - the host was reinstalled or got a new key on purpose: the decision is removed, and the next push to
+  that host asks for an approval again (unless an imported line or a host CA decides). Forgetting a revoked entry
+  takes the refusal back.
+- **Revoke** - the key must never be trusted again (a compromised host, a key that leaked, a retired image): it
+  becomes an `@revoked` entry for every host, its pins and host lines are removed, and a push that meets it stops
+  with *The SSH host key of ... was refused* (not retried). Revoking a host CA's key also removes the CA entry.
+
+Both work on one row or on the rows chosen (at most 500 at a time) after a confirm that names the count. They need
+`nodes:push` (reading the list needs `settings:read`) and are audited as `client_push.forget_host_key` and
+`client_push.revoke_host_key` with the hosts and fingerprints.
 
 ### Using an existing automation account's key
 

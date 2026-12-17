@@ -7802,7 +7802,59 @@
       "pushUse": "Client-Push (unten). Dafür Hosts einzeln vorzubereiten lohnt sich nie: das ist mehr Arbeit als der Einzeiler.",
       "hint": "Client-Push lohnt sich nur, wenn es auf den Zielen schon ein Konto gibt - sonst den Einzeiler oder Ihr Verteilwerkzeug verwenden:"
     },
-    "scopeLabel": "Bereich: IP-Adressen, Netze, Domänen oder eine OU"
+    "scopeLabel": "Bereich: IP-Adressen, Netze, Domänen oder eine OU",
+    "hostKeys": {
+      "title": "Vertrauenswürdige Host-Schlüssel",
+      "description": "Jede Entscheidung über SSH-Host-Schlüssel beim Client Push: von Hand bestätigte Schlüssel, importierte known_hosts-Zeilen, Host-CAs und gesperrte Schlüssel. Vergessen Sie einen Schlüssel, wenn ein Host neu installiert wurde (der nächste Push fragt erneut); sperren Sie ihn, wenn ihm nie wieder vertraut werden darf (kompromittierter oder ausgemusterter Host).",
+      "count": {
+        "hand": "{n} von Hand bestätigt",
+        "imported": "{n} importiert",
+        "ca": "{n} Host-CAs",
+        "revoked": "{n} gesperrt"
+      },
+      "mismatchJobs": "{n} Aufträge in den letzten {days} Tagen wegen abweichendem Schlüssel gestoppt",
+      "line": "{n} vertrauenswürdige Host-Schlüssel",
+      "manage": "Verwalten",
+      "search": "Host, Adresse, Fingerprint oder Benutzer suchen",
+      "source": "Quelle",
+      "allSources": "Alle Quellen",
+      "sources": {
+        "hand": "Von Hand bestätigt",
+        "imported": "Importiert",
+        "ca": "Host-CA",
+        "revoked": "Gesperrt"
+      },
+      "keyType": "Schlüsseltyp",
+      "allKeyTypes": "Alle Schlüsseltypen",
+      "sort": "Sortierung",
+      "sortDate": "Neueste zuerst",
+      "sortLastUsed": "Zuletzt von einem Push genutzt",
+      "sortHost": "Host",
+      "chosen": "{n} ausgewählt",
+      "forget": "Vergessen",
+      "revoke": "Sperren",
+      "noMatches": "Kein Host-Schlüssel passt.",
+      "empty": "Noch keine vertrauenswürdigen Host-Schlüssel: jeder neue Host-Schlüssel braucht eine Bestätigung von Hand, oder importieren Sie unten known_hosts.",
+      "chooseAll": "Alle auf dieser Seite auswählen",
+      "choose": "{host} auswählen",
+      "hosts": "Host oder Muster",
+      "fingerprint": "Schlüssel (SHA256-Fingerprint)",
+      "added": "Hinzugefügt",
+      "lastUsed": "Zuletzt genutzt",
+      "copy": "Fingerprint von {host} kopieren",
+      "pinnedFor": "von einem Push für diesen Host festgelegt",
+      "hashed": "(gehashter Host-Name)",
+      "never": "nie",
+      "total": "{n} Einträge",
+      "confirm": {
+        "forget": "{n} Host-Schlüssel-Entscheidungen vergessen? Der nächste Push zu so einem Host fragt erneut nach einer Bestätigung.",
+        "revoke": "{n} Host-Schlüssel sperren? Jeder Schlüssel wird überall abgelehnt: ein Push, der ihn sieht, stoppt."
+      },
+      "done": {
+        "forget": "{n} vergessen",
+        "revoke": "{n} Schlüssel gesperrt"
+      }
+    }
   },
   "discovered": {
     "title": "Entdeckt",

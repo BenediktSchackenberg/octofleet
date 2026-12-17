@@ -30,6 +30,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/settings/mitigations": "routes.mitigations",
   "/settings/failover-clusters": "settingsPage.links.failoverClusters",
   "/settings/discovery": "discovery.settingsTitle",
+  "/settings/discovery/host-keys": "discovery.hostKeys.title",
   "/settings/enrollment": "enrollment.title",
   "/tasks": "nav.tasks",
   "/nodes": "nav.nodes",

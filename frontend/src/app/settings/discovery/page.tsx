@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
 import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
-import { KnownHostsBlock } from "@/components/discovery/known-hosts-block";
+import { HostKeysLine } from "@/components/discovery/host-keys-block";
 import { InstallWays } from "@/components/discovery/install-ways";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
@@ -232,7 +232,10 @@ export default function DiscoverySettingsPage() {
             <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit}
               canImport={hasPermission("nodes:push")} onChanged={reload} />
           </div>
-          <div className="mt-10"><KnownHostsBlock canEdit={hasPermission("nodes:push")} /></div>
+          <div className="mt-10" id="discovery-known-hosts">
+            <h3 className={SUBHEADING}>{t("discovery.hostKeys.title")}</h3>
+            <HostKeysLine />
+          </div>
           <div className="mt-10" data-testid="discovery-push-jobs">
             <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>
             <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.installationsNote")}</p>

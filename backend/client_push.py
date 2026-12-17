@@ -19,6 +19,7 @@ import agentless_discovery
 import discovered_merge
 import discovery_trust
 import enrollment_tokens
+import push_host_keys
 import push_keys
 import push_scope
 import push_trust
@@ -627,6 +628,8 @@ async def check_known_hosts(conn, names: list[str], public_key: str, target: str
     if verdict == "approved":
         return "approved", public_key, "known_hosts"
     if verdict == "mismatch":
+        if any(e["key_base64"] == public_key.split(" ", 1)[1] for e in applicable["revoked"]):
+            return "mismatch", public_key, "the host key is revoked (Trusted host keys)"
         return "mismatch", public_key, "the host key does not match the imported known_hosts entry"
     if applicable["ca"]:
         try:
@@ -820,6 +823,7 @@ async def process_job(pool, job_id: UUID):
                     """, job["target"], key, host_key_fingerprint(key), via[:200])
                     await log_audit(conn, None, "client_push.trust_host_key", "client_push_job", str(job_id),
                                     {"target": job["target"], "fingerprint": host_key_fingerprint(key), "via": via})
+                    await push_host_keys.mark_used(conn, job["target"], via, key.split(" ", 1)[1])
                     public_key = key
                 else:
                     await conn.execute("""
@@ -839,6 +843,7 @@ async def process_job(pool, job_id: UUID):
         # every use of an installation account's key is audited (which account, which job and host; never the key)
         await log_audit(conn, None, "discovery_credential.use", "discovery_credential", str(job["credential_id"]),
                         {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
+        await push_host_keys.mark_used(conn, job["target"])  # "last used" on Trusted host keys
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
     try:
         await asyncio.to_thread(run_ssh, address, job["username"], login,

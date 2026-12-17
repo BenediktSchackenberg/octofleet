@@ -7802,7 +7802,59 @@
       "pushUse": "client push (below). Never worth preparing hosts one by one for it: that is more work than the one-liner.",
       "hint": "Client push pays off only when an account already exists on the targets - otherwise use the one-liner or your rollout tool:"
     },
-    "scopeLabel": "Scope: IP addresses, networks, domains or an OU"
+    "scopeLabel": "Scope: IP addresses, networks, domains or an OU",
+    "hostKeys": {
+      "title": "Trusted host keys",
+      "description": "Every SSH host key decision of client push: keys approved by hand when a push asked, imported known_hosts lines, host CAs and revoked keys. Forget a key when a host was reinstalled (the next push asks again); revoke it when it must never be trusted again (a compromised or retired host).",
+      "count": {
+        "hand": "{n} approved by hand",
+        "imported": "{n} imported",
+        "ca": "{n} host CAs",
+        "revoked": "{n} revoked"
+      },
+      "mismatchJobs": "{n} jobs stopped by a key mismatch in the last {days} days",
+      "line": "{n} trusted host keys",
+      "manage": "Manage",
+      "search": "Search host, address, fingerprint or user",
+      "source": "Source",
+      "allSources": "All sources",
+      "sources": {
+        "hand": "Approved by hand",
+        "imported": "Imported",
+        "ca": "Host CA",
+        "revoked": "Revoked"
+      },
+      "keyType": "Key type",
+      "allKeyTypes": "All key types",
+      "sort": "Sort",
+      "sortDate": "Newest first",
+      "sortLastUsed": "Last used by a push",
+      "sortHost": "Host",
+      "chosen": "{n} chosen",
+      "forget": "Forget",
+      "revoke": "Revoke",
+      "noMatches": "No host key matches.",
+      "empty": "No trusted host keys yet: every new host key needs an approval by hand, or import known_hosts below.",
+      "chooseAll": "Choose all on this page",
+      "choose": "Choose {host}",
+      "hosts": "Host or pattern",
+      "fingerprint": "Key (SHA256 fingerprint)",
+      "added": "Added",
+      "lastUsed": "Last used",
+      "copy": "Copy the fingerprint of {host}",
+      "pinnedFor": "pinned for this host by a push",
+      "hashed": "(hashed host name)",
+      "never": "never",
+      "total": "{n} entries",
+      "confirm": {
+        "forget": "Forget {n} host key decisions? The next push to such a host asks for an approval again.",
+        "revoke": "Revoke {n} host keys? Each key is refused everywhere: a push that meets it stops."
+      },
+      "done": {
+        "forget": "{n} forgotten",
+        "revoke": "{n} keys revoked"
+      }
+    }
   },
   "discovered": {
     "title": "Discovered",

@@ -1,0 +1,178 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { apiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime, formatNumber } from "@/lib/format";
+import { StateText } from "@/components/ui/facts";
+import { SELECT_FIELD } from "@/components/ui/form-field";
+import { SearchInput } from "@/components/ui/search-input";
+import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LOADING, LoadedList, load, type Loaded } from "./loaded";
+
+/** One trust decision (push_host_keys.py): a key pinned for one host, or an imported known_hosts line */
+type HostKey = { key: string; pinned: boolean; source: "hand" | "imported" | "ca" | "revoked"; hosts: string; keyType: string;
+  fingerprint: string; by: string | null; at: string; lastUsedAt: string | null };
+type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
+export type HostKeysSummary = { counts: Record<"hand" | "imported" | "ca" | "revoked", number>; total: number; mismatchJobs: number;
+  mismatchDays: number };
+
+export const HOST_KEYS_HREF = "/settings/discovery/host-keys";
+const PAGE = 50;
+const SOURCES = ["hand", "imported", "ca", "revoked"] as const;
+
+/** The counts of the Trusted host keys page (its overview card and the line on the Client push page) */
+export function useHostKeysSummary(version = 0): HostKeysSummary | null {
+  const [summary, setSummary] = useState<HostKeysSummary | null>(null);
+  useEffect(() => {
+    let current = true;
+    void load("/client-push/host-keys/summary", (r: HostKeysSummary) => (r?.counts ? r : null)).then((found) => { if (current) setSummary(found.data); });
+    return () => { current = false; };
+  }, [version]);
+  return summary;
+}
+
+/** The counts as one line: "2 approved by hand, 1 imported, 1 host CA, 1 revoked"; jobs a mismatch stopped in amber */
+export function HostKeysCounts({ summary }: { summary: HostKeysSummary }) {
+  const { t } = useI18n();
+  const k = (key: string, vars?: Record<string, string | number>) => t(`discovery.hostKeys.${key}`, vars);
+  return (
+    <span data-testid="discovery-host-keys-counts">
+      {SOURCES.map((source) => k(`count.${source}`, { n: formatNumber(summary.counts[source] ?? 0) })).join(", ")}
+      {summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">{k("mismatchJobs", { n: summary.mismatchJobs, days: summary.mismatchDays })}</StateText></>}
+    </span>
+  );
+}
+
+/** Client push page: one line instead of the whole list - "N trusted host keys - Manage" */
+export function HostKeysLine() {
+  const { t } = useI18n();
+  const summary = useHostKeysSummary();
+  return (
+    <p className="text-sm" data-testid="discovery-host-keys-line">
+      {summary ? t("discovery.hostKeys.line", { n: formatNumber(summary.total) }) : t("discovery.hostKeys.title")}{" - "}
+      <Link className="underline hover:text-foreground" href={HOST_KEYS_HREF}>{t("discovery.hostKeys.manage")}</Link>
+      {summary && summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">
+        {t("discovery.hostKeys.mismatchJobs", { n: summary.mismatchJobs, days: summary.mismatchDays })}</StateText></>}
+    </p>
+  );
+}
+
+/**
+ * Every trust decision about SSH host keys in one table, paged on the server: hand approvals, imported known_hosts
+ * lines, host CAs and revoked keys. Search by host, address, fingerprint or user; filters by source and key type;
+ * sorted by date or last use. Forget (the next push asks again) and Revoke (refused everywhere), one row or the
+ * chosen ones, each after a confirm that names the count.
+ */
+export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: boolean; version: number; onChanged: () => void }) {
+  const { t } = useI18n();
+  const k = (key: string, vars?: Record<string, string | number>) => t(`discovery.hostKeys.${key}`, vars);
+  const [search, setSearch] = useState("");
+  const [source, setSource] = useState("");
+  const [keyType, setKeyType] = useState("");
+  const [sort, setSort] = useState("date");
+  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<Loaded<Page>>(LOADING);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const query = new URLSearchParams({ sort, limit: String(PAGE), offset: String(offset),
+    ...(search ? { search } : {}), ...(source ? { source } : {}), ...(keyType ? { key_type: keyType } : {}) }).toString();
+  useEffect(() => {
+    let current = true;
+    void load(`/client-push/host-keys?${query}`, (r: Page) => r).then((found) => { if (current) setPage(found); });
+    return () => { current = false; };
+  }, [query, version]);
+  const filter = (change: () => void) => { change(); setOffset(0); setChosen([]); };
+  const act = async (action: "forget" | "revoke", keys: string[]) => {
+    if (!keys.length || !window.confirm(k(`confirm.${action}`, { n: keys.length }))) return;
+    const answer = await apiClient.richPost<{ forgotten?: number; revoked?: number }>(`/client-push/host-keys/${action}`, { keys },
+      { showErrorToast: false });
+    setResult(answer.ok ? { ok: true, text: k(`done.${action}`, { n: answer.data?.forgotten ?? answer.data?.revoked ?? 0 }) }
+      : { ok: false, text: answer.error ?? "" });
+    setChosen([]);
+    onChanged();
+  };
+  const rows = page.data?.rows ?? [];
+  const total = page.data?.total ?? 0;
+
+  return (
+    <div className="space-y-3" data-testid="discovery-host-keys">
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput value={search} onChange={(value) => filter(() => setSearch(value))} label={k("search")} className="w-80"
+          testId="discovery-host-keys-search" />
+        <select aria-label={k("source")} className={SELECT_FIELD} value={source} onChange={(e) => filter(() => setSource(e.target.value))}
+          data-testid="discovery-host-keys-source">
+          <option value="">{k("allSources")}</option>
+          {SOURCES.map((s) => <option key={s} value={s}>{k(`sources.${s}`)}</option>)}
+        </select>
+        <select aria-label={k("keyType")} className={SELECT_FIELD} value={keyType} onChange={(e) => filter(() => setKeyType(e.target.value))}>
+          <option value="">{k("allKeyTypes")}</option>
+          {(page.data?.keyTypes ?? []).map((type) => <option key={type} value={type}>{type}</option>)}
+        </select>
+        <select aria-label={k("sort")} className={SELECT_FIELD} value={sort} onChange={(e) => filter(() => setSort(e.target.value))}>
+          <option value="date">{k("sortDate")}</option>
+          <option value="last_used">{k("sortLastUsed")}</option>
+          <option value="host">{k("sortHost")}</option>
+        </select>
+      </div>
+      {canEdit && chosen.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="discovery-host-keys-bulk">
+          <span>{k("chosen", { n: chosen.length })}</span>
+          <Button size="sm" variant="outline" onClick={() => void act("forget", chosen)}>{k("forget")}</Button>
+          <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => void act("revoke", chosen)}>{k("revoke")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setChosen([])}>{t("common.cancel")}</Button>
+        </div>)}
+      {result && <p role={result.ok ? "status" : "alert"} className="text-sm" data-testid="discovery-host-keys-result">
+        <StateText tone={result.ok ? "good" : "bad"}>{result.text}</StateText></p>}
+      <LoadedList list={page.data ? { data: rows, error: page.error } : { data: null, error: page.error }}
+        empty={search || source || keyType ? k("noMatches") : k("empty")} testId="discovery-host-keys">{(items) => (
+        <Table>
+          <TableHeader><TableRow>
+            {canEdit && <TableHead className="w-8"><input type="checkbox" aria-label={k("chooseAll")} data-testid="discovery-host-keys-choose-all"
+              checked={items.length > 0 && items.every((row) => chosen.includes(row.key))}
+              onChange={(e) => setChosen(e.target.checked ? items.map((row) => row.key) : [])} /></TableHead>}
+            <TableHead>{k("hosts")}</TableHead><TableHead>{k("fingerprint")}</TableHead><TableHead>{k("source")}</TableHead>
+            <TableHead>{k("added")}</TableHead><TableHead>{k("lastUsed")}</TableHead>
+            <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {items.map((row) => (
+              <TableRow key={row.key} data-testid={`discovery-host-key-${row.key}`}>
+                {canEdit && <TableCell><input type="checkbox" aria-label={k("choose", { host: row.hosts })} checked={chosen.includes(row.key)}
+                  onChange={(e) => setChosen((list) => e.target.checked ? [...list, row.key] : list.filter((key) => key !== row.key))} /></TableCell>}
+                <TableCell className="max-w-72 whitespace-normal font-mono text-xs [overflow-wrap:anywhere]" title={row.hosts}>
+                  {row.hosts.startsWith("|1|") ? <span className="font-sans text-muted-foreground">{k("hashed")}</span> : row.hosts}</TableCell>
+                <TableCell className="whitespace-normal text-xs">
+                  <div className="font-mono [overflow-wrap:anywhere]">{row.keyType}</div>
+                  <div className="flex flex-wrap items-center gap-2"><span className="font-mono [overflow-wrap:anywhere]">{row.fingerprint}</span>
+                    <CopyButton text={row.fingerprint} ariaLabel={k("copy", { host: row.hosts })} /></div></TableCell>
+                <TableCell className="whitespace-normal text-xs" data-testid="discovery-host-key-source">
+                  {row.source === "revoked" ? <StateText tone="bad">{k("sources.revoked")}</StateText> : k(`sources.${row.source}`)}
+                  {row.pinned && row.source !== "hand" && <div className="text-muted-foreground">{k("pinnedFor")}</div>}</TableCell>
+                <TableCell className="whitespace-normal text-xs">{formatDateTime(row.at)}{row.by ? <div className="text-muted-foreground">{row.by}</div> : null}</TableCell>
+                <TableCell className="text-xs">{row.lastUsedAt ? formatDateTime(row.lastUsedAt) : <span className="text-muted-foreground">{k("never")}</span>}</TableCell>
+                <TableCell className="text-right">
+                  {canEdit && <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="outline" onClick={() => void act("forget", [row.key])}>{k("forget")}</Button>
+                    {row.source !== "revoked" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
+                      onClick={() => void act("revoke", [row.key])}>{k("revoke")}</Button>}
+                  </div>}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}</LoadedList>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground" data-testid="discovery-host-keys-count">{k("total", { n: formatNumber(total) })}</span>
+        <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => { setOffset(Math.max(0, offset - PAGE)); setChosen([]); }}>
+          {t("common.previous")}</Button>
+        <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => { setOffset(offset + PAGE); setChosen([]); }}>
+          {t("common.next")}</Button>
+      </div>
+    </div>
+  );
+}

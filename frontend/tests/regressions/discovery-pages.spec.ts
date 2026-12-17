@@ -112,7 +112,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
-  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Known hosts and host CAs', 'Agent installations']);
+  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Trusted host keys', 'Agent installations']);
   // Linux push is no longer marked untested; Windows push stays unavailable
   await expect(page.getByTestId('discovery-push')).not.toContainText('not yet tested');
   await expect(page.getByTestId('discovery-push')).toContainText('Windows push is not available');
@@ -293,12 +293,12 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
     '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
-    '/discovery/ignore-rules': { rules: [ignoreRule] }, '/client-push/known-hosts': { entries: [knownHost] },
+    '/discovery/ignore-rules': { rules: [ignoreRule] },
+    '/client-push/host-keys/summary': { counts: { hand: 1, imported: 0, ca: 1, revoked: 0 }, total: 2, mismatchJobs: 0, mismatchDays: 7 },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-rules', 'discovery-ignore-rules',
-    'discovery-known-hosts']) {
+    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-rules', 'discovery-ignore-rules']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -308,7 +308,7 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
   await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
-  await expect(page.getByTestId(`discovery-known-host-${knownHost.id}`)).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-line')).toHaveText('2 trusted host keys - Manage');
   await expect(page.getByTestId(`discovery-rule-${adminRule.id}`)).toContainText('Example appliances');
   await expect(page.getByTestId(`discovery-rule-${shippedRule.id}`)).toContainText('Shipped');
   await expect(page.getByTestId(`discovery-ignore-rule-${ignoreRule.id}`)).toContainText(
@@ -1006,23 +1006,18 @@ test('the host key is approved in a dialog: the fingerprint typed from the targe
   expect(prompted).toBe(false); // no browser prompt
 });
 
-test('known hosts: lines are imported (pasted), listed with a hashed name kept hidden, and waiting jobs approved from them', async ({ page }) => {
+test('known hosts: lines are imported on Trusted host keys, waiting jobs approved from them on Client push', async ({ page }) => {
   let imported: unknown = null;
-  let entries: unknown[] = [];
   await page.route((url) => url.pathname.endsWith('/client-push/known-hosts'), (route) => {
-    if (route.request().method() === 'POST') {
-      imported = route.request().postDataJSON();
-      entries = [
-        { id: '00000000-0000-0000-0000-0000000000b1', kind: 'host', hosts: 'srv-01.example.com,10.0.0.21', keyType: 'ssh-ed25519',
-          fingerprint: 'SHA256:HostExample', createdBy: 'admin', createdAt: '2026-12-16T20:00:00Z' },
-        { id: '00000000-0000-0000-0000-0000000000b2', kind: 'ca', hosts: '*.example.com', keyType: 'ssh-ed25519',
-          fingerprint: 'SHA256:CaExample', createdBy: 'admin', createdAt: '2026-12-16T20:00:00Z' },
-        { id: '00000000-0000-0000-0000-0000000000b3', kind: 'host', hosts: '|1|c2FsdA==|aGFzaA==', keyType: 'ssh-ed25519',
-          fingerprint: 'SHA256:HashedExample', createdBy: 'admin', createdAt: '2026-12-16T20:00:00Z' }];
-      return json(route, { added: { host: 2, ca: 1, revoked: 0 }, alreadyKnown: 0, skippedCount: 1,
-        skipped: ['line 4: unsupported key type ssh-dss'] });
-    }
-    return json(route, { entries, counts: {} });
+    imported = route.request().postDataJSON();
+    return json(route, { added: { host: 2, ca: 1, revoked: 0 }, alreadyKnown: 0, skippedCount: 1,
+      skipped: ['line 4: unsupported key type ssh-dss'] });
+  });
+  let listed = 0;
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) => {
+    listed += 1;
+    return json(route, { total: imported ? 1 : 0, keyTypes: ['ssh-ed25519'], rows: imported ? [hostKeyRow({ key: 'entry:' + knownHost.id,
+      source: 'ca', hosts: '*.example.com', fingerprint: 'SHA256:CaExample' })] : [] });
   });
   await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));
   let approvedKnown = false;
@@ -1030,9 +1025,9 @@ test('known hosts: lines are imported (pasted), listed with a hashed name kept h
     approvedKnown = true;
     return json(route, { approved: 1, refused: 0, queued: 0, waiting: 0 });
   });
-  await page.goto('/settings/discovery');
-  const block = page.getByTestId('discovery-known-hosts');
-  await expect(block.getByTestId('discovery-known-hosts-empty')).toHaveText(/every new host key needs an approval by hand/);
+  await page.goto('/settings/discovery/host-keys');
+  await expect(page.getByTestId('discovery-host-keys-empty')).toHaveText(/every new host key needs an approval by hand/);
+  const block = page.getByTestId('discovery-known-hosts-import');
   await expect(block.getByTestId('discovery-known-hosts-form')).toHaveCount(0);
   await block.getByTestId('discovery-known-hosts-add').click();
   const lines = 'srv-01.example.com,10.0.0.21 ssh-ed25519 AAAAC3Host\n@cert-authority *.example.com ssh-ed25519 AAAAC3Ca';
@@ -1042,13 +1037,109 @@ test('known hosts: lines are imported (pasted), listed with a hashed name kept h
   await expect(block.getByTestId('discovery-known-hosts-result')).toContainText(
     'Imported: 2 host keys, 1 host CAs, 0 revoked; 0 already known, 1 lines skipped.');
   await expect(block.getByTestId('discovery-known-hosts-result')).toContainText('line 4: unsupported key type ssh-dss');
-  await expect(block.getByTestId('discovery-known-host-00000000-0000-0000-0000-0000000000b2')).toContainText('Host CA');
-  await expect(block.getByTestId('discovery-known-host-00000000-0000-0000-0000-0000000000b3')).toContainText('hashed name');
+  await expect(page.getByTestId(`discovery-host-key-entry:${knownHost.id}`)).toContainText('Host CA'); // the list was read again
+  expect(listed).toBeGreaterThan(1);
+  await page.goto('/settings/discovery');
   const jobs = page.getByTestId('discovery-push-jobs');
   await jobs.getByTestId('settings-push-jobs-approve-known').click();
   await expect.poll(() => approvedKnown).toBe(true);
   await expect(jobs.getByTestId('settings-push-jobs-approve-known-result')).toHaveText(
     '1 approved, 0 stopped (key mismatch), 0 queued for a certificate check, 0 still waiting');
+});
+
+const hostKeyRow = (over: Record<string, unknown>) => ({ key: 'pin:00000000-0000-0000-0000-0000000000c1', pinned: true, source: 'hand',
+  hosts: 'srv-01.example.com', keyType: 'ssh-ed25519', fingerprint: 'SHA256:HandExample', by: 'admin', at: '2026-12-16T20:00:00Z',
+  lastUsedAt: null, ...over });
+
+test('trusted host keys: one paged list of every decision, searched on the server, Forget and Revoke one or many', async ({ page }) => {
+  const rows = [hostKeyRow({}),
+    hostKeyRow({ key: 'pin:00000000-0000-0000-0000-0000000000c2', hosts: '2001:db8:10:20:30:40:50:60', fingerprint: 'SHA256:V6Example',
+      by: 'operator', lastUsedAt: '2026-12-17T08:00:00Z' }),
+    hostKeyRow({ key: 'entry:00000000-0000-0000-0000-0000000000c3', pinned: false, source: 'imported', hosts: '|1|c2FsdA==|aGFzaA==',
+      fingerprint: 'SHA256:HashedExample' }),
+    hostKeyRow({ key: 'entry:00000000-0000-0000-0000-0000000000c4', pinned: false, source: 'revoked', hosts: '*',
+      fingerprint: 'SHA256:RevokedExample' })];
+  const queries: URLSearchParams[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const search = query.get('search') ?? '';
+    const found = rows.filter((row) => (!search || JSON.stringify(row).includes(search)) && (!query.get('source') || row.source === query.get('source')));
+    return json(route, { total: 120, keyTypes: ['ssh-ed25519'], rows: found });
+  });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 2, imported: 1, ca: 0, revoked: 1 }, total: 4, mismatchJobs: 3, mismatchDays: 7 }));
+  const actions: { path: string; body: unknown }[] = [];
+  await page.route((url) => /\/client-push\/host-keys\/(forget|revoke)$/.test(url.pathname), (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    actions.push({ path, body: route.request().postDataJSON() });
+    return json(route, path === 'forget' ? { forgotten: 2 } : { revoked: 1 });
+  });
+  const confirms: string[] = [];
+  page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
+
+  // Client push keeps one line; it leads to the page
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('4 trusted host keys - Manage');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('3 jobs stopped by a key mismatch in the last 7 days');
+  await page.getByTestId('discovery-host-keys-line').getByRole('link', { name: 'Manage' }).click();
+  await expect(page).toHaveURL(/\/settings\/discovery\/host-keys$/);
+  await expect(page.getByRole('heading', { name: 'Trusted host keys' })).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-counts')).toHaveText(
+    '2 approved by hand, 1 imported, 0 host CAs, 1 revoked - 3 jobs stopped by a key mismatch in the last 7 days');
+
+  // every source in one table; an IPv6 host; a hashed name stays hidden; the fingerprint is copyable
+  const table = page.getByTestId('discovery-host-keys');
+  await expect(table.getByTestId('discovery-host-key-source')).toHaveText(['Approved by hand', 'Approved by hand', 'Imported', 'Revoked']);
+  await expect(page.getByTestId(`discovery-host-key-${rows[1].key}`)).toContainText('2001:db8:10:20:30:40:50:60');
+  await expect(page.getByTestId(`discovery-host-key-${rows[2].key}`)).toContainText('(hashed host name)');
+  await expect(page.getByRole('button', { name: 'Copy the fingerprint of srv-01.example.com' })).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('120 entries');
+  expect(queries.at(-1)?.get('limit')).toBe('50');
+  await page.getByTestId('discovery-host-keys').getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(() => queries.at(-1)?.get('offset')).toBe('50');
+
+  // search and filter go to the server, from the first page
+  await page.getByTestId('discovery-host-keys-search').fill('2001:db8:10');
+  await expect.poll(() => queries.at(-1)?.get('search')).toBe('2001:db8:10');
+  expect(queries.at(-1)?.get('offset')).toBe('0');
+  await expect(table.getByTestId('discovery-host-key-source')).toHaveCount(1);
+  await page.getByTestId('discovery-host-keys-search').fill('');
+  await page.getByTestId('discovery-host-keys-source').selectOption('revoked');
+  await expect.poll(() => queries.at(-1)?.get('source')).toBe('revoked');
+  await page.getByTestId('discovery-host-keys-source').selectOption('');
+  await page.getByLabel('Sort').selectOption('last_used');
+  await expect.poll(() => queries.at(-1)?.get('sort')).toBe('last_used');
+
+  // one row: Revoke, after a confirm; a revoked entry offers only Forget
+  await page.getByTestId(`discovery-host-key-${rows[0].key}`).getByRole('button', { name: 'Revoke' }).click();
+  await expect.poll(() => actions).toEqual([{ path: 'revoke', body: { keys: [rows[0].key] } }]);
+  expect(confirms.at(-1)).toBe('Revoke 1 host keys? Each key is refused everywhere: a push that meets it stops.');
+  await expect(page.getByTestId('discovery-host-keys-result')).toHaveText('1 keys revoked');
+  await expect(page.getByTestId(`discovery-host-key-${rows[3].key}`).getByRole('button', { name: 'Revoke' })).toHaveCount(0);
+
+  // many: choose two, Forget names the count
+  await page.getByLabel('Choose srv-01.example.com').check();
+  await page.getByLabel('Choose 2001:db8:10:20:30:40:50:60').check();
+  const bulk = page.getByTestId('discovery-host-keys-bulk');
+  await expect(bulk).toContainText('2 chosen');
+  await bulk.getByRole('button', { name: 'Forget' }).click();
+  await expect.poll(() => actions.at(-1)).toEqual({ path: 'forget', body: { keys: [rows[0].key, rows[1].key] } });
+  expect(confirms.at(-1)).toBe('Forget 2 host key decisions? The next push to such a host asks for an approval again.');
+  await expect(bulk).toHaveCount(0);
+});
+
+test('trusted host keys: read-only for a user without nodes:push', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/auth/me'), (route) => json(route, { ...user, is_superuser: false, roles: ['viewer'] }));
+  await page.route((url) => url.pathname.endsWith('/auth/permissions'), (route) => json(route, { permissions: ['settings:read'] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [hostKeyRow({})] }));
+  await page.goto('/settings/discovery/host-keys');
+  await expect(page.getByTestId('discovery-host-key-source')).toHaveText('Approved by hand');
+  await expect(page.getByRole('button', { name: 'Forget' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-known-hosts-add')).toHaveCount(0);
 });
 
 test('a push job shows that access was removed, or why not', async ({ page }) => {

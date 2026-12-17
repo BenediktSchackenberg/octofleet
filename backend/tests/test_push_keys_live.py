@@ -193,6 +193,14 @@ def test_an_imported_known_hosts_line_approves_the_host_and_a_wrong_one_stops_it
     assert known_hosts_verdict(f"srv-99.example.com {host_key()}", [TARGET])[0] is None
 
 
+def test_after_revoke_the_real_host_key_is_refused_and_after_forget_it_is_asked_again():
+    """What Trusted host keys leaves behind: Revoke an @revoked entry for every host (the job stops), Forget nothing
+    (the job asks for an approval by hand again)"""
+    verdict, _, why = known_hosts_verdict(f"@revoked * {host_key()}\n{TARGET} {host_key()}", [TARGET])
+    assert verdict == "mismatch" and "revoked" in why
+    assert known_hosts_verdict("", [TARGET])[0] is None
+
+
 def test_a_trusted_host_ca_approves_the_host_it_certified():
     status, output = as_admin("cat /etc/ssh/test-host-ca.pub")
     assert status == 0, output
