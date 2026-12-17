@@ -66,6 +66,13 @@ var fileServer = new ClusterInventoryInput
         Row(("GroupComponent", GroupPath("FS-DATA")), ("PartComponent", ResourcePath("FS-DATA"))),
         Row(("GroupComponent", GroupPath("FS-DATA")), ("PartComponent", ResourcePath("File Server (\\\\FS-DATA)"))),
         Row(("GroupComponent", GroupPath("FS-HOME")), ("PartComponent", ResourcePath("Cluster Disk 1")))),
+    // MSCluster_ResourceToPossibleOwner: the file server's resources may run on both nodes, the disk only on FSN1
+    PossibleOwners = WmiRows.Of(
+        Row(("GroupComponent", ResourcePath("FS-DATA")), ("PartComponent", NodePath("FSN1"))),
+        Row(("GroupComponent", ResourcePath("FS-DATA")), ("PartComponent", NodePath("FSN2"))),
+        Row(("GroupComponent", ResourcePath("File Server (\\\\FS-DATA)")), ("PartComponent", NodePath("FSN1"))),
+        Row(("GroupComponent", ResourcePath("File Server (\\\\FS-DATA)")), ("PartComponent", NodePath("FSN2"))),
+        Row(("GroupComponent", ResourcePath("Cluster Disk 1")), ("PartComponent", NodePath("FSN1")))),
     Csvs = WmiRows.Of(),
 };
 var fs = ClusterInventory.Build(fileServer);
@@ -88,6 +95,12 @@ var home = roles.Single(r => r.Name == "FS-HOME");
 Assert(home is { AutoFailback: false, FailbackWindowStart: -1 } && home.PreferredOwners!.SequenceEqual(new[] { "FSN1" }),
     "failback prevented, no window, one preferred owner");
 Assert(home.Resources!.Single().StateName == "Failed", "a failed resource");
+Assert(data.Resources!.All(r => r.PossibleOwners!.SequenceEqual(new[] { "FSN1", "FSN2" })) && home.Resources!.Single().PossibleOwners!.SequenceEqual(new[] { "FSN1" })
+    && fs.Parts["roles"].Notes == null, "possible owners per resource (MSCluster_ResourceToPossibleOwner)");
+var noPossible = ClusterInventory.Build(fileServer with { PossibleOwners = WmiRows.Failed("Access denied") });
+Assert(((List<ClusterRoleItem>)noPossible.Parts["roles"].Items!).All(g => g.Resources!.All(r => r.PossibleOwners == null))
+    && noPossible.Parts["roles"].Notes!.Single() == "possible owners unknown: Access denied",
+    "possible owners not read: null (unknown, a failback stops), with the reason");
 Assert(roles.Last().Name == "Cluster Group" && roles.Last().IsCore, "core groups last, marked");
 var fsJson = JsonSerializer.Serialize(new ClusterReport { Member = true, State = "member", Name = "FSCLU", Inventory = fs }, json);
 Assert(fsJson.Contains("\"inventory\":{\"id\":\"6f1c2a10") && fsJson.Contains("\"preferredOwners\":[\"FSN1\",\"FSN2\"]")
@@ -124,6 +137,7 @@ var s2d = new ClusterInventoryInput
     Nodes = WmiRows.Of(s2dNodes.Select(n => (IReadOnlyDictionary<string, object?>)Row(("Name", n), ("State", n == "S2N3" ? 2u : 0u))).ToArray()),
     Groups = WmiRows.Of(Row(("Name", "VM01"), ("GroupType", 111u), ("State", 0u), ("OwnerNode", "S2N1"))),
     PreferredOwners = WmiRows.Of(),
+    PossibleOwners = WmiRows.Of(),
     Resources = WmiRows.Of(Row(("Name", "Cluster Virtual Disk (Volume1)"), ("Type", "Physical Disk"), ("State", 2u), ("OwnerNode", "S2N2"), ("IsClusterSharedVolume", true))),
     GroupResources = WmiRows.Of(),
     Csvs = WmiRows.Of(Row(("Name", "Cluster Virtual Disk (Volume1)"), ("VolumeName", "\\\\?\\Volume{1}\\"), ("FaultState", 0u), ("BackupState", 0u))),
