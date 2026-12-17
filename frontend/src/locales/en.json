@@ -7955,7 +7955,14 @@
       "reinstallConfirm": "Install the agent again on {host} with the account {account}?"
     },
     "waitingApprovalOne": "{n} installation waits for a host key approval",
-    "hasAgent": "{target} already has an agent: {node}"
+    "hasAgent": "{target} already has an agent: {node}",
+    "deleteAccount": {
+      "title": "Delete the account {name}?",
+      "ad": "AD sources that use it stop scanning.",
+      "noOpenJobs": "No install with it is open. Finished installs keep their history.",
+      "openJobsOne": "It cancels its 1 open install (queued, waiting or running); its enrollment token is revoked.",
+      "openJobs": "It cancels its {n} open installs (queued, waiting or running); their enrollment tokens are revoked."
+    }
   },
   "discovered": {
     "title": "Discovered",

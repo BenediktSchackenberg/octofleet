@@ -1,8 +1,9 @@
-"""Cancel install - a queued, waiting or running install stops, against PostgreSQL. TEST_DATABASE_URL must permit CREATE DATABASE."""
+"""Cancel install - a queued, waiting or running install stops, also when its account is deleted - against PostgreSQL. TEST_DATABASE_URL must permit CREATE DATABASE."""
 import uuid
 
 from fastapi import HTTPException
 
+import agentless_discovery
 import client_push
 import tests.test_push_log_db as base
 
@@ -60,3 +61,19 @@ class Cancel(base.Timeline):
             failing_install(*args, timeline=timeline, **kw)
         await self.push(job, base.key_line(), install_after_cancel)  # the run that was already under way ends
         self.assertEqual((await self.state(job))["status"], "cancelled")
+
+    async def test_deleting_an_account_cancels_its_open_installs_and_says_how_many(self):
+        account = await self.account(first_use=False, name="push-gone")
+        waiting = await self.job(account, "srv-03.example.com")
+        await self.push(waiting, base.key_line())
+        done = await self.job(account, "srv-04.example.com")
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'retry' WHERE id = $1", done)
+        self.assertEqual(await agentless_discovery.credential_open_jobs(account, self.pool, self.user), {"openJobs": 1})
+        answer = await agentless_discovery.delete_credential(account, self.pool, self.user)
+        self.assertEqual(answer, {"status": "deleted", "cancelledJobs": 1})
+        self.assertEqual((await self.state(waiting))["status"], "cancelled")  # no Approve for an account that is gone
+        self.assertEqual((await self.state(done))["status"], "failed")       # history stays as it was
+        async with self.pool.acquire() as conn:
+            self.assertIn('"cancelledJobs": 1', await conn.fetchval(
+                "SELECT details::text FROM audit_log WHERE action = 'discovery_credential.delete'"))

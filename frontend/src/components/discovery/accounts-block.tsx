@@ -16,6 +16,7 @@ import { NoCaDocsLink } from "./dc-messages";
 import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
 import { HostKeyDialog, approveForTest } from "./host-key-approval";
 import { InstallWaysHint } from "./install-ways";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
@@ -37,6 +38,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   kind: "ad" | "ssh"; accounts: Loaded<Account[]>; canEdit: boolean; canImport?: boolean; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [editing, setEditing] = useState<Account | null>(null);
   // the add/edit form is a dialog, opened from the section header (Add) or a row (Edit)
@@ -118,8 +120,16 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
     setTestResult({ ok: true, text: d("key.seenSaved", { address: seen.address }) });
     await onChanged();
   };
+  // Delete names what it ends: an AD account's scans; an SSH account's open installs, which are cancelled with it
+  // (else a job waiting for a host key would offer Approve for an account that is gone)
   const remove = async (account: Account) => {
-    if (!window.confirm(d("confirmDeleteAccount", { name: account.name }))) return;
+    let body = d("deleteAccount.ad");
+    if (account.kind !== "ad") {
+      const open = (await apiClient.get<{ openJobs: number }>(`/discovery/credentials/${account.id}/open-jobs`))?.openJobs ?? 0;
+      body = open === 0 ? d("deleteAccount.noOpenJobs") : open === 1 ? d("deleteAccount.openJobsOne") : d("deleteAccount.openJobs", { n: open });
+    }
+    if (!(await confirm({ title: d("deleteAccount.title", { name: account.name }), body, confirmLabel: t("common.delete"),
+      tone: "danger", testId: "discovery-account-delete-confirm" }))) return;
     if (await apiClient.delete(`/discovery/credentials/${account.id}`)) await onChanged();
   };
 
@@ -130,6 +140,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const canSave = name.trim() && username.trim() && (editing || password || !isAd) && (!importing || privateKey.trim());
   return (
     <div data-testid={`discovery-${newKind}-accounts`}>
+      {confirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
         {canEdit && <Button size="sm" onClick={() => { reset(); setFormOpen(true); }} data-testid={`discovery-${newKind}-account-add`}>

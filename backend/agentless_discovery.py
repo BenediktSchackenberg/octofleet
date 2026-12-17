@@ -21,6 +21,7 @@ import discovery_fingerprint
 import discovery_status
 import discovery_trust
 import push_keys
+import push_log
 import push_scope
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -439,10 +440,24 @@ async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_
             raise HTTPException(404, "Credential not found")
         if auth == "imported" and not user.has_permission("nodes:push"):
             raise HTTPException(403, "Permission denied: nodes:push")
+        # its open installs end with it: a job left waiting for a host key would offer Approve for an account that is
+        # gone (credential_id is SET NULL), so they are cancelled - with their tokens, each audited
+        cancelled = await push_log.cancel_jobs(conn, "credential_id = $1", [credential_id],
+                                               "Cancelled: its installation account was deleted", user.id)
         await conn.execute("DELETE FROM discovery_credentials WHERE id = $1", credential_id)
         await log_audit(conn, user.id, "discovery_credential.delete", "discovery_credential", str(credential_id),
-                        {"auth": auth} if auth == "imported" else None)
-    return {"status": "deleted"}
+                        {**({"auth": auth} if auth == "imported" else {}), "cancelledJobs": cancelled})
+    return {"status": "deleted", "cancelledJobs": cancelled}
+
+
+@router.get("/discovery/credentials/{credential_id}/open-jobs")
+async def credential_open_jobs(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                               _user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """How many open installs use the account: Delete names them before it cancels them"""
+    async with db.acquire() as conn:
+        count = await conn.fetchval(f"SELECT count(*) FROM client_push_jobs WHERE credential_id = $1 "
+                                    f"AND status IN {push_log.OPEN_STATES}", credential_id)
+    return {"openJobs": count}
 
 
 CERTIFICATE_COLUMNS = "id, kind, subject, issuer, names, not_after, fingerprint, created_by, created_at"

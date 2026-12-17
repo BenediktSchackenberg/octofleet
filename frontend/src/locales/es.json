@@ -7955,7 +7955,14 @@
       "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?"
     },
     "waitingApprovalOne": "{n} instalación espera la aprobación de una clave de host",
-    "hasAgent": "{target} ya tiene un agente: {node}"
+    "hasAgent": "{target} ya tiene un agente: {node}",
+    "deleteAccount": {
+      "title": "¿Eliminar la cuenta {name}?",
+      "ad": "Los orígenes AD que la usan dejan de escanear.",
+      "noOpenJobs": "No hay ninguna instalación abierta con ella. Las instalaciones terminadas conservan su historial.",
+      "openJobsOne": "Cancela su 1 instalación abierta (en cola, en espera o en curso); se revoca su token de inscripción.",
+      "openJobs": "Cancela sus {n} instalaciones abiertas (en cola, en espera o en curso); se revocan sus tokens de inscripción."
+    }
   },
   "discovered": {
     "title": "Descubiertos",

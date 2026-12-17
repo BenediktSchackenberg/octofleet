@@ -7955,7 +7955,14 @@
       "reinstallConfirm": "Den Agent auf {host} mit dem Konto {account} erneut installieren?"
     },
     "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels",
-    "hasAgent": "{target} hat bereits einen Agent: {node}"
+    "hasAgent": "{target} hat bereits einen Agent: {node}",
+    "deleteAccount": {
+      "title": "Das Konto {name} löschen?",
+      "ad": "AD-Quellen, die es verwenden, scannen nicht mehr.",
+      "noOpenJobs": "Keine Installation damit ist offen. Abgeschlossene Installationen behalten ihren Verlauf.",
+      "openJobsOne": "Es bricht seine 1 offene Installation ab (eingereiht, wartend oder laufend); ihr Anmeldetoken wird widerrufen.",
+      "openJobs": "Es bricht seine {n} offenen Installationen ab (eingereiht, wartend oder laufend); ihre Anmeldetokens werden widerrufen."
+    }
   },
   "discovered": {
     "title": "Entdeckt",

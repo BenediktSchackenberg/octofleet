@@ -253,6 +253,11 @@ An account's name, user name and scope can be changed with **Edit**
 a new one replaces it. The type cannot change. The API never returns a password. Creating,
 editing and deleting accounts, source changes, token use and push actions are audited (an edit
 records which fields changed and whether the password did, never the password).
+**Delete** asks in the app's dialog and names what it ends: an AD account's sources stop scanning; an SSH
+account's open installs (queued, waiting for a retry or a host key approval, running, waiting for the agent) are
+counted (`GET /discovery/credentials/{id}/open-jobs`) and cancelled with it - *It cancels its 2 open installs* - their
+enrollment tokens revoked, each audited as `client_push.job_cancelled`; the delete's own audit entry carries
+`cancelledJobs`. Finished installs keep their history (their account shows as deleted).
 
 ### Step 3: LDAPS on the domain controllers
 

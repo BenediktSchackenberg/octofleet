@@ -66,6 +66,8 @@ async def ensure_schema(pool):
                 created_by text, created_at timestamptz NOT NULL DEFAULT now(),
                 updated_at timestamptz NOT NULL DEFAULT now()
             );
+            -- an account's jobs (Delete cancels its open ones; the foreign key sets the others' account to NULL)
+            CREATE INDEX IF NOT EXISTS client_push_jobs_credential_idx ON client_push_jobs (credential_id);
             CREATE INDEX IF NOT EXISTS client_push_due_idx ON client_push_jobs (next_attempt_at)
                 WHERE status IN ('queued', 'retry', 'waiting_for_agent');
             CREATE TABLE IF NOT EXISTS client_push_host_keys (
