@@ -15,10 +15,28 @@ from the methods that need nothing to the ones that need setup:
 
 **Fleet → Discovered** is one list of every device without an agent, whichever method saw it: Active
 Directory, neighbor reports, the subnet probe, PXE self-registration (machines that booted from the network,
-**Provisioning**) and manual push targets. A device that several methods saw is one row with a badge per method
-(a neighbor that also booted via PXE shows the PXE row, with its hardware and provisioning state). Each row
-shows when it was first and last seen. Rows that match a node (AD object GUID, host name, or a MAC or IPv4
+**Provisioning**) and manual push targets. A device that several methods saw is **one row** with a badge per
+method. Each row shows when it was first and last seen. Rows that match a node (AD object GUID, host name, or a MAC or IPv4
 address of the node's adapters) are left out.
+
+### One row per device
+
+Every method keeps rows of its own; the list joins the rows of one device by stable keys, across all sources:
+
+| Key | Joins when |
+|---|---|
+| the same MAC | always |
+| the same IP address | no MAC contradicts (two rows with different MACs on one address are two devices: a reused DHCP lease) and both were seen within 7 days of each other |
+| the same DNS name | FQDN = FQDN, or one row's PTR name = the other's FQDN; no MAC contradicts |
+
+The device's row is led by the strongest source - **AD > manual > neighbor > probe > PXE** - and lists the others
+as *Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:21* (a member ignored on its own says *ignored there*). The
+list, its total, the filters, the search (a member's whole MAC or address finds the device) and the CSV all read
+this one definition. **Ignore** and **Restore** act on the device: every member, PXE rows of its MACs included.
+The install state is the newest job of any member, and below it the earlier jobs: *Installed 16.12.2026 21:05 -
+agent removed 17.12.2026 (node deleted)* - the node an installation ended in is kept with the job, and the node's
+deletion or uninstall in the audit log names when. Each join is one indexed lookup per row (MAC, address, FQDN,
+PTR name), the members and history only for the rows of the page.
 
 - **Kind** (Linux, Windows, storage, appliance, switch/network, printer, BMC, hypervisor, virtual machine, computer,
   unknown),

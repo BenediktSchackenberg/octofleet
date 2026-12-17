@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
-import { PushState, type PushJob } from "@/components/discovery/push-state";
+import { PushHistory, PushState, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { KINDS } from "@/components/discovery/kinds";
 
@@ -30,6 +30,11 @@ export type DiscoveredRow = {
   details: { service?: string; ptr?: { status: string; name?: string; reason?: string };
     ssh?: { status: string; banner?: string } };
   push: PushJob | null;
+  /** the device's other rows (one row per device: discovered_merge) and the install jobs of all of them */
+  members?: { origin: "host" | "pxe"; id: string; source: string; hostname: string | null; fqdn?: string | null;
+    ip: string | null; mac: string | null; ignored: boolean; status?: string }[];
+  member_ignored?: boolean;
+  history?: PushHistoryItem[];
   vendor: { vendor?: string; local?: boolean } | null;
   ignored_rule: { id: string; name: string } | null;
   eol: Eol | null;
@@ -211,6 +216,11 @@ export default function DiscoveredPage() {
                     <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
+                  {(row.members ?? []).map((member) => <div key={`${member.origin}:${member.id}`} data-testid="discovered-member"
+                    className="break-all font-normal text-xs text-muted-foreground">
+                    {d("member", { source: d(`sources.${member.source}`),
+                      what: [member.fqdn || member.hostname, member.ip, member.mac && formatMac(member.mac)].filter(Boolean).join(", ") })}
+                    {member.ignored && !row.ignored && ` - ${d("memberIgnored")}`}</div>)}
                 </TableCell>
                 <TableCell className="max-w-64 whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} /></TableCell>
                 <TableCell>
@@ -237,6 +247,7 @@ export default function DiscoveredPage() {
                 </TableCell>
                 <TableCell className="max-w-80 whitespace-normal text-xs">
                   {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} /> : <span className="text-muted-foreground">-</span>}
+                  {row.history && <PushHistory items={row.history} />}
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">

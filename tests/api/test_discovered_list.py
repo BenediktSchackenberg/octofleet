@@ -1,5 +1,5 @@
 """Fleet -> Discovered: one list over discovery_hosts (here: neighbor reports) and the PXE registry
-(discovered_systems). A device both saw is one row (the registry's) listing both methods; filters, paging and the
+(discovered_systems). A device both saw is one row (the neighbor's, the registration its member) listing both methods; filters, paging and the
 per-row ignore work for both kinds of row; the old routes keep answering."""
 import os
 import random
@@ -63,8 +63,9 @@ def test_one_row_per_device_with_every_method(seen):
     rows = {row["mac"]: row for row in rows_of(seen)}
     assert set(rows) == {compact(seen["both"]), compact(seen["neighbor"]), compact(seen["pxe"])}
     both = rows[compact(seen["both"])]
-    assert both["origin"] == "pxe" and both["sources"] == ["neighbor", "pxe"], both
-    assert both["pxe_status"] == "discovered" and both["manufacturer"] == "Example Corp"
+    # one row per device: the neighbor leads (AD > manual > neighbor > probe > PXE), the PXE registration is its member
+    assert both["origin"] == "host" and both["sources"] == ["neighbor", "pxe"], both
+    assert [(m["origin"], m["status"]) for m in both["members"]] == [("pxe", "discovered")]
     assert rows[compact(seen["neighbor"])]["origin"] == "host" and rows[compact(seen["neighbor"])]["sources"] == ["neighbor"]
     assert rows[compact(seen["pxe"])]["sources"] == ["pxe"]
     for row in rows.values():
@@ -74,8 +75,9 @@ def test_one_row_per_device_with_every_method(seen):
 
 
 def test_filters_and_paging(seen):
-    assert {row["mac"] for row in rows_of(seen, source="pxe")} == {compact(seen["both"]), compact(seen["pxe"])}
-    assert {row["mac"] for row in rows_of(seen, source="neighbor")} == {compact(seen["neighbor"])}
+    # the source filter is the leading row's: a PXE registration of a device a neighbor reports is one of its members
+    assert {row["mac"] for row in rows_of(seen, source="pxe")} == {compact(seen["pxe"])}
+    assert {row["mac"] for row in rows_of(seen, source="neighbor")} == {compact(seen["neighbor"]), compact(seen["both"])}
     by_mac = listing(search=seen["pxe"].upper())  # a MAC in any notation
     assert [row["mac"] for row in by_mac["rows"]] == [compact(seen["pxe"])]
     first = listing(search=seen["net"] + ".", limit=1)

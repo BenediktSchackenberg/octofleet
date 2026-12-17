@@ -65,6 +65,8 @@ async def ensure_schema(pool):
         """)
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS remote_installed_at timestamptz")
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS enrollment_token_id uuid")
+        # the node an installation ended in (Discovered: "agent removed ... (node deleted)" after it is gone)
+        await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS node_id uuid")
 
 
 @router.get("/client-push/settings")
@@ -434,16 +436,17 @@ async def revoke_token(conn, raw: str):
                        enrollment_tokens.digest(raw))
 
 
-async def checked_in(conn, job) -> bool:
-    return bool(await conn.fetchval("""
-        SELECT 1 FROM nodes n JOIN discovery_hosts h ON h.id = $1
+async def checked_in(conn, job):
+    """The node the installed agent became (its id), or None while it has not checked in"""
+    return await conn.fetchval("""
+        SELECT n.id FROM nodes n JOIN discovery_hosts h ON h.id = $1
          WHERE (lower(n.hostname) = lower(h.hostname) OR
                 (h.fqdn IS NOT NULL AND lower(n.hostname) = lower(h.fqdn)) OR
                 EXISTS (SELECT 1 FROM pending_nodes p WHERE p.enrollment_token_id = $3
                         AND lower(p.hostname) = lower(n.hostname) AND p.status = 'approved'))
            AND n.last_seen > $2
          LIMIT 1
-    """, job["host_id"], job["created_at"], job["enrollment_token_id"]))
+    """, job["host_id"], job["created_at"], job["enrollment_token_id"])
 
 
 async def process_job(pool, job_id: UUID):
@@ -457,8 +460,11 @@ async def process_job(pool, job_id: UUID):
         """, job_id)
         if not job:
             return
-        if await checked_in(conn, job):
-            await conn.execute("UPDATE client_push_jobs SET status = 'succeeded', step = 'agent_online', updated_at = now() WHERE id = $1", job_id)
+        node = await checked_in(conn, job)
+        if node:
+            # the node it ended in: Discovered shows later what became of that agent (node deleted, uninstalled)
+            await conn.execute("""UPDATE client_push_jobs SET status = 'succeeded', step = 'agent_online', node_id = $2,
+                                      updated_at = now() WHERE id = $1""", job_id, node)
             return
         if datetime.now(timezone.utc) >= job["deadline_at"]:
             await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'expired', error = 'Agent did not check in within seven days', updated_at = now() WHERE id = $1", job_id)

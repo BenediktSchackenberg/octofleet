@@ -543,3 +543,23 @@ test('discovered: the OU column shows the OU path with the full DN on hover; tex
   await expect(page.getByLabel('OU', { exact: true })).toHaveValue('');
 });
 
+
+test('one row per device: the other rows are listed as members, and the install history of all of them', async ({ page }) => {
+  const device = { ...row, source: 'manual', sources: ['manual', 'neighbor', 'probe'], push: null,
+    members: [
+      { origin: 'host', id: '00000000-0000-0000-0000-0000000000f5', source: 'neighbor', hostname: null, ip: '10.0.0.21',
+        mac: '02a7000000f5', ignored: true },
+      { origin: 'host', id: '00000000-0000-0000-0000-0000000000f6', source: 'probe', hostname: null, ip: '10.0.0.21', mac: null,
+        ignored: false }],
+    history: [
+      { id: '00000000-0000-0000-0000-0000000000f7', status: 'succeeded', step: 'agent_online', createdAt: '2026-12-16T20:03:00Z',
+        updatedAt: '2026-12-16T20:05:00Z', error: null, removed: { at: '2026-12-17T08:00:00Z', how: 'node_deleted' } }] };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [device], total: 1 }));
+  await page.goto('/discovered');
+  const shown = page.getByTestId(`discovered-row-${device.key}`);
+  await expect(shown.getByTestId('discovered-source-badge')).toHaveText(['Manual', 'Neighbor', 'Probe']);
+  await expect(shown.getByTestId('discovered-member')).toHaveText([
+    'Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:f5 - ignored there', 'Also seen by Probe: 10.0.0.21']);
+  await expect(shown.getByTestId('discovered-push-history')).toHaveText(/^Installed .+ - agent removed .+ \(node deleted\)$/);
+  await expect(page.locator('[data-testid^="discovered-row-"]')).toHaveCount(1);
+});

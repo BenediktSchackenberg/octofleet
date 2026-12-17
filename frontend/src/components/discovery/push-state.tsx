@@ -2,7 +2,7 @@
 
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 
@@ -40,5 +40,33 @@ export function PushState({ job, canPush, onChanged }: { job: PushJob; canPush: 
       {canPush && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" &&
         <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
     </div>
+  );
+}
+
+/** One install job of a device (any of its rows), and what became of its agent (discovered_merge.HISTORY_OF) */
+export type PushHistoryItem = { id: string; status: string; step: string; createdAt: string; updatedAt: string;
+  error: string | null; removed: { at: string; how: "node_deleted" | "uninstalled" } | null };
+
+/**
+ * The install history of a device - every job of every row the device has, newest first: "Installed 16.12 21:03 -
+ * agent removed 17.12 (node deleted)", "Failed 15.12 08:06". The newest job is the state above it, so it is listed
+ * here only when its agent was removed since.
+ */
+export function PushHistory({ items }: { items: PushHistoryItem[] }) {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
+  const shown = items.filter((item, index) => index > 0 || item.removed);
+  if (!shown.length) return null;
+  return (
+    <ul className="mt-1 space-y-0.5 text-muted-foreground" data-testid="discovered-push-history">
+      {shown.map((item) => (
+        <li key={item.id}>
+          {item.status === "succeeded" ? d("history.installed", { time: formatDateTime(item.updatedAt) })
+            : d("history.other", { state: PUSH_STATES.includes(item.status) ? d(`push.${item.status}`) : item.status,
+              time: formatDateTime(item.updatedAt) })}
+          {item.removed && ` - ${d(`history.${item.removed.how}`, { date: formatDate(item.removed.at) })}`}
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -7929,7 +7929,15 @@
       "save": "Guardar fecha",
       "noOverrides": "No hay fechas del administrador."
     },
-    "example": "p. ej. {value}"
+    "example": "p. ej. {value}",
+    "member": "También visto por {source}: {what}",
+    "memberIgnored": "ignorado allí",
+    "history": {
+      "installed": "Instalado {time}",
+      "other": "{state} {time}",
+      "node_deleted": "agente eliminado {date} (nodo eliminado)",
+      "uninstalled": "agente eliminado {date} (desinstalado)"
+    }
   },
   "enrollment": {
     "title": "Tokens de inscripción",

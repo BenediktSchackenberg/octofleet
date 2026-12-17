@@ -1,0 +1,134 @@
+"""One row per device across every source, on a real TimescaleDB: manual + neighbor + probe at one address, AD +
+manual by name, PXE + neighbor by MAC, a PTR name and an FQDN - each one row, led by AD > manual > neighbor > probe >
+PXE, the others its members; a reused DHCP address (another MAC) stays two devices, and so does an address one
+method saw long before the other. The total counts the listed rows; ignoring the device ignores every member; the
+row shows the install jobs of every member and what became of the agent (node deleted).
+TEST_DATABASE_URL must permit CREATE DATABASE."""
+import os
+import unittest
+import uuid
+from pathlib import Path
+
+import asyncpg
+
+import agentless_discovery
+import client_push
+import discovered
+import discovered_systems
+import discovery_classify
+import discovery_status
+import os_eol
+import oui
+from auth import CurrentUser
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
+class DeviceRows(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.admin = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        self.name = "merge_" + uuid.uuid4().hex
+        await self.admin.execute(f'CREATE DATABASE "{self.name}"')
+        self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=4)
+        async with self.pool.acquire() as conn:
+            await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
+        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, discovered, discovered_systems,
+                       discovery_classify):
+            await module.ensure_schema(self.pool)
+        self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
+        async with self.pool.acquire() as conn:
+            self.source = await conn.fetchval("""INSERT INTO discovery_sources (name, host, base_dns, stale_days, enabled)
+                VALUES ('Example', 'dc01.example.com', '{DC=example,DC=com}', 90, true) RETURNING id""")
+
+    async def asyncTearDown(self):
+        await self.pool.close()
+        await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
+        await self.admin.close()
+
+    async def host(self, source, key, hostname=None, fqdn=None, mac=None, ip=None, seen="now()", ptr=None):
+        async with self.pool.acquire() as conn:
+            return await conn.fetchval(f"""
+                INSERT INTO discovery_hosts (identity_key, source, source_id, hostname, fqdn, mac, ip, last_logon, pwd_last_set,
+                                             last_seen, details)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now(), {seen}, $8::jsonb) RETURNING id""",
+                f"{source}:{key}", source, self.source if source == "ad" else None, hostname, fqdn, mac, ip,
+                '{"ptr": {"name": "%s"}}' % ptr if ptr else "{}")
+
+    async def listing(self, **kwargs):
+        args = dict(source=None, os_name=None, ou=None, search=None, kind=None, include_ignored=False,
+                    include_stale=False, limit=200, offset=0)
+        args.update(kwargs)
+        return await discovered.list_discovered(**args, db=self.pool, _user=None)
+
+    def device(self, page, name):
+        found = [r for r in page["rows"] if name in (r["hostname"], r["fqdn"], r["ip"], r["mac"])
+                 or any(name in (m.get("hostname"), m.get("fqdn"), m.get("ip"), m.get("mac")) for m in r["members"])]
+        self.assertEqual(len(found), 1, f"{name}: {[(r['source'], r['hostname'], r['ip']) for r in found]}")
+        return found[0]
+
+    async def test_no_device_twice_whatever_saw_it(self):
+        # manual + neighbor + probe at one address: the manual row leads
+        manual = await self.host("manual", "srv-01", "srv-01", "srv-01.example.com", None, "10.0.0.21")
+        await self.host("neighbor", "02a700000021", None, None, "02a700000021", "10.0.0.21")
+        await self.host("probe", "10.0.0.21", None, None, None, "10.0.0.21")
+        # AD + manual by name
+        await self.host("ad", "srv-02", "SRV-02", "srv-02.example.com", None, None)
+        await self.host("manual", "srv-02", "srv-02", "srv-02.example.com", None, "10.0.0.22")
+        # PXE + neighbor by MAC
+        await self.host("neighbor", "02a700000023", None, None, "02a700000023", "10.0.0.23")
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovered_systems (mac_address, ip_address, hostname, status)
+                                  VALUES ('02:A7:00:00:00:23', '10.0.0.23', 'pxe-23', 'discovered'),
+                                         ('02:A7:00:00:00:29', '10.0.0.29', 'pxe-29', 'discovered')""")
+        # a neighbor named by its PTR record, and the AD computer of that name
+        await self.host("ad", "srv-04", "SRV-04", "srv-04.example.com", None, None)
+        await self.host("neighbor", "02a700000024", None, None, "02a700000024", "10.0.0.24", ptr="srv-04.example.com")
+        # DHCP reuse: the same address, another MAC - two devices; and an address seen 30 days apart - two devices
+        await self.host("neighbor", "02a700000031", None, None, "02a700000031", "10.0.0.31")
+        await self.host("neighbor", "02a700000032", None, None, "02a700000032", "10.0.0.31")
+        await self.host("probe", "10.0.0.33", None, None, None, "10.0.0.33", seen="now() - interval '30 days'")
+        await self.host("neighbor", "02a700000033", None, None, "02a700000033", "10.0.0.33")
+
+        page = await self.listing()
+        one = self.device(page, "10.0.0.21")
+        self.assertEqual((one["source"], one["id"]), ("manual", str(manual)))
+        self.assertEqual(one["sources"], ["manual", "neighbor", "probe"])
+        self.assertEqual(sorted(m["source"] for m in one["members"]), ["neighbor", "probe"])
+        self.assertEqual(self.device(page, "srv-02.example.com")["source"], "ad")
+        pxe = self.device(page, "02a700000023")
+        self.assertEqual((pxe["source"], pxe["sources"]), ("neighbor", ["neighbor", "pxe"]))
+        self.assertEqual([m["origin"] for m in pxe["members"]], ["pxe"])
+        self.assertEqual(self.device(page, "srv-04.example.com")["source"], "ad")
+        self.assertEqual(len([r for r in page["rows"] if r["ip"] == "10.0.0.31"]), 2)  # DHCP reuse is not merged
+        self.assertEqual(sorted(r["source"] for r in page["rows"] if r["ip"] == "10.0.0.33"), ["neighbor", "probe"])
+        # devices: 10.0.0.21, srv-02, 10.0.0.23, pxe-29, srv-04, two at .31, two at .33; total = the rows listed
+        self.assertEqual(page["total"], 9)
+        self.assertEqual(len(page["rows"]), page["total"])
+        # filters and search see the same rows: a search for a member's MAC finds the device's row
+        found = await self.listing(search="02:a7:00:00:00:21")
+        self.assertEqual([r["id"] for r in found["rows"]], [str(manual)])
+        self.assertEqual([r["source"] for r in (await self.listing(search="10.0.0.23"))["rows"]], ["neighbor"])
+
+    async def test_ignoring_the_device_ignores_every_member_and_history_shows_each(self):
+        lead = await self.host("manual", "srv-05", "srv-05", "srv-05.example.com", None, "10.0.0.25")
+        member = await self.host("neighbor", "02a700000025", None, None, "02a700000025", "10.0.0.25")
+        async with self.pool.acquire() as conn:
+            node = uuid.uuid4()
+            await conn.execute("""INSERT INTO client_push_jobs (host_id, transport, server_url, status, step, node_id,
+                                         created_at, updated_at)
+                                  VALUES ($1, 'ssh', 'https://octofleet.example.com', 'succeeded', 'agent_online', $2,
+                                          '2026-12-16 21:03+01', '2026-12-16 21:05+01')""", member, node)
+            await conn.execute("""INSERT INTO audit_log (action, resource_type, resource_id, details, "timestamp")
+                                  VALUES ('node.deleted', 'node', $1, '{"hostname": "srv-05"}', '2026-12-17 09:00+01')""", str(node))
+        row = self.device(await self.listing(), "10.0.0.25")
+        self.assertEqual(row["id"], str(lead))
+        self.assertEqual(row["push"]["status"], "succeeded")  # a member's job is the device's install state
+        self.assertEqual(len(row["history"]), 1)
+        self.assertEqual(row["history"][0]["removed"]["how"], "node_deleted")
+        self.assertTrue(row["history"][0]["removed"]["at"].startswith("2026-12-17"))
+
+        await discovered.ignore_row("host", lead, discovered.IgnoreBody(ignored=True), self.pool, self.user)
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM discovery_hosts WHERE ignored"), 2)
+        self.assertEqual((await self.listing())["total"], 0)
+        await discovered.ignore_row("host", lead, discovered.IgnoreBody(ignored=False), self.pool, self.user)
+        self.assertEqual((await self.listing())["total"], 1)

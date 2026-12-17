@@ -1,0 +1,181 @@
+"""One row per device in Fleet -> Discovered, whichever methods saw it.
+
+Every method writes rows of its own (discovery_hosts: ad, manual, neighbor, probe; discovered_systems: pxe). Rows of
+one device are joined by stable keys, across all sources:
+
+- the same MAC;
+- the same IP address - only when no MAC contradicts (both rows have a MAC and they differ: another device on a
+  reused DHCP lease) and both were seen within IP_WINDOW of each other (an address seen by one method a month ago and
+  by another today may have changed hands);
+- the same DNS name: FQDN = FQDN, or a row's PTR name = another row's FQDN - again only when no MAC contradicts.
+
+The device's row is its lead, by RANK: AD > manual > neighbor > probe > PXE (then the older row id). A row is listed
+only when no higher-ranked row of the same device exists (COVERED) - the one definition used by the list, its
+counts, filters, search and the CSV, since they all read ROWS. A covering row counts whatever its ignore state (the
+device is ignored or not as one: ignoring the lead ignores every member, see set_group_ignored); an AD row only while
+it is not stale by its logon (unless stale rows are shown), as before.
+
+The other rows are the lead's members (MEMBERS_OF, for the rows of a page only): their sources, "seen by", their
+ignore state and the install jobs of every member (HISTORY_OF), with what happened to the agent afterwards (the
+node-deletion audit). Index-backed: discovery_hosts (mac), (ip), (lower(fqdn)) and the PTR name; each check is one
+indexed lookup per row, as the neighbor/probe checks were.
+"""
+from __future__ import annotations
+
+IP_WINDOW_DAYS = 7
+MEMBERS_MAX = 20
+HISTORY_MAX = 5
+
+SCHEMA = (
+    "CREATE INDEX IF NOT EXISTS discovery_hosts_fqdn_idx ON discovery_hosts (lower(fqdn)) WHERE fqdn IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS discovery_hosts_ptr_lower_idx ON discovery_hosts (lower(details->'ptr'->>'name'))"
+    " WHERE details->'ptr'->>'name' IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS client_push_jobs_node_idx ON client_push_jobs (node_id) WHERE node_id IS NOT NULL",
+    # the node deletions and uninstalls of the audit log by node, for that line (a few rows of a large table)
+    """CREATE INDEX IF NOT EXISTS audit_log_node_removed_idx ON audit_log (resource_id, "timestamp")
+        WHERE action IN ('node.deleted', 'node.uninstalled')""",
+)
+
+
+def rank(t: str) -> str:
+    return (f"(CASE {t}.source WHEN 'ad' THEN 0 WHEN 'manual' THEN 1 WHEN 'neighbor' THEN 2 WHEN 'probe' THEN 3"
+            f" ELSE 4 END)")
+
+
+def no_contradiction(a: str, b: str) -> str:
+    return f"({a}.mac IS NULL OR {b}.mac IS NULL OR {a}.mac = {b}.mac)"
+
+
+def near(a: str, b: str) -> str:
+    return (f"{a}.last_seen BETWEEN {b}.last_seen - interval '{IP_WINDOW_DAYS} days'"
+            f" AND {b}.last_seen + interval '{IP_WINDOW_DAYS} days'")
+
+
+# a row of discovery_hosts `o` that may lead: not an AD row that is stale by its logon (unless stale rows are shown)
+COUNTS = """(o.source <> 'ad' OR @include_stale OR (
+        o.last_logon >= now() - COALESCE(os.stale_days, 90) * interval '1 day'
+        AND o.pwd_last_set >= now() - COALESCE(os.stale_days, 90) * interval '1 day'))"""
+
+
+def _higher(match: str, t: str) -> str:
+    """EXISTS a higher-ranked row of discovery_hosts `o` of the same device as row `t` by `match` (one index each)"""
+    return (f"EXISTS (SELECT 1 FROM discovery_hosts o LEFT JOIN discovery_sources os ON os.id = o.source_id"
+            f" WHERE ({match}) AND o.id <> {t}.id AND ({rank('o')} < {rank(t)} OR ({rank('o')} = {rank(t)} AND o.id < {t}.id))"
+            f" AND {COUNTS})")
+
+
+def covered(t: str = "h") -> str:
+    """A discovery_hosts row `t` that another row of the same device leads (it is listed as a member, not a row)"""
+    return "(" + " OR ".join([
+        f"({t}.mac IS NOT NULL AND {_higher(f'o.mac = {t}.mac', t)})",
+        f"({t}.ip IS NOT NULL AND {_higher(f'o.ip = {t}.ip AND {no_contradiction('o', t)} AND {near('o', t)}', t)})",
+        f"({t}.fqdn IS NOT NULL AND {_higher(f'lower(o.fqdn) = lower({t}.fqdn) AND {no_contradiction('o', t)}', t)})",
+        f"({t}.details->'ptr'->>'name' IS NOT NULL AND {_higher(f'lower(o.fqdn) = lower({t}.details->{chr(39)}ptr{chr(39)}->>{chr(39)}name{chr(39)}) AND {no_contradiction('o', t)}', t)})",
+    ]) + ")"
+
+
+# a PXE row (discovered_systems, lowest rank) is a member of any discovery_hosts row with its MAC, or its address
+# when no MAC contradicts and both were seen within IP_WINDOW_DAYS
+PXE_COVERED = f"""(EXISTS (SELECT 1 FROM discovery_hosts o LEFT JOIN discovery_sources os ON os.id = o.source_id
+                           WHERE o.mac = {{mac}} AND {COUNTS})
+                OR (ds.ip_address IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM discovery_hosts o LEFT JOIN discovery_sources os ON os.id = o.source_id
+                     WHERE o.ip = ds.ip_address AND (o.mac IS NULL OR o.mac = {{mac}})
+                       AND o.last_seen BETWEEN ds.last_seen - interval '{IP_WINDOW_DAYS} days'
+                                           AND ds.last_seen + interval '{IP_WINDOW_DAYS} days' AND {COUNTS})))"""
+
+# The members of a listed row r (the rows of one page only): every row reached by the keys above, two steps from the
+# lead (a probe row joined by address to a neighbor row joined by MAC to the AD row); the lead itself first
+MATCH = (f"((m.mac IS NOT NULL AND x.mac = m.mac)"
+         f" OR (m.ip IS NOT NULL AND x.ip = m.ip AND {no_contradiction('x', 'm')} AND {near('x', 'm')})"
+         f" OR (m.fqdn IS NOT NULL AND lower(x.fqdn) = lower(m.fqdn) AND {no_contradiction('x', 'm')})"
+         f" OR (m.fqdn IS NOT NULL AND lower(x.details->'ptr'->>'name') = lower(m.fqdn) AND {no_contradiction('x', 'm')})"
+         f" OR (m.details->'ptr'->>'name' IS NOT NULL AND lower(x.fqdn) = lower(m.details->'ptr'->>'name')"
+         f" AND {no_contradiction('x', 'm')}))")
+MEMBER_IDS = f"""(
+    WITH RECURSIVE member(id, depth) AS (
+        SELECT r.id, 0 WHERE r.origin = 'host'
+        UNION
+        SELECT x.id, member.depth + 1 FROM member JOIN discovery_hosts m ON m.id = member.id
+          JOIN discovery_hosts x ON {MATCH} WHERE member.depth < 2)
+    SELECT array_agg(DISTINCT id) FROM (SELECT id FROM member LIMIT {MEMBERS_MAX}) found)"""
+
+MEMBERS_OF = """(
+    SELECT jsonb_agg(jsonb_build_object('origin', 'host', 'id', h.id, 'source', h.source, 'hostname', h.hostname,
+                                        'fqdn', h.fqdn, 'ip', h.ip, 'mac', h.mac, 'ignored', h.ignored,
+                                        'lastSeen', h.last_seen, 'details', h.details - 'ports' - 'banner')
+                     ORDER BY {rank}, h.id)
+      FROM discovery_hosts h WHERE h.id = ANY(r.member_ids) AND h.id <> r.id)""".replace("{rank}", rank("h"))
+PXE_MEMBERS_OF = """(
+    SELECT jsonb_agg(jsonb_build_object('origin', 'pxe', 'id', ds.id, 'source', 'pxe', 'hostname', ds.hostname,
+                                        'ip', ds.ip_address, 'mac', lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g')),
+                                        'ignored', ds.status = 'ignored', 'status', ds.status, 'lastSeen', ds.last_seen))
+      FROM discovered_systems ds
+     WHERE r.origin = 'host' AND lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g')) IN (
+            SELECT h.mac FROM discovery_hosts h WHERE h.id = ANY(r.member_ids) AND h.mac IS NOT NULL))"""
+
+# the install jobs of every member, newest first, each with what became of its agent: removed on the device or the
+# node deleted (the node it ended in, client_push_jobs.node_id, and the audit of that node)
+HISTORY_OF = f"""(
+    SELECT jsonb_agg(item ORDER BY item->>'createdAt' DESC) FROM (
+        SELECT jsonb_build_object('id', j.id, 'status', j.status, 'step', j.step, 'createdAt', j.created_at,
+                                  'updatedAt', j.updated_at, 'error', j.error, 'hostId', j.host_id,
+                                  'removed', (SELECT jsonb_build_object('at', a."timestamp",
+                                                     'how', CASE a.action WHEN 'node.deleted' THEN 'node_deleted'
+                                                                          ELSE 'uninstalled' END)
+                                                FROM audit_log a
+                                               WHERE j.node_id IS NOT NULL AND a.resource_id = j.node_id::text
+                                                 AND a.action IN ('node.deleted', 'node.uninstalled')
+                                               ORDER BY a."timestamp" DESC LIMIT 1)) AS item
+          FROM client_push_jobs j WHERE j.host_id = ANY(r.member_ids)
+         ORDER BY j.created_at DESC LIMIT {HISTORY_MAX}) jobs)"""
+
+# the newest install job of the device (any member): the row's inline install state
+PUSH_OF = """(
+    SELECT jsonb_build_object('id', j.id, 'status', j.status, 'step', j.step, 'attempt', j.attempt,
+                              'error', j.error, 'host_fingerprint', j.host_fingerprint, 'transport', j.transport,
+                              'updated_at', j.updated_at, 'host_id', j.host_id)
+      FROM client_push_jobs j WHERE j.host_id = ANY(r.member_ids) ORDER BY j.created_at DESC LIMIT 1)"""
+
+
+# A search for a whole MAC or address also finds the device whose member has it (one indexed lookup per row, only
+# when the search is one): the lead row lists the device, a member's MAC or address must find it too
+MEMBER_SEARCH = """(r.origin = 'host' AND (
+    (@search_full_mac <> '' AND EXISTS (SELECT 1 FROM discovery_hosts x WHERE x.mac = @search_full_mac AND x.id <> r.id
+        AND ((r.ip IS NOT NULL AND x.ip = r.ip AND (r.mac IS NULL OR r.mac = x.mac))
+             OR (r.fqdn IS NOT NULL AND (lower(x.fqdn) = lower(r.fqdn) OR lower(x.details->'ptr'->>'name') = lower(r.fqdn))))))
+    OR (@search_full_ip <> '' AND EXISTS (SELECT 1 FROM discovery_hosts x WHERE x.ip = @search_full_ip AND x.id <> r.id
+        AND ((r.mac IS NOT NULL AND x.mac = r.mac)
+             OR (r.fqdn IS NOT NULL AND (lower(x.fqdn) = lower(r.fqdn) OR lower(x.details->'ptr'->>'name') = lower(r.fqdn))))))))"""
+
+
+def search_values(search: str | None) -> dict:
+    """The whole MAC (aabbccddeeff) or IP address a search names, else empty"""
+    import ipaddress
+    import re
+    text = (search or "").strip()
+    mac = re.sub("[^0-9a-f]", "", text.lower())
+    full_mac = mac if len(mac) == 12 and re.fullmatch(r"[0-9A-Fa-f]{2}([:-]?[0-9A-Fa-f]{2}){5}", text) else ""
+    try:
+        full_ip = ipaddress.ip_address(text).compressed
+    except ValueError:
+        full_ip = ""
+    return {"search_full_mac": full_mac, "search_full_ip": full_ip}
+
+
+async def ensure_schema(conn) -> None:
+    for statement in SCHEMA:
+        await conn.execute(statement)
+
+
+async def group_of(conn, host_id) -> list:
+    """The ids of every discovery_hosts row of the device `host_id` belongs to (an action on the device's row
+    applies to all of them)"""
+    rows = await conn.fetch(f"""
+        WITH RECURSIVE member(id, depth) AS (
+            SELECT $1::uuid, 0
+            UNION
+            SELECT x.id, member.depth + 1 FROM member JOIN discovery_hosts m ON m.id = member.id
+              JOIN discovery_hosts x ON {MATCH} WHERE member.depth < 2)
+        SELECT DISTINCT id FROM member LIMIT {MEMBERS_MAX}""", host_id)
+    return [row["id"] for row in rows]

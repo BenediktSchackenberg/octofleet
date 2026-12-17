@@ -7929,7 +7929,15 @@
       "save": "Datum speichern",
       "noOverrides": "Keine Admin-Daten."
     },
-    "example": "z. B. {value}"
+    "example": "z. B. {value}",
+    "member": "Auch gesehen von {source}: {what}",
+    "memberIgnored": "dort ignoriert",
+    "history": {
+      "installed": "Installiert {time}",
+      "other": "{state} {time}",
+      "node_deleted": "Agent entfernt {date} (Node gelöscht)",
+      "uninstalled": "Agent entfernt {date} (deinstalliert)"
+    }
   },
   "enrollment": {
     "title": "Enrollment-Tokens",
