@@ -13,7 +13,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { RelatedClusters, runStateText } from "@/components/cluster-runs";
+import { GuestClusterNodes, RelatedClusters, runStateText } from "@/components/cluster-runs";
 import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting, type StateSummary,
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
 import { runAsText } from "@/lib/run-copy-text";
@@ -120,6 +120,7 @@ export default function ClusterRunPage() {
               {t("clusterRuns.accepted", { items: [...(run.settings.accept?.vms ?? []), ...(run.settings.accept?.roles ?? [])].join(", ") })}
             </p>
           ) : null}
+          {run.mode !== "pretend" && <GuestClusterNodes t={t} guests={run.guests} />}
           {run.mode === "pretend" && <p className="text-sm font-medium text-green-700 dark:text-green-400" data-testid="cluster-run-pretend-line">{t("clusterRuns.pretendLine")}</p>}
           {run.mode === "confirm" && <p className="text-sm text-muted-foreground" data-testid="cluster-run-confirm-line">{t("clusterRuns.confirmLine")}</p>}
         </div>
@@ -299,6 +300,27 @@ function NodeDone({ t, node, count }: { t: T; node: RunNode; count: number }) {
                   : <div className="space-y-1">
                       <div>{r.detail?.reason ?? r.message}</div>
                       {r.detail?.command && <pre className="whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs">{r.detail.command}</pre>}
+                      {r.detail?.drained && (
+                        <div className="text-xs" data-testid="cluster-run-drained">
+                          {r.detail.drained.length > 0
+                            ? t("clusterRuns.drainedRoles", { count: r.detail.drained.length, names: r.detail.drained.map((d) => d.name).join(", ") })
+                            : t("clusterRuns.drainedNone")}
+                        </div>
+                      )}
+                      {r.detail?.output && (
+                        <div className="space-y-0.5 text-xs"><div className="text-muted-foreground">{t("clusterRuns.output")}</div>
+                          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted px-2 py-1 font-mono">{r.detail.output}</pre></div>
+                      )}
+                      {r.detail?.error && (
+                        <div className="space-y-0.5 text-xs" data-testid="cluster-run-error-output"><div className="text-muted-foreground">{t("clusterRuns.errorOutput")}</div>
+                          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted px-2 py-1 font-mono text-red-700 dark:text-red-400">{r.detail.error}</pre></div>
+                      )}
+                      {(r.detail?.reads ?? []).length > 0 && (
+                        <details className="text-xs" data-testid="cluster-run-reads">
+                          <summary className="cursor-pointer text-muted-foreground">{t("clusterRuns.reads", { count: r.detail?.reads?.length ?? 0 })}</summary>
+                          <ol className="mt-1 space-y-0.5 font-mono">{(r.detail?.reads ?? []).map((line, j) => <li key={j} className="break-words">{line}</li>)}</ol>
+                        </details>
+                      )}
                       {(r.detail?.before || r.detail?.after) && (
                         <dl className="grid grid-cols-[6rem_1fr] gap-x-2 text-xs text-muted-foreground" data-testid="cluster-run-before-after">
                           <dt>{t("clusterRuns.before")}</dt><dd>{stateText(t, r.detail?.before)}</dd>

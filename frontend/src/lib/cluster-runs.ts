@@ -124,11 +124,25 @@ export interface StepDone {
   result?: string; reason?: string; command?: string | null; exitCode?: number | null; output?: string | null;
   checks?: RunCheck[]; doneValue?: string | null; before?: StateSummary | null; after?: StateSummary | null;
   manualContinue?: string[]; manualRollback?: string[]; durationMs?: number | null;
+  /** the command's error output (stderr), apart from its output */
+  error?: string | null;
+  /** wait_healthy: each read with its value */
+  reads?: string[] | null;
+  /** drain: the roles it moved off the node (the failback moves exactly these back); null: not known */
+  drained?: { name: string; type: number; core: boolean; state: number | null }[] | null;
+  /** install: what it let through (KB IDs, else the job's name) */
+  updates?: string[];
+}
+
+/** A guest cluster's nodes as its agents last reported them (its nodes are VMs on the run's cluster) */
+export interface GuestNodes {
+  clusterId: string; name: string | null; readAt: string | null; ok: boolean;
+  nodes: { name: string; state: number | null; stateName: string | null }[];
 }
 
 /** A confirmed run's record per node: each click (kind confirm) and each step's result (kind step_result) */
 export interface RunResult {
-  kind: "confirm" | "step_result"; step: string; attempt?: number; at: string; result: string | null;
+  kind: "confirm" | "step_result" | "install" | "outage"; step: string; attempt?: number; at: string; result: string | null;
   message: string | null; by: string | null; durationMs: number | null; detail?: StepDone;
 }
 
@@ -158,6 +172,7 @@ export interface ClusterRun extends ClusterRunSummary {
   settings: Record<string, unknown> & { related?: RelatedCluster[]; accept?: RunAccept };
   phase: "preview" | "confirm" | "execute" | "boot_wait" | null;
   confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
+  guests?: GuestNodes[];
 }
 
 export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };

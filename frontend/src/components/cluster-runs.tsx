@@ -13,8 +13,8 @@ import { useLiveReload } from "@/hooks/useLiveReload";
 import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type KillState, type NodeCapacity, type PlannedNode,
-  type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
+import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type GuestNodes, type KillState, type NodeCapacity,
+  type PlannedNode, type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
 import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -65,6 +65,29 @@ export function RelatedClusters({ t, related }: { t: T; related: RelatedCluster[
             <Link href={`/clusters/${r.clusterId}`} className="font-medium hover:underline">{r.name ?? "-"}</Link>
             {": "}{relatedText(t, r)}
           </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The guest clusters' nodes (VMs on this cluster, moved live during the run), as their agents last reported them */
+export function GuestClusterNodes({ t, guests }: { t: T; guests: GuestNodes[] | undefined }) {
+  if (!guests || guests.length === 0) return null;
+  return (
+    <ul className="space-y-1 text-sm" data-testid="cluster-run-guests">
+      {guests.map((g) => (
+        <li key={g.clusterId} className="flex flex-wrap items-baseline gap-x-1.5">
+          <span>{t("clusterRuns.guestNodes", { name: g.name ?? "-", time: g.readAt ? formatDateTime(g.readAt) : "-" })}</span>
+          {g.ok && g.nodes.length > 0
+            ? g.nodes.map((n, i) => (
+                <span key={n.name}>
+                  {n.name}{" "}
+                  <StateText tone={n.state === 0 ? "good" : n.state === 2 ? "warn" : "bad"}>{n.stateName ?? "-"}</StateText>
+                  {i < g.nodes.length - 1 ? " ·" : ""}
+                </span>
+              ))
+            : <span className="text-muted-foreground">{t("clusterRuns.guestNodesUnknown")}</span>}
         </li>
       ))}
     </ul>

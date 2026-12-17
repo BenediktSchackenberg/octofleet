@@ -21,7 +21,10 @@ async function cluster(request: APIRequestContext, tag: string) {
   };
   const windows: string[] = [];
   for (const hostname of [n1, n2]) {
-    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 2,
+    // run protocol 3; the node's own values (read now, memory free, no VM): the capacity check passes
+    const local = { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
+                    policy: { locked: false, reason: 'full language mode' } };
+    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 3, local,
                 inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster: c } } })).ok()).toBeTruthy();
@@ -82,6 +85,8 @@ async function act(request: APIRequestContext, hostname: string, result: 'done' 
     kind: 'cluster_step_result', runId: p.runId, node: hostname, step: p.step, result,
     reason: result === 'done' ? 'no role left on the node' : 'the node is still Paused after 600 s (fixture)',
     command: `${p.step} (fixture)`, exitCode: result === 'done' ? 0 : 1, output: '', checks: [], doneValue: 'ok', before, after,
+    error: result === 'done' ? null : `${p.step}: the node is not in a state to do this (fixture)`,
+    drained: p.step === 'drain' ? [{ name: 'Cluster Group', type: 1, core: true, state: 0 }] : undefined,
     manualContinue: [`Resume-ClusterNode -Name '${hostname}' -Failback NoFailBack -ErrorAction Stop`],
     manualRollback: [`Resume-ClusterNode -Name '${hostname}' -Failback Immediate -ErrorAction Stop`],
     durationMs: 1800, readMs: 300, cpuMs: 12, agentVersion: '0.12.2.0', log: [],
@@ -153,7 +158,10 @@ test(`cluster run: confirmed run, step by step, stops with the manual commands (
     await expect(node.getByTestId('cluster-run-done-step_result-drain')).toContainText('done');
     await expect(node.getByTestId('cluster-run-done-step_result-drain').getByTestId('cluster-run-before-after')).toContainText('roles on the node: 1');
     await expect(node.getByTestId('cluster-run-done-step_result-install')).toContainText('skipped');
+    await expect(node.getByTestId('cluster-run-done-step_result-drain').getByTestId('cluster-run-drained')).toHaveText('Roles moved off the node (1): Cluster Group');
     await expect(node.getByTestId('cluster-run-done-step_result-resume')).toContainText('failed');
+    await expect(node.getByTestId('cluster-run-done-step_result-resume').getByTestId('cluster-run-error-output'))
+      .toContainText('resume: the node is not in a state to do this (fixture)');
     await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Resume (no failback): failed');
     await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(2)).toContainText('not reached');
     // a failed result is red, not the text colour

@@ -7878,7 +7878,9 @@
       "failed": "fehlgeschlagen",
       "refused": "abgelehnt",
       "retry": "wiederholt",
-      "confirmed": "bestätigt"
+      "confirmed": "bestätigt",
+      "released": "freigegeben",
+      "deadline_moved": "Frist verschoben"
     },
     "waitingTitle": "Wartet auf Sie: {step} auf {node}",
     "waitingText": "Der Agent hat um {time} noch einmal geprüft: das hat er vorgefunden und das würde er ausführen. Nichts passiert, bevor Sie bestätigen.",
@@ -7903,6 +7905,13 @@
       "guestNotMoved": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster; nicht verschoben: kein Knoten, der sie hostet ({hosts}), wird angefasst",
       "guestSome": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster; {moving} werden während dieses Laufs live verschoben, {staying} nicht (ihr Host wird nicht angefasst)"
     },
+    "output": "Ausgabe",
+    "errorOutput": "Fehlerausgabe",
+    "drainedRoles": "Vom Knoten verschobene Rollen ({count}): {names}",
+    "drainedNone": "Auf dem Knoten war keine Rolle",
+    "reads": "{count} Abfragen",
+    "guestNodes": "Gastcluster {name}, seine Knoten (Stand {time}):",
+    "guestNodesUnknown": "Knotenzustände nicht gelesen",
     "roleTypes": "Rollentypen",
     "roleTypesTitle": "Rollentypen und wie jeder verschoben wird",
     "does": "Was der Lauf tut",

@@ -7878,7 +7878,9 @@
       "failed": "fallido",
       "refused": "rechazado",
       "retry": "reintentado",
-      "confirmed": "confirmado"
+      "confirmed": "confirmado",
+      "released": "liberado",
+      "deadline_moved": "plazo movido"
     },
     "waitingTitle": "Esperándole: {step} en {node}",
     "waitingText": "El agente volvió a comprobar a las {time}: esto es lo que encontró y lo que ejecutaría. No pasa nada hasta que confirme.",
@@ -7903,6 +7905,13 @@
       "guestNotMoved": "clúster invitado - sus nodos ({nodes}) son VM en este clúster; no se mueven: ningún nodo que los aloja ({hosts}) se toca",
       "guestSome": "clúster invitado - sus nodos ({nodes}) son VM en este clúster; {moving} se mueven en vivo durante esta ejecución, {staying} no (su host no se toca)"
     },
+    "output": "Salida",
+    "errorOutput": "Salida de error",
+    "drainedRoles": "Roles movidos fuera del nodo ({count}): {names}",
+    "drainedNone": "Ningún rol estaba en el nodo",
+    "reads": "{count} lecturas",
+    "guestNodes": "Clúster invitado {name}, sus nodos a las {time}:",
+    "guestNodesUnknown": "estados de los nodos no leídos",
     "roleTypes": "Tipos de rol",
     "roleTypesTitle": "Tipos de rol y cómo se mueve cada uno",
     "does": "Qué hace la ejecución",

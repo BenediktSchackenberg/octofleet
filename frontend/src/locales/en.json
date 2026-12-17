@@ -7878,7 +7878,9 @@
       "failed": "failed",
       "refused": "refused",
       "retry": "retried",
-      "confirmed": "confirmed"
+      "confirmed": "confirmed",
+      "released": "released",
+      "deadline_moved": "deadline moved"
     },
     "waitingTitle": "Waiting for you: {step} on {node}",
     "waitingText": "The agent checked again at {time}: this is what it found and what it would run. Nothing happens until you confirm.",
@@ -7903,6 +7905,13 @@
       "guestNotMoved": "guest cluster - its nodes ({nodes}) are VMs on this cluster; not moved: no node that hosts them ({hosts}) is touched",
       "guestSome": "guest cluster - its nodes ({nodes}) are VMs on this cluster; {moving} move live during this run, {staying} not moved (their host is not touched)"
     },
+    "output": "Output",
+    "errorOutput": "Error output",
+    "drainedRoles": "Roles moved off the node ({count}): {names}",
+    "drainedNone": "No role was on the node",
+    "reads": "{count} reads",
+    "guestNodes": "Guest cluster {name}, its nodes as of {time}:",
+    "guestNodesUnknown": "node states not read",
     "roleTypes": "Role types",
     "roleTypesTitle": "Role types and how each moves",
     "does": "What the run does",
