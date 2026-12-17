@@ -231,6 +231,12 @@ TYPES = ("vm", "pc", "server", "storage", "switch", "printer", "bmc", "hyperviso
 OS_FAMILIES = ("windows", "linux", "other", "unknown")
 
 
+# a kind set by hand that is a type of its own decides the type too (a kind "linux" or "windows" set by hand keeps the
+# type the evidence gives: server or PC)
+OVERRIDE_TYPE = ("(CASE WHEN {kind} = 'computer' THEN 'pc' WHEN {kind} IN ("
+                 + ", ".join(f"'{t}'" for t in TYPES if t != "unknown") + ") THEN {kind} END)")
+
+
 def type_of(kind: str, os: dict | None, evidence: list[dict]) -> str:
     if kind == "computer":
         return "pc"
@@ -457,6 +463,9 @@ def evidence_of(rows: list[dict]) -> list[dict]:  # noqa: C901
             for spn_class in details.get("spnClasses") or []:
                 _add(items, "ad_spn", spn_class)
             _add(items, "ad_description", details.get("clusterDescription"))
+        for name in (row.get("hostname"), row.get("fqdn")):
+            _add(items, "name", name.lower() if isinstance(name, str) else None)
+        _add(items, "ttl", details.get("ttl"))
         if row.get("manufacturer"):
             _add(items, "pxe_vendor", row.get("manufacturer"))
         if row.get("model"):
@@ -497,11 +506,12 @@ def classify(evidence: list[dict], rules: list[Rule]) -> dict:
             votes[rule.kind] = votes.get(rule.kind, 0) + WEIGHT[weight_name(rule, item)]
     if admin is not None:
         rule, _, match = admin
-        return {"kind": rule.kind, "confidence": rule.confidence, "os": os_of(rule, match, matched),
-                "evidence": out_evidence, "by": "admin"}
+        return _with_type_os({"kind": rule.kind, "confidence": rule.confidence, "os": os_of(rule, match, matched),
+                              "evidence": out_evidence, "by": "admin"}, evidence)
     decisive = next((rule for rule, _, _ in matched if rule.kind in DECISIVE and rule.confidence == "high"), None)
     if decisive is not None:
-        return {"kind": decisive.kind, "confidence": "high", "os": None, "evidence": out_evidence, "by": "rules"}
+        return _with_type_os({"kind": decisive.kind, "confidence": "high", "os": None, "evidence": out_evidence,
+                              "by": "rules"}, evidence)
     if not votes:
         return _with_type_os({"kind": "unknown", "confidence": "low", "os": None, "evidence": out_evidence, "by": None}, evidence)
     kind = sorted(votes, key=lambda k: (-votes[k], SPECIFIC.index(k)))[0]
@@ -619,15 +629,18 @@ async def classify_pending(pool, limit: int = BATCH) -> int:
             await conn.execute(f"""
                 UPDATE {name} t SET kind = {"COALESCE(t.kind_override, u.kind)" if table == "host" else "u.kind"},
                        kind_confidence = {"CASE WHEN t.kind_override IS NOT NULL THEN 'high' ELSE u.level END" if table == "host" else "u.level"},
-                       classification = u.doc::jsonb, class_version = $5
-                  FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[]) AS u(id, kind, level, doc, xmin)
+                       classification = u.doc::jsonb, class_version = $5,
+                       device_type = {f"COALESCE({OVERRIDE_TYPE.format(kind='t.kind_override')}, u.type)" if table == "host" else "u.type"},
+                       os_family = u.family, os_confidence = u.os_level
+                  FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[], $7::text[], $8::text[], $9::text[])
+                       AS u(id, kind, level, doc, xmin, type, family, os_level)
                  WHERE t.id = u.id AND t.xmin::text = u.xmin
                    AND (SELECT version FROM discovery_classification_state WHERE id) = $5
                    -- never wait for a row a neighbor report or a scan is writing: waiting on one while it waits on
                    -- another of this batch was a deadlock, and the report's agent got a 500. Skipped rows keep
                    -- class_version NULL and are classified in a later batch.
                    AND t.id IN (SELECT id FROM {name} WHERE id = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED)""",
-                ids, kinds, levels, docs, version, xmins)
+                ids, kinds, levels, docs, version, xmins, types, families, os_levels)
         return len(rows)
 
 

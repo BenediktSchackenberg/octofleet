@@ -21,10 +21,11 @@ import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { LostAgents, useLostCount } from "@/components/discovery/agent-presence";
-import { InstallDialog } from "@/components/discovery/install-dialog";
-import { PushHistory, PushState, usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
+import { PushHistory, PushState, checkHostKeysHref, refusedKey, usePushPolling, type PushHistoryItem, type PushJob }
+  from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
-import { KINDS } from "@/components/discovery/kinds";
+import { KINDS, OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
+import { useListVersion } from "@/components/discovery/list-version";
 import { BulkBar, InstallPanel, PushPrerequisites, RowDecisions, UNMANAGED_KINDS, type Decision, type InstallRequest }
   from "@/components/discovery/row-actions";
 import { ConfidenceInfo, ConfidenceLegend, KIND_HINTS } from "@/components/discovery/confidence";
@@ -55,7 +56,8 @@ export type DiscoveredRow = {
   kind: string | null; kind_confidence: string | null;
   device_type?: string | null; os_family?: string | null; os_confidence?: string | null;
   classification: { kind: string; confidence: string; by: string | null; os: { name: string; release: string | null } | null;
-    evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[] } | null;
+    evidence: { type: string; value: string; rules?: { name: string; kind: string; origin: string }[] }[];
+    osFamily?: { family: string; confidence: string; evidence: { type: string; value: string; why: string }[] } } | null;
   linked: LinkedRow[]; alsoKnownAs: string[]; ptrName?: string; conflict: AddressConflict | null; clusterHosts?: ClusterHost[]; alsoAt?: string[];
   disabled: boolean; stale_reasons: string[]; clusterId?: string | null;
   installRequest: InstallRequest | null; unmanaged: boolean; unmanagedBy: Decision | null;
@@ -73,7 +75,8 @@ const SOURCES = ["ad", "neighbor", "probe", "pxe", "manual"] as const;
 /** The list's views, in the summary line's order (discovered.VIEWS on the server) */
 const VIEWS = ["needs_action", "requested", "unmanaged", "not_seen", "stale", "disabled", "cluster", "ignored", "all"] as const;
 type View = (typeof VIEWS)[number] | "install" | "unknown";
-const FILTER_KEYS = ["source", "kind", "os", "ou", "search", "row", "ignore_rule"] as const;
+// type and os (family) are the two selects; kind only from an older link whose kind is no type; osName the OS text
+const FILTER_KEYS = ["source", "type", "os", "osName", "kind", "ou", "search", "row", "ignore_rule"] as const;
 type Filters = Record<(typeof FILTER_KEYS)[number], string> & { view: View; sort: string };
 type Summary = { views: Record<string, number>; staleReasons: Record<string, number>; missSettings?: MissSettings };
 
@@ -94,13 +97,22 @@ const ignoreHref = (row: { id: string; ip: string | null; kind: string | null; s
 };
 
 /** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list.
- * Before the views, "stale=1" and "ignored=1" were checkboxes: they open those views. */
+ * Before the views, "stale=1" and "ignored=1" were checkboxes: they open those views. Before the Type and OS filters,
+ * ?kind=linux / windows was the OS (a Linux VM is type VM), another kind the type, and ?os=<text> the OS name. */
 function readFilters(params: URLSearchParams): Filters {
   const known = [...VIEWS, "install", "unknown"] as string[];
   const view = (params.get("view") && known.includes(params.get("view")!) ? params.get("view")
     : params.get("stale") === "1" ? "stale" : params.get("ignored") === "1" ? "ignored"
     : params.get("row") || params.get("source") || params.get("search") ? "all" : "needs_action") as View;
-  return { source: params.get("source") ?? "", kind: params.get("kind") ?? "", os: params.get("os") ?? "", ou: params.get("ou") ?? "",
+  const oldKind = params.get("kind") ?? "";
+  const os = params.get("os") ?? "";
+  const isFamily = (OS_FAMILIES as readonly string[]).includes(os);
+  const family = isFamily ? os : (oldKind === "linux" || oldKind === "windows" ? oldKind : "");
+  const typeOfKind = oldKind === "computer" ? "pc" : (TYPES as readonly string[]).includes(oldKind) ? oldKind : "";
+  const type = params.get("type") ?? typeOfKind;
+  const kind = oldKind && !family && !typeOfKind && (KINDS as readonly string[]).includes(oldKind) ? oldKind : "";
+  return { source: params.get("source") ?? "", type: (TYPES as readonly string[]).includes(type) ? type : "", os: family,
+    osName: params.get("osName") ?? (os && !isFamily ? os : ""), kind, ou: params.get("ou") ?? "",
     search: params.get("search") ?? "", row: params.get("row") ?? "", ignore_rule: params.get("ignore_rule") ?? "", view, sort: params.get("sort") === "last_seen" ? "last_seen" : "kind" };
 }
 
@@ -110,8 +122,10 @@ function filterParams(filters: Filters, extra: Record<string, string> = {}): URL
   params.set("view", filters.view);
   if (filters.sort !== "kind") params.set("sort", filters.sort);
   if (filters.source) params.set("source", filters.source);
+  if (filters.type) params.set("device_type", filters.type);
+  if (filters.os) params.set("os_family", filters.os);
   if (filters.kind) params.set("kind", filters.kind);
-  if (filters.os) params.set("os_name", filters.os);
+  if (filters.osName) params.set("os_name", filters.osName);
   if (filters.ou) params.set("ou", filters.ou);
   if (filters.search) params.set("search", filters.search);
   if (filters.row) params.set("row", filters.row);
@@ -185,7 +199,7 @@ function DiscoveredList() {
   const [methods, setMethods] = useState<MethodStatus[]>([]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const reload = () => setVersion((v) => v + 1);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
   const choose = (key: string, on: boolean) => setChosen((list) => on ? [...list, key] : list.filter((k) => k !== key));
   // every matching row (not only this page) with the list's filters, as the server's CSV
   const exportCsv = async () => {
@@ -193,6 +207,13 @@ function DiscoveredList() {
     setExportError(await apiClient.download(`/discovered/export?${filterParams(filters)}`, "discovered.csv"));
     setExporting(false);
   };
+
+  // an agent registered, a node was deleted, a new device: "The list changed" (a cheap check, not the list)
+  const versionLoaded = useRef<() => Promise<void>>(async () => {});
+  const listVersion = useListVersion(useCallback(async () => reload(), [reload]));
+  useEffect(() => { versionLoaded.current = listVersion.loaded; }, [listVersion.loaded]);
+  // a queued install moves on its own (running, waiting for a host key approval ...): the rows follow it
+  usePushPolling((rows.data ?? []).map((row) => row.push), reload);
 
   const query = filterParams(filters).toString();
   const page = (offset: number) => load(`/discovered?${query}&limit=${PAGE}&offset=${offset}`,
@@ -216,6 +237,7 @@ function DiscoveredList() {
       pages.current = Math.max(1, Math.ceil(list.length / PAGE));
       setRows({ data: list, error: null });
       setTotal(count);
+      await versionLoaded.current();
     })();
     void load("/discovered/summary", (r: Summary) => r).then((found) => { if (current) setSummary(found.data); });
     void load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods).then((found) => { if (current) setMethods(found.data ?? []); });
@@ -271,6 +293,9 @@ function DiscoveredList() {
   const install = async (row: DiscoveredRow, accountId: string) => {
     setChoosing(null);
     if (await apiClient.post(`/without-agent/${row.id}/push`, { credentialId: accountId, transport: "ssh" })) reload();
+  };
+  const retry = async (jobId: string) => {
+    if (await apiClient.post(`/client-push/jobs/${jobId}/retry`, {})) reload();
   };
   // Install agent never starts at once: the accounts are read again (one added or deleted since the page loaded), the
   // dialog names the host (name, IP, MAC) and the account, the server checks scope and host key first, and only its
@@ -337,13 +362,19 @@ function DiscoveredList() {
     if (canInstallWindows(row))
       return <Button size="sm" className={PRIMARY} aria-expanded={installing === row.key}
         onClick={() => setInstalling(installing === row.key ? null : row.key)}>{d("install")}</Button>;
-    if (canInstall(row)) return choosing === row.key
-      ? <select aria-label={d("installWith")} className={`${SELECT_FIELD} h-8 w-full text-xs`} defaultValue=""
-          onChange={(ev) => ev.target.value && void install(row, ev.target.value)}>
-          <option value="">{d("installWith")}</option>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
-      : <Button size="sm" className={PRIMARY} onClick={() => startInstall(row)}>{d("install")}</Button>;
+    if (choosing === row.key && canInstall(row))
+      return <InstallChooser host={String(name(row))} accounts={accounts} onCancel={() => setChoosing(null)}
+        onInstall={(accountId) => void install(row, accountId)} />;
+    // one action per state: a failed install offers its next step (Retry now, or Check host keys after a refused
+    // key), not Retry and Install side by side - installing with another account is in "..."
+    const job = row.push;
+    if (canPush && job && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm") {
+      if (refusedKey(job))
+        return <Button size="sm" variant="outline" className={PRIMARY} asChild>
+          <Link href={checkHostKeysHref(String(name(row)))} data-testid="push-check-host-keys">{d("push.checkHostKeys")}</Link></Button>;
+      return <Button size="sm" className={PRIMARY} data-testid="discovered-retry" onClick={() => void retry(job.id)}>{t("discovery.retryNow")}</Button>;
+    }
+    if (canInstall(row)) return <Button size="sm" className={PRIMARY} onClick={() => startInstall(row)}>{d("install")}</Button>;
     // a Linux row without an installation account: the button says it cannot yet, the line under it what it needs
     if (canPushRow(row)) return <Button size="sm" className={PRIMARY} disabled title={d("actions.pushNeeds")}>{d("install")}</Button>;
     if (agentless(row) && canKeepUnmanaged(row))
@@ -354,8 +385,11 @@ function DiscoveredList() {
     return null;
   };
   const menuOf = (row: DiscoveredRow): RowMenuItem[] => {
-    if (!canWrite) return [];
     const items: RowMenuItem[] = [];
+    // after a failed install the primary button is its next step; another account is still one click away
+    if (canInstall(row) && row.push && ["failed", "retry"].includes(row.push.status))
+      items.push({ label: d("installOther"), onSelect: () => startInstall(row), testId: "discovered-menu-install" });
+    if (!canWrite) return items;
     // a computer can be kept unmanaged too (an appliance PC); for agent-less kinds it is the primary button
     if (canKeepUnmanaged(row) && !agentless(row)) items.push({ label: d("actions.keepUnmanaged"), onSelect: () => void keepUnmanaged(row),
       testId: "discovered-menu-unmanaged" });
@@ -378,7 +412,7 @@ function DiscoveredList() {
           <Button size="sm" variant="outline" asChild><Link href="/settings/discovery">{d("settings")}</Link></Button>
         </> : undefined} />
       {exportError && <p role="alert" className="text-sm"><StateText tone="bad">{d("exportFailed", { error: exportError })}</StateText></p>}
-      <SummaryLine summary={summary} view={filters.view} onView={(view) => update({ view, kind: "", row: "" })} />
+      <SummaryLine summary={summary} view={filters.view} onView={(view) => update({ view, type: "", kind: "", row: "" })} />
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput value={filters.search} onChange={(value) => update({ search: value, row: "" })} label={d("search")} className="w-72"
           testId="discovered-search" />
@@ -387,15 +421,20 @@ function DiscoveredList() {
           <option value="">{d("allSources")}</option>
           {SOURCES.map((s) => <option key={s} value={s}>{d(`sources.${s}`)}</option>)}
         </select>
-        <select aria-label={d("kind")} className={SELECT_FIELD} value={filters.kind} onChange={(ev) => update({ kind: ev.target.value })}
-          data-testid="discovered-kind">
-          <option value="">{d("allKinds")}</option>
-          {KINDS.map((k) => <option key={k} value={k}>{d(`kinds.${k}`)}</option>)}
+        <select aria-label={d("type")} className={SELECT_FIELD} value={filters.type} onChange={(ev) => update({ type: ev.target.value, kind: "" })}
+          data-testid="discovered-type">
+          <option value="">{d("allTypes")}</option>
+          {TYPES.map((k) => <option key={k} value={k}>{d(`types.${k}`)}</option>)}
+        </select>
+        <select aria-label={d("osFamily")} className={SELECT_FIELD} value={filters.os} onChange={(ev) => update({ os: ev.target.value })}
+          data-testid="discovered-os">
+          <option value="">{d("allOs")}</option>
+          {OS_FAMILIES.map((k) => <option key={k} value={k}>{d(`osFamilies.${k}`)}</option>)}
         </select>
         {/* text filters with a visible label and an "e.g." example, so an empty field never looks like a filter */}
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("os")}
-          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={filters.os}
-            onChange={(ev) => update({ os: ev.target.value })} /></label>
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={filters.osName}
+            onChange={(ev) => update({ osName: ev.target.value })} /></label>
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("ou")}
           <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={filters.ou}
             onChange={(ev) => update({ ou: ev.target.value })} /></label>
@@ -406,10 +445,17 @@ function DiscoveredList() {
         </select>
         {(filtered || filters.view !== "needs_action" || filters.sort !== "kind") &&
           <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground"
-            onClick={() => update({ source: "", kind: "", os: "", ou: "", search: "", row: "", ignore_rule: "", view: "needs_action", sort: "kind" })}>
+            onClick={() => update({ source: "", type: "", os: "", osName: "", kind: "", ou: "", search: "", row: "", ignore_rule: "",
+              view: "needs_action", sort: "kind" })}>
             {d("resetFilters")}</button>}
+        {lostCount !== null && lostCount > 0 && <label className="flex items-center gap-1 text-sm" data-testid="discovered-lost-filter">
+          <input type="checkbox" checked={showLost} onChange={(ev) => setShowLost(ev.target.checked)} />
+          {t("discovery.presence.filter", { count: lostCount })}</label>}
         <Button size="sm" variant="outline" onClick={reload}>{t("common.refresh")}</Button>
       </div>
+      {listVersion.changed && <p className="flex items-center gap-3 text-sm" role="status" data-testid="discovered-changed">
+        {d("listChanged")}<Button size="sm" variant="outline" onClick={reload}>{t("common.refresh")}</Button></p>}
+      {showLost && <LostAgents accounts={accounts} canPush={canPush} />}
       <ConfidenceLegend />
       <MethodFailures list={methods} />
       {canWrite && <BulkBar keys={chosen} onClear={() => setChosen([])} onDone={reload} />}
@@ -475,11 +521,17 @@ function DiscoveredList() {
                     kindSet={row.kindSet ?? null} canPush={canPush} canWrite={canWrite} onChanged={reload} />
                   <RowNames alsoKnownAs={row.alsoKnownAs ?? []} conflict={row.conflict ?? null} clusterHosts={row.clusterHosts ?? []} alsoAt={row.alsoAt ?? []} linked={row.linked ?? []}
                     lastLogon={row.last_logon} source={row.source} mac={row.mac} />
+                  {/* the device's other rows that RowNames does not list: a PXE registration, and a row ignored there */}
+                  {(row.members ?? []).filter((member) => member.origin === "pxe" || (member.ignored && !row.ignored)).map((member) =>
+                    <div key={`${member.origin}:${member.id}`} data-testid="discovered-member" className="break-all text-xs font-normal text-muted-foreground">
+                      {d("member", { source: d(`sources.${member.source}`),
+                        what: [member.fqdn || member.hostname, member.ip, member.mac && formatMac(member.mac)].filter(Boolean).join(", ") })}
+                      {member.ignored && !row.ignored && ` - ${d("memberIgnored")}`}</div>)}
                 </TableCell>
                 <TableCell className="whitespace-normal" data-testid="discovered-kind-cell"><KindCell row={row} />
                   {/* under 1280 px the OS column is folded into this cell */}
-                  {!wide && <div className="mt-1 text-xs" data-testid="discovered-os-line"><OsText row={row} /></div>}</TableCell>
-                {wide && <TableCell className="min-w-[6rem] max-w-36 whitespace-normal" data-testid="discovered-os"><OsText row={row} /></TableCell>}
+                  {!wide && <div className="mt-1 text-xs" data-testid="discovered-os-text"><OsText row={row} /></div>}</TableCell>
+                {wide && <TableCell className="min-w-[6rem] max-w-36 whitespace-normal" data-testid="discovered-os-cell"><OsText row={row} /></TableCell>}
                 <TableCell className={ADDRESS_COLUMN} data-testid="discovered-address-cell">
                   <AddressCell addresses={row.addresses ?? (row.ip ? [row.ip] : [])} mac={row.mac} vendor={row.vendor} /></TableCell>
                 {/* seen: by which methods (badges), then when; when it was first seen on hover */}
@@ -498,7 +550,9 @@ function DiscoveredList() {
                 <TableCell className={`${ACTIONS_COLUMN} z-[1]`} data-testid="discovered-actions">
                   {/* the agent install state of this device, above the buttons that start one */}
                   {row.push && <div className="mb-1 text-left text-xs" data-testid="discovered-push-state">
-                    <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} /></div>}
+                    <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} target={String(name(row))} stateOnly /></div>}
+                  {/* earlier installs of the device, and what became of their agents */}
+                  {row.history && <div className="mb-1 text-left text-xs"><PushHistory items={row.history} /></div>}
                   <RowActions name={String(name(row))} primary={primaryOf(row)} items={menuOf(row)} />
                   {canPushRow(row) && accounts.length === 0 && <PushPrerequisites />}
                   {installing === row.key && <InstallPanel rowId={row.id} onDone={() => { setInstalling(null); reload(); }} />}
@@ -575,7 +629,7 @@ function KindCell({ row }: { row: DiscoveredRow }) {
       {KIND_HINTS.includes(kind) && <div className="text-muted-foreground" data-testid="discovered-kind-hint">{d(`kindHint.${kind}`)}</div>}
       {decided.length > 0 && <div className="text-muted-foreground" data-testid="discovered-kind-evidence">
         {decided.map((e) => e.rules!.filter((r) => r.kind === c.kind).map((r) => r.name).join(", ")).join("; ")}</div>}
-      {c.osFamily && c.osFamily.family !== "unknown" && <div data-testid="discovered-os-line"
+      {c.osFamily && c.osFamily.family !== "unknown" && <div data-testid="discovered-os-family"
         title={c.osFamily.evidence.map((e) => `${e.why}: ${e.value}`).join("\n")}>
         {d("osLine", { family: d(`osFamilies.${c.osFamily.family}`), confidence: d(`confidence.${c.osFamily.confidence}`) })}
         {c.osFamily.evidence[0] && <span className="text-muted-foreground"> - {c.osFamily.evidence[0].why}</span>}</div>}

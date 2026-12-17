@@ -79,9 +79,24 @@ COVERED_HOSTS = "covered_host AS MATERIALIZED (" + " UNION ".join([
 ]) + ")"
 
 
+def ptr_names(owner: str, row: str) -> str:
+    """`row`'s PTR name names `owner` (owner.fqdn = row's PTR name), and nothing stronger names `owner` elsewhere: an
+    AD computer with a forward result of its own (its A record) or an address conflict (discovery_names) is that
+    device only at the addresses discovery_names gave it from the PTR (details.ptrAddresses) - a PTR record never
+    merges against a stronger name. Other owners (manual targets) by the name alone."""
+    return (f"lower({owner}.fqdn) = lower({row}.details->'ptr'->>'name') AND {no_contradiction(owner, row)}"
+            f" AND ({owner}.source <> 'ad' OR ({owner}.ip IS NULL AND NOT ({owner}.details ? 'ipConflict')"
+            f" AND COALESCE({owner}.details->'dns'->>'status', '') <> 'ok') OR {owner}.details->'ptrAddresses' ? {row}.ip)")
+
+
 def covered(t: str = "h") -> str:
-    """A discovery_hosts row `t` that another row of the same device leads (needs the COVERED_HOSTS CTE)"""
-    return f"EXISTS (SELECT 1 FROM covered_host c WHERE c.id = {t}.id)"
+    """A discovery_hosts row `t` that another row of the same device leads (it is listed as a member, not a row)"""
+    return "(" + " OR ".join([
+        f"({t}.mac IS NOT NULL AND {_higher(f'o.mac = {t}.mac', t)})",
+        f"({t}.ip IS NOT NULL AND {_higher(f'o.ip = {t}.ip AND {no_contradiction('o', t)} AND {near('o', t)}', t)})",
+        f"({t}.fqdn IS NOT NULL AND {_higher(f'lower(o.fqdn) = lower({t}.fqdn) AND {no_contradiction('o', t)}', t)})",
+        f"({t}.details->'ptr'->>'name' IS NOT NULL AND {_higher(ptr_names('o', t), t)})",
+    ]) + ")"
 
 
 # a PXE row (discovered_systems, lowest rank) is a member of any discovery_hosts row with its MAC, or its address
@@ -99,9 +114,8 @@ PXE_COVERED = f"""(EXISTS (SELECT 1 FROM discovery_hosts o LEFT JOIN discovery_s
 MATCH = (f"((m.mac IS NOT NULL AND x.mac = m.mac)"
          f" OR (m.ip IS NOT NULL AND x.ip = m.ip AND {no_contradiction('x', 'm')} AND {near('x', 'm')})"
          f" OR (m.fqdn IS NOT NULL AND lower(x.fqdn) = lower(m.fqdn) AND {no_contradiction('x', 'm')})"
-         f" OR (m.fqdn IS NOT NULL AND lower(x.details->'ptr'->>'name') = lower(m.fqdn) AND {no_contradiction('x', 'm')})"
-         f" OR (m.details->'ptr'->>'name' IS NOT NULL AND lower(x.fqdn) = lower(m.details->'ptr'->>'name')"
-         f" AND {no_contradiction('x', 'm')}))")
+         f" OR (m.fqdn IS NOT NULL AND {ptr_names('m', 'x')})"
+         f" OR (m.details->'ptr'->>'name' IS NOT NULL AND {ptr_names('x', 'm')}))")
 MEMBER_IDS = f"""(
     WITH RECURSIVE member(id, depth) AS (
         SELECT r.id, 0 WHERE r.origin = 'host'
@@ -222,11 +236,17 @@ async def name_at(conn, ip: str | None) -> str | None:
 async def group_of(conn, host_id) -> list:
     """The ids of every discovery_hosts row of the device `host_id` belongs to (an action on the device's row
     applies to all of them)"""
+    return await groups_of(conn, [host_id])
+
+
+async def groups_of(conn, host_ids: list) -> list:
+    """group_of for many rows in one statement (a bulk action): the ids of every row of their devices"""
     rows = await conn.fetch(f"""
-        WITH RECURSIVE member(id, depth) AS (
-            SELECT $1::uuid, 0
+        WITH RECURSIVE member(seed, id, depth) AS (
+            SELECT seed, seed, 0 FROM unnest($1::uuid[]) seed
             UNION
-            SELECT x.id, member.depth + 1 FROM member JOIN discovery_hosts m ON m.id = member.id
+            SELECT member.seed, x.id, member.depth + 1 FROM member JOIN discovery_hosts m ON m.id = member.id
               JOIN discovery_hosts x ON {MATCH} WHERE member.depth < 2)
-        SELECT DISTINCT id FROM member LIMIT {MEMBERS_MAX}""", host_id)
+        SELECT DISTINCT id FROM (SELECT seed, id, row_number() OVER (PARTITION BY seed) AS n FROM member) found
+         WHERE n <= {MEMBERS_MAX}""", list(host_ids))
     return [row["id"] for row in rows]

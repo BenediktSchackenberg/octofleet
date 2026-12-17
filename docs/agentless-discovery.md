@@ -6,7 +6,8 @@ to set the methods up. Sizing, network traffic, monitoring and troubleshooting f
 from the methods that need nothing to the ones that need setup.
 
 **Settings → Discovery** is an overview on one screen: one card per method - Active Directory, passive neighbor
-discovery, the subnet probe (with fingerprinting and SNMP), client push, reference data, and rules and exceptions -
+discovery, the subnet probe (with fingerprinting and SNMP), client push, trusted host keys, reference data, and rules
+and exceptions -
 each with on or off, its last run, its result in one line, at most one amber (a warning, e.g. a domain controller
 skipped while another answered) or red (failed) line, and **Configure**. Below the cards, **Status** opens the table
 of every method. Each method has a page of its own with a back link to the overview and the breadcrumb:
@@ -16,7 +17,8 @@ of every method. Each method has a page of its own with a back link to the overv
 | Active Directory | `/settings/discovery/ad` | sources (each scan's result and, in full, its error and skipped DCs), read accounts, trusted certificates, status |
 | Passive neighbor discovery | `/settings/discovery/neighbors` | the groups whose agents report, the interfaces to skip, status |
 | Active subnet probe | `/settings/discovery/probe` | the switch, the runs, *Probe subnet*, limits and window, fingerprinting and SNMP, status |
-| Client push | `/settings/discovery/push` | the switch, the SSH installation accounts, the agent installations |
+| Client push | `/settings/discovery/push` | which way to install agents, the switch, the SSH installation accounts, one line on the trusted host keys, the agent installations, when an agent counts as removed or lost |
+| Trusted host keys | `/settings/discovery/host-keys` | every SSH host key decision (approved by hand, on first use, SSHFP, imported, host CAs, revoked), searched and paged; Forget, Revoke, Import known_hosts. Its card counts them and shows jobs a key mismatch stopped in amber |
 | Reference data | `/settings/discovery/reference` | MAC vendors and OS end-of-life dates, status |
 | Classification rules | `/settings/discovery/rules` | the rules, and at the end *Devices no longer found* |
 | Ignore rules, End-of-life dates | `/settings/discovery/ignore`, `/settings/discovery/eol` | as below |
@@ -61,16 +63,37 @@ permission. Accounts (passwords, keys) are never returned by any route, only whe
 
 **Fleet → Discovered** is one list of every device without an agent, whichever method saw it: Active
 Directory, neighbor reports, the subnet probe, PXE self-registration (machines that booted from the network,
-**Provisioning**) and manual push targets. A device that several methods saw is one row with a badge per method
-(a neighbor that also booted via PXE shows the PXE row, with its hardware and provisioning state). Each row
-shows when it was first and last seen. Rows that match a node are left out, by stable keys only: the AD object
+**Provisioning**) and manual push targets. A device that several methods saw is **one row** with a badge per
+method (see [One row per device](#one-row-per-device): the row of the strongest method leads, a PXE registration is
+one of its members, with its provisioning state). Each row shows when it was first and last seen. Rows that match a node are left out, by stable keys only: the AD object
 GUID, a MAC of the node's adapters, the full DNS name (the node's host name with the DNS domain it reports, e.g.
 `srv-01.example.com`), or one of its IPv4 addresses - the address only for a row without a MAC, since another MAC on
-a node's address is another device (a reused DHCP lease). A short host name alone never matches: `SRV-01` in one
+a node's address is another device (a reused DHCP lease); a node whose agent was removed on the device does not
+count (see [When an agent is removed on the device](#when-an-agent-is-removed-on-the-device-or-stops-reporting)). A short host name alone never matches: `SRV-01` in one
 domain or forest is not `SRV-01` in another. A node without a DNS domain (some Linux agents) is therefore not
 matched to its AD computer object; that row stays in the list - visible, and you can ignore it - rather than a
 device being hidden by a name it only shares. An AD scan links a node to its computer object the same way (full
 DNS name), and rows of several methods are one device by stable keys (see [Names and addresses](#names-and-addresses)).
+
+### One row per device
+
+Every method keeps rows of its own; the list joins the rows of one device by stable keys, across all sources:
+
+| Key | Joins when |
+|---|---|
+| the same MAC | always |
+| the same IP address | no MAC contradicts (two rows with different MACs on one address are two devices: a reused DHCP lease) and both were seen within 7 days of each other |
+| the same DNS name | FQDN = FQDN, or one row's PTR name = the other's FQDN; no MAC contradicts. An AD computer with a forward DNS result of its own (or an address conflict) joins a neighbor by its PTR name only at the addresses discovery gave it from the PTR - a PTR record never wins over a stronger name (see [Names and addresses](#names-and-addresses)) |
+
+The device's row is led by the strongest source - **AD > manual > neighbor > probe > PXE** - and shows what each
+of the others saw (*seen by SRV-01 (Ethernet 3)*, another MAC, an SSH banner); a PXE registration and a member
+ignored on its own get a line of their own: *Also seen by PXE: 02:a7:00:00:00:21*, *... - ignored there*. The
+list, its views and counts, the filters, the search (a member's whole MAC or address finds the device) and the CSV
+all read this one definition. **Ignore** and **Restore** (also in bulk) act on the device: every member, PXE rows of
+its MACs included. The install state is the newest job of any member, and below it the earlier jobs: *Installed
+16.12.2026 21:05 - agent removed 17.12.2026 (node deleted)* - the node an installation ended in is kept with the
+job, and the node's deletion or uninstall in the audit log names when. Each join is one indexed lookup per row
+(MAC, address, FQDN, PTR name), the members and history only for the rows of the page.
 
 **The summary line** on top counts the list's views, and each count opens its view: *Needs action* (with its
 *install candidates* and *unknown* devices), *Install requested*, *Unmanaged*, *Not seen recently*, *Probably
@@ -108,8 +131,24 @@ names (CNO/VCO) offer no install.
   - **Seen**: a badge per method and when it was last seen; when it was first seen is on hover.
   - **Actions**: the same layout on every row - one primary button and **...** with the rest (see below). An agent
     install in progress shows its state above them.
-- **Filters**: source, kind, operating system, OU, search (name, IP or MAC in any notation), within the view. The
-  filters are kept in the URL. The OU filter matches any part of the distinguished name. A whole IPv4 or IPv6
+- **The list keeps up**: an open page asks every 30 s (while visible) and when the window gets the focus whether
+  anything the list depends on changed - an agent registered, a node was deleted, a new device was found, a row was
+  ignored (`GET /api/v1/discovered/version`: counts and the newest first sighting, from indexes; not the list).
+  Coming back to the window reloads at once; otherwise the page says *The list changed* with **Refresh**. Install
+  states of queued installations follow on their own.
+- **Type and OS** are two separate things, each with its confidence: the **type** says what the device is (virtual
+  machine, PC / notebook, server, storage, switch / network, printer, BMC, hypervisor, appliance, cluster, unknown),
+  the **OS** which operating system it runs (Windows, Linux, other, unknown). A Linux VM is type *Virtual machine*, OS
+  *Linux*. The OS comes from the SSH banner (the distribution's OpenSSH package: `Debian-2+deb12u3`, `Ubuntu-3ubuntu13`;
+  a bare `Debian-7` is a Debian release before its first update or Debian-based firmware: *medium*), AD's
+  operatingSystem (*high*), WinRM answering (*medium*), the host or reverse DNS name (`srv-debian13-01`,
+  `wks-042`: *low*, a hint) and, where a method records it, the IP TTL (64 Linux/Unix, 128 Windows: *low*). Hovering
+  the *OS* line in the Kind column lists the evidence. Both are stored on the row (indexed) when it is classified;
+  rows classified before this are classified again once, in the background. A kind set by hand that is a type
+  (printer, storage ...) sets the type too. The grouping of **Needs action** stays by kind.
+- **Filters**: source, type, OS, OS name (text, AD's operatingSystem), OU, search (name, IP or MAC in any
+  notation), within the view. The filters are kept in the URL; an older link `?kind=linux` opens the list filtered
+  by OS *Linux* (`kind=computer`: type *PC / notebook*). API: `GET /api/v1/discovered?device_type=vm&os_family=linux`. The OU filter matches any part of the distinguished name. A whole IPv4 or IPv6
   address is searched in its compressed form, case-insensitive (*2001:DB8:0:0::1* finds *2001:db8::1*), also
   among a row's other addresses; a part of an IPv6 address (*2001:db8*) is searched as text, not as a MAC.
 - **Ignore** hides a row (and **Restore** brings it back); for a PXE row this sets its provisioning state to
@@ -140,10 +179,15 @@ names (CNO/VCO) offer no install.
     row then leaves the list, as every device with an agent - or 7 days pass: then *not installed yet*, and it
     needs action again. **Cancel request** revokes the token.
   - **Linux and other installable kinds - Install agent** (client push, `discovery:push`) queues an installation
-    with an SSH installation account (with several accounts, pick one). Without an account the row says what
-    push needs (an SSH login that can run `sudo -n`, port 22, `curl`, `jq`, `bc`; see [What the installation
-    account needs](#what-the-installation-account-needs)). The row shows the installation's state, step,
-    attempt and error inline, with **Approve SSH host key** and **Retry now** where they apply.
+    with an SSH installation account. It never starts on the first click: the accounts are read again (one added
+    or deleted since the page opened is there or gone), the row says *Installs the agent on srv-01.example.com as
+    Linux install (octo-install).* - with several accounts after you pick one - and only **Install** starts it.
+    Without an account the row says what push needs (an SSH login that can run `sudo -n`, port 22, `curl`, `jq`,
+    `bc`; see [What the installation account needs](#what-the-installation-account-needs)). The row shows the
+    installation's state, step, attempt and error above its actions, and **one** action for that state: **Approve
+    SSH host key** while it waits for one; after a failure **Retry now** - or, after a refused host key, **Check host
+    keys** (Trusted host keys, filtered to the host) until a host key decision changed; **Install with another
+    account** is then in **...**. See the [client push guide](client-push-guide.md) for every message and what to do.
   - **Network and other devices** (switch, printer, storage, appliance, BMC, hypervisor) - **Keep as unmanaged
     device** (`discovery:manage`): out of **Needs action**, in the **Unmanaged** view; **Undo** takes it back.
   - **Unknown - Set kind** opens a classification rule from the row's evidence, with a preview of how many
@@ -974,7 +1018,7 @@ Validated records for other key types only say nothing about this key. Create th
 `ssh-keygen -r <fqdn>`.
 
 **Trust on first use** (the installation account's *Trust the first host key a target in this account's scope
-presents*; off by default; turning it on needs `nodes:push` and a confirm) stores the first key a target presents
+presents*; off by default; turning it on needs `discovery:push` and a confirm) stores the first key a target presents
 as *Approved automatically (first use)* - listed on Trusted host keys, audited with `via` *first use*; a later
 different key still stops the job. The risk in one sentence: **whoever impersonates a host at the first connection
 gets a root push.** For comparison: Ansible (`host_key_checking = False`) and Puppet Bolt (`host-key-check: false`)
@@ -988,7 +1032,7 @@ A job that reaches step 5 waits (*Host key needs approval*, the fingerprint rece
 Discovered row (the rows follow a moving job every 5 s), the installations list and the job's own state. Nobody has
 to look for it:
 
-- **The bell** and **Tasks** show *N installations wait for a host key approval* to users with `nodes:push`; the
+- **The bell** and **Tasks** show *N installations wait for a host key approval* to users with `discovery:push`; the
   entry opens the oldest job's approval dialog (`/settings/discovery?approve=<job>`).
 - **Events**: `client_push_host_key_waiting` once per job when it starts to wait and once a day while it waits
   (*still waits*), `client_push_host_key_expired` when its deadline (7 days after it was queued) passes - to the
@@ -1000,7 +1044,7 @@ to look for it:
 **Test** on an installation account meets the same decision: a key that is not approved yet is offered in the Test
 result (*The target presented the host key SHA256:...*) with **Approve SSH host key** - the same dialog; the server
 reads the key again at the address the scope check passes and pins it only when the typed fingerprint matches.
-The Test then goes on. Approving needs `nodes:push`.
+The Test then goes on. Approving needs `discovery:push`.
 
 #### Approving host keys at scale: known_hosts and host CAs
 
@@ -1086,10 +1130,8 @@ reads one table, sorted by its indexes.
   hosts and who had trusted the key are kept for the record only (the search finds the entry by them); the entry
   still names `*`, the record never makes the key match a host.
 
-Both work on one entry or on the entries chosen (at most 500 at a time) after a confirm in an Octofleet dialog (not
-the browser's) that names each host with its aliases and the fingerprint, and says what happens; for Revoke the button
-is red and Cancel has the focus. They need
-`nodes:push` (reading the list needs `settings:read`) and are audited as `client_push.forget_host_key` and
+Both work on one row or on the rows chosen (at most 500 at a time) after a confirm that names the count. They need
+`discovery:push` (reading the list needs `settings:read`) and are audited as `client_push.forget_host_key` and
 `client_push.revoke_host_key` with the hosts and fingerprints.
 
 ### Using an existing automation account's key

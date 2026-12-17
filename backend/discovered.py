@@ -18,6 +18,7 @@ left out too, and the covering row lists every method that saw the device (`sour
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import ipaddress
 import json
@@ -31,6 +32,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import alert_notify
+import discovered_merge
 import discovery_classify
 import discovery_misses
 import enrollment_tokens
@@ -100,15 +102,17 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
 # IPv4 addresses of their adapters. A row matching any of them is a device with an agent and is left out (hashed
 # subplans: 10,000 nodes with a few adapters each are some 30,000 entries). No set holds a NULL (see _no_agent).
 AGENTS = """
-    agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes WHERE ad_object_guid IS NOT NULL),
+    -- an agent removed on the device (agent_presence) is no agent: the device is listed again
+    agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes
+                                 WHERE ad_object_guid IS NOT NULL AND agent_removed_at IS NULL),
     -- an agent's full DNS name: its host name with the DNS domain it reports (a short name is not unique across
     -- domains and forests, so it never decides that a device has an agent)
     agent_fqdn AS MATERIALIZED (
         SELECT lower(n.hostname || '.' || d.v) AS v FROM nodes n LEFT JOIN system_current sc ON sc.node_id = n.id,
           LATERAL (SELECT COALESCE(NULLIF(sc.domain, ''), NULLIF(n.domain, '')) AS v) d
-         WHERE n.hostname IS NOT NULL AND n.hostname NOT LIKE '%.%' AND d.v LIKE '%.%'
-        UNION SELECT lower(hostname) FROM nodes WHERE hostname LIKE '%.%'
-        UNION SELECT lower(node_id) FROM nodes WHERE node_id LIKE '%.%'),
+         WHERE n.hostname IS NOT NULL AND n.hostname NOT LIKE '%.%' AND d.v LIKE '%.%' AND n.agent_removed_at IS NULL
+        UNION SELECT lower(hostname) FROM nodes WHERE hostname LIKE '%.%' AND agent_removed_at IS NULL
+        UNION SELECT lower(node_id) FROM nodes WHERE node_id LIKE '%.%' AND agent_removed_at IS NULL),
     agent_adapter AS MATERIALIZED (
         SELECT a FROM network_current nc JOIN nodes n ON n.id = nc.node_id AND n.agent_removed_at IS NULL,
           LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a),
@@ -144,12 +148,6 @@ def _no_agent(guid: str, fqdn: str, mac: str, ip: str) -> str:
 # the AD row is then either that agent's object (matched by GUID or full DNS name) or another computer account whose
 # DNS name points there (discovery_names marks it) - never "has an agent" by the address alone
 AD_NO_IP = "CASE WHEN h.source = 'ad' THEN NULL ELSE h.ip END"
-# an AD computer named by a neighbor's PTR record, when nothing stronger names it (no forward result, no conflict)
-# - or, with a forward result, when the address is one discovery_names gave it from the PTR (details.ptrAddresses:
-# no AD object's own A record and no agent claims it)
-PTR_MATCH = ("lower(ad.fqdn) = h.details->'ptr'->>'name' AND ((ad.ip IS NULL AND NOT (ad.details ? 'ipConflict')"
-             " AND COALESCE(ad.details->'dns'->>'status', '') <> 'ok') OR ad.details->'ptrAddresses' ? h.ip)")
-
 # the registry stores MACs as AA:BB:CC:DD:EE:FF; discovery_hosts as aabbccddeeff
 PXE_MAC = "lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g'))"
 
@@ -172,15 +170,6 @@ STALE_REASONS = f"""(CASE WHEN h.source <> 'ad' THEN '{{}}'::text[] ELSE array_r
 INSTALLABLE = ("windows", "linux", "computer", "vm")
 NO_AGENT_KINDS = ("cluster",)
 
-# the AD rows that cover a neighbor row: the same MAC, the address the AD computer's own A record gives (only the
-# owner of a shared address has it, discovery_names), or - the weakest - the neighbor's PTR name when the AD computer
-# has no forward result and no conflict of its own (a PTR never merges against a stronger name); one indexed lookup each
-AD_COVERS = """(SELECT 1 FROM discovery_hosts ad LEFT JOIN discovery_sources ads ON ads.id = ad.source_id
-             WHERE ad.source = 'ad' AND ({match})
-               AND (@include_ignored OR NOT ad.ignored)
-               AND (@include_stale OR (ad.last_logon >= now() - COALESCE(ads.stale_days, 90) * interval '1 day'
-                                       AND ad.pwd_last_set >= now() - COALESCE(ads.stale_days, 90) * interval '1 day')))"""
-
 ROWS = f"""
     SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
            h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored AS own_ignored, h.details,
@@ -188,25 +177,21 @@ ROWS = f"""
            h.kind, h.kind_confidence, h.classification, h.disabled,
            h.install_requested_at, h.install_requested_by, h.unmanaged_at IS NOT NULL AS unmanaged, h.unmanaged_at,
            h.unmanaged_by, h.kind_override, h.kind_set_at, h.kind_set_by, h.ignored_at, h.ignored_by,
-           h.misses, h.missed_at
+           h.misses, h.missed_at, h.device_type, h.os_family, h.os_confidence
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', AD_NO_IP)}
-       AND (h.source <> 'neighbor' OR (
-            (h.mac IS NULL OR NOT EXISTS {AD_COVERS.format(match='ad.mac = h.mac')})
-            AND (h.ip IS NULL OR NOT EXISTS {AD_COVERS.format(match='ad.ip = h.ip')})
-            AND (h.details->'ptr'->>'name' IS NULL OR NOT EXISTS {AD_COVERS.format(match=PTR_MATCH)})
-            AND (h.mac IS NULL OR NOT EXISTS (SELECT 1 FROM pxe_mac WHERE v = h.mac))))
-       AND (h.source <> 'probe' OR NOT EXISTS (
-            SELECT 1 FROM discovery_hosts other WHERE other.source IN ('ad', 'neighbor') AND other.ip = h.ip))
+       -- one row per device: a row another row of the same device leads is one of its members (discovered_merge)
+       AND NOT {discovered_merge.covered('h')}
     UNION ALL
     SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
            '{{}}'::text[], ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification, false,
            NULL::timestamptz, NULL::text, false, NULL::timestamptz, NULL::text, NULL::text, NULL::timestamptz, NULL::text,
-           NULL::timestamptz, NULL::text, 0, NULL::timestamptz
+           NULL::timestamptz, NULL::text, 0, NULL::timestamptz, ds.device_type, ds.os_family, ds.os_confidence
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'NULL::text', PXE_MAC, 'ds.ip_address')}
+       AND NOT {discovered_merge.PXE_COVERED.format(mac=PXE_MAC)}
 """
 
 # an enabled ignore rule that matches the row (all its conditions): the row counts as ignored and names the rule
@@ -303,7 +288,8 @@ def addresses_of(out: dict, linked: list[dict]) -> list[str]:
     return found
 
 
-def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=None, ignore_rule=None) -> str:
+def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=None, ignore_rule=None,
+            device_type=None, os_family=None) -> str:
     """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything).
     `row`: one row by its UUID (a link from another row), whatever the other filters say. `view`: one of VIEWS;
     without one, the list as before (ignored and stale rows only when asked for)."""
@@ -335,49 +321,42 @@ def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=No
             OR r.ip ILIKE '%' || @search || '%' OR r.details->'ptr'->>'name' ILIKE '%' || @search || '%'
             OR (@search_mac <> '' AND r.mac LIKE '%' || @search_mac || '%')
             OR (@search_ip <> '' AND (r.details->'ptrAddresses' ? @search_ip
-                OR r.details->'clusterHosts' @> jsonb_build_array(jsonb_build_object('ip', @search_ip::text)))))""")
+                OR r.details->'clusterHosts' @> jsonb_build_array(jsonb_build_object('ip', @search_ip::text))))
+            OR {discovered_merge.MEMBER_SEARCH})""")
     return " WHERE " + " AND ".join(conditions)
 
 
-# every method that saw the device, with what each saw: the row's own and the rows with the same MAC, address or full
-# DNS name, and for an AD computer the neighbors its PTR name points to (PTR_MATCH, seen from the AD row). The node that
-# reported a neighbor by its UUID (the link) and host name (text). At most LINKED_MAX rows.
-LINKED_MAX = 20
-LINKED_OF = f"""(
+# every method that saw the device, with what each saw: the device's own rows (the lead and its members,
+# discovered_merge.MEMBER_IDS - one primary-key lookup each), newest first. The node that reported a neighbor by its
+# UUID (the link) and host name (text). At most discovered_merge.MEMBERS_MAX rows.
+LINKED_OF = """(
     SELECT jsonb_agg(jsonb_build_object(
                'source', l.source, 'id', l.id, 'ip', l.ip, 'mac', l.mac, 'lastSeen', l.last_seen,
                'ptr', CASE WHEN l.details->'ptr'->>'status' = 'name' THEN l.details->'ptr'->>'name' END,
                'interface', l.details->>'interface', 'reportingNodeId', rn.id, 'reportingNode', rn.hostname,
                'service', l.details->>'service', 'banner', l.details->'ssh'->>'banner')
            ORDER BY l.source, l.last_seen DESC)
-      -- one branch per key, each on its own index (id, mac, ip, lower(fqdn), the PTR name): as one OR with ORDER BY
-      -- last_seen LIMIT, PostgreSQL walked the last_seen index and filtered every row, for each row of the page
-      FROM (SELECT * FROM (
-              SELECT DISTINCT ON (u.id) u.* FROM (
-                  SELECT linked.* FROM discovery_hosts linked WHERE r.origin = 'host' AND linked.id = r.id
-                  UNION ALL
-                  SELECT linked.* FROM discovery_hosts linked WHERE r.mac IS NOT NULL AND linked.mac = r.mac
-                  UNION ALL
-                  SELECT linked.* FROM discovery_hosts linked WHERE r.ip IS NOT NULL AND linked.ip = r.ip
-                  UNION ALL
-                  SELECT linked.* FROM discovery_hosts linked
-                   WHERE r.fqdn IS NOT NULL AND linked.fqdn IS NOT NULL AND lower(linked.fqdn) = lower(r.fqdn)
-                  UNION ALL
-                  SELECT linked.* FROM discovery_hosts linked
-                   WHERE r.source = 'ad' AND r.fqdn IS NOT NULL AND linked.source = 'neighbor'
-                     AND linked.details->'ptr'->>'name' IS NOT NULL AND linked.details->'ptr'->>'name' = lower(r.fqdn)
-                     AND ((r.ip IS NULL AND NOT (r.details ? 'ipConflict') AND COALESCE(r.details->'dns'->>'status', '') <> 'ok')
-                          OR r.details->'ptrAddresses' ? linked.ip)
-              ) u ORDER BY u.id) one
-             ORDER BY one.last_seen DESC LIMIT {LINKED_MAX}) l
-      LEFT JOIN nodes rn ON rn.node_id = l.details->>'reportingNode')"""
-# the PXE registry saw it too (by MAC)
-PXE_OF = "EXISTS (SELECT 1 FROM pxe_mac WHERE r.origin = 'pxe' OR v = r.mac)"
-LINKS = f"{LINKED_OF} AS linked, {PXE_OF} AS pxe_seen"
-
-DEVICE = (f"{SOURCES_OF} AS sources, {discovered_merge.PUSH_OF} AS push, {discovered_merge.MEMBERS_OF} AS members,"
+      FROM discovery_hosts l LEFT JOIN nodes rn ON rn.node_id = l.details->>'reportingNode'
+     WHERE l.id = ANY(r.member_ids))"""
+# the node whose agent was removed on this device, for "Agent removed on the device <time>": by stable keys only
+# (AD object GUID, full DNS name, MAC), never a short name - few nodes are removed, so the filter comes first
+REMOVED_OF = """(
+    SELECT jsonb_build_object('at', n.agent_removed_at, 'node', n.id, 'hostname', n.hostname) FROM nodes n
+      LEFT JOIN system_current sc ON sc.node_id = n.id
+     WHERE n.agent_removed_at IS NOT NULL
+       AND ((r.object_guid IS NOT NULL AND n.ad_object_guid = r.object_guid)
+            OR (r.fqdn IS NOT NULL AND lower(r.fqdn) IN (lower(n.hostname), lower(n.node_id),
+                lower(n.hostname || '.' || COALESCE(NULLIF(sc.domain, ''), NULLIF(n.domain, '')))))
+            OR (r.mac IS NOT NULL AND EXISTS (
+                SELECT 1 FROM network_current nc,
+                  LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a
+                 WHERE nc.node_id = n.id AND regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = r.mac)))
+     ORDER BY n.agent_removed_at DESC LIMIT 1)"""
+# what the page shows of each listed row's device (for the rows of one page only); needs r.member_ids (WITH_MEMBERS)
+DEVICE = (f"{LINKED_OF} AS linked, {discovered_merge.PUSH_OF} AS push, {discovered_merge.MEMBERS_OF} AS members,"
           f" {discovered_merge.PXE_MEMBERS_OF} AS pxe_members, {discovered_merge.HISTORY_OF} AS history,"
           f" {REMOVED_OF} AS agent_removed")
+WITH_MEMBERS = f"SELECT r.*, {discovered_merge.MEMBER_IDS} AS member_ids FROM {{rows}} r"
 
 
 async def custom_plans(conn) -> None:
@@ -453,8 +432,10 @@ def row_out(row) -> dict:
         if item.get("reportingNodeId"):
             item["reportingNodeId"] = str(item["reportingNodeId"])
     out["linked"] = linked
-    out["sources"] = sorted({item["source"] for item in linked} | ({"pxe"} if row["pxe_seen"] else set())) or [row["source"]]
-    out.pop("pxe_seen", None)
+    out["members"] = (_json(row["members"]) or []) + (_json(row["pxe_members"]) or [])
+    out.pop("pxe_members", None)
+    pxe_seen = row["origin"] == "pxe" or any(member["origin"] == "pxe" for member in out["members"])
+    out["sources"] = sorted({item["source"] for item in linked} | ({"pxe"} if pxe_seen else set())) or [row["source"]]
     names_of(out, linked)
     out["addresses"] = addresses_of(out, linked)
     out["ip"] = out["addresses"][0] if out["ip"] else None
@@ -462,8 +443,6 @@ def row_out(row) -> dict:
     out["mac"] = out["mac"] or next((item["mac"] for item in linked if item.get("mac")), None)
     out["push"] = _json(row["push"])
     out["member_ids"] = [str(x) for x in row["member_ids"] or []]
-    out["members"] = (_json(row["members"]) or []) + (_json(row["pxe_members"]) or [])
-    out.pop("pxe_members", None)
     out["history"] = _json(row["history"]) or []
     # the ignore state of any member shows on the device's row
     out["member_ignored"] = any(member.get("ignored") for member in out["members"])
@@ -480,15 +459,27 @@ def row_out(row) -> dict:
     return out
 
 
-def check_list_args(source, kind, view=None, sort=None) -> None:
+def check_list_args(source, kind, view=None, sort=None, device_type=None, os_family=None) -> None:
     if source and source not in SOURCES:
         raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
     if kind and kind not in discovery_classify.KINDS:
         raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if device_type and device_type not in discovery_classify.TYPES:
+        raise HTTPException(400, f"device_type: one of {', '.join(discovery_classify.TYPES)}")
+    if os_family and os_family not in discovery_classify.OS_FAMILIES:
+        raise HTTPException(400, f"os_family: one of {', '.join(discovery_classify.OS_FAMILIES)}")
     if view and view not in VIEWS:
         raise HTTPException(400, f"view: one of {', '.join(VIEWS)}")
     if sort and sort not in SORTS:
         raise HTTPException(400, f"sort: one of {', '.join(SORTS)}")
+
+
+def os_axis(kind: str | None, os_family: str | None) -> tuple[str | None, str | None]:
+    """"linux"/"windows" are an operating system, not a type: an old ?kind=linux link is the OS filter (a Linux VM is
+    kind vm)"""
+    if kind in ("linux", "windows") and not os_family:
+        return None, kind
+    return kind, os_family
 
 
 async def cluster_links(conn, rows: list[dict]) -> None:
@@ -504,9 +495,32 @@ async def cluster_links(conn, rows: list[dict]) -> None:
             row["clusterId"] = found.get((row.get("fqdn") or "").lower())
 
 
+# What changes the list without a push job of its own: an agent registers or a node is deleted (its device leaves or
+# returns), a method finds a new device, a PXE machine registers. Counts and the newest first sighting, each from an
+# index or a small table - the page asks every 30 s and on focus, and reloads only when it changed (not the full
+# list every few seconds at 10,000 nodes). Last-seen updates do not count: they change all the time.
+VERSION = """
+    SELECT concat_ws(':', (SELECT count(*) FROM nodes), (SELECT max(first_seen) FROM nodes),
+                     (SELECT count(*) FROM discovery_hosts), (SELECT max(first_seen) FROM discovery_hosts),
+                     (SELECT count(*) FILTER (WHERE ignored) FROM discovery_hosts),
+                     (SELECT count(*) FILTER (WHERE agent_removed_at IS NOT NULL) FROM nodes),
+                     CASE WHEN to_regclass('public.discovered_systems') IS NOT NULL
+                          THEN (SELECT count(*) FROM discovered_systems) END)"""
+
+
+@router.get("/discovered/version")
+async def discovered_version(db: asyncpg.Pool = Depends(get_db),
+                             _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    """A cheap fingerprint of what the Discovered list depends on: the page shows "The list changed" when it moves"""
+    async with db.acquire() as conn:
+        raw = await conn.fetchval(VERSION)
+    return {"version": hashlib.sha256(raw.encode()).hexdigest()[:16]}
+
+
 @router.get("/discovered")
 async def list_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
                           search: str | None = None, kind: str | None = None, row: UUID | None = None,
+                          device_type: str | None = None, os_family: str | None = None,
                           include_ignored: bool = False, include_stale: bool = False,
                           view: str | None = None, sort: str | None = None, ignore_rule: UUID | None = None,
                           limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
@@ -515,13 +529,15 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
     """The devices without an agent from every method; `total` counts all matching rows. With `view` (VIEWS) the
     rows of that view, sorted by kind (install candidates first, then unknown) unless `sort=last_seen`; without it,
     the list as before, newest first."""
-    check_list_args(source, kind, view, sort)
+    kind, os_family = os_axis(kind, os_family)
+    check_list_args(source, kind, view, sort, device_type, os_family)
     values = {"source": source, "os": os_name, "ou": ou, "kind": kind, **search_values(search),
+              **discovered_merge.search_values(search), "device_type": device_type, "os_family": os_family,
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset, "row": row, "ignore_rule": str(ignore_rule) if ignore_rule else None}
     if view:  # a neighbor always merges with its AD row, stale or ignored: one device, one row, in that row's view
         values.update(include_ignored=True, include_stale=True)
-    where = filters(source, os_name, ou, search, kind, row, view, None, values["ignore_rule"])
+    where = filters(source, os_name, ou, search, kind, row, view, None, values["ignore_rule"], device_type, os_family)
     order = SORTS[sort or ("kind" if view else "last_seen")]
     async with db.acquire() as conn:
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
@@ -531,7 +547,7 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
     page_sql, page_args = bind(f"""
         WITH {ctes}, page AS (SELECT r.*, count(*) OVER () AS total FROM ({rows}) r {where}
                                 ORDER BY {order} LIMIT @limit OFFSET @offset)
-        SELECT r.*, {LINKS}, {PUSH_OF} AS push FROM page r
+        SELECT r.*, {DEVICE} FROM ({WITH_MEMBERS.format(rows='page')}) r
          ORDER BY {order}""", values)
     async with db.acquire() as conn:
         await oui.load(conn)
@@ -653,6 +669,7 @@ def export_cells(row: dict) -> list:
 @router.get("/discovered/export")
 async def export_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
                             search: str | None = None, kind: str | None = None,
+                            device_type: str | None = None, os_family: str | None = None,
                             include_ignored: bool = False, include_stale: bool = False,
                             view: str | None = None, sort: str | None = None, keys: str | None = None,
                             db: asyncpg.Pool = Depends(get_db),
@@ -660,15 +677,18 @@ async def export_discovered(source: str | None = None, os_name: str | None = Non
     """Every matching row of the list (its filters) as CSV, newest first: streamed from a server-side cursor in
     batches, so 100,000 rows never sit in memory. Audited with its filters (an export of data that can be
     personal), never with the rows."""
-    check_list_args(source, kind, view, sort)
+    kind, os_family = os_axis(kind, os_family)
+    check_list_args(source, kind, view, sort, device_type, os_family)
     chosen = check_keys(keys.split(",")) if keys else None
     values = {"source": source, "os": os_name, "ou": ou, "kind": kind, "view": view, "keys": chosen, **search_values(search),
+              **discovered_merge.search_values(search), "device_type": device_type, "os_family": os_family,
               "include_ignored": include_ignored, "include_stale": include_stale}
     if view:
         values.update(include_ignored=True, include_stale=True)
-    where = filters(source, os_name, ou, search, kind, None, view, chosen)
+    where = filters(source, os_name, ou, search, kind, None, view, chosen, None, device_type, os_family)
     order = SORTS[sort or ("kind" if view else "last_seen")]
-    filters_used = {k: v for k, v in values.items() if v and k not in ("search_mac", "search_ip", "keys")}
+    filters_used = {k: v for k, v in values.items()
+                    if v and k not in ("search_mac", "search_ip", "search_full_mac", "search_full_ip", "keys")}
     if chosen:
         filters_used["chosenRows"] = len(chosen)
 
@@ -682,7 +702,7 @@ async def export_discovered(source: str | None = None, os_name: str | None = Non
             ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
             sql, args = bind(f"""
                 WITH {ctes}, matching AS (SELECT r.* FROM ({rows_sql(with_rules)}) r {where})
-                SELECT r.*, {LINKS}, {PUSH_OF} AS push FROM matching r
+                SELECT r.*, {DEVICE} FROM ({WITH_MEMBERS.format(rows='matching')}) r
                  ORDER BY {order}""", values)
             await oui.load(conn)
             await os_eol.load(conn)
@@ -715,13 +735,18 @@ class IgnoreBody(BaseModel):
 @router.patch("/discovered/{origin}/{row_id}/ignore")
 async def ignore_row(origin: str, row_id: UUID, body: IgnoreBody, db: asyncpg.Pool = Depends(get_db),
                      user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
-    """Ignore one row (or take it back). A registry row: its provisioning state becomes `ignored` (back: `discovered`)."""
+    """Ignore one device (or take it back): its row and every member (discovered_merge) - a device is ignored as
+    one. A registry row: its provisioning state becomes `ignored` (back: `discovered`)."""
+    members = []
     async with db.acquire() as conn, conn.transaction():
         if origin == "host":
+            members = await discovered_merge.group_of(conn, row_id)
             found = await conn.fetchval("""
                 UPDATE discovery_hosts SET ignored = $2, ignored_at = CASE WHEN $2 THEN now() END,
                        ignored_by = CASE WHEN $2 THEN $3 END
                  WHERE id = $1 RETURNING id""", row_id, body.ignored, user.username)
+            if found:
+                await set_group_ignored(conn, members, body.ignored, user.username)
         elif origin == "pxe":
             found = await conn.fetchval(
                 "UPDATE discovered_systems SET status = $2 WHERE id = $1 AND ($2 = 'ignored' OR status = 'ignored') RETURNING id",
@@ -776,13 +801,27 @@ async def set_kind(conn, ids: list[UUID], kind: str | None, username: str) -> in
     """A kind by hand wins over every rule (discovery_classify keeps it); None gives the row back to the rules"""
     if kind is not None and kind not in discovery_classify.KINDS:
         raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
-    rows = await conn.fetch("""
+    rows = await conn.fetch(f"""
         UPDATE discovery_hosts SET kind_override = $2, kind_set_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END,
                kind_set_by = CASE WHEN $2::text IS NULL THEN NULL ELSE $3 END,
                kind = COALESCE($2, kind), kind_confidence = CASE WHEN $2::text IS NULL THEN kind_confidence ELSE 'high' END,
+               device_type = COALESCE({discovery_classify.OVERRIDE_TYPE.format(kind='$2::text')}, device_type),
                class_version = CASE WHEN $2::text IS NULL THEN NULL ELSE class_version END
          WHERE id = ANY($1::uuid[]) RETURNING id""", ids, kind, username)
     return len(rows)
+
+
+async def set_group_ignored(conn, members: list[UUID], ignored: bool, username: str) -> None:
+    """The members of a device follow its row (discovered_merge.group_of), and so do the PXE rows of their MACs"""
+    await conn.execute("""
+        UPDATE discovery_hosts SET ignored = $2, ignored_at = CASE WHEN $2 THEN now() END,
+               ignored_by = CASE WHEN $2 THEN $3 END WHERE id = ANY($1::uuid[]) AND ignored IS DISTINCT FROM $2""",
+        members, ignored, username)
+    await conn.execute("""
+        UPDATE discovered_systems SET status = CASE WHEN $2 THEN 'ignored' ELSE 'discovered' END
+         WHERE lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) IN (
+                SELECT mac FROM discovery_hosts WHERE id = ANY($1::uuid[]) AND mac IS NOT NULL)
+           AND ($2 OR status = 'ignored')""", members, ignored)
 
 
 async def set_ignored(conn, keys: list[str], ignored: bool, username: str) -> int:
@@ -790,6 +829,8 @@ async def set_ignored(conn, keys: list[str], ignored: bool, username: str) -> in
         UPDATE discovery_hosts SET ignored = $2, ignored_at = CASE WHEN $2 THEN now() END,
                ignored_by = CASE WHEN $2 THEN $3 END WHERE id = ANY($1::uuid[]) RETURNING id""",
         host_ids(keys), ignored, username)
+    if hosts:  # a device is ignored as one: each chosen row's members too (one statement for all of them)
+        await set_group_ignored(conn, await discovered_merge.groups_of(conn, [row["id"] for row in hosts]), ignored, username)
     pxe = [UUID(k.split(":", 1)[1]) for k in keys if k.startswith("pxe:")]
     registry = await conn.fetch(
         "UPDATE discovered_systems SET status = $2 WHERE id = ANY($1::uuid[]) AND ($2 = 'ignored' OR status = 'ignored') RETURNING id",

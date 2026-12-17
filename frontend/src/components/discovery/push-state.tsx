@@ -71,14 +71,20 @@ export function usePushPolling(jobs: (PushJob | null | undefined)[], reload: () 
  * key (in a dialog: the fingerprint typed or pasted from the target, exactly) or retry now. Details opens the job's
  * timeline (read only then: the lists never read it).
  */
-export function PushState({ job, canPush, onChanged, target, openApproval = false, openDetails = false, removed = null }: {
+/** Trusted host keys, filtered to the host whose key was refused */
+export const checkHostKeysHref = (target?: string) => `${HOST_KEYS_HREF}${target ? `?search=${encodeURIComponent(target)}` : ""}`;
+/** A refused host key: Retry would be refused again until a host key decision changed (client_push.retry_now) */
+export const refusedKey = (job: PushJob) => job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
+
+export function PushState({ job, canPush, onChanged, target, openApproval = false, stateOnly = false }: {
   job: PushJob; canPush: boolean; onChanged: () => void | Promise<void>; target?: string;
   /** What became of the agent this job installed (the device's newest history item): its state comes first */
   removed?: AgentRemoval | null;
   /** Open the approval dialog right away (a link from the bell, the Tasks page or an event) */
   openApproval?: boolean;
-  /** Open the job's Details right away (the link of a count on Trusted host keys or Client push) */
-  openDetails?: boolean;
+  /** The row's one action is elsewhere (Fleet -> Discovered: Retry now or Check host keys is the row's primary
+   * button, pushRetryOf): the state only, and the host key approval of a waiting job */
+  stateOnly?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
@@ -88,7 +94,7 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   const [approving, setApproving] = useState(openApproval && job.status === "awaiting_host_key");
   const [details, setDetails] = useState(openDetails);
   // a refused host key: Retry would be refused again until a host key decision changed - check the trusted keys first
-  const refused = job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
+  const refused = refusedKey(job);
   const retry = async () => {
     if (await apiClient.post(`/client-push/jobs/${job.id}/retry`, {})) await onChanged();
   };
@@ -116,11 +122,9 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
       {job.status === "awaiting_host_key" && job.host_fingerprint && <div className="break-all font-mono">{job.host_fingerprint}</div>}
       {canPush && job.status === "awaiting_host_key" && job.host_fingerprint &&
         <Button size="sm" onClick={() => setApproving(true)} data-testid="push-approve-host-key">{t("discovery.trustHostKey")}</Button>}
-      {refused && <Link className="block underline hover:text-foreground" data-testid="push-check-host-keys"
-        href={`${HOST_KEYS_HREF}${target ? `?search=${encodeURIComponent(target)}` : ""}`}>{d("push.checkHostKeys")}</Link>}
-      {job.account_gone && (job.status === "failed" || job.status === "retry") && <div data-testid="push-account-gone">
-        <StateText tone="warn">{d("push.accountGone")}</StateText></div>}
-      {canPush && retryable(job) &&
+      {refused && !stateOnly && <Link className="block underline hover:text-foreground" data-testid="push-check-host-keys"
+        href={checkHostKeysHref(target)}>{d("push.checkHostKeys")}</Link>}
+      {canPush && !stateOnly && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" && !refused &&
         <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
       {canPush && OPEN_PUSH_STATES.includes(job.status) &&
         <Button size="sm" variant="outline" onClick={() => void cancel(job.id, target)} data-testid="push-cancel">
