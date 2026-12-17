@@ -21,8 +21,9 @@ import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { LostAgents, useLostCount } from "@/components/discovery/agent-presence";
-import { ApproveHostKeyButton, PushHistory, PushState, checkHostKeysHref, refusedKey, usePushPolling, type PushHistoryItem,
-  type PushJob } from "@/components/discovery/push-state";
+import { InstallDialog } from "@/components/discovery/install-dialog";
+import { ApproveHostKeyButton, OPEN_PUSH_STATES, PushHistory, PushState, checkHostKeysHref, refusedKey, useCancelInstall,
+  usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { KINDS, OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
 import { useListVersion } from "@/components/discovery/list-version";
@@ -192,7 +193,8 @@ function DiscoveredList() {
   const [version, setVersion] = useState(0);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [choosing, setChoosing] = useState<string | null>(null);
+  // the rows Install agent asks for (one row, or the rows chosen for a bulk install): the dialog names them
+  const [choosing, setChoosing] = useState<string[] | null>(null);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -290,20 +292,17 @@ function DiscoveredList() {
   const provision = async (row: DiscoveredRow) => {
     if (await apiClient.patch(`/discovered-systems/${row.id}`, { status: "pending" })) reload();
   };
-  const install = async (row: DiscoveredRow, accountId: string) => {
-    setChoosing(null);
-    if (await apiClient.post(`/without-agent/${row.id}/push`, { credentialId: accountId, transport: "ssh" })) reload();
-  };
   const retry = async (jobId: string) => {
     if (await apiClient.post(`/client-push/jobs/${jobId}/retry`, {})) reload();
   };
   // Install agent never starts at once: the accounts are read again (one added or deleted since the page loaded), the
   // dialog names the host (name, IP, MAC) and the account, the server checks scope and host key first, and only its
   // Install button starts the push
-  const startInstall = async (row: DiscoveredRow) => {
+  const startInstall = async (keys: string[]) => {
     await loadAccounts();
-    setChoosing(row.key);
+    setChoosing(keys);
   };
+  const { cancel: cancelInstall, dialog: cancelDialog } = useCancelInstall(async () => reload());
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
   // no agent belongs on a disabled computer account or a failover cluster's name object
   const noAgent = (row: DiscoveredRow) => row.disabled || row.kind === "cluster";
@@ -362,23 +361,21 @@ function DiscoveredList() {
     if (canInstallWindows(row))
       return <Button size="sm" className={PRIMARY} aria-expanded={installing === row.key}
         onClick={() => setInstalling(installing === row.key ? null : row.key)}>{d("install")}</Button>;
-    if (choosing === row.key && canInstall(row))
-      return <InstallChooser host={String(name(row))} accounts={accounts} onCancel={() => setChoosing(null)}
-        onInstall={(accountId) => void install(row, accountId)} />;
     // one action per state: a waiting install offers Approve, a failed one its next step (Retry now, or Check host
     // keys after a refused key), not Retry and Install side by side - installing with another account is in "..."
     const job = row.push;
     if (canPush && job && job.status === "awaiting_host_key")
       return <ApproveHostKeyButton job={job} target={String(name(row))} onChanged={async () => reload()} className={PRIMARY}
         label={d("push.approveShort")} />;
-    if (canPush && job && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm") {
+    // a cancelled install, or one whose account was deleted, is installed again (Install agent): no Retry
+    if (canPush && job && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" && !job.account_gone) {
       if (refusedKey(job))
         return <Button size="sm" variant="outline" className={PRIMARY} asChild>
           <Link href={checkHostKeysHref(String(name(row)))} data-testid="push-check-host-keys" title={d("push.checkHostKeys")}>
             {d("push.checkHostKeysShort")}</Link></Button>;
       return <Button size="sm" className={PRIMARY} data-testid="discovered-retry" onClick={() => void retry(job.id)}>{t("discovery.retryNow")}</Button>;
     }
-    if (canInstall(row)) return <Button size="sm" className={PRIMARY} onClick={() => startInstall(row)}>{d("install")}</Button>;
+    if (canInstall(row)) return <Button size="sm" className={PRIMARY} onClick={() => void startInstall([row.key])}>{d("install")}</Button>;
     // a Linux row without an installation account: the button says it cannot yet, the line under it what it needs
     if (canPushRow(row)) return <Button size="sm" className={PRIMARY} disabled title={d("actions.pushNeeds")}>{d("install")}</Button>;
     if (agentless(row) && canKeepUnmanaged(row))
@@ -391,8 +388,13 @@ function DiscoveredList() {
   const menuOf = (row: DiscoveredRow): RowMenuItem[] => {
     const items: RowMenuItem[] = [];
     // after a failed install the primary button is its next step; another account is still one click away
-    if (canInstall(row) && row.push && ["failed", "retry"].includes(row.push.status))
-      items.push({ label: d("installOther"), onSelect: () => startInstall(row), testId: "discovered-menu-install" });
+    if (canInstall(row) && row.push && ["failed", "retry"].includes(row.push.status) && !row.push.account_gone)
+      items.push({ label: d("installOther"), onSelect: () => void startInstall([row.key]), testId: "discovered-menu-install" });
+    // an open install (a wrong host, a wrong account): stopped after the confirm naming the host
+    const job = row.push;
+    if (canPush && job && OPEN_PUSH_STATES.includes(job.status))
+      items.push({ label: d("push.cancel.action"), onSelect: () => void cancelInstall(job.id, String(name(row))), danger: true,
+        testId: "discovered-menu-cancel" });
     if (!canWrite) return items;
     // a computer can be kept unmanaged too (an appliance PC); for agent-less kinds it is the primary button
     if (canKeepUnmanaged(row) && !agentless(row)) items.push({ label: d("actions.keepUnmanaged"), onSelect: () => void keepUnmanaged(row),
@@ -462,7 +464,15 @@ function DiscoveredList() {
       {showLost && <LostAgents accounts={accounts} canPush={canPush} />}
       <ConfidenceLegend />
       <MethodFailures list={methods} />
-      {canWrite && <BulkBar keys={chosen} onClear={() => setChosen([])} onDone={reload} />}
+      {canWrite && <BulkBar keys={chosen} onClear={() => setChosen([])} onDone={reload}
+        onInstall={canPush && accounts.length > 0 ? () => void startInstall(chosen.filter((key) => key.startsWith("host:"))) : undefined} />}
+      {cancelDialog}
+      {(() => {
+        const hosts = (rows.data ?? []).filter((row) => choosing?.includes(row.key));
+        return hosts.length > 0 && <InstallDialog accounts={accounts} onClose={() => setChoosing(null)}
+          onDone={() => { if (hosts.length > 1) setChosen([]); reload(); }}
+          hosts={hosts.map((row) => ({ id: row.id, name: String(name(row)), ip: row.ip, mac: row.mac }))} />;
+      })()}
       <LoadedList list={rows} empty={filtered || filters.view !== "needs_action" ? d("noMatches") : d("empty")} testId="discovered">{(items) => (
         <Table pageScroll>
           <TableHeader ref={headRef}><TableRow>

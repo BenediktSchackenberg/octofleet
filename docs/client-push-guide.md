@@ -27,6 +27,7 @@ This guide does not repeat the reference. Details are in
   - [3.9 Duplicate rows](#39-duplicate-rows)
   - [3.10 The Linux filter: Type and OS](#310-the-linux-filter-type-and-os)
 - [4. Troubleshooting: every message](#4-troubleshooting-every-message)
+  - [4.1 Where are the logs](#41-where-are-the-logs)
 - [5. Hands-on lab](#5-hands-on-lab)
   - [5.1 Set up a test target](#51-set-up-a-test-target)
   - [5.2 Create the accounts in Octofleet and run Test](#52-create-the-accounts-in-octofleet-and-run-test)
@@ -423,6 +424,9 @@ panel; "Dialog" is the host key approval dialog.
 |---|---|---|---|
 | Queued / Installing / Waiting for the agent / Installed | Row, Installations | normal progress | - |
 | Retry pending | Row, Installations | an attempt failed; next attempt in an hour (error below the state) | fix the cause, then **Retry now** |
+| Cancelled (Cancelled by ...) | Row, Installations | **Cancel install** ended an open install (its enrollment token revoked) | install again with **Install agent** |
+| Cancelled: its installation account was deleted | Row, Installations | the account was deleted while the install was open | **Install agent** with another account |
+| Its installation account was deleted: install again with another account (Install agent). | Row, Installations | a failed job's account is gone; no **Retry now** | **Install agent** with another account |
 | Failed | Row, Installations | the job ended (error below the state) | see the error |
 | Host key needs approval | Row, Installations | no trust source decided the host key | [3.5](#35-host-key-approval) |
 | Stopped: host key refused | Row, Installations | the key contradicts a pin, known_hosts line, CA, revocation or SSHFP | check the host; then Trusted host keys |
@@ -441,7 +445,16 @@ panel; "Dialog" is the host key approval dialog.
 | from= names ... - an address of the backend container's own network. ... | Account | container address in `from=` | [3.1](#31-from-shows-the-container-address) |
 | No scope: this key may be used on every host. ... | Account | imported key without scope | set a scope |
 | No installation account yet | Row | no SSH account | add one |
-| No installation account yet: add an SSH account under Settings -> Discovery -> Client push ... | Row (Install chooser) | no SSH account | add one |
+| No installation account yet: add an SSH account under Settings -> Discovery -> Client push ... | Install dialog | no SSH account | add one |
+| Outside the account's scope (...). | Install dialog | the pre-check found the host outside the scope | another account, or widen the scope ([3.4](#34-scope-formats-and-host-names)) |
+| Already has an agent: ... | Install dialog | an agent with its name, MAC or address checks in | open the node; nothing to install |
+| An install is already running or waiting. | Install dialog | an open job for the host | wait, or **Cancel install** in **...** |
+| The SSH host key is not known yet: the install waits until you approve it ... | Install dialog | no pin, known_hosts line or CA; first use off | install, then approve ([3.5](#35-host-key-approval)) |
+| The name does not resolve now: each attempt resolves it again. | Install dialog | DNS has no answer now (warning, the install starts) | fix DNS or install by address |
+| SSH installation failed with exit code N: ... | Row, Installations | `install.sh` failed; the line names the error | **Details** - the installer output ([Where are the logs](#41-where-are-the-logs)) |
+| This install was cancelled: start a new one with Install agent | Notice | Retry now on a cancelled job (API 409) | **Install agent** |
+| The installation account of this job was deleted: install again with another account (Install agent) | Notice | Retry now on a job without account (API 409) | **Install agent** |
+| Only an open install can be cancelled - this one is ... | Notice | Cancel on a finished job (API 409) | - |
 | Add an SSH account under Discovery settings -> Client push. | Installations (manual target) | no SSH account | add one |
 | SSH push needs an installation account (an SSH login that can run sudo -n, ...), port 22 and curl, jq, bc on the device. | Row (hover) | no SSH account | add one |
 | Agent lost: the device is on the network, its agent stopped reporting | node page, Discovered (Agent lost filter) | no contact for N days, device seen | check the agent, or **Reinstall** |
@@ -576,6 +589,145 @@ panel; "Dialog" is the host key approval dialog.
 | only Ed25519, ECDSA and RSA keys are supported (no DSA) | (reason) | DSA | another key |
 | OCTOFLEET_DISCOVERY_KEY is required for discovery credentials | Account, Test | discovery key not set | [Step 1: the discovery key](agentless-discovery.md#step-1-the-discovery-key) |
 | ... must be a Fernet key | Account, Test | invalid discovery key | generate a Fernet key |
+
+### 4.1 Where are the logs
+
+When an installation does not end as *Installed*, four places tell you why - start with the first.
+
+#### 1. The job itself: Details
+
+Every job's state (Settings -> Discovery -> Client push, the Jobs page, the Discovered row) has a **Details** link.
+It opens the job:
+
+- **Timeline** - every step of every attempt with its time, duration, result and the reason in words.
+- **Installer output (latest attempt)** - the last 200 lines of what `install.sh` printed, with its exit code.
+  The enrollment token, the account's password or passphrase, private keys and other credentials are masked
+  (`***`, *[private key removed]*) before the server stores it.
+- **Download diagnostics** - one JSON file with everything below, for a support case or a ticket. It contains no
+  password, key or token; the download is audited.
+
+##### Reading a timeline
+
+An attempt is counted when the installer starts; scope and host key steps belong to the attempt they lead to.
+Read from the top; the first step that is not *OK* is where it went wrong, and its text says why.
+
+**Example: the job waits for a host key approval** (trust on first use off, no known_hosts entry, no SSHFP):
+
+| Time | Step | Duration | Result | Detail |
+|---|---|---|---|---|
+| 09:02:11 | Queued | - | OK | SSH to srv-01.example.com with the account Linux install |
+| 09:02:14 | Scope checked | 3 ms | OK | in scope, connecting to 192.0.2.21 |
+| 09:02:14 | Connected - host key read | 41 ms | OK | 192.0.2.21 presented SHA256:Hx3...q8 |
+| 09:02:14 | Host key decision | 6 ms | Waiting | waiting for an approval of SHA256:Hx3...q8: not pinned, no known_hosts entry, host CA or validated SSHFP record, trust on first use off |
+| 09:20:40 | Host key decision | - | OK | approved by hand (SHA256:Hx3...q8) - queued again |
+| 09:20:43 | Scope checked | 2 ms | OK | in scope, connecting to 192.0.2.21 |
+| 09:20:43 | Connected - host key read | 38 ms | OK | 192.0.2.21 presented SHA256:Hx3...q8 |
+| 09:20:43 | Host key decision | 4 ms | OK | via pinned |
+| 09:20:44 | Logged in | 310 ms | OK | logged in at 192.0.2.21 |
+| 09:20:45 | Files staged | 520 ms | OK | 3 files and SHA256SUMS in /home/octofleet-push/octofleet-stage |
+| 09:21:31 | Installer ran | 46 s | OK | exit code 0 |
+| 09:22:35 | Agent online | 64 s | OK | the agent checked in |
+| 09:22:35 | Succeeded | - | OK | the agent checked in |
+
+Nothing went wrong here - the job waited 18 minutes for someone to compare the fingerprint with the target and
+approve it. The bell and the Tasks page list waiting jobs; a job that is never approved ends after seven days as
+*Expired*.
+
+**Example: sudo refuses** (the sudoers line is missing on the target):
+
+| Time | Step | Duration | Result | Detail |
+|---|---|---|---|---|
+| 10:05:02 | Queued | - | OK | SSH to srv-02.example.com with the account Linux install |
+| 10:05:05 | Scope checked | 2 ms | OK | in scope, connecting to 192.0.2.22 |
+| 10:05:05 | Connected - host key read | 35 ms | OK | 192.0.2.22 presented SHA256:k9P...a1 |
+| 10:05:05 | Host key decision | 5 ms | OK | via known_hosts |
+| 10:05:06 | Logged in | 290 ms | OK | logged in at 192.0.2.22 |
+| 10:05:06 | Files staged | 480 ms | OK | 3 files and SHA256SUMS in /home/octofleet-push/octofleet-stage |
+| 10:05:07 | Installer ran | 120 ms | Failed | SSH installation failed with exit code 1: sudo: a password is required - the account needs root or the sudoers line for /home/octofleet-push/octofleet-stage/install.sh |
+| 10:05:07 | Retried | - | Retry | next attempt in an hour: SSH installation failed with exit code 1: ... |
+
+The installer output shows the same line (`sudo: a password is required`). Add the sudoers line from the account's
+commands (Settings -> Discovery -> Installation accounts) on the target, then **Retry now** - the next attempt
+starts at once.
+
+##### The diagnostics file
+
+`client-push-<job id>.json`, sections in this order:
+
+- `job` - ids, target (FQDN, host name, address), transport, status, step, attempts, error, times, and the
+  account: name, UUID, kind, login type, scope, *Remove access after install*, trust on first use. Not its user
+  name, never its password or key.
+- `hostKey` - the fingerprint received, the pinned key (fingerprint, approved when, how: *by hand*, *known_hosts*,
+  *host CA ...*, *SSHFP ...*, *first use*) and every host key decision of the timeline.
+- `timeline` - all steps as in Details.
+- `installer` - exit code and output of the latest attempt.
+- `versions` - the server version (when `OCTOFLEET_VERSION` is set), the Linux agent version this server
+  offers (`linux-agent/agent.sh`), the paramiko version.
+- `logs` - this backend process's log lines of the job (it keeps the last 5000 lines of all jobs since it
+  started) and the command for the rest.
+
+#### 2. The backend log
+
+Each job step is one line of the logger `client_push`; a failed step is a WARNING:
+
+```text
+2026-12-17T10:05:07+0000 WARNING [Api] client_push: job=6f1c2d3e-0000-4000-8000-000000000002 attempt=1 target=srv-02.example.com account="Linux install" step=installed result=failed ms=120 reason="SSH installation failed with exit code 1: sudo: a password is required - ..."
+2026-12-17T10:05:07+0000 INFO [Api] client_push: job=6f1c2d3e-0000-4000-8000-000000000002 attempt=1 target=srv-02.example.com account="Linux install" step=retried result=retry ms=- reason="next attempt in an hour: ..."
+```
+
+The SSH library's lines of a job carry the job id too. When sshd closes the connection before its greeting - after
+failed logins from this server's address (OpenSSH 9.8+ `PerSourcePenalties`) or because of `MaxStartups` - it is
+one warning, not an error with a traceback:
+
+```text
+2026-12-17T10:31:12+0000 WARNING [Api] paramiko.transport.client_push: job=6f1c2d3e-0000-4000-8000-000000000003 SSH connection ended: Exception (client): Error reading SSH protocol banner - the target closed the connection before the SSH greeting (sshd PerSourcePenalties after failed logins, or MaxStartups) (traceback left out)
+```
+
+Lines of an account **Test** are tagged `job=account-test`. No line contains a password, key, token, enrollment
+token or user name - accounts appear by their name.
+
+All push lines of the backend, without query strings or anything that looks like a token (in case a line from
+another part of the backend matches too):
+
+```sh
+docker logs <backend container> 2>&1 | grep 'client_push' \
+  | sed -E 's/\?[^ "]*//g; s/((token|secret|password|api[_-]?key)[=:] *)[^ ",&]+/\1***/Ig'
+```
+
+One job: `grep 'job=<job id>'` instead of `grep 'client_push'`. The job id is in the address of the job's
+diagnostics file and in the audit log (resource id of `client_push.*` entries).
+
+#### 3. The audit log
+
+Admin -> Audit, filter **Action** (a part of the action is enough: `client_push` finds every push entry,
+`/audit?action=client_push`, `discovery_credential` the account Tests and uses; one job: its id as **Resource ID**):
+
+| Action | Tells you |
+|---|---|
+| `client_push.queue` | who queued which host with which account (name and UUID) |
+| `discovery_credential.test` | every account Test - ok, or the reason it failed |
+| `discovery_credential.use` | every job that logged in with an account |
+| `client_push.trust_host_key`, `client_push.host_key_refused`, `client_push.host_key_expired` | how host keys were decided |
+| `client_push.job_succeeded`, `client_push.job_failed`, `client_push.job_expired`, `client_push.job_cancelled` | how each job ended, with the reason |
+| `client_push.access_removed`, `client_push.access_removal_failed` | whether the account's key line was removed after the install |
+| `client_push.retry_now`, `client_push.diagnostics` | who retried a job, who downloaded its diagnostics |
+
+#### 4. The target
+
+- **The installer** - its output is on the job (Details); it is not written to a file on the target.
+- **The agent** - after the install: `journalctl -u octofleet-agent` and `/var/log/octofleet-agent/*.log`
+  (one log per component). An agent that is installed but never checks in usually cannot reach the server
+  address the job used (in the job's diagnostics) or its enrollment was not approved.
+- **sshd** - `journalctl -u ssh` (Debian, Ubuntu) or `journalctl -u sshd` (RHEL family, SUSE), or
+  `/var/log/auth.log` / `/var/log/secure`:
+  - *Connection from 192.0.2.4 port ...* - the address the target sees for this server: what the key line's
+    `from=` has to allow;
+  - *Authentication refused* / *key not in authorized_keys* - the key line is missing or was removed after an
+    install;
+  - *drop connection #... from [192.0.2.4]:... penalty: ...* - OpenSSH 9.8+ `PerSourcePenalties`: sshd refuses
+    this server's address for a while after failed logins. Wait, fix the failed logins (wrong account, missing
+    key line), and push again; to lift it at once restart sshd on the target, or exempt the server's address
+    with `PerSourcePenaltyExemptList` in `sshd_config`.
 
 ## 5. Hands-on lab
 

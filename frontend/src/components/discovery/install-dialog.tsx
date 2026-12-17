@@ -26,7 +26,8 @@ type Precheck = { hosts: Check[] };
 type Queued = { queued: { hostId: string; jobId: string }[]; skipped: { hostId: string; text: string }[] };
 
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
-const PROBLEMS = ["outside_scope", "unresolved", "has_agent", "active_job", "windows", "no_address", "wrong_kind", "not_found"];
+const PROBLEMS = ["outside_scope", "unresolved", "has_agent", "active_job", "windows", "no_address", "wrong_kind", "not_found",
+  "disabled", "cluster", "not_seen"];
 
 /**
  * Install agent - for one device and for the devices chosen in the list alike: which host (name, IP, MAC) or how

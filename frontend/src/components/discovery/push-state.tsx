@@ -124,9 +124,11 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
         <Button size="sm" onClick={() => setApproving(true)} data-testid="push-approve-host-key">{t("discovery.trustHostKey")}</Button>}
       {refused && !stateOnly && <Link className="block underline hover:text-foreground" data-testid="push-check-host-keys"
         href={checkHostKeysHref(target)}>{d("push.checkHostKeys")}</Link>}
-      {canPush && !stateOnly && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" && !refused &&
+      {job.account_gone && (job.status === "failed" || job.status === "retry") && <div data-testid="push-account-gone">
+        <StateText tone="warn">{d("push.accountGone")}</StateText></div>}
+      {canPush && !stateOnly && retryable(job) &&
         <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
-      {canPush && OPEN_PUSH_STATES.includes(job.status) &&
+      {canPush && !stateOnly && OPEN_PUSH_STATES.includes(job.status) &&
         <Button size="sm" variant="outline" onClick={() => void cancel(job.id, target)} data-testid="push-cancel">
           {d("push.cancel.action")}</Button>}
       {cancelDialog}

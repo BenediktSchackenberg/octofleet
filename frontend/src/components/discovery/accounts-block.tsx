@@ -16,6 +16,7 @@ import { NoCaDocsLink } from "./dc-messages";
 import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
 import { HostKeyDialog, approveForTest } from "./host-key-approval";
 import { InstallWaysHint } from "./install-ways";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
@@ -153,6 +154,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const canSave = name.trim() && username.trim() && (editing || password || !isAd) && (!importing || privateKey.trim());
   return (
     <div data-testid={`discovery-${newKind}-accounts`}>
+      {confirmDialog}
       {!(bare && addRef) && <div className="flex flex-wrap items-center justify-between gap-2">
         {bare ? <span /> : <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>}
         {canEdit && <Button size="sm" onClick={openAdd} data-testid={`discovery-${newKind}-account-add`}>

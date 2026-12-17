@@ -211,13 +211,19 @@ class HostChoice(BaseModel):
 
 async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
     """What Install agent would meet on each host with this account, before anything starts: the problems that
-    refuse it (outside the scope, an agent, an open install, Windows, no address, not in the list), the address it
+    refuse it (outside the scope, an agent, an open install, a disabled computer account, a cluster name, not seen
+    recently, Windows, no address, not in the list), the address it
     connects to, and its SSH host key - known (pinned, an imported line, a host CA), trusted on first use by the
     account, or to be approved by hand (the install waits). A name that does not resolve now is queued like a single
     install: each attempt resolves it again. Set-based reads; DNS only for a name without a known address."""
     ids = list(dict.fromkeys(host_ids))
     hosts = {row["id"]: row for row in await conn.fetch(
-        "SELECT id, hostname, fqdn, ip, ou, os_name FROM discovery_hosts WHERE id = ANY($1::uuid[]) AND NOT ignored", ids)}
+        "SELECT id, hostname, fqdn, ip, ou, os_name, disabled, kind, source, misses FROM discovery_hosts "
+        "WHERE id = ANY($1::uuid[]) AND NOT ignored", ids)}
+    misses = (await discovery_misses.load_settings(conn))["misses"]
+
+    def not_seen(host) -> bool:  # discovery_misses.not_seen, with the settings read once
+        return bool(host["misses"]) and host["misses"] >= (1 if host["source"] == "neighbor" else misses)
     agents = {row["host_id"]: row for row in await conn.fetch(AGENT_OF_HOSTS, ids, False)}
     active = {row["host_id"] for row in await conn.fetch(
         f"SELECT DISTINCT host_id FROM client_push_jobs WHERE host_id = ANY($1::uuid[]) AND status IN {push_log.OPEN_STATES}", ids)}
@@ -234,7 +240,8 @@ async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
         "SELECT hostname FROM client_push_host_keys WHERE hostname = ANY($1::text[])", names)}
     entries = await known_entries(conn)
     checkable = [i for i in ids if i in hosts and i not in agents and i not in active and targets[i]
-                 and "windows" not in (hosts[i]["os_name"] or "").lower()]
+                 and "windows" not in (hosts[i]["os_name"] or "").lower() and not hosts[i]["disabled"]
+                 and hosts[i]["kind"] != "cluster" and not not_seen(hosts[i])]
     addresses = await asyncio.gather(*(push_scope.resolve(None, targets[i], [hosts[i]["ip"], *known.get(targets[i].lower(), [])])
                                        for i in checkable))
     resolved = dict(zip(checkable, addresses))
@@ -250,6 +257,13 @@ async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
         elif host_id in agents:
             info = has_agent(targets[host_id], agents[host_id])
             problems.append({"code": "has_agent", "text": info["message"], "node": info["node"]})
+        elif host["disabled"]:
+            problems.append({"code": "disabled", "text": "The computer account is disabled in AD: no agent to install"})
+        elif host["kind"] == "cluster":
+            problems.append({"code": "cluster", "text": "A failover cluster name (CNO/VCO): install the agent on the "
+                                                        "cluster's nodes instead"})
+        elif not_seen(host):
+            problems.append({"code": "not_seen", "text": "The device was not seen recently: check that it still exists first"})
         elif "windows" in (host["os_name"] or "").lower():
             problems.append({"code": "windows", "text": WINDOWS_PUSH_OFF})
         elif not targets[host_id]:
@@ -288,7 +302,7 @@ async def install_credential(conn, credential_id: UUID):
 
 @router.post("/client-push/precheck")
 async def precheck(body: HostChoice, db: asyncpg.Pool = Depends(get_db),
-                   _user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                   _user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Install agent's dialog: what the install would meet on each chosen host with this account - nothing starts"""
     async with db.acquire() as conn:
         return {"hosts": await check_hosts(conn, body.hostIds, await install_credential(conn, body.credentialId))}
@@ -296,7 +310,7 @@ async def precheck(body: HostChoice, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/bulk", status_code=202)
 async def queue_bulk(body: HostChoice, request: Request, db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                     user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Install agent on the devices chosen in the list, with one account: the hosts the pre-check passes are queued
     (each audited as client_push.queue, like a single install, plus one client_push.bulk entry with the counts), the
     others are skipped with their reason. Checked again here, in the transaction that queues."""
@@ -353,8 +367,9 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
                     )
                 )
             ) LIMIT 1
-        """, host_id, body.reinstall):
-            raise HTTPException(409, "Host already has an agent")
+        """, host_id, body.reinstall)
+        if node:
+            raise HTTPException(409, has_agent(host["fqdn"] or host["ip"] or host["hostname"], node))
         if host["disabled"]:
             raise HTTPException(409, "The computer account is disabled in AD: no agent to install")
         if host["kind"] == "cluster":
@@ -504,7 +519,7 @@ async def job_facts(conn, job_id: UUID) -> dict:
 
 @router.get("/client-push/jobs/{job_id}")
 async def job_detail(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                     _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                     _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """One job: its state, account, and the timeline of its attempts (read only here, never for a list)"""
     async with db.acquire() as conn:
         return await job_facts(conn, job_id)
@@ -512,7 +527,7 @@ async def job_detail(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.get("/client-push/jobs/{job_id}/diagnostics")
 async def job_diagnostics(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                          user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                          user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """One job's diagnostics as a JSON file to download (audited as a read: client_push.diagnostics)"""
     async with db.acquire() as conn:
         data = await diagnostics_of(conn, job_id)
@@ -531,7 +546,7 @@ def trust_changed_sql(job: str = "j") -> str:
 
 @router.post("/client-push/jobs/{job_id}/cancel")
 async def cancel_job(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                     user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Cancel an open install - queued, waiting for a retry or a host key approval, running, or waiting for the agent
     (a wrong host, a wrong account): it stops, its enrollment token is revoked, audited (client_push.job_cancelled)."""
     async with db.acquire() as conn, conn.transaction():

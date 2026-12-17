@@ -543,6 +543,10 @@ async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_
         auth = account["auth"]
         if auth == "imported" and not user.has_permission("discovery:push"):
             raise HTTPException(403, "Permission denied: discovery:push")
+        # its open installs end with it: a job left waiting for a host key would offer Approve for an account that is
+        # gone (credential_id is SET NULL), so they are cancelled - with their tokens, each audited
+        cancelled = await push_log.cancel_jobs(conn, "credential_id = $1", [credential_id],
+                                               "Cancelled: its installation account was deleted", user.id)
         await conn.execute("DELETE FROM discovery_credentials WHERE id = $1", credential_id)
         # which account it was (by its name: the id alone names nothing once it is gone) and what its deletion ended
         await log_audit(conn, user.id, "discovery_credential.delete", "discovery_credential", str(credential_id),
@@ -553,7 +557,7 @@ async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_
 
 @router.get("/discovery/credentials/{credential_id}/open-jobs")
 async def credential_open_jobs(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                               _user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                               _user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """How many open installs use the account: Delete names them before it cancels them"""
     async with db.acquire() as conn:
         count = await conn.fetchval(f"SELECT count(*) FROM client_push_jobs WHERE credential_id = $1 "

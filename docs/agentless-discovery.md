@@ -187,14 +187,23 @@ names (CNO/VCO) offer no install.
     needs action again. **Cancel request** revokes the token.
   - **Linux and other installable kinds - Install agent** (client push, `discovery:push`) queues an installation
     with an SSH installation account. It never starts on the first click: the accounts are read again (one added
-    or deleted since the page opened is there or gone), the row says *Installs the agent on srv-01.example.com as
-    Linux install (octo-install).* - with several accounts after you pick one - and only **Install** starts it.
+    or deleted since the page opened is there or gone) and a dialog names the host (name, IP and MAC) and the
+    account (name, user and scope), and says *Installs the agent on srv-01.example.com as Linux install
+    (octo-install).* Before anything starts the server checks the host with that account (`POST
+    /client-push/precheck {hostIds, credentialId}`, nothing is queued): outside the account's scope, an agent on the
+    device already (the node linked), an open install, Windows, a disabled computer account, a cluster name, a device
+    not seen recently - each refuses it, in words - and whether the SSH host key is known (pinned, an imported line
+    or a host CA), trusted on first use by the account, or must be approved (*the install waits until you approve
+    it*). A name that does not resolve now is a warning: each attempt resolves it again. Only **Install** starts
+    it; Cancel starts nothing.
     Without an account the row says what push needs (an SSH login that can run `sudo -n`, port 22, `curl`, `jq`,
     `bc`; see [What the installation account needs](#what-the-installation-account-needs)). The row shows the
     installation's state, step, attempt and error above its actions, and **one** action for that state: **Approve
     host key** (the dialog that checks the fingerprint) while it waits for one; after a failure **Retry now** - or, after a refused host key, **Check host
     keys** (Trusted host keys, filtered to the host) until a host key decision changed; **Install with another
-    account** is then in **...**. See the [client push guide](client-push-guide.md) for every message and what to do.
+    account** is then in **...**. An open install (queued, waiting or running) has **Cancel install** in **...**; a
+    cancelled one, or a failed one whose installation account was deleted, has **Install agent** instead of
+    **Retry now**. See the [client push guide](client-push-guide.md) for every message and what to do.
   - **Network and other devices** (switch, printer, storage, appliance, BMC, hypervisor) - **Keep as unmanaged
     device** (`discovery:manage`): out of **Needs action**, in the **Unmanaged** view; **Undo** takes it back.
   - **Unknown - Set kind** opens a classification rule from the row's evidence, with a preview of how many
@@ -202,6 +211,9 @@ names (CNO/VCO) offer no install.
   - **Bulk**: choose rows with the checkboxes (a page at a time), then **Set kind** (by hand for these rows: it
     wins over every rule, *Let the rules decide* gives it back), **Keep as unmanaged device**, **Ignore** or
     **Export CSV** of the chosen rows. Up to 500 rows per action, one statement and one audit entry each.
+    **Install agent** on the chosen rows opens the same dialog with the host count: the pre-check per host, *12 of
+    14 can be installed. 2 outside the account's scope.*, and **Install on 12** queues those (at most 200 per
+    request, `POST /client-push/bulk`).
   - A PXE row has **Provision** instead. Disabled computer accounts and cluster names offer no install.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.
@@ -931,7 +943,7 @@ host*). A host that already has an agent is named in the form - *192.0.2.96 alre
 linked by its id (the API answers 409 with `{"code": "has_agent", "message", "target", "node": {"id", "hostname"}}`);
 other refusals (scope, an active job) are shown there too, in the API's words. An
 administrator can request **Retry now** for a failed or delayed job; this revokes its previous enrollment token and
-starts a fresh seven-day window. **Cancel install** (`POST /client-push/jobs/{id}/cancel`, `nodes:push`) stops an
+starts a fresh seven-day window. **Cancel install** (`POST /client-push/jobs/{id}/cancel`, `discovery:push`) stops an
 open install - queued, waiting for a retry or a host key approval, running, or waiting for its agent (a wrong host,
 a wrong account): asked in the app's dialog naming the host, the job becomes *Cancelled*, its one-use enrollment token
 is revoked (an installer still running cannot enroll with it), and a run already under way does not change it back.
@@ -1137,7 +1149,9 @@ reads one table, sorted by its indexes.
   hosts and who had trusted the key are kept for the record only (the search finds the entry by them); the entry
   still names `*`, the record never makes the key match a host.
 
-Both work on one row or on the rows chosen (at most 500 at a time) after a confirm that names the count. They need
+Both work on one entry or on the entries chosen (at most 500 at a time) after a confirm in an Octofleet dialog (not
+the browser's) that names each host with its aliases and the fingerprint, and says what happens; for Revoke the button
+is red and Cancel has the focus. They need
 `discovery:push` (reading the list needs `discovery:read`) and are audited as `client_push.forget_host_key` and
 `client_push.revoke_host_key` with the hosts and fingerprints.
 
@@ -1287,7 +1301,7 @@ values of token, secret, password and API key options and fields. A failed insta
 the installer's line that says why.
 
 **Diagnostics.** **Download diagnostics** in the job's detail (`GET /api/v1/client-push/jobs/{id}/diagnostics`,
-`nodes:read`, audited as `client_push.diagnostics`) saves one JSON file: the job's facts (ids, target, transport,
+`discovery:read`, audited as `client_push.diagnostics`) saves one JSON file: the job's facts (ids, target, transport,
 status, attempts, the account's name, kind, login type and scope - not its user name), the timeline, the installer
 output, the host key received, the host key decision **at this job** (`hostKey.atThisJob`: from its timeline, else
 from the reason it was stopped with; "not recorded" for a job older than the timeline) apart from the trusted entry
@@ -1295,10 +1309,8 @@ from the reason it was stopped with; "not recorded" for a job older than the tim
 revoked one stopped the job must not read as the job's decision), every host key decision, the
 server version (`OCTOFLEET_VERSION`, baked into the backend image at build - docs/UPGRADING.md), the Linux agent version this server offers and the paramiko version,
 and this backend process's log lines of the job (the last 5000 lines of all jobs since the backend started; older
-ones are in the container log - the file names the command: `docker logs <OCTOFLEET_CONTAINER_NAME>`, the container
-id, or the systemd unit, docs/CONFIGURATION.md). A finished job has no `next_attempt_at`; `fqdnNote` explains an
-empty `fqdn` (discovery knows no DNS name for the device). No password, key, token or enrollment token: the file is masked once more as a
-whole. `GET /api/v1/client-push/jobs/{id}` (`nodes:read`) answers the detail as JSON.
+ones are in the container log). No password, key, token or enrollment token: the file is masked once more as a
+whole. `GET /api/v1/client-push/jobs/{id}` (`discovery:read`) answers the detail as JSON.
 
 **Log lines.** Each step is one line of the logger `client_push` - INFO, WARNING when the step failed:
 

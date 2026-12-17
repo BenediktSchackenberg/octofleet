@@ -90,8 +90,11 @@ export function RowDecisions({ rowId, install, unmanaged, kindSet, canPush, canW
   </>;
 }
 
-/** The rows chosen on the page: one decision for all of them, or their CSV */
-export function BulkBar({ keys, onClear, onDone }: { keys: string[]; onClear: () => void; onDone: () => void }) {
+/** The rows chosen on the page: one decision for all of them, their CSV, or Install agent on them (the install dialog
+ * with the host count and the pre-check per host; only devices from discovery, not PXE rows) */
+export function BulkBar({ keys, onClear, onDone, onInstall }: {
+  keys: string[]; onClear: () => void; onDone: () => void; onInstall?: () => void;
+}) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.actions.${key}`, vars);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +117,8 @@ export function BulkBar({ keys, onClear, onDone }: { keys: string[]; onClear: ()
       <Button size="sm" variant="outline" onClick={() => void run("unmanaged")}>{d("keepUnmanaged")}</Button>
       <Button size="sm" variant="outline" onClick={() => void run("ignore")}>{t("discovered.ignore")}</Button>
       <Button size="sm" variant="outline" onClick={() => void exportRows()}>{t("discovered.export")}</Button>
+      {onInstall && <Button size="sm" variant="outline" disabled={!keys.some((key) => key.startsWith("host:"))} onClick={onInstall}
+        data-testid="discovered-bulk-install">{t("discovered.install")}</Button>}
       <button type="button" className="text-muted-foreground underline hover:text-foreground" onClick={onClear}>{d("clearChoice")}</button>
       {error && <span role="alert"><StateText tone="bad">{t("discovered.exportFailed", { error })}</StateText></span>}
     </div>
