@@ -31,8 +31,9 @@ Every method keeps rows of its own; the list joins the rows of one device by sta
 
 The device's row is led by the strongest source - **AD > manual > neighbor > probe > PXE** - and lists the others
 as *Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:21* (a member ignored on its own says *ignored there*). The
-list, its total, the filters, the search (a member's whole MAC or address finds the device) and the CSV all read
-this one definition. **Ignore** and **Restore** act on the device: every member, PXE rows of its MACs included.
+list, its total, the filters, the search and the CSV all read this one definition. The search finds the device's row
+when any member matches - its name, FQDN, PTR name, address or MAC, or a part of one - so a device led by a nameless
+manual row is still found by the name a neighbor or probe saw (one set-based pass per search). **Ignore** and **Restore** act on the device: every member, PXE rows of its MACs included.
 The install state is the newest job of any member, and below it the earlier jobs: *Installed 16.12.2026 21:05 -
 agent removed 17.12.2026 (node deleted)* - the node an installation ended in is kept with the job, and the node's
 deletion or uninstall in the audit log names when. Each join is one indexed lookup per row (MAC, address, FQDN,
@@ -465,7 +466,9 @@ process; failed jobs retry hourly for up to seven days. Each installation's stat
 its row in **Fleet → Discovered**, in **Settings → Discovery → Client push → Agent installations** and on the
 **Jobs** page (*Agent installations*; they target a device without an agent, so they are not in the job counts).
 Under **Agent installations** you can also enter a hostname or IPv4 address with an installation account to
-queue a manual target; the same account scope and known-agent checks apply.
+queue a manual target; the same account scope and known-agent checks apply. An address another method already saw
+joins that device's row and takes the name that row knows (host name, else FQDN or PTR name) - only as its name: the
+installation still connects to the address entered.
 An administrator can request **Retry now** for a failed or delayed job; this revokes its
 previous enrollment token and starts a fresh seven-day window.
 

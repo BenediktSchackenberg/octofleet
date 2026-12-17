@@ -144,19 +144,36 @@ PUSH_OF = """(
       FROM client_push_jobs j WHERE j.host_id = ANY(r.member_ids) ORDER BY j.created_at DESC LIMIT 1)"""
 
 
-# A search for a whole MAC or address also finds the device whose member has it (one indexed lookup per row, only
-# when the search is one): the lead row lists the device, a member's MAC or address must find it too
-MEMBER_SEARCH = """(r.origin = 'host' AND (
-    (@search_full_mac <> '' AND EXISTS (SELECT 1 FROM discovery_hosts x WHERE x.mac = @search_full_mac AND x.id <> r.id
-        AND ((r.ip IS NOT NULL AND x.ip = r.ip AND (r.mac IS NULL OR r.mac = x.mac))
-             OR (r.fqdn IS NOT NULL AND (lower(x.fqdn) = lower(r.fqdn) OR lower(x.details->'ptr'->>'name') = lower(r.fqdn))))))
-    OR (@search_full_ip <> '' AND EXISTS (SELECT 1 FROM discovery_hosts x WHERE x.ip = @search_full_ip AND x.id <> r.id
-        AND ((r.mac IS NOT NULL AND x.mac = r.mac)
-             OR (r.fqdn IS NOT NULL AND (lower(x.fqdn) = lower(r.fqdn) OR lower(x.details->'ptr'->>'name') = lower(r.fqdn))))))))"""
+# A search finds the device's row when ANY member matches it - a name, an FQDN, a PTR name, an address or a MAC (part
+# of one), as the lead's own columns are searched: the lead of a merged row may be a nameless manual or probe row whose
+# name only a member knows. Set-based, once per query (an uncorrelated IN is one hashed subplan): the rows the search
+# matches, and the rows of the same devices - two steps by the keys above, one hash join per key and step (members are
+# at most two steps from their lead, and the keys work both ways).
+def _step(found: str) -> str:
+    def part(match: str) -> str:
+        return f"SELECT x.id FROM {found} f JOIN discovery_hosts m ON m.id = f.id JOIN discovery_hosts x ON {match}"
+    return " UNION ".join([
+        part("x.mac = m.mac"),
+        part(f"x.ip = m.ip AND {no_contradiction('x', 'm')} AND {near('x', 'm')}"),
+        part(f"lower(x.fqdn) = lower(m.fqdn) AND {no_contradiction('x', 'm')}"),
+        part(f"lower(x.details->'ptr'->>'name') = lower(m.fqdn) AND {no_contradiction('x', 'm')}"),
+        part(f"lower(x.fqdn) = lower(m.details->'ptr'->>'name') AND {no_contradiction('x', 'm')}"),
+    ])
+
+
+SEARCH_HIT = """(x.hostname ILIKE '%' || @search || '%' OR x.fqdn ILIKE '%' || @search || '%'
+                 OR x.ip ILIKE '%' || @search || '%' OR x.details->'ptr'->>'name' ILIKE '%' || @search || '%'
+                 OR (@search_mac <> '' AND x.mac LIKE '%' || @search_mac || '%'))"""
+MEMBER_SEARCH = f"""(r.origin = 'host' AND r.id IN (
+    WITH hit0 AS MATERIALIZED (SELECT x.id FROM discovery_hosts x WHERE {SEARCH_HIT}),
+         hit1 AS MATERIALIZED ({_step("hit0")}),
+         hit2 AS MATERIALIZED ({_step("hit1")})
+    SELECT id FROM hit1 UNION SELECT id FROM hit2))"""
 
 
 def search_values(search: str | None) -> dict:
-    """The whole MAC (aabbccddeeff) or IP address a search names, else empty"""
+    """The whole MAC (aabbccddeeff) or IP address a search names, else empty (kept for callers: MEMBER_SEARCH matches
+    parts as the lead's columns do)"""
     import ipaddress
     import re
     text = (search or "").strip()
@@ -172,6 +189,19 @@ def search_values(search: str | None) -> dict:
 async def ensure_schema(conn) -> None:
     for statement in SCHEMA:
         await conn.execute(statement)
+
+
+async def name_at(conn, ip: str | None) -> str | None:
+    """The name another method knows for the device at `ip` (the row a new manual row at that address joins): its
+    host name, else its FQDN or PTR name - of the highest-ranked such row seen within IP_WINDOW_DAYS"""
+    if not ip:
+        return None
+    return await conn.fetchval(f"""
+        SELECT COALESCE(h.hostname, h.fqdn, h.details->'ptr'->>'name') FROM discovery_hosts h
+         WHERE h.ip = $1 AND h.source <> 'manual'
+           AND COALESCE(h.hostname, h.fqdn, h.details->'ptr'->>'name') IS NOT NULL
+           AND h.last_seen > now() - interval '{IP_WINDOW_DAYS} days'
+         ORDER BY {rank('h')}, h.last_seen DESC LIMIT 1""", ip)
 
 
 async def group_of(conn, host_id) -> list:

@@ -109,6 +109,33 @@ class DeviceRows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["id"] for r in found["rows"]], [str(manual)])
         self.assertEqual([r["source"] for r in (await self.listing(search="10.0.0.23"))["rows"]], ["neighbor"])
 
+    async def test_a_search_finds_the_device_by_any_member_and_a_manual_row_takes_its_name(self):
+        # Install on (host) by address, where a neighbor and a probe already saw the device by name: the nameless
+        # manual row leads, the search by the name (or a part of it, or of the member's MAC) still finds the row
+        await self.host("neighbor", "02a700000041", None, None, "02a700000041", "10.0.0.41", ptr="mon-01.example.com")
+        await self.host("probe", "10.0.0.41", "mon-01", None, None, "10.0.0.41")
+        manual = await self.host("manual", "10.0.0.41", None, None, None, "10.0.0.41")
+        await self.host("neighbor", "02a700000042", "srv-other", None, "02a700000042", "10.0.0.42")
+        for search in ("mon-01", "MON-01.example", "a7:00:00:00:41", "10.0.0.41"):
+            found = await self.listing(search=search)
+            self.assertEqual([r["id"] for r in found["rows"]], [str(manual)], search)
+            self.assertEqual(found["total"], 1, search)
+        self.assertEqual([r["hostname"] for r in (await self.listing(search="srv-other"))["rows"]], ["srv-other"])
+        self.assertEqual((await self.listing(search="no-such-host"))["total"], 0)
+        # a device two steps from its lead (probe -> neighbor by address -> AD by its PTR name = FQDN) is found by
+        # the probe row's name too
+        ad = await self.host("ad", "srv-43", "SRV-43", "srv-43.example.com", None, None)
+        await self.host("neighbor", "02a700000043", None, None, "02a700000043", "10.0.0.43", ptr="srv-43.example.com")
+        await self.host("probe", "10.0.0.43", "probe-name-43", None, None, "10.0.0.43")
+        self.assertEqual([r["id"] for r in (await self.listing(search="probe-name-43"))["rows"]], [str(ad)])
+        # the name a new manual row at an address takes: the best-ranked named row there (probe's host name over the
+        # neighbor's PTR name: neighbor ranks higher, so its PTR name)
+        import discovered_merge
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await discovered_merge.name_at(conn, "10.0.0.41"), "mon-01.example.com")
+            self.assertIsNone(await discovered_merge.name_at(conn, "10.0.0.99"))
+            self.assertIsNone(await discovered_merge.name_at(conn, None))
+
     async def test_ignoring_the_device_ignores_every_member_and_history_shows_each(self):
         lead = await self.host("manual", "srv-05", "srv-05", "srv-05.example.com", None, "10.0.0.25")
         member = await self.host("neighbor", "02a700000025", None, None, "02a700000025", "10.0.0.25")

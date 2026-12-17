@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import agentless_discovery
+import discovered_merge
 import discovery_trust
 import enrollment_tokens
 from auth import CurrentUser, require_user_permission
@@ -130,13 +131,18 @@ async def queue_manual_push(body: ManualPush, request: Request,
         ip = None
         hostname = target
     async with db.acquire() as conn, conn.transaction():
+        # an address that another method already saw: the manual row joins that device (discovered_merge) and leads
+        # it - it takes the name that row knows (host name, else FQDN or PTR name), so the device keeps its name and
+        # a search by it still finds the row. Only as its display name: the push still connects to the address typed.
+        name = None if hostname else await discovered_merge.name_at(conn, ip)
         host_id = await conn.fetchval("""
             INSERT INTO discovery_hosts (identity_key, source, hostname, fqdn, ip, os_name)
-            VALUES ($1, 'manual', $2, $2, $3, $4)
-            ON CONFLICT (identity_key) DO UPDATE SET last_seen = now()
+            VALUES ($1, 'manual', COALESCE($2, $5), $2, $3, $4)
+            ON CONFLICT (identity_key) DO UPDATE SET last_seen = now(),
+                hostname = COALESCE(discovery_hosts.hostname, EXCLUDED.hostname)
             RETURNING id
         """, "manual:" + target, hostname, ip,
-            "Linux" if body.transport == "ssh" else "Windows")
+            "Linux" if body.transport == "ssh" else "Windows", name)
         await log_audit(conn, user.id, "client_push.manual_target", "discovery_host", str(host_id),
                         {"target": target, "transport": body.transport})
     return await queue_push(host_id, PushCreate(credentialId=body.credentialId,
