@@ -1,10 +1,12 @@
-"""Cancel install - a queued, waiting or running install stops, also when its account is deleted - against PostgreSQL. TEST_DATABASE_URL must permit CREATE DATABASE."""
+"""Cancel install - a queued, waiting or running install stops, also when its account is deleted; no Retry
+now for a cancelled job or one whose account is gone - against PostgreSQL. TEST_DATABASE_URL must permit CREATE DATABASE."""
 import uuid
 
 from fastapi import HTTPException
 
 import agentless_discovery
 import client_push
+import discovered_merge
 import tests.test_push_log_db as base
 
 
@@ -46,7 +48,7 @@ class Cancel(base.Timeline):
         self.assertIn("Cancelled by admin", audit)
         self.assertEqual((await self.steps(job))[-1][1:], ("cancelled", "cancelled"))
         # finished: no second cancel, no Retry now - a new install starts with Install agent
-        for call in (client_push.cancel_job,):
+        for call in (client_push.cancel_job, client_push.retry_now):
             with self.assertRaises(HTTPException) as refused:
                 await call(job, self.pool, self.user)
             self.assertEqual(refused.exception.status_code, 409)
@@ -77,3 +79,14 @@ class Cancel(base.Timeline):
         async with self.pool.acquire() as conn:
             self.assertIn('"cancelledJobs": 1', await conn.fetchval(
                 "SELECT details::text FROM audit_log WHERE action = 'discovery_credential.delete'"))
+        # its failed job offers Install agent (another account), not Retry: refused, and the list and the row say why
+        with self.assertRaises(HTTPException) as refused:
+            await client_push.retry_now(done, self.pool, self.user)
+        self.assertEqual(refused.exception.status_code, 409)
+        self.assertIn("another account", refused.exception.detail)
+        listed = {j["id"]: j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"]}
+        self.assertTrue(listed[str(done)]["account_gone"])
+        async with self.pool.acquire() as conn:
+            host = await conn.fetchval("SELECT host_id FROM client_push_jobs WHERE id = $1", done)
+            push = await conn.fetchval(f"SELECT {discovered_merge.PUSH_OF} FROM (SELECT ARRAY[$1::uuid] AS member_ids) r", host)
+        self.assertIn('"account_gone": true', push)

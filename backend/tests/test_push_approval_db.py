@@ -209,9 +209,12 @@ class Approval(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as conn:
             host = await conn.fetchval("""INSERT INTO discovery_hosts (identity_key, source, ip, last_seen)
                                           VALUES ('manual:192.0.2.61', 'manual', '192.0.2.61', now()) RETURNING id""")
-            job = await conn.fetchval("""INSERT INTO client_push_jobs (host_id, transport, server_url, status, step, error, updated_at)
-                VALUES ($1, 'ssh', 'https://octofleet.example.com', 'failed', 'host_key_mismatch', 'refused',
-                        now() - interval '1 minute') RETURNING id""", host)
+            account = await conn.fetchval("""INSERT INTO discovery_credentials (name, kind, username, secret)
+                                             VALUES ('Example', 'ssh', 'svc-octofleet', '\\x00') RETURNING id""")
+            job = await conn.fetchval("""INSERT INTO client_push_jobs (host_id, credential_id, transport, server_url, status, step,
+                                         error, updated_at)
+                VALUES ($1, $2, 'ssh', 'https://octofleet.example.com', 'failed', 'host_key_mismatch', 'refused',
+                        now() - interval '1 minute') RETURNING id""", host, account)
         listed = [j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"] if j["id"] == str(job)]
         self.assertIs(listed[0]["trust_changed"], False)
         with self.assertRaises(client_push.HTTPException) as refused:

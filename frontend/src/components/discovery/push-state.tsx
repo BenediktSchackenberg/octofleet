@@ -16,7 +16,9 @@ export type PushJob = { id: string; status: string; step: string; attempt: numbe
   /** after a host key refusal: whether a host key decision changed since (only then a retry can work) */
   trust_changed?: boolean | null;
   host_fingerprint: string | null; transport: string; updated_at?: string | null;
-  access_removal?: string | null; access_error?: string | null };
+  access_removal?: string | null; access_error?: string | null;
+  /** its installation account was deleted: the next step is Install agent with another account, not Retry */
+  account_gone?: boolean | null };
 
 const PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent", "succeeded", "failed", "cancelled"];
 /** An install that is not finished: it can be cancelled (client_push.cancel_job) */
@@ -27,10 +29,10 @@ const TONE: Record<string, "good" | "bad" | "warn" | undefined> = { succeeded: "
 /** A job in one of these states changes no more by itself */
 export const FINAL_PUSH_STATES = ["succeeded", "failed", "cancelled"];
 
-/** Retry now can work: failed or waiting for a retry, not Windows, not a refused key (until a decision changed) - a
- * cancelled job is installed again (Install agent) */
+/** Retry now can work: failed or waiting for a retry, not Windows, not a refused key (until a decision changed), and
+ * its account still there - a cancelled job or one whose account was deleted is installed again (Install agent) */
 export const retryable = (job: PushJob) => (job.status === "failed" || job.status === "retry") && job.transport !== "winrm"
-  && !(job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed);
+  && !(job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed) && !job.account_gone;
 
 /**
  * Cancel install - a queued install, one waiting for a retry or a host key approval, running, or waiting for its
@@ -109,6 +111,8 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
         <Button size="sm" onClick={() => setApproving(true)} data-testid="push-approve-host-key">{t("discovery.trustHostKey")}</Button>}
       {refused && <Link className="block underline hover:text-foreground" data-testid="push-check-host-keys"
         href={`${HOST_KEYS_HREF}${target ? `?search=${encodeURIComponent(target)}` : ""}`}>{d("push.checkHostKeys")}</Link>}
+      {job.account_gone && (job.status === "failed" || job.status === "retry") && <div data-testid="push-account-gone">
+        <StateText tone="warn">{d("push.accountGone")}</StateText></div>}
       {canPush && retryable(job) &&
         <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
       {canPush && OPEN_PUSH_STATES.includes(job.status) &&

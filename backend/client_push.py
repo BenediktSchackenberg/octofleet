@@ -238,7 +238,7 @@ async def list_jobs(db: asyncpg.Pool = Depends(get_db),
             SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, j.transport, j.status,
                    j.step, j.attempt, j.next_attempt_at, j.deadline_at, j.error,
                    j.host_fingerprint, j.created_at, j.updated_at, j.access_removal, j.access_error,
-                   {trust_changed_sql()} AS trust_changed
+                   {trust_changed_sql()} AS trust_changed, j.credential_id IS NULL AS account_gone
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
              ORDER BY j.created_at DESC LIMIT 200
         """)
@@ -360,6 +360,12 @@ async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
         if await conn.fetchval(f"SELECT {trust_changed_sql()} IS FALSE FROM client_push_jobs j WHERE j.id = $1", job_id):
             raise HTTPException(409, "The host key was refused and no host key decision changed since: check Trusted host "
                                      "keys (forget, revoke or import the right key) - a retry would only be refused again")
+        job = await conn.fetchrow("SELECT status, credential_id FROM client_push_jobs WHERE id = $1", job_id)
+        if job is not None and job["status"] == "cancelled":
+            raise HTTPException(409, "This install was cancelled: start a new one with Install agent")
+        if job is not None and job["credential_id"] is None:
+            raise HTTPException(409, "The installation account of this job was deleted: install again with another "
+                                     "account (Install agent)")
         row = await conn.fetchrow("""
             UPDATE client_push_jobs SET status = 'queued', step = 'queued', error = NULL,
                 next_attempt_at = now(), deadline_at = now() + interval '7 days',

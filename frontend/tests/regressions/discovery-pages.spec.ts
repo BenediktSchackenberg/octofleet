@@ -1549,3 +1549,26 @@ test('Cancel install: an open install is cancelled after the app confirm naming 
   await expect(state.getByTestId('push-cancel')).toHaveCount(0);
   await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
 });
+
+test('deleting an installation account names its open installs; a failed job whose account is gone offers no Retry', async ({ page }) => {
+  const orphan = { ...job, id: '00000000-0000-0000-0000-0000000000f5', status: 'failed', step: 'credential_missing',
+    error: 'Installation credential is missing', account_gone: true };
+  let deleted = false;
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [orphan] }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}/open-jobs`), (route) => json(route, { openJobs: 2 }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}`), (route) => {
+    deleted = route.request().method() === 'DELETE';
+    return json(route, { status: 'deleted', cancelledJobs: 2 });
+  });
+  await page.goto('/settings/discovery');
+  const state = page.getByTestId(`push-state-${orphan.id}`);
+  await expect(state.getByTestId('push-account-gone')).toHaveText(/installation account was deleted: install again with another account/);
+  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete Linux install' }).click();
+  const confirm = page.getByTestId('discovery-account-delete-confirm');
+  await expect(confirm).toContainText('Delete the account Linux install?');
+  await expect(confirm).toContainText('It cancels its 2 open installs');
+  await confirm.getByTestId('discovery-account-delete-confirm-confirm').click();
+  await expect.poll(() => deleted).toBe(true);
+});

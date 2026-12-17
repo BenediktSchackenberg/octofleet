@@ -8088,7 +8088,8 @@
         "titleNamed": "¿Cancelar la instalación en {target}?",
         "body": "Se detiene ahora: se descarta una aprobación de clave de host pendiente y se revoca su token de inscripción de un solo uso. Inicie una nueva con Instalar agente.",
         "confirm": "Cancelar instalación"
-      }
+      },
+      "accountGone": "Su cuenta de instalación se eliminó: instale de nuevo con otra cuenta (Instalar agente)."
     },
     "installations": "Instalaciones del agente",
     "installationsNote": "Cada instalación iniciada en Flota -> Descubiertos o en una dirección introducida aquí, con su estado. La página de trabajos también las muestra.",

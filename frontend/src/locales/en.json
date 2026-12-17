@@ -8088,7 +8088,8 @@
         "titleNamed": "Cancel the install on {target}?",
         "body": "It stops now: a waiting host key approval is dropped and its one-use enrollment token revoked. Start a new one with Install agent.",
         "confirm": "Cancel install"
-      }
+      },
+      "accountGone": "Its installation account was deleted: install again with another account (Install agent)."
     },
     "installations": "Agent installations",
     "installationsNote": "Every installation started in Fleet -> Discovered or on an address entered here, with its state. The Jobs page lists them too.",

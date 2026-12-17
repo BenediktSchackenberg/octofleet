@@ -147,6 +147,8 @@ PUSH_OF = """(
                               'error', j.error, 'host_fingerprint', j.host_fingerprint, 'transport', j.transport,
                               'updated_at', j.updated_at, 'host_id', j.host_id, 'access_removal', j.access_removal,
                               'access_error', j.access_error,
+                              -- its installation account was deleted: Install agent (another account), not Retry
+                              'account_gone', j.credential_id IS NULL,
                               'trust_changed', CASE WHEN j.step = 'host_key_mismatch' THEN EXISTS (
                                   SELECT 1 FROM audit_log a WHERE a.timestamp > j.updated_at
                                      AND a.action IN ('client_push.forget_host_key', 'client_push.revoke_host_key',

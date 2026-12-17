@@ -8088,7 +8088,8 @@
         "titleNamed": "Die Installation auf {target} abbrechen?",
         "body": "Sie stoppt sofort: eine wartende Hostschlüssel-Freigabe entfällt, ihr Einmal-Anmeldetoken wird widerrufen. Eine neue startet mit Agent installieren.",
         "confirm": "Installation abbrechen"
-      }
+      },
+      "accountGone": "Sein Installationskonto wurde gelöscht: mit einem anderen Konto neu installieren (Agent installieren)."
     },
     "installations": "Agent-Installationen",
     "installationsNote": "Jede Installation aus Fleet -> Entdeckt oder auf einer hier eingegebenen Adresse, mit ihrem Zustand. Die Jobs-Seite listet sie auch.",
