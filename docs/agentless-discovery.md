@@ -187,7 +187,7 @@ names (CNO/VCO) offer no install.
     Without an account the row says what push needs (an SSH login that can run `sudo -n`, port 22, `curl`, `jq`,
     `bc`; see [What the installation account needs](#what-the-installation-account-needs)). The row shows the
     installation's state, step, attempt and error above its actions, and **one** action for that state: **Approve
-    SSH host key** while it waits for one; after a failure **Retry now** - or, after a refused host key, **Check host
+    host key** (the dialog that checks the fingerprint) while it waits for one; after a failure **Retry now** - or, after a refused host key, **Check host
     keys** (Trusted host keys, filtered to the host) until a host key decision changed; **Install with another
     account** is then in **...**. See the [client push guide](client-push-guide.md) for every message and what to do.
   - **Network and other devices** (switch, printer, storage, appliance, BMC, hypervisor) - **Keep as unmanaged

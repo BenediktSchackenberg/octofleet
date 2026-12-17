@@ -8164,7 +8164,8 @@
         "install_timeout_retry": "Installer timed out - one automatic retry"
       },
       "checkHostKeys": "Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced",
-      "checkHostKeysShort": "Check host keys"
+      "checkHostKeysShort": "Check host keys",
+      "approveShort": "Approve host key"
     },
     "installations": "Agent installations",
     "installationsNote": "Every installation started in Fleet -> Discovered or on an address entered here, with its state. The Jobs page lists them too.",

@@ -453,7 +453,7 @@ test('enrollment tokens and discovered: lists load before any empty state', asyn
   await expect(hostRow.getByTestId('discovered-last-seen')).toHaveAttribute('title', /^first /);
   await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('Host key needs approval');
   await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('SHA256:ExampleFingerprint');
-  await expect(hostRow.getByRole('button', { name: 'Approve SSH host key' })).toBeVisible();
+  await expect(hostRow.getByTestId('discovered-primary').getByRole('button', { name: 'Approve host key' })).toBeVisible();
   // an active installation: no second Install
   await expect(hostRow.getByRole('button', { name: 'Install agent' })).toHaveCount(0);
   const registryRow = page.getByTestId(`discovered-row-${pxeRow.key}`);
@@ -2302,7 +2302,13 @@ test('waiting installations: the Discovered row follows its job to the approval,
   stage = 1; // the worker read the key: the row says so without a reload of the page
   await expect(state.getByTestId('push-state-text')).toHaveText('Host key needs approval', { timeout: 15000 });
   await expect(state).toContainText('SHA256:ExampleFingerprint');
-  await expect(state.getByTestId('push-approve-host-key')).toBeVisible();
+  // the row's one action is Approve, in the same place as every row's primary button; it opens the dialog
+  const primary = page.getByTestId('discovered-primary');
+  await expect(primary.getByTestId('push-approve-host-key')).toHaveText('Approve host key');
+  await expect(state.getByTestId('push-approve-host-key')).toHaveCount(0);
+  await primary.getByTestId('push-approve-host-key').click();
+  await expect(page.getByTestId('push-host-key-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // the bell: one entry, to the oldest job's approval dialog
   await page.getByRole('button').filter({ has: page.locator('svg.lucide-bell') }).first().click();

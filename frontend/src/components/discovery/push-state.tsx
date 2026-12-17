@@ -83,7 +83,7 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   /** Open the approval dialog right away (a link from the bell, the Tasks page or an event) */
   openApproval?: boolean;
   /** The row's one action is elsewhere (Fleet -> Discovered: Retry now or Check host keys is the row's primary
-   * button, pushRetryOf): the state only, and the host key approval of a waiting job */
+   * button, Approve a waiting job's host key - ApproveHostKeyButton): the state only */
   stateOnly?: boolean;
 }) {
   const { t } = useI18n();
@@ -120,7 +120,7 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
       {job.access_removal === "not_found" && <div data-testid="push-access"><StateText tone="warn">{d("push.accessNotFound")}</StateText></div>}
       {job.access_removal === "failed" && <div data-testid="push-access"><StateText tone="bad">{job.access_error ?? d("push.accessFailed")}</StateText></div>}
       {job.status === "awaiting_host_key" && job.host_fingerprint && <div className="break-all font-mono">{job.host_fingerprint}</div>}
-      {canPush && job.status === "awaiting_host_key" && job.host_fingerprint &&
+      {canPush && !stateOnly && job.status === "awaiting_host_key" && job.host_fingerprint &&
         <Button size="sm" onClick={() => setApproving(true)} data-testid="push-approve-host-key">{t("discovery.trustHostKey")}</Button>}
       {refused && !stateOnly && <Link className="block underline hover:text-foreground" data-testid="push-check-host-keys"
         href={checkHostKeysHref(target)}>{d("push.checkHostKeys")}</Link>}
@@ -145,8 +145,28 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   );
 }
 
-/** What became of an installed agent: removed on the device (its goodbye), uninstalled from the console, node deleted */
-export type AgentRemoval = { at: string; how: "node_deleted" | "uninstalled" | "removed_on_device" };
+/** A waiting job's one action where the row has a slot for it (Fleet -> Discovered): Approve, then the dialog */
+export function ApproveHostKeyButton({ job, target, onChanged, className, label }: {
+  job: PushJob; target?: string; onChanged: () => void | Promise<void>; className?: string; label: string;
+}) {
+  const { t } = useI18n();
+  const [approving, setApproving] = useState(false);
+  if (!job.host_fingerprint) return null;
+  return (
+    <>
+      <Button size="sm" className={className} onClick={() => setApproving(true)} title={t("discovery.trustHostKey")}
+        data-testid="push-approve-host-key">{label}</Button>
+      {approving && <HostKeyDialog id={job.id} fingerprint={job.host_fingerprint} target={target}
+        onClose={() => setApproving(false)} approve={async (fingerprint) => {
+          const result = await apiClient.richPost(`/client-push/jobs/${job.id}/approve-host-key`, { fingerprint }, { showErrorToast: false });
+          if (!result.ok) return result.error ?? "";
+          setApproving(false);
+          await onChanged();
+          return null;
+        }} />}
+    </>
+  );
+}
 
 /** One install job of a device (any of its rows), and what became of its agent (discovered_merge.HISTORY_OF) */
 export type PushHistoryItem = { id: string; status: string; step: string; createdAt: string; updatedAt: string;

@@ -8164,7 +8164,8 @@
         "install_timeout_retry": "El instalador superó el tiempo límite - un reintento automático"
       },
       "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar, revocar o sustituir la clave de confianza",
-      "checkHostKeysShort": "Revisar claves de host"
+      "checkHostKeysShort": "Revisar claves de host",
+      "approveShort": "Aprobar clave"
     },
     "installations": "Instalaciones del agente",
     "installationsNote": "Cada instalación iniciada en Flota -> Descubiertos o en una dirección introducida aquí, con su estado. La página de trabajos también las muestra.",

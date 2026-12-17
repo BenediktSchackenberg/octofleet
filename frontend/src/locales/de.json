@@ -8164,7 +8164,8 @@
         "install_timeout_retry": "Installer-Zeitlimit überschritten - ein automatischer neuer Versuch"
       },
       "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der vertraute Schlüssel vergessen, widerrufen oder ersetzt ist",
-      "checkHostKeysShort": "Host-Schlüssel prüfen"
+      "checkHostKeysShort": "Host-Schlüssel prüfen",
+      "approveShort": "Schlüssel freigeben"
     },
     "installations": "Agent-Installationen",
     "installationsNote": "Jede Installation aus Fleet -> Entdeckt oder auf einer hier eingegebenen Adresse, mit ihrem Zustand. Die Jobs-Seite listet sie auch.",

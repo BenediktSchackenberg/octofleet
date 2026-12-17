@@ -21,8 +21,8 @@ import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { LostAgents, useLostCount } from "@/components/discovery/agent-presence";
-import { PushHistory, PushState, checkHostKeysHref, refusedKey, usePushPolling, type PushHistoryItem, type PushJob }
-  from "@/components/discovery/push-state";
+import { ApproveHostKeyButton, PushHistory, PushState, checkHostKeysHref, refusedKey, usePushPolling, type PushHistoryItem,
+  type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { KINDS, OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
 import { useListVersion } from "@/components/discovery/list-version";
@@ -365,9 +365,12 @@ function DiscoveredList() {
     if (choosing === row.key && canInstall(row))
       return <InstallChooser host={String(name(row))} accounts={accounts} onCancel={() => setChoosing(null)}
         onInstall={(accountId) => void install(row, accountId)} />;
-    // one action per state: a failed install offers its next step (Retry now, or Check host keys after a refused
-    // key), not Retry and Install side by side - installing with another account is in "..."
+    // one action per state: a waiting install offers Approve, a failed one its next step (Retry now, or Check host
+    // keys after a refused key), not Retry and Install side by side - installing with another account is in "..."
     const job = row.push;
+    if (canPush && job && job.status === "awaiting_host_key")
+      return <ApproveHostKeyButton job={job} target={String(name(row))} onChanged={async () => reload()} className={PRIMARY}
+        label={d("push.approveShort")} />;
     if (canPush && job && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm") {
       if (refusedKey(job))
         return <Button size="sm" variant="outline" className={PRIMARY} asChild>
