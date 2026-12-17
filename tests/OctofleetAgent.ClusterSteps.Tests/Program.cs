@@ -202,6 +202,10 @@ Assert(from.From == RunSteps.MaintenanceOn && from.Steps[0].Step == RunSteps.Mai
     "pretend from maintenance_on: the same checks the agent makes before the step");
 var fromRestart = ClusterRunPlanner.Evaluate(pre.Read().Snapshot!, new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Restart), "S2N2");
 Assert(fromRestart.StopStep == RunSteps.Restart && fromRestart.StopReason!.Contains("0 of 6"), "pretend from restart before maintenance: would stop, says why");
+Assert(fromRestart.ManualContinue.Contains("Restart-Computer -ComputerName 'S2N2' -Force")
+    && fromRestart.ManualRollback.Contains("Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode")
+    && fromRestart.ManualRollback.Last() == "Resume-ClusterNode -Name 'S2N2' -Failback Immediate",
+    "pretend from a step: the manual commands to continue or roll back when the run stops there (text)");
 
 // === the job route: cluster_step has its own path, before any pre/post script or the script runner ===
 var repo = AppContext.BaseDirectory;

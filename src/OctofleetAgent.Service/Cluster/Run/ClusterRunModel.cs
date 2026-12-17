@@ -162,6 +162,9 @@ public sealed class NodeRunReport
     public string? BootedAt { get; set; }
     /// <summary>A fresh pretend before a confirmation: the step it was asked for (the steps before it are left out)</summary>
     public string? From { get; set; }
+    /// <summary>With From: what an admin types to continue or roll back when the run stops at that step (text, never run)</summary>
+    public List<string> ManualContinue { get; set; } = new();
+    public List<string> ManualRollback { get; set; } = new();
 }
 
 /// <summary>A pretend job's payload (`cluster_pretend`): which run, which node, where it is in the order</summary>

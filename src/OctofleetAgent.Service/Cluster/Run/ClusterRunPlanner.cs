@@ -85,6 +85,8 @@ public static class ClusterRunPlanner
     private static NodeRunReport EvaluateFrom(ClusterSnapshot s, PretendRequest r, string localName, NodeRunReport report)
     {
         report.From = r.From;
+        // the commands shown when the run stops at this step (a failed check below, or the step itself later)
+        (report.ManualContinue, report.ManualRollback) = ClusterStepRules.Manual(r.From!, r.Node, s.S2d);
         var all = new List<RunStepReport>
         {
             Drain(s, r.Node), MaintenanceOn(s, r), Install(r.Node), Restart(s, r.Node), MaintenanceOff(s, r.Node),
