@@ -178,3 +178,61 @@ def test_run_ssh_keeps_the_masked_output_and_a_failure_names_the_exit_code(agent
     result = client_push.run_ssh("192.0.2.21", "octo-install", client_push.Login("password", PASSWORD.encode()),
                                  "ssh-ed25519 AAAA", "https://octofleet.example.com", TOKEN)
     assert result == {"exitCode": 0, "output": "Octofleet Linux Agent installed (0.6.3-linux)"}
+
+
+def test_log_values_are_one_token_each():
+    assert push_log.log_value(None) == "-"
+    assert push_log.log_value("srv-01.example.com") == "srv-01.example.com"
+    assert push_log.log_value('Linux "install"\nnext') == '"Linux \\"install\\" next"'
+
+
+def test_a_connection_the_target_closes_is_one_warning_with_the_job_id(monkeypatch, caplog):
+    """sshd closes the connection before its greeting (PerSourcePenalties): paramiko's ERROR line and its traceback
+    become one WARNING that names the job; paramiko's other loggers are left alone"""
+    import logging
+    import socket
+    import threading
+    import time
+
+    import paramiko
+
+    def closed(*_args, **_kw):
+        ours, theirs = socket.socketpair()
+
+        def sshd():  # reads the client's greeting, answers nothing and closes
+            theirs.recv(256)
+            theirs.close()
+        threading.Thread(target=sshd, daemon=True).start()
+        return ours
+    monkeypatch.setattr(socket, "create_connection", closed)
+    caplog.set_level(logging.INFO)
+    with push_log.job_logging("00000000-0000-0000-0000-0000000000f2"):
+        assert push_log.paramiko_channel() == push_log.PARAMIKO_JOB
+        with pytest.raises(paramiko.SSHException):
+            client_push.ssh_host_key_offer("192.0.2.21")
+    deadline = time.time() + 5
+    while time.time() < deadline and any(t.name.startswith("paramiko") or isinstance(t, paramiko.Transport)
+                                         for t in threading.enumerate()):
+        time.sleep(0.05)
+    ours = [r for r in caplog.records if r.name.startswith(push_log.PARAMIKO_JOB)]
+    assert [r.levelname for r in ours if r.levelno >= logging.WARNING] == ["WARNING"], [r.getMessage() for r in ours]
+    line = next(r.getMessage() for r in ours if r.levelno == logging.WARNING)
+    assert line.startswith("job=00000000-0000-0000-0000-0000000000f2 SSH connection ended: Exception (client): Error reading SSH protocol banner")
+    assert "PerSourcePenalties" in line
+    assert not any("Traceback" in r.getMessage() or r.getMessage().startswith("  File") for r in ours)
+    assert push_log.paramiko_channel() == push_log.PARAMIKO_TEST
+
+    caplog.clear()
+    other = logging.getLogger("paramiko.transport")
+    other.error("Exception (client): something else")
+    other.error("Traceback (most recent call last):")
+    assert [r.levelname for r in caplog.records] == ["ERROR", "ERROR"]
+
+
+def test_the_job_channel_reaches_the_thread_that_connects():
+    import asyncio
+
+    async def run():
+        with push_log.job_logging("job-1"):
+            return await asyncio.to_thread(push_log.paramiko_channel)
+    assert asyncio.run(run()) == push_log.PARAMIKO_JOB

@@ -543,6 +543,7 @@ def pinned_client(target: str, trusted_key: str):
     key_type, key_base64 = trusted_key.split(" ", 1)
     key = paramiko.PKey.from_type_string(key_type, base64.b64decode(key_base64))
     client = paramiko.SSHClient()
+    client.set_log_channel(push_log.paramiko_channel())  # a job's lines name the job; a closed connection is one line
     client.get_host_keys().add(target, key_type, key)
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
     return client
@@ -782,6 +783,7 @@ def ssh_host_key_offer(target: str, algorithms: tuple[str, ...] | None = None) -
     # connect with a timeout: paramiko.Transport((host, port)) waits for the system's connect timeout (minutes) on an
     # address that does not answer, and the one push worker with it
     transport = paramiko.Transport(socket.create_connection((target, 22), timeout=10))
+    transport.set_log_channel(push_log.paramiko_channel())
     try:
         transport.banner_timeout = 10
         if algorithms:
@@ -1000,6 +1002,13 @@ async def host_key_verdict(conn, target: str, address: str, names: list, public_
 
 
 async def process_job(pool, job_id: UUID):
+    """One run of a job (the worker's, one at a time): every step on its timeline and in the log, paramiko's lines
+    with the job id"""
+    with push_log.job_logging(job_id):
+        await run_job(pool, job_id)
+
+
+async def run_job(pool, job_id: UUID):
     async with pool.acquire() as conn:
         job = await conn.fetchrow("""
             SELECT j.*, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ou, h.fqdn, h.hostname, h.ip,
@@ -1211,6 +1220,7 @@ async def retry_job(pool, job_id: UUID, message: str, attempt: int | None = None
 async def worker(pool):
     """One concurrent remote install per backend process; all actions are off by default."""
     while True:
+        job_id = None
         try:
             await push_waiting.tick(pool)  # expire and remind the jobs that wait for a host key approval
             async with pool.acquire() as conn:
@@ -1237,5 +1247,8 @@ async def worker(pool):
                 await asyncio.sleep(10)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            # one line, our words and the exception's type; its text masked (never a token or password)
+            push_log.log.error("job=%s worker: %s: %s - the worker goes on in 30 s", push_log.log_value(job_id),
+                               type(exc).__name__, push_log.log_value(push_log.mask(str(exc))))
             await asyncio.sleep(30)

@@ -194,3 +194,16 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         await self.push(job, key, lambda *_a, timeline=None, **_k: {"exitCode": 0, "output": "installed"})
         detail = await client_push.job_detail(job, self.pool, self.user)
         self.assertEqual((detail["install_exit_code"], detail["install_output"]), (0, "installed"))
+
+    async def test_every_step_is_one_log_line_with_the_account_name_and_no_secret(self):
+        job = await self.job(await self.account(name="push-log"), "srv-08.example.com")
+        with self.assertLogs("client_push", level="INFO") as logs:
+            await self.push(job, key_line(), failing_install)
+            async with self.pool.acquire() as conn:
+                await push_log.record_step(conn, job, 1, "installed", "failed", "--enroll-token Zt0k3nEXAMPLE1234 failed")
+        lines = [line for line in logs.output if f"job={job}" in line]
+        self.assertIn(f"WARNING:client_push:job={job} attempt=1 target=srv-08.example.com account=push-log step=installed "
+                      "result=failed ms=", "\n".join(lines))
+        self.assertTrue(any("step=host_key_decision result=ok" in line and 'reason="via first use"' in line for line in lines))
+        self.assertTrue(any("step=retried result=retry" in line for line in lines))
+        self.assertFalse(any("Zt0k3nEXAMPLE1234" in line or "octofleet-push" in line for line in lines))

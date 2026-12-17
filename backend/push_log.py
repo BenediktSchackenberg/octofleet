@@ -10,18 +10,28 @@
   lines, at most OUTPUT_BYTES), masked first: the enrollment token and the account's password or passphrase (known
   to the caller), private key blocks, Bearer/Basic credentials, and values of token, secret, password and API key
   options or fields.
+- Every step is one log line of the logger `client_push` (`job=<id> attempt=<n> target=<host> account="<name>"
+  step=<step> result=<result> ms=<duration> reason="<detail>"`, WARNING when it failed): the account's name, never
+  a user name, password, key or token.
+- paramiko's lines of a job's connections go to PARAMIKO_JOB (an account Test's to PARAMIKO_TEST) and carry the job
+  id; a connection the target closed (sshd PerSourcePenalties, MaxStartups) is one WARNING line instead of an ERROR
+  and a traceback. paramiko's other loggers are left as they are.
 - record_step and record_outcome are the helpers other code calls (a Cancel action: record_outcome(..., "cancelled",
   reason)); record_outcome also audits the outcome (client_push.job_<outcome>).
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from uuid import UUID
 
 from dependencies import log_audit
 
+log = logging.getLogger("client_push")
 STEPS_KEPT = 200
 OUTPUT_LINES = 200
 OUTPUT_BYTES = 16 * 1024
@@ -102,6 +112,83 @@ def last_line(text: str | None) -> str | None:
     return clip(lines[-1], 300) if lines else None
 
 
+def log_value(value) -> str:
+    if value is None or value == "":
+        return "-"
+    text = str(value).replace("\n", " ").replace("\r", " ")
+    if re.search(r'[\s"=]', text):
+        return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return text
+
+
+def log_step(job_id, info: dict | None, step: str, result: str, duration_ms: int | None, detail: str | None) -> None:
+    """The step's log line (masked like everything a job writes)"""
+    info = info or {}
+    log.log(logging.WARNING if result == "failed" else logging.INFO,
+            "job=%s attempt=%s target=%s account=%s step=%s result=%s ms=%s reason=%s", job_id,
+            log_value(info.get("attempt")), log_value(info.get("target")), log_value(info.get("account")), step, result,
+            log_value(duration_ms), log_value(mask(detail)))
+
+
+# paramiko: the job a connection belongs to. The push worker runs one job at a time per process; the job id is set
+# for the job's run (job_logging), a context variable says which channel a connection logs to (asyncio.to_thread
+# copies it into the thread that connects), the module variable names the job in paramiko's own transport thread.
+PARAMIKO_JOB = "paramiko.transport.client_push"
+PARAMIKO_TEST = "paramiko.transport.client_push_test"
+_in_job: ContextVar[str | None] = ContextVar("client_push_job", default=None)
+_current_job: str | None = None
+TRACEBACK_LINE = re.compile(r"^(?:Traceback \(most recent call last\):|\s|$|During handling of the above exception|"
+                            r"The above exception was the direct cause|[A-Za-z_][\w.]*(?:Error|Exception|Exit|Timeout)\w*(?::|$))")
+
+
+@contextmanager
+def job_logging(job_id):
+    """While a job runs: its connections log to PARAMIKO_JOB, and paramiko's lines name the job"""
+    global _current_job
+    token = _in_job.set(str(job_id))
+    previous, _current_job = _current_job, str(job_id)
+    try:
+        yield
+    finally:
+        _in_job.reset(token)
+        _current_job = previous
+
+
+def paramiko_channel() -> str:
+    """The paramiko log channel of a connection made now: a job's, or an account Test's"""
+    return PARAMIKO_JOB if _in_job.get() else PARAMIKO_TEST
+
+
+class FoldParamiko(logging.Filter):
+    """paramiko's lines of client push connections: each names the job (or the account Test); a connection that
+    ended with an exception is one line - WARNING for a closed connection or socket error, ERROR for anything else -
+    and its traceback lines are left out"""
+
+    def __init__(self, label: str | None = None):
+        super().__init__()
+        self.label = label
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        job = self.label or _current_job or "-"
+        message = record.getMessage()
+        if record.levelno >= logging.ERROR:
+            if message.startswith(("Exception (", "Socket exception", "Unknown exception")):
+                if not message.startswith("Unknown exception"):
+                    record.levelno, record.levelname = logging.WARNING, "WARNING"
+                hint = (" - the target closed the connection before the SSH greeting (sshd PerSourcePenalties after "
+                        "failed logins, or MaxStartups)") if "protocol banner" in message else ""
+                record.msg, record.args = f"job={job} SSH connection ended: {mask(message)}{hint} (traceback left out)", ()
+                return True
+            if TRACEBACK_LINE.match(message):
+                return False
+        record.msg, record.args = f"job={job} {mask(message)}", ()
+        return True
+
+
+logging.getLogger(PARAMIKO_JOB).addFilter(FoldParamiko())
+logging.getLogger(PARAMIKO_TEST).addFilter(FoldParamiko("account-test"))
+
+
 def clip(text: str | None, limit: int = 2000) -> str | None:
     if text is None:
         return None
@@ -132,7 +219,9 @@ async def record_step(conn, job_id: UUID, attempt: int | None, step: str, result
           FROM added a JOIN client_push_jobs j ON j.id = a.job_id JOIN discovery_hosts h ON h.id = j.host_id
           LEFT JOIN discovery_credentials c ON c.id = j.credential_id
     """, job_id, attempt, step, started, duration_ms, result, clip(detail), STEPS_KEPT - 1)
-    return dict(row) if row else None
+    info = dict(row) if row else None
+    log_step(job_id, info, step, result, duration_ms, detail)
+    return info
 
 
 async def record_outcome(conn, job_id: UUID, outcome: str, reason: str | None, user_id=None,
