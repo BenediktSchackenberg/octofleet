@@ -435,9 +435,11 @@ async def dismiss_previous_key(credential_id: UUID, db: asyncpg.Pool = Depends(g
 async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
     async with db.acquire() as conn, conn.transaction():
-        auth = await conn.fetchval("SELECT auth FROM discovery_credentials WHERE id = $1 FOR UPDATE", credential_id)
-        if auth is None:
+        account = await conn.fetchrow("SELECT auth, name, kind FROM discovery_credentials WHERE id = $1 FOR UPDATE",
+                                      credential_id)
+        if account is None:
             raise HTTPException(404, "Credential not found")
+        auth = account["auth"]
         if auth == "imported" and not user.has_permission("nodes:push"):
             raise HTTPException(403, "Permission denied: nodes:push")
         # its open installs end with it: a job left waiting for a host key would offer Approve for an account that is
@@ -445,8 +447,10 @@ async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_
         cancelled = await push_log.cancel_jobs(conn, "credential_id = $1", [credential_id],
                                                "Cancelled: its installation account was deleted", user.id)
         await conn.execute("DELETE FROM discovery_credentials WHERE id = $1", credential_id)
+        # which account it was (by its name: the id alone names nothing once it is gone) and what its deletion ended
         await log_audit(conn, user.id, "discovery_credential.delete", "discovery_credential", str(credential_id),
-                        {**({"auth": auth} if auth == "imported" else {}), "cancelledJobs": cancelled})
+                        {"name": account["name"], "kind": account["kind"],
+                         **({"auth": auth} if auth == "imported" else {}), "cancelledJobs": cancelled})
     return {"status": "deleted", "cancelledJobs": cancelled}
 
 

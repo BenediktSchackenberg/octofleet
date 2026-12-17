@@ -1,5 +1,6 @@
 """Cancel install - a queued, waiting or running install stops, also when its account is deleted; no Retry
 now for a cancelled job or one whose account is gone - against PostgreSQL. TEST_DATABASE_URL must permit CREATE DATABASE."""
+import json
 import uuid
 
 from fastapi import HTTPException
@@ -77,8 +78,10 @@ class Cancel(base.Timeline):
         self.assertEqual((await self.state(waiting))["status"], "cancelled")  # no Approve for an account that is gone
         self.assertEqual((await self.state(done))["status"], "failed")       # history stays as it was
         async with self.pool.acquire() as conn:
-            self.assertIn('"cancelledJobs": 1', await conn.fetchval(
+            deleted = json.loads(await conn.fetchval(
                 "SELECT details::text FROM audit_log WHERE action = 'discovery_credential.delete'"))
+        # the audit names the account that is gone, not only its id
+        self.assertEqual(deleted, {"name": "push-gone", "kind": "ssh", "cancelledJobs": 1})
         # its failed job offers Install agent (another account), not Retry: refused, and the list and the row say why
         with self.assertRaises(HTTPException) as refused:
             await client_push.retry_now(done, self.pool, self.user)
