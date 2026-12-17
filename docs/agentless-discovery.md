@@ -1028,7 +1028,8 @@ node's MACs, or a probe row at the node's address whose reverse DNS name is the 
 does not count: DHCP reuses it). Then: *Agent lost: the device is on the network, its agent stopped reporting*
 on the node page, the **Agent lost (N)** filter in Discovered with **Reinstall** (the account is named and
 confirmed first), and one `agent_lost` event when it starts (an alert rule can send it). No fresh evidence: the
-node is just offline. One SQL definition (`agent_presence.LOST`) for the list, the count and the node page; it
+node is just offline - a device that is away (on vacation, switched off) is not lost, however long; only one still
+seen on the network while its agent stays silent is. The setting's help says so. One SQL definition (`agent_presence.LOST`) for the list, the count and the node page; it
 reads the nodes silent for longer than the setting by `nodes (last_seen)`, then one indexed lookup per source.
 
 ## Classification

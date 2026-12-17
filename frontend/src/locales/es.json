@@ -7941,7 +7941,7 @@
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",
-      "note": "Un agente desinstalado en el dispositivo lo comunica al servidor (MSI de Windows, script de desinstalación de Linux): el nodo se marca \"Agente eliminado en el dispositivo\", no se borra, y el dispositivo vuelve a aparecer en Descubiertos. Un nodo que no informa durante estos días mientras el descubrimiento aún ve su dispositivo (inicio de sesión AD, vecino o sondeo por su MAC o dirección y nombre) queda como \"Agente perdido\". No se borra nada.",
+      "note": "Un agente desinstalado en el dispositivo lo comunica al servidor (MSI de Windows, script de desinstalación de Linux): el nodo se marca \"Agente eliminado en el dispositivo\", no se borra, y el dispositivo vuelve a aparecer en Descubiertos. Un nodo que no informa durante estos días mientras el descubrimiento aún ve su dispositivo (inicio de sesión AD, vecino o sondeo por su MAC o dirección y nombre) queda como \"Agente perdido\". No se borra nada. Un dispositivo ausente - de vacaciones, apagado, fuera de la oficina - no está perdido: el descubrimiento tampoco lo ve. Solo está perdido uno que se sigue viendo en la red mientras su agente calla.",
       "after": "Agente perdido tras",
       "days": "Días",
       "daysUnit": "días sin contacto",

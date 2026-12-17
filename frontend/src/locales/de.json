@@ -7941,7 +7941,7 @@
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",
-      "note": "Ein Agent, der auf dem Gerät deinstalliert wird, meldet das dem Server (Windows-MSI, Linux-Deinstallationsskript): Der Node wird als \"Agent auf dem Gerät entfernt\" markiert, nicht gelöscht, und das Gerät erscheint wieder unter Entdeckt. Ein Node, der sich so viele Tage nicht gemeldet hat, während die Erkennung sein Gerät noch sieht (AD-Anmeldung, Nachbar oder Probe über MAC bzw. Adresse und Namen), gilt als \"Agent verloren\". Es wird nichts gelöscht.",
+      "note": "Ein Agent, der auf dem Gerät deinstalliert wird, meldet das dem Server (Windows-MSI, Linux-Deinstallationsskript): Der Node wird als \"Agent auf dem Gerät entfernt\" markiert, nicht gelöscht, und das Gerät erscheint wieder unter Entdeckt. Ein Node, der sich so viele Tage nicht gemeldet hat, während die Erkennung sein Gerät noch sieht (AD-Anmeldung, Nachbar oder Probe über MAC bzw. Adresse und Namen), gilt als \"Agent verloren\". Es wird nichts gelöscht. Ein Gerät, das nicht da ist - im Urlaub, ausgeschaltet, außer Haus -, ist nicht verloren: Auch Discovery sieht es nicht. Verloren ist nur ein Gerät, das im Netz noch gesehen wird, während sein Agent schweigt.",
       "after": "Agent verloren nach",
       "days": "Tage",
       "daysUnit": "Tagen ohne Kontakt",

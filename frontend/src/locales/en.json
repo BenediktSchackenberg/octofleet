@@ -7941,7 +7941,7 @@
     },
     "presence": {
       "title": "Agents removed or lost",
-      "note": "An agent that is uninstalled on the device tells the server (Windows MSI, the Linux uninstall script): the node is marked \"Agent removed on the device\", not deleted, and the device shows in Discovered again. A node that has not reported for this many days while discovery still sees its device (AD logon, neighbor or probe by its MAC or address and name) is \"Agent lost\". Nothing is deleted.",
+      "note": "An agent that is uninstalled on the device tells the server (Windows MSI, the Linux uninstall script): the node is marked \"Agent removed on the device\", not deleted, and the device shows in Discovered again. A node that has not reported for this many days while discovery still sees its device (AD logon, neighbor or probe by its MAC or address and name) is \"Agent lost\". Nothing is deleted. A device that is away - on vacation, switched off, out of the office - is not lost: discovery does not see it either. Only a device still seen on the network while its agent stays silent is.",
       "after": "Agent lost after",
       "days": "Days",
       "daysUnit": "days without contact",

@@ -1476,6 +1476,8 @@ test('discovery settings: lost-agent detection after 3 days by default, can be s
   await page.goto('/settings/discovery');
   const block = page.getByTestId('discovery-agent-presence');
   await expect(block.getByLabel('Days')).toHaveValue('3');
+  // away is not lost: the help says only a device still seen on the network while its agent is silent counts
+  await expect(block).toContainText('A device that is away - on vacation, switched off, out of the office - is not lost');
   await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 2');
   await block.getByRole('checkbox', { name: 'Off' }).click();
   await expect(block.getByLabel('Days')).toBeDisabled();
