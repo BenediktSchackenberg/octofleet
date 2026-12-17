@@ -113,6 +113,43 @@ class Approval(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((later["status"], later["step"]), ("failed", "host_key_mismatch"))
         self.assertIn("does not match the key approved automatically on first use", later["error"])
 
+    async def test_a_test_and_a_push_are_told_apart_and_both_count_as_use(self):
+        """A Test against SRV-07 pins the key "by a Test" and counts as its use (last test); the push to the FQDN pins
+        it "by a push" in the same entry, and its successful login sets last push - for the pin it matched."""
+        account = await self.account(first_use=True)
+        key = key_line()
+        job = await self.job(account, "srv-07.example.com")
+        login = mock.patch.object(client_push, "login_of", lambda _row: client_push.Login("password", b"example"))
+        with login, mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, client_push.host_key_fingerprint(key))), \
+                mock.patch.object(client_push, "test_connection", lambda *_: None):
+            result = await client_push.test_credential(account, client_push.CredentialTest(target="SRV-07"), self.pool, self.user)
+        self.assertTrue(result["ok"], result)
+
+        async def entry():
+            rows = (await push_host_keys.list_host_keys(search="srv-07", source=None, key_type=None, sort="date", limit=50,
+                                                        offset=0, db=self.pool, _user=self.user))["rows"]
+            self.assertEqual(len(rows), 1, rows)
+            return rows[0]
+        tested = await entry()
+        self.assertEqual([(d["host"], d["source"], d["origin"]) for d in tested["decisions"]], [("srv-07", "first_use", "test")])
+        self.assertIsNotNone(tested["lastTestAt"])
+        self.assertIsNone(tested["lastPushAt"])
+        with login:
+            state = await self.push(job, key)
+        self.assertEqual(state["status"], "waiting_for_agent")
+        pushed = await entry()
+        self.assertEqual(sorted((d["host"], d["origin"]) for d in pushed["decisions"]),
+                         [("srv-07", "test"), ("srv-07.example.com", "push")])
+        self.assertEqual(pushed["aliases"], ["srv-07", "srv-07.example.com", "10.0.0.21"])
+        self.assertIsNotNone(pushed["lastPushAt"])
+        self.assertEqual(pushed["lastTestAt"], tested["lastTestAt"])
+        async with self.pool.acquire() as conn:
+            used = dict(await conn.fetch("SELECT hostname, last_push_at IS NOT NULL FROM client_push_host_keys"))
+            # another key for the same name is no use of the pinned one
+            await push_host_keys.mark_used(conn, "srv-07", "push", key_line())
+            self.assertIsNone(await conn.fetchval("SELECT last_push_at FROM client_push_host_keys WHERE hostname = 'srv-07'"))
+        self.assertEqual(used, {"srv-07": False, "srv-07.example.com": True})
+
     async def test_sshfp_counts_only_when_validated(self):
         account = await self.account()
         key = key_line()

@@ -7841,7 +7841,7 @@
       "allKeyTypes": "Alle Schlüsseltypen",
       "sort": "Sortierung",
       "sortDate": "Neueste zuerst",
-      "sortLastUsed": "Zuletzt von einem Push genutzt",
+      "sortLastUsed": "Zuletzt verwendet (Push oder Test)",
       "sortHost": "Host",
       "chosen": "{n} ausgewählt",
       "forget": "Vergessen",
@@ -7855,7 +7855,6 @@
       "added": "Hinzugefügt",
       "lastUsed": "Zuletzt genutzt",
       "copy": "Fingerprint von {host} kopieren",
-      "pinnedFor": "von einem Push für diesen Host festgelegt",
       "hashed": "(gehashter Host-Name)",
       "never": "nie",
       "total": "{n} Einträge",
@@ -7866,7 +7865,16 @@
       "done": {
         "forget": "{n} vergessen",
         "revoke": "{n} Schlüssel gesperrt"
-      }
+      },
+      "decision": "{host}: {source}, {origin}",
+      "origin": {
+        "test": "festgelegt durch einen Test",
+        "push": "festgelegt durch einen Push",
+        "import": "importierte Zeile",
+        "unknown": "festgelegt"
+      },
+      "lastPush": "Letzter Push: {time}",
+      "lastTest": "Letzter Test: {time}"
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",

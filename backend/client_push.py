@@ -284,7 +284,7 @@ async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool
         if body.fingerprint != row["host_fingerprint"]:
             raise HTTPException(400, "Fingerprint mismatch")
         await push_host_keys.store_pin(conn, row["target"], row["host_key"], row["host_fingerprint"], user.username,
-                                       row["ip"])
+                                       row["ip"], "push")
         await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now() WHERE id = $1", job_id)
         await log_audit(conn, user.id, "client_push.trust_host_key", "client_push_job", str(job_id),
                         {"fingerprint": body.fingerprint, "target": row["target"]})
@@ -324,7 +324,7 @@ async def approve_test_host_key(credential_id: UUID, body: TestHostKeyApproval, 
         raise HTTPException(400, "Fingerprint mismatch: the host presents another key than the one typed")
     async with db.acquire() as conn, conn.transaction():
         await pin_host_key(conn, target, public_key, user.username, user.id, "discovery_credential", str(credential_id),
-                           decision.address)
+                           decision.address, "test")
     return {"approved": True, "fingerprint": fingerprint}
 
 
@@ -409,7 +409,8 @@ async def approve_known(db: asyncpg.Pool = Depends(get_db),
             fingerprint = host_key_fingerprint(job["host_key"])
             if verdict == "approved":
                 # approved by the imported line (the approval's user is in the audit entry)
-                await push_host_keys.store_pin(conn, job["target"], job["host_key"], fingerprint, "known_hosts", job["ip"])
+                await push_host_keys.store_pin(conn, job["target"], job["host_key"], fingerprint, "known_hosts", job["ip"],
+                                               "push")
                 await conn.execute("UPDATE client_push_jobs SET status = 'queued', step = 'queued', next_attempt_at = now(), updated_at = now() WHERE id = $1", job["id"])
                 await log_audit(conn, user.id, "client_push.trust_host_key", "client_push_job", str(job["id"]),
                                 {"target": job["target"], "fingerprint": fingerprint, "via": "known_hosts"})
@@ -523,6 +524,13 @@ class PushStepError(RuntimeError):
     """A step on the target failed; the message is ours and safe to show."""
 
 
+def key_was_used(error: Exception) -> bool:
+    """Whether a failed SSH attempt got past the host key check (SSH checks the key before the login): the login was
+    refused, or a step after it failed - the pinned key was used"""
+    import paramiko
+    return isinstance(error, (paramiko.AuthenticationException, PushStepError))
+
+
 def test_connection(kind: str, target: str | None, username: str, password: "str | Login",
                     trusted_key: str | None = None, trusted_certificates: str | None = None,
                     ad_domain: str | None = None) -> str | None:
@@ -604,7 +612,7 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                 raise HTTPException(403, decision.error)
             address = decision.address
         certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
-    trusted = None
+    trusted = via = None
     if credential["kind"] == "ssh":
         # the same decision as an installation job: pinned, known_hosts / host CA, SSHFP (DNSSEC), first use - else
         # the answer carries the fingerprint received, for the approval dialog, and Test goes on after it
@@ -621,7 +629,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                 return {"ok": False, "error": f"The SSH host key of {target} has not been approved yet",
                         "hostKey": {"target": target, "address": address, "fingerprint": fingerprint}}
             if via != "pinned":
-                await pin_host_key(conn, target, key, via, user.id, "discovery_credential", str(credential_id), address)
+                await pin_host_key(conn, target, key, via, user.id, "discovery_credential", str(credential_id), address,
+                                   "test")
             trusted = key
     try:
         login = login_of(dict(credential)) if credential["kind"] == "ssh" \
@@ -647,7 +656,12 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
             message = await asyncio.to_thread(connection_error_message, credential["kind"], exc, target or ad_domain,
                                               certificates)
         result = {"ok": False, "error": message}
+        used = trusted is not None and key_was_used(exc)
+    else:
+        used = trusted is not None
     async with db.acquire() as conn:
+        if used:  # "last test" on Trusted host keys: this Test's login relied on the pinned key
+            await push_host_keys.mark_used(conn, target, "test", trusted, via)
         await log_audit(conn, user.id, "discovery_credential.test", "discovery_credential", str(credential_id),
                         {"target": target or ad_domain, "dc": result.get("dc"), "seenFrom": result.get("seenFrom"),
                          "ok": result["ok"]})
@@ -821,10 +835,11 @@ async def checked_in(conn, job):
 
 
 async def pin_host_key(conn, target: str, key: str, via: str, user_id, resource_type: str, resource_id: str,
-                       address: str | None = None) -> None:
+                       address: str | None = None, origin: str | None = None) -> None:
     """Pin `key` for `target` (approved by hand, by an imported line, a host CA, SSHFP or on first use) with the
-    address it was read at - one entry on Trusted host keys with the host's other names -, audited"""
-    await push_host_keys.store_pin(conn, target, key, host_key_fingerprint(key), via, address)
+    address it was read at - one entry on Trusted host keys with the host's other names - and where (`origin`: a
+    'test' of an installation account or a 'push' job), audited"""
+    await push_host_keys.store_pin(conn, target, key, host_key_fingerprint(key), via, address, origin)
     await log_audit(conn, user_id, "client_push.trust_host_key", resource_type, resource_id,
                     {"target": target, "fingerprint": host_key_fingerprint(key), "via": via})
 
@@ -910,6 +925,7 @@ async def process_job(pool, job_id: UUID):
         return
     address = decision.address  # every connection of this attempt goes to this address (no second lookup)
 
+    via = None
     if job["transport"] == "ssh":
         try:
             public_key, fingerprint = await asyncio.to_thread(ssh_host_key, address)
@@ -936,9 +952,8 @@ async def process_job(pool, job_id: UUID):
                         host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
                 """, job_id, public_key, fingerprint)
             elif via != "pinned":
-                await pin_host_key(conn, job["target"], key, via, None, "client_push_job", str(job_id), address)
+                await pin_host_key(conn, job["target"], key, via, None, "client_push_job", str(job_id), address, "push")
             if verdict == "approved":
-                await push_host_keys.mark_used(conn, job["target"], via, key)
                 public_key = key
         if verdict is None:
             await push_waiting.announce(pool, job_id)  # one event: nobody would know it waits
@@ -955,12 +970,13 @@ async def process_job(pool, job_id: UUID):
         # every use of an installation account's key is audited (which account, which job and host; never the key)
         await log_audit(conn, None, "discovery_credential.use", "discovery_credential", str(job["credential_id"]),
                         {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
-        await push_host_keys.mark_used(conn, job["target"], None, public_key)  # "last used" on Trusted host keys
         await conn.execute("UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1, updated_at = now() WHERE id = $1", job_id, token_id)
     try:
         await asyncio.to_thread(run_ssh, address, job["username"], login,
                                 public_key, job["server_url"], token)
         async with pool.acquire() as conn:
+            # "last push" on Trusted host keys: the login relied on the pinned key
+            await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
             await conn.execute("""
                 UPDATE client_push_jobs SET status = 'waiting_for_agent', step = 'waiting_for_agent',
                     remote_installed_at = now(), next_attempt_at = now() + interval '1 minute',
@@ -970,6 +986,8 @@ async def process_job(pool, job_id: UUID):
         # Remote exceptions can contain the command line with the token or the account name: our words only.
         await retry_job(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]))
         async with pool.acquire() as conn:
+            if key_was_used(exc):
+                await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
             await revoke_token(conn, token)
 
 

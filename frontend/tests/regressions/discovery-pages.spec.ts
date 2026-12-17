@@ -1076,8 +1076,8 @@ test('known hosts: lines are imported on Trusted host keys, waiting jobs approve
 
 const hostKeyRow = (over: Record<string, unknown>) => ({ key: 'group:00000000-0000-0000-0000-0000000000c1', kind: 'host', pinned: true,
   source: 'hand', sources: ['hand'], aliases: ['srv-01.example.com'], keyType: 'ssh-ed25519', fingerprint: 'SHA256:HandExample',
-  by: 'admin', users: ['admin'], decisions: [{ source: 'hand', host: 'srv-01.example.com', by: 'admin', at: '2026-12-16T20:00:00Z', pinned: true }],
-  at: '2026-12-16T20:00:00Z', lastUsedAt: null, ...over });
+  by: 'admin', users: ['admin'], decisions: [{ source: 'hand', origin: 'push', host: 'srv-01.example.com', by: 'admin', at: '2026-12-16T20:00:00Z', pinned: true }],
+  at: '2026-12-16T20:00:00Z', lastUsedAt: null, lastPushAt: null, lastTestAt: null, ...over });
 
 test('trusted host keys: one paged list of every decision, searched on the server, Forget and Revoke one or many', async ({ page }) => {
   const rows = [hostKeyRow({}),
@@ -1183,6 +1183,26 @@ test('trusted host keys: one entry per key and host, its names and addresses lis
   await expect.poll(() => searches.at(-1)).toBe('192.0.2.96');
   await row.getByRole('button', { name: 'Forget' }).click();
   await expect.poll(() => sent).toEqual({ keys: [entry.key] });
+});
+
+test('trusted host keys: each decision says whether a Test or a push pinned it; last push and last test apart', async ({ page }) => {
+  const entry = hostKeyRow({ aliases: ['srv-01', '192.0.2.96'], sources: ['first_use', 'imported'], users: ['admin'],
+    lastUsedAt: '2026-12-17T09:00:00Z', lastPushAt: '2026-12-17T09:00:00Z', lastTestAt: '2026-12-17T08:00:00Z',
+    decisions: [{ source: 'first_use', origin: 'test', host: 'srv-01', by: null, at: '2026-12-16T20:00:00Z', pinned: true },
+      { source: 'imported', origin: 'import', host: '192.0.2.96', by: 'admin', at: '2026-12-16T19:00:00Z', pinned: false }] });
+  const unused = hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000c9', aliases: ['srv-09.example.com'] });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 2, keyTypes: ['ssh-ed25519'], rows: [entry, unused] }));
+  await page.goto('/settings/discovery/host-keys');
+  const row = page.getByTestId(`discovery-host-key-${entry.key}`);
+  await expect(row.getByTestId('discovery-host-key-decisions').locator('li')).toHaveText([
+    'srv-01: Approved automatically (first use), pinned by a Test', '192.0.2.96: Imported, imported line (admin)']);
+  await expect(page.getByTestId(`discovery-host-key-${unused.key}`).getByTestId('discovery-host-key-decisions'))
+    .toHaveText('srv-01.example.com: Approved by hand, pinned by a push (admin)');
+  await expect(row.getByTestId('discovery-host-key-used')).toContainText('Last push: ');
+  await expect(row.getByTestId('discovery-host-key-used')).toContainText('Last test: ');
+  await expect(page.getByTestId(`discovery-host-key-${unused.key}`).getByTestId('discovery-host-key-used')).toHaveText('never');
+  await expect(page.getByLabel('Sort').locator('option[value="last_used"]')).toHaveText('Last used (push or Test)');
 });
 
 test('trusted host keys: read-only for a user without nodes:push', async ({ page }) => {

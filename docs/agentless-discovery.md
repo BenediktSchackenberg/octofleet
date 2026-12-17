@@ -717,10 +717,17 @@ alone never joins two hosts:** cloned VMs with the same host key but other names
 entries - a search for the fingerprint shows all of them.
 
 Each entry shows the host and its aliases (IPv4, IPv6, names, `*.example.com`; a hashed name stays hidden), the key
-type, the SHA256 fingerprint (**Copy**), its sources, who added it and when, and when a push job last relied on it.
+type, the SHA256 fingerprint (**Copy**), its sources, who added it and when, and **every decision in it with where it
+was made** - *srv-01: Approved automatically (first use), pinned by a Test*, *srv-01.example.com: Approved by hand,
+pinned by a push (admin)*, *192.0.2.96: Imported, imported line (admin)* - (a key pinned before this was recorded
+says *pinned*). **Last push** and **Last test** say when a push job's or an account Test's login last relied on the
+key: a login counts when the SSH connection got past the host key check (a successful install, or a refused login or
+a failed install step - the key was checked), for the pin of the name it connected to with that key and the imported
+line or host CA that approved it; *never* when neither has happened yet. A pin that gets another key starts at
+*never* again.
 The list is paged on the server (50 entries); the search finds an entry by any alias - a part of a name, an FQDN, an
 address (an IPv6 address in any notation) -, a fingerprint or a user; filters by source and key type; sorted by date,
-last use or host. Each change of a decision rebuilds the entries of its key only (one indexed read), so the page
+last use (push or Test) or host. Each change of a decision rebuilds the entries of its key only (one indexed read), so the page
 reads one table, sorted by its indexes.
 
 - **Forget** - the host was reinstalled or got a new key on purpose: the **whole entry** is removed - every pin and

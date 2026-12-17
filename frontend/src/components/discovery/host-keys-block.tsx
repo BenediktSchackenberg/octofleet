@@ -14,13 +14,15 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LOADING, LoadedList, load, type Loaded } from "./loaded";
 
-/** One decision of an entry: a key pinned for one name, or an imported known_hosts line */
-type Decision = { source: Source; host: string; by: string | null; at: string; pinned: boolean };
+/** One decision of an entry: a key pinned for one name - by an account's Test or by a push job (`origin`; older pins
+ * have none) -, or an imported known_hosts line */
+type Decision = { source: Source; origin: "test" | "push" | "import" | null; host: string; by: string | null; at: string;
+  pinned: boolean };
 /** One entry (push_host_keys.py): one key and one host with all its aliases - names, FQDN, addresses, patterns -
  * and every decision about it */
 type HostKey = { key: string; kind: "host" | "ca" | "revoked"; pinned: boolean; source: Source; sources: Source[];
   aliases: string[]; keyType: string; fingerprint: string; by: string | null; users: string[]; decisions: Decision[];
-  at: string; lastUsedAt: string | null };
+  at: string; lastUsedAt: string | null; lastPushAt: string | null; lastTestAt: string | null };
 type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
 export type HostKeysSummary = { counts: Partial<Record<Source, number>>; total: number; mismatchJobs: number;
   mismatchDays: number };
@@ -71,6 +73,18 @@ export function HostKeysLine() {
 
 /** A hashed known_hosts name stays hidden */
 const shown = (alias: string, hashed: string) => (alias.startsWith("|1|") ? hashed : alias);
+
+/** How each decision of an entry came about: "srv-01: Approved by hand, pinned by a Test (admin)" */
+function Decisions({ decisions, hashed }: { decisions: Decision[]; hashed: string }) {
+  const { t } = useI18n();
+  const k = (key: string, vars?: Record<string, string | number>) => t(`discovery.hostKeys.${key}`, vars);
+  return (
+    <ul className="text-muted-foreground" data-testid="discovery-host-key-decisions">
+      {decisions.map((d, i) => <li key={i}>{k("decision", { host: shown(d.host, hashed), source: k(`sources.${d.source}`),
+        origin: k(`origin.${d.origin ?? "unknown"}`) })}{d.by ? ` (${d.by})` : ""}</li>)}
+    </ul>
+  );
+}
 
 /** An entry's host: its first alias, the other names and addresses below it */
 function Aliases({ aliases, hashed }: { aliases: string[]; hashed: string }) {
@@ -174,12 +188,16 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
                   <div className="font-mono [overflow-wrap:anywhere]">{row.keyType}</div>
                   <div className="flex flex-wrap items-center gap-2"><span className="font-mono [overflow-wrap:anywhere]">{row.fingerprint}</span>
                     <CopyButton text={row.fingerprint} ariaLabel={k("copy", { host: shown(row.aliases[0] ?? "", k("hashed")) })} /></div></TableCell>
-                <TableCell className="whitespace-normal text-xs" data-testid="discovery-host-key-source">
-                  {row.kind === "revoked" ? <StateText tone="bad">{k("sources.revoked")}</StateText>
-                    : row.sources.map((source) => k(`sources.${source}`)).join(", ")}
-                  {row.pinned && row.source !== "hand" && <div className="text-muted-foreground">{k("pinnedFor")}</div>}</TableCell>
+                <TableCell className="whitespace-normal text-xs">
+                  <div data-testid="discovery-host-key-source">{row.kind === "revoked" ? <StateText tone="bad">{k("sources.revoked")}</StateText>
+                    : row.sources.map((source) => k(`sources.${source}`)).join(", ")}</div>
+                  {row.kind === "host" && <Decisions decisions={row.decisions} hashed={k("hashed")} />}</TableCell>
                 <TableCell className="whitespace-normal text-xs">{formatDateTime(row.at)}{row.users.length > 0 ? <div className="text-muted-foreground">{row.users.join(", ")}</div> : null}</TableCell>
-                <TableCell className="text-xs">{row.lastUsedAt ? formatDateTime(row.lastUsedAt) : <span className="text-muted-foreground">{k("never")}</span>}</TableCell>
+                <TableCell className="whitespace-normal text-xs" data-testid="discovery-host-key-used">
+                  {row.lastPushAt && <div>{k("lastPush", { time: formatDateTime(row.lastPushAt) })}</div>}
+                  {row.lastTestAt && <div>{k("lastTest", { time: formatDateTime(row.lastTestAt) })}</div>}
+                  {!row.lastPushAt && !row.lastTestAt && (row.lastUsedAt ? formatDateTime(row.lastUsedAt)
+                    : <span className="text-muted-foreground">{k("never")}</span>)}</TableCell>
                 <TableCell className="text-right">
                   {canEdit && <div className="flex justify-end gap-2">
                     <Button size="sm" variant="outline" onClick={() => void act("forget", [row.key])}>{k("forget")}</Button>

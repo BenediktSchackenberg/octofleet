@@ -7841,7 +7841,7 @@
       "allKeyTypes": "All key types",
       "sort": "Sort",
       "sortDate": "Newest first",
-      "sortLastUsed": "Last used by a push",
+      "sortLastUsed": "Last used (push or Test)",
       "sortHost": "Host",
       "chosen": "{n} chosen",
       "forget": "Forget",
@@ -7855,7 +7855,6 @@
       "added": "Added",
       "lastUsed": "Last used",
       "copy": "Copy the fingerprint of {host}",
-      "pinnedFor": "pinned for this host by a push",
       "hashed": "(hashed host name)",
       "never": "never",
       "total": "{n} entries",
@@ -7866,7 +7865,16 @@
       "done": {
         "forget": "{n} forgotten",
         "revoke": "{n} keys revoked"
-      }
+      },
+      "decision": "{host}: {source}, {origin}",
+      "origin": {
+        "test": "pinned by a Test",
+        "push": "pinned by a push",
+        "import": "imported line",
+        "unknown": "pinned"
+      },
+      "lastPush": "Last push: {time}",
+      "lastTest": "Last test: {time}"
     },
     "presence": {
       "title": "Agents removed or lost",

@@ -7841,7 +7841,7 @@
       "allKeyTypes": "Todos los tipos",
       "sort": "Orden",
       "sortDate": "Más recientes primero",
-      "sortLastUsed": "Último uso por un push",
+      "sortLastUsed": "Último uso (push o prueba)",
       "sortHost": "Host",
       "chosen": "{n} seleccionadas",
       "forget": "Olvidar",
@@ -7855,7 +7855,6 @@
       "added": "Añadida",
       "lastUsed": "Último uso",
       "copy": "Copiar la huella de {host}",
-      "pinnedFor": "fijada para este host por un push",
       "hashed": "(nombre de host con hash)",
       "never": "nunca",
       "total": "{n} entradas",
@@ -7866,7 +7865,16 @@
       "done": {
         "forget": "{n} olvidadas",
         "revoke": "{n} claves revocadas"
-      }
+      },
+      "decision": "{host}: {source}, {origin}",
+      "origin": {
+        "test": "fijada por una prueba",
+        "push": "fijada por un push",
+        "import": "línea importada",
+        "unknown": "fijada"
+      },
+      "lastPush": "Último push: {time}",
+      "lastTest": "Última prueba: {time}"
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",
