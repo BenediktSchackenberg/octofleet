@@ -16,6 +16,8 @@ public class JobPoller : BackgroundService
     // Update search and installation log to Updates.log (logger names map to components, see LogComponents)
     private readonly ILogger _patchScanLogger;
     private readonly ILogger _patchInstallLogger;
+    // Cluster runs (pretend) log to Cluster.log: every check, value, decision (LogComponents.Cluster)
+    private readonly ILogger _clusterRunLogger;
     private readonly ServiceConfig _config;
     private readonly HttpClient _httpClient;
     private readonly ConnectionProblems _problems;
@@ -44,6 +46,7 @@ public class JobPoller : BackgroundService
         _logger = logger;
         _patchScanLogger = loggerFactory.CreateLogger<PatchScanner>();
         _patchInstallLogger = loggerFactory.CreateLogger(typeof(PatchInstaller).FullName!);
+        _clusterRunLogger = loggerFactory.CreateLogger(typeof(Cluster.Run.ClusterPretendExecutor).FullName!);
         _config = config;
         _httpClient = AgentHttp.Create(TimeSpan.FromSeconds(30));
         _problems = new ConnectionProblems(logger, "Job check");
@@ -183,6 +186,13 @@ public class JobPoller : BackgroundService
         _logger.LogInformation("Executing job: {JobName} (instance: {InstanceId}, attempt: {Attempt}/{MaxAttempts})",
             job.JobName, job.InstanceId, job.Attempt, job.MaxAttempts);
 
+        // A cluster run's job has its own path: no pre/post script, no restart after the job, no fallback to a script
+        if (job.CommandType == Cluster.Run.ClusterPretendExecutor.CommandType)
+        {
+            await ExecuteClusterPretendAsync(baseUrl, job, ct);
+            return;
+        }
+
         var result = new JobResult
         {
             InstanceId = job.InstanceId,
@@ -272,6 +282,27 @@ public class JobPoller : BackgroundService
         }
 
         // Report result back to API
+        await ReportJobResultAsync(baseUrl, result, ct);
+    }
+
+    /// <summary>A cluster run's pretend job: read-only checks, the report (JSON) as the job's output. Exit code 0 when the
+    /// node could be evaluated (also when a real run would stop there), 1 when not (the reason in stderr).</summary>
+    private async Task ExecuteClusterPretendAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var result = new JobResult { InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow };
+        var report = await Task.Run(() => Cluster.Run.ClusterPretendExecutor.Run(job.CommandPayload ?? "", new Cluster.Run.WmiClusterReader(),
+            (level, line) =>
+            {
+                var lvl = level switch { "error" => LogLevel.Error, "warn" => LogLevel.Warning, _ => LogLevel.Information };
+                _clusterRunLogger.Log(lvl, "{Line}", line);
+            }, AgentVersion.Running), ct);
+        result.Stdout = JsonSerializer.Serialize(report, JsonOptions);
+        result.Stderr = report.Error ?? "";
+        result.ExitCode = report.Error == null ? 0 : 1;
+        result.Success = report.Error == null;
+        result.CompletedAt = DateTime.UtcNow;
+        _logger.LogInformation("Cluster run {RunId}: pretend job {InstanceId} for {Node} done ({Result})",
+            report.RunId, job.InstanceId, report.Node, report.Error ?? (report.StopStep == null ? "would run every step" : $"would stop at {report.StopStep}"));
         await ReportJobResultAsync(baseUrl, result, ct);
     }
 

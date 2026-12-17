@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+
+namespace OctofleetAgent.Service.Cluster.Run;
+
+/// <summary>What the pretend run may use to look at the cluster: reading only. There is no method here that changes
+/// anything, and the pretend executor gets nothing else.</summary>
+public interface IClusterReader
+{
+    ClusterReadResult Read();
+}
+
+/// <summary>The cluster as read now (null when it could not be read: why in Error), this machine's name and the cost</summary>
+public sealed record ClusterReadResult(ClusterSnapshot? Snapshot, string LocalName, string? Error, long ReadMs, long CpuMs);
+
+/// <summary>
+/// The pretend run on the agent (job type <c>cluster_pretend</c>): reads the cluster (IClusterReader - WMI SELECTs only)
+/// and says per step what a real run WOULD do, with every check, the value it read and the decision. Nothing else.
+///
+/// Why it cannot change anything, by construction: this class only gets an <see cref="IClusterReader"/>; it never starts
+/// a process, never calls a WMI method and never restarts. The commands in its report are text for the admin to compare
+/// with their own scripts. The test project that compiles it (OctofleetAgent.ClusterRun.Tests) does not compile any code
+/// that changes a cluster, so a reference to such code would not even build, and a test scans these files for the APIs
+/// that could change something. A payload that asks for any mode other than "pretend" is refused.
+///
+/// Logging: every check with its value, every decision with its reason, the cost; written through <c>log</c> (Cluster.log
+/// on the agent) and kept in the report (the run's agent log excerpt). Names and states only - nothing secret.
+/// </summary>
+public static class ClusterPretendExecutor
+{
+    public const string CommandType = "cluster_pretend";
+    public const string Mode = "pretend";
+    /// <summary>The log lines kept in the report (Cluster.log on the node has them all)</summary>
+    public const int MaxLogLines = 300;
+
+    public static PretendRequest? Parse(string payload, out string? error)
+    {
+        error = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            var root = doc.RootElement;
+            string? Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            int Int(string name, int fallback, int min, int max) =>
+                root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? Math.Clamp(i, min, max) : fallback;
+            var mode = Str("mode");
+            if (mode != Mode)
+            {
+                error = $"refused: a {CommandType} job only pretends (mode \"{Mode}\"), this one asks for \"{mode ?? "-"}\"";
+                return null;
+            }
+            var runId = Str("runId");
+            var node = Str("node");
+            if (string.IsNullOrWhiteSpace(runId) || string.IsNullOrWhiteSpace(node))
+            {
+                error = "refused: the job names no run or no node";
+                return null;
+            }
+            return new PretendRequest(runId, node.Trim(), Str("clusterId"), Int("position", 1, 1, 64), Int("count", 1, 1, 64),
+                root.TryGetProperty("last", out var last) && last.ValueKind == JsonValueKind.True,
+                Int("maintenanceWaitSeconds", PretendRequest.DefaultMaintenanceWaitSeconds, 10, 3600),
+                Int("healthWaitMinutes", PretendRequest.DefaultHealthWaitMinutes, 1, 1440));
+        }
+        catch (JsonException ex)
+        {
+            error = $"refused: the job's payload is not readable ({ex.Message})";
+            return null;
+        }
+    }
+
+    /// <summary>Evaluates the job; never throws. log(level, line): "info" / "warn" / "error".</summary>
+    public static NodeRunReport Run(string payload, IClusterReader reader, Action<string, string> log, string? agentVersion)
+    {
+        var request = Parse(payload, out var error);
+        var report = new NodeRunReport { AgentVersion = agentVersion, ReadAt = Now() };
+        void Log(string level, string line)
+        {
+            // Cluster.log gets every line; the report keeps the first MaxLogLines (the excerpt kept with the run)
+            if (report.Log.Count < MaxLogLines)
+                report.Log.Add($"{Now()} [{level}] {line}");
+            else if (report.Log.Count == MaxLogLines)
+                report.Log.Add($"{Now()} [info] ... more lines in Cluster.log on the node");
+            log(level, line);
+        }
+        if (request == null)
+        {
+            report.Error = error;
+            Log("error", $"Pretend job {error}");
+            return report;
+        }
+        report.RunId = request.RunId;
+        report.Node = request.Node;
+        var tag = $"Run {request.RunId} node {request.Node} (pretend, {request.Position}/{request.Count})";
+        Log("info", $"{tag}: start - read-only checks only, nothing on this cluster is changed");
+
+        ClusterReadResult read;
+        try
+        {
+            read = reader.Read();
+        }
+        catch (Exception ex)
+        {
+            read = new ClusterReadResult(null, "", $"{ex.GetType().Name}: {ex.Message}", 0, 0);
+        }
+        report.ReadMs = read.ReadMs;
+        report.CpuMs = read.CpuMs;
+        if (read.Snapshot == null)
+        {
+            report.Error = $"the cluster could not be read: {read.Error ?? "no answer"}";
+            Log("error", $"{tag}: {report.Error}");
+            return report;
+        }
+        report.PartMs = read.Snapshot.PartMs;
+        Log("info", $"{tag}: cluster {read.Snapshot.Name ?? "-"} read in {read.ReadMs} ms (agent CPU {read.CpuMs} ms): " +
+            string.Join(", ", read.Snapshot.PartMs.Select(p => $"{p.Key} {p.Value} ms")));
+
+        var watch = Stopwatch.StartNew();
+        var plan = ClusterRunPlanner.Evaluate(read.Snapshot, request, read.LocalName);
+        watch.Stop();
+        plan.AgentVersion = agentVersion;
+        plan.ReadAt = report.ReadAt;
+        plan.ReadMs = read.ReadMs;
+        plan.CpuMs = read.CpuMs;
+        plan.PlanMs = watch.ElapsedMilliseconds;
+        plan.PartMs = read.Snapshot.PartMs;
+        plan.Log = report.Log;
+        foreach (var step in plan.Steps)
+        {
+            foreach (var check in step.Checks)
+                Log(check.Ok == false ? "warn" : "info",
+                    $"{tag} {step.Step}: check {check.Id} = {check.Value} (expected {check.Expected}; reads {check.Reads}) -> " +
+                    (check.Ok switch { true => "ok", false => "FAILED", null => "info" }));
+            foreach (var detail in step.Details ?? new())
+                Log("info", $"{tag} {step.Step}: {detail}");
+            Log(step.Decision == RunDecisions.WouldStop ? "warn" : "info",
+                $"{tag} {step.Step}: decision {step.Decision} - {step.Action}" +
+                (step.Command != null ? $" [{step.Command.Replace("\n", "; ")}]" : "") + $"; reason: {step.Reason}");
+        }
+        Log(plan.StopStep == null ? "info" : "warn", plan.StopStep == null
+            ? $"{tag}: done - a real run would go through every step (planned in {plan.PlanMs} ms)"
+            : $"{tag}: done - a real run would stop at {plan.StopStep}: {plan.StopReason}");
+        return plan;
+    }
+
+    private static string Now() => DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+}

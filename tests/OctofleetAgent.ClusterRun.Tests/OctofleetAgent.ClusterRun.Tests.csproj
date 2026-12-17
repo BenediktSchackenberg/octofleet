@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net10.0: the pretend run's planner works on a snapshot of the cluster and needs nothing from Windows. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <!-- Only read-only code: the pretend run, its planner and the cluster inventory model. Nothing that changes a cluster or
+       restarts a machine is compiled here, so the pretend code cannot reference it (the build would fail). -->
+  <ItemGroup>
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterMembership.cs" Link="ClusterMembership.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterInventory.cs" Link="ClusterInventory.cs" />
+    <!-- ClusterMembership.cs names RestartCaller (its restart guard); the enum alone, not the restart code: Stubs.cs -->
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterRunModel.cs" Link="Run/ClusterRunModel.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterSnapshot.cs" Link="Run/ClusterSnapshot.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterRunPlanner.cs" Link="Run/ClusterRunPlanner.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterPretendExecutor.cs" Link="Run/ClusterPretendExecutor.cs" />
+  </ItemGroup>
+</Project>

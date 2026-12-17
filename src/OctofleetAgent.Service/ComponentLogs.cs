@@ -40,9 +40,11 @@ public static class LogComponents
     public const string LiveData = "LiveData";
     public const string RemoteTools = "RemoteTools";
     public const string SelfUpdate = "SelfUpdate";
+    /// <summary>Failover cluster detection, inventory and cluster runs (Cluster.log)</summary>
+    public const string Cluster = "Cluster";
 
     public static readonly string[] All =
-        { Agent, Inventory, Jobs, Updates, Remediation, Security, Events, LiveData, RemoteTools, SelfUpdate };
+        { Agent, Inventory, Jobs, Updates, Remediation, Security, Events, LiveData, RemoteTools, SelfUpdate, Cluster };
 
     /// <summary>Name of the event property that carries the component.</summary>
     public const string Property = "Component";
@@ -56,6 +58,7 @@ public static class LogComponents
         ["Security"] = Security,
         ["Shell"] = RemoteTools,
         ["Screen"] = RemoteTools,
+        ["Cluster"] = Cluster,
     };
 
     private static readonly Dictionary<string, string> ByClass = new()

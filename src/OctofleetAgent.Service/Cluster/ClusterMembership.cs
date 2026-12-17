@@ -46,10 +46,20 @@ public sealed class ClusterReport
     public List<string> Nodes { get; set; } = new();
     public bool? S2d { get; set; }
     public string? Error { get; set; }
+    /// <summary>The cluster run protocol this agent knows (1: pretend runs, job type cluster_pretend); missing: an older
+    /// agent - the server starts no cluster run on a cluster where a node's agent does not know it</summary>
+    public int RunVersion { get; set; } = ClusterRunProtocol.Version;
     /// <summary>The cluster's nodes, roles, CSVs and S2D health as this node reads them (ClusterInventory); members only,
     /// null when not read</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ClusterInventoryReport? Inventory { get; set; }
+}
+
+/// <summary>The cluster run protocol of this agent, reported with the membership</summary>
+public static class ClusterRunProtocol
+{
+    /// <summary>1: pretend runs (cluster_pretend)</summary>
+    public const int Version = 1;
 }
 
 /// <summary>
