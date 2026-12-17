@@ -211,8 +211,8 @@ STEP_JOB = "cluster_step"
 JOB_TYPES = (PRETEND_JOB, STEP_JOB)
 # every job a run hands out (marked with its runId): cancelled at the run's end when not picked up yet
 RUN_JOB_TYPES = (PRETEND_JOB, STEP_JOB, "cluster_cancel")
-# The modes this version starts (auto: cluster_run_auto, a later step)
-AVAILABLE_MODES = ("pretend", "confirm")
+# The modes this version starts (auto: only for clusters that opted in - cluster_run_auto)
+AVAILABLE_MODES = ("pretend", "confirm", "auto")
 # Settings -> Failover clusters: the global kill switch (system_settings)
 KILL_KEY = "cluster_runs_kill"
 STEPS = ("precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy",
@@ -351,9 +351,11 @@ ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only_reason text;
 
 
 async def ensure_schema(pool) -> None:
-    """After cluster_inventory's schema (failover_clusters)"""
+    """After cluster_inventory's schema (failover_clusters); then the automatic runs' part (cluster_run_auto)"""
+    import cluster_run_auto
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA)
+        await conn.execute(cluster_run_auto.SCHEMA)
 
 
 class Refused(Exception):
@@ -1168,6 +1170,13 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
                 refused.append({"code": "driver_needs_ok", "node": node["name"], "updates": found,
                                 "message": f"{node['name']}: {cluster_run_steps.ok_update_text(found)} - a driver, firmware or "
                                            "unknown-kind update installs only with your OK for this node"})
+    if mode == "auto":
+        import cluster_run_auto
+        state = await cluster_run_auto.cluster_state(conn, row["id"])
+        if not state["auto"]["on"]:
+            refused.append({"code": "auto_not_enabled", "message": "automatic runs are not switched on for this cluster"
+                            + (f" (switched off: {state['auto']['offReason']})" if state["auto"]["offReason"] else ""),
+                            "count": state["confirmedRuns"], "required": state["confirmedRunsRequired"]})
     nodes_part = parts.get("nodes") if isinstance(parts.get("nodes"), dict) else {}
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
@@ -1339,17 +1348,25 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     order = [{k: n.get(k) for k in ("position", "name", "nodeId", "reason", "t", "owned", "preferredOf", "tier", "fixed",
                                     "touch", "updates", "restartPending", "build")} for n in plan["order"]]
     settings = dict(plan["settings"])
+    scripts = None
+    first_step = None
     if mode != "pretend":
+        import cluster_run_auto
         import cluster_run_steps
+        admin = await cluster_run_auto.load_settings(conn)
+        scripts = await cluster_run_auto.snapshot_scripts(conn, cluster_id)
         try:
-            settings = cluster_run_steps.run_settings(options or {}, settings, len(order))
+            settings = cluster_run_steps.run_settings(options or {}, {**settings, "timeouts": admin["timeouts"]}, len(order))
         except ValueError as exc:
             raise Refused([{"code": "settings", "message": str(exc)}]) from None
+        settings["scripts"] = {k: cluster_run_auto._digest(v) for k, v in scripts.items()}
+        first_step = cluster_run_steps.node_steps(settings)[0]
         if settings.get("staged"):
             # staged: install everywhere first, then the rolling restarts - only when no node can restart by itself
             if staged := await cluster_run_steps.staged_refusals(conn, cluster_id, order):
                 raise Refused(staged)
             settings["stagedWindows"] = await cluster_run_steps.staged_windows(conn, order)
+            first_step = cluster_run_steps.STAGE_STEPS[0]
     # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
     settings["accept"] = plan["accept"]
     # R3-3: exactly the driver, firmware and unknown-kind updates OK'd per node (one added later stops the install)
@@ -1362,10 +1379,10 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
         async with conn.transaction():
             await conn.execute("""
                 INSERT INTO cluster_runs (id, cluster_id, cluster_name, mode, state, started_by, started_by_id, plan, settings,
-                                          position, reason, current_step)
-                VALUES ($1, $2, $3, $4, 'running', $5, $6, $7::jsonb, $8::jsonb, 1, $9, $10)
+                                          position, reason, current_step, scripts)
+                VALUES ($1, $2, $3, $4, 'running', $5, $6, $7::jsonb, $8::jsonb, 1, $9, $10, $11::jsonb)
             """, run_id, cluster_id, plan["cluster"], mode, username, user_id, json.dumps(order), json.dumps(settings), note,
-                None if mode == "pretend" else "stage_install" if settings.get("staged") else "drain")
+                first_step, json.dumps(scripts) if scripts is not None else None)
     except Exception as exc:
         if isinstance(exc, asyncpg.UniqueViolationError):
             raise Refused([{"code": "run_active", "message": "another run of this cluster is active"}]) from None
@@ -1514,6 +1531,8 @@ async def on_job_result(conn, instance_id: str, success: bool, stdout: Optional[
         import cluster_run_steps
         if run["phase"] == "preview":
             await cluster_run_steps.on_preview(conn, run, parse_report(stdout), success, error, duration, instance_id)
+        elif run["current_step"] in cluster_run_steps.SCRIPT_STEPS:
+            await cluster_run_steps.on_script_result(conn, run, success, stdout, error, duration, instance_id)
         else:
             await cluster_run_steps.on_step_result(conn, run, cluster_run_steps.parse_step_result(stdout), success, error,
                                                    duration, instance_id)
@@ -1840,6 +1859,7 @@ async def advance(conn, run) -> None:
 
 async def finish(conn, run, state: str, outcome: str, reason) -> None:
     """The end of a run; `reason` a run text (its code kept in reason_t: dropped when the English is cut) or a string"""
+    import cluster_run_auto
     text = run_text.as_tx(reason)
     if len(text.en) > 2000:
         text = Tx(text.en[:2000])
@@ -1858,6 +1878,13 @@ async def finish(conn, run, state: str, outcome: str, reason) -> None:
            AND j.command_data->>'runId' = $1
     """, str(run["id"]), list(RUN_JOB_TYPES))
     await event(conn, run["id"], "finish", result=outcome, message=text)
+    node = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name") if state != "finished" else None
+    await cluster_run_auto.queue_alert(
+        conn, run, "cluster_run_finished" if state == "finished" else "cluster_run_stopped", state=state, outcome=outcome,
+        node=node, step=run["current_step"] if state != "finished" else None,
+        message=f"Cluster run of {run['cluster_name'] or '-'} ({run['mode']}) {state}: {text.en[:500]}")
+    if run["mode"] == "auto" and state in ("stopped", "failed"):
+        await cluster_run_auto.switch_off(conn, run, f"{state}: {text.en[:500]}")
     step_line(run["id"], run["cluster_name"], None, "finish", run["mode"], 1, None, f"{state}/{outcome}", text.en,
               warn=state in ("failed", "stopped"))
     # C8-18: a confirmed or automatic run that failed or stopped - its cluster logs are collected in the background (after
@@ -1998,8 +2025,13 @@ async def outage_shift(conn) -> Optional[float]:
 
 async def upkeep_once(pool) -> int:
     """Runs whose node did not answer in time fail with the reason (the job is cancelled when it was not picked up)"""
+    import cluster_run_auto
     import cluster_run_steps
     count = 0
+    try:
+        count += await cluster_run_auto.auto_start_once(pool)
+    except Exception:  # logged; the rest of the upkeep goes on
+        log.exception("Automatic cluster runs could not be started")
     async with pool.acquire() as conn:
         # first: the server's own outage moves the deadlines (before any of them is looked at)
         await outage_shift(conn)
@@ -2074,10 +2106,13 @@ async def upkeep_once(pool) -> int:
 
 async def upkeep_loop(pool) -> None:
     import asyncio
+
+    import cluster_run_auto
     while True:
         await asyncio.sleep(UPKEEP_INTERVAL_SECONDS)
         try:
             await upkeep_once(pool)
+            await cluster_run_auto.flush_alerts(pool)
         except asyncio.CancelledError:
             raise
         except Exception:  # pragma: no cover - logged, tried again next round

@@ -151,12 +151,12 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]))[0], ["setting_off"])
         cluster_setting.apply("auto")
         # every mode needs run protocol 9 (round 10: the Health Service's faults, Q1; round 9: the storage maintenance
-        # codes, C9-4; the Health Service, C8-8); automatic runs are not available yet
+        # codes, C9-4; the Health Service, C8-8; the opt-in for automatic runs is checked with the database)
         for version in (4, 5, 6, 7, 8):
-            for mode in ("pretend", "confirm"):
+            for mode in ("pretend", "confirm", "auto"):
                 self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], version), mode=mode)[0], ["agent_too_old"] * 3)
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 9), mode="confirm")[0], [])
-        self.assertIn("mode_not_available", self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 9), mode="auto")[0])
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 9), mode="auto")[0], [])
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode"])
         # whether Exchange is installed: a pretend run reports the agent's "not read", a confirmed run refuses
         unknown = members(["S2N1", "S2N2", "S2N3"], 9)

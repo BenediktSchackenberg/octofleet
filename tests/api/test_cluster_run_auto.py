@@ -1,0 +1,274 @@
+"""Cluster runs, automatic mode (cluster_run_auto.py): off by default, the opt-in refused before N successful confirmed
+runs (N admin-settable), automatic runs without clicks that still check before every step, touch only nodes with
+installs and stop like confirmed ones (switching the cluster's automatic runs off), the cluster's pre/post scripts with
+their output in the run record (a failing pre script stops before anything changed), the automatic start inside the
+window, the admin's time limits, the alerts, the permissions. Agents simulated through the agent API (invented names)."""
+import json
+import time
+import uuid
+
+import requests
+
+from test_cluster_run_confirm import (  # noqa: F401 - fixtures
+    API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, install_job, jobs, one, preview, run, start, step_result, through,
+    wait_for, windows,
+)
+from test_cluster_runs import viewer
+
+SETTINGS = f"{API_URL}/api/v1/settings/cluster-runs"
+
+
+def put(url, body, headers=HEADERS):
+    return requests.put(url, headers=headers, json=body, timeout=15)
+
+
+def state(cid):
+    r = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-settings", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def confirmed_run(cid, first, second):
+    """One successful confirmed run (no installs, no S2D)"""
+    run_id = start(cid).json()["id"]
+    through(run_id, first, 1, NO_STORAGE)
+    through(run_id, second, 2, NO_STORAGE)
+    job = one(second, "cluster_pretend")
+    answer(job, preview(job))
+    assert confirm(run_id, "rebalance", 2).status_code == 200
+    job = one(second, "cluster_step")
+    answer(job, step_result(job))
+    assert run(run_id)["outcome"] == "completed"
+    return run_id
+
+
+def opted_in(cluster_fixture):
+    """A cluster with one confirmed run and its automatic runs on (N set to 1 for the test; restored by the caller)"""
+    cid, first, second, ids = cluster_fixture()
+    assert put(SETTINGS, {"confirmedRunsRequired": 1}).status_code == 200
+    confirmed_run(cid, first, second)
+    r = put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": True})
+    assert r.status_code == 200, r.text
+    return cid, first, second, ids
+
+
+def automatic_run(cid):
+    """The run the upkeep started on its own (installs wait, the window is open)"""
+    found = wait_for(lambda: [x for x in requests.get(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, timeout=10).json()["runs"]
+                              if x["mode"] == "auto"], 20)
+    assert found[0]["startedBy"] == "automatic"
+    return found[0]["id"]
+
+
+def restore():
+    put(SETTINGS, {"confirmedRunsRequired": 3, "timeouts": {}})
+
+
+def script_result(job, success=True, output="pre ok"):
+    iid = job["instanceId"]
+    assert requests.post(f"{API_URL}/api/v1/jobs/instances/{iid}/start", headers={"X-API-Key": HEADERS["X-API-Key"]}, timeout=10).status_code == 200
+    r = requests.post(f"{API_URL}/api/v1/jobs/instances/{iid}/result", headers={"X-API-Key": HEADERS["X-API-Key"], "Content-Type": "application/json"},
+                      timeout=10, json={"success": success, "exitCode": 0 if success else 3, "stdout": output,
+                                        "stderr": "" if success else "storage not ready"})
+    assert r.status_code == 200, r.text
+
+
+def test_automatic_runs_are_off_and_refused_before_n_confirmed_runs(cluster):
+    cid, first, second, _ = cluster()
+    s = state(cid)
+    assert s["auto"]["on"] is False and s["confirmedRuns"] == 0 and s["confirmedRunsRequired"] == 3
+    r = put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": True})
+    assert r.status_code == 409
+    refusal = r.json()["refusals"][0]
+    assert (refusal["code"], refusal["count"], refusal["required"]) == ("auto_needs_confirmed_runs", 0, 3)
+    # an automatic run is refused while they are off
+    r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "auto"}, timeout=10)
+    assert r.status_code == 409 and "auto_not_enabled" in [x["code"] for x in r.json()["refusals"]]
+    # one confirmed run counts; still refused with N = 3
+    confirmed_run(cid, first, second)
+    assert state(cid)["confirmedRuns"] == 1
+    r = put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": True})
+    assert r.status_code == 409 and r.json()["refusals"][0]["count"] == 1
+    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.auto", "limit": 50}, timeout=10)
+    assert any(e.get("resource_id") == cid for e in audit.json()["entries"])
+    try:
+        assert put(SETTINGS, {"confirmedRunsRequired": 1}).status_code == 200
+        r = put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": True})
+        assert r.status_code == 200 and r.json()["auto"]["on"] is True
+        assert put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": False}).json()["auto"]["on"] is False
+    finally:
+        restore()
+
+
+def test_an_automatic_run_needs_no_click_runs_the_scripts_and_skips_nodes_without_installs(cluster):
+    try:
+        cid, first, second, ids = opted_in(cluster)
+        r = put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "Write-Output 'pre check'", "post": "Write-Output 'post check'"})
+        assert r.status_code == 200, r.text
+        mine = install_job(ids[second])  # only the second node has something to install: the upkeep starts the run
+        run_id = automatic_run(cid)
+        # the first node: nothing to install - not touched (no job at all)
+        assert jobs(first) == []
+        # the second node: pre script, then every step without a click
+        job = one(second, "powershell")
+        payload = json.loads(job["commandPayload"])
+        assert payload["script"] == "Write-Output 'pre check'" and payload["clusterRunId"] == run_id
+        script_result(job, output="pre check\nall good")
+        for step, how in (("drain", "do"), ("maintenance_on", "skip"), ("install", "do")):
+            job = one(second, "cluster_pretend")
+            assert json.loads(job["commandPayload"])["from"] == step
+            answer(job, preview(job, "skip", "not S2D") if how == "skip" else preview(job))
+            assert run(run_id)["state"] == "running"  # never waiting
+            if step == "drain":
+                job = one(second, "cluster_step")
+                answer(job, step_result(job))
+        answer(one(second, mine), {"kind": "x"})
+        job = wait_for(lambda: jobs(second, "cluster_pretend"))[0]
+        assert json.loads(job["commandPayload"])["from"] == "restart"
+        answer(job, preview(job))
+        job = one(second, "cluster_step")
+        assert json.loads(job["commandPayload"])["mode"] == "auto"
+        answer(job, step_result(job))
+        job = wait_for(lambda: jobs(second, "cluster_pretend"), 30)[0]
+        booted = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))
+        answer(job, preview(job, "skip", "not S2D", booted=booted))
+        for step in ("resume", "wait_healthy", "failback"):
+            if step != "wait_healthy":
+                job = one(second, "cluster_pretend")
+                assert json.loads(job["commandPayload"])["from"] == step
+                answer(job, preview(job))
+            job = one(second, "cluster_step")
+            answer(job, step_result(job))
+        job = one(second, "powershell")
+        assert json.loads(job["commandPayload"])["script"] == "Write-Output 'post check'"
+        script_result(job, output="post check")
+        job = one(second, "cluster_pretend")
+        assert json.loads(job["commandPayload"])["from"] == "rebalance"
+        answer(job, preview(job))
+        job = one(second, "cluster_step")
+        answer(job, step_result(job))
+        r = run(run_id)
+        assert (r["state"], r["outcome"]) == ("finished", "completed"), r
+        assert r["startedBy"] == "automatic" and r["mode"] == "auto"
+        results = {(x["step"], x["result"]) for x in r["nodes"][1]["results"]}
+        assert {("pre_script", "done"), ("post_script", "done"), ("drain", "done")} <= results
+        assert not any(x["kind"] == "confirm" for n in r["nodes"] for x in n["results"])
+        pre = next(x for x in r["nodes"][1]["results"] if x["step"] == "pre_script")
+        assert pre["detail"]["output"] == "pre check\nall good"
+        assert ("pre_script", "skipped") in {(x["step"], x["result"]) for x in r["nodes"][0]["results"]}
+        # the run shows the scripts' length and hash, not their text
+        assert r["settings"]["scripts"]["pre"]["length"] == len("Write-Output 'pre check'")
+        assert "Write-Output 'pre check'" not in json.dumps(r["settings"])
+        assert state(cid)["auto"]["on"] is True
+    finally:
+        restore()
+
+
+def test_a_failing_pre_script_stops_before_anything_changes_and_switches_automatic_runs_off(cluster):
+    try:
+        cid, first, second, ids = opted_in(cluster)
+        assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "exit 3"}).status_code == 200
+        install_job(ids[first])
+        run_id = automatic_run(cid)
+        script_result(wait_for(lambda: jobs(first, "powershell"))[0], success=False, output="checking\nnot ready")
+        r = run(run_id)
+        assert r["state"] == "failed" and "pre script failed" in r["reason"] and "nothing on the node was changed" in r["reason"]
+        # no drain, no other step (the node's installation goes its normal way again: the run no longer holds it)
+        assert [j for j in jobs(first) if j["commandType"].startswith("cluster_")] == []
+        s = state(cid)
+        assert s["auto"]["on"] is False and run_id in s["auto"]["offReason"]
+    finally:
+        restore()
+
+
+def test_a_user_started_automatic_run_without_installs_touches_no_node(cluster):
+    try:
+        cid, first, second, _ = opted_in(cluster)
+        r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "auto"}, timeout=10)
+        assert r.status_code == 200, r.text
+        run_id = r.json()["id"]
+        assert jobs(first) == []
+        # both nodes skipped; the rebalance is still checked and run, without a click
+        job = one(second, "cluster_pretend")
+        assert json.loads(job["commandPayload"])["from"] == "rebalance"
+        answer(job, preview(job))
+        job = one(second, "cluster_step")
+        answer(job, step_result(job))
+        r = run(run_id)
+        assert (r["state"], r["outcome"], r["startedBy"]) == ("finished", "completed", "admin")
+        for node in r["nodes"]:
+            assert node["results"][0]["result"] == "skipped" and "not touched" in node["results"][0]["message"]
+        # a stop of an automatic run switches them off (here: the next one, stopped by a user)
+        r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "auto"}, timeout=10)
+        assert r.status_code == 200, r.text
+        requests.post(f"{API_URL}/api/v1/cluster-runs/{r.json()['id']}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
+        assert run(r.json()["id"])["state"] == "stopped"
+        assert state(cid)["auto"]["on"] is False
+    finally:
+        restore()
+
+
+def test_admin_time_limits_apply_to_new_runs_and_settings_are_validated(cluster):
+    try:
+        r = put(SETTINGS, {"confirmedRunsRequired": 3, "timeouts": {"drain": 45, "pre_script": 5}})
+        assert r.status_code == 200, r.text
+        assert r.json()["effectiveTimeouts"]["drain"] == 45 and r.json()["effectiveTimeouts"]["failback"] == 30
+        for bad in ({"confirmedRunsRequired": 0}, {"timeouts": {"drain": 0}}, {"timeouts": {"nonsense": 5}}):
+            assert put(SETTINGS, bad).status_code == 422
+        cid, first, _, _ = cluster()
+        run_id = start(cid).json()["id"]
+        assert run(run_id)["settings"]["timeouts"]["drain"] == 45
+        requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+        audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.settings", "limit": 20}, timeout=10)
+        assert audit.json()["entries"], audit.text
+    finally:
+        restore()
+
+
+def test_permissions_and_script_text_only_for_admins(cluster):
+    cid, _, _, _ = cluster()
+    _, as_viewer = viewer()
+    assert put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": True}, as_viewer).status_code == 403
+    assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "x"}, as_viewer).status_code == 403
+    assert requests.get(f"{API_URL}/api/v1/clusters/{cid}/scripts", headers=as_viewer, timeout=10).status_code == 403
+    assert put(SETTINGS, {"confirmedRunsRequired": 1}, as_viewer).status_code == 403
+    assert requests.get(SETTINGS, headers=as_viewer, timeout=10).status_code == 200
+    assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "Write-Output 1", "post": None}).status_code == 200
+    seen = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-settings", headers=as_viewer, timeout=10).json()
+    assert seen["scripts"]["pre"]["length"] == 14 and "Write-Output" not in json.dumps(seen)
+    assert requests.get(f"{API_URL}/api/v1/clusters/{cid}/scripts", headers=HEADERS, timeout=10).json()["pre"] == "Write-Output 1"
+    assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": 5}).status_code == 422
+    assert put(f"{API_URL}/api/v1/clusters/{uuid.uuid4()}/auto", {"on": False}).status_code == 404
+    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.scripts", "limit": 20}, timeout=10)
+    assert any(e.get("resource_id") == cid for e in audit.json()["entries"])
+
+
+def test_alerts_on_waiting_and_on_stop(cluster):
+    cid, first, _, _ = cluster()
+    channel = requests.post(f"{API_URL}/api/v1/alert-channels", headers=HEADERS, timeout=10, json={
+        "name": f"crun-{uuid.uuid4().hex[:6]}", "channel_type": "discord", "config": {"webhook_url": "http://127.0.0.1:9/hook"}}).json()
+    rules = []
+    try:
+        for event in ("cluster_run_waiting_for_confirmation", "cluster_run_stopped"):
+            r = requests.post(f"{API_URL}/api/v1/alert-rules", headers=HEADERS, timeout=10, json={
+                "name": f"crun {event}", "event_type": event, "condition": {"cluster_id": cid}, "channel_id": channel["id"],
+                "cooldown_minutes": 0})
+            assert r.status_code == 200, r.text
+            rules.append(r.json()["id"])
+        run_id = start(cid).json()["id"]
+        job = one(first, "cluster_pretend")
+        answer(job, preview(job))
+        requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "alert test"}, timeout=10)
+
+        def sent():
+            rows = requests.get(f"{API_URL}/api/v1/alert-history?limit=200", headers=HEADERS, timeout=10).json()
+            mine = [h for h in rows if (json.loads(h["event_data"]) if isinstance(h["event_data"], str) else h["event_data"]).get("run_id") == run_id]
+            return mine if len(mine) >= 2 else None
+        rows = wait_for(sent, 20)
+        data = {h["event_type"]: (json.loads(h["event_data"]) if isinstance(h["event_data"], str) else h["event_data"]) for h in rows}
+        assert data["cluster_run_waiting_for_confirmation"]["step"] == "drain" and data["cluster_run_waiting_for_confirmation"]["node"] == first
+        assert data["cluster_run_stopped"]["state"] == "stopped" and "alert test" in data["cluster_run_stopped"]["message"]
+    finally:
+        for rule in rules:
+            requests.delete(f"{API_URL}/api/v1/alert-rules/{rule}", headers=HEADERS, timeout=10)
+        requests.delete(f"{API_URL}/api/v1/alert-channels/{channel['id']}", headers=HEADERS, timeout=10)

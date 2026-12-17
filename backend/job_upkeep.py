@@ -84,9 +84,10 @@ QUEUED_RESET_SQL = """
         SELECT ji.id FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
         WHERE ji.status = 'queued'
           AND ji.updated_at < NOW() - make_interval(secs => COALESCE(j.timeout_seconds, 300))
-          -- a cluster run's job is handed out once (max_attempts 1): a changing step must never run twice; the run's
-          -- own upkeep (cluster_run) decides what a job that was not answered means
+          -- a cluster run's job (also its pre/post script, marked clusterRunId) is handed out once (max_attempts 1): a
+          -- changing step must never run twice; the run's own upkeep (cluster_run) decides what an unanswered job means
           AND j.command_type NOT IN ('cluster_pretend', 'cluster_step')
+          AND NOT COALESCE(j.command_data ? 'clusterRunId', false)
         ORDER BY ji.updated_at
         LIMIT $1
         FOR UPDATE OF ji SKIP LOCKED)

@@ -385,7 +385,8 @@ def test_no_confirmed_run_outside_a_maintenance_window_nor_with_old_agents(clust
     cid, _, _, _ = cluster()
     assert {x["code"] for x in start(cid, maxFailedNodes=5).json()["refusals"]} == {"settings"}
     r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "auto"}, timeout=10)
-    assert "mode_not_available" in [x["code"] for x in r.json()["refusals"]]
+    # automatic runs: only where they were switched on (test_cluster_run_auto)
+    assert "auto_not_enabled" in [x["code"] for x in r.json()["refusals"]]
 
 
 def install_job(node_uuid):

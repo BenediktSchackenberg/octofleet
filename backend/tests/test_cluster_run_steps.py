@@ -13,7 +13,8 @@ import job_upkeep
 
 
 def run(position, step, nodes=3):
-    return {"position": position, "current_step": step, "plan": json.dumps([{"name": f"N{i}"} for i in range(1, nodes + 1)])}
+    return {"position": position, "current_step": step, "plan": json.dumps([{"name": f"N{i}"} for i in range(1, nodes + 1)]),
+            "settings": "{}"}
 
 
 def test_every_node_takes_every_step_in_the_manual_order_then_the_rebalance():
@@ -35,7 +36,7 @@ def test_every_node_takes_every_step_in_the_manual_order_then_the_rebalance():
 
 
 def test_only_the_health_wait_and_the_update_check_run_without_a_click_in_the_background():
-    assert set(steps.NODE_STEPS + (steps.FINAL_STEP,)) - set(steps.CHANGING) == {"wait_healthy", "update_check"}
+    assert set(steps.NODE_STEPS + (steps.FINAL_STEP,) + steps.SCRIPT_STEPS) - set(steps.CHANGING) == {"wait_healthy", "update_check"}
     assert set(steps.BACKGROUND) == {"wait_healthy", "update_check", "stage_health"}
     assert steps.DEFAULT_TIMEOUTS["update_check"] == 30
     assert "cluster_cancel" in job_types.SERVER_ONLY_TYPES
@@ -130,16 +131,18 @@ def test_cluster_jobs_are_server_only_and_never_handed_out_twice():
         # the job upkeep puts queued jobs back to pending - never a cluster run's: a step must not run twice
         assert f"'{kind}'" in job_upkeep.QUEUED_RESET_SQL
     assert "NOT IN ('cluster_pretend', 'cluster_step')" in job_upkeep.QUEUED_RESET_SQL
+    # the cluster's pre/post scripts are powershell jobs marked with the run
+    assert "command_data ? 'clusterRunId'" in job_upkeep.QUEUED_RESET_SQL
 
 
 def test_the_modes_this_version_starts_and_the_agent_protocol_they_need():
-    assert cluster_run.AVAILABLE_MODES == ("pretend", "confirm")
+    assert cluster_run.AVAILABLE_MODES == ("pretend", "confirm", "auto")
     # round 10 (Q1, Q3, Q5): every mode needs protocol 9 - a round 9 agent reads no Health Service faults and would go on
     # over an Error/Critical one, in pretend runs too
     assert cluster_run.MODE_PROTOCOL == {"pretend": 9, "confirm": 9, "auto": 9}
 
 
-def test_auto_is_refused_and_every_mode_needs_protocol_9(monkeypatch):
+def test_every_mode_needs_protocol_9(monkeypatch):
     monkeypatch.setattr(cluster_run.cluster_setting, "detail", lambda: True)
     parts = {"nodes": {"ok": True, "items": [{"name": "A", "state": 0}, {"name": "B", "state": 0}]},
              "roles": {"ok": True, "items": []}}
@@ -150,21 +153,22 @@ def test_auto_is_refused_and_every_mode_needs_protocol_9(monkeypatch):
     codes = lambda mode: [r["code"] for r in cluster_run.refusals({"s2d": False}, parts, members, [dict(n) for n in order], mode)]  # noqa: E731
     assert codes("pretend") == ["agent_too_old"]
     assert codes("confirm") == ["agent_too_old"]
-    # round 7: a protocol 5 agent (no cluster checks before every drain, no cumulative list) is too old for a confirmed run
+    # whether the cluster opted in is checked with the database (cluster_run.preview), not here
+    assert codes("auto") == ["agent_too_old"]
+    # round 7: a protocol 5 agent (no cluster checks before every drain, no cumulative list) is too old
     members[0]["cluster"] = {"runVersion": 5}
-    assert codes("confirm") == ["agent_too_old"]
+    assert codes("confirm") == ["agent_too_old"] and codes("auto") == ["agent_too_old"]
     # round 8 (C8-13): a protocol 6 agent refuses maintenance_on after every drain on Windows Server 2019+ - too old
     members[0]["cluster"] = {"runVersion": 6}
-    assert codes("confirm") == ["agent_too_old"]
+    assert codes("confirm") == ["agent_too_old"] and codes("auto") == ["agent_too_old"]
     # round 9 (C9-4): a protocol 7 agent has the wrong storage maintenance codes - too old for pretend runs as well
     members[0]["cluster"] = {"runVersion": 7}
-    assert codes("confirm") == ["agent_too_old"] and codes("pretend") == ["agent_too_old"]
+    assert codes("confirm") == ["agent_too_old"] and codes("auto") == ["agent_too_old"] and codes("pretend") == ["agent_too_old"]
     # round 10 (Q1): a protocol 8 agent reads no Health Service faults - too old for every mode
     members[0]["cluster"] = {"runVersion": 8}
-    assert codes("confirm") == ["agent_too_old"] and codes("pretend") == ["agent_too_old"]
+    assert codes("confirm") == ["agent_too_old"] and codes("auto") == ["agent_too_old"] and codes("pretend") == ["agent_too_old"]
     members[0]["cluster"] = {"runVersion": 9}
-    assert codes("confirm") == [] and codes("pretend") == []
-    assert "mode_not_available" in codes("auto")
+    assert codes("confirm") == [] and codes("auto") == [] and codes("pretend") == []
 
 
 def test_the_health_wait_settings_have_defaults_and_limits():
@@ -514,3 +518,45 @@ def test_a_cumulative_update_with_its_servicing_stack_inside_is_an_ordinary_upda
     standalone = [{"title": "2026-10 Servicing Stack Update for Microsoft server operating system version 24H2 for x64-based "
                             "Systems (KB5099999)", "category": "Security Updates"}]
     assert steps.update_kind(standalone) == "servicing_stack"
+
+
+def test_scripts_frame_each_node_when_set():
+    plain = {"plan": json.dumps([{"name": "A"}, {"name": "B"}]), "settings": json.dumps({}), "position": 1, "current_step": "drain"}
+    assert steps.node_steps({}) == steps.NODE_STEPS
+    both = {"scripts": {"pre": {"length": 3}, "post": {"length": 4}}}
+    assert steps.node_steps(both)[0] == "pre_script" and steps.node_steps(both)[-1] == "post_script"
+    run_ = {**plain, "settings": json.dumps(both), "current_step": "post_script"}
+    assert steps.next_step(run_) == (2, "pre_script")
+    assert steps.next_step({**run_, "position": 2}) == (2, "rebalance")
+    assert steps.steps_of(plain)[0] == (1, "drain")
+    # staged with scripts: every node's install first (no script around it), then each node framed by its scripts
+    staged = {**plain, "settings": json.dumps({**both, "staged": True})}
+    assert steps.steps_of(staged)[:5] == [(1, "stage_install"), (1, "stage_health"), (2, "stage_install"), (2, "stage_health"),
+                                          (1, "pre_script")]
+    assert set(steps.SCRIPT_STEPS) <= set(steps.CHANGING)
+    assert steps.DEFAULT_TIMEOUTS["pre_script"] == 15
+
+
+def test_admin_settings_and_scripts_are_validated():
+    import cluster_run_auto as auto
+    assert auto.validate_settings({}) == {"confirmedRunsRequired": 3, "timeouts": {}}
+    assert auto.validate_settings({"confirmedRunsRequired": 5, "timeouts": {"drain": 45}}) == {"confirmedRunsRequired": 5, "timeouts": {"drain": 45}}
+    for bad in ({"confirmedRunsRequired": 0}, {"confirmedRunsRequired": 51}, {"confirmedRunsRequired": True},
+                {"timeouts": {"drain": 0}}, {"timeouts": {"drain": 1441}}, {"timeouts": {"nonsense": 5}}, {"timeouts": []}, []):
+        with pytest.raises(ValueError):
+            auto.validate_settings(bad)
+    assert auto.validate_scripts({"pre": "Write-Output 1\n", "post": ""}) == ("Write-Output 1", None)
+    for bad in ({"pre": 5}, {"post": "x" * (auto.MAX_SCRIPT_CHARS + 1)}, "x"):
+        with pytest.raises(ValueError):
+            auto.validate_scripts(bad)
+    digest = auto._digest("Write-Output 1")
+    assert digest["length"] == 14 and len(digest["sha256"]) == 64 and auto._digest(None) is None
+
+
+def test_the_alert_events_and_the_automatic_start_rules():
+    import cluster_run_auto as auto
+    assert auto.ALERT_EVENTS == ("cluster_run_stopped", "cluster_run_finished", "cluster_run_waiting_for_confirmation")
+    # only opted-in clusters without a kill switch, no active run, no automatic start in the gap, installs waiting
+    for part in ("s.auto_enabled", "NOT s.kill", "state IN ('running', 'waiting', 'stopping')", "r.mode = 'auto'",
+                 "ji.status = 'pending'"):
+        assert part in auto.DUE_SQL
