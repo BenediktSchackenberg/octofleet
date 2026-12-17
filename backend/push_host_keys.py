@@ -122,6 +122,33 @@ async def ensure_schema(pool) -> None:
             UNION SELECT g.key_base64 FROM client_push_host_key_groups g WHERE g.version < $1""", GROUP_VERSION)]
         async with conn.transaction():
             await regroup(conn, keys)
+        await backfill_last_push(conn)
+
+
+async def backfill_last_push(conn) -> int:
+    """Pins made before "last push" was recorded show *never* although a push logged in with them: their last push
+    from the jobs - the newest install that ran (remote_installed_at) on that target name after the pin got its key.
+    Only for pins
+    without one (idempotent, set-based: one join of the jobs with their hosts and the pins), and their entries."""
+    groups = [r["group_id"] for r in await conn.fetch("""
+        WITH used AS (
+            SELECT k.id, max(j.remote_installed_at) AS at
+              FROM client_push_host_keys k
+              JOIN discovery_hosts h ON lower(COALESCE(h.fqdn, h.ip, h.hostname)) = k.hostname
+              JOIN client_push_jobs j ON j.host_id = h.id
+             -- the pin of the target's name decided, and it had this key then (a new key moves approved_at)
+             WHERE k.last_push_at IS NULL AND j.remote_installed_at >= k.approved_at
+               AND (j.host_key IS NULL OR j.host_key = k.public_key)
+             GROUP BY k.id)
+        UPDATE client_push_host_keys k SET last_push_at = u.at, last_used_at = GREATEST(k.last_used_at, u.at)
+          FROM used u WHERE k.id = u.id RETURNING k.group_id""")]
+    if groups:
+        await conn.execute("""
+            UPDATE client_push_host_key_groups g SET last_push_at = p.push, last_used_at = GREATEST(g.last_used_at, p.push)
+              FROM (SELECT group_id, max(last_push_at) AS push FROM client_push_host_keys
+                     WHERE group_id = ANY($1::uuid[]) GROUP BY group_id) p
+             WHERE g.id = p.group_id AND g.last_push_at IS DISTINCT FROM p.push""", groups)
+    return len(groups)
 
 
 def pin_source(approved_by: str | None) -> tuple[str, str | None]:

@@ -119,6 +119,26 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         # trusted and revoked apart: the revoked key is not a trusted one
         self.assertEqual((summary["trusted"], summary["revoked"], summary["total"]), (2, 1, 3))
 
+    async def test_a_pin_from_before_last_push_was_recorded_gets_it_from_its_jobs(self):
+        key, unused = key_line(), key_line()
+        async with self.pool.acquire() as conn:
+            await self.pin(conn, "192.0.2.96", key, "admin")
+            await self.pin(conn, "192.0.2.97", unused, "admin")
+            pushed = await self.job(conn, "192.0.2.96", "192.0.2.96")
+            await self.job(conn, "192.0.2.97", "192.0.2.97")  # queued, never installed
+            await conn.execute("UPDATE client_push_jobs SET remote_installed_at = now() - interval '1 hour' WHERE id = $1", pushed)
+            # as before the column existed: nothing recorded
+            await conn.execute("UPDATE client_push_host_keys SET last_push_at = NULL, last_used_at = NULL, "
+                               "approved_at = now() - interval '2 hours'")
+            await conn.execute("UPDATE client_push_host_key_groups SET last_push_at = NULL, last_used_at = NULL")
+        await push_host_keys.ensure_schema(self.pool)
+        rows = {r["aliases"][0]: r for r in (await self.listing())["rows"]}
+        self.assertIsNotNone(rows["192.0.2.96"]["lastPushAt"])
+        self.assertIsNotNone(rows["192.0.2.96"]["lastUsedAt"])
+        self.assertIsNone(rows["192.0.2.97"]["lastPushAt"])  # never installed: still never
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await push_host_keys.backfill_last_push(conn), 0)  # once: nothing left to fill
+
     async def test_a_bad_row_key_is_refused(self):
         with self.assertRaises(Exception) as caught:
             await push_host_keys.forget_host_keys(push_host_keys.HostKeyAction(keys=["other:x"]), self.pool, self.user)
