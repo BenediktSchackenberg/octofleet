@@ -74,6 +74,12 @@ export function useHostKeysSummary(version = 0): HostKeysSummary | null {
   return summary;
 }
 
+/** The counts as text: "2 approved by hand, 1 imported, 1 host CA, 1 revoked" (the overview card) */
+export function hostKeysCountsText(t: (key: string, vars?: Record<string, string | number>) => string, summary: HostKeysSummary) {
+  return SOURCES.filter((source) => !["first_use", "sshfp"].includes(source) || (summary.counts[source] ?? 0) > 0)
+    .map((source) => t(`discovery.hostKeys.count.${source}`, { n: formatNumber(summary.counts[source] ?? 0) })).join(", ");
+}
+
 /** The counts as one line: "2 approved by hand, 1 imported, 1 host CA, 1 revoked"; jobs a mismatch stopped in amber */
 export function HostKeysCounts({ summary }: { summary: HostKeysSummary }) {
   const { t } = useI18n();

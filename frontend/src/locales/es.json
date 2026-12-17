@@ -4191,7 +4191,10 @@
       "remediation_fix_source_behind": "Auto-Fix: fuente de corrección atrasada",
       "discovery_certificate_expiring": "Descubrimiento de AD: un certificado de confianza caduca en 30 días",
       "discovery_method_failing": "Detección: un método falló 3 veces seguidas",
-      "discovery_new_device": "Detección: se vio un dispositivo nuevo sin agente (desactivado hasta que cree una regla)"
+      "discovery_new_device": "Detección: se vio un dispositivo nuevo sin agente (desactivado hasta que cree una regla)",
+      "client_push_host_key_waiting": "Client push: una instalación espera la aprobación de una clave de host (y una vez al día mientras espera)",
+      "client_push_host_key_expired": "Client push: una instalación caducó - la clave de host nunca se aprobó",
+      "agent_lost": "Agente perdido (dispositivo en la red, agente sin informar)"
     },
     "status": {
       "sent": "Enviada",
@@ -8667,7 +8670,44 @@
     "moreActions": "Más acciones para {name}",
     "otherMac": "MAC {mac}",
     "countShown": "{shown} de {count} dispositivos mostrados",
-    "loadMore": "Cargar {n} más"
+    "loadMore": "Cargar {n} más",
+    "member": "También visto por {source}: {what}",
+    "memberIgnored": "ignorado allí",
+    "history": {
+      "installed": "Instalado {time}",
+      "other": "{state} {time}",
+      "node_deleted": "agente eliminado {date} (nodo eliminado)",
+      "uninstalled": "agente eliminado {date} (desinstalado)"
+    },
+    "type": "Tipo",
+    "allTypes": "Todos los tipos",
+    "osFamily": "SO",
+    "allOs": "Todos los sistemas operativos",
+    "osName": "Nombre del SO",
+    "types": {
+      "vm": "Máquina virtual",
+      "pc": "PC / portátil",
+      "server": "Servidor",
+      "storage": "Almacenamiento",
+      "switch": "Switch / red",
+      "printer": "Impresora",
+      "bmc": "BMC",
+      "hypervisor": "Hipervisor",
+      "appliance": "Appliance",
+      "cluster": "Clúster",
+      "unknown": "Desconocido"
+    },
+    "osFamilies": {
+      "windows": "Windows",
+      "linux": "Linux",
+      "other": "Otro",
+      "unknown": "Desconocido"
+    },
+    "osLine": "SO: {family} ({confidence})",
+    "listChanged": "La lista cambió (un agente se registró, se eliminó un nodo o se encontró un dispositivo).",
+    "installConfirm": "Instala el agente en {host} como {account}.",
+    "installNow": "Instalar",
+    "installOther": "Instalar con otra cuenta"
   },
   "enrollment": {
     "title": "Tokens de inscripción",

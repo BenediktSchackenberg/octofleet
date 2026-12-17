@@ -428,7 +428,7 @@ class CredentialUpdate(BaseModel):
     scope: str | None = Field(default=None, max_length=1000)
     keyFrom: list[str] | None = None
     removeAfterInstall: bool | None = None
-    # trust on first use: off by default; turning it on is a trust decision (nodes:push)
+    # trust on first use: off by default; turning it on is a trust decision (discovery:push)
     trustFirstUse: bool | None = None
 
 
@@ -463,8 +463,8 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
         if first_use and not current["trust_first_use"]:
             if current["kind"] != "ssh":
                 raise HTTPException(400, "Trust on first use is for SSH installation accounts")
-            if not user.has_permission("nodes:push"):
-                raise HTTPException(403, "Permission denied: nodes:push")
+            if not user.has_permission("discovery:push"):
+                raise HTTPException(403, "Permission denied: discovery:push")
         username = body.username if "username" in fields and body.username else current["username"]
         if current["kind"] == "ad":
             try:

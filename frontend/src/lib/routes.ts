@@ -37,6 +37,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/settings/discovery/neighbors": "discovery.passive",
   "/settings/discovery/probe": "discovery.active",
   "/settings/discovery/push": "discovery.clientPush",
+  "/settings/discovery/host-keys": "discovery.hostKeys.title",
   "/settings/discovery/reference": "discovered.data.title",
   "/settings/enrollment": "enrollment.title",
   "/tasks": "nav.tasks",

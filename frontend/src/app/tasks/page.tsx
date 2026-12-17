@@ -227,7 +227,7 @@ export default function TasksPage() {
   const [resolvedJobs, setResolvedJobs] = useState(0);
   const { hasPermission } = useAuth();
   const canApprove = hasPermission("nodes:write");
-  const canPush = hasPermission("nodes:push");
+  const canPush = hasPermission("discovery:push");
   /** The pending agent being approved or rejected */
   const [acting, setActing] = useState<string | null>(null);
 

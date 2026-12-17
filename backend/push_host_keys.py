@@ -504,11 +504,10 @@ def audit_details(rows: list[dict]) -> dict:
 
 @router.post("/client-push/host-keys/forget")
 async def forget_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_db),
-                           user: CurrentUser = Depends(require_user_permission("nodes:push"))):
-    """Forget entries - each with every pin and imported line of its key for the host's aliases: the next push to
-    such a host asks again (unless another imported line decides). Forgetting an @revoked entry takes the refusal
-    back."""
-    ids = group_ids(body.keys)
+                           user: CurrentUser = Depends(require_user_permission("discovery:push"))):
+    """Forget decisions: the next push to such a host asks again (unless another imported line decides). Forgetting
+    an @revoked entry takes the refusal back."""
+    pins, entries = split_keys(body.keys)
     async with db.acquire() as conn, conn.transaction():
         rows = await chosen(conn, ids)
         await conn.execute("DELETE FROM client_push_host_keys WHERE group_id = ANY($1::uuid[])", ids)
@@ -520,12 +519,10 @@ async def forget_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_d
 
 @router.post("/client-push/host-keys/revoke")
 async def revoke_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_db),
-                           user: CurrentUser = Depends(require_user_permission("nodes:push"))):
-    """Refuse keys everywhere: each becomes an @revoked entry; every pin and host line with that key (of this host and
-    of any other host that shares it), and a revoked host CA's entry, are removed. A job that meets the key stops
-    ("was refused"), it never asks for a click. The revoked entry keeps, for the record, the hosts the key was trusted
-    for and who had trusted it (`former`) - its hosts stay `*`: the record never makes the key match a host."""
-    ids = group_ids(body.keys)
+                           user: CurrentUser = Depends(require_user_permission("discovery:push"))):
+    """Refuse keys everywhere: each becomes an @revoked entry; the pins and host lines with that key, and a revoked
+    host CA's entry, are removed. A job that meets the key stops ("was refused"), it never asks for a click."""
+    pins, entries = split_keys(body.keys)
     async with db.acquire() as conn, conn.transaction():
         rows = [r for r in await chosen(conn, ids) if r["kind"] != "revoked"]
         keys = sorted({r["key_base64"] for r in rows})

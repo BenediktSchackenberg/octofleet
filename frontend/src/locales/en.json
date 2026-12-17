@@ -4191,7 +4191,10 @@
       "remediation_fix_source_behind": "Auto-Fix: fix source behind",
       "discovery_certificate_expiring": "AD discovery: trusted certificate expires within 30 days",
       "discovery_method_failing": "Discovery: a method failed 3 times in a row",
-      "discovery_new_device": "Discovery: a new device without an agent was seen (off until you add a rule)"
+      "discovery_new_device": "Discovery: a new device without an agent was seen (off until you add a rule)",
+      "client_push_host_key_waiting": "Client push: an installation waits for a host key approval (and once a day while it waits)",
+      "client_push_host_key_expired": "Client push: an installation expired - host key never approved",
+      "agent_lost": "Agent lost (device on the network, agent silent)"
     },
     "status": {
       "sent": "Sent",
@@ -8667,7 +8670,44 @@
     "moreActions": "More actions for {name}",
     "otherMac": "MAC {mac}",
     "countShown": "{shown} of {count} devices shown",
-    "loadMore": "Load {n} more"
+    "loadMore": "Load {n} more",
+    "member": "Also seen by {source}: {what}",
+    "memberIgnored": "ignored there",
+    "history": {
+      "installed": "Installed {time}",
+      "other": "{state} {time}",
+      "node_deleted": "agent removed {date} (node deleted)",
+      "uninstalled": "agent removed {date} (uninstalled)"
+    },
+    "type": "Type",
+    "allTypes": "All types",
+    "osFamily": "OS",
+    "allOs": "All operating systems",
+    "osName": "OS name",
+    "types": {
+      "vm": "Virtual machine",
+      "pc": "PC / notebook",
+      "server": "Server",
+      "storage": "Storage",
+      "switch": "Switch / network",
+      "printer": "Printer",
+      "bmc": "BMC",
+      "hypervisor": "Hypervisor",
+      "appliance": "Appliance",
+      "cluster": "Cluster",
+      "unknown": "Unknown"
+    },
+    "osFamilies": {
+      "windows": "Windows",
+      "linux": "Linux",
+      "other": "Other",
+      "unknown": "Unknown"
+    },
+    "osLine": "OS: {family} ({confidence})",
+    "listChanged": "The list changed (an agent registered, a node was deleted or a device was found).",
+    "installConfirm": "Installs the agent on {host} as {account}.",
+    "installNow": "Install",
+    "installOther": "Install with another account"
   },
   "enrollment": {
     "title": "Enrollment tokens",

@@ -4191,7 +4191,10 @@
       "remediation_fix_source_behind": "Auto-Fix: Fix-Quelle im Rückstand",
       "discovery_certificate_expiring": "AD-Erkennung: vertrauenswürdiges Zertifikat läuft in 30 Tagen ab",
       "discovery_method_failing": "Discovery: eine Methode ist 3-mal in Folge fehlgeschlagen",
-      "discovery_new_device": "Discovery: ein neues Gerät ohne Agent wurde gesehen (aus, bis Sie eine Regel anlegen)"
+      "discovery_new_device": "Discovery: ein neues Gerät ohne Agent wurde gesehen (aus, bis Sie eine Regel anlegen)",
+      "client_push_host_key_waiting": "Client Push: eine Installation wartet auf die Bestätigung eines Host-Schlüssels (und einmal am Tag, solange sie wartet)",
+      "client_push_host_key_expired": "Client Push: eine Installation ist abgelaufen - Host-Schlüssel nie bestätigt",
+      "agent_lost": "Agent verloren (Gerät im Netz, Agent meldet sich nicht)"
     },
     "status": {
       "sent": "Gesendet",
@@ -8667,7 +8670,44 @@
     "moreActions": "Weitere Aktionen für {name}",
     "otherMac": "MAC {mac}",
     "countShown": "{shown} von {count} Geräten angezeigt",
-    "loadMore": "{n} weitere laden"
+    "loadMore": "{n} weitere laden",
+    "member": "Auch gesehen von {source}: {what}",
+    "memberIgnored": "dort ignoriert",
+    "history": {
+      "installed": "Installiert {time}",
+      "other": "{state} {time}",
+      "node_deleted": "Agent entfernt {date} (Node gelöscht)",
+      "uninstalled": "Agent entfernt {date} (deinstalliert)"
+    },
+    "type": "Typ",
+    "allTypes": "Alle Typen",
+    "osFamily": "BS",
+    "allOs": "Alle Betriebssysteme",
+    "osName": "BS-Name",
+    "types": {
+      "vm": "Virtuelle Maschine",
+      "pc": "PC / Notebook",
+      "server": "Server",
+      "storage": "Speicher",
+      "switch": "Switch / Netzwerk",
+      "printer": "Drucker",
+      "bmc": "BMC",
+      "hypervisor": "Hypervisor",
+      "appliance": "Appliance",
+      "cluster": "Cluster",
+      "unknown": "Unbekannt"
+    },
+    "osFamilies": {
+      "windows": "Windows",
+      "linux": "Linux",
+      "other": "Andere",
+      "unknown": "Unbekannt"
+    },
+    "osLine": "BS: {family} ({confidence})",
+    "listChanged": "Die Liste hat sich geändert (ein Agent hat sich registriert, ein Node wurde gelöscht oder ein Gerät gefunden).",
+    "installConfirm": "Installiert den Agent auf {host} als {account}.",
+    "installNow": "Installieren",
+    "installOther": "Mit anderem Konto installieren"
   },
   "enrollment": {
     "title": "Enrollment-Tokens",

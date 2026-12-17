@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Compass, History, KeyRound, Send, ShieldCheck } from "lucide-react";
+import { Compass, History, KeyRound, Radar, Send, ShieldCheck } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -9,15 +9,16 @@ import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { AccountsBlock, type Account } from "@/components/discovery/accounts-block";
 import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
-import { KnownHostsBlock } from "@/components/discovery/known-hosts-block";
+import { HostKeysLine } from "@/components/discovery/host-keys-block";
+import { AgentPresenceSetting } from "@/components/discovery/agent-presence";
 import { INSTALL_WAYS_ID, InstallWays } from "@/components/discovery/install-ways";
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { DiscoverySubPage, More, SettingsCard } from "@/components/discovery/settings-layout";
 
 /**
  * Settings -> Discovery -> Client push: first which way to install agents (client push only where an account
- * already exists on the targets), then the switch, the SSH installation accounts, known hosts and host CAs, and the
- * agent installations
+ * already exists on the targets), then the switch, the SSH installation accounts, a line on the trusted host keys (their own page), the
+ * agent installations, and when an agent counts as removed or lost
  */
 export default function DiscoveryPushPage() {
   const { t } = useI18n();
@@ -60,11 +61,14 @@ export default function DiscoveryPushPage() {
       <SettingsCard title={d("sshAccounts")} icon={KeyRound} testId="discovery-push-accounts">
         <AccountsBlock kind="ssh" accounts={accounts} canEdit={canEdit} canImport={canPush} onChanged={reload} bare />
       </SettingsCard>
-      <SettingsCard title={d("knownHosts.title")} icon={ShieldCheck} testId="discovery-push-known-hosts">
-        <KnownHostsBlock canEdit={canPush} bare />
+      <SettingsCard id="discovery-known-hosts" title={d("hostKeys.title")} icon={ShieldCheck} testId="discovery-push-known-hosts">
+        <HostKeysLine />
       </SettingsCard>
       <SettingsCard title={t("discovered.installations")} icon={History} help={t("discovered.installationsNote")} testId="discovery-push-jobs">
         <PushJobsBlock manual testId="settings-push-jobs" accounts={accounts.data ?? []} />
+      </SettingsCard>
+      <SettingsCard id="discovery-agent-presence" title={d("presence.title")} icon={Radar} testId="discovery-push-presence">
+        <AgentPresenceSetting canEdit={canEdit} />
       </SettingsCard>
     </DiscoverySubPage>
   );

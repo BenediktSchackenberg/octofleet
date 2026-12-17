@@ -4,7 +4,7 @@
   one reminder a day while it waits (the same event, "still waits"), and when the job's deadline passes it ends as
   failed, step host_key_expired, "Expired: the host key was never approved" (client_push_host_key_expired).
 - GET /client-push/waiting: the count and the oldest jobs, for the bell and the Tasks page of a user who may approve
-  (nodes:push).
+  (discovery:push).
 Events carry the target, the fingerprint received and the job id - what the job list shows; no user data.
 """
 from __future__ import annotations
@@ -96,7 +96,7 @@ async def tick(pool, now: datetime | None = None) -> dict:
 
 
 @router.get("/client-push/waiting")
-async def waiting(db: asyncpg.Pool = Depends(get_db), _user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+async def waiting(db: asyncpg.Pool = Depends(get_db), _user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn:
         count = await conn.fetchval("SELECT count(*) FROM client_push_jobs WHERE status = 'awaiting_host_key'")
         jobs = await conn.fetch("""

@@ -59,7 +59,7 @@ export function NotificationCenter() {
   const ref = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
   const { hasPermission } = useAuth();
-  const canPush = hasPermission("nodes:push");
+  const canPush = hasPermission("discovery:push");
   const [waiting, setWaiting] = useState<Waiting | null>(null);
 
   useEffect(() => {

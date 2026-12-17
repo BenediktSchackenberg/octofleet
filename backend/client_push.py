@@ -615,7 +615,7 @@ class TestHostKeyApproval(BaseModel):
 
 @router.post("/discovery/credentials/{credential_id}/approve-host-key")
 async def approve_test_host_key(credential_id: UUID, body: TestHostKeyApproval, db: asyncpg.Pool = Depends(get_db),
-                                user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                                user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Approve the host key an account's Test met (the same dialog as a waiting job): the server reads the key again
     at the address the scope check passes, and pins it only when its fingerprint is exactly the one typed from the
     target. Test then goes on."""

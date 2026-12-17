@@ -15,10 +15,7 @@ import { EXAMPLES } from "./examples";
 export const HOST_KEY_COMMAND = 'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done'; // i18n-ignore: a shell command
 
 /** Where a waiting job's approval dialog opens (the bell, the Tasks page, an event's link) */
-export const approveHref = (jobId: string) => `/settings/discovery?approve=${encodeURIComponent(jobId)}#discovery-push`;
-/** One installation's Details on the Client push page, and the installations a host key stopped for a reason */
-export const jobHref = (jobId: string) => `/settings/discovery?job=${encodeURIComponent(jobId)}#discovery-push`;
-export const stoppedHref = (reason: "mismatch" | "revoked") => `/settings/discovery?stopped=${reason}#discovery-push`;
+export const approveHref = (jobId: string) => `/settings/discovery/push?approve=${encodeURIComponent(jobId)}`;
 
 /**
  * Approving a target's SSH host key - for a waiting installation job and for an account's Test alike: the

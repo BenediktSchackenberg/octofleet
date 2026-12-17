@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { Database, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
+import { Database, FolderTree, Network, Radar, Send, Tags, ShieldCheck } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { BackToSettings } from "@/components/ui/BackToSettings";
@@ -22,6 +22,7 @@ import { type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { type Source } from "@/components/discovery/sources-block";
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { More, SettingsCard } from "@/components/discovery/settings-layout";
+import { HOST_KEYS_HREF, hostKeysCountsText, useHostKeysSummary } from "@/components/discovery/host-keys-block";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 /** A card's problem: amber (a warning, e.g. a DC skipped while another answered) or red (failed), one line */
@@ -35,6 +36,7 @@ export const MOVED_ANCHORS: Record<string, string> = {
   "#discovery-ad": "/settings/discovery/ad", "#discovery-source-form": "/settings/discovery/ad",
   "#discovery-neighbors": "/settings/discovery/neighbors", "#discovery-data": "/settings/discovery/reference",
   "#discovery-fingerprint": "/settings/discovery/probe", "#discovery-method-status": "/settings/discovery#status",
+  "#discovery-known-hosts": "/settings/discovery/host-keys", "#discovery-agent-presence": "/settings/discovery/push#discovery-agent-presence",
 };
 
 const latest = (list: MethodStatus[]) => list.filter((s) => s.lastRunAt)
@@ -68,6 +70,7 @@ export default function DiscoverySettingsPage() {
   const [rules, setRules] = useState<Rules | null>(null);
   const [ignore, setIgnore] = useState<{ rules: IgnoreRule[]; ignoredByHand?: number } | null>(null);
   const [eol, setEol] = useState<{ overrides: EolOverride[] } | null>(null);
+  const hostKeys = useHostKeysSummary();
 
   // each card shows "-" until its own answer; a failed load leaves the card without numbers, never "off"
   const reload = async () => {
@@ -128,7 +131,7 @@ export default function DiscoverySettingsPage() {
         <PageHeader title={d("settingsTitle")} description={d("settingsDescription")}
           actions={<Button size="sm" variant="outline" onClick={() => void reload()}>{d("refresh")}</Button>} />
       </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="discovery-overview">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="discovery-overview">
         <MethodCard title={d("adTitle")} icon={FolderTree} href="/settings/discovery/ad" testId="discovery-card-ad"
           on={sources === null ? null : (sourcesOn ?? 0) > 0}
           onText={sources ? o("adOn", { n: sourcesOn ?? 0, total: sources.length }) : undefined}
@@ -147,6 +150,10 @@ export default function DiscoverySettingsPage() {
         <MethodCard title={d("clientPush")} icon={Send} href="/settings/discovery/push" testId="discovery-card-push"
           on={push} onText={sshAccounts !== null ? o("pushAccounts", { n: sshAccounts }) : undefined}
           result={o("pushWhat")} />
+        <MethodCard title={d("hostKeys.title")} icon={ShieldCheck} href={HOST_KEYS_HREF} testId="discovery-card-host-keys"
+          result={hostKeys ? hostKeysCountsText(t, hostKeys) : undefined}
+          problem={hostKeys && hostKeys.mismatchJobs > 0
+            ? { tone: "warn", text: d("hostKeys.mismatchJobs", { n: hostKeys.mismatchJobs, days: hostKeys.mismatchDays }) } : undefined} />
         <MethodCard title={t("discovered.data.title")} icon={Database} href="/settings/discovery/reference" testId="discovery-card-reference"
           on={data === null ? null : dataList.some(([, s]) => s.enabled && !s.envOff)}
           lastRun={latest(reference)?.lastRunAt}
