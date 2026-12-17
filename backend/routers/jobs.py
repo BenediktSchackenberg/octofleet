@@ -13,6 +13,7 @@ from pydantic import BaseModel
 import agent_capabilities
 import agent_wait
 import alert_notify
+import cluster_run
 import cluster_window
 import job_failures
 import job_results
@@ -808,6 +809,16 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
         await conn.execute("INSERT INTO job_logs (instance_id, level, message) VALUES ($1::uuid, $2, $3)",
                            instance_id, "info" if success else "error", f"Job completed: exit_code={exit_code}")
         job = await conn.fetchrow("SELECT name, command_type, command_data FROM jobs WHERE id = $1", row["job_id"])
+        # a cluster run's job: the node's report advances the run (cluster_run); read from the uncut output (a large
+        # cluster's report is longer than the stored 50,000 characters)
+        if job and job["command_type"] in cluster_run.JOB_TYPES:
+            try:
+                async with conn.transaction():
+                    await cluster_run.on_job_result(conn, instance_id, success, data.get("stdout") or "",
+                                                    error_message or (stderr or "")[:500] or None)
+            except Exception:  # the result itself is stored; the run's upkeep fails it when it does not move on
+                logger.exception("Cluster run: processing the result of job instance %s failed", instance_id)
+            return {"status": status, "instanceId": instance_id}
         try:
             if success and job and (job["name"] or "").startswith("Create VM:"):
                 await job_results.apply_vm_creation(conn, row["job_id"], stdout)

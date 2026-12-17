@@ -61,6 +61,10 @@ TARGETS: dict[str, RetentionTarget] = {t.category: t for t in (
     RetentionTarget("hardware_changes", "hardware_changes", "time", 365, None, "node_id", "time DESC", 7),
     RetentionTarget("windows_event_log", "eventlog_entries", "event_time", 90, None, "", "", 0,
                     kind="rows", time_index="idx_eventlog_event_time"),
+    # cluster-aware runs with their timeline (cluster_run.py): a run that ended (finished_at) leaves with its events;
+    # an active run has no finished_at and is never deleted
+    RetentionTarget("cluster_runs", "cluster_runs", "finished_at", 90, None, "", "", 0,
+                    kind="rows", time_index="idx_cluster_runs_finished_at"),
 )}
 
 # Purge of plain tables: rows per DELETE, the pause between batches, the first run after startup

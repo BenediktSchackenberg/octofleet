@@ -62,6 +62,7 @@ ALL_PERMISSIONS = sorted({
     "roles:write",
     "api-keys:read", "api-keys:write",
     "audit:read",
+    "clusters:run",
 })
 
 

@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
-from job_types import JOB_COMMAND_TYPES, check_command_type, ensure_command_types
+from job_types import JOB_COMMAND_TYPES, SERVER_ONLY_TYPES, check_command_type, ensure_command_types
 
 OLD_CHECK = ("CHECK ((command_type = ANY (ARRAY['run'::text, 'script'::text, 'inventory'::text, "
              "'restart-agent'::text, 'patch_scan'::text, 'uninstall-agent'::text])))")
@@ -29,7 +29,7 @@ class EnsureCommandTypesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(added.count("'run'"), 1)
 
     async def test_nothing_to_do_when_all_are_allowed(self):
-        allowed = ", ".join(f"'{t}'::text" for t in JOB_COMMAND_TYPES)
+        allowed = ", ".join(f"'{t}'::text" for t in JOB_COMMAND_TYPES + SERVER_ONLY_TYPES)
         conn = _conn(f"CHECK ((command_type = ANY (ARRAY[{allowed}])))")
         await ensure_command_types(conn)
         conn.execute.assert_not_called()

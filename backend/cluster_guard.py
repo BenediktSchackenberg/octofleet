@@ -67,6 +67,8 @@ def normalize(value) -> Optional[dict]:
         "s2d": s2d if isinstance(s2d, bool) else None,
         "error": _text(value.get("error"), MAX_ERROR),
         "source": "agent",
+        # the cluster run protocol the agent knows (cluster_run: a run starts only when every node's agent knows it)
+        "runVersion": run if isinstance(run := value.get("runVersion"), int) and not isinstance(run, bool) and 0 <= run < 1000 else None,
     }
 
 
