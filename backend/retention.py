@@ -328,7 +328,10 @@ async def _index_exists(conn, name: str) -> bool:
 
 async def _rows_status(conn, target: RetentionTarget) -> dict:
     """A plain table: its size, its oldest row (through the time index - none read without it) and
-    the last purge"""
+    the last purge; not applied while the table does not exist yet (its module creates it at start)"""
+    if await conn.fetchval("SELECT to_regclass($1)", f"public.{target.table}") is None:
+        return {"applied": False, "size_bytes": None, "oldest": None, "jobs": [], "index_ready": False,
+                "last_purge_at": None, "last_purge_deleted": None}
     indexed = await _index_exists(conn, target.time_index)
     # identifiers come from TARGETS (code), never from the request
     oldest = await conn.fetchval(

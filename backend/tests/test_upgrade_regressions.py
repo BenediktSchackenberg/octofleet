@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 import asyncpg
 
+import cluster_inventory
+import cluster_run
 import node_removal
 import retention
 import vulnerability
@@ -85,6 +87,10 @@ class UpgradeRegressions(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((policy["scheduled"], policy["keep"]), (True, "45 days"))
 
     async def test_fresh_install_activates_defaults(self):
+        # the tables of the plain-table targets that modules create at start (main.py: before retention)
+        async with self.pool.acquire() as conn:
+            await cluster_inventory.ensure_schema(conn)
+        await cluster_run.ensure_schema(self.pool)
         await retention.ensure_schema(self.pool)
         await retention.apply_on_startup(self.pool)
         async with self.pool.acquire() as conn:

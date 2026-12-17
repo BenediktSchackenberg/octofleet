@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 import client_ip
 import cluster_run
+import node_ref
 from auth import require_user_permission
 from dependencies import get_db, not_found
 
@@ -154,8 +155,12 @@ async def stop_run(run_id: str, data: Optional[dict] = None, db: asyncpg.Pool = 
 
 @router.get("/api/v1/nodes/{node_id}/cluster-run", dependencies=_read)
 async def node_cluster_run(node_id: str, db: asyncpg.Pool = Depends(get_db)):
-    """The node page's link: the node's cluster and its newest run (null when none). One query."""
-    key = _uuid(node_id, "Node")
+    """The node page's link: the node's cluster and its newest run (null when none). The node by its UUID, agent ID or
+    hostname, like every node route."""
+    async with db.acquire() as conn:
+        key = await node_ref.node_uuid(conn, node_id)
+    if key is None:
+        raise not_found("Node", node_id)
     row = await db.fetchrow("""
         SELECT m.cluster_id, c.name,
                (SELECT jsonb_build_object('id', r.id, 'mode', r.mode, 'state', r.state, 'outcome', r.outcome,
