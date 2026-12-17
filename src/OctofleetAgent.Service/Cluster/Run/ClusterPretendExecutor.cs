@@ -75,6 +75,7 @@ public static class ClusterPretendExecutor
                     ? updates.EnumerateArray().Where(u => u.ValueKind == JsonValueKind.String).Select(u => u.GetString()!.Trim())
                         .Where(u => u.Length is > 0 and <= 40).Distinct().Take(PretendRequest.MaxUpdates).ToList()
                     : null,
+                DrainedRole.ParseList(root, "drained"),
                 Str("next") is { Length: > 0 } next ? next.Trim() : null);
         }
         catch (JsonException ex)

@@ -13,7 +13,12 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     public const string FsId = "7a2d3b20-2222-4c3c-8d4e-1b2c3d4e5f60";
 
     public sealed class N { public string Name = ""; public int State; public int Drain; public int Disks = 6; public int Maintenance; }
-    public sealed class R { public string Name = ""; public string Owner = ""; public List<string>? Preferred; public int Type = 111; public bool Core; public bool Stuck; }
+    public sealed class R
+    {
+        public string Name = ""; public string Owner = ""; public List<string>? Preferred; public int Type = 111; public bool Core; public bool Stuck;
+        public int State;                      // 0 Online, 1 Offline, 2 Failed, 4 Pending
+        public List<string>? PossibleOwners;   // of its one resource; null: every node
+    }
 
     public string Id = S2dId;
     public string Name = "S2DCLU";
@@ -25,6 +30,16 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     public int MaintenanceReads = 2;  // reads until all disks of a scale unit are in maintenance
     public bool MaintenanceStuck;     // some disks never reach maintenance
     public int ExitCode;              // the next command's exit code
+    public string ErrorText = "Suspend-ClusterNode : The cluster node is not in a state to do this";
+    public bool TimesOut;             // the next command runs into its time limit
+    // the repair: its job's state (4 Running), its percent per read of the job (null: 40), disks and virtual disks that fail
+    public int JobState = 4;
+    public Func<int, int>? JobPercent;
+    public string? FailedDiskNode;    // one disk of this node fails
+    public int FailedDiskHealth = 2;  // 2 Unhealthy; 0 with FailedDiskCode 13: Lost Communication
+    public int FailedDiskCode = 2;
+    public List<int>? VirtualDiskCodes;
+    public Action<int, FakeCluster>? OnRead;   // a sequence: what changes at the n-th read
     public string Local = "S2N2";
     public bool ReadFails;
     public readonly List<string> Commands = new();
@@ -69,6 +84,7 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     public ClusterReadResult Read()
     {
         Reads++;
+        OnRead?.Invoke(Reads, this);
         if (ReadFails)
             return new ClusterReadResult(null, Local, "WMI timed out", 5, 1);
         // time passes with each read
@@ -84,26 +100,34 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
         var snapshot = new ClusterSnapshot(Id, Name, S2d,
             SnapshotPart<ClusterNodeItem>.Of(Nodes.Select(n => new ClusterNodeItem(n.Name, null, n.State, states[n.State], n.Drain, drains[n.Drain], null)).ToArray()),
             SnapshotPart<ClusterRoleItem>.Of(Roles.Select(r => new ClusterRoleItem(r.Name, null, r.Type, r.Type == 111 ? "Virtual machine" : "Other",
-                r.Core, 0, "Online", r.Owner, r.Preferred?.ToList(), true, null, null, 2000, new(), new())).ToArray()),
+                r.Core, r.State, ClusterInventory.GroupStates.GetValueOrDefault(r.State, "Unknown"), r.Owner, r.Preferred?.ToList(), true, null, null, 2000, new(),
+                new() { new ClusterResourceItem($"{r.Name} resource", r.Type == 111 ? "Virtual Machine" : "Generic", 2, "Online")
+                    { PossibleOwners = r.PossibleOwners ?? Nodes.Select(n => n.Name).ToList() } })).ToArray()),
             S2d == true ? SnapshotPart<VirtualDiskItem>.Of(new VirtualDiskItem("Volume1", StorageJobs > 0 ? 1 : 0, StorageJobs > 0 ? "Warning" : "Healthy",
-                new() { StorageJobs > 0 ? "Degraded" : "OK" }, "Mirror", null, null)) : null,
+                new() { StorageJobs > 0 ? "Degraded" : "OK" }, "Mirror", null, null, VirtualDiskCodes ?? new() { StorageJobs > 0 ? 3 : StatusCode.Ok })) : null,
             S2d == true ? SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("pool", 0, "Healthy", new() { "OK" }, false, null, null)) : null,
-            S2d == true ? SnapshotPart<StorageNodeDisks>.Of(Nodes.Select(n => new StorageNodeDisks(n.Name, n.Disks, n.Disks - n.Maintenance, n.Maintenance, 0, 0, n.Maintenance, new())).ToArray()) : null,
-            S2d == true ? SnapshotPart<StorageJobItem>.Of(Enumerable.Range(0, StorageJobs).Select(i => new StorageJobItem($"Repair{i}", 2, "Running", true, 40, null, null)).ToArray()) : null);
+            S2d == true ? SnapshotPart<StorageNodeDisks>.Of(Nodes.Select(n => new StorageNodeDisks(n.Name, n.Disks, n.Disks - n.Maintenance, n.Maintenance, 0, 0, n.Maintenance,
+                n.Name == FailedDiskNode ? new() { new PhysicalDiskItem($"{n.Name}-Disk3", "SN-0003", FailedDiskHealth, FailedDiskHealth == 2 ? "Unhealthy" : "Healthy",
+                    new() { "-" }, "Auto-Select", "SSD", false, StatusCodes: new() { FailedDiskCode }) } : new())).ToArray()) : null,
+            S2d == true ? SnapshotPart<StorageJobItem>.Of(Enumerable.Range(0, StorageJobs).Select(i => new StorageJobItem($"Repair{i}", JobState,
+                ClusterInventory.JobStates.GetValueOrDefault(JobState, "?"), JobState is 3 or 4, JobPercent?.Invoke(Reads) ?? 40, null, null)).ToArray()) : null);
         return new ClusterReadResult(snapshot, Local, null, 640, 20, "2026-12-17T08:00:00Z");
     }
 
     public ActionResult Run(string command, TimeSpan timeout, CancellationToken ct)
     {
         Commands.Add(command);
+        if (TimesOut)
+            return new ActionResult(-1, "partial output", null, (long)timeout.TotalMilliseconds, TimedOut: true);
         if (ExitCode != 0)
-            return new ActionResult(ExitCode, "", "Suspend-ClusterNode : The cluster node is not in a state to do this", 30);
+            return new ActionResult(ExitCode, "", ErrorText, 30);
         string Arg(string name) => command.Split($"-{name} '")[1].Split('\'')[0];
         if (command.StartsWith("Suspend-ClusterNode"))
         {
             var node = Node(Arg("Name"));
             node.State = 2;
             node.Drain = 2;
+            // like Windows: every group of the node moves, the cluster's own groups too
             foreach (var role in Roles.Where(r => r.Owner == node.Name && !r.Stuck))
                 role.Owner = role.Preferred?.FirstOrDefault(p => p != node.Name && Node(p).State == 0)
                              ?? Nodes.First(n => n.Name != node.Name && n.State == 0).Name;

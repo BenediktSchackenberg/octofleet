@@ -169,9 +169,11 @@ public sealed class NodeRunReport
 
 /// <summary>A pretend job's payload (`cluster_pretend`): which run, which node, where it is in the order</summary>
 /// <param name="Updates">the KB IDs the server would hand the node (approved, pending on it); null: not sent</param>
+/// <param name="Drained">a confirmed run's check before failback: the roles its drain moved from the node</param>
 /// <param name="Next">the next node in the run's order (null: this is the last)</param>
 public sealed record PretendRequest(string RunId, string Node, string? ClusterId, int Position, int Count, bool Last,
-    int MaintenanceWaitSeconds, int HealthWaitMinutes, string? From = null, List<string>? Updates = null, string? Next = null)
+    int MaintenanceWaitSeconds, int HealthWaitMinutes, string? From = null, List<string>? Updates = null,
+    List<DrainedRole>? Drained = null, string? Next = null)
 {
     public const int MaxUpdates = 200;
     public const int DefaultMaintenanceWaitSeconds = 120;
@@ -183,8 +185,35 @@ public sealed record QueryCostReport(string Query, int Rows, long Ms, double? Cp
 
 /// <summary>A changing step's payload (`cluster_step`, confirmed and automatic runs): which run, node and step. The agent
 /// builds the command itself from the step and what it reads (ClusterStepRules); the server never sends a command.</summary>
+/// <param name="Roles">failback: the roles the drain moved from the node (from the drain's result, kept by the server)</param>
+/// <param name="HealthWait">wait_healthy: the minimum wait, the healthy reads in a row, their interval, when a repair is stuck</param>
 public sealed record StepRequest(string RunId, string Node, string? ClusterId, string Step, int Attempt, int TimeoutSeconds,
-    int PollSeconds = 15, string Mode = "confirm");
+    int PollSeconds = 15, string Mode = "confirm", List<DrainedRole>? Roles = null, HealthWaitSettings? HealthWait = null);
+
+/// <summary>A role a drain moved from the node, with its state before the drain: failback moves exactly these back</summary>
+public sealed record DrainedRole(string Name, int Type, bool Core, int? State)
+{
+    public const int MaxRoles = 1000;
+
+    /// <summary>The list in a job's payload ([{name, type, core, state}]); null when there is none (unknown)</summary>
+    public static List<DrainedRole>? ParseList(System.Text.Json.JsonElement root, string property)
+    {
+        if (!root.TryGetProperty(property, out var list) || list.ValueKind != System.Text.Json.JsonValueKind.Array)
+            return null;
+        static int? Int(System.Text.Json.JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+        return list.EnumerateArray()
+            .Where(e => e.ValueKind == System.Text.Json.JsonValueKind.Object && e.TryGetProperty("name", out var n)
+                        && n.ValueKind == System.Text.Json.JsonValueKind.String && n.GetString()!.Trim().Length > 0)
+            .Select(e => new DrainedRole(e.GetProperty("name").GetString()!, Int(e, "type") ?? 0,
+                e.TryGetProperty("core", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True, Int(e, "state")))
+            .Take(MaxRoles).ToList();
+    }
+}
+
+/// <summary>wait_healthy: no healthy read counts before MinWaitSeconds; healthy means HealthyReads reads in a row,
+/// ReadIntervalSeconds apart; a repair job whose progress does not change for StuckMinutes is stuck</summary>
+public sealed record HealthWaitSettings(int MinWaitSeconds = 60, int HealthyReads = 3, int ReadIntervalSeconds = 30, int StuckMinutes = 20);
 
 /// <summary>The state around a step, short: per node its state, the roles on the target, its disks, storage health</summary>
 public sealed record StateSummary(string Nodes, string RolesOnTarget, string TargetDisks, string Storage, string ReadAt);
@@ -204,8 +233,14 @@ public sealed class StepResult
     public string Reason { get; set; } = "";
     public string? Command { get; set; }
     public int? ExitCode { get; set; }
+    /// <summary>The command's standard output and, apart, its error output (both cut at 4000 characters)</summary>
     public string? Output { get; set; }
+    public string? Error { get; set; }
     public List<RunCheck> Checks { get; set; } = new();
+    /// <summary>drain: the roles it moved from the node (all of them, core groups too) with their state before</summary>
+    public List<DrainedRole>? Drained { get; set; }
+    /// <summary>wait_healthy: each read with its value (time, healthy or the problems, the repair's progress)</summary>
+    public List<string>? Reads { get; set; }
     /// <summary>The end state the step waited for, and the value at the end</summary>
     public string? DoneValue { get; set; }
     public StateSummary? Before { get; set; }

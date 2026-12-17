@@ -643,8 +643,8 @@ public static class ClusterInventory
                     state is MsftStorageJob.JobState.Starting or MsftStorageJob.JobState.Running, Int(j, "PercentComplete"),
                     Long(j, "BytesProcessed"), Long(j, "BytesTotal"));
             })
-            // finished jobs (Completed, Terminated, Killed) are left out: what runs or waits
-            .Where(j => j.State is not (MsftStorageJob.JobState.Completed or MsftStorageJob.JobState.Terminated or MsftStorageJob.JobState.Killed))
+            // only Completed jobs are left out; a Terminated or Killed repair stays listed - a cluster run stops on it
+            .Where(j => j.State is not MsftStorageJob.JobState.Completed)
             .Take(MaxJobs).ToList();
 
     // --- status names ---

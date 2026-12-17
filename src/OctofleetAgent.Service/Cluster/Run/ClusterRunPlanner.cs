@@ -49,7 +49,7 @@ public static class ClusterRunPlanner
             Resume(request.Node),
             WaitHealthy(snapshot, request),
             UpdateCheck(request.Node, request.Updates, snapshot.Local),
-            Failback(snapshot, request.Node, request.Next),
+            Failback(snapshot, request.Node, null, request.Next),
             Rebalance(snapshot, request.Node, request.Last),
         };
         // a node with nothing to install and no restart pending is not touched at all (only its checks are read)
@@ -86,11 +86,11 @@ public static class ClusterRunPlanner
     {
         report.From = r.From;
         // the commands shown when the run stops at this step (a failed check below, or the step itself later)
-        (report.ManualContinue, report.ManualRollback) = ClusterStepRules.Manual(r.From!, r.Node, s.S2d);
+        (report.ManualContinue, report.ManualRollback) = ClusterStepRules.Manual(r.From!, r.Node, s.S2d, r.Drained);
         var all = new List<RunStepReport>
         {
-            Drain(s, r.Node), MaintenanceOn(s, r), Install(r.Node), Restart(s, r.Node), MaintenanceOff(s, r.Node),
-            Resume(r.Node), WaitHealthy(s, r), Failback(s, r.Node), Rebalance(s, r.Node, r.Last),
+            Drain(s, r.Node), MaintenanceOn(s, r), Install(r.Node, r.Updates), Restart(s, r.Node), MaintenanceOff(s, r.Node),
+            Resume(r.Node), WaitHealthy(s, r), Failback(s, r.Node, r.Drained, r.Next), Rebalance(s, r.Node, r.Last),
         };
         var start = all.FindIndex(x => x.Step == r.From);
         if (start < 0)
@@ -103,8 +103,8 @@ public static class ClusterRunPlanner
             var step = Bounded(all[i]);
             if (i == start && step.Step != RunSteps.Install)
             {
-                var pre = ClusterStepRules.Preconditions(step.Step, s, r.Node, r.ClusterId, localName);
-                var command = ClusterStepRules.Command(step.Step, s, r.Node, out var skip);
+                var pre = ClusterStepRules.Preconditions(step.Step, s, r.Node, r.ClusterId, localName, r.Drained);
+                var command = ClusterStepRules.Command(step.Step, s, r.Node, out var skip, r.Drained);
                 var failed = pre.FirstOrDefault(c => c.Ok == false);
                 step = step with
                 {
@@ -681,25 +681,63 @@ public static class ClusterRunPlanner
     /// <summary>Every role the drain would move off the node goes back to it - core groups included (what
     /// Resume-ClusterNode -Failback Immediate does); a role that was not on the node is never moved. A role that cannot go
     /// back stops the run: failed, or the node not a possible owner of all its resources (unknown counts as not).</summary>
+    /// <param name="drained">a confirmed run: the roles its drain moved from the node; null (a pretend run): the roles the
+    /// node owns now - those a drain would move</param>
     /// <param name="next">the next node of the run (null: the last): roles that wait on it are cleared from it too</param>
-    public static RunStepReport Failback(ClusterSnapshot s, string node, string? next = null)
+    public static RunStepReport Failback(ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? drained = null, string? next = null)
     {
-        var owned = s.Roles.Ok ? s.Roles.Items!.Where(g => Same(g.OwnerNode, node)).ToList() : new();
-        // in the plan the state before the drain is the state now: a role offline now goes back offline (not a stop)
-        var checks = FailbackChecks(s, owned, node, owned.ToDictionary(g => g.Name, g => g.State, StringComparer.OrdinalIgnoreCase));
-        var details = owned.Select(g => Tx.Of("failback.detail", "{kind} {role} would move back to {node}", ("kind", Kind(g)), ("role", Display(g)),
-            ("node", node))).ToList();
+        var (roles, checks, moves) = FailbackPlan(s, node, drained);
+        var details = roles.Select(g => drained != null && Same(g.OwnerNode, node) ? $"{Kind(g)} {Display(g)} is on {node} already" : $"{Kind(g)} {Display(g)} would move back to {node}").ToList();
         var failed = checks.FirstOrDefault(c => c.Ok == false);
+        var none = drained != null ? "no role was drained from the node" : "the node owns no role now";
         // where the roles wait during the node's turn (the drain's destination): the next node too, then this clears it
-        var clears = next != null && owned.Any(g => Same(WaitsOn(s, g, node), next));
-        return RunStepReport.Of(RunSteps.Failback,
-            owned.Count == 0 ? Tx.Of("failback.line_none", "move roles back: none to {node} (it owns none now)", ("node", node))
-                : MoveBackLineTx(owned.Select(Display).ToList(), node, clears ? next : null),
-            owned.Count == 0 ? null : string.Join("\n", owned.Select(g => MoveCommand(g, node))), checks,
-            !s.Roles.Ok || failed != null ? RunDecisions.WouldStop : owned.Count == 0 ? RunDecisions.Skip : RunDecisions.WouldDo,
-            !s.Roles.Ok ? Tx.Of("failback.why_roles_not_read", "the roles were not read") : failed != null ? FailedCheck(failed)
-                : owned.Count == 0 ? Tx.Of("failback.why_none", "the node owns no role now")
-                : Tx.Of("failback.why", "each role goes back to the node it was drained from"), details);
+        var moving = roles.Where(g => drained == null || !Same(g.OwnerNode, node)).ToList();
+        var clears = next != null && moving.Any(g => Same(drained == null ? WaitsOn(s, g, node) : g.OwnerNode, next));
+        return new RunStepReport(RunSteps.Failback,
+            roles.Count == 0 ? $"move roles back: none to {node} ({none})"
+                : moving.Count == 0 ? $"move roles back: every role is on {node} already"
+                : MoveBackLine(moving.Select(Display).ToList(), node, clears ? next : null),
+            moves.Count == 0 ? null : string.Join("\n", moves.Select(m => m.Command)), checks,
+            failed != null ? RunDecisions.WouldStop : moves.Count == 0 ? RunDecisions.Skip : RunDecisions.WouldDo,
+            failed != null ? $"{failed.Label}: {failed.Value} (expected {failed.Expected})"
+                : roles.Count == 0 ? none : moves.Count == 0 ? "every role is on the node already" : "each role goes back to the node it was drained from", details);
+    }
+
+    /// <summary>Failback, the rule (shared with the agent's step, ClusterStepRules): every role the drain moved from the node
+    /// goes back to it - core groups too, no role type left out, as Resume-ClusterNode -Failback Immediate would; a role
+    /// that was not on the node is never moved. Each one must exist, not be Failed or Pending, be Online or in the state
+    /// it had before the drain, and the node must be a possible owner of all its resources - else the step stops.
+    /// drained null: the roles the node owns now (a pretend run's plan). The roles (as read now), the checks, the moves.</summary>
+    public static (List<ClusterRoleItem> Roles, List<RunCheck> Checks, List<(string Role, string Command)> Moves) FailbackPlan(
+        ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? drained)
+    {
+        var checks = new List<RunCheck>();
+        if (!s.Roles.Ok)
+        {
+            checks.Add(new RunCheck("roles_read", "The roles were read", "MSCluster_ResourceGroup", s.Roles.Error ?? "not read", "read", false));
+            return (new(), checks, new());
+        }
+        List<ClusterRoleItem> roles;
+        Dictionary<string, int?> before;
+        if (drained == null)
+        {
+            roles = s.Roles.Items!.Where(g => Same(g.OwnerNode, node)).ToList();
+            // in the plan the state before the drain is the state now: a role offline now goes back offline (not a stop)
+            before = roles.ToDictionary(g => g.Name, g => g.State, StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            var byName = s.Roles.Items!.GroupBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var missing = drained.Where(d => !byName.ContainsKey(d.Name)).Select(d => d.Name).ToList();
+            checks.Add(new RunCheck("drained_roles", "Every role the drain moved still exists", "MSCluster_ResourceGroup.Name",
+                missing.Count == 0 ? $"{drained.Count} role(s) found" : "not found: " + string.Join(", ", missing), "all found", missing.Count == 0));
+            roles = drained.Where(d => byName.ContainsKey(d.Name)).Select(d => byName[d.Name]).ToList();
+            before = drained.GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().State, StringComparer.OrdinalIgnoreCase);
+        }
+        checks.AddRange(FailbackChecks(s, roles, node, before));
+        // a plan (drained null): the roles are still on the node - after the drain each of them moves back
+        var moves = roles.Where(g => drained == null || !Same(g.OwnerNode, node)).Select(g => (g.Name, MoveCommand(g, node))).ToList();
+        return (roles, checks, moves);
     }
 
     /// <summary>Per role that goes back: not Failed, Online unless it was not Online before the drain (stateBefore), and the

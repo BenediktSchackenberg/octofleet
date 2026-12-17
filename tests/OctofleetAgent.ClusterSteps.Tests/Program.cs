@@ -23,12 +23,14 @@ var restarts = new List<ClusterRestartPermit>();
 string? restartAnswer = null;
 ClusterStepExecutor Executor(FakeCluster c) => new(c, c, permit => { restarts.Add(permit); return restartAnswer; },
     (pause, _) => { sleeps.Add(pause); clock += pause; }, () => clock, (level, line) => logs.Add($"[{level}] {line}"));
-string Payload(string node, string step, string clusterId = FakeCluster.S2dId, int timeout = 600, string mode = "confirm") =>
-    JsonSerializer.Serialize(new { runId = "run-7", node, clusterId, step, attempt = 1, timeoutSeconds = timeout, pollSeconds = 15, mode });
-StepResult RunStep(FakeCluster c, string node, string step, int timeout = 600, string? clusterId = null)
+string Payload(string node, string step, string clusterId = FakeCluster.S2dId, int timeout = 600, string mode = "confirm",
+    List<DrainedRole>? roles = null, object? healthWait = null) =>
+    JsonSerializer.Serialize(new { runId = "run-7", node, clusterId, step, attempt = 1, timeoutSeconds = timeout, pollSeconds = 15, mode,
+        roles = roles?.Select(r => new { name = r.Name, type = r.Type, core = r.Core, state = r.State }), healthWait });
+StepResult RunStep(FakeCluster c, string node, string step, int timeout = 600, string? clusterId = null, List<DrainedRole>? roles = null, object? healthWait = null)
 {
     c.Local = node;
-    return Executor(c).Run(Payload(node, step, clusterId ?? c.Id, timeout), "0.12.3.0", CancellationToken.None);
+    return Executor(c).Run(Payload(node, step, clusterId ?? c.Id, timeout, roles: roles, healthWait: healthWait), "0.12.3.0", CancellationToken.None);
 }
 
 // === a 3-node S2D cluster, node 2 through every step ===
@@ -41,6 +43,8 @@ Assert(s2d.Roles.Single(r => r.Name == "VM1").Owner == "S2N3" && drain.After!.Ro
 Assert(drain.Checks.Single(c => c.Id == "others_up").Ok == true && drain.Checks.Single(c => c.Id == "target_disks").Value == "0 of 6 In Maintenance Mode",
     "drain: the preconditions with their values");
 Assert(drain.DoneValue == "Paused, drain Completed, roles on it: none", "drain: the end state read");
+Assert(drain.Drained!.Select(d => d.Name).SequenceEqual(new[] { "VM1" }) && drain.Drained![0] is { Type: 111, State: 0, Core: false },
+    "drain: the result lists the roles it moved, with their state before");
 
 var mOn = RunStep(s2d, "S2N2", RunSteps.MaintenanceOn);
 Assert(mOn.Result == StepResults.Done && mOn.Command!.EndsWith("Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode -ErrorAction Stop"),
@@ -66,8 +70,10 @@ var sleepsBefore = sleeps.Count;
 var wait = RunStep(s2d, "S2N2", RunSteps.WaitHealthy);
 Assert(wait.Result == StepResults.Done && wait.Command == null && sleeps.Count - sleepsBefore >= 1, "wait: no command, polled until the repair finished");
 Assert(wait.DoneValue!.StartsWith("every node Up, no storage job"), "wait: every node Up, no storage job, virtual disks healthy, no disk in maintenance");
-var failback = RunStep(s2d, "S2N2", RunSteps.Failback);
-Assert(failback.Result == StepResults.Done && s2d.Roles.Single(r => r.Name == "VM1").Owner == "S2N2", "failback: VM1 back on S2N2");
+var failback = RunStep(s2d, "S2N2", RunSteps.Failback, roles: drain.Drained);
+Assert(failback.Result == StepResults.Done && s2d.Roles.Single(r => r.Name == "VM1").Owner == "S2N2"
+    && s2d.Commands.Last() == "Move-ClusterVirtualMachineRole -Name 'VM1' -Node 'S2N2' -MigrationType Live -ErrorAction Stop | Out-Null",
+    "failback: VM1 back on S2N2 by a live migration of exactly the drained role");
 var reb = RunStep(s2d, "S2N2", RunSteps.Rebalance);
 Assert(reb.Result == StepResults.Done && s2d.Commands.Last() == "Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live -ErrorAction Stop | Out-Null"
     && s2d.Roles.Single(r => r.Name == "VM3").Owner == "S2N1", "rebalance: VM3 live-migrated to its first preferred owner");
@@ -156,18 +162,186 @@ restartAnswer = null;
 var fs = FakeCluster.FileServer();
 var fsDrain = RunStep(fs, "FSN1", RunSteps.Drain);
 Assert(fsDrain.Result == StepResults.Done && fs.Roles.Single(r => r.Name == "FS-DATA").Owner == "FSN2", "file server: the role moves to FSN2");
+var fastWait = new { minWaitSeconds = 0, healthyReads = 1, readIntervalSeconds = 30, stuckMinutes = 20 };
 Assert(RunStep(fs, "FSN1", RunSteps.MaintenanceOn) is { Result: "skipped" } sk && sk.Reason == "the cluster has no S2D", "no S2D: storage maintenance skipped");
 Assert(RunStep(fs, "FSN1", RunSteps.Restart).Result == StepResults.Done && restarts.Last() is { S2d: false, Disks: 0 }, "no S2D: restart with a permit without disks");
 Assert(RunStep(fs, "FSN1", RunSteps.MaintenanceOff).Result == StepResults.Skipped, "no S2D: maintenance off skipped");
 Assert(RunStep(fs, "FSN1", RunSteps.Resume).Result == StepResults.Done && fs.Roles.Single(r => r.Name == "FS-DATA").Owner == "FSN2", "resume: FS-DATA stays on FSN2");
-Assert(RunStep(fs, "FSN1", RunSteps.WaitHealthy) is { Result: "done" } w && w.DoneValue == "every node Up", "wait without S2D: every node Up");
-Assert(RunStep(fs, "FSN1", RunSteps.Failback).Result == StepResults.Done && fs.Roles.Single(r => r.Name == "FS-DATA").Owner == "FSN1",
+Assert(RunStep(fs, "FSN1", RunSteps.WaitHealthy, healthWait: fastWait) is { Result: "done" } w && w.DoneValue!.StartsWith("every node Up - "),
+    "wait without S2D: every node Up (no repair)");
+Assert(RunStep(fs, "FSN1", RunSteps.Failback, roles: fsDrain.Drained).Result == StepResults.Done && fs.Roles.Single(r => r.Name == "FS-DATA").Owner == "FSN1",
     "failback: the file server role back on the node it prefers (backups run there)");
 var fs2 = FakeCluster.FileServer();
 fs2.Roles.Single(r => r.Name == "FS-DATA").Owner = "FSN2";
 var fsReb = RunStep(fs2, "FSN2", RunSteps.Rebalance);
 Assert(fsReb.Result == StepResults.Done && fs2.Commands.Single() == "Move-ClusterGroup -Name 'FS-DATA' -Node 'FSN1' -ErrorAction Stop | Out-Null",
     "rebalance: Move-ClusterGroup for a role that is not a VM");
+
+// === C5: wait until healthy - a minimum wait, N healthy reads in a row, each read logged (state sequences) ===
+var wait3 = new { minWaitSeconds = 60, healthyReads = 3, readIntervalSeconds = 30, stuckMinutes = 20 };
+StepResult Wait(FakeCluster c, object settings, int timeout = 3600)
+{
+    // the node is back and resumed: wait_healthy is the step after resume
+    return RunStep(c, "S2N2", RunSteps.WaitHealthy, timeout: timeout, healthWait: settings);
+}
+var calm = FakeCluster.ThreeNodeS2d();
+var t0 = clock;
+var firstRead = Wait(calm, wait3);
+Assert(firstRead.Result == StepResults.Done && firstRead.Reads!.Count == 5 && clock - t0 == TimeSpan.FromSeconds(120),
+    $"healthy at the first read: not before 60 s, then 3 reads in a row 30 s apart (reads at 0, 30, 60, 90, 120 s; {firstRead.Reads!.Count} reads)");
+Assert(firstRead.Reads![0].Contains("not counted: the minimum wait of 60 s") && firstRead.Reads[2].Contains("healthy read 1 of 3")
+    && firstRead.Reads[4].Contains("3 reads in a row") && logs.Count(l => l.Contains("wait_healthy") && l.Contains(": read - ")) >= 5,
+    "each read is logged with its value");
+var dip = FakeCluster.ThreeNodeS2d();
+var noMin = new { minWaitSeconds = 0, healthyReads = 3, readIntervalSeconds = 30, stuckMinutes = 20 };
+// healthy, then a repair starts (a virtual disk degraded, a job whose percent rises), then healthy again (read 1 is the
+// step's own read for its preconditions; the wait's reads start with read 2)
+dip.OnRead = (n, c) =>
+{
+    if (n == 4) { c.StartRepair(4); c.JobPercent = r => 20 + 20 * (r - 4); }
+};
+var dipResult = Wait(dip, noMin);
+var dipReads = dipResult.Reads!;
+Assert(dipResult.Result == StepResults.Done && dipReads[0].Contains("healthy read 1 of 3") && dipReads[1].Contains("healthy read 2 of 3")
+    && dipReads[2].Contains("1 storage job(s) running") && dipReads[2].Contains("virtual disks Volume1 Warning") && dipReads[2].Contains("repair: Repair0 Running 20%")
+    && dipReads[3].Contains("Running 40%"),
+    "healthy -> degraded + repair job: the healthy reads start again, the repair's progress is shown");
+var afterRepair = dipReads.FindLastIndex(l => l.Contains("healthy read 1 of 3"));
+Assert(afterRepair > 3 && dipReads.Count == afterRepair + 3 && dipReads.Last().Contains("3 reads in a row"),
+    $"-> healthy again: done only after 3 healthy reads in a row after the repair ({dipReads.Count} reads)");
+var flaky = FakeCluster.ThreeNodeS2d();
+flaky.OnRead = (n, c) => c.ReadFails = n == 3;
+var flakyResult = Wait(flaky, noMin);
+Assert(flakyResult.Result == StepResults.Done && flakyResult.Reads![0].Contains("healthy read 1 of 3") && flakyResult.Reads[1].Contains("read failed (WMI timed out)")
+    && flakyResult.Reads[2].Contains("healthy read 1 of 3") && flakyResult.Reads.Count == 5,
+    "a read that fails counts as not healthy (the 3 in a row start again), it is no failure on its own");
+var never = FakeCluster.ThreeNodeS2d();
+never.VirtualDiskCodes = new() { 3 };   // Degraded, no repair job
+var neverResult = Wait(never, wait3, timeout: 600);
+Assert(neverResult.Result == StepResults.Failed && neverResult.Reason.StartsWith("the cluster was not healthy within 10 min: virtual disks Volume1"),
+    "never healthy: fails at the time limit with what was not healthy");
+
+// === C6: a repair that runs is waited for; failed or stuck stops at once, the node left as it is ===
+var running = FakeCluster.ThreeNodeS2d();
+running.StartRepair(30);
+running.JobPercent = r => Math.Min(99, 3 * r);
+var runningResult = Wait(running, wait3);
+Assert(runningResult.Result == StepResults.Done && runningResult.Reads!.Count(l => l.Contains("repair: Repair0 Running")) >= 25,
+    "a long repair whose percent rises: waited for (no stuck), with its progress");
+var still = FakeCluster.ThreeNodeS2d();
+still.StartRepair(1000);
+var stillResult = Wait(still, wait3);
+Assert(stillResult.Result == StepResults.Failed && stillResult.Reason.StartsWith("the storage repair is stuck: job Repair0 at 40% has not moved for 20 min")
+    && stillResult.Reads!.Count == 41, $"a repair at the same percent for 20 min: stuck, stops ({stillResult.Reads!.Count} reads)");
+foreach (var (state, name) in new[] { (5, "Suspended"), (8, "Terminated"), (9, "Killed"), (10, "Exception") })
+{
+    var bad = FakeCluster.ThreeNodeS2d();
+    bad.StartRepair(10);
+    bad.OnRead = (n, c) => { if (n == 3) c.JobState = state; };
+    var badResult = Wait(bad, wait3);
+    Assert(badResult.Result == StepResults.Failed && badResult.Reason.StartsWith($"the storage repair failed: job Repair0 is {name} (JobState {state})")
+        && badResult.Reads!.Count == 2 && bad.Commands.Count == 0, $"a repair job {name}: stops at the read that sees it, nothing done");
+}
+var unhealthyDisk = FakeCluster.ThreeNodeS2d();
+unhealthyDisk.StartRepair(10);
+unhealthyDisk.OnRead = (n, c) => { if (n == 2) c.FailedDiskNode = "S2N2"; };
+Assert(Wait(unhealthyDisk, wait3) is { Result: "failed" } ud && ud.Reason.StartsWith("a disk failed: S2N2-Disk3 of S2N2 is Unhealthy (serial SN-0003)"),
+    "a physical disk Unhealthy during the repair: stops at once");
+var lostDisk = FakeCluster.ThreeNodeS2d();
+lostDisk.FailedDiskNode = "S2N1";
+lostDisk.FailedDiskHealth = 0;
+lostDisk.FailedDiskCode = StatusCode.LostCommunication;
+Assert(Wait(lostDisk, wait3) is { Result: "failed" } ld && ld.Reason.Contains("S2N1-Disk3 of S2N1 is Lost Communication"),
+    "a physical disk with Lost Communication (code 13): stops at once");
+foreach (var (code, name) in new[] { (StatusCode.Incomplete, "Incomplete"), (StatusCode.Detached, "Detached") })
+{
+    var vdBad = FakeCluster.ThreeNodeS2d();
+    vdBad.StartRepair(10);
+    vdBad.VirtualDiskCodes = new() { 3, code };
+    Assert(Wait(vdBad, wait3) is { Result: "failed" } vb && vb.Reason == $"a virtual disk failed: Volume1 is {name}; the run stops here, the node is left as it is",
+        $"a virtual disk {name}: stops at once");
+}
+var localized = FakeCluster.ThreeNodeS2d();
+localized.FailedDiskNode = "S2N1";
+localized.FailedDiskHealth = 0;
+localized.FailedDiskCode = StatusCode.Ok;
+Assert(Wait(localized, wait3).Result == StepResults.Done, "decided by codes: a disk with code OK is fine whatever its name says");
+
+// === failback: every role the drain moved goes back - core groups too; nothing else moves ===
+var fb = FakeCluster.ThreeNodeS2d();
+fb.Roles.Add(new FakeCluster.R { Name = "SDDC Group", Owner = "S2N1", Type = 9999 });
+fb.Roles.Add(new FakeCluster.R { Name = "Available Storage", Owner = "S2N1", Type = 2, Core = true, State = 1 });
+var fbDrain = RunStep(fb, "S2N1", RunSteps.Drain);
+Assert(fbDrain.Drained!.Select(d => d.Name).SequenceEqual(new[] { "Cluster Group", "VM2", "SDDC Group", "Available Storage" })
+    && fb.Roles.All(r => r.Owner != "S2N1"), "S2D-like: the drain moves every group of the node, core and SDDC too, and lists them");
+fb.Node("S2N1").State = 0;
+fb.Node("S2N1").Drain = 0;
+var fbBack = RunStep(fb, "S2N1", RunSteps.Failback, roles: fbDrain.Drained);
+Assert(fbBack.Result == StepResults.Done && fb.Roles.Where(r => r.Name is "Cluster Group" or "VM2" or "SDDC Group" or "Available Storage").All(r => r.Owner == "S2N1")
+    && fb.Roles.Single(r => r.Name == "VM3").Owner == "S2N3" && fb.Roles.Single(r => r.Name == "VM1").Owner == "S2N2",
+    "S2D-like failback: all four back on S2N1 (the offline group goes back offline); VM1 and VM3, never on S2N1, do not move");
+Assert(fb.Commands.Skip(1).First().Split('\n').SequenceEqual(new[]
+    {
+        "Move-ClusterGroup -Name 'Cluster Group' -Node 'S2N1' -ErrorAction Stop | Out-Null",
+        "Move-ClusterVirtualMachineRole -Name 'VM2' -Node 'S2N1' -MigrationType Live -ErrorAction Stop | Out-Null",
+        "Move-ClusterGroup -Name 'SDDC Group' -Node 'S2N1' -ErrorAction Stop | Out-Null",
+        "Move-ClusterGroup -Name 'Available Storage' -Node 'S2N1' -ErrorAction Stop | Out-Null",
+    }), "failback: one move per drained role, a VM live, every other group with Move-ClusterGroup, each with -ErrorAction Stop");
+var fsCore = FakeCluster.FileServer();
+var fsCoreDrain = RunStep(fsCore, "FSN2", RunSteps.Drain);
+fsCore.Node("FSN2").State = 0;
+Assert(fsCoreDrain.Drained!.Single().Name == "Cluster Group" && RunStep(fsCore, "FSN2", RunSteps.Failback, roles: fsCoreDrain.Drained).Result == StepResults.Done
+    && fsCore.Roles.Single(r => r.Name == "Cluster Group").Owner == "FSN2" && fsCore.Roles.Single(r => r.Name == "FS-DATA").Owner == "FSN1",
+    "file-server-like: the core group drained from node 2 goes back to it; the file server role (on node 1) stays");
+FakeCluster Drained(Action<FakeCluster> change)
+{
+    var c = FakeCluster.ThreeNodeS2d();
+    RunStep(c, "S2N2", RunSteps.Drain);
+    c.Node("S2N2").State = 0;
+    c.Node("S2N2").Drain = 0;
+    change(c);
+    return c;
+}
+var vm1 = new List<DrainedRole> { new("VM1", 111, false, 0) };
+var failedRole = Drained(c => c.Roles.Single(r => r.Name == "VM1").State = 2);
+Assert(RunStep(failedRole, "S2N2", RunSteps.Failback, roles: vm1) is { Result: "refused" } fr && fr.Reason.StartsWith("VM1 can go back: its state: Failed")
+    && failedRole.Commands.Count == 1, "a drained role Failed: failback refused with the reason, nothing moved");
+var offline = Drained(c => c.Roles.Single(r => r.Name == "VM1").State = 1);
+Assert(RunStep(offline, "S2N2", RunSteps.Failback, roles: vm1).Result == StepResults.Refused, "Online before the drain, Offline now: refused");
+var notOwner = Drained(c => c.Roles.Single(r => r.Name == "VM1").PossibleOwners = new() { "S2N1", "S2N3" });
+Assert(RunStep(notOwner, "S2N2", RunSteps.Failback, roles: vm1) is { Result: "refused" } no && no.Reason.Contains("S2N2 not a possible owner of VM1 resource"),
+    "the node no longer a possible owner: refused with the reason");
+var gone = Drained(c => c.Roles.RemoveAll(r => r.Name == "VM1"));
+Assert(RunStep(gone, "S2N2", RunSteps.Failback, roles: vm1) is { Result: "refused" } gr && gr.Reason.Contains("not found: VM1"), "a drained role that no longer exists: refused");
+var unknownRoles = Drained(_ => { });
+Assert(RunStep(unknownRoles, "S2N2", RunSteps.Failback) is { Result: "refused" } ur && ur.Reason.Contains("The roles the drain moved are known"),
+    "the drained roles not sent: refused (unknown is never fine)");
+Assert(RunStep(Drained(_ => { }), "S2N2", RunSteps.Failback, roles: new()) is { Result: "skipped" } sr && sr.Reason == "no role was drained from the node",
+    "nothing was drained: failback skipped");
+Assert(ClusterStepRules.Manual(RunSteps.Failback, "S2N1", true, fbDrain.Drained).Continue.Contains("Move-ClusterGroup -Name 'Cluster Group' -Node 'S2N1'"),
+    "the manual commands of a stop at failback: the moves of the drained roles");
+
+// === C11: PowerShell - no profile, no prompts, errors stop, language mode, time limit, output and error kept apart ===
+var args0 = ClusterActions.Arguments("Suspend-ClusterNode -Name 'S2N2' -Drain -Wait -ErrorAction Stop | Out-Null");
+Assert(args0.Take(5).SequenceEqual(new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass" }) && args0[5] == "-Command"
+    && args0[6].StartsWith("$ErrorActionPreference = 'Stop'; ") && args0[6].Contains("if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { exit 97 }; Suspend-ClusterNode"),
+    "powershell.exe: -NoProfile -NonInteractive, errors stop, the language-mode guard before the command");
+foreach (var step in new[] { RunSteps.Drain, RunSteps.Resume })
+    Assert(ClusterStepRules.Command(step, FakeCluster.ThreeNodeS2d().Read().Snapshot!, "S2N2", out _)!.Contains("-ErrorAction Stop"), $"{step}: -ErrorAction Stop");
+var locked = FakeCluster.ThreeNodeS2d();
+locked.ExitCode = ClusterActions.LanguageModeExit;
+locked.ErrorText = "";
+Assert(RunStep(locked, "S2N2", RunSteps.Drain) is { Result: "failed" } lk && lk.Reason.StartsWith("PowerShell is locked down on the node") && lk.ExitCode == 97,
+    "PowerShell not in FullLanguage on the node: exit 97, the step fails with that reason (no text parsed)");
+var german = FakeCluster.ThreeNodeS2d();
+german.ExitCode = 1;
+german.ErrorText = "Suspend-ClusterNode : Der Clusterknoten befindet sich nicht in einem Zustand, der dies zulässt.";
+Assert(RunStep(german, "S2N2", RunSteps.Drain) is { Result: "failed" } de && de.Reason.StartsWith("the command failed (exit 1): Suspend-ClusterNode : Der Clusterknoten")
+    && de.Error == german.ErrorText && de.Output == null, "a localized error: decided by the exit code, the error output kept as it is (apart from the output)");
+var slow = FakeCluster.ThreeNodeS2d();
+slow.TimesOut = true;
+Assert(RunStep(slow, "S2N2", RunSteps.Drain, timeout: 300) is { Result: "failed" } tl && tl.Reason.StartsWith("the command did not finish within its time limit")
+    && tl.Output == "partial output", "the step's time limit: the command is stopped, the step fails, the output so far kept");
 
 // === the guard ===
 var fresh = new ClusterRestartPermit("run-7", "S2N2", clock, true, 0, true, 6, 6);
@@ -206,6 +380,16 @@ Assert(fromRestart.ManualContinue.Contains("Restart-Computer -ComputerName 'S2N2
     && fromRestart.ManualRollback.Contains("Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode")
     && fromRestart.ManualRollback.Last() == "Resume-ClusterNode -Name 'S2N2' -Failback Immediate",
     "pretend from a step: the manual commands to continue or roll back when the run stops there (text)");
+
+var preFb = FakeCluster.ThreeNodeS2d();
+var preFbDrain = RunStep(preFb, "S2N1", RunSteps.Drain);
+preFb.Node("S2N1").State = 0;
+var fromFailback = ClusterRunPlanner.Evaluate(preFb.Read().Snapshot!, new PretendRequest("run-7", "S2N1", FakeCluster.S2dId, 1, 3, false, 120, 60,
+    RunSteps.Failback, Drained: preFbDrain.Drained), "S2N1");
+Assert(fromFailback.Steps[0] is { Step: RunSteps.Failback, Decision: RunDecisions.WouldDo } fs0
+    && fs0.Command == "Move-ClusterGroup -Name 'Cluster Group' -Node 'S2N1' -ErrorAction Stop | Out-Null\nMove-ClusterVirtualMachineRole -Name 'VM2' -Node 'S2N1' -MigrationType Live -ErrorAction Stop | Out-Null"
+    && fs0.Checks.Any(c => c.Id == "role_owner:VM2" && c.Ok == true) && fromFailback.ManualContinue.Contains("Move-ClusterGroup -Name 'Cluster Group' -Node 'S2N1'"),
+    "pretend from failback (before the click): the drained roles, the agent's own checks and commands");
 
 // === the job route: cluster_step has its own path, before any pre/post script or the script runner ===
 var repo = AppContext.BaseDirectory;

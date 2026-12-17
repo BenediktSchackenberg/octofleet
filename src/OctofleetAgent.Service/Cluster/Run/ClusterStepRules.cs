@@ -31,7 +31,9 @@ public static class ClusterStepRules
 
     public const int DrainCompleted = 2;
 
-    public static List<RunCheck> Preconditions(string step, ClusterSnapshot s, string node, string? clusterId, string localName)
+    /// <param name="drained">failback: the roles the drain moved from the node (null there: unknown - the step stops)</param>
+    public static List<RunCheck> Preconditions(string step, ClusterSnapshot s, string node, string? clusterId, string localName,
+        IReadOnlyList<DrainedRole>? drained = null)
     {
         var checks = new List<RunCheck>
         {
@@ -80,7 +82,8 @@ public static class ClusterStepRules
             owned.Count == 0 ? "none" : string.Join(", ", owned.Select(g => g.Name)), "none", owned.Count == 0);
         RunCheck OwnDisks(string expected, Func<StorageNodeDisks, bool> ok) => new("target_disks", $"The disks of scale unit {node}",
             "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
-            own == null ? "unknown" : $"{own.Maintenance} of {own.Total} In Maintenance Mode", expected, own != null && own.Total > 0 && ok(own));
+            own == null ? "unknown" : $"{own.InMaintenance} of {own.Total} In Maintenance Mode" + (own.Maintenance != own.InMaintenance ? $" ({own.Maintenance - own.InMaintenance} entering or leaving)" : ""),
+            expected, own != null && own.Total > 0 && ok(own));
 
         switch (step)
         {
@@ -99,7 +102,7 @@ public static class ClusterStepRules
                 checks.Add(State("Paused", target.State == ClusterRunPlanner.NodePaused));
                 checks.Add(NoRoles());
                 if (s.S2d == true)
-                    checks.Add(OwnDisks("all In Maintenance Mode", d => d.Maintenance == d.Total));
+                    checks.Add(OwnDisks("all In Maintenance Mode", d => d.InMaintenance == d.Total));
                 break;
             case RunSteps.MaintenanceOff:
                 checks.Add(State("Paused (back after the restart)", target.State == ClusterRunPlanner.NodePaused));
@@ -113,6 +116,15 @@ public static class ClusterStepRules
                 checks.Add(State("Up (resumed)", target.State == ClusterRunPlanner.NodeUp));
                 break;
             case RunSteps.Failback:
+                checks.Add(State("Up", target.State == ClusterRunPlanner.NodeUp));
+                if (s.S2d == true)
+                    StorageHealthy(s, node, checks, ownDisksFree: true, allDisksFree: true);
+                if (drained == null)
+                    checks.Add(new("drained_roles", "The roles the drain moved are known", "the drain's result, kept by the server",
+                        "not known", "the list from the drain", false));
+                else
+                    checks.AddRange(ClusterRunPlanner.FailbackPlan(s, node, drained).Checks);
+                break;
             case RunSteps.Rebalance:
                 checks.Add(State("Up", target.State == ClusterRunPlanner.NodeUp));
                 if (s.S2d == true)
@@ -150,7 +162,7 @@ public static class ClusterStepRules
     }
 
     /// <summary>The step's command (what the agent runs, shown as is), null: nothing to do (reason in skip)</summary>
-    public static string? Command(string step, ClusterSnapshot s, string node, out string? skip)
+    public static string? Command(string step, ClusterSnapshot s, string node, out string? skip, IReadOnlyList<DrainedRole>? drained = null)
     {
         skip = null;
         var n = ClusterRunPlanner.Q(node);
@@ -170,7 +182,14 @@ public static class ClusterStepRules
             case RunSteps.Resume:
                 return $"Resume-ClusterNode -Name {n} -Failback NoFailBack -ErrorAction Stop | Out-Null";
             case RunSteps.Failback:
-                return $"Resume-ClusterNode -Name {n} -Failback Immediate -ErrorAction Stop | Out-Null";
+                // the roles the drain moved, back one by one (what -Failback Immediate does, but only these and checked)
+                var back = drained == null ? new() : ClusterRunPlanner.FailbackPlan(s, node, drained).Moves;
+                if (back.Count == 0)
+                {
+                    skip = drained == null ? "the roles the drain moved are not known" : drained.Count == 0 ? "no role was drained from the node" : "every drained role is on the node already";
+                    return null;
+                }
+                return string.Join("\n", back.Select(m => m.Command + " -ErrorAction Stop | Out-Null"));
             case RunSteps.Rebalance:
                 var moves = RebalanceMoves(s, node).Select(m => m.Command).ToList();
                 if (moves.Count == 0)
@@ -205,7 +224,7 @@ public static class ClusterStepRules
     }
 
     /// <summary>Whether the step reached its end state (polled after the command), with the value read</summary>
-    public static (bool Done, string Value) Done(string step, ClusterSnapshot s, string node)
+    public static (bool Done, string Value) Done(string step, ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? moved = null)
     {
         if (!s.Nodes.Ok)
             return (false, "nodes not read");
@@ -219,7 +238,7 @@ public static class ClusterStepRules
                 return (drained, $"{target?.StateName ?? "unknown"}, drain {target?.DrainName ?? "-"}, roles on it: " +
                                  (owned == null ? "not read" : owned.Count == 0 ? "none" : string.Join(", ", owned)));
             case RunSteps.MaintenanceOn:
-                return (own != null && own.Total > 0 && own.Maintenance == own.Total, own == null ? "disks not read" : $"{own.Maintenance} of {own.Total} In Maintenance Mode");
+                return (own != null && own.Total > 0 && own.InMaintenance == own.Total, own == null ? "disks not read" : $"{own.InMaintenance} of {own.Total} In Maintenance Mode");
             case RunSteps.MaintenanceOff:
                 return (own != null && own.Maintenance == 0, own == null ? "disks not read" : $"{own.Maintenance} of {own.Total} In Maintenance Mode");
             case RunSteps.Resume:
@@ -246,8 +265,12 @@ public static class ClusterStepRules
                 return (problems.Count == 0, problems.Count == 0 ? "every node Up" + (s.S2d == true ? ", no storage job, every virtual disk Healthy, no disk in maintenance" : "")
                     : string.Join("; ", problems));
             case RunSteps.Failback:
-                return (target?.State == ClusterRunPlanner.NodeUp, $"{target?.StateName ?? "unknown"}, roles on it: " +
-                    (owned == null ? "not read" : owned.Count == 0 ? "none" : string.Join(", ", owned)));
+                if (!s.Roles.Ok || moved == null)
+                    return (false, "roles not read");
+                var away = moved.Where(d => s.Roles.Items!.FirstOrDefault(g => string.Equals(g.Name, d.Name, StringComparison.OrdinalIgnoreCase)) is not { } g
+                    || !ClusterRunPlanner.Same(g.OwnerNode, node)).Select(d => d.Name).ToList();
+                return (target?.State == ClusterRunPlanner.NodeUp && away.Count == 0,
+                    $"{target?.StateName ?? "unknown"}; " + (away.Count == 0 ? $"all {moved.Count} drained role(s) back on {node}" : "not back yet: " + string.Join(", ", away)));
             case RunSteps.Rebalance:
                 var left = RebalanceMoves(s, node).Select(m => $"{m.Role} (to {m.Owner})").ToList();
                 return (left.Count == 0, left.Count == 0 ? "every role on its first preferred owner (where that owner is Up)" : "still to move: " + string.Join(", ", left));
@@ -258,7 +281,7 @@ public static class ClusterStepRules
 
     /// <summary>What an admin types when a run stopped at this step: to continue by hand, or to roll back. Never run by
     /// Octofleet; shown and copyable on the run page.</summary>
-    public static (List<string> Continue, List<string> Rollback) Manual(string step, string node, bool? s2d)
+    public static (List<string> Continue, List<string> Rollback) Manual(string step, string node, bool? s2d, IReadOnlyList<DrainedRole>? drained = null)
     {
         var n = ClusterRunPlanner.Q(node);
         var check = new List<string>
@@ -277,6 +300,13 @@ public static class ClusterStepRules
         var drain = $"Suspend-ClusterNode -Name {n} -Drain -Wait";
         var resumeNo = $"Resume-ClusterNode -Name {n} -Failback NoFailBack";
         var resumeNow = $"Resume-ClusterNode -Name {n} -Failback Immediate";
+        // failback as the run does it: the roles the drain moved, each back to the node (known once the drain ran)
+        var back = drained == null || drained.Count == 0
+            ? new[] { "# move each role the drain moved back to the node:",
+                      $"Move-ClusterVirtualMachineRole -Name '<vm>' -Node {n} -MigrationType Live", $"Move-ClusterGroup -Name '<role>' -Node {n}" }
+            : drained.Select(d => d.Type == ClusterRunPlanner.VmGroupType
+                ? $"Move-ClusterVirtualMachineRole -Name {ClusterRunPlanner.Q(d.Name)} -Node {n} -MigrationType Live"
+                : $"Move-ClusterGroup -Name {ClusterRunPlanner.Q(d.Name)} -Node {n}").ToArray();
         var restart = $"Restart-Computer -ComputerName {n} -Force";
         var storage = s2d == true;
         List<string> L(params string?[] lines) => check.Concat(lines.Where(l => l != null).Select(l => l!)).ToList();
@@ -290,7 +320,7 @@ public static class ClusterStepRules
             RunSteps.MaintenanceOff => (L(storage ? maintenanceOff : null, resumeNo), L(storage ? maintenanceOff : null, resumeNow)),
             RunSteps.Resume => (L(resumeNo), L(resumeNow)),
             RunSteps.WaitHealthy => (L("# wait until no storage job runs and every virtual disk is Healthy, then:", resumeNow), L(resumeNow)),
-            RunSteps.Failback => (L(resumeNow), L()),
+            RunSteps.Failback => (L(back), L()),
             RunSteps.Rebalance => (L("# move each role to its first preferred owner:",
                 "Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<first preferred owner>' -MigrationType Live",
                 "Move-ClusterGroup -Name '<role>' -Node '<first preferred owner>'"), L()),

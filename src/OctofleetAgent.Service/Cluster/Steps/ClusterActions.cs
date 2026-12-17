@@ -10,7 +10,8 @@ public interface IClusterActions
     ActionResult Run(string command, TimeSpan timeout, CancellationToken ct);
 }
 
-public sealed record ActionResult(int ExitCode, string Output, string? Error, long DurationMs);
+/// <param name="TimedOut">the command did not end within its time limit and was stopped (ExitCode -1)</param>
+public sealed record ActionResult(int ExitCode, string Output, string? Error, long DurationMs, bool TimedOut = false);
 
 /// <summary>Runs a step's command in Windows PowerShell (the FailoverClusters and Storage modules), with a time limit;
 /// the output is kept short. The command comes from ClusterStepRules only (built from names the agent read itself, each
@@ -18,6 +19,18 @@ public sealed record ActionResult(int ExitCode, string Output, string? Error, lo
 public sealed class ClusterActions : IClusterActions
 {
     public const int MaxOutput = 4000;
+    /// <summary>The exit code when PowerShell is not in FullLanguage mode (Constrained Language Mode through AppLocker,
+    /// WDAC or __PSLockdownPolicy): the command is not run. Decided by this code, never by an error text.</summary>
+    public const int LanguageModeExit = 97;
+
+    /// <summary>powershell.exe's arguments for a step's command: no profile, no prompts, every error terminating (exit 1),
+    /// and first the language-mode guard</summary>
+    public static IReadOnlyList<string> Arguments(string command) => new[]
+    {
+        "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+        "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
+        $"if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {{ exit {LanguageModeExit} }}; " + command,
+    };
 
     public ActionResult Run(string command, TimeSpan timeout, CancellationToken ct)
     {
@@ -30,8 +43,7 @@ public sealed class ClusterActions : IClusterActions
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-                     "$ErrorActionPreference = 'Stop'; " + command })
+        foreach (var arg in Arguments(command))
             psi.ArgumentList.Add(arg);
         try
         {
@@ -53,7 +65,9 @@ public sealed class ClusterActions : IClusterActions
             catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-                return new ActionResult(-1, Cut(stdout.ToString()), $"the command did not finish within {timeout.TotalSeconds:0} s (stopped)", watch.ElapsedMilliseconds);
+                ct.ThrowIfCancellationRequested();   // the job was cancelled (agent stopping), not the time limit
+                var partial = stderr.ToString().Trim();
+                return new ActionResult(-1, Cut(stdout.ToString()), partial.Length == 0 ? null : Cut(partial), watch.ElapsedMilliseconds, TimedOut: true);
             }
             var error = stderr.ToString().Trim();
             return new ActionResult(process.ExitCode, Cut(stdout.ToString()), error.Length == 0 ? null : Cut(error), watch.ElapsedMilliseconds);
