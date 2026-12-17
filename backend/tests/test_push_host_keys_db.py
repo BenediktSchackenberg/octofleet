@@ -114,7 +114,8 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(audits["client_push.forget_host_key"]["hosts"], ["srv-01.example.com"])
         self.assertEqual(audits["client_push.revoke_host_key"]["fingerprints"], [client_push.host_key_fingerprint(ipv6)])
         summary = await push_host_keys.host_keys_summary(self.pool, self.user)
-        self.assertEqual(summary["mismatchJobs"], 1)
+        # stopped by a revoked key: counted as such, not as a key mismatch
+        self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (0, 1))
         # trusted and revoked apart: the revoked key is not a trusted one
         self.assertEqual((summary["trusted"], summary["revoked"], summary["total"]), (2, 1, 3))
 

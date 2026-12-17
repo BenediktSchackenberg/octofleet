@@ -28,7 +28,14 @@ type HostKey = { key: string; kind: "host" | "ca" | "revoked"; pinned: boolean; 
   former: { hosts: string[]; trustedBy: { source: Source; by: string | null }[] } | null };
 type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
 export type HostKeysSummary = { counts: Partial<Record<Source, number>>; trusted: number; revoked: number; total: number;
-  mismatchJobs: number; mismatchDays: number };
+  mismatchJobs: number; revokedJobs?: number; mismatchDays: number };
+
+/** The jobs a host key stopped in the last days, in amber: by a key mismatch and by a revoked key apart */
+function StoppedJobs({ summary, k }: { summary: HostKeysSummary; k: (key: string, vars?: Record<string, string | number>) => string }) {
+  const parts = [["mismatchJobs", summary.mismatchJobs], ["revokedJobs", summary.revokedJobs ?? 0]] as const;
+  return <>{parts.filter(([, n]) => n > 0).map(([key, n]) => <span key={key} data-testid={`discovery-host-keys-${key}`}>{" - "}
+    <StateText tone="warn">{plural(k, key, n, { days: summary.mismatchDays })}</StateText></span>)}</>;
+}
 
 export const HOST_KEYS_HREF = "/settings/discovery/host-keys";
 const PAGE = 50;
@@ -61,7 +68,7 @@ export function HostKeysCounts({ summary }: { summary: HostKeysSummary }) {
       {/* the automatic sources only once they occur: most installations never use them */}
       {SOURCES.filter((source) => !["first_use", "sshfp"].includes(source) || (summary.counts[source] ?? 0) > 0)
         .map((source) => plural(k, `count.${source}`, summary.counts[source] ?? 0)).join(", ")}
-      {summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">{plural(k, "mismatchJobs", summary.mismatchJobs, { days: summary.mismatchDays })}</StateText></>}
+      <StoppedJobs summary={summary} k={k} />
     </span>
   );
 }
@@ -76,8 +83,7 @@ export function HostKeysLine() {
       {summary ? `${plural(t, "discovery.hostKeys.lineTrusted", summary.trusted ?? 0)}, ${plural(t, "discovery.hostKeys.lineRevoked", summary.revoked ?? 0)}`
         : t("discovery.hostKeys.title")}{" - "}
       <Link className="underline hover:text-foreground" href={HOST_KEYS_HREF}>{t("discovery.hostKeys.manage")}</Link>
-      {summary && summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">
-        {plural(t, "discovery.hostKeys.mismatchJobs", summary.mismatchJobs, { days: summary.mismatchDays })}</StateText></>}
+      {summary && <StoppedJobs summary={summary} k={(key, vars) => t(`discovery.hostKeys.${key}`, vars)} />}
     </p>
   );
 }

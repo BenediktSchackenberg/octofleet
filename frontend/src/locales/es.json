@@ -7933,7 +7933,9 @@
       "lineTrusted": "{n} claves de host de confianza",
       "lineTrustedOne": "{n} clave de host de confianza",
       "lineRevoked": "{n} revocadas",
-      "lineRevokedOne": "{n} revocada"
+      "lineRevokedOne": "{n} revocada",
+      "revokedJobs": "{n} trabajos detenidos por una clave revocada en los últimos {days} días",
+      "revokedJobsOne": "{n} trabajo detenido por una clave revocada en los últimos {days} días"
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",

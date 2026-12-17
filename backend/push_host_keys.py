@@ -389,18 +389,23 @@ async def list_host_keys(search: str | None = None, source: str | None = None, k
 async def host_keys_summary(db: asyncpg.Pool = Depends(get_db),
                             _user: CurrentUser = Depends(require_user_permission("settings:read"))):
     """The card on Settings -> Discovery and the line on the Client push page: entries per source, trusted and revoked
-    entries, and the jobs a key mismatch stopped in the last MISMATCH_DAYS days"""
+    entries, and the jobs a key mismatch stopped in the last MISMATCH_DAYS days - those a revoked key stopped apart"""
     async with db.acquire() as conn:
         counts = dict(await conn.fetch(
             "SELECT s, count(*) FROM client_push_host_key_groups g, unnest(g.sources) s GROUP BY s"))
         kinds = dict(await conn.fetch("SELECT kind = 'revoked', count(*) FROM client_push_host_key_groups GROUP BY 1"))
-        stopped = await conn.fetchval(f"""
-            SELECT count(*) FROM client_push_jobs
-             WHERE step = 'host_key_mismatch' AND updated_at > now() - interval '{MISMATCH_DAYS} days'""")
+        # a job a revoked key stopped is not a key mismatch: counted apart (the key it met is revoked now)
+        stopped = await conn.fetchrow(f"""
+            SELECT count(*) FILTER (WHERE NOT revoked) AS mismatch, count(*) FILTER (WHERE revoked) AS revoked
+              FROM (SELECT EXISTS (SELECT 1 FROM client_push_known_hosts e WHERE e.kind = 'revoked'
+                                      AND e.key_base64 = split_part(j.host_key, ' ', 2)) AS revoked
+                      FROM client_push_jobs j
+                     WHERE j.step = 'host_key_mismatch' AND j.updated_at > now() - interval '{MISMATCH_DAYS} days') s""")
     # trusted (host keys and host CAs) and revoked apart: one revoked key is not "1 trusted host key"
     trusted, revoked = kinds.get(False, 0), kinds.get(True, 0)
     return {"counts": {source: counts.get(source, 0) for source in SOURCES}, "trusted": trusted, "revoked": revoked,
-            "total": trusted + revoked, "mismatchJobs": stopped, "mismatchDays": MISMATCH_DAYS}
+            "total": trusted + revoked, "mismatchJobs": stopped["mismatch"], "revokedJobs": stopped["revoked"],
+            "mismatchDays": MISMATCH_DAYS}
 
 
 class HostKeyAction(BaseModel):

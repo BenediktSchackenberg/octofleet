@@ -7933,7 +7933,9 @@
       "lineTrusted": "{n} vertrauenswürdige Host-Schlüssel",
       "lineTrustedOne": "{n} vertrauenswürdiger Host-Schlüssel",
       "lineRevoked": "{n} gesperrt",
-      "lineRevokedOne": "{n} gesperrt"
+      "lineRevokedOne": "{n} gesperrt",
+      "revokedJobs": "{n} Aufträge in den letzten {days} Tagen wegen gesperrtem Schlüssel gestoppt",
+      "revokedJobsOne": "{n} Auftrag in den letzten {days} Tagen wegen gesperrtem Schlüssel gestoppt"
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",

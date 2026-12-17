@@ -7933,7 +7933,9 @@
       "lineTrusted": "{n} trusted host keys",
       "lineTrustedOne": "{n} trusted host key",
       "lineRevoked": "{n} revoked",
-      "lineRevokedOne": "{n} revoked"
+      "lineRevokedOne": "{n} revoked",
+      "revokedJobs": "{n} jobs stopped by a revoked key in the last {days} days",
+      "revokedJobsOne": "{n} job stopped by a revoked key in the last {days} days"
     },
     "presence": {
       "title": "Agents removed or lost",

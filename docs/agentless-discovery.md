@@ -731,7 +731,7 @@ deleting needs `nodes:push`.
 #### Trusted host keys
 
 **Settings -> Discovery -> Trusted host keys** (`/settings/discovery/host-keys`; the Client push section shows one
-line, *N trusted host keys, M revoked - Manage* - a revoked key is never counted as trusted -, and how many jobs a key mismatch stopped in the last 7 days, in amber) lists
+line, *N trusted host keys, M revoked - Manage* - a revoked key is never counted as trusted -, and how many jobs a key mismatch stopped in the last 7 days, in amber - a job a revoked key stopped is counted apart, *1 job stopped by a revoked key*) lists
 every trust decision in one table:
 
 | Source | What it is |

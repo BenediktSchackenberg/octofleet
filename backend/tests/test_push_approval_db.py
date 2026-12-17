@@ -301,12 +301,17 @@ class Approval(unittest.IsolatedAsyncioTestCase):
             await action(push_host_keys.HostKeyAction(keys=[entry]), self.pool, self.user)
         await act(push_host_keys.revoke_host_keys, refused_key)
         self.assertIs(await offered(), False)
+        # the Client push line counts a job a revoked key stopped apart from a key mismatch
+        summary = await push_host_keys.host_keys_summary(self.pool, self.user)
+        self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (0, 1))
         with self.assertRaises(client_push.HTTPException) as refused:
             await client_push.retry_now(job, self.pool, self.user)
         self.assertEqual(refused.exception.status_code, 409)
         self.assertIn("still refused", refused.exception.detail)
         await act(push_host_keys.forget_host_keys, refused_key)  # the revoked entry forgotten: the refusal taken back
         self.assertIs(await offered(), True)
+        summary = await push_host_keys.host_keys_summary(self.pool, self.user)
+        self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (1, 0))
         async with self.pool.acquire() as conn:  # trusted once more by hand, then revoked again
             await client_push.pin_host_key(conn, "192.0.2.61", refused_key, "admin", None, "client_push_job", "j")
         await act(push_host_keys.revoke_host_keys, refused_key)

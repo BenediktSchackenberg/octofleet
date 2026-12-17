@@ -1121,7 +1121,8 @@ test('trusted host keys: one paged list of every decision, searched on the serve
     return json(route, { total: 120, keyTypes: ['ssh-ed25519'], rows: found });
   });
   await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
-    json(route, { counts: { hand: 2, imported: 1, ca: 1, revoked: 1 }, trusted: 4, revoked: 1, total: 5, mismatchJobs: 3, mismatchDays: 7 }));
+    json(route, { counts: { hand: 2, imported: 1, ca: 1, revoked: 1 }, trusted: 4, revoked: 1, total: 5, mismatchJobs: 3, revokedJobs: 1,
+      mismatchDays: 7 }));
   const actions: { path: string; body: unknown }[] = [];
   await page.route((url) => /\/client-push\/host-keys\/(forget|revoke)$/.test(url.pathname), (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop() ?? '';
@@ -1135,11 +1136,13 @@ test('trusted host keys: one paged list of every decision, searched on the serve
   await page.goto('/settings/discovery');
   await expect(page.getByTestId('discovery-host-keys-line')).toContainText('4 trusted host keys, 1 revoked - Manage');
   await expect(page.getByTestId('discovery-host-keys-line')).toContainText('3 jobs stopped by a key mismatch in the last 7 days');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('1 job stopped by a revoked key in the last 7 days');
   await page.getByTestId('discovery-host-keys-line').getByRole('link', { name: 'Manage' }).click();
   await expect(page).toHaveURL(/\/settings\/discovery\/host-keys$/);
   await expect(page.getByRole('heading', { name: 'Trusted host keys' })).toBeVisible();
   await expect(page.getByTestId('discovery-host-keys-counts')).toHaveText(
-    '2 approved by hand, 1 imported, 1 host CA, 1 revoked - 3 jobs stopped by a key mismatch in the last 7 days');
+    '2 approved by hand, 1 imported, 1 host CA, 1 revoked - 3 jobs stopped by a key mismatch in the last 7 days'
+    + ' - 1 job stopped by a revoked key in the last 7 days');
 
   // every source in one table; an IPv6 host; a hashed name stays hidden; the fingerprint is copyable
   const table = page.getByTestId('discovery-host-keys');
