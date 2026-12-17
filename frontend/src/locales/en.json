@@ -7737,7 +7737,7 @@
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
     "installMissingHost": "Enter a host",
-    "waitingApproval": "{n} installation(s) wait for a host key approval",
+    "waitingApproval": "{n} installations wait for a host key approval",
     "hostKey": {
       "title": "Approve the SSH host key",
       "titleNamed": "Approve the SSH host key of {target}",
@@ -7772,11 +7772,23 @@
       "text": "known_hosts lines",
       "textHelp": "One entry per line, as in ~/.ssh/known_hosts; comments are not stored.",
       "file": "or read a file:",
-      "imported": "Imported: {hosts} host keys, {cas} host CAs, {revoked} revoked; {known} already known, {skipped} lines skipped.",
+      "imported": "Imported: {hosts}, {cas}, {revoked}; {known}, {skipped}.",
       "confirmDelete": "Delete the entry {fingerprint}? Jobs for its hosts then need an approval again.",
       "delete": "Delete {fingerprint}",
       "approveWaiting": "Approve waiting jobs from known hosts",
-      "approvedWaiting": "{approved} approved, {refused} stopped (key mismatch), {queued} queued for a certificate check, {waiting} still waiting"
+      "approvedWaiting": "{approved} approved, {refused} stopped (key mismatch), {queued} queued for a certificate check, {waiting} still waiting",
+      "importedCount": {
+        "hosts": "{n} host keys",
+        "hostsOne": "{n} host key",
+        "cas": "{n} host CAs",
+        "casOne": "{n} host CA",
+        "revoked": "{n} revoked",
+        "revokedOne": "{n} revoked",
+        "known": "{n} already known",
+        "knownOne": "{n} already known",
+        "skipped": "{n} lines skipped",
+        "skippedOne": "{n} line skipped"
+      }
     },
     "imported": {
       "login": "Imported key",
@@ -7817,11 +7829,17 @@
       "description": "Every SSH host key decision of client push: keys approved by hand when a push asked, imported known_hosts lines, host CAs and revoked keys. Forget a key when a host was reinstalled (the next push asks again); revoke it when it must never be trusted again (a compromised or retired host).",
       "count": {
         "hand": "{n} approved by hand",
+        "handOne": "{n} approved by hand",
         "imported": "{n} imported",
+        "importedOne": "{n} imported",
         "ca": "{n} host CAs",
+        "caOne": "{n} host CA",
         "revoked": "{n} revoked",
+        "revokedOne": "{n} revoked",
         "first_use": "{n} on first use",
-        "sshfp": "{n} by SSHFP"
+        "first_useOne": "{n} on first use",
+        "sshfp": "{n} by SSHFP",
+        "sshfpOne": "{n} by SSHFP"
       },
       "mismatchJobs": "{n} jobs stopped by a key mismatch in the last {days} days",
       "line": "{n} trusted host keys",
@@ -7859,12 +7877,22 @@
       "never": "never",
       "total": "{n} entries",
       "confirm": {
-        "forget": "Forget {n} host key decisions? The next push to such a host asks for an approval again.",
-        "revoke": "Revoke {n} host keys? Each key is refused everywhere: a push that meets it stops."
+        "forgetTitle": "Forget the host key of {host}?",
+        "forgetTitleMany": "Forget {n} host keys?",
+        "forgetRevokedTitle": "Take back the revocation of {fingerprint}?",
+        "forgetEffect": "Every pin and imported line of this key for these names and addresses is removed: the next push to the host asks for an approval again (unless another imported line or a host CA decides).",
+        "forgetRevokedEffect": "The key is no longer refused: a push that meets it is decided as any other key again.",
+        "revokeTitle": "Revoke the host key of {host}?",
+        "revokeTitleMany": "Revoke {n} host keys?",
+        "revokeEffect": "The key is refused everywhere - for these hosts and for every other host that has the same key: a push that meets it stops.",
+        "more": "and {n} more",
+        "moreOne": "and {n} more"
       },
       "done": {
-        "forget": "{n} forgotten",
-        "revoke": "{n} keys revoked"
+        "forget": "{n} entries forgotten",
+        "forgetOne": "{n} entry forgotten",
+        "revoke": "{n} keys revoked",
+        "revokeOne": "{n} key revoked"
       },
       "decision": "{host}: {source}, {origin}",
       "origin": {
@@ -7874,7 +7902,10 @@
         "unknown": "pinned"
       },
       "lastPush": "Last push: {time}",
-      "lastTest": "Last test: {time}"
+      "lastTest": "Last test: {time}",
+      "mismatchJobsOne": "{n} job stopped by a key mismatch in the last {days} days",
+      "chosenOne": "{n} chosen",
+      "totalOne": "{n} entry"
     },
     "presence": {
       "title": "Agents removed or lost",
@@ -7899,7 +7930,8 @@
       "reinstall": "Reinstall",
       "reinstallWith": "Reinstall with {account}",
       "reinstallConfirm": "Install the agent again on {host} with the account {account}?"
-    }
+    },
+    "waitingApprovalOne": "{n} installation waits for a host key approval"
   },
   "discovered": {
     "title": "Discovered",

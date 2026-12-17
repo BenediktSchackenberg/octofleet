@@ -117,7 +117,7 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
         </div>
       )}
       {waiting > 0 && <div className="flex flex-wrap items-center gap-3 text-sm" role="status" data-testid={`${testId}-waiting`}>
-        <StateText tone="warn">{t("discovery.waitingApproval", { n: waiting })}</StateText>
+        <StateText tone="warn">{t(waiting === 1 ? "discovery.waitingApprovalOne" : "discovery.waitingApproval", { n: waiting })}</StateText>
         {canPush && <Button size="sm" variant="outline" onClick={() => void approveKnown()} data-testid={`${testId}-approve-known`}>
           {t("discovery.knownHosts.approveWaiting")}</Button>}
         {approval && <span data-testid={`${testId}-approve-known-result`}>{approval}</span>}</div>}

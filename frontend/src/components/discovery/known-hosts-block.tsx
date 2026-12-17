@@ -8,6 +8,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { EXAMPLES } from "./examples";
+import { plural } from "./host-keys-block";
 
 type Imported = { added: Record<string, number>; alreadyKnown: number; skipped: string[]; skippedCount: number };
 
@@ -31,8 +32,10 @@ export function KnownHostsImport({ canEdit, onImported }: { canEdit: boolean; on
     const answer = await apiClient.richPost<Imported>("/client-push/known-hosts", { text }, { showErrorToast: false });
     if (!answer.ok || !answer.data) { setResult({ ok: false, text: answer.error ?? "" }); return; }
     const { added, alreadyKnown, skippedCount, skipped } = answer.data;
-    setResult({ ok: true, text: k("imported", { hosts: added.host ?? 0, cas: added.ca ?? 0, revoked: added.revoked ?? 0,
-      known: alreadyKnown, skipped: skippedCount }), skipped });
+    const count = (key: string, n: number) => plural(k, `importedCount.${key}`, n);
+    setResult({ ok: true, text: k("imported", { hosts: count("hosts", added.host ?? 0), cas: count("cas", added.ca ?? 0),
+      revoked: count("revoked", added.revoked ?? 0), known: count("known", alreadyKnown), skipped: count("skipped", skippedCount) }),
+    skipped });
     setText(""); setOpen(false);
     onImported();
   };

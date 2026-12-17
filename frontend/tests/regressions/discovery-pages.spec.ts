@@ -979,7 +979,7 @@ test('agent installations: a new account is offered at once, Install says what i
   stage = 1;
   await expect(state).toHaveText('Host key needs approval', { timeout: 8000 });
   await expect(state).not.toContainText('host_key_approval');
-  await expect(jobs.getByTestId('settings-push-jobs-waiting')).toContainText('1 installation(s) wait for a host key approval');
+  await expect(jobs.getByTestId('settings-push-jobs-waiting')).toContainText('1 installation waits for a host key approval');
   await expect(page.getByTestId(`push-job-${job.id}`)).toHaveClass(/bg-amber/);
   // an account added on the page is in the picker without a reload
   // (the form opens with its Add button where it is closed)
@@ -1062,7 +1062,7 @@ test('known hosts: lines are imported on Trusted host keys, waiting jobs approve
   await block.getByRole('button', { name: 'Import', exact: true }).click();
   await expect.poll(() => imported).toEqual({ text: lines });
   await expect(block.getByTestId('discovery-known-hosts-result')).toContainText(
-    'Imported: 2 host keys, 1 host CAs, 0 revoked; 0 already known, 1 lines skipped.');
+    'Imported: 2 host keys, 1 host CA, 0 revoked; 0 already known, 1 line skipped.');
   await expect(block.getByTestId('discovery-known-hosts-result')).toContainText('line 4: unsupported key type ssh-dss');
   await expect(page.getByTestId(`discovery-host-key-group:${knownHost.id}`)).toContainText('Host CA'); // the list was read again
   expect(listed).toBeGreaterThan(1);
@@ -1096,25 +1096,25 @@ test('trusted host keys: one paged list of every decision, searched on the serve
     return json(route, { total: 120, keyTypes: ['ssh-ed25519'], rows: found });
   });
   await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
-    json(route, { counts: { hand: 2, imported: 1, ca: 0, revoked: 1 }, total: 4, mismatchJobs: 3, mismatchDays: 7 }));
+    json(route, { counts: { hand: 2, imported: 1, ca: 1, revoked: 1 }, total: 5, mismatchJobs: 3, mismatchDays: 7 }));
   const actions: { path: string; body: unknown }[] = [];
   await page.route((url) => /\/client-push\/host-keys\/(forget|revoke)$/.test(url.pathname), (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop() ?? '';
     actions.push({ path, body: route.request().postDataJSON() });
     return json(route, path === 'forget' ? { forgotten: 2 } : { revoked: 1 });
   });
-  const confirms: string[] = [];
-  page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
+  const native: string[] = []; // the browser's own confirm is never used
+  page.on('dialog', (dialog) => { native.push(dialog.message()); void dialog.dismiss(); });
 
   // Client push keeps one line; it leads to the page
   await page.goto('/settings/discovery');
-  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('4 trusted host keys - Manage');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('5 trusted host keys - Manage');
   await expect(page.getByTestId('discovery-host-keys-line')).toContainText('3 jobs stopped by a key mismatch in the last 7 days');
   await page.getByTestId('discovery-host-keys-line').getByRole('link', { name: 'Manage' }).click();
   await expect(page).toHaveURL(/\/settings\/discovery\/host-keys$/);
   await expect(page.getByRole('heading', { name: 'Trusted host keys' })).toBeVisible();
   await expect(page.getByTestId('discovery-host-keys-counts')).toHaveText(
-    '2 approved by hand, 1 imported, 0 host CAs, 1 revoked - 3 jobs stopped by a key mismatch in the last 7 days');
+    '2 approved by hand, 1 imported, 1 host CA, 1 revoked - 3 jobs stopped by a key mismatch in the last 7 days');
 
   // every source in one table; an IPv6 host; a hashed name stays hidden; the fingerprint is copyable
   const table = page.getByTestId('discovery-host-keys');
@@ -1139,11 +1139,20 @@ test('trusted host keys: one paged list of every decision, searched on the serve
   await page.getByLabel('Sort').selectOption('last_used');
   await expect.poll(() => queries.at(-1)?.get('sort')).toBe('last_used');
 
-  // one row: Revoke, after a confirm; a revoked entry offers only Forget
+  // one row: Revoke, after the app's confirm that names the host and the fingerprint; Cancel sends nothing
+  const confirm = page.getByTestId('discovery-host-keys-confirm');
   await page.getByTestId(`discovery-host-key-${rows[0].key}`).getByRole('button', { name: 'Revoke' }).click();
+  await expect(confirm.getByRole('heading')).toHaveText('Revoke the host key of srv-01.example.com?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries')).toHaveText('srv-01.example.comssh-ed25519 SHA256:HandExample');
+  await expect(confirm).toContainText('for every other host that has the same key');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-cancel')).toBeFocused(); // Enter does not revoke
+  await confirm.getByTestId('discovery-host-keys-confirm-cancel').click();
+  await expect(confirm).toHaveCount(0);
+  expect(actions).toEqual([]);
+  await page.getByTestId(`discovery-host-key-${rows[0].key}`).getByRole('button', { name: 'Revoke' }).click();
+  await confirm.getByRole('button', { name: 'Revoke' }).click();
   await expect.poll(() => actions).toEqual([{ path: 'revoke', body: { keys: [rows[0].key] } }]);
-  expect(confirms.at(-1)).toBe('Revoke 1 host keys? Each key is refused everywhere: a push that meets it stops.');
-  await expect(page.getByTestId('discovery-host-keys-result')).toHaveText('1 keys revoked');
+  await expect(page.getByTestId('discovery-host-keys-result')).toHaveText('1 key revoked');
   await expect(page.getByTestId(`discovery-host-key-${rows[3].key}`).getByRole('button', { name: 'Revoke' })).toHaveCount(0);
 
   // many: choose two, Forget names the count
@@ -1152,9 +1161,19 @@ test('trusted host keys: one paged list of every decision, searched on the serve
   const bulk = page.getByTestId('discovery-host-keys-bulk');
   await expect(bulk).toContainText('2 chosen');
   await bulk.getByRole('button', { name: 'Forget' }).click();
+  await expect(confirm.getByRole('heading')).toHaveText('Forget 2 host keys?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries').locator('li')).toHaveText([
+    'srv-01.example.comssh-ed25519 SHA256:HandExample', '2001:db8:10:20:30:40:50:60ssh-ed25519 SHA256:V6Example']);
+  await confirm.getByRole('button', { name: 'Forget' }).click();
   await expect.poll(() => actions.at(-1)).toEqual({ path: 'forget', body: { keys: [rows[0].key, rows[1].key] } });
-  expect(confirms.at(-1)).toBe('Forget 2 host key decisions? The next push to such a host asks for an approval again.');
+  await expect(page.getByTestId('discovery-host-keys-result')).toHaveText('2 entries forgotten');
   await expect(bulk).toHaveCount(0);
+  // a revoked entry: Forget takes the revocation back
+  await page.getByTestId(`discovery-host-key-${rows[3].key}`).getByRole('button', { name: 'Forget' }).click();
+  await expect(confirm.getByRole('heading')).toHaveText('Take back the revocation of SHA256:RevokedExample?');
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  expect(native).toEqual([]);
 });
 
 test('trusted host keys: one entry per key and host, its names and addresses listed, Forget sends the entry', async ({ page }) => {
@@ -1172,16 +1191,19 @@ test('trusted host keys: one entry per key and host, its names and addresses lis
     sent = route.request().postDataJSON();
     return json(route, { forgotten: 1 });
   });
-  page.on('dialog', (dialog) => void dialog.accept());
   await page.goto('/settings/discovery/host-keys');
   const row = page.getByTestId(`discovery-host-key-${entry.key}`);
   await expect(row.getByTestId('discovery-host-key-hosts')).toHaveText('srv-01srv-01.example.com, 192.0.2.96');
   await expect(row.getByTestId('discovery-host-key-source')).toContainText('Approved by hand, Imported');
   await expect(row).toContainText('admin, operator');
-  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('1 entries');
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('1 entry');
   await page.getByTestId('discovery-host-keys-search').fill('192.0.2.96');
   await expect.poll(() => searches.at(-1)).toBe('192.0.2.96');
   await row.getByRole('button', { name: 'Forget' }).click();
+  const confirm = page.getByTestId('discovery-host-keys-confirm');
+  await expect(confirm.getByRole('heading')).toHaveText('Forget the host key of srv-01?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries')).toContainText('srv-01, srv-01.example.com, 192.0.2.96');
+  await confirm.getByRole('button', { name: 'Forget' }).click();
   await expect.poll(() => sent).toEqual({ keys: [entry.key] });
 });
 

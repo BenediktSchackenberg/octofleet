@@ -7737,7 +7737,7 @@
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",
     "installMissingHost": "Introduzca un host",
-    "waitingApproval": "{n} instalación(es) esperan la aprobación de una clave de host",
+    "waitingApproval": "{n} instalaciones esperan la aprobación de una clave de host",
     "hostKey": {
       "title": "Aprobar la clave de host SSH",
       "titleNamed": "Aprobar la clave de host SSH de {target}",
@@ -7772,11 +7772,23 @@
       "text": "Líneas known_hosts",
       "textHelp": "Una entrada por línea, como en ~/.ssh/known_hosts; los comentarios no se guardan.",
       "file": "o leer un archivo:",
-      "imported": "Importado: {hosts} claves de host, {cas} CA de host, {revoked} revocadas; {known} ya conocidas, {skipped} líneas omitidas.",
+      "imported": "Importado: {hosts}, {cas}, {revoked}; {known}, {skipped}.",
       "confirmDelete": "¿Eliminar la entrada {fingerprint}? Los trabajos de sus hosts volverán a necesitar aprobación.",
       "delete": "Eliminar {fingerprint}",
       "approveWaiting": "Aprobar trabajos en espera con hosts conocidos",
-      "approvedWaiting": "{approved} aprobados, {refused} detenidos (clave distinta), {queued} en cola para comprobar el certificado, {waiting} siguen esperando"
+      "approvedWaiting": "{approved} aprobados, {refused} detenidos (clave distinta), {queued} en cola para comprobar el certificado, {waiting} siguen esperando",
+      "importedCount": {
+        "hosts": "{n} claves de host",
+        "hostsOne": "{n} clave de host",
+        "cas": "{n} CA de host",
+        "casOne": "{n} CA de host",
+        "revoked": "{n} revocadas",
+        "revokedOne": "{n} revocada",
+        "known": "{n} ya conocidas",
+        "knownOne": "{n} ya conocida",
+        "skipped": "{n} líneas omitidas",
+        "skippedOne": "{n} línea omitida"
+      }
     },
     "imported": {
       "login": "Clave importada",
@@ -7817,11 +7829,17 @@
       "description": "Cada decisión sobre claves de host SSH del client push: claves aprobadas a mano, líneas known_hosts importadas, CA de host y claves revocadas. Olvide una clave cuando un host se reinstaló (el próximo push vuelve a preguntar); revóquela cuando nunca deba volver a ser de confianza (host comprometido o retirado).",
       "count": {
         "hand": "{n} aprobadas a mano",
+        "handOne": "{n} aprobada a mano",
         "imported": "{n} importadas",
+        "importedOne": "{n} importada",
         "ca": "{n} CA de host",
+        "caOne": "{n} CA de host",
         "revoked": "{n} revocadas",
+        "revokedOne": "{n} revocada",
         "first_use": "{n} en el primer uso",
-        "sshfp": "{n} por SSHFP"
+        "first_useOne": "{n} en el primer uso",
+        "sshfp": "{n} por SSHFP",
+        "sshfpOne": "{n} por SSHFP"
       },
       "mismatchJobs": "{n} trabajos detenidos por una clave distinta en los últimos {days} días",
       "line": "{n} claves de host de confianza",
@@ -7859,12 +7877,22 @@
       "never": "nunca",
       "total": "{n} entradas",
       "confirm": {
-        "forget": "¿Olvidar {n} decisiones de claves de host? El próximo push a ese host vuelve a pedir aprobación.",
-        "revoke": "¿Revocar {n} claves de host? Cada clave se rechaza en todas partes: un push que la encuentre se detiene."
+        "forgetTitle": "¿Olvidar la clave de host de {host}?",
+        "forgetTitleMany": "¿Olvidar {n} claves de host?",
+        "forgetRevokedTitle": "¿Retirar la revocación de {fingerprint}?",
+        "forgetEffect": "Se eliminan todas las fijaciones y líneas importadas de esta clave para estos nombres y direcciones: el próximo push al host vuelve a pedir aprobación (salvo que otra línea importada o una CA de host decida).",
+        "forgetRevokedEffect": "La clave ya no se rechaza: un push que la encuentre la decide como cualquier otra clave.",
+        "revokeTitle": "¿Revocar la clave de host de {host}?",
+        "revokeTitleMany": "¿Revocar {n} claves de host?",
+        "revokeEffect": "La clave se rechaza en todas partes - para estos hosts y para cualquier otro host con la misma clave: un push que la encuentre se detiene.",
+        "more": "y {n} más",
+        "moreOne": "y {n} más"
       },
       "done": {
-        "forget": "{n} olvidadas",
-        "revoke": "{n} claves revocadas"
+        "forget": "{n} entradas olvidadas",
+        "forgetOne": "{n} entrada olvidada",
+        "revoke": "{n} claves revocadas",
+        "revokeOne": "{n} clave revocada"
       },
       "decision": "{host}: {source}, {origin}",
       "origin": {
@@ -7874,7 +7902,10 @@
         "unknown": "fijada"
       },
       "lastPush": "Último push: {time}",
-      "lastTest": "Última prueba: {time}"
+      "lastTest": "Última prueba: {time}",
+      "mismatchJobsOne": "{n} trabajo detenido por una clave distinta en los últimos {days} días",
+      "chosenOne": "{n} seleccionada",
+      "totalOne": "{n} entrada"
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",
@@ -7899,7 +7930,8 @@
       "reinstall": "Reinstalar",
       "reinstallWith": "Reinstalar con {account}",
       "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?"
-    }
+    },
+    "waitingApprovalOne": "{n} instalación espera la aprobación de una clave de host"
   },
   "discovered": {
     "title": "Descubiertos",

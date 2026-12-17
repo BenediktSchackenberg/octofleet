@@ -10,6 +10,7 @@ import { StateText } from "@/components/ui/facts";
 import { SELECT_FIELD } from "@/components/ui/form-field";
 import { SearchInput } from "@/components/ui/search-input";
 import { Button } from "@/components/ui/button";
+import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LOADING, LoadedList, load, type Loaded } from "./loaded";
@@ -32,6 +33,12 @@ const PAGE = 50;
 const SOURCES = ["hand", "first_use", "sshfp", "imported", "ca", "revoked"] as const;
 type Source = (typeof SOURCES)[number];
 
+/** "1 host key" / "2 host keys": the key `key` for any count but one, `${key}One` for one (as elsewhere in the app) */
+export function plural(t: (key: string, vars?: Record<string, string | number>) => string, key: string, n: number,
+  vars?: Record<string, string | number>) {
+  return t(n === 1 ? `${key}One` : key, { n: formatNumber(n), ...vars });
+}
+
 /** The counts of the Trusted host keys page (its overview card and the line on the Client push page) */
 export function useHostKeysSummary(version = 0): HostKeysSummary | null {
   const [summary, setSummary] = useState<HostKeysSummary | null>(null);
@@ -51,8 +58,8 @@ export function HostKeysCounts({ summary }: { summary: HostKeysSummary }) {
     <span data-testid="discovery-host-keys-counts">
       {/* the automatic sources only once they occur: most installations never use them */}
       {SOURCES.filter((source) => !["first_use", "sshfp"].includes(source) || (summary.counts[source] ?? 0) > 0)
-        .map((source) => k(`count.${source}`, { n: formatNumber(summary.counts[source] ?? 0) })).join(", ")}
-      {summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">{k("mismatchJobs", { n: summary.mismatchJobs, days: summary.mismatchDays })}</StateText></>}
+        .map((source) => plural(k, `count.${source}`, summary.counts[source] ?? 0)).join(", ")}
+      {summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">{plural(k, "mismatchJobs", summary.mismatchJobs, { days: summary.mismatchDays })}</StateText></>}
     </span>
   );
 }
@@ -66,7 +73,7 @@ export function HostKeysLine() {
       {summary ? t("discovery.hostKeys.line", { n: formatNumber(summary.total) }) : t("discovery.hostKeys.title")}{" - "}
       <Link className="underline hover:text-foreground" href={HOST_KEYS_HREF}>{t("discovery.hostKeys.manage")}</Link>
       {summary && summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">
-        {t("discovery.hostKeys.mismatchJobs", { n: summary.mismatchJobs, days: summary.mismatchDays })}</StateText></>}
+        {plural(t, "discovery.hostKeys.mismatchJobs", summary.mismatchJobs, { days: summary.mismatchDays })}</StateText></>}
     </p>
   );
 }
@@ -117,6 +124,7 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
   const [page, setPage] = useState<Loaded<Page>>(LOADING);
   const [chosen, setChosen] = useState<string[]>([]);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const { confirm, dialog } = useConfirm();
   const query = new URLSearchParams({ sort, limit: String(PAGE), offset: String(offset),
     ...(search ? { search } : {}), ...(source ? { source } : {}), ...(keyType ? { key_type: keyType } : {}) }).toString();
   useEffect(() => {
@@ -126,19 +134,42 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
   }, [query, version]);
   const filter = (change: () => void) => { change(); setOffset(0); setChosen([]); };
   const act = async (action: "forget" | "revoke", keys: string[]) => {
-    if (!keys.length || !window.confirm(k(`confirm.${action}`, { n: keys.length }))) return;
+    const entries = (page.data?.rows ?? []).filter((row) => keys.includes(row.key));
+    if (!entries.length || !(await confirm(confirmation(action, entries)))) return;
     const answer = await apiClient.richPost<{ forgotten?: number; revoked?: number }>(`/client-push/host-keys/${action}`, { keys },
       { showErrorToast: false });
-    setResult(answer.ok ? { ok: true, text: k(`done.${action}`, { n: answer.data?.forgotten ?? answer.data?.revoked ?? 0 }) }
+    setResult(answer.ok ? { ok: true, text: plural(k, `done.${action}`, answer.data?.forgotten ?? answer.data?.revoked ?? 0) }
       : { ok: false, text: answer.error ?? "" });
     setChosen([]);
     onChanged();
   };
   const rows = page.data?.rows ?? [];
   const total = page.data?.total ?? 0;
+  /** The confirm names the host(s) - every alias - and the fingerprint, and says what happens */
+  const confirmation = (action: "forget" | "revoke", entries: HostKey[]): ConfirmOptions => {
+    const hashed = k("hashed");
+    const host = shown(entries[0].aliases[0] ?? "", hashed);
+    const revoked = entries.every((row) => row.kind === "revoked");
+    const title = entries.length > 1 ? k(`confirm.${action}TitleMany`, { n: formatNumber(entries.length) })
+      : action === "forget" && revoked ? k("confirm.forgetRevokedTitle", { fingerprint: entries[0].fingerprint })
+        : k(`confirm.${action}Title`, { host });
+    return {
+      title, confirmLabel: k(action), tone: action === "revoke" ? "danger" : "default", testId: "discovery-host-keys-confirm",
+      body: <>
+        <ul className="max-h-60 space-y-2 overflow-y-auto" data-testid="discovery-host-keys-confirm-entries">
+          {entries.slice(0, 10).map((row) => <li key={row.key}>
+            <div className="font-mono text-foreground [overflow-wrap:anywhere]">{row.aliases.map((a) => shown(a, hashed)).join(", ")}</div>
+            <div className="font-mono text-xs [overflow-wrap:anywhere]">{row.keyType} {row.fingerprint}</div></li>)}
+        </ul>
+        {entries.length > 10 && <p>{plural(k, "confirm.more", entries.length - 10)}</p>}
+        <p>{k(action === "forget" && revoked ? "confirm.forgetRevokedEffect" : `confirm.${action}Effect`)}</p>
+      </>,
+    };
+  };
 
   return (
     <div className="space-y-3" data-testid="discovery-host-keys">
+      {dialog}
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput value={search} onChange={(value) => filter(() => setSearch(value))} label={k("search")} className="w-80"
           testId="discovery-host-keys-search" />
@@ -159,7 +190,7 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
       </div>
       {canEdit && chosen.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="discovery-host-keys-bulk">
-          <span>{k("chosen", { n: chosen.length })}</span>
+          <span>{plural(k, "chosen", chosen.length)}</span>
           <Button size="sm" variant="outline" onClick={() => void act("forget", chosen)}>{k("forget")}</Button>
           <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => void act("revoke", chosen)}>{k("revoke")}</Button>
           <Button size="sm" variant="ghost" onClick={() => setChosen([])}>{t("common.cancel")}</Button>
@@ -211,7 +242,7 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
         </Table>
       )}</LoadedList>
       <div className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground" data-testid="discovery-host-keys-count">{k("total", { n: formatNumber(total) })}</span>
+        <span className="text-muted-foreground" data-testid="discovery-host-keys-count">{plural(k, "total", total)}</span>
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => { setOffset(Math.max(0, offset - PAGE)); setChosen([]); }}>
           {t("common.previous")}</Button>
         <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => { setOffset(offset + PAGE); setChosen([]); }}>

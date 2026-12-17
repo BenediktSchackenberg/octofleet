@@ -7737,7 +7737,7 @@
     "installMissingBoth": "Wähle ein Installationskonto und einen Host",
     "installMissingAccount": "Wähle ein Installationskonto",
     "installMissingHost": "Gib einen Host ein",
-    "waitingApproval": "{n} Installation(en) warten auf die Freigabe eines Host-Schlüssels",
+    "waitingApproval": "{n} Installationen warten auf die Freigabe eines Host-Schlüssels",
     "hostKey": {
       "title": "SSH-Host-Schlüssel freigeben",
       "titleNamed": "SSH-Host-Schlüssel von {target} freigeben",
@@ -7772,11 +7772,23 @@
       "text": "known_hosts-Zeilen",
       "textHelp": "Ein Eintrag je Zeile wie in ~/.ssh/known_hosts; Kommentare werden nicht gespeichert.",
       "file": "oder eine Datei lesen:",
-      "imported": "Importiert: {hosts} Host-Schlüssel, {cas} Host-CAs, {revoked} gesperrt; {known} schon bekannt, {skipped} Zeilen übersprungen.",
+      "imported": "Importiert: {hosts}, {cas}, {revoked}; {known}, {skipped}.",
       "confirmDelete": "Eintrag {fingerprint} löschen? Jobs für seine Hosts brauchen dann wieder eine Freigabe.",
       "delete": "{fingerprint} löschen",
       "approveWaiting": "Wartende Jobs mit bekannten Hosts freigeben",
-      "approvedWaiting": "{approved} freigegeben, {refused} gestoppt (Schlüssel passt nicht), {queued} zur Zertifikatsprüfung eingereiht, {waiting} warten weiter"
+      "approvedWaiting": "{approved} freigegeben, {refused} gestoppt (Schlüssel passt nicht), {queued} zur Zertifikatsprüfung eingereiht, {waiting} warten weiter",
+      "importedCount": {
+        "hosts": "{n} Host-Schlüssel",
+        "hostsOne": "{n} Host-Schlüssel",
+        "cas": "{n} Host-CAs",
+        "casOne": "{n} Host-CA",
+        "revoked": "{n} gesperrt",
+        "revokedOne": "{n} gesperrt",
+        "known": "{n} schon bekannt",
+        "knownOne": "{n} schon bekannt",
+        "skipped": "{n} Zeilen übersprungen",
+        "skippedOne": "{n} Zeile übersprungen"
+      }
     },
     "imported": {
       "login": "Importierter Schlüssel",
@@ -7817,11 +7829,17 @@
       "description": "Jede Entscheidung über SSH-Host-Schlüssel beim Client Push: von Hand bestätigte Schlüssel, importierte known_hosts-Zeilen, Host-CAs und gesperrte Schlüssel. Vergessen Sie einen Schlüssel, wenn ein Host neu installiert wurde (der nächste Push fragt erneut); sperren Sie ihn, wenn ihm nie wieder vertraut werden darf (kompromittierter oder ausgemusterter Host).",
       "count": {
         "hand": "{n} von Hand bestätigt",
+        "handOne": "{n} von Hand bestätigt",
         "imported": "{n} importiert",
+        "importedOne": "{n} importiert",
         "ca": "{n} Host-CAs",
+        "caOne": "{n} Host-CA",
         "revoked": "{n} gesperrt",
+        "revokedOne": "{n} gesperrt",
         "first_use": "{n} bei erster Verbindung",
-        "sshfp": "{n} per SSHFP"
+        "first_useOne": "{n} bei erster Verbindung",
+        "sshfp": "{n} per SSHFP",
+        "sshfpOne": "{n} per SSHFP"
       },
       "mismatchJobs": "{n} Aufträge in den letzten {days} Tagen wegen abweichendem Schlüssel gestoppt",
       "line": "{n} vertrauenswürdige Host-Schlüssel",
@@ -7859,12 +7877,22 @@
       "never": "nie",
       "total": "{n} Einträge",
       "confirm": {
-        "forget": "{n} Host-Schlüssel-Entscheidungen vergessen? Der nächste Push zu so einem Host fragt erneut nach einer Bestätigung.",
-        "revoke": "{n} Host-Schlüssel sperren? Jeder Schlüssel wird überall abgelehnt: ein Push, der ihn sieht, stoppt."
+        "forgetTitle": "Host-Schlüssel von {host} vergessen?",
+        "forgetTitleMany": "{n} Host-Schlüssel vergessen?",
+        "forgetRevokedTitle": "Sperre von {fingerprint} zurücknehmen?",
+        "forgetEffect": "Jede Festlegung und jede importierte Zeile dieses Schlüssels für diese Namen und Adressen wird entfernt: der nächste Push zum Host fragt erneut nach einer Bestätigung (außer eine andere importierte Zeile oder eine Host-CA entscheidet).",
+        "forgetRevokedEffect": "Der Schlüssel wird nicht mehr abgelehnt: ein Push, der ihn sieht, entscheidet wieder wie bei jedem anderen Schlüssel.",
+        "revokeTitle": "Host-Schlüssel von {host} sperren?",
+        "revokeTitleMany": "{n} Host-Schlüssel sperren?",
+        "revokeEffect": "Der Schlüssel wird überall abgelehnt - für diese Hosts und für jeden anderen Host mit demselben Schlüssel: ein Push, der ihn sieht, stoppt.",
+        "more": "und {n} weitere",
+        "moreOne": "und {n} weiterer"
       },
       "done": {
-        "forget": "{n} vergessen",
-        "revoke": "{n} Schlüssel gesperrt"
+        "forget": "{n} Einträge vergessen",
+        "forgetOne": "{n} Eintrag vergessen",
+        "revoke": "{n} Schlüssel gesperrt",
+        "revokeOne": "{n} Schlüssel gesperrt"
       },
       "decision": "{host}: {source}, {origin}",
       "origin": {
@@ -7874,7 +7902,10 @@
         "unknown": "festgelegt"
       },
       "lastPush": "Letzter Push: {time}",
-      "lastTest": "Letzter Test: {time}"
+      "lastTest": "Letzter Test: {time}",
+      "mismatchJobsOne": "{n} Auftrag in den letzten {days} Tagen wegen abweichendem Schlüssel gestoppt",
+      "chosenOne": "{n} ausgewählt",
+      "totalOne": "{n} Eintrag"
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",
@@ -7899,7 +7930,8 @@
       "reinstall": "Neu installieren",
       "reinstallWith": "Neu installieren mit {account}",
       "reinstallConfirm": "Den Agent auf {host} mit dem Konto {account} erneut installieren?"
-    }
+    },
+    "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels"
   },
   "discovered": {
     "title": "Entdeckt",

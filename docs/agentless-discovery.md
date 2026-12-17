@@ -738,7 +738,9 @@ reads one table, sorted by its indexes.
   and of any other host that shares the key. A push that meets it stops with *The SSH host key of ... was refused*
   (not retried). Revoking a host CA's key also removes the CA entry.
 
-Both work on one entry or on the entries chosen (at most 500 at a time) after a confirm. They need
+Both work on one entry or on the entries chosen (at most 500 at a time) after a confirm in an Octofleet dialog (not
+the browser's) that names each host with its aliases and the fingerprint, and says what happens; for Revoke the button
+is red and Cancel has the focus. They need
 `nodes:push` (reading the list needs `settings:read`) and are audited as `client_push.forget_host_key` and
 `client_push.revoke_host_key` with the hosts and fingerprints.
 
