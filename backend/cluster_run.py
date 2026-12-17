@@ -1928,7 +1928,7 @@ def detail_view(row) -> dict:
     run = run_row(row)
     run["s2d"] = row["s2d"]
     run["eventCount"] = row["event_count"]
-    run["guests"] = _json(row["guests"]) or []
+    run["guests"] = _json(row.get("guests")) or []
     nodes = {n["position"]: {**n, "report": None, "steps": [], "results": []} for n in run["plan"]}
     waiting = None
     for e in _json(row["events"]) or []:
