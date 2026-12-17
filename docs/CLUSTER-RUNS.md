@@ -1,8 +1,8 @@
 # Cluster runs (cluster-aware updates)
 
 Octofleet's own cluster-aware run updates a Windows failover cluster **one node at a time**: checks, drain, storage
-maintenance mode (Storage Spaces Direct only), install, restart, maintenance off, resume, wait until the storage repair is
-done, failback, and the roles back to their first preferred owner. It is built in steps:
+maintenance mode (Storage Spaces Direct only), install, restart, maintenance off, resume, wait until the cluster is
+healthy (with S2D: the storage repair is done), failback, and the roles back to their first preferred owner. It is built in steps:
 
 | Step | Mode | What it does | State |
 |---|---|---|---|
@@ -41,8 +41,12 @@ Reading runs needs `inventory:read`; starting and stopping them `clusters:run` (
    - **Windows Cluster-Aware Updating is configured** (a role of group type 117 or with a resource of type
      `ClusterAwareUpdatingResource`): two update engines must never run on one cluster,
    - a node is **not Up** (paused, down, joining) or has disks in storage maintenance - reported, not touched,
-   - a node has no Octofleet agent that reports the cluster, or its agent is too old to know runs,
-   - the cluster has fewer than two nodes, or another run of it is active (one run per cluster, a database constraint).
+   - a node has no Octofleet agent that reports the cluster, or its agent is too old for this version of runs (run
+     protocol 2: the agent reports its node's memory, VMs and PowerShell lockdown),
+   - the cluster has fewer than two nodes, or another run of it is active (one run per cluster, a database constraint),
+   - a run of a **related cluster** is active (see [Related clusters](#related-clusters-guest-clusters)),
+   - confirmed and automatic runs only: a node's running VMs would not fit on the other nodes, or that is unknown (see
+     [Capacity](#capacity)). A pretend run starts and reports it at that node's drain.
 2. **One node at a time.** The server hands the first node's agent a job of type `cluster_pretend` (a type users cannot
    create: `POST /api/v1/jobs` refuses it). The agent reads the cluster (WMI `root/MSCluster` and, with S2D,
    `root/Microsoft/Windows/Storage`; SELECT queries only, 20 s per query) and evaluates every step. It answers with a
@@ -58,23 +62,59 @@ cmdlets or a restart. A unit test proves it: the compiled assembly of the preten
 registry-write or restart API, and a source scan of every file on that path finds none of the changing cmdlets as calls.
 The commands on the run page are **text** - what a real run would run.
 
+## Capacity
+
+Before a node is drained its running VMs must fit on the other nodes that are Up - checked for **every** node (N-1),
+from the values each node's agent reports with its inventory (`Win32_OperatingSystem.FreePhysicalMemory`; per VM
+`Msvm_MemorySettingData`: static memory as configured, dynamic memory as assigned now, else its startup memory, marked
+as an estimate; an off VM needs nothing). Each VM, largest first, goes to its next preferred owner with room, else to the
+node with the most free memory; every destination keeps **4 GB** free for itself. A running VM that matches no VM role
+of the cluster counts as moving (on the safe side).
+
+- Values older than 180 minutes, not read, or a VM whose memory is unknown: **unknown**, and unknown is never fine.
+- The plan shows per node *"NODE2: 3 running VM(s), 40.0 GB fit; free after the drain: NODE1 24.0 GB, NODE3 16.0 GB"*
+  or which VM does not fit. In a pretend run the check is part of the node's drain step (*checked by the server*, with
+  the node's values fresh from its report); a failed or unknown one stops there - before anything is touched.
+
+## Related clusters (guest clusters)
+
+A **guest cluster** is a cluster whose nodes are VMs on another cluster (the **host cluster**), for example a file
+server cluster on an S2D cluster. Octofleet finds the relation from the inventory: a VM role of one cluster has the
+name of a node of another. The plan and the run page say so (*"guest cluster FSCLU: its nodes (FSN1, FSN2) are VMs on
+this cluster and move live during this run"*), and **one run at a time** applies to the related clusters together: a run
+is refused while a related cluster's run is active (pretend runs too; they take seconds).
+
+During a host cluster's run the guest nodes move by live migration. A live migration pauses a VM for a moment; check the
+guest cluster's heartbeat tolerance, so it does not take the short pause for a failed node:
+`(Get-Cluster).SameSubnetThreshold` (and `CrossSubnetThreshold`) on the guest cluster - Microsoft's default of 10 (x 1 s)
+is usually enough; raise it to 20 when its nodes are evicted during migrations. The Octofleet server may be one of the
+VMs that move: a run keeps its state in the database and the agents report again after a short outage.
+
 ## Steps and checks
+
+Decisions use the **status codes** WMI returns (`HealthStatus`, `OperationalStatus`, `JobState`, node and group states),
+never their names: names are in the machine's language. A status code the run does not know counts as not OK.
 
 A step's decision is *would do*, *skipped* (not needed: no S2D, no role to fail back), *would stop* (a check failed;
 the rest are *not reached*), or *not reached*.
 
 | Step | What a real run would do (command shown) | Checks (id - what it reads) - a failed one stops |
 |---|---|---|
-| Checks | - | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped) |
-| Drain | `Suspend-ClusterNode -Name '<node>' -Drain -Wait` | `roles_on_node` - `MSCluster_ResourceGroup.OwnerNode` (which roles would move, each to its next preferred owner that is Up, else the cluster chooses: *"VM VM1 would move to NODE3 (preferred owners: NODE2, NODE3)"*); `drain_destination` - another node Up; `after_drain` - a real run checks afterwards that the node owns no role |
+| Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (registry `__PSLockdownPolicy`, `SrpV2\Script` `EnforcementMode`, `Win32_DeviceGuard`): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read |
+| Drain | `Suspend-ClusterNode -Name '<node>' -Drain -Wait` - it moves **every** role of the node, the cluster's own groups (*Cluster Group*, *Available Storage*) too, and the ownership of the CSVs the node owns | `roles_on_node` - `MSCluster_ResourceGroup.OwnerNode`; the line names each role with its memory and where it would go - its next preferred owner that is Up, else *"the cluster picks between NODE1 and NODE3"*: *"would drain NODE2: VM1, 8 GB -> NODE3 (preferred owners: NODE2, NODE3); CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between NODE1 and NODE3"*; `csv_owner` - `MSCluster_ClusterSharedVolume` owned by the node (information); `drain_destination` - another node Up; `capacity` - [the VMs fit](#capacity) (server); `after_drain` - a real run checks afterwards that the node owns no role |
 | Storage maintenance on (S2D) | `Get-StorageFaultDomain -Type StorageScaleUnit \| Where-Object FriendlyName -eq '<node>' \| Enable-StorageMaintenanceMode`, then wait up to 120 s until all its pool disks are In Maintenance Mode | the node's disks (`MSFT_PhysicalDisk` by storage node): *"would enable storage maintenance on scale unit NODE1: 6 disks"* |
-| Install | the updates Octofleet has for the node, inside a maintenance window; the installation itself never restarts | - |
+| Install | the approved updates pending on the node (what *Install updates* would hand it; no Defender signature update): *"would install 2 approved update(s) on NODE2: KB5050001, KB5050002"*, or *"none"* (skipped); the installation itself never restarts | - |
 | Restart | the node restarts once - only inside a run | `restart_preconditions` (checked again on the node right before): paused, owns no role, with S2D all its disks In Maintenance Mode |
 | Storage maintenance off (S2D) | `... \| Disable-StorageMaintenanceMode` | - |
 | Resume | `Resume-ClusterNode -Name '<node>' -Failback NoFailBack` | - |
-| Wait for the repair | wait up to 60 min until every node is Up and, with S2D, no storage job runs, every virtual disk is Healthy and no disk is in maintenance | `now_nodes_up`, `now_storage_jobs`, `now_virtual_disks`, `now_disks_maintenance` - the values **now** (a pretend run cannot wait for a restart that did not happen) |
-| Failback | `Resume-ClusterNode -Name '<node>' -Failback Immediate` | the roles the node owns now (non-core) |
+| Wait until the cluster is healthy | wait up to 60 min until every node is Up and, with S2D, the storage repair finished (no storage job), every virtual disk is Healthy/OK and no disk is in maintenance; without S2D only every node Up (there is no repair) | `now_nodes_up`, `now_storage_jobs`, `now_virtual_disks`, `now_disks_maintenance` - the values **now** (a pretend run cannot wait for a restart that did not happen) |
+| Failback | every role the run drained from the node goes back to it - the cluster's own groups too, no role type left out (what `Resume-ClusterNode -Failback Immediate` does); a role that was not on the node is never moved. One command per role: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<node>' -MigrationType Live`, else `Move-ClusterGroup -Name '<role>' -Node '<node>'` | per role `role_state:<role>` - not Failed or Pending, and Online or in the state it had before the drain; `role_owner:<role>` - the node is a possible owner of every resource of the role (`MSCluster_ResourceToPossibleOwner`; unknown stops). A pretend run lists the roles the node owns now |
 | Roles to their first preferred owner | per role not on its first preferred owner, when that owner is Up: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<owner>' -MigrationType Live` (virtual machines), else `Move-ClusterGroup -Name '<role>' -Node '<owner>'` | cluster-wide, like a rebalance script; the last node's report is the one that counts |
+
+**S2D: when the repair runs.** *Storage maintenance on* puts the node's disks In Maintenance Mode: no repair starts while
+the node is away; the pool tracks what is written meanwhile. The repair (resync) starts with *Storage maintenance off*
+after the restart: storage jobs copy what changed to the node's disks. *Wait until the cluster is healthy* waits for those
+jobs and for every virtual disk Healthy before the roles go back and the next node starts.
 
 Lists are cut at 100 entries per step (*"... and N more"*), the agent's log excerpt at 300 lines.
 
@@ -102,7 +142,7 @@ when convenient.
    you would choose (nodes without roles first, the preferred owners last). Start it.
 3. On the run page compare, node by node, with your **pre** script: the disk, virtual disk and pool health, the storage
    jobs, *no other node in maintenance*, the roles that would leave the node (and where they would go), the scale unit
-   and its number of disks. Compare *Wait for the repair* and *Failback* with your **post** script, and *Roles to their
+   and its number of disks. Compare *Wait until the cluster is healthy* and *Failback* with your **post** script, and *Roles to their
    first preferred owner* with your **rebalance** script (which VMs and roles it would move, to which node).
 4. Run your scripts in their own read-only/`-WhatIf` form at the same time if they have one, and copy both outputs (run
    page: *Copy as text*).
