@@ -41,7 +41,8 @@ This guide does not repeat the reference. Details are in
 Client push logs in to a Linux host over SSH with an **installation account**, copies the agent there, runs the
 installer as root with a one-use enrollment token and waits for the agent to check in. It is off by default
 (**Allow client push**), needs the discovery key (`OCTOFLEET_DISCOVERY_KEY`) and the permission `discovery:push`.
-Failed jobs retry hourly for seven days.
+A failure that may pass by itself (timeout, refused connection, a name that does not resolve) is retried hourly
+for seven days; any other failure is *Failed - needs action* at once and waits for **Retry now** after the fix.
 
 It pays off only when an account that may become root **already exists** on the targets. Preparing hosts one by
 one for client push is more work than running the one-line installer on them.
@@ -141,8 +142,9 @@ Example: Octofleet at `https://octofleet.example.com`, the Docker host that runs
 
 **Symptom.** The account shows *from= names ... - an address of the backend container's own network. Targets never
 see it: the key cannot log in from there.* Or Test and installs fail with *SSH key login to ... was refused: the
-account's key line is missing in ~/.ssh/authorized_keys, was removed after an install, or its from= does not allow
-the address this server connects from*.
+key line ending octofleet-push-<account id> is missing in ~octofleet-push/.ssh/authorized_keys (check on the host:
+grep -c 'octofleet-push-<account id>' ~octofleet-push/.ssh/authorized_keys), was removed after an install, or its
+from= does not allow the address this server connects from*.
 
 **Cause.** In the standard Docker install the backend runs in a container. Targets see the Docker host's address
 (or a NAT gateway's), never the container's. The server never guesses `from=` from its own addresses: a new key gets
@@ -178,6 +180,10 @@ target.
   is not `/home/<user>` needs the line for its real home.
 - The installer's own output is discarded (`>/dev/null 2>&1`): any non-zero exit of `install.sh` (no route to the
   API, a failed package install) shows as the same message.
+- **The sudoers file is per user name, not per account.** The commands write `/etc/sudoers.d/<user>`: two
+  installation accounts with the same user (two key pairs for two sites, say) share that file and its line. The SSH
+  keys section says so for the account shown and names the other accounts with that user. Removing the file for one
+  of them stops the installs of all of them; their key lines stay apart (each ends with its own account id).
 
 **What the sudoers line really allows.** Say it plainly: the line
 `octofleet-push ALL=(root) NOPASSWD: /home/octofleet-push/octofleet-stage/install.sh` grants **passwordless root**.
@@ -202,12 +208,21 @@ tokens) as in [Agent setup](AGENT-SETUP.md#linux-agent).
 ### 3.3 The second push after "Remove access after install"
 
 **Symptom.** The first install worked; a reinstall (after removing the agent, or **Reinstall** of a lost agent)
-fails with *SSH key login to ... was refused: the account's key line is missing in ~/.ssh/authorized_keys, was
-removed after an install, ...*.
+fails with *SSH key login to ... was refused: the key line ending octofleet-push-<account id> is missing in
+~octofleet-push/.ssh/authorized_keys (check on the host: grep -c ...), was removed after an install, ...*.
 
 **Cause.** With **Remove access after install** on (the default for a generated key), the server logs in once
 more after the agent checked in and removes every line whose last field is `octofleet-push-<account id>`
 (`push_keys.removal_command`). The user and its sudoers file stay. A second push has no key line.
+
+**Check on the target** whether the line is there - the message names the account id and the user:
+
+```sh
+grep -c 'octofleet-push-<account id>' ~octofleet-push/.ssh/authorized_keys   # 0: the line is missing
+```
+
+Copy the commands of the right account: the SSH keys section shows one account at a time, picked by name and user
+(*Linux install (user octofleet-push)*), and each line ends with its own account id.
 
 **What to do.** Run the account's setup commands again before the next push (they are safe to repeat: the user,
 the `.ssh` directory and the sudoers file are created or overwritten, the line is appended). Or switch removal off
@@ -273,8 +288,13 @@ account allows it); else the job waits for an approval by hand.
   One of the lines must show the received value; copy the `SHA256:...` field from there. Never copy it from the
   page: the page shows what the server received, which proves nothing. The dialog offers no copy of it on purpose.
 - The key is pinned for the job's target name, which is the row's FQDN, else its address, else its host name. A
-  key approved in a **Test** is pinned for the text in **Test against (host)**, exactly as typed. Test with the same
-  name the Discovered row shows (lower case), else the job asks again.
+  key approved in a **Test** is pinned for the text in **Test against (host)**, exactly as typed.
+- **A name is also trusted by the pin of its address** (as OpenSSH's CheckHostIP): a key pinned for 192.0.2.21 is
+  trusted when you push to or test `srv-01.example.com` or `srv-01` and the name resolves to 192.0.2.21 (discovery
+  data first, else DNS), as long as no pin of the name itself contradicts it. The name is then added to the pin
+  (audited as `client_push.trust_host_key`, *via the pin of its address*). If either pin has another key, the job
+  stops. Trusted host keys lists, per entry, exactly the names this check accepts: the pin's own names and the
+  discovery names of its addresses.
 
 **known_hosts import.** **Import known_hosts** on Trusted host keys takes lines as in `~/.ssh/known_hosts`. A
 matching key is approved without a click; a key that contradicts a line of its type stops the job (*Stopped: host
@@ -312,9 +332,10 @@ later different key still stops the job.
 | Effect | the decision (pin or imported line) is deleted; the next push asks again unless another line decides. Forgetting a revoked entry takes the refusal back | the key becomes an `@revoked` entry for every host (`*`); its pins and host lines (and a revoked CA's entry) are deleted; a job that meets it stops |
 | Audit | `client_push.forget_host_key` | `client_push.revoke_host_key` |
 
-After a refused key a job offers **Check host keys** instead of **Retry now**; Retry comes back once any of these
-happened after the job stopped: a key forgotten, revoked or approved, a known_hosts entry imported or deleted
-(`client_push.TRUST_ACTIONS`).
+After a refused key the row's action follows the **current** key state, not what happened since: **Check host
+keys** while the key the job met is still refused - no key recorded, the key revoked, a pin of the name or address
+with another key, or an imported line of its type with another key - and **Retry now** once nothing refuses it any
+more (`push_host_keys.refused_now_sql`). Revoking the key again after forgetting it brings Check host keys back.
 
 ### 3.6 Jobs waiting for approval
 
@@ -423,7 +444,8 @@ panel; "Dialog" is the host key approval dialog.
 | Message | Where it shows | Cause | What to do |
 |---|---|---|---|
 | Queued / Installing / Waiting for the agent / Installed | Row, Installations | normal progress | - |
-| Retry pending | Row, Installations | an attempt failed; next attempt in an hour (error below the state) | fix the cause, then **Retry now** |
+| Retry pending | Row, Installations | a failure that may pass by itself - timeout, refused or reset connection, a name that does not resolve, sshd closing before its greeting, an installer that did not finish in time; next attempt in an hour | wait, or fix the network and **Retry now** |
+| Failed - needs action | Row, Installations | a failure no retry fixes - a refused key or password login, sudo refused, the installer's own error, a staging error, a credential that cannot be decrypted; not retried (step `needs_action`) | fix the cause (the error says which), then **Retry now** |
 | Cancelled (Cancelled by ...) | Row, Installations | **Cancel install** ended an open install (its enrollment token revoked) | install again with **Install agent** |
 | Cancelled: its installation account was deleted | Row, Installations | the account was deleted while the install was open | **Install agent** with another account |
 | Its installation account was deleted: install again with another account (Install agent). | Row, Installations | a failed job's account is gone; no **Retry now** | **Install agent** with another account |
@@ -438,6 +460,7 @@ panel; "Dialog" is the host key approval dialog.
 | {n} installation(s) wait for a host key approval | Installations | jobs waiting | approve, or **Approve waiting jobs from known hosts** |
 | {n} installations wait for a host key approval | bell, Tasks | jobs waiting | open the entry |
 | {n} jobs stopped by a key mismatch in the last {days} days | Client push (Trusted host keys line), Trusted host keys | refused keys | check those hosts |
+| {n} jobs stopped by a revoked key in the last {days} days | Client push (Trusted host keys line), Trusted host keys | the key the job met is revoked now | expected if you revoked it; else check the hosts |
 | Does not match the fingerprint this server received - do not approve. | Dialog | typed fingerprint differs | compare again on the console |
 | The target presented the host key {fingerprint}. Compare it with the target and approve it; the Test then goes on. | Test | Test met an unapproved key | **Approve SSH host key** |
 | Connection failed | Test | prefix of a failed Test | see the text after it |
@@ -477,7 +500,7 @@ panel; "Dialog" is the host key approval dialog.
 | Installation credential and transport do not match | Notice | account missing or not SSH | pick an SSH account |
 | Host already has an active push job | Notice | a job is queued, running or waiting | wait, or act on that job |
 | Invalid Host header - set the API server URL in Settings > Provisioning | Notice | no API server URL and an unusable Host header | set the URL in Settings -> Provisioning |
-| The host key was refused and no host key decision changed since: check Trusted host keys ... | Notice (Retry now) | retry after a refused key | [3.5](#35-host-key-approval) |
+| The host key is still refused (...): check Trusted host keys ... | Notice (Retry now) | retry while the key is still refused | [3.5](#35-host-key-approval) |
 | Job is not failed or waiting for retry | Notice | job already moved on | reload |
 | Job is not waiting for a host key | Dialog | already approved, expired or stopped | reload |
 | Fingerprint mismatch | Dialog | typed value differs from the received one | compare again |
@@ -493,12 +516,12 @@ panel; "Dialog" is the host key approval dialog.
 | it has no name to match the domains | (reason) | target is an address without a name | add the network |
 | its OU ... is not in ... | (reason) | AD computer in another OU | add the OU |
 | its OU is not known (not an AD computer) | (reason) | OU entry, but no AD row | add a network or domain entry |
-| SSH host key could not be read | Row, Installations (retried) | port 22 closed, host down, timeout | network and firewall |
+| SSH host key could not be read | Row, Installations (retried after a timeout or a refused connection, else needs action) | port 22 closed, host down, timeout | network and firewall |
 | Installation credential is missing | Row, Installations | the account was deleted | **Install with another account** |
-| Installation credential cannot be decrypted | Row, Installations (retried) | discovery key changed, or the imported key no longer loads | restore `OCTOFLEET_DISCOVERY_KEY` (or set the old one as `OCTOFLEET_DISCOVERY_KEY_PREVIOUS`); **Replace key** |
+| Installation credential cannot be decrypted | Row, Installations (needs action) | discovery key changed, or the imported key no longer loads | restore `OCTOFLEET_DISCOVERY_KEY` (or set the old one as `OCTOFLEET_DISCOVERY_KEY_PREVIOUS`); **Replace key** |
 | Agent did not check in within seven days | Row, Installations (step `expired`) | installed, but the agent never reported | check the agent on the target: `journalctl -u octofleet-agent` |
 | Expired: the host key was never approved | Row, Installations | waited 7 days for approval | [3.6](#36-jobs-waiting-for-approval) |
-| SSH installation failed: the staged files did not check out, or sudo -n refused (the account needs root or the sudoers line for .../install.sh) | Row, Installations (retried) | no or wrong sudoers line, checksum failed, or install.sh failed (its output is discarded) | [3.2](#32-the-push-user-and-the-sudoers-line) |
+| SSH installation failed: the staged files did not check out, or sudo -n refused (the account needs root or the sudoers line for .../install.sh) | Row, Installations (needs action) | no or wrong sudoers line, checksum failed, or install.sh failed (its output is discarded) | [3.2](#32-the-push-user-and-the-sudoers-line) |
 | Access was not removed: ... | Row, Installations (not retried) | removal failed after install; one of the reasons below | remove the line by hand |
 | removing the key line failed: ~/.ssh/authorized_keys could not be rewritten | (reason of the line above) | file not writable or missing | check owner and mode |
 | no approved host key | (reason) | the host key was forgotten before the removal | remove the line by hand |
@@ -507,7 +530,7 @@ panel; "Dialog" is the host key approval dialog.
 
 | Message | Where it shows | Cause | What to do |
 |---|---|---|---|
-| SSH key login to ... was refused: the account's key line is missing in ~/.ssh/authorized_keys, was removed after an install, or its from= does not allow the address this server connects from | Row, Installations, Test | generated key not on the target, removed, or `from=` wrong | [3.1](#31-from-shows-the-container-address), [3.3](#33-the-second-push-after-remove-access-after-install) |
+| SSH key login to ... was refused: the key line ending octofleet-push-<id> is missing in ~<user>/.ssh/authorized_keys (check on the host: grep -c 'octofleet-push-<id>' ~<user>/.ssh/authorized_keys), was removed after an install, or its from= does not allow the address this server connects from | Row, Installations (needs action), Test | generated key not on the target (the grep says 0), removed, or `from=` wrong | [3.1](#31-from-shows-the-container-address), [3.3](#33-the-second-push-after-remove-access-after-install) |
 | SSH key login to ... was refused: the automation account's key is not authorized there for this user (its line in ~/.ssh/authorized_keys, or a from= that does not allow Octofleet's address), or the account is not on that host | Row, Installations, Test | imported key not on the target, or its own `from=` | check the automation account on that host |
 | SSH password login to ... was refused (wrong password, or the target allows keys only) | Row, Installations, Test | old password account | **Switch to a key** |
 | SSH connection to ... was closed before the SSH greeting: sshd may refuse this server's address for a while after failed logins (OpenSSH 9.8+ PerSourcePenalties), or hit MaxStartups | Row, Installations, Test | sshd penalty or too many connections | wait, fix the failed logins |
