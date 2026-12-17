@@ -8,6 +8,10 @@ several names - a Test against `srv-01`, a push to `srv-01.example.com`, an impo
 spelling has its own pin or line. The list shows them as ONE entry: `client_push_host_key_groups` holds one row per
 key and host (regroup(), run whenever a decision is added or removed), with every alias of the host.
 
+An entry lists the names the check accepts (client_push.host_key_verdict): its pinned names and its lines' names,
+and for a pinned address the names the discovery data has for it - a connection by such a name is trusted when the
+key equals the pin of the address the name resolves to (as OpenSSH's CheckHostIP), and the name is pinned then too.
+
 Which decisions are one host (the design call): only decisions about the SAME key are ever grouped, and of those only
 the ones whose names meet - the same name or address, an address the key was read at (a pin keeps the address its
 Test or job connected to), or names the discovery data says are one device (discovery_hosts hostname, FQDN, address
@@ -50,6 +54,9 @@ SORTS = {"date": "g.at DESC, g.id", "last_used": "g.last_used_at DESC NULLS LAST
          "host": "g.sort_host, g.id"}
 MISMATCH_DAYS = 7
 MAX_ALIASES = 50
+# how an entry is made (regroup); an entry made by an older version is made again once, at the start
+# (2: the aliases are the names the check accepts)
+GROUP_VERSION = 2
 
 
 async def ensure_schema(pool) -> None:
@@ -93,6 +100,7 @@ async def ensure_schema(pool) -> None:
             ALTER TABLE client_push_host_key_groups ADD COLUMN IF NOT EXISTS last_push_at timestamptz;
             ALTER TABLE client_push_host_key_groups ADD COLUMN IF NOT EXISTS last_test_at timestamptz;
             ALTER TABLE client_push_host_key_groups ADD COLUMN IF NOT EXISTS former jsonb;
+            ALTER TABLE client_push_host_key_groups ADD COLUMN IF NOT EXISTS version smallint NOT NULL DEFAULT 1;
             CREATE INDEX IF NOT EXISTS client_push_host_key_groups_at_idx ON client_push_host_key_groups (at DESC);
             CREATE INDEX IF NOT EXISTS client_push_host_key_groups_used_idx
                 ON client_push_host_key_groups (last_used_at DESC NULLS LAST);
@@ -110,7 +118,8 @@ async def ensure_schema(pool) -> None:
             SELECT split_part(k.public_key, ' ', 2) AS key FROM client_push_host_keys k
              WHERE NOT EXISTS (SELECT 1 FROM client_push_host_key_groups g WHERE g.id = k.group_id)
             UNION SELECT e.key_base64 FROM client_push_known_hosts e
-             WHERE NOT EXISTS (SELECT 1 FROM client_push_host_key_groups g WHERE g.id = e.group_id)""")]
+             WHERE NOT EXISTS (SELECT 1 FROM client_push_host_key_groups g WHERE g.id = e.group_id)
+            UNION SELECT g.key_base64 FROM client_push_host_key_groups g WHERE g.version < $1""", GROUP_VERSION)]
         async with conn.transaction():
             await regroup(conn, keys)
 
@@ -230,14 +239,15 @@ def components(members: list[dict]) -> list[list[dict]]:
 
 
 def sorted_aliases(group: list[dict]) -> list[str]:
-    """The entry's aliases - what its decisions name and what the discovery data adds: names, then addresses, hashed
-    names last"""
+    """The entry's aliases - the names the check accepts: what its decisions name, and for a pinned address the names
+    the discovery data has for it (accepted when they resolve to that address). Not a name the key was merely seen
+    under: a pin of srv-01 read at 192.0.2.96 does not accept a connection to 192.0.2.96. Names, then addresses,
+    hashed names last."""
     own = []
     for member in group:
         own += [alias(member["host"]) or member["host"]] if member["hosts"] is None else [
             p if p[:1] in ("!", "|", "[") or "*" in p or "?" in p else alias(p) for p in member["hosts"].split(",")]
-        own += member["names"]
-    ordered = list(dict.fromkeys(n for n in own + [a for m in group for a in sorted(m["aliases"])] if n))
+    ordered = list(dict.fromkeys(n for n in own + [a for m in group for a in sorted(m.get("accepts", ()))] if n))
     return sorted(ordered, key=lambda n: (n.startswith("|1|"), address_of(n) is not None, n))[:MAX_ALIASES]
 
 
@@ -259,6 +269,10 @@ async def regroup(conn, keys) -> None:
     known = await discovery_aliases(conn, {name for m in members for name in m["names"]})
     for member in members:
         member["aliases"] = set(member["names"]).union(*(known.get(name, set()) for name in member["names"]))
+        # the names the check accepts for this decision (host_key_verdict): the pinned name or the line's names, and
+        # for a pinned address the names the discovery data has for it (a name that resolves to the address)
+        own = [alias(member["host"])] if member["table"] == "pin" else member["names"]
+        member["accepts"] = set(own).union(*(known.get(n, set()) for n in own if address_of(n)))
     taken: set[UUID] = set()
     rows, pin_ids, pin_groups, line_ids, line_groups = [], [], [], [], []
     for group in sorted(components(members), key=lambda g: min(m["at"] for m in g)):
@@ -291,8 +305,9 @@ async def regroup(conn, keys) -> None:
     await conn.executemany("""
         INSERT INTO client_push_host_key_groups (id, kind, key_base64, key_type, fingerprint, aliases, sort_host, sources,
                                                  users, members, search, at, last_used_at, last_push_at, last_test_at,
-                                                 former)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15, $16::jsonb)""", rows)
+                                                 former, version)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15, $16::jsonb, $17)""",
+        [row + (GROUP_VERSION,) for row in rows])
     await conn.execute("""UPDATE client_push_host_keys k SET group_id = u.g FROM unnest($1::uuid[], $2::uuid[]) u(id, g)
                            WHERE k.id = u.id AND k.group_id IS DISTINCT FROM u.g""", pin_ids, pin_groups)
     await conn.execute("""UPDATE client_push_known_hosts e SET group_id = u.g FROM unnest($1::uuid[], $2::uuid[]) u(id, g)

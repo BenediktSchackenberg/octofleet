@@ -140,7 +140,8 @@ class Approval(unittest.IsolatedAsyncioTestCase):
         pushed = await entry()
         self.assertEqual(sorted((d["host"], d["origin"]) for d in pushed["decisions"]),
                          [("srv-07", "test"), ("srv-07.example.com", "push")])
-        self.assertEqual(pushed["aliases"], ["srv-07", "srv-07.example.com", "10.0.0.21"])
+        # the names the check accepts: the two pinned names - not the address they were read at (no pin of it)
+        self.assertEqual(pushed["aliases"], ["srv-07", "srv-07.example.com"])
         self.assertIsNotNone(pushed["lastPushAt"])
         self.assertEqual(pushed["lastTestAt"], tested["lastTestAt"])
         async with self.pool.acquire() as conn:
@@ -149,6 +150,63 @@ class Approval(unittest.IsolatedAsyncioTestCase):
             await push_host_keys.mark_used(conn, "srv-07", "push", key_line())
             self.assertIsNone(await conn.fetchval("SELECT last_push_at FROM client_push_host_keys WHERE hostname = 'srv-07'"))
         self.assertEqual(used, {"srv-07": False, "srv-07.example.com": True})
+
+    async def test_a_name_is_trusted_by_the_pin_of_its_address(self):
+        """As OpenSSH's CheckHostIP: the key was pinned for 192.0.2.96 only. A Test by the FQDN and by the short name
+        (both resolve to 192.0.2.96 in the discovery data) present the same key: trusted, each name pinned too
+        (audited), one entry with the three names. A host that presents another key at that address, or a name
+        whose own pin disagrees with its address's pin, stops."""
+        account = await self.account()
+        key = key_line()
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (source, identity_key, hostname, fqdn, ip)
+                                  VALUES ('neighbor', 'neighbor:mon', 'mon-01', 'mon-01.example.com', '192.0.2.96')""")
+            await client_push.pin_host_key(conn, "192.0.2.96", key, "admin", None, "discovery_credential", "t", "192.0.2.96",
+                                           "test")
+        def entries():
+            return push_host_keys.list_host_keys(search=None, source=None, key_type=None, sort="date", limit=50,
+                                                 offset=0, db=self.pool, _user=self.user)
+        # before: the page lists the names the address pin accepts - the discovery data's names of that address
+        self.assertEqual([r["aliases"] for r in (await entries())["rows"]],
+                         [["mon-01", "mon-01.example.com", "192.0.2.96"]])
+        connected = []
+
+        async def test(target, presented):
+            with mock.patch.object(client_push, "ssh_host_key", lambda *_: (presented, client_push.host_key_fingerprint(presented))), \
+                    mock.patch.object(client_push, "login_of", lambda _c: None), \
+                    mock.patch.object(client_push, "test_connection", lambda *args: connected.append((args[1], args[4]))):
+                return await client_push.test_credential(account, client_push.CredentialTest(target=target), self.pool,
+                                                         self.user)
+        for target in ("mon-01.example.com", "MON-01"):
+            result = await test(target, key)
+            self.assertTrue(result["ok"], (target, result))
+        self.assertEqual(connected, [("192.0.2.96", key), ("192.0.2.96", key)])
+        rows = (await entries())["rows"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["aliases"], ["mon-01", "mon-01.example.com", "192.0.2.96"])
+        self.assertEqual(sorted((d["host"], d["source"], d["by"]) for d in rows[0]["decisions"]),
+                         [("192.0.2.96", "hand", "admin"), ("mon-01", "hand", "admin"), ("mon-01.example.com", "hand", "admin")])
+        async with self.pool.acquire() as conn:
+            audits = await conn.fetch("""SELECT details::jsonb->>'target' AS target, details::jsonb->>'via' AS via FROM audit_log
+                                          WHERE action = 'client_push.trust_host_key' ORDER BY "timestamp", id""")
+        self.assertEqual([(a["target"], a["via"]) for a in audits][1:],
+                         [("mon-01.example.com", "the pin of its address 192.0.2.96"),
+                          ("MON-01", "the pin of its address 192.0.2.96")])
+        # another key at the address: refused for the name (no pin of its own) and for the address
+        other = key_line()
+        for target in ("mon-01.example.com", "192.0.2.96"):
+            refused = await test(target, other)
+            self.assertFalse(refused["ok"], target)
+            self.assertIn("was refused", refused["error"])
+        async with self.pool.acquire() as conn:  # a name without a pin of its own: its address's pin decides
+            await conn.execute("DELETE FROM client_push_host_keys WHERE hostname = 'mon-01.example.com'")
+        self.assertIn("pinned for its address 192.0.2.96", (await test("mon-01.example.com", other))["error"])
+        # a name whose own pin disagrees with its address's pin stops, even when the name's key is presented
+        async with self.pool.acquire() as conn:
+            await push_host_keys.store_pin(conn, "mon-01.example.com", other, client_push.host_key_fingerprint(other), "admin")
+        stopped = await test("mon-01.example.com", other)
+        self.assertFalse(stopped["ok"])
+        self.assertIn("does not match the key pinned for its address 192.0.2.96", stopped["error"])
 
     async def test_sshfp_counts_only_when_validated(self):
         account = await self.account()

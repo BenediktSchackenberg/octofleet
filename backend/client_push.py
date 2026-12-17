@@ -223,6 +223,10 @@ async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
     addresses = await asyncio.gather(*(push_scope.resolve(None, targets[i], [hosts[i]["ip"], *known.get(targets[i].lower(), [])])
                                        for i in checkable))
     resolved = dict(zip(checkable, addresses))
+    # a name without a pin is known by the pin of the address it resolves to (host_key_verdict, CheckHostIP)
+    pinned |= {row["hostname"] for row in await conn.fetch(
+        "SELECT hostname FROM client_push_host_keys WHERE hostname = ANY($1::text[])",
+        sorted({push_host_keys.address_of(a) or a for found in addresses for a in found or [] if a}))}
     out = []
     for host_id in ids:
         host, problems, address, host_key = hosts.get(host_id), [], None, None
@@ -251,7 +255,8 @@ async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
             target = targets[host_id].strip().lower()
             applicable = push_trust.for_names(entries, [n.lower() for n in (target, host["fqdn"], host["hostname"],
                                                                               host["ip"], address) if n])
-            host_key = ("known" if target in pinned or applicable["host"] or applicable["ca"]
+            host_key = ("known" if target in pinned or push_host_keys.address_of(address) in pinned
+                        or applicable["host"] or applicable["ca"]
                         else "first_use" if credential["trust_first_use"] else "approval")
         out.append({"hostId": str(host_id), "target": targets.get(host_id), "address": address, "hostKey": host_key,
                     "ok": not [p for p in problems if not p.get("warning")], "problems": problems})
@@ -1185,9 +1190,17 @@ async def pin_host_key(conn, target: str, key: str, via: str, user_id, resource_
     """Pin `key` for `target` (approved by hand, by an imported line, a host CA, SSHFP or on first use) with the
     address it was read at - one entry on Trusted host keys with the host's other names - and where (`origin`: a
     'test' of an installation account or a 'push' job), audited"""
-    await push_host_keys.store_pin(conn, target, key, host_key_fingerprint(key), via, address, origin)
+    approved_by = via
+    if via.startswith(ADDRESS_PIN):  # the name joins its address's pin: the same source and approver as that pin
+        approved_by = await conn.fetchval("SELECT approved_by FROM client_push_host_keys WHERE hostname = $1",
+                                          via[len(ADDRESS_PIN):]) or via
+    await push_host_keys.store_pin(conn, target, key, host_key_fingerprint(key), approved_by, address, origin)
     await log_audit(conn, user_id, "client_push.trust_host_key", resource_type, resource_id,
                     {"target": target, "fingerprint": host_key_fingerprint(key), "via": via})
+
+
+# a name accepted by the pin of the address it resolves to (host_key_verdict): the name is pinned too, audited with this
+ADDRESS_PIN = "the pin of its address "
 
 
 async def host_key_verdict(conn, target: str, address: str, names: list, public_key: str,
@@ -1196,28 +1209,43 @@ async def host_key_verdict(conn, target: str, address: str, names: list, public_
     1. the key pinned for the target ('approved', via "pinned"); a pinned key that an imported entry contradicts or
        revokes is checked again; a different key than the pinned one stops the job ('mismatch') - unless an
        imported line or a host CA approves the new key;
+       a name without a pin of its own is trusted as OpenSSH's CheckHostIP does: when the key equals the pin of the
+       address the name resolved to (`address`, from the discovery data, else DNS) - via ADDRESS_PIN, and the
+       caller pins the name as well. A pin of the address with another key stops the job, whether or not the name
+       has a pin: the name and its address must not disagree;
     2. imported known_hosts lines and trusted host CAs;
     3. SSHFP records, only when the answer is DNSSEC-validated (push_sshfp);
     4. trust on first use, when the account allows it and nothing is pinned yet ('approved', via "first use");
     else None: the job waits for an approval by hand."""
-    trusted = await conn.fetchrow("SELECT public_key, approved_by FROM client_push_host_keys WHERE hostname = $1",
-                                  target.strip().lower())
-    names = [name for name in names if name]
+    name = target.strip().lower()
+    trusted = await conn.fetchrow("SELECT public_key, approved_by FROM client_push_host_keys WHERE hostname = $1", name)
+    at = push_host_keys.address_of(address)
+    by_address = await conn.fetchrow("SELECT public_key, approved_by FROM client_push_host_keys WHERE hostname = $1",
+                                     at) if at and at != name else None
+    disagrees = by_address is not None and by_address["public_key"] != public_key
+    names = [n for n in names if n]
     contradicted = push_trust.decide(push_trust.for_names(await known_entries(conn), names), public_key) == "mismatch"
-    if trusted and trusted["public_key"] == public_key and not contradicted:
+    if trusted and trusted["public_key"] == public_key and not contradicted and not disagrees:
         return "approved", public_key, "pinned"
+    if not trusted and by_address and not disagrees and not contradicted:
+        return "approved", public_key, ADDRESS_PIN + at
     verdict, key, via = await check_known_hosts(conn, names, public_key, address)
     if verdict:
         return verdict, key, via
-    if trusted:
+    if trusted and trusted["public_key"] != public_key:
         how = {"first use": "approved automatically on first use"}.get(trusted["approved_by"] or "", "approved before")
         return "mismatch", public_key, (f"it does not match the key {how} ({host_key_fingerprint(trusted['public_key'])}). "
                                         f"If the host was reinstalled, Forget its key under Trusted host keys and push again")
-    sshfp, name = await push_sshfp.check(names, public_key)
+    if disagrees:
+        return "mismatch", public_key, (f"it does not match the key pinned for its address {at} "
+                                        f"({host_key_fingerprint(by_address['public_key'])}). If the host was reinstalled "
+                                        f"or the address now belongs to another host, Forget that key under Trusted host "
+                                        f"keys and push again")
+    sshfp, sshfp_name = await push_sshfp.check(names, public_key)
     if sshfp == "approved":
-        return "approved", public_key, f"SSHFP (DNSSEC) {name}"
+        return "approved", public_key, f"SSHFP (DNSSEC) {sshfp_name}"
     if sshfp == "mismatch":
-        return "mismatch", public_key, f"it does not match the DNSSEC-validated SSHFP records of {name}"
+        return "mismatch", public_key, f"it does not match the DNSSEC-validated SSHFP records of {sshfp_name}"
     if first_use:
         return "approved", public_key, "first use"
     return None, public_key, None

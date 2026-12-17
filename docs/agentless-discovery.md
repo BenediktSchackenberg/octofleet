@@ -745,6 +745,16 @@ name), or an imported line whose pattern (`*.example.com`, a hashed name) matche
 alone never joins two hosts:** cloned VMs with the same host key but other names and addresses stay separate
 entries - a search for the fingerprint shows all of them.
 
+**The names listed are the names the check accepts.** A connection by a name is trusted when the name's own pin has
+the key it presents - or, when the name has no pin of its own, when that key equals the pin of the **address the name
+resolves to** (from the discovery data, else DNS), as OpenSSH's `CheckHostIP` does. The name is then pinned as well,
+with the address pin's source and approver, audited as `client_push.trust_host_key` with `via` *the pin of its
+address 192.0.2.96*. A key pinned for `192.0.2.96` therefore also covers `srv-01.example.com` and `srv-01` when they
+resolve to that address: the entry lists them (the discovery data's names for a pinned address). A mismatch on
+either side stops the job or the Test: another key at the address, or a name whose own pin disagrees with its
+address's pin (*it does not match the key pinned for its address 192.0.2.96*). The address a key was merely read at
+is not listed: a pin of `srv-01` read at `192.0.2.96` does not trust a connection to `192.0.2.96`.
+
 Each entry shows the host and its aliases (IPv4, IPv6, names, `*.example.com`; a hashed name stays hidden), the key
 type, the SHA256 fingerprint (**Copy**), its sources, who added it and when, and **every decision in it with where it
 was made** - *srv-01: Approved automatically (first use), pinned by a Test*, *srv-01.example.com: Approved by hand,

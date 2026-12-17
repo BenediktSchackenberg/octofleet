@@ -142,7 +142,7 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
             text=f"192.0.2.96 {key}\n192.0.2.98 {ptr_key}\n*.lab.example.com {lab_key}\n"), self.pool, self.user)
         by_key = (await self.listing(search=fingerprint))["rows"]
         self.assertEqual(sorted(r["aliases"] for r in by_key),
-                         [["srv-01", "srv-01.example.com", "192.0.2.96"], ["srv-02.example.com", "192.0.2.97"]])
+                         [["srv-01", "srv-01.example.com", "192.0.2.96"], ["srv-02.example.com"]])
         srv01 = next(r for r in by_key if "srv-01" in r["aliases"])
         self.assertEqual((srv01["sources"], srv01["users"]), (["hand", "first_use", "imported"], ["admin", "operator"]))
         self.assertEqual(sorted(d["host"] for d in srv01["decisions"]), ["192.0.2.96", "192.0.2.96", "srv-01", "srv-01.example.com"])
@@ -153,7 +153,8 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         ptr = (await self.listing(search="192.0.2.98"))["rows"]
         self.assertEqual([r["aliases"] for r in ptr], [["srv-03.example.com", "192.0.2.98"]])
         lab = (await self.listing(search="lab.example.com"))["rows"]
-        self.assertEqual([r["aliases"] for r in lab], [["*.lab.example.com", "db-01.lab.example.com", "192.0.2.99"]])
+        # the names the check accepts: the pattern and the pinned name - not the address db-01 was read at
+        self.assertEqual([r["aliases"] for r in lab], [["*.lab.example.com", "db-01.lab.example.com"]])
         self.assertEqual((await push_host_keys.host_keys_summary(self.pool, self.user))["total"], 4)
 
         # Forget acts on the whole entry: every pin and the line of srv-01 go, the clone stays
@@ -168,7 +169,7 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         await push_host_keys.revoke_host_keys(push_host_keys.HostKeyAction(keys=[clone[0]["key"]]), self.pool, self.user)
         record = (await self.listing(search="srv-02.example.com"))["rows"]
         self.assertEqual([(r["kind"], r["former"]) for r in record],
-                         [("revoked", {"hosts": ["srv-02.example.com", "192.0.2.97"], "trustedBy": [{"source": "hand", "by": "admin"}]})])
+                         [("revoked", {"hosts": ["srv-02.example.com"], "trustedBy": [{"source": "hand", "by": "admin"}]})])
         self.assertEqual(len((await self.listing(search="192.0.2.96"))["rows"]), 0)  # forgotten before: not in the record
         # the startup pass groups decisions that have no entry (yet)
         async with self.pool.acquire() as conn:
@@ -176,3 +177,8 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
             await conn.execute("DELETE FROM client_push_host_key_groups")
         await push_host_keys.ensure_schema(self.pool)
         self.assertEqual((await self.listing())["total"], 3)  # the revoked key, the PTR host, the lab host
+        # an entry made by an older version is made again once, at the start (its aliases by today's rule)
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_host_key_groups SET version = 1, aliases = '{stale}' WHERE kind = 'host'")
+        await push_host_keys.ensure_schema(self.pool)
+        self.assertNotIn(["stale"], [r["aliases"] for r in (await self.listing())["rows"]])

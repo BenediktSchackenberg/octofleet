@@ -75,6 +75,14 @@ class Precheck(base.Timeline):
         again = (await client_push.precheck(client_push.HostChoice(hostIds=[hosts["new"]], credentialId=account),
                                             self.pool, self.user))["hosts"][0]
         self.assertEqual(again["hostKey"], "first_use")
+        # a name without a pin whose address has one: known (the check trusts it by its address's pin)
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_credentials SET trust_first_use = false WHERE id = $1", account)
+            key = base.key_line()
+            await push_host_keys.store_pin(conn, "192.0.2.11", key, client_push.host_key_fingerprint(key), "admin")
+        by_address = (await client_push.precheck(client_push.HostChoice(hostIds=[hosts["new"]], credentialId=account),
+                                                 self.pool, self.user))["hosts"][0]
+        self.assertEqual(by_address["hostKey"], "known")
 
     async def test_install_on_several_devices_queues_the_ones_that_pass_and_names_the_others(self):
         account, hosts = await self.fleet()
