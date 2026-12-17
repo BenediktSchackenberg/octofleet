@@ -77,7 +77,7 @@ PTR name), the members and history only for the rows of the page.
   never starts on the first click: the accounts are read again (one added or deleted since the page opened is
   there or gone), the row says *Installs the agent on srv-01.example.com as Linux install (octo-install).* - with
   several accounts after you pick one - and only **Install** starts it. The row shows the installation's state, step, attempt and error inline,
-  with **Approve SSH host key** and **Retry now** where they apply. A PXE row has **Provision** instead.
+  with **Approve SSH host key**, **Retry now** and **Cancel install** where they apply. A PXE row has **Provision** instead.
 - Nothing on this page is configuration: methods, accounts, switches, probe runs and installations on an
   address that is not in the list are in **Settings → Discovery**.
 
@@ -564,7 +564,12 @@ host*). A host that already has an agent is named in the form - *192.0.2.96 alre
 linked by its id (the API answers 409 with `{"code": "has_agent", "message", "target", "node": {"id", "hostname"}}`);
 other refusals (scope, an active job) are shown there too, in the API's words. An
 administrator can request **Retry now** for a failed or delayed job; this revokes its previous enrollment token and
-starts a fresh seven-day window. **Details** under a job's state (in the job list and in the Discovered row) opens
+starts a fresh seven-day window. **Cancel install** (`POST /client-push/jobs/{id}/cancel`, `nodes:push`) stops an
+open install - queued, waiting for a retry or a host key approval, running, or waiting for its agent (a wrong host,
+a wrong account): asked in the app's dialog naming the host, the job becomes *Cancelled*, its one-use enrollment token
+is revoked (an installer still running cannot enroll with it), and a run already under way does not change it back.
+It is audited as `client_push.job_cancelled` with who cancelled it. A cancelled job has no **Retry now**: start a new
+one with **Install agent**. **Details** under a job's state (in the job list and in the Discovered row) opens
 the job: its timeline per attempt, the installer's output and **Download diagnostics** - see
 [Troubleshooting a push job](#troubleshooting-a-push-job-timeline-installer-output-diagnostics-logs-audit).
 

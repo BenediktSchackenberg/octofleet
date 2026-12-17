@@ -1523,3 +1523,29 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   await page.getByTestId(`discovered-row-${row.key}`).getByTestId('push-details').click();
   await expect(page.getByTestId('push-job-detail').getByTestId('push-step-retried')).toContainText('Retry');
 });
+
+test('Cancel install: an open install is cancelled after the app confirm naming the host; a cancelled job offers no Retry', async ({ page }) => {
+  const waiting = { ...row, push: { ...job } };
+  let current = waiting;
+  const calls: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [current], total: 1 }));
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${job.id}/cancel`), (route) => {
+    calls.push(route.request().method());
+    current = { ...waiting, push: { ...job, status: 'cancelled', step: 'cancelled', error: 'Cancelled by admin' } };
+    return json(route, { id: job.id, status: 'cancelled' });
+  });
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await state.getByTestId('push-cancel').click();
+  const confirm = page.getByTestId('push-cancel-confirm');
+  await expect(confirm).toContainText('Cancel the install on srv-01.example.com?');
+  await expect(confirm).toContainText('its one-use enrollment token revoked');
+  await confirm.getByTestId('push-cancel-confirm-cancel').click();
+  expect(calls).toEqual([]);  // declined: nothing sent
+  await state.getByTestId('push-cancel').click();
+  await confirm.getByTestId('push-cancel-confirm-confirm').click();
+  await expect.poll(() => calls).toEqual(['POST']);
+  await expect(state.getByTestId('push-state-text')).toHaveText('Cancelled');
+  await expect(state.getByTestId('push-cancel')).toHaveCount(0);
+  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
+});

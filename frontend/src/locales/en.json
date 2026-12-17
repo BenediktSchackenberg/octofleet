@@ -8073,6 +8073,14 @@
         "removed_on_device": "Agent removed on the device {time}",
         "uninstalled": "Agent uninstalled {time}",
         "node_deleted": "Node deleted {time}"
+      },
+      "cancelled": "Cancelled",
+      "cancel": {
+        "action": "Cancel install",
+        "title": "Cancel this install?",
+        "titleNamed": "Cancel the install on {target}?",
+        "body": "It stops now: a waiting host key approval is dropped and its one-use enrollment token revoked. Start a new one with Install agent.",
+        "confirm": "Cancel install"
       }
     },
     "installations": "Agent installations",

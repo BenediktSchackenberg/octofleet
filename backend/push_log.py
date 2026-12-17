@@ -273,6 +273,29 @@ async def record_outcome(conn, job_id: UUID, outcome: str, reason: str | None, u
     return info
 
 
+# the states of a job that is not finished: it can be cancelled (and is, when its account is deleted)
+OPEN_STATES = ("queued", "retry", "running", "awaiting_host_key", "waiting_for_agent")
+
+
+async def cancel_jobs(conn, condition: str, args: list, reason: str, user_id=None) -> int:
+    """Cancel the open jobs `condition` names (an SQL condition on client_push_jobs, $1.. = args): status cancelled,
+    their one-use enrollment token revoked (an install still running cannot enroll with it), each with its outcome
+    (timeline step and client_push.job_cancelled audit entry with `reason`). One statement for the jobs and one for
+    the tokens; returns how many were cancelled."""
+    n = len(args)
+    rows = await conn.fetch(f"""
+        UPDATE client_push_jobs SET status = 'cancelled', step = 'cancelled', error = ${n + 1}, updated_at = now()
+         WHERE ({condition}) AND status IN {OPEN_STATES} RETURNING id, attempt, enrollment_token_id
+    """, *args, clip(reason, 500))
+    tokens = [row["enrollment_token_id"] for row in rows if row["enrollment_token_id"]]
+    if tokens:
+        await conn.execute("UPDATE enrollment_tokens SET is_active = false, revoked_at = now() WHERE id = ANY($1::uuid[]) "
+                           "AND is_active", tokens)
+    for row in rows:
+        await record_outcome(conn, row["id"], "cancelled", reason, user_id, row["attempt"] or None)
+    return len(rows)
+
+
 class Timeline:
     """Steps measured where no connection to the database is open (the SSH part runs in a thread): each mark ends
     a step that began at the previous mark; save() writes them (one insert each)."""

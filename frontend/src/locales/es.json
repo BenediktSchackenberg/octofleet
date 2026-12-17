@@ -8073,6 +8073,14 @@
         "removed_on_device": "Agente eliminado en el dispositivo {time}",
         "uninstalled": "Agente desinstalado {time}",
         "node_deleted": "Nodo eliminado {time}"
+      },
+      "cancelled": "Cancelada",
+      "cancel": {
+        "action": "Cancelar instalación",
+        "title": "¿Cancelar esta instalación?",
+        "titleNamed": "¿Cancelar la instalación en {target}?",
+        "body": "Se detiene ahora: se descarta una aprobación de clave de host pendiente y se revoca su token de inscripción de un solo uso. Inicie una nueva con Instalar agente.",
+        "confirm": "Cancelar instalación"
       }
     },
     "installations": "Instalaciones del agente",

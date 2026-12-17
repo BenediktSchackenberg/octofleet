@@ -336,6 +336,21 @@ def trust_changed_sql(job: str = "j") -> str:
             f" WHERE a.timestamp > {job}.updated_at AND a.action IN ({actions})) END")
 
 
+@router.post("/client-push/jobs/{job_id}/cancel")
+async def cancel_job(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """Cancel an open install - queued, waiting for a retry or a host key approval, running, or waiting for the agent
+    (a wrong host, a wrong account): it stops, its enrollment token is revoked, audited (client_push.job_cancelled)."""
+    async with db.acquire() as conn, conn.transaction():
+        status = await conn.fetchval("SELECT status FROM client_push_jobs WHERE id = $1 FOR UPDATE", job_id)
+        if status is None:
+            raise HTTPException(404, "Push job not found")
+        if status not in push_log.OPEN_STATES:
+            raise HTTPException(409, f"Only an open install can be cancelled - this one is {status}")
+        await push_log.cancel_jobs(conn, "id = $1", [job_id], f"Cancelled by {user.username}", user.id)
+    return {"id": str(job_id), "status": "cancelled"}
+
+
 @router.post("/client-push/jobs/{job_id}/retry", status_code=202)
 async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
@@ -1083,7 +1098,7 @@ async def run_job(pool, job_id: UUID):
         if node:
             # the node it ended in: Discovered shows later what became of that agent (node deleted, uninstalled)
             await conn.execute("""UPDATE client_push_jobs SET status = 'succeeded', step = 'agent_online', node_id = $2,
-                                      updated_at = now() WHERE id = $1""", job_id, node)
+                                      updated_at = now() WHERE id = $1 AND status <> 'cancelled'""", job_id, node)
             started = job["remote_installed_at"]
             await push_log.record_step(conn, job_id, job["attempt"] or 1, "agent_online", "ok",
                                        "the agent checked in", started=started)
@@ -1092,15 +1107,15 @@ async def run_job(pool, job_id: UUID):
                 await remove_access_after_install(conn, job)
             return
         if datetime.now(timezone.utc) >= job["deadline_at"]:
-            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'expired', error = 'Agent did not check in within seven days', updated_at = now() WHERE id = $1", job_id)
+            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'expired', error = 'Agent did not check in within seven days', updated_at = now() WHERE id = $1 AND status <> 'cancelled'", job_id)
             await push_log.record_outcome(conn, job_id, "expired", "Agent did not check in within seven days",
                                           attempt=job["attempt"] or 1)
             return
         if job["step"] == "waiting_for_agent":
             if job["remote_installed_at"] and datetime.now(timezone.utc) < job["remote_installed_at"] + RETRY:
-                await conn.execute("UPDATE client_push_jobs SET status = 'waiting_for_agent', next_attempt_at = now() + interval '1 minute', updated_at = now() WHERE id = $1", job_id)
+                await conn.execute("UPDATE client_push_jobs SET status = 'waiting_for_agent', next_attempt_at = now() + interval '1 minute', updated_at = now() WHERE id = $1 AND status <> 'cancelled'", job_id)
             else:
-                await conn.execute("UPDATE client_push_jobs SET status = 'retry', step = 'retry_due', next_attempt_at = now() WHERE id = $1", job_id)
+                await conn.execute("UPDATE client_push_jobs SET status = 'retry', step = 'retry_due', next_attempt_at = now() WHERE id = $1 AND status <> 'cancelled'", job_id)
                 await push_log.record_step(conn, job_id, job["attempt"] or 1, "retried", "retry",
                                            "the agent did not check in within an hour of the install - installing again",
                                            started=job["remote_installed_at"])
@@ -1108,18 +1123,18 @@ async def run_job(pool, job_id: UUID):
         if job["transport"] == "winrm":
             await conn.execute("""
                 UPDATE client_push_jobs SET status = 'failed', step = 'windows_push_unavailable', error = $2,
-                    updated_at = now() WHERE id = $1
+                    updated_at = now() WHERE id = $1 AND status <> 'cancelled'
             """, job_id, WINDOWS_PUSH_OFF)
             await push_log.record_outcome(conn, job_id, "failed", WINDOWS_PUSH_OFF, attempt=attempt)
             return
         if not job["username"] or not job["secret"] or job["kind"] != job["transport"]:
-            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'credential_missing', error = 'Installation credential is missing', updated_at = now() WHERE id = $1", job_id)
+            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'credential_missing', error = 'Installation credential is missing', updated_at = now() WHERE id = $1 AND status <> 'cancelled'", job_id)
             await push_log.record_outcome(conn, job_id, "failed", "Installation credential is missing", attempt=attempt)
             return
         started = datetime.now(timezone.utc)
         decision = await scope_check(conn, job["target"], job["scope"], [job["ip"]], [job["fqdn"], job["hostname"]], job["ou"])
         if decision.error and not decision.error.endswith("(DNS)"):
-            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'scope_changed', error = $2, updated_at = now() WHERE id = $1",
+            await conn.execute("UPDATE client_push_jobs SET status = 'failed', step = 'scope_changed', error = $2, updated_at = now() WHERE id = $1 AND status <> 'cancelled'",
                                job_id, decision.error)
             await push_log.record_step(conn, job_id, attempt, "scope_checked", "failed", decision.error, started)
             await push_log.record_outcome(conn, job_id, "failed", decision.error, attempt=attempt)
@@ -1153,7 +1168,7 @@ async def run_job(pool, job_id: UUID):
                 # what pinning is for: stop, do not retry, do not ask for a click
                 await conn.execute("""
                     UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', host_key = $2,
-                        host_fingerprint = $3, error = $4, updated_at = now() WHERE id = $1
+                        host_fingerprint = $3, error = $4, updated_at = now() WHERE id = $1 AND status <> 'cancelled'
                 """, job_id, key, host_key_fingerprint(key),
                     f"The SSH host key of {job['target']} was refused: {via}. Check the host before you push to it")
                 await log_audit(conn, None, "client_push.host_key_refused", "client_push_job", str(job_id),
@@ -1165,7 +1180,7 @@ async def run_job(pool, job_id: UUID):
             if verdict is None:
                 await conn.execute("""
                     UPDATE client_push_jobs SET status = 'awaiting_host_key', step = 'host_key_approval',
-                        host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
+                        host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1 AND status <> 'cancelled'
                 """, job_id, public_key, fingerprint)
                 await push_log.record_step(conn, job_id, attempt, "host_key_decision", "waiting",
                                            f"waiting for an approval of {fingerprint}: not pinned, no known_hosts entry, "
@@ -1194,7 +1209,7 @@ async def run_job(pool, job_id: UUID):
         await log_audit(conn, None, "discovery_credential.use", "discovery_credential", str(job["credential_id"]),
                         {"job": str(job_id), "target": job["target"], "auth": job["auth"]})
         await conn.execute("""UPDATE client_push_jobs SET step = 'installing', enrollment_token_id = $2, attempt = attempt + 1,
-                                  install_output = NULL, install_exit_code = NULL, updated_at = now() WHERE id = $1""",
+                                  install_output = NULL, install_exit_code = NULL, updated_at = now() WHERE id = $1 AND status <> 'cancelled'""",
                            job_id, token_id)
     timeline = push_log.Timeline()
     try:
@@ -1207,14 +1222,14 @@ async def run_job(pool, job_id: UUID):
             await conn.execute("""
                 UPDATE client_push_jobs SET status = 'waiting_for_agent', step = 'waiting_for_agent',
                     remote_installed_at = now(), next_attempt_at = now() + interval '1 minute',
-                    error = NULL, install_output = $2, install_exit_code = $3, updated_at = now() WHERE id = $1
+                    error = NULL, install_output = $2, install_exit_code = $3, updated_at = now() WHERE id = $1 AND status <> 'cancelled'
             """, job_id, installed.get("output"), installed.get("exitCode"))
     except Exception as exc:
         # Remote exceptions can contain the command line with the token or the account name: our words only.
         async with pool.acquire() as conn:
             await timeline.save(conn, job_id, attempt)
             if isinstance(exc, InstallFailed):  # the installer's masked output: what it said before it failed
-                await conn.execute("UPDATE client_push_jobs SET install_output = $2, install_exit_code = $3 WHERE id = $1",
+                await conn.execute("UPDATE client_push_jobs SET install_output = $2, install_exit_code = $3 WHERE id = $1 AND status <> 'cancelled'",
                                    job_id, exc.output, exc.exit_code)
         await retry_job(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]), attempt)
         async with pool.acquire() as conn:
@@ -1244,7 +1259,7 @@ async def remove_access_after_install(conn, job):
         message = ssh_error_message(exc, job["target"], "key")
         await conn.execute("""
             UPDATE client_push_jobs SET step = 'access_removal_failed', access_removal = 'failed', access_error = $2,
-                   updated_at = now() WHERE id = $1
+                   updated_at = now() WHERE id = $1 AND status <> 'cancelled'
         """, job["id"], f"Access was not removed: {message}")
         await push_log.record_step(conn, job["id"], None, "access_removed", "failed", message, started)
         await log_audit(conn, None, "client_push.access_removal_failed", "client_push_job", str(job["id"]),
@@ -1253,7 +1268,7 @@ async def remove_access_after_install(conn, job):
         return
     await conn.execute("""
         UPDATE client_push_jobs SET step = 'access_removed', access_removal = $2, access_error = NULL,
-               access_removed_at = now(), updated_at = now() WHERE id = $1
+               access_removed_at = now(), updated_at = now() WHERE id = $1 AND status <> 'cancelled'
     """, job["id"], "removed" if removed else "not_found")
     await push_log.record_step(conn, job["id"], None, "access_removed", "ok" if removed else "info",
                                f"{removed} key line(s) removed" if removed else "no key line of this account was found",
@@ -1271,7 +1286,7 @@ async def retry_job(pool, job_id: UUID, message: str, attempt: int | None = None
                                                      THEN 'failed' ELSE 'retry' END,
                 step = 'retry', error = $2,
                 next_attempt_at = now() + interval '1 hour', updated_at = now()
-             WHERE id = $1 RETURNING status
+             WHERE id = $1 AND status <> 'cancelled' RETURNING status
         """, job_id, message)
         if status == "failed":
             await push_log.record_outcome(conn, job_id, "failed", f"{message} - no attempt left before the deadline",

@@ -8,6 +8,7 @@ import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { HostKeyDialog } from "./host-key-approval";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PushJobDetailDialog } from "./push-job-detail";
 import { HOST_KEYS_HREF } from "./host-keys-block";
 
@@ -17,12 +18,35 @@ export type PushJob = { id: string; status: string; step: string; attempt: numbe
   host_fingerprint: string | null; transport: string; updated_at?: string | null;
   access_removal?: string | null; access_error?: string | null };
 
-const PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent", "succeeded", "failed"];
+const PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent", "succeeded", "failed", "cancelled"];
+/** An install that is not finished: it can be cancelled (client_push.cancel_job) */
+export const OPEN_PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent"];
 /** Failed steps with words of their own ("Expired: host key never approved") */
 const FAILED_STEPS = ["host_key_expired", "host_key_mismatch"];
 const TONE: Record<string, "good" | "bad" | "warn" | undefined> = { succeeded: "good", failed: "bad", awaiting_host_key: "warn", retry: "warn" };
 /** A job in one of these states changes no more by itself */
-export const FINAL_PUSH_STATES = ["succeeded", "failed"];
+export const FINAL_PUSH_STATES = ["succeeded", "failed", "cancelled"];
+
+/** Retry now can work: failed or waiting for a retry, not Windows, not a refused key (until a decision changed) - a
+ * cancelled job is installed again (Install agent) */
+export const retryable = (job: PushJob) => (job.status === "failed" || job.status === "retry") && job.transport !== "winrm"
+  && !(job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed);
+
+/**
+ * Cancel install - a queued install, one waiting for a retry or a host key approval, running, or waiting for its
+ * agent: asked in the app's dialog naming the host, then stopped (its enrollment token revoked, audited).
+ */
+export function useCancelInstall(onChanged: () => void | Promise<void>) {
+  const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
+  const cancel = async (jobId: string, target?: string) => {
+    const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.push.cancel.${key}`, vars);
+    if (!(await confirm({ title: target ? d("titleNamed", { target }) : d("title"), body: d("body"), confirmLabel: d("confirm"),
+      tone: "danger", testId: "push-cancel-confirm" }))) return;
+    if (await apiClient.post(`/client-push/jobs/${jobId}/cancel`, {})) await onChanged();
+  };
+  return { cancel, dialog };
+}
 /** A job in one of these states still changes by itself: its list reads it again every POLL_MS */
 export const MOVING_PUSH_STATES = ["queued", "running", "retry"];
 const POLL_MS = 5000;
@@ -61,6 +85,7 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   const retry = async () => {
     if (await apiClient.post(`/client-push/jobs/${job.id}/retry`, {})) await onChanged();
   };
+  const { cancel, dialog: cancelDialog } = useCancelInstall(onChanged);
   // installed, then the agent removed: the device's state is the removal ("Agent removed on the device 17.12 14:40"),
   // the install a line under it
   if (job.status === "succeeded" && removed)
@@ -84,8 +109,12 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
         <Button size="sm" onClick={() => setApproving(true)} data-testid="push-approve-host-key">{t("discovery.trustHostKey")}</Button>}
       {refused && <Link className="block underline hover:text-foreground" data-testid="push-check-host-keys"
         href={`${HOST_KEYS_HREF}${target ? `?search=${encodeURIComponent(target)}` : ""}`}>{d("push.checkHostKeys")}</Link>}
-      {canPush && (job.status === "failed" || job.status === "retry") && job.transport !== "winrm" && !refused &&
+      {canPush && retryable(job) &&
         <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
+      {canPush && OPEN_PUSH_STATES.includes(job.status) &&
+        <Button size="sm" variant="outline" onClick={() => void cancel(job.id, target)} data-testid="push-cancel">
+          {d("push.cancel.action")}</Button>}
+      {cancelDialog}
       <button type="button" className="block underline hover:text-foreground" onClick={() => setDetails(true)}
         data-testid="push-details">{d("push.details")}</button>
       {details && <PushJobDetailDialog jobId={job.id} onClose={() => setDetails(false)} />}

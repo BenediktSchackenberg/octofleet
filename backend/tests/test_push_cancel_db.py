@@ -1,0 +1,62 @@
+"""Cancel install - a queued, waiting or running install stops, against PostgreSQL. TEST_DATABASE_URL must permit CREATE DATABASE."""
+import uuid
+
+from fastapi import HTTPException
+
+import client_push
+import tests.test_push_log_db as base
+
+
+def failing_install(*_args, timeline=None, **_kw):
+    timeline.mark("connected", "ok", "logged in at 192.0.2.21")
+    raise client_push.PushStepError("SSH installation failed with exit code 1: sudo: a password is required")
+
+
+class Cancel(base.Timeline):
+    # the timeline tests' setup, not their tests
+    for _name in [n for n in vars(base.Timeline) if n.startswith("test_")]:
+        locals()[_name] = None
+    del _name
+
+    async def token(self, job):
+        async with self.pool.acquire() as conn:
+            token = await conn.fetchval("""INSERT INTO enrollment_tokens (token, name, expires_at, max_uses, created_by)
+                                           VALUES ($1, 'push-test', now() + interval '30 minutes', 1, 'client-push') RETURNING id""",
+                                        uuid.uuid4().hex)
+            await conn.execute("UPDATE client_push_jobs SET enrollment_token_id = $2 WHERE id = $1", job, token)
+        return token
+
+    async def state(self, job):
+        async with self.pool.acquire() as conn:
+            return await conn.fetchrow("SELECT status, step, error FROM client_push_jobs WHERE id = $1", job)
+
+    async def test_a_waiting_install_is_cancelled_its_token_revoked_and_audited(self):
+        # the live case: an install on the wrong host waited for a host key approval with no way to stop it
+        job = await self.job(await self.account(first_use=False), "srv-01.example.com")
+        await self.push(job, base.key_line())
+        self.assertEqual((await self.state(job))["status"], "awaiting_host_key")
+        token = await self.token(job)
+        self.assertEqual(await client_push.cancel_job(job, self.pool, self.user), {"id": str(job), "status": "cancelled"})
+        state = await self.state(job)
+        self.assertEqual((state["status"], state["step"], state["error"]), ("cancelled", "cancelled", "Cancelled by admin"))
+        async with self.pool.acquire() as conn:
+            self.assertFalse(await conn.fetchval("SELECT is_active FROM enrollment_tokens WHERE id = $1", token))
+            audit = await conn.fetchval("SELECT details::text FROM audit_log WHERE action = 'client_push.job_cancelled'")
+        self.assertIn("Cancelled by admin", audit)
+        self.assertEqual((await self.steps(job))[-1][1:], ("cancelled", "cancelled"))
+        # finished: no second cancel, no Retry now - a new install starts with Install agent
+        for call in (client_push.cancel_job,):
+            with self.assertRaises(HTTPException) as refused:
+                await call(job, self.pool, self.user)
+            self.assertEqual(refused.exception.status_code, 409)
+
+    async def test_a_cancel_while_the_worker_runs_is_not_undone(self):
+        job = await self.job(await self.account(), "srv-02.example.com")
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_jobs SET status = 'running' WHERE id = $1", job)
+        await client_push.cancel_job(job, self.pool, self.user)
+
+        def install_after_cancel(*args, timeline=None, **kw):
+            failing_install(*args, timeline=timeline, **kw)
+        await self.push(job, base.key_line(), install_after_cancel)  # the run that was already under way ends
+        self.assertEqual((await self.state(job))["status"], "cancelled")

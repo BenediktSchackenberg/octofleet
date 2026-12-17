@@ -8073,6 +8073,14 @@
         "removed_on_device": "Agent auf dem Gerät entfernt {time}",
         "uninstalled": "Agent deinstalliert {time}",
         "node_deleted": "Node gelöscht {time}"
+      },
+      "cancelled": "Abgebrochen",
+      "cancel": {
+        "action": "Installation abbrechen",
+        "title": "Diese Installation abbrechen?",
+        "titleNamed": "Die Installation auf {target} abbrechen?",
+        "body": "Sie stoppt sofort: eine wartende Hostschlüssel-Freigabe entfällt, ihr Einmal-Anmeldetoken wird widerrufen. Eine neue startet mit Agent installieren.",
+        "confirm": "Installation abbrechen"
       }
     },
     "installations": "Agent-Installationen",
