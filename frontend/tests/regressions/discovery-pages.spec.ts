@@ -127,16 +127,27 @@ test('discovery settings: back link, sections, examples, readable last error', a
   expect(await ways.locator('table').evaluate((table) => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
   const firstBox = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
   expect(await firstBox('discovery-install-ways')).toBeLessThan(await firstBox('discovery-ssh-accounts'));
+  // Add sits in the section's header, next to its table; the form is a dialog, not at the page's end
+  const add = page.getByTestId('discovery-ssh-account-add');
+  expect((await add.boundingBox())!.y).toBeLessThan(await firstBox('discovery-ssh-accounts') + 40);
+  await add.click();
+  await expect(page.getByRole('dialog', { name: 'Add SSH account' })).toBeVisible();
   const hint = page.getByTestId('discovery-ssh-account-form').getByTestId('discovery-install-ways-hint');
   await expect(hint).toContainText('Client push pays off only when an account already exists on the targets');
   await hint.getByRole('link', { name: 'Which way to install agents' }).click();
   await expect(page).toHaveURL(/#discovery-install-ways$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
   await expect(page.getByTestId('discovery-ad').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
-  await expect(page.getByTestId('discovery-ad').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
-  await expect(page.getByTestId('discovery-push').getByLabel('Username')).toHaveAttribute('placeholder', 'octofleet-push');
+  await page.getByTestId('discovery-ad-account-add').click();
+  await expect(page.getByTestId('discovery-ad-account-form').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('discovery-ssh-account-add').click();
+  await expect(page.getByTestId('discovery-ssh-account-form').getByLabel('Username')).toHaveAttribute('placeholder', 'octofleet-push');
+  await page.keyboard.press('Escape');
   await expect(page.getByLabel('AD domain')).toHaveAttribute('placeholder', 'example.com');
   await expect(page.getByLabel('Pin one domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
   await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
@@ -767,6 +778,7 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   await old.getByRole('button', { name: 'Switch to a key' }).click();
   await expect.poll(() => rotated).toBe(true);
   // a new SSH account has no password field: it gets a key
+  await page.getByTestId('discovery-ssh-account-add').click();
   const form = page.getByTestId('discovery-ssh-account-form');
   await expect(form.getByLabel('Password')).toHaveCount(0);
   await expect(form).toContainText('A new SSH account gets its own Ed25519 key pair');
@@ -788,6 +800,7 @@ test('client push with an existing automation key: imported once, shown by finge
     return json(route, { credentials: accounts, outboundAddresses: [] });
   });
   await page.goto('/settings/discovery');
+  await page.getByTestId('discovery-ssh-account-add').click();
   const form = page.getByTestId('discovery-ssh-account-form');
   await form.locator('#discovery-ssh-account-name').fill('Automation');
   await form.locator('#discovery-ssh-account-user').fill('octo-automation');

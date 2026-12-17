@@ -8,6 +8,7 @@ import { StateText } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
@@ -38,6 +39,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [editing, setEditing] = useState<Account | null>(null);
+  // the add/edit form is a dialog, opened from the section header (Add) or a row (Edit)
+  const [formOpen, setFormOpen] = useState(false);
   const [kind, setKind] = useState<string>(newKind);
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
@@ -58,10 +61,12 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const [passphrase, setPassphrase] = useState("");
 
   const reset = () => {
+    setFormOpen(false);
     setEditing(null); setKind(newKind); setName(""); setUsername(""); setPassword(""); setScope(""); setSaveError(null);
     setImported(false); setPrivateKey(""); setPassphrase("");
   };
   const edit = (account: Account) => {
+    setFormOpen(true);
     setEditing(account); setKind(account.kind); setName(account.name); setUsername(account.username);
     setPassword(""); setScope(account.scope ?? ""); setSaveError(null);
   };
@@ -125,7 +130,11 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   const canSave = name.trim() && username.trim() && (editing || password || !isAd) && (!importing || privateKey.trim());
   return (
     <div data-testid={`discovery-${newKind}-accounts`}>
-      <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
+        {canEdit && <Button size="sm" onClick={() => { reset(); setFormOpen(true); }} data-testid={`discovery-${newKind}-account-add`}>
+          {newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>}
+      </div>
       <p className="mb-4 text-sm text-muted-foreground">{newKind === "ad" ? d("adAccountsNote") : d("sshAccountsNote")}</p>
       <LoadedList list={accounts} empty={newKind === "ad" ? d("noAdAccounts") : d("noSshAccounts")}
         testId={`discovery-${newKind}-accounts`}>{(items) => (
@@ -204,11 +213,14 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
         </div>
       )}
 
-      {canEdit && (
-        <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>
+      {canEdit && formOpen && (
+        <Dialog open onOpenChange={(open) => { if (!open) reset(); }}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{editing ? d("editAccount", { name: editing.name }) : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4" data-testid={`discovery-${newKind}-account-form`}>
           {newKind === "ssh" && !editing && <InstallWaysHint />}
-          <h4 className="text-sm font-medium">
-            {editing ? d("editAccount", { name: editing.name }) : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</h4>
           <div className="flex flex-wrap gap-4">
             <FormField label={d("name")} htmlFor={`discovery-${newKind}-account-name`} required className="w-64">
               <Input id={`discovery-${newKind}-account-name`} value={name} maxLength={255}
@@ -245,12 +257,14 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
             onPassphrase={setPassphrase} idPrefix="discovery-ssh-import" scopeMissing={!scope.trim()} />}
           {!isAd && !editing && !importing && <p className="max-w-4xl text-sm text-muted-foreground">{d("key.newAccount")}</p>}
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
-          <div className="flex gap-2">
+          <DialogFooter>
+            <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>
             <Button disabled={!canSave} onClick={() => void save()}>
               {editing ? d("saveAccount") : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>
-            {editing && <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>}
-          </div>
+          </DialogFooter>
         </div>
+        </DialogContent>
+        </Dialog>
       )}
     </div>
   );
