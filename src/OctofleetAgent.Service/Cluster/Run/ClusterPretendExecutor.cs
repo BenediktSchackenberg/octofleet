@@ -60,7 +60,11 @@ public static class ClusterPretendExecutor
             return new PretendRequest(runId, node.Trim(), Str("clusterId"), Int("position", 1, 1, 64), Int("count", 1, 1, 64),
                 root.TryGetProperty("last", out var last) && last.ValueKind == JsonValueKind.True,
                 Int("maintenanceWaitSeconds", PretendRequest.DefaultMaintenanceWaitSeconds, 10, 3600),
-                Int("healthWaitMinutes", PretendRequest.DefaultHealthWaitMinutes, 1, 1440));
+                Int("healthWaitMinutes", PretendRequest.DefaultHealthWaitMinutes, 1, 1440),
+                root.TryGetProperty("updates", out var updates) && updates.ValueKind == JsonValueKind.Array
+                    ? updates.EnumerateArray().Where(u => u.ValueKind == JsonValueKind.String).Select(u => u.GetString()!.Trim())
+                        .Where(u => u.Length is > 0 and <= 40).Distinct().Take(PretendRequest.MaxUpdates).ToList()
+                    : null);
         }
         catch (JsonException ex)
         {
@@ -124,7 +128,13 @@ public static class ClusterPretendExecutor
         plan.CpuMs = read.CpuMs;
         plan.PlanMs = watch.ElapsedMilliseconds;
         plan.PartMs = read.Snapshot.PartMs;
+        plan.Local = read.Snapshot.Local;
         plan.Log = report.Log;
+        if (plan.Local is { } local)
+            Log("info", $"{tag}: node values - memory {local.FreeMb?.ToString() ?? "?"} of {local.TotalMb?.ToString() ?? "?"} MB free; " +
+                (local.Vms == null ? $"VMs not read: {local.VmsError}" : $"{local.Vms.Count} VM(s): " +
+                    string.Join(", ", local.Vms.Take(ClusterRunPlanner.MaxListed).Select(v => $"{v.Name} {v.StateName} needs {v.NeededMb?.ToString() ?? "?"} MB{(v.Estimated ? " (startup)" : "")}"))) +
+                $"; PowerShell: {local.Policy.Reason}");
         foreach (var step in plan.Steps)
         {
             foreach (var check in step.Checks)

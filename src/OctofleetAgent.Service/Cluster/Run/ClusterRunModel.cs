@@ -73,14 +73,19 @@ public sealed class NodeRunReport
     public string? AgentVersion { get; set; }
     /// <summary>The lines this job wrote to Cluster.log (the agent log excerpt kept with the run)</summary>
     public List<string> Log { get; set; } = new();
+    /// <summary>This node's own values as read now (memory, VMs with the memory a move needs, PowerShell lockdown): the
+    /// server checks with them that the destinations can take the VMs</summary>
+    public NodeLocalReport? Local { get; set; }
     /// <summary>A job that could not be evaluated at all (wrong node, unreadable payload): why</summary>
     public string? Error { get; set; }
 }
 
 /// <summary>A pretend job's payload (`cluster_pretend`): which run, which node, where it is in the order</summary>
+/// <param name="Updates">the KB IDs the server would hand the node (approved, pending on it); null: not sent</param>
 public sealed record PretendRequest(string RunId, string Node, string? ClusterId, int Position, int Count, bool Last,
-    int MaintenanceWaitSeconds, int HealthWaitMinutes)
+    int MaintenanceWaitSeconds, int HealthWaitMinutes, List<string>? Updates = null)
 {
+    public const int MaxUpdates = 200;
     public const int DefaultMaintenanceWaitSeconds = 120;
     public const int DefaultHealthWaitMinutes = 60;
 }

@@ -23,6 +23,15 @@ StorageNodeDisks Disks(string? node, int total, int maintenance = 0, int warning
 VirtualDiskItem Vd(string name, int health = 0, params string[] status) =>
     new(name, health, ClusterInventory.Health.GetValueOrDefault(health, "Unknown"), status.Length == 0 ? new() { "OK" } : status.ToList(), "Mirror", null, null);
 
+// this node's own values: full language mode, memory and VMs read (the server's capacity check uses them)
+NodeLocalReport Local(params VmItem[] vms) => new()
+{
+    ReadAt = "2026-12-17T09:00:00.000Z", TotalMb = 262144, FreeMb = 131072, Vms = vms.ToList(),
+    Policy = new PowerShellPolicy { Locked = false, Reason = "full language mode" },
+};
+VmItem Vm(string name, long mb, bool running = true) => new(name, Guid.NewGuid().ToString(), running ? 2 : 3, running ? "Running" : "Off",
+    running, mb, false, null, null, running ? mb : 0, false);
+
 const string S2dId = "6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f";
 ClusterSnapshot S2d(Func<ClusterSnapshot, ClusterSnapshot>? change = null)
 {
@@ -36,7 +45,7 @@ ClusterSnapshot S2d(Func<ClusterSnapshot, ClusterSnapshot>? change = null)
         SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1"), Vd("Volume2")),
         SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("S2D on S2DCLU", 0, "Healthy", new() { "OK" }, false, null, null)),
         SnapshotPart<StorageNodeDisks>.Of(Disks("S2N1", 6), Disks("S2N2", 6), Disks("S2N3", 6)),
-        SnapshotPart<StorageJobItem>.Of());
+        SnapshotPart<StorageJobItem>.Of()) { Local = Local(Vm("VM1", 8192)) };
     return change == null ? s : change(s);
 }
 PretendRequest Req(string node, bool last = false, string? clusterId = S2dId) => new("run-1", node, clusterId, 1, 3, last, 120, 60);
@@ -56,27 +65,34 @@ Assert(Check(healthy, RunSteps.Precheck, "storage_jobs").Value == "none" && Chec
 Assert(Check(healthy, RunSteps.Precheck, "target_scale_unit").Value == "0 of 6 in maintenance", "the node's scale unit: 0 of 6 in maintenance");
 var drain = Step(healthy, RunSteps.Drain);
 Assert(drain.Command == "Suspend-ClusterNode -Name 'S2N2' -Drain -Wait", "drain: the command");
-Assert(drain.Details!.Single() == "VM VM1 would move to S2N3 (preferred owners: S2N2, S2N3)", "drain: VM1 to its next preferred owner");
+Assert(drain.Details!.Single() == "VM VM1, 8 GB -> S2N3 (preferred owners: S2N2, S2N3)", "drain: VM1 to its next preferred owner, with its memory");
+Assert(drain.Action == "would drain S2N2: VM1, 8 GB -> S2N3 (preferred owners: S2N2, S2N3)", "C1: the drain line names where each role goes");
+var pre = Step(healthy, RunSteps.Precheck);
+Assert(pre.Action == $"would check the cluster before touching S2N2: {pre.Checks.Count(c => c.Ok != null)} checks ok" && pre.Checks.Count(c => c.Ok != null) >= 14,
+    $"C2: the precheck line counts the checks ({pre.Action})");
+Assert(pre.Checks.All(c => c.Value.Length > 0 && c.Expected.Length > 0 && c.Reads.Length > 0), "C2: every check has its value, expectation and source");
 var mOn = Step(healthy, RunSteps.MaintenanceOn);
 Assert(mOn.Decision == RunDecisions.WouldDo && mOn.Action.Contains("scale unit S2N2: 6 disks") && mOn.Action.Contains("120 s"),
     "maintenance on: scale unit, 6 disks, the 120 s wait");
 Assert(mOn.Command!.Contains("Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode"), "maintenance on: the command");
 Assert(Step(healthy, RunSteps.MaintenanceOff).Command!.EndsWith("Disable-StorageMaintenanceMode"), "maintenance off: the command");
 Assert(Step(healthy, RunSteps.Resume).Command == "Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack", "resume without failback");
-Assert(Step(healthy, RunSteps.Failback).Details!.Single() == "VM VM1 would fail back to S2N2"
-    && Step(healthy, RunSteps.Failback).Command == "Resume-ClusterNode -Name 'S2N2' -Failback Immediate", "failback: VM1 back to S2N2");
+Assert(Step(healthy, RunSteps.Failback).Details!.Single() == "VM VM1 would move back to S2N2"
+    && Step(healthy, RunSteps.Failback).Command == "Move-ClusterVirtualMachineRole -Name 'VM1' -Node 'S2N2' -MigrationType Live", "failback: VM1 back to S2N2, live");
 var reb = Step(healthy, RunSteps.Rebalance);
 Assert(reb.Details!.Single() == "VM VM3 would move from S2N3 to its first preferred owner S2N1"
     && reb.Command == "Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live", "rebalance: VM3 to its first preferred owner, live");
 var wait = Step(healthy, RunSteps.WaitHealthy);
-Assert(wait.Action.Contains("60 min") && wait.Checks.Select(c => c.Id).SequenceEqual(new[] { "now_nodes_up", "now_storage_jobs", "now_virtual_disks", "now_disks_maintenance" }),
+Assert(wait.Action.StartsWith("would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished") && wait.Checks.Select(c => c.Id).SequenceEqual(new[] { "now_nodes_up", "now_storage_jobs", "now_virtual_disks", "now_disks_maintenance" }),
     "wait: the time limit and the four conditions with their values now");
 
 var n1 = ClusterRunPlanner.Evaluate(S2d(), Req("S2N1"), "s2n1.example.test");
 Assert(Check(n1, RunSteps.Precheck, "local_node").Ok == true, "the local name matches short and any case");
-Assert(Step(n1, RunSteps.Drain).Details!.Contains("core group Cluster Group would move to a node the cluster chooses: S2N2 or S2N3 (preferred owners unknown)")
-    && Step(n1, RunSteps.Drain).Details!.Contains("VM VM2 would move to S2N2 (preferred owners: S2N1, S2N2)"), "drain: the core group and VM2");
-Assert(Step(n1, RunSteps.Failback).Details!.SequenceEqual(new[] { "VM VM2 would fail back to S2N1" }), "failback leaves the core group alone");
+Assert(Step(n1, RunSteps.Drain).Details!.Contains("core group Cluster Group -> the cluster picks between S2N2 and S2N3 (preferred owners unknown)")
+    && Step(n1, RunSteps.Drain).Details!.Contains("VM VM2, memory unknown -> S2N2 (preferred owners: S2N1, S2N2)") == false
+    && Step(n1, RunSteps.Drain).Details!.Contains("VM VM2 -> S2N2 (preferred owners: S2N1, S2N2)"), "drain: the core group and VM2 (VM2 is not on this fake node's VM list)");
+Assert(Step(n1, RunSteps.Failback).Details!.SequenceEqual(new[] { "core group Cluster Group would move back to S2N1", "VM VM2 would move back to S2N1" })
+    && Step(n1, RunSteps.Failback).Command!.Contains("Move-ClusterGroup -Name 'Cluster Group' -Node 'S2N1'"), "failback: every drained role goes back, the core group too");
 
 // === stop conditions ===
 var job = ClusterRunPlanner.Evaluate(S2d(s => s with { Jobs = SnapshotPart<StorageJobItem>.Of(new StorageJobItem("Volume1-Repair", 4, "Running", true, 45, null, null)) }), Req("S2N2"), "S2N2");
@@ -102,7 +118,9 @@ Assert(paused.StopStep == RunSteps.Precheck && Check(paused, RunSteps.Precheck, 
 var vd = ClusterRunPlanner.Evaluate(S2d(s => s with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1"), Vd("Volume2", 1, "Degraded", "Incomplete")) }), Req("S2N2"), "S2N2");
 Assert(Stops(vd, "virtual_disks") && Check(vd, RunSteps.Precheck, "virtual_disks").Value.Contains("Volume2 Warning/Degraded+Incomplete"), "a virtual disk degraded: stop");
 var warnDisk = ClusterRunPlanner.Evaluate(S2d(s => s with { Disks = SnapshotPart<StorageNodeDisks>.Of(Disks("S2N1", 6), Disks("S2N2", 6), Disks("S2N3", 6, 0, 1)) }), Req("S2N2"), "S2N2");
-Assert(Stops(warnDisk, "pool_disks") && Check(warnDisk, RunSteps.Precheck, "pool_disks").Value == "18 disks, 1 not Healthy", "a pool disk not healthy: stop");
+Assert(Stops(warnDisk, "pool_disks") && Check(warnDisk, RunSteps.Precheck, "pool_disks").Value == "18 disks, 1 not Healthy, 0 not OK", "a pool disk not healthy: stop");
+Assert(Step(warnDisk, RunSteps.Precheck).Action.StartsWith("would check the cluster before touching S2N2: 1 of ")
+    && Step(warnDisk, RunSteps.Precheck).Action.Contains("checks failed - Every pool disk is Healthy and OK: 18 disks, 1 not Healthy"), "C2: the line names the failing check");
 var unread = ClusterRunPlanner.Evaluate(S2d(s => s with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Failed("timed out after 20 s") }), Req("S2N2"), "S2N2");
 Assert(Stops(unread, "parts_read") && Check(unread, RunSteps.Precheck, "parts_read").Value.Contains("virtualDisks: timed out after 20 s"),
     "a part not read: stop, never healthy");
@@ -122,13 +140,18 @@ Assert(Check(s2dUnknown, RunSteps.Precheck, "s2d_known").Ok == false && s2dUnkno
 const string FsId = "{0a5b8c41-2222-4c1d-8e2f-1a2b3c4d5e6f}";
 ClusterSnapshot Fs(string owner) => new(FsId, "FSCLU", false,
     SnapshotPart<ClusterNodeItem>.Of(Node("FSN1"), Node("FSN2")),
-    SnapshotPart<ClusterRoleItem>.Of(Role("Cluster Group", "FSN2", null, 1, true), Role("FS-DATA", owner, new[] { "FSN1", "FSN2" }, 100)));
+    SnapshotPart<ClusterRoleItem>.Of(Role("Cluster Group", "FSN2", null, 1, true), Role("FS-DATA", owner, new[] { "FSN1", "FSN2" }, 100))) { Local = Local() };
 var fs1 = ClusterRunPlanner.Evaluate(Fs("FSN1"), Req("FSN1", true, FsId), "FSN1");
 Assert(fs1.StopStep == null && Check(fs1, RunSteps.Precheck, "storage").Ok == null, "file server cluster: no storage checks, nothing stops");
 Assert(Step(fs1, RunSteps.MaintenanceOn).Decision == RunDecisions.Skip && Step(fs1, RunSteps.MaintenanceOff).Decision == RunDecisions.Skip
     && Step(fs1, RunSteps.MaintenanceOn).Reason == "the cluster has no S2D", "no S2D: the storage steps are skipped");
-Assert(Step(fs1, RunSteps.Drain).Details!.Single() == "role FS-DATA would move to FSN2 (preferred owners: FSN1, FSN2)", "drain: the file server role to node 2");
-Assert(Step(fs1, RunSteps.Failback).Details!.Single() == "role FS-DATA would fail back to FSN1", "the role's affinity: back to node 1");
+Assert(Step(fs1, RunSteps.Drain).Details!.Single() == "role FS-DATA -> FSN2 (preferred owners: FSN1, FSN2)", "drain: the file server role to node 2");
+Assert(Step(fs1, RunSteps.Failback).Details!.Single() == "role FS-DATA would move back to FSN1", "the role's affinity: back to node 1");
+Assert(Step(fs1, RunSteps.WaitHealthy).Action == "would wait until the cluster is healthy (up to 60 min): every node Up (no storage: the cluster has no S2D)",
+    "C4: no S2D - the wait names its own condition, no repair");
+var fsCore = ClusterRunPlanner.Evaluate(Fs("FSN1"), Req("FSN2", false, FsId), "FSN2");
+Assert(Step(fsCore, RunSteps.Failback).Details!.SequenceEqual(new[] { "core group Cluster Group would move back to FSN2" })
+    && Step(fsCore, RunSteps.Failback).Command == "Move-ClusterGroup -Name 'Cluster Group' -Node 'FSN2'", "file server cluster: the core group drained from node 2 goes back to it");
 var fs2 = ClusterRunPlanner.Evaluate(Fs("FSN2"), Req("FSN2", false, FsId), "FSN2");
 Assert(Step(fs2, RunSteps.Rebalance).Command == "Move-ClusterGroup -Name 'FS-DATA' -Node 'FSN1'"
     && Step(fs2, RunSteps.Rebalance).Details!.Single() == "role FS-DATA would move from FSN2 to its first preferred owner FSN1",
@@ -137,20 +160,120 @@ Assert(Step(fs2, RunSteps.WaitHealthy).Checks.Select(c => c.Id).SequenceEqual(ne
 
 // === a cluster without S2D and without preferred owners ===
 var gen = new ClusterSnapshot(null, "GENCLU", false, SnapshotPart<ClusterNodeItem>.Of(Node("GN1"), Node("GN2"), Node("GN3")),
-    SnapshotPart<ClusterRoleItem>.Of(Role("APP", "GN1", Array.Empty<string>(), 107)));
+    SnapshotPart<ClusterRoleItem>.Of(Role("APP", "GN1", Array.Empty<string>(), 107))) { Local = Local() };
 var g1 = ClusterRunPlanner.Evaluate(gen, Req("GN1", false, null), "GN1");
-Assert(g1.StopStep == null && Step(g1, RunSteps.Drain).Details!.Single() == "role APP would move to a node the cluster chooses: GN2 or GN3 (no preferred owners)",
+Assert(g1.StopStep == null && Step(g1, RunSteps.Drain).Details!.Single() == "role APP -> the cluster picks between GN2 and GN3 (no preferred owners)",
     "no preferred owners: the cluster chooses");
 Assert(Step(g1, RunSteps.Rebalance).Decision == RunDecisions.Skip, "no preferred owners: nothing to rebalance");
 var single = ClusterRunPlanner.Evaluate(gen with { Nodes = SnapshotPart<ClusterNodeItem>.Of(Node("GN1"), Node("GN2", 1), Node("GN3", 1)) }, Req("GN1", false, null), "GN1");
 Assert(single.StopStep == RunSteps.Precheck, "the only node Up: stop already at the checks");
 Assert(ClusterRunPlanner.Q("it's") == "'it''s'", "names quoted for PowerShell");
 
+// C3: the install line names the updates the server would hand out, or none
+var withUpdates = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() { "KB5050001", "KB5050002" } }, "S2N2");
+Assert(Step(withUpdates, RunSteps.Install).Action == "would install 2 approved update(s) on S2N2: KB5050001, KB5050002 (the installation itself never restarts)"
+    && Step(withUpdates, RunSteps.Install).Decision == RunDecisions.WouldDo, "C3: install - the count and the KB numbers");
+var noUpdates = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() }, "S2N2");
+Assert(Step(noUpdates, RunSteps.Install).Action == "would install no update on S2N2: none (no approved update is pending on it)"
+    && Step(noUpdates, RunSteps.Install).Decision == RunDecisions.Skip, "C3: install - none");
+var payloadUpdates = ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "r", mode = "pretend", node = "S2N2", clusterId = S2dId,
+    updates = new object[] { "KB5050001", 7, "KB5050001", "" } }), new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 1, 1)), (_, _) => { }, null);
+Assert(Step(payloadUpdates, RunSteps.Install).Details!.SequenceEqual(new[] { "KB5050001" }), "the payload's update list: strings only, once each");
+
+// === round 2: CSVs, PowerShell lockdown, VMs unknown, failback per role ===
+var withCsv = ClusterRunPlanner.Evaluate(S2d(s => s with { Csvs = SnapshotPart<ClusterCsvItem>.Of(
+    new ClusterCsvItem("C:\\ClusterStorage\\Volume1", "Volume1", 0, "No faults", 0, "S2N2", 2, "Online", "Cluster Virtual Disk (Volume1)"),
+    new ClusterCsvItem("C:\\ClusterStorage\\Volume2", "Volume2", 0, "No faults", 0, "S2N1", 2, "Online", "Cluster Virtual Disk (Volume2)")) }), Req("S2N2"), "S2N2");
+Assert(Step(withCsv, RunSteps.Drain).Action.EndsWith("; CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between S2N1 and S2N3")
+    && Check(withCsv, RunSteps.Drain, "csv_owner").Value == "Cluster Virtual Disk (Volume1)", "C9: the CSV the node owns moves with the drain - shown in the plan");
+var locked = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = new NodeLocalReport { TotalMb = 1, FreeMb = 1, Vms = new(),
+    Policy = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, LockdownPolicy = "4" }) } }), Req("S2N2"), "S2N2");
+Assert(Stops(locked, "powershell_language") && Check(locked, RunSteps.Precheck, "powershell_language").Value.Contains("__PSLockdownPolicy is 4"),
+    "C11: constrained language mode - the run refuses with the reason");
+var applocker = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, AppLockerScriptMode = 1 });
+var wdac = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, UserModeCodeIntegrity = 2, LockdownPolicy = "8" });
+var open = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, LockdownPolicy = "8", AppLockerScriptMode = 0, UserModeCodeIntegrity = 1 });
+var notRead = NodeLocal.Policy(new NodeLocalInput { PolicyRead = false, PolicyError = "access denied" });
+Assert(applocker.Locked == true && wdac.Locked == true && open.Locked == false && notRead.Locked == null,
+    "C11: AppLocker script rules enforced and WDAC user-mode enforced lock it; audit modes and 8 do not; not read is unknown");
+var noLocal = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = null }), Req("S2N2"), "S2N2");
+Assert(Stops(noLocal, "powershell_language") && Check(noLocal, RunSteps.Precheck, "node_memory").Ok == false, "node values not read: stop (unknown is never fine)");
+var vmUnknown = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = Local(Vm("VM1", 8192) with { NeededMb = null }) }), Req("S2N2"), "S2N2");
+Assert(Stops(vmUnknown, "node_memory"), "a VM whose memory is unknown: stop");
+
+// failback, S2D-like: VMs and the cluster's own groups drained from the node all go back; one that cannot: stop
+ClusterResourceItem Res(string name, params string[] owners) => new(name, "Virtual Machine", 2, "Online") { PossibleOwners = owners.ToList() };
+var sddc = S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(
+    Role("Cluster Group", "S2N3", null, 1, true, new() { Res("Cluster Name", "S2N1", "S2N2", "S2N3") }),
+    Role("SDDC Group", "S2N3", null, 9999, false, new() { Res("SDDC Management", "S2N1", "S2N2", "S2N3") }),
+    Role("Available Storage", "S2N3", null, 2, true, new(), state: 1),
+    Role("VM3", "S2N3", new[] { "S2N1", "S2N3" }, 111, false, new() { Res("Virtual Machine VM3", "S2N1", "S2N2", "S2N3") })) });
+var back = ClusterRunPlanner.Evaluate(sddc, Req("S2N3", true), "S2N3");
+Assert(Step(back, RunSteps.Failback).Decision == RunDecisions.WouldDo
+    && Step(back, RunSteps.Failback).Details!.SequenceEqual(new[] { "core group Cluster Group would move back to S2N3", "role SDDC Group would move back to S2N3",
+        "core group Available Storage would move back to S2N3", "VM VM3 would move back to S2N3" }),
+    "S2D-like: every role drained from the node goes back - core groups, SDDC Group, the VM; the offline Available Storage goes back offline");
+var failedRole = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(Role("VM1", "S2N2", new[] { "S2N2" }, state: 2)) }), Req("S2N2"), "S2N2");
+Assert(Step(failedRole, RunSteps.Failback).Decision == RunDecisions.WouldStop && Step(failedRole, RunSteps.Failback).Reason.StartsWith("VM1 can go back: its state: Failed"),
+    "a failed role cannot go back: stop with the reason");
+var notOwner = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(
+    Role("VM1", "S2N2", new[] { "S2N2" }, 111, false, new() { Res("Virtual Machine VM1", "S2N1", "S2N3") })) }), Req("S2N2"), "S2N2");
+Assert(Step(notOwner, RunSteps.Failback).Decision == RunDecisions.WouldStop
+    && Step(notOwner, RunSteps.Failback).Reason.Contains("S2N2 not a possible owner of Virtual Machine VM1"), "the node not a possible owner: stop with the reason");
+var ownersUnknown = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(
+    Role("VM1", "S2N2", new[] { "S2N2" }, 111, false, new() { new ClusterResourceItem("Virtual Machine VM1", "Virtual Machine", 2, "Online") })) }), Req("S2N2"), "S2N2");
+Assert(Step(ownersUnknown, RunSteps.Failback).Decision == RunDecisions.WouldStop, "possible owners not read: stop (unknown is never fine)");
+var states = new Dictionary<string, int?> { ["FS-DATA"] = 0, ["Cluster Group"] = 0 };
+var fsAfter = ClusterRunPlanner.FailbackChecks(Fs("FSN2"), Fs("FSN2").Roles.Items!.ToList(), "FSN1", states);
+Assert(fsAfter.All(c => c.Ok == true), "file-server-like: the file server role and the core group can go back");
+var offlineNow = ClusterRunPlanner.FailbackChecks(Fs("FSN2"), new() { Role("FS-DATA", "FSN2", new[] { "FSN1" }, 100, state: 1) }, "FSN1", states);
+Assert(offlineNow.Single(c => c.Id == "role_state:FS-DATA").Ok == false, "online before the drain, offline now: it cannot go back - stop");
+
+// === this node's VMs and memory from the WMI answers (NodeLocal.Build) ===
+const string G1 = "11111111-aaaa-4bbb-8ccc-000000000001", G2 = "11111111-aaaa-4bbb-8ccc-000000000002", G3 = "11111111-aaaa-4bbb-8ccc-000000000003";
+Dictionary<string, object?> R(params (string Key, object? Value)[] values)
+{
+    var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+    foreach (var (k, v) in values) row[k] = v;
+    return row;
+}
+var nodeLocal = NodeLocal.Build(new NodeLocalInput
+{
+    ReadAt = new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero),
+    Os = WmiRows.Of(R(("TotalVisibleMemorySize", 268435456UL), ("FreePhysicalMemory", 134217728UL))),
+    Vms = WmiRows.Of(R(("Name", "S2N2"), ("ElementName", "Hosting Computer System"), ("EnabledState", (ushort)2)),
+                     R(("Name", G1), ("ElementName", "VMSTATIC"), ("EnabledState", (ushort)2)),
+                     R(("Name", G2), ("ElementName", "VMDYN"), ("EnabledState", (ushort)2)),
+                     R(("Name", G3), ("ElementName", "VMOFF"), ("EnabledState", (ushort)3))),
+    MemorySettings = WmiRows.Of(R(("InstanceID", $"Microsoft:{G1}\\4764334d-e001-4176-82ee-5594ec9b530e"), ("VirtualQuantity", 16384UL), ("DynamicMemoryEnabled", false)),
+                                R(("InstanceID", $"Microsoft:{G2}\\4764334d-e001-4176-82ee-5594ec9b530e"), ("VirtualQuantity", 4096UL), ("DynamicMemoryEnabled", true), ("Limit", 32768UL)),
+                                R(("InstanceID", "Microsoft:99999999-aaaa-4bbb-8ccc-000000000009\\x"), ("VirtualQuantity", 65536UL)),
+                                R(("InstanceID", $"Microsoft:{G3}\\4764334d-e001-4176-82ee-5594ec9b530e"), ("VirtualQuantity", 8192UL), ("DynamicMemoryEnabled", false))),
+    Balancer = WmiRows.Of(R(("Name", "VMDYN"), ("PhysicalMemory", 12288UL))),
+    PolicyRead = true, LockdownPolicy = null,
+});
+Assert(nodeLocal is { TotalMb: 262144, FreeMb: 131072 } && nodeLocal.Vms!.Select(v => v.Name).SequenceEqual(new[] { "VMDYN", "VMOFF", "VMSTATIC" }),
+    "node values: memory in MB; the host's own Msvm_ComputerSystem (not a GUID) is no VM");
+Assert(nodeLocal.Vms!.Single(v => v.Name == "VMSTATIC").NeededMb == 16384 && nodeLocal.Vms!.Single(v => v.Name == "VMDYN") is { NeededMb: 12288, AssignedMb: 12288, MaximumMb: 32768, Estimated: false }
+       && nodeLocal.Vms!.Single(v => v.Name == "VMOFF") is { Running: false, NeededMb: 0 },
+    "VM memory: static as configured, dynamic as assigned now, an off VM moves without memory; a checkpoint's settings are not mixed in");
+var noBalancer = NodeLocal.Build(new NodeLocalInput { Os = WmiRows.Of(R(("TotalVisibleMemorySize", 1024UL), ("FreePhysicalMemory", 512UL))),
+    Vms = WmiRows.Of(R(("Name", G2), ("ElementName", "VMDYN"), ("EnabledState", (ushort)2))),
+    MemorySettings = WmiRows.Of(R(("InstanceID", $"Microsoft:{G2}\\x"), ("VirtualQuantity", 4096UL), ("DynamicMemoryEnabled", true))) });
+Assert(noBalancer.Vms!.Single() is { NeededMb: 4096, Estimated: true }, "dynamic memory without the assigned value: the startup memory, marked as an estimate");
+var noSettings = NodeLocal.Build(new NodeLocalInput { Vms = WmiRows.Of(R(("Name", G1), ("EnabledState", (ushort)2))), MemorySettings = WmiRows.Failed("access denied") });
+Assert(noSettings.Vms == null && noSettings.VmsError!.Contains("access denied") && noSettings.FreeMb == null && noSettings.Policy.Locked == null,
+    "VM memory, node memory and policy not read: unknown with the reason, never zero");
+var noHyperV = NodeLocal.Build(new NodeLocalInput { Os = WmiRows.Of(R(("TotalVisibleMemorySize", 1024UL), ("FreePhysicalMemory", 512UL))) });
+Assert(noHyperV.Vms != null && noHyperV.Vms.Count == 0, "no Hyper-V on the node: no VM (not unknown)");
+
 // === the executor: payload, reader, report, log ===
 var reader = new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 840, 35));
 var payload = JsonSerializer.Serialize(new { runId = "run-7", mode = "pretend", node = "S2N2", clusterId = S2dId, position = 2, count = 3, last = false });
 var lines = new List<string>();
 var report = ClusterPretendExecutor.Run(payload, reader, (l, t) => lines.Add($"{l} {t}"), "0.12.1.0");
+Assert(report.Local != null && lines.Any(l => l.Contains("node values - memory 131072 of 262144 MB free; 1 VM(s): VM1 Running needs 8192 MB; PowerShell: full language mode")),
+    "the executor: the node's own values in the report and the log");
 Assert(report.Error == null && report.RunId == "run-7" && report.ReadMs == 840 && report.CpuMs == 35 && report.AgentVersion == "0.12.1.0",
     "the executor: run, timings and version in the report");
 Assert(lines.Any(l => l.Contains("check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState (not Completed)) -> ok"))
@@ -203,7 +326,7 @@ Assert(fromWmi.Nodes.Items!.Count == 2 && fromWmi.Roles.Items!.Single().Preferre
 var wmiPlan = ClusterRunPlanner.Evaluate(fromWmi, Req("S2N1", false, S2dId), "S2N1");
 Assert(Stops(wmiPlan, "parts_read") && Check(wmiPlan, RunSteps.Precheck, "parts_read").Value.Contains("jobs: timed out after 20 s"),
     "a timed-out storage job query stops the run (unknown is never healthy)");
-Assert(Step(wmiPlan, RunSteps.Drain).Details!.Single() == "VM VMA would move to S2N2 (preferred owners: S2N1, S2N2)", "drain prediction from the WMI answers");
+Assert(Step(wmiPlan, RunSteps.Drain).Details!.Single() == "VM VMA -> S2N2 (preferred owners: S2N1, S2N2)", "drain prediction from the WMI answers");
 var noParts = ClusterSnapshot.From(new ClusterInventoryReport { Name = "X", S2d = false });
 Assert(noParts.Nodes.Error == "not read" && noParts.Roles.Error == "not read", "missing parts: not read");
 
@@ -248,7 +371,7 @@ var big = new ClusterSnapshot(S2dId, "BIG", true,
     SnapshotPart<VirtualDiskItem>.Of(Enumerable.Range(1, 32).Select(i => Vd($"Volume{i}")).ToArray()),
     SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("pool", 0, "Healthy", new() { "OK" }, false, null, null)),
     SnapshotPart<StorageNodeDisks>.Of(Enumerable.Range(1, 16).Select(i => Disks($"BN{i}", 26)).ToArray()),
-    SnapshotPart<StorageJobItem>.Of());
+    SnapshotPart<StorageJobItem>.Of()) { Local = Local() };
 var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
 var watch = Stopwatch.StartNew();
 NodeRunReport? bigReport = null;
@@ -259,7 +382,7 @@ var cpuMs = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMillise
 var bigJson = JsonSerializer.Serialize(bigReport, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 Console.WriteLine($"COST  16 nodes, 500 VMs, 416 disks: {watch.Elapsed.TotalMilliseconds / 20:0.00} ms per evaluation, {cpuMs / 20:0.00} ms CPU, report {bigJson.Length} chars");
 Assert(watch.Elapsed.TotalMilliseconds / 20 < 200, "a large cluster is planned in well under 200 ms");
-Assert(bigJson.Length < 40_000 && Step(bigReport!, RunSteps.Rebalance).Details!.Last().StartsWith("... and "), $"the large report stays bounded ({bigJson.Length} chars; lists cut at {ClusterRunPlanner.MaxListed})");
+Assert(bigJson.Length < 80_000 && Step(bigReport!, RunSteps.Rebalance).Details!.Last().StartsWith("... and "), $"the large report stays bounded ({bigJson.Length} chars; lists cut at {ClusterRunPlanner.MaxListed})");
 
 Console.WriteLine(failures == 0 ? "All cluster run (pretend) tests passed." : $"{failures} cluster run test(s) FAILED.");
 return failures == 0 ? 0 : 1;

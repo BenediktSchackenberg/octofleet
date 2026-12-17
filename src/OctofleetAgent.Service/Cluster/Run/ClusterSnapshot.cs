@@ -21,8 +21,12 @@ public sealed record ClusterSnapshot(
     SnapshotPart<VirtualDiskItem>? VirtualDisks = null,
     SnapshotPart<StoragePoolItem>? Pools = null,
     SnapshotPart<StorageNodeDisks>? Disks = null,
-    SnapshotPart<StorageJobItem>? Jobs = null)
+    SnapshotPart<StorageJobItem>? Jobs = null,
+    SnapshotPart<ClusterCsvItem>? Csvs = null)
 {
+    /// <summary>This node's own values (memory, VMs, PowerShell lockdown); null: not read</summary>
+    public NodeLocalReport? Local { get; init; }
+
     /// <summary>Query time per part (ms), as the inventory read measured it</summary>
     public Dictionary<string, long> PartMs { get; init; } = new();
 
@@ -42,7 +46,7 @@ public sealed record ClusterSnapshot(
         return new ClusterSnapshot(report.Id, report.Name, report.S2d,
             Part<ClusterNodeItem>("nodes", false)!, Part<ClusterRoleItem>("roles", false)!,
             Part<VirtualDiskItem>("virtualDisks", true), Part<StoragePoolItem>("pools", true),
-            Part<StorageNodeDisks>("disks", true), Part<StorageJobItem>("jobs", true))
+            Part<StorageNodeDisks>("disks", true), Part<StorageJobItem>("jobs", true), Part<ClusterCsvItem>("csvs", true))
         {
             PartMs = report.Parts.ToDictionary(p => p.Key, p => p.Value.Ms),
         };

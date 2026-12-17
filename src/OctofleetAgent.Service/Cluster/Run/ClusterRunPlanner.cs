@@ -36,7 +36,7 @@ public static class ClusterRunPlanner
             Precheck(snapshot, request, localName),
             Drain(snapshot, request.Node),
             MaintenanceOn(snapshot, request),
-            Install(request.Node),
+            Install(request.Node, request.Updates),
             Restart(snapshot, request.Node),
             MaintenanceOff(snapshot, request.Node),
             Resume(request.Node),
@@ -126,11 +126,39 @@ public static class ClusterRunPlanner
         else if (s.S2d == false)
             checks.Add(new RunCheck("storage", "Storage checks", "MSCluster_Cluster.S2DEnabled", "0 (no S2D)",
                 "skipped without S2D", null));
+        LocalChecks(s, checks);
+        return CheckStep(RunSteps.Precheck, $"would check the cluster before touching {node}", checks);
+    }
 
-        var failed = checks.FirstOrDefault(c => c.Ok == false);
-        return new RunStepReport(RunSteps.Precheck, $"would check the cluster before touching {node}", null, checks,
-            failed == null ? RunDecisions.WouldDo : RunDecisions.WouldStop,
-            failed == null ? "every check passed" : $"{failed.Label}: {failed.Value} (expected {failed.Expected})");
+    /// <summary>A step made of checks only: its line says how many passed, or which failed (with value and expectation)</summary>
+    public static RunStepReport CheckStep(string step, string what, List<RunCheck> checks)
+    {
+        var verdicts = checks.Where(c => c.Ok != null).ToList();
+        var failed = verdicts.Where(c => c.Ok == false).ToList();
+        var line = failed.Count == 0
+            ? $"{what}: {verdicts.Count} checks ok"
+            : $"{what}: {failed.Count} of {verdicts.Count} checks failed - " + string.Join("; ", failed.Select(f => $"{f.Label}: {f.Value} (expected {f.Expected})"));
+        return new RunStepReport(step, line, null, checks, failed.Count == 0 ? RunDecisions.WouldDo : RunDecisions.WouldStop,
+            failed.Count == 0 ? "every check passed" : $"{failed[0].Label}: {failed[0].Value} (expected {failed[0].Expected})");
+    }
+
+    /// <summary>This node's own values: PowerShell runs the run's commands in full language mode, and the VMs and memory
+    /// were read (the server checks with them that the other nodes can take the VMs). Unknown is never fine.</summary>
+    public static void LocalChecks(ClusterSnapshot s, List<RunCheck> checks)
+    {
+        var local = s.Local;
+        var policy = local?.Policy;
+        checks.Add(new RunCheck("powershell_language", "PowerShell runs the run's commands in full language mode",
+            "registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement",
+            policy == null ? "not read" : policy.Reason, "no lockdown (constrained language mode refuses the run)", policy?.Locked == false));
+        var vms = local?.Vms;
+        checks.Add(new RunCheck("node_memory", "This node's VMs and memory were read (for the capacity check)",
+            "Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem",
+            local == null ? "not read"
+                : vms == null ? $"VMs not read: {local.VmsError}"
+                : local.FreeMb == null ? $"memory not read: {local.MemoryError}"
+                : $"{vms.Count} VM(s), {vms.Count(v => v.Running)} running, needing {vms.Sum(v => v.NeededMb ?? 0) / 1024.0:0.#} GB; {local.FreeMb / 1024.0:0.#} of {local.TotalMb / 1024.0:0.#} GB free",
+            "read", local?.FreeMb != null && vms != null && vms.All(v => v.NeededMb != null)));
     }
 
     private static void StorageChecks(ClusterSnapshot s, string node, List<RunCheck> checks)
@@ -160,8 +188,9 @@ public static class ClusterRunPlanner
         {
             var groups = s.Disks.Items!;
             var notHealthy = groups.Sum(g => g.Warning + g.Unhealthy + g.UnknownHealth);
-            checks.Add(new RunCheck("pool_disks", "Every pool disk is Healthy", "MSFT_PhysicalDisk.HealthStatus (in the pool)",
-                $"{groups.Sum(g => g.Total)} disks, {notHealthy} not Healthy", "0 not Healthy", notHealthy == 0));
+            var notOk = groups.Sum(g => g.Disks.Count(d => !d.Ok && !d.Maintenance));
+            checks.Add(new RunCheck("pool_disks", "Every pool disk is Healthy and OK", "MSFT_PhysicalDisk.HealthStatus, OperationalStatus (codes, in the pool)",
+                $"{groups.Sum(g => g.Total)} disks, {notHealthy} not Healthy, {notOk} not OK", "0 not Healthy, 0 not OK", notHealthy == 0 && notOk == 0));
             var others = groups.Where(g => !Same(g.Name, node) && g.Maintenance > 0).ToList();
             checks.Add(new RunCheck("other_scale_units", "No other scale unit (node) is in storage maintenance",
                 "MSFT_PhysicalDisk.OperationalStatus In Maintenance Mode, per MSFT_StorageNode",
@@ -193,12 +222,29 @@ public static class ClusterRunPlanner
             others.Count == 0 ? "none" : string.Join(", ", others), "at least one", others.Count > 0));
         checks.Add(new RunCheck("after_drain", $"After the drain: no role is owned by {node}", "MSCluster_ResourceGroup.OwnerNode",
             "checked after the drain", $"no role on {node}", null));
-        foreach (var role in owned)
-            details.Add($"{Kind(role)} {role.Name} would move to {Destination(s, role, node)}");
+        var vms = s.Local?.Vms ?? new List<VmItem>();
+        var moves = owned.Select(role =>
+        {
+            var vm = role.Type == VmGroupType ? vms.FirstOrDefault(v => string.Equals(v.Name, role.Name, StringComparison.OrdinalIgnoreCase)) : null;
+            var memory = vm == null ? "" : vm.NeededMb is { } mb ? $", {mb / 1024.0:0.#} GB{(vm.Estimated ? " (startup memory)" : "")}" : ", memory unknown";
+            return $"{role.Name}{memory} -> {Destination(s, role, node)}";
+        }).ToList();
+        foreach (var (role, move) in owned.Zip(moves))
+            details.Add($"{Kind(role)} {move}");
+        // a CSV owned by the node: its ownership moves too (the cluster picks the new owner)
+        var csvs = s.Csvs?.Ok == true ? s.Csvs.Items!.Where(c => Same(c.OwnerNode, node)).ToList() : new();
+        var csvTo = others.Count == 0 ? "no node" : others.Count == 1 ? others[0] : $"the cluster picks between {string.Join(" and ", others)}";
+        foreach (var csv in csvs)
+            details.Add($"CSV {csv.Resource ?? csv.Name} (owned by {node}): its ownership moves -> {csvTo}");
+        checks.Add(new RunCheck("csv_owner", $"CSVs owned by {node} (their ownership moves with the drain)", "MSCluster_ClusterSharedVolume -> its resource's OwnerNode",
+            s.Csvs == null ? "not read" : !s.Csvs.Ok ? $"not read: {s.Csvs.Error}" : csvs.Count == 0 ? "none"
+                : string.Join(", ", csvs.Select(c => c.Resource ?? c.Name)), "-", null));
         var ok = others.Count > 0;
-        return new RunStepReport(RunSteps.Drain,
-            owned.Count == 0 ? $"would drain {node} (pause it): it owns no roles"
-                : $"would drain {node}: {owned.Count} role(s) would move ({string.Join(", ", owned.Select(g => g.Name))})",
+        var line = owned.Count == 0 ? $"would drain {node} (pause it): it owns no roles"
+            : $"would drain {node}: {string.Join("; ", moves.Take(MaxListed))}" + (moves.Count > MaxListed ? $"; and {moves.Count - MaxListed} more" : "");
+        if (csvs.Count > 0)
+            line += $"; CSV ownership {string.Join(", ", csvs.Select(c => c.Resource ?? c.Name))} -> {csvTo}";
+        return new RunStepReport(RunSteps.Drain, line,
             $"Suspend-ClusterNode -Name {Q(node)} -Drain -Wait", checks,
             ok ? RunDecisions.WouldDo : RunDecisions.WouldStop,
             ok ? "the node would be paused and its roles moved" : "no other node is Up to take the roles", details);
@@ -221,7 +267,7 @@ public static class ClusterRunPlanner
         {
             0 => $"no node ({owners}; no other node is Up)",
             1 => $"{up[0]} ({owners}; the only other node Up)",
-            _ => $"a node the cluster chooses: {string.Join(" or ", up)} ({owners})",
+            _ => $"the cluster picks between {string.Join(" and ", up)} ({owners})",
         };
     }
 
@@ -246,9 +292,18 @@ public static class ClusterRunPlanner
             checks, ok ? RunDecisions.WouldDo : RunDecisions.WouldStop, ok ? "the node's disks are known" : "the node's pool disks are unknown");
     }
 
-    public static RunStepReport Install(string node) =>
-        new(RunSteps.Install, $"would install the updates Octofleet has for {node} (inside a maintenance window; the installation itself never restarts)",
-            null, new(), RunDecisions.WouldDo, "updates are handed out by the server");
+    /// <summary>The updates the server would hand the node: approved and pending on it, by KB ID; none: nothing to install</summary>
+    public static RunStepReport Install(string node, List<string>? updates)
+    {
+        if (updates == null)
+            return new(RunSteps.Install, $"would install the approved updates pending on {node} (the server sent no list)",
+                null, new(), RunDecisions.WouldDo, "updates are handed out by the server");
+        if (updates.Count == 0)
+            return new(RunSteps.Install, $"would install no update on {node}: none (no approved update is pending on it)",
+                null, new(), RunDecisions.Skip, "none: no approved update is pending on the node");
+        return new(RunSteps.Install, $"would install {updates.Count} approved update(s) on {node}: {string.Join(", ", updates.Take(20))}{(updates.Count > 20 ? $" and {updates.Count - 20} more" : "")} (the installation itself never restarts)",
+            null, new(), RunDecisions.WouldDo, "approved and pending on the node", updates.Take(MaxListed).ToList());
+    }
 
     public static RunStepReport Restart(ClusterSnapshot s, string node) =>
         new(RunSteps.Restart, $"would restart {node} - only inside a cluster run; the restart guard refuses every other restart",
@@ -291,22 +346,63 @@ public static class ClusterRunPlanner
                     $"{s.Disks.Items!.Sum(g => g.Maintenance)} in maintenance", "0", s.Disks.Items!.Sum(g => g.Maintenance) == 0));
         }
         var what = s.S2d == true
-            ? "no storage job, every virtual disk Healthy, no disk in maintenance, every node Up"
-            : "every node Up";
-        return new RunStepReport(RunSteps.WaitHealthy, $"would wait up to {r.HealthWaitMinutes} min until: {what}", null, checks,
+            ? "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance"
+            : "every node Up (no storage: the cluster has no S2D)";
+        return new RunStepReport(RunSteps.WaitHealthy, $"would wait until the cluster is healthy (up to {r.HealthWaitMinutes} min): {what}", null, checks,
             RunDecisions.WouldDo, "a real run checks these again and again with a pause between, and stops when the time is up");
     }
 
+    /// <summary>Every role the drain would move off the node goes back to it - core groups included (what
+    /// Resume-ClusterNode -Failback Immediate does); a role that was not on the node is never moved. A role that cannot go
+    /// back stops the run: failed, or the node not a possible owner of all its resources (unknown counts as not).</summary>
     public static RunStepReport Failback(ClusterSnapshot s, string node)
     {
-        var owned = s.Roles.Ok ? s.Roles.Items!.Where(g => Same(g.OwnerNode, node) && !g.IsCore).ToList() : new();
-        var details = owned.Select(g => $"{Kind(g)} {g.Name} would fail back to {node}").ToList();
+        var owned = s.Roles.Ok ? s.Roles.Items!.Where(g => Same(g.OwnerNode, node)).ToList() : new();
+        // in the plan the state before the drain is the state now: a role offline now goes back offline (not a stop)
+        var checks = FailbackChecks(s, owned, node, owned.ToDictionary(g => g.Name, g => g.State, StringComparer.OrdinalIgnoreCase));
+        var details = owned.Select(g => $"{Kind(g)} {g.Name} would move back to {node}").ToList();
+        var failed = checks.FirstOrDefault(c => c.Ok == false);
         return new RunStepReport(RunSteps.Failback,
-            owned.Count == 0 ? $"no role to fail back to {node}" : $"would fail back {string.Join(", ", owned.Select(g => g.Name))} to {node}",
-            $"Resume-ClusterNode -Name {Q(node)} -Failback Immediate", new(),
-            owned.Count == 0 ? RunDecisions.Skip : RunDecisions.WouldDo,
-            owned.Count == 0 ? "the node owns no role now" : "the roles drained from the node come back", details);
+            owned.Count == 0 ? $"no role to move back to {node} (it owns none now)"
+                : $"would move back to {node} every role the drain moved: {string.Join(", ", owned.Select(g => g.Name))}",
+            owned.Count == 0 ? null : string.Join("\n", owned.Select(g => MoveCommand(g, node))), checks,
+            !s.Roles.Ok || failed != null ? RunDecisions.WouldStop : owned.Count == 0 ? RunDecisions.Skip : RunDecisions.WouldDo,
+            !s.Roles.Ok ? "the roles were not read" : failed != null ? $"{failed.Label}: {failed.Value} (expected {failed.Expected})"
+                : owned.Count == 0 ? "the node owns no role now" : "each role goes back to the node it was drained from", details);
     }
+
+    /// <summary>Per role that goes back: not Failed, Online unless it was not Online before the drain (stateBefore), and the
+    /// node a possible owner of all its resources</summary>
+    public static List<RunCheck> FailbackChecks(ClusterSnapshot s, List<ClusterRoleItem> roles, string node, IReadOnlyDictionary<string, int?>? stateBefore)
+    {
+        var checks = new List<RunCheck>();
+        foreach (var role in roles)
+        {
+            int? before = null;
+            var hadBefore = stateBefore != null && stateBefore.TryGetValue(role.Name, out before);
+            var expected = hadBefore && before != 0 ? $"not Failed (it was {StateName(before)} before the drain)" : "Online";
+            var stateOk = role.State != 2 && role.State != 4 && (role.State == 0 || (hadBefore && before == role.State));
+            checks.Add(new RunCheck($"role_state:{role.Name}", $"{role.Name} can go back: its state", "MSCluster_ResourceGroup.State",
+                role.StateName, expected, stateOk));
+            var resources = role.Resources;
+            var unknown = resources == null || resources.Any(r => r.PossibleOwners == null);
+            var missing = unknown ? new List<string>() : resources!.Where(r => !r.PossibleOwners!.Any(o => Same(o, node))).Select(r => r.Name).ToList();
+            checks.Add(new RunCheck($"role_owner:{role.Name}", $"{role.Name} can go back: {node} is a possible owner", "MSCluster_ResourceToPossibleOwner",
+                unknown ? "possible owners not read" : missing.Count == 0 ? $"{node} possible owner of all {resources!.Count} resource(s)"
+                    : $"{node} not a possible owner of {string.Join(", ", missing)}", $"{node} possible owner of every resource", !unknown && missing.Count == 0));
+        }
+        return checks;
+    }
+
+    private static string StateName(int? state) => state switch
+    {
+        0 => "Online", 1 => "Offline", 2 => "Failed", 3 => "Partial Online", 4 => "Pending", _ => "Unknown",
+    };
+
+    /// <summary>The move of one role to a node: a VM live, any other role (core groups too) with Move-ClusterGroup</summary>
+    public static string MoveCommand(ClusterRoleItem role, string node) => role.Type == VmGroupType
+        ? $"Move-ClusterVirtualMachineRole -Name {Q(role.Name)} -Node {Q(node)} -MigrationType Live"
+        : $"Move-ClusterGroup -Name {Q(role.Name)} -Node {Q(node)}";
 
     /// <summary>Roles back to their first preferred owner (the manual procedure's rebalance, cluster-wide after each node):
     /// every role that does not run on its first preferred owner moves there when that node is Up (the node of this
@@ -329,9 +425,7 @@ public static class ClusterRunPlanner
                     continue;
                 }
                 details.Add($"{Kind(role)} {role.Name} would move from {role.OwnerNode ?? "-"} to its first preferred owner {first}");
-                commands.Add(role.Type == VmGroupType
-                    ? $"Move-ClusterVirtualMachineRole -Name {Q(role.Name)} -Node {Q(first)} -MigrationType Live"
-                    : $"Move-ClusterGroup -Name {Q(role.Name)} -Node {Q(first)}");
+                commands.Add(MoveCommand(role, first));
             }
         }
         var unknown = !s.Roles.Ok || s.Roles.Items!.Any(g => !g.IsCore && g.PreferredOwners == null);
@@ -364,7 +458,8 @@ public static class ClusterRunPlanner
         role.Type == CauGroupType
         || (role.Resources ?? new()).Any(r => string.Equals(r.Type, CauResourceType, StringComparison.OrdinalIgnoreCase));
 
-    public static bool VirtualDiskOk(VirtualDiskItem v) => v.Health == 0 && v.OperationalStatus.Count == 1 && v.OperationalStatus[0] == "OK";
+    /// <summary>By the codes (VirtualDiskItem.Ok), never by the names</summary>
+    public static bool VirtualDiskOk(VirtualDiskItem v) => v.Ok;
 
     private static string Kind(ClusterRoleItem role) => role.Type == VmGroupType ? "VM" : role.IsCore ? "core group" : "role";
 
