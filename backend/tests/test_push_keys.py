@@ -142,7 +142,7 @@ def test_what_failed_in_words():
 def test_the_api_never_shows_the_private_key():
     row = {"id": ACCOUNT, "name": "push", "kind": "ssh", "username": "octofleet-push", "scope": None, "created_by": "admin",
            "created_at": None, "auth": "key", "public_key": "ssh-ed25519 AAAAC3Example", "previous_public_key": "ssh-ed25519 AAAAC3Old",
-           "key_from": ["192.0.2.10"], "key_created_at": None, "remove_after_install": True, "secret": b"encrypted"}
+           "key_from": ["192.0.2.10"], "key_created_at": None, "remove_after_install": True, "trust_first_use": False, "secret": b"encrypted"}
     out = agentless_discovery.credential_out(row)
     assert "secret" not in out and "encrypted" not in str(out)
     assert out["keyLine"].endswith(f"octofleet-push-{ACCOUNT}") and out["previousKeyLine"].startswith('from="192.0.2.10"')

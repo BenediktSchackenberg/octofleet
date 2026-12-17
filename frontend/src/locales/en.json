@@ -2931,7 +2931,8 @@
     "types": {
       "approval": "Agent approval",
       "remediation_failed": "Remediation",
-      "alert_failed": "Alert not sent"
+      "alert_failed": "Alert not sent",
+      "hostKeyApproval": "Host key approval"
     },
     "repeatedSince": "failing since {time}",
     "showResolved": "Show resolved job failures ({count})",
@@ -4171,7 +4172,9 @@
       "vulnerability_coverage_drop": "Vulnerability coverage dropped",
       "vulnerability_unknown_program": "New program without a vulnerability check",
       "remediation_fix_source_behind": "Auto-Fix: fix source behind",
-      "discovery_certificate_expiring": "AD discovery: trusted certificate expires within 30 days"
+      "discovery_certificate_expiring": "AD discovery: trusted certificate expires within 30 days",
+      "client_push_host_key_waiting": "Client push: an installation waits for a host key approval (and once a day while it waits)",
+      "client_push_host_key_expired": "Client push: an installation expired - host key never approved"
     },
     "status": {
       "sent": "Sent",
@@ -7742,7 +7745,12 @@
       "onTarget": "Copy the fingerprint from the target (console or an existing session), not from this page:",
       "enter": "Fingerprint from the target",
       "mismatch": "Does not match the fingerprint this server received - do not approve.",
-      "approve": "Approve"
+      "approve": "Approve",
+      "testOffer": "The target presented the host key {fingerprint}. Compare it with the target and approve it; the Test then goes on.",
+      "firstUse": "Trust the first host key a target in this account's scope presents (trust on first use)",
+      "firstUseRisk": "Risk: whoever impersonates a host at the first connection gets a root push. Off unless the network path to new hosts is trusted; known_hosts, a host CA or DNSSEC-validated SSHFP are safer.",
+      "firstUseConfirm": "Trust on first use: the first key each new target presents is approved without a check. Whoever impersonates a host at that moment gets the agent installed as root. Turn it on?",
+      "waiting": "{n} installations wait for a host key approval"
     },
     "knownHosts": {
       "title": "Known hosts and host CAs",
@@ -7810,7 +7818,9 @@
         "hand": "{n} approved by hand",
         "imported": "{n} imported",
         "ca": "{n} host CAs",
-        "revoked": "{n} revoked"
+        "revoked": "{n} revoked",
+        "first_use": "{n} on first use",
+        "sshfp": "{n} by SSHFP"
       },
       "mismatchJobs": "{n} jobs stopped by a key mismatch in the last {days} days",
       "line": "{n} trusted host keys",
@@ -7822,7 +7832,9 @@
         "hand": "Approved by hand",
         "imported": "Imported",
         "ca": "Host CA",
-        "revoked": "Revoked"
+        "revoked": "Revoked",
+        "first_use": "Approved automatically (first use)",
+        "sshfp": "SSHFP (DNSSEC)"
       },
       "keyType": "Key type",
       "allKeyTypes": "All key types",
@@ -7905,7 +7917,11 @@
       "failed": "Failed",
       "accessRemoved": "Access removed: the key line is gone from the target",
       "accessNotFound": "Access removal: the key line was not on the target (already removed?)",
-      "accessFailed": "Access was not removed"
+      "accessFailed": "Access was not removed",
+      "steps": {
+        "host_key_expired": "Expired: host key never approved",
+        "host_key_mismatch": "Stopped: host key refused"
+      }
     },
     "installations": "Agent installations",
     "installationsNote": "Every installation started in Fleet -> Discovered or on an address entered here, with its state. The Jobs page lists them too.",

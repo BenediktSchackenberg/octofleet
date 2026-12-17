@@ -36,6 +36,7 @@ async def ensure_schema(pool):
             ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_from text[];
             ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_created_at timestamptz;
             ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS remove_after_install boolean NOT NULL DEFAULT true;
+            ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS trust_first_use boolean NOT NULL DEFAULT false;
             -- an imported key: an existing automation account's private key (with its passphrase, both encrypted)
             ALTER TABLE discovery_credentials ADD COLUMN IF NOT EXISTS key_passphrase bytea;
             DO $$ BEGIN

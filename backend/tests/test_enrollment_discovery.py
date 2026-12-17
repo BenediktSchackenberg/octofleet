@@ -21,9 +21,11 @@ import enrollment_tokens
 import os_eol
 import oui
 import pending_registration
+import push_host_keys
 import push_keys
 import push_scope
 import push_trust
+import push_waiting
 from auth import CurrentUser
 from routers import nodes
 
@@ -55,7 +57,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
         await enrollment_tokens.ensure_schema(pool)
         # the discovery schema steps in main.py's order
         for module in (discovery_status, oui, os_eol, agentless_discovery, discovery_fingerprint, client_push, push_keys,
-                       push_trust, discovery_classify):
+                       push_trust, push_host_keys, push_waiting, discovery_classify):
             await module.ensure_schema(pool)
         raw, digest = enrollment_tokens.issue()
         async with pool.acquire() as conn:

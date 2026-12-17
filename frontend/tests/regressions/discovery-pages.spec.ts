@@ -1151,3 +1151,106 @@ test('a push job shows that access was removed, or why not', async ({ page }) =>
   await expect(page.getByTestId(`push-state-${removed.id}`).getByTestId('push-access')).toHaveText('Access removed: the key line is gone from the target');
   await expect(page.getByTestId(`push-state-${failed.id}`).getByTestId('push-access')).toHaveText(failed.access_error);
 });
+
+test('an account Test that meets an unapproved host key offers the approval dialog, then goes on', async ({ page }) => {
+  const keyAccount = { ...sshAccount, auth: 'key', keyFrom: ['192.0.2.4'], trustFirstUse: false };
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [keyAccount] }));
+  const tests: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${keyAccount.id}/test`), (route) => {
+    tests.push(route.request().postDataJSON());
+    return json(route, tests.length === 1
+      ? { ok: false, error: 'The SSH host key of srv-01.example.com has not been approved yet',
+        hostKey: { target: 'srv-01.example.com', address: '10.0.0.21', fingerprint: 'SHA256:ExampleFingerprint' } }
+      : { ok: true, address: '10.0.0.21', seenFrom: '192.0.2.4', seenFromAllowed: true, fromSet: true });
+  });
+  let approved: unknown = null;
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${keyAccount.id}/approve-host-key`), (route) => {
+    approved = route.request().postDataJSON();
+    return json(route, { approved: true, fingerprint: 'SHA256:ExampleFingerprint' });
+  });
+  await page.goto('/settings/discovery');
+  await page.getByLabel('Test against').fill('srv-01.example.com');
+  await page.getByTestId(`discovery-account-${keyAccount.id}`).getByRole('button', { name: 'Test' }).click();
+  await expect(page.getByTestId('discovery-ssh-test-result')).toContainText('has not been approved yet');
+  const offer = page.getByTestId('discovery-ssh-test-host-key');
+  await expect(offer).toContainText('The target presented the host key SHA256:ExampleFingerprint');
+  await offer.getByTestId('discovery-ssh-test-approve').click();
+  const dialog = page.getByTestId('push-host-key-dialog');
+  await expect(dialog.getByRole('heading')).toHaveText('Approve the SSH host key of srv-01.example.com');
+  // a disabled Approve looks disabled: grey, not a paler blue, and says not-allowed
+  const approve = dialog.getByTestId('push-host-key-approve');
+  await expect(approve).toBeDisabled();
+  await expect(approve).toHaveCSS('cursor', 'not-allowed');
+  const grey = await approve.evaluate((button) => getComputedStyle(button).backgroundColor);
+  await dialog.getByTestId('push-host-key-input').fill('SHA256:ExampleFingerprint');
+  await expect(approve).toBeEnabled();
+  expect(await approve.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe(grey);
+  await approve.click();
+  await expect.poll(() => approved).toEqual({ target: 'srv-01.example.com', fingerprint: 'SHA256:ExampleFingerprint' });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('discovery-ssh-test-result')).toContainText('Linux install: Connection succeeded'); // the Test went on
+  expect(tests).toHaveLength(2);
+  await expect(offer).toHaveCount(0);
+});
+
+test('trust on first use is off by default, says its risk and asks before it goes on', async ({ page }) => {
+  const keyAccount = { ...sshAccount, auth: 'key', keyFrom: ['192.0.2.4'], trustFirstUse: false };
+  let patched: { trustFirstUse?: boolean } | null = null;
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) =>
+    json(route, { credentials: [{ ...keyAccount, trustFirstUse: !!patched?.trustFirstUse }] }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${keyAccount.id}`), (route) => {
+    patched = route.request().postDataJSON();
+    return json(route, { ...keyAccount, trustFirstUse: true });
+  });
+  const confirms: string[] = [];
+  page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
+  await page.goto('/settings/discovery');
+  const setting = page.getByTestId(`discovery-first-use-${keyAccount.id}`);
+  await expect(setting.getByRole('checkbox')).not.toBeChecked();
+  await expect(setting).toContainText('whoever impersonates a host at the first connection gets a root push');
+  await setting.getByRole('checkbox').click(); // it shows the saved state, after the account list was read again
+  await expect.poll(() => patched).toEqual({ trustFirstUse: true });
+  await expect(setting.getByRole('checkbox')).toBeChecked();
+  expect(confirms[0]).toContain('Whoever impersonates a host at that moment gets the agent installed as root');
+});
+
+test('waiting installations: the Discovered row follows its job to the approval, the bell and Tasks lead to the dialog', async ({ page }) => {
+  let stage = 0;
+  const queued = { ...job, status: 'queued', step: 'queued', host_fingerprint: null };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) =>
+    json(route, { rows: [{ ...row, push: stage === 0 ? queued : job }], total: 1 }));
+  await page.route((url) => url.pathname.endsWith('/client-push/waiting'), (route) =>
+    json(route, { count: 2, jobs: [{ id: job.id, target: 'srv-01.example.com', fingerprint: job.host_fingerprint, since: job.updated_at },
+      { id: '00000000-0000-0000-0000-0000000000f9', target: 'srv-02.example.com', fingerprint: 'SHA256:Other', since: job.updated_at }] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await expect(state.getByTestId('push-state-text')).toHaveText('Queued');
+  stage = 1; // the worker read the key: the row says so without a reload of the page
+  await expect(state.getByTestId('push-state-text')).toHaveText('Host key needs approval', { timeout: 15000 });
+  await expect(state).toContainText('SHA256:ExampleFingerprint');
+  await expect(state.getByTestId('push-approve-host-key')).toBeVisible();
+
+  // the bell: one entry, to the oldest job's approval dialog
+  await page.getByRole('button').filter({ has: page.locator('svg.lucide-bell') }).first().click();
+  const entry = page.getByTestId('notifications-host-key-waiting');
+  await expect(entry).toHaveText('2 installations wait for a host key approval');
+  await entry.click();
+  await expect(page).toHaveURL(new RegExp(`/settings/discovery\\?approve=${job.id}#discovery-push$`));
+  await expect(page.getByTestId('push-host-key-dialog')).toBeVisible();
+
+  // Tasks: the same entry
+  await page.goto('/tasks');
+  const task = page.getByRole('link', { name: 'Host key approval' });
+  await expect(task).toHaveAttribute('href', `/settings/discovery?approve=${job.id}#discovery-push`);
+  await expect(page.getByText('srv-01.example.com, srv-02.example.com')).toBeVisible();
+});
+
+test('a job that was never approved reads "Expired: host key never approved"', async ({ page }) => {
+  const expired = { ...job, status: 'failed', step: 'host_key_expired', error: 'Expired: the host key was never approved' };
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [expired] }));
+  await page.goto('/settings/discovery');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await expect(state.getByTestId('push-state-text')).toHaveText('Expired: host key never approved');
+  await expect(state.getByTestId('push-approve-host-key')).toHaveCount(0);
+});

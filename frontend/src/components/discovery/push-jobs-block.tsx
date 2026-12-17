@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -41,6 +42,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
   const { hasPermission } = useAuth();
   const canPush = hasPermission("nodes:push");
   const [jobs, setJobs] = useState<Loaded<Job[]>>(LOADING);
+  // ?approve=<job>: the link of the bell, the Tasks page and an event opens that job's approval dialog
+  const approveId = useSearchParams().get("approve");
   const [ownAccounts, setAccounts] = useState<Account[]>([]);
   const accounts = (pageAccounts ?? ownAccounts).filter((a) => a.kind === "ssh");
   const [accountId, setAccountId] = useState("");
@@ -134,7 +137,7 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
                 <TableCell>{job.transport.toUpperCase()}</TableCell>
                 <TableCell>{formatDateTime(job.created_at)}</TableCell>
                 <TableCell className="max-w-96 whitespace-normal text-xs"><PushState job={job} canPush={canPush} onChanged={reload}
-                  target={job.fqdn || job.hostname || job.ip || undefined} /></TableCell>
+                  target={job.fqdn || job.hostname || job.ip || undefined} openApproval={job.id === approveId} /></TableCell>
               </TableRow>
             ))}
           </TableBody>

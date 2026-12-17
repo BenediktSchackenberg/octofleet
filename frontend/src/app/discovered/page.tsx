@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
-import { PushHistory, PushState, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
+import { PushHistory, PushState, usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
 import { useListVersion } from "@/components/discovery/list-version";
@@ -136,6 +136,8 @@ function DiscoveredList() {
   // an agent registered, a node was deleted, a new device: "The list changed" (a cheap check, not the list)
   const listVersion = useListVersion(reload);
   useEffect(() => { versionLoaded.current = listVersion.loaded; }, [listVersion.loaded]);
+  // a queued install moves on its own (running, waiting for a host key approval ...): the rows follow it
+  usePushPolling((rows.data ?? []).map((row) => row.push), reload);
 
   const readAccounts = () => load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"));
   const loadAccounts = async () => setAccounts((await readAccounts()).data ?? []);

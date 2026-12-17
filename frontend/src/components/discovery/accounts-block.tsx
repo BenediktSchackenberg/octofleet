@@ -13,6 +13,7 @@ import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink } from "./dc-messages";
 import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
+import { HostKeyDialog, approveForTest } from "./host-key-approval";
 import { InstallWaysHint } from "./install-ways";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
@@ -20,7 +21,7 @@ export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text
 
 export type Account = { id: string; name: string; kind: string; username: string; scope: string | null;
   auth?: "key" | "password" | "imported"; keyType?: string; keyFingerprint?: string; scopeMissing?: boolean; keyLine?: string; keyFrom?: string[]; fromInContainer?: string[]; setupCommand?: string; previousKeyLine?: string | null;
-  removeAfterInstall?: boolean };
+  removeAfterInstall?: boolean; trustFirstUse?: boolean };
 
 const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm: "WinRM" }; // i18n-ignore: protocol names
 
@@ -47,6 +48,9 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
   // the address a target saw an SSH test come from ($SSH_CLIENT), offered for a key account's from=
   const [seen, setSeen] = useState<{ account: Account; address: string } | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  // a Test that met a host key not approved yet: the approval dialog, then the Test again
+  const [hostKey, setHostKey] = useState<{ account: Account; target: string; fingerprint: string } | null>(null);
+  const [approvingKey, setApprovingKey] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // a new SSH account: a key Octofleet creates, or an existing automation account's key (imported once)
   const [imported, setImported] = useState(false);
@@ -80,8 +84,9 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
     setTesting(account.id);
     setTestResult(null);
     setSeen(null);
+    setHostKey(null);
     const result = await apiClient.richPost<{ ok: boolean; error?: string; dc?: string; seenFrom?: string;
-      seenFromAllowed?: boolean; fromSet?: boolean }>(
+      seenFromAllowed?: boolean; fromSet?: boolean; hostKey?: { target: string; fingerprint: string } }>(
       `/discovery/credentials/${account.id}/test`, { target: testTarget.trim() || null }, { showErrorToast: false });
     setTesting(null);
     if (!result.ok || !result.data) setTestResult({ ok: false, text: `${account.name}: ${result.error ?? ""}` });
@@ -91,6 +96,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
           + (account.auth === "key" && result.data.seenFrom && result.data.fromSet && result.data.seenFromAllowed
             && !account.fromInContainer?.length ? ` - ${d("key.seenFromMatches", { address: result.data.seenFrom })}` : "") }
       : { ok: false, text: `${account.name}: ${d("testFailed")} - ${result.data.error ?? ""}` });
+    if (result.data?.hostKey) setHostKey({ account, ...result.data.hostKey });
     const address = result.data?.ok ? result.data.seenFrom : undefined;
     if (address && account.auth === "key" && (!account.keyFrom?.length || !result.data?.seenFromAllowed
       || account.fromInContainer?.length)) setSeen({ account, address });
@@ -169,6 +175,19 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
       {testResult && <p role="status" className="mt-2 text-sm" data-testid={`discovery-${newKind}-test-result`}>
         <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText>
         {!testResult.ok && <NoCaDocsLink text={testResult.text} />}</p>}
+      {hostKey && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="discovery-ssh-test-host-key">
+        <span>{d("hostKey.testOffer", { fingerprint: hostKey.fingerprint })}</span>
+        {canImport && <Button size="sm" onClick={() => setApprovingKey(true)} data-testid="discovery-ssh-test-approve">
+          {d("trustHostKey")}</Button>}
+      </div>}
+      {hostKey && approvingKey && <HostKeyDialog id={`test-${hostKey.account.id}`} fingerprint={hostKey.fingerprint}
+        target={hostKey.target} onClose={() => setApprovingKey(false)} approve={async (fingerprint) => {
+          const error = await approveForTest(hostKey.account.id, hostKey.target)(fingerprint);
+          if (error !== null) return error;
+          setApprovingKey(false);
+          await test(hostKey.account); // the Test goes on, now with the approved key
+          return null;
+        }} />}
       {seen && canEdit && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="discovery-ssh-seen-from">
         <span>{d("key.seenFrom", { address: seen.address })}</span>
         <Button size="sm" onClick={() => void applySeen()}>{d("key.useSeen")}</Button>

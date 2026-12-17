@@ -28,7 +28,7 @@ from dependencies import get_db, log_audit, verify_api_key
 router = APIRouter(prefix="/api/v1", tags=["Client push"], dependencies=[Depends(verify_api_key)])
 
 BULK_MAX = 500
-SOURCES = ("hand", "imported", "ca", "revoked")
+SOURCES = ("hand", "first_use", "sshfp", "imported", "ca", "revoked")
 SORTS = {"date": "t.at DESC, t.key", "last_used": "t.last_used_at DESC NULLS LAST, t.at DESC, t.key",
          "host": "lower(t.hosts), t.key"}
 MISMATCH_DAYS = 7
@@ -51,9 +51,11 @@ async def ensure_schema(pool) -> None:
 TRUST = """
     SELECT 'pin:' || k.id AS key, true AS pinned,
            CASE WHEN k.approved_by = 'known_hosts' THEN 'imported' WHEN k.approved_by LIKE 'host CA%' THEN 'ca'
+                WHEN k.approved_by LIKE 'SSHFP%' THEN 'sshfp' WHEN k.approved_by = 'first use' THEN 'first_use'
                 ELSE 'hand' END AS source,
            k.hostname AS hosts, split_part(k.public_key, ' ', 1) AS key_type, k.fingerprint,
-           CASE WHEN k.approved_by = 'known_hosts' OR k.approved_by LIKE 'host CA%' THEN NULL ELSE k.approved_by END AS by,
+           CASE WHEN k.approved_by = 'known_hosts' OR k.approved_by LIKE 'host CA%' OR k.approved_by LIKE 'SSHFP%'
+                     OR k.approved_by = 'first use' THEN NULL ELSE k.approved_by END AS by,
            k.approved_at AS at, k.last_used_at
       FROM client_push_host_keys k
     UNION ALL

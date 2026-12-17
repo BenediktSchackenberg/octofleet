@@ -22,7 +22,9 @@ import enrollment_tokens
 import push_host_keys
 import push_keys
 import push_scope
+import push_sshfp
 import push_trust
+import push_waiting
 from auth import CurrentUser, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 from provisioning_config import server_url
@@ -271,6 +273,42 @@ async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool
     return {"status": "queued"}
 
 
+class TestHostKeyApproval(BaseModel):
+    target: str = Field(min_length=1, max_length=255)
+    fingerprint: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/discovery/credentials/{credential_id}/approve-host-key")
+async def approve_test_host_key(credential_id: UUID, body: TestHostKeyApproval, db: asyncpg.Pool = Depends(get_db),
+                                user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """Approve the host key an account's Test met (the same dialog as a waiting job): the server reads the key again
+    at the address the scope check passes, and pins it only when its fingerprint is exactly the one typed from the
+    target. Test then goes on."""
+    target = body.target.strip()
+    async with db.acquire() as conn:
+        credential = await conn.fetchrow("SELECT kind, scope FROM discovery_credentials WHERE id = $1", credential_id)
+        if not credential or credential["kind"] != "ssh":
+            raise HTTPException(404, "SSH installation account not found")
+        host = await conn.fetchrow("""
+            SELECT ou, fqdn, hostname FROM discovery_hosts
+             WHERE lower(fqdn) = lower($1) OR lower(hostname) = lower($1) OR ip = $1
+             ORDER BY CASE WHEN ou IS NULL THEN 1 ELSE 0 END LIMIT 1
+        """, target)
+        decision = await scope_check(conn, target, credential["scope"], None,
+                                     [host["fqdn"], host["hostname"]] if host else None, host["ou"] if host else None)
+    if decision.error:
+        raise HTTPException(403, decision.error)
+    try:
+        public_key, fingerprint = await asyncio.to_thread(ssh_host_key, decision.address)
+    except Exception:
+        raise HTTPException(502, f"The SSH host key of {target} could not be read") from None
+    if body.fingerprint.strip() != fingerprint:
+        raise HTTPException(400, "Fingerprint mismatch: the host presents another key than the one typed")
+    async with db.acquire() as conn, conn.transaction():
+        await pin_host_key(conn, target, public_key, user.username, user.id, "discovery_credential", str(credential_id))
+    return {"approved": True, "fingerprint": fingerprint}
+
+
 class KnownHostsImport(BaseModel):
     text: str = Field(min_length=1, max_length=8_000_000)
 
@@ -512,7 +550,8 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
                           db: asyncpg.Pool = Depends(get_db),
                           user: CurrentUser = Depends(require_user_permission("settings:write"))):
     async with db.acquire() as conn:
-        credential = await conn.fetchrow("""SELECT kind, username, secret, scope, auth, key_from, key_passphrase
+        credential = await conn.fetchrow("""SELECT kind, username, secret, scope, auth, key_from, key_passphrase,
+                                                   trust_first_use
                                               FROM discovery_credentials WHERE id = $1""", credential_id)
         if not credential:
             raise HTTPException(404, "Credential not found")
@@ -544,9 +583,26 @@ async def test_credential(credential_id: UUID, body: CredentialTest,
             if decision.error:
                 raise HTTPException(403, decision.error)
             address = decision.address
-        trusted = await conn.fetchval("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", target) \
-            if target else None
         certificates = await agentless_discovery.trusted_pem(conn) if credential["kind"] == "ad" else None
+    trusted = None
+    if credential["kind"] == "ssh":
+        # the same decision as an installation job: pinned, known_hosts / host CA, SSHFP (DNSSEC), first use - else
+        # the answer carries the fingerprint received, for the approval dialog, and Test goes on after it
+        try:
+            public_key, fingerprint = await asyncio.to_thread(ssh_host_key, address)
+        except Exception as exc:
+            return {"ok": False, "error": ssh_error_message(exc, target, credential["auth"])}
+        async with db.acquire() as conn:
+            verdict, key, via = await host_key_verdict(conn, target, address, [target, address], public_key,
+                                                       credential["trust_first_use"])
+            if verdict == "mismatch":
+                return {"ok": False, "error": f"The SSH host key of {target} was refused: {via}"}
+            if verdict is None:
+                return {"ok": False, "error": f"The SSH host key of {target} has not been approved yet",
+                        "hostKey": {"target": target, "address": address, "fingerprint": fingerprint}}
+            if via != "pinned":
+                await pin_host_key(conn, target, key, via, user.id, "discovery_credential", str(credential_id))
+            trusted = key
     try:
         login = login_of(dict(credential)) if credential["kind"] == "ssh" \
             else agentless_discovery.cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
@@ -744,11 +800,56 @@ async def checked_in(conn, job):
     """, job["host_id"], job["created_at"], job["enrollment_token_id"])
 
 
+async def pin_host_key(conn, target: str, key: str, via: str, user_id, resource_type: str, resource_id: str) -> None:
+    """Pin `key` for `target` (approved by hand, by an imported line, a host CA, SSHFP or on first use), audited"""
+    await conn.execute("""
+        INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by)
+        VALUES ($1,$2,$3,$4)
+        ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key,
+            fingerprint = EXCLUDED.fingerprint, approved_by = EXCLUDED.approved_by, approved_at = now()
+    """, target, key, host_key_fingerprint(key), via[:200])
+    await log_audit(conn, user_id, "client_push.trust_host_key", resource_type, resource_id,
+                    {"target": target, "fingerprint": host_key_fingerprint(key), "via": via})
+
+
+async def host_key_verdict(conn, target: str, address: str, names: list, public_key: str,
+                           first_use: bool) -> tuple[str | None, str, str | None]:
+    """The host key a target presented, decided in this order (docs/agentless-discovery.md, "Approving host keys"):
+    1. the key pinned for the target ('approved', via "pinned"); a pinned key that an imported entry contradicts or
+       revokes is checked again; a different key than the pinned one stops the job ('mismatch') - unless an
+       imported line or a host CA approves the new key;
+    2. imported known_hosts lines and trusted host CAs;
+    3. SSHFP records, only when the answer is DNSSEC-validated (push_sshfp);
+    4. trust on first use, when the account allows it and nothing is pinned yet ('approved', via "first use");
+    else None: the job waits for an approval by hand."""
+    trusted = await conn.fetchrow("SELECT public_key, approved_by FROM client_push_host_keys WHERE hostname = $1", target)
+    names = [name for name in names if name]
+    contradicted = push_trust.decide(push_trust.for_names(await known_entries(conn), names), public_key) == "mismatch"
+    if trusted and trusted["public_key"] == public_key and not contradicted:
+        return "approved", public_key, "pinned"
+    verdict, key, via = await check_known_hosts(conn, names, public_key, address)
+    if verdict:
+        return verdict, key, via
+    if trusted:
+        how = {"first use": "approved automatically on first use"}.get(trusted["approved_by"] or "", "approved before")
+        return "mismatch", public_key, (f"it does not match the key {how} ({host_key_fingerprint(trusted['public_key'])}). "
+                                        f"If the host was reinstalled, Forget its key under Trusted host keys and push again")
+    sshfp, name = await push_sshfp.check(names, public_key)
+    if sshfp == "approved":
+        return "approved", public_key, f"SSHFP (DNSSEC) {name}"
+    if sshfp == "mismatch":
+        return "mismatch", public_key, f"it does not match the DNSSEC-validated SSHFP records of {name}"
+    if first_use:
+        return "approved", public_key, "first use"
+    return None, public_key, None
+
+
 async def process_job(pool, job_id: UUID):
     async with pool.acquire() as conn:
         job = await conn.fetchrow("""
             SELECT j.*, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ou, h.fqdn, h.hostname, h.ip,
-                   c.username, c.secret, c.scope, c.kind, c.auth, c.remove_after_install, c.key_passphrase
+                   c.username, c.secret, c.scope, c.kind, c.auth, c.remove_after_install, c.key_passphrase,
+                   c.trust_first_use
               FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
               LEFT JOIN discovery_credentials c ON c.id = j.credential_id
              WHERE j.id = $1
@@ -798,39 +899,32 @@ async def process_job(pool, job_id: UUID):
             await retry_job(pool, job_id, "SSH host key could not be read")
             return
         async with pool.acquire() as conn:
-            trusted = await conn.fetchrow("SELECT public_key FROM client_push_host_keys WHERE hostname = $1", job["target"])
-            names = [job["target"], job["fqdn"], job["hostname"], job["ip"], address]
-            # an approved key that an imported entry contradicts (or revokes) is checked again
-            contradicted = push_trust.decide(push_trust.for_names(await known_entries(conn), names), public_key) == "mismatch"
-            if not trusted or trusted["public_key"] != public_key or contradicted:
-                verdict, key, via = await check_known_hosts(conn, names, public_key, address)
-                if verdict == "mismatch":
-                    # what pinning is for: stop, do not retry, do not ask for a click
-                    await conn.execute("""
-                        UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', host_key = $2,
-                            host_fingerprint = $3, error = $4, updated_at = now() WHERE id = $1
-                    """, job_id, key, host_key_fingerprint(key),
-                        f"The SSH host key of {job['target']} was refused: {via}. Check the host before you push to it")
-                    await log_audit(conn, None, "client_push.host_key_refused", "client_push_job", str(job_id),
-                                    {"target": job["target"], "fingerprint": host_key_fingerprint(key), "reason": via})
-                    return
-                if verdict == "approved":
-                    await conn.execute("""
-                        INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by)
-                        VALUES ($1,$2,$3,$4)
-                        ON CONFLICT (hostname) DO UPDATE SET public_key = EXCLUDED.public_key,
-                            fingerprint = EXCLUDED.fingerprint, approved_by = EXCLUDED.approved_by, approved_at = now()
-                    """, job["target"], key, host_key_fingerprint(key), via[:200])
-                    await log_audit(conn, None, "client_push.trust_host_key", "client_push_job", str(job_id),
-                                    {"target": job["target"], "fingerprint": host_key_fingerprint(key), "via": via})
-                    await push_host_keys.mark_used(conn, job["target"], via, key.split(" ", 1)[1])
-                    public_key = key
-                else:
-                    await conn.execute("""
-                        UPDATE client_push_jobs SET status = 'awaiting_host_key', step = 'host_key_approval',
-                            host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
-                    """, job_id, public_key, fingerprint)
-                    return
+            verdict, key, via = await host_key_verdict(conn, job["target"], address,
+                                                       [job["target"], job["fqdn"], job["hostname"], job["ip"], address],
+                                                       public_key, job["trust_first_use"])
+            if verdict == "mismatch":
+                # what pinning is for: stop, do not retry, do not ask for a click
+                await conn.execute("""
+                    UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', host_key = $2,
+                        host_fingerprint = $3, error = $4, updated_at = now() WHERE id = $1
+                """, job_id, key, host_key_fingerprint(key),
+                    f"The SSH host key of {job['target']} was refused: {via}. Check the host before you push to it")
+                await log_audit(conn, None, "client_push.host_key_refused", "client_push_job", str(job_id),
+                                {"target": job["target"], "fingerprint": host_key_fingerprint(key), "reason": via})
+                return
+            if verdict is None:
+                await conn.execute("""
+                    UPDATE client_push_jobs SET status = 'awaiting_host_key', step = 'host_key_approval',
+                        host_key = $2, host_fingerprint = $3, updated_at = now() WHERE id = $1
+                """, job_id, public_key, fingerprint)
+            elif via != "pinned":
+                await pin_host_key(conn, job["target"], key, via, None, "client_push_job", str(job_id))
+            if verdict == "approved":
+                await push_host_keys.mark_used(conn, job["target"], via, key.split(" ", 1)[1])
+                public_key = key
+        if verdict is None:
+            await push_waiting.announce(pool, job_id)  # one event: nobody would know it waits
+            return
     try:
         login = login_of(dict(job))
         if login.auth == "imported":
@@ -905,6 +999,7 @@ async def worker(pool):
     """One concurrent remote install per backend process; all actions are off by default."""
     while True:
         try:
+            await push_waiting.tick(pool)  # expire and remind the jobs that wait for a host key approval
             async with pool.acquire() as conn:
                 await conn.execute("""
                     UPDATE client_push_jobs SET status = 'retry', step = 'retry_after_restart',

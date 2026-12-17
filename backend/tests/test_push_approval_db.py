@@ -1,0 +1,169 @@
+"""How a host key gets approved, against PostgreSQL: trust on first use is off by default (the job waits and one
+event says so), on it pins the first key ("first use", listed and audited) and a later other key stops the job;
+SSHFP approves only with a DNSSEC-validated answer; a waiting job is reminded once a day and expires at its
+deadline; the account Test offers the approval and goes on after it. TEST_DATABASE_URL must permit CREATE DATABASE."""
+import base64
+import hashlib
+import os
+import unittest
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+import asyncpg
+
+import agentless_discovery
+import alert_notify
+import client_push
+import push_host_keys
+import push_keys
+import push_sshfp
+import push_trust
+import push_waiting
+from auth import CurrentUser
+
+
+def key_line() -> str:
+    return push_keys.generate()[1]
+
+
+def sshfp_of(line: str) -> list:
+    return [(4, 2, hashlib.sha256(base64.b64decode(line.split()[1])).digest())]
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
+class Approval(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.admin = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        self.name = "dapproval_" + uuid.uuid4().hex
+        await self.admin.execute(f'CREATE DATABASE "{self.name}"')
+        self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=3)
+        async with self.pool.acquire() as conn:
+            await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
+        for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys, push_waiting):
+            await module.ensure_schema(self.pool)
+        self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
+        self.events = []
+
+        async def trigger(_pool, event, data):
+            self.events.append((event, data))
+        patches = [mock.patch.object(alert_notify, "trigger_alert", trigger),
+                   mock.patch.object(client_push, "ssh_host_key_offer", lambda *_: (None, None, None)),
+                   mock.patch.object(push_sshfp, "query", lambda _name: (False, []))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        push_waiting._next_check = datetime.min.replace(tzinfo=timezone.utc)
+
+    async def asyncTearDown(self):
+        await self.pool.close()
+        await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
+        await self.admin.close()
+
+    async def account(self, first_use=None) -> uuid.UUID:
+        async with self.pool.acquire() as conn:
+            account = await conn.fetchval("""INSERT INTO discovery_credentials (name, kind, username, secret, auth)
+                                             VALUES ($1, 'ssh', 'octofleet-push', '\\x00', 'key') RETURNING id""",
+                                          f"push-{uuid.uuid4().hex[:6]}")
+        if first_use is not None:
+            await agentless_discovery.update_credential(account, agentless_discovery.CredentialUpdate(trustFirstUse=first_use),
+                                                        self.pool, self.user)
+        return account
+
+    async def job(self, account, host: str) -> uuid.UUID:
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchval("""INSERT INTO discovery_hosts (source, identity_key, hostname, fqdn, ip)
+                                         VALUES ('manual', $1, $2, $1, '10.0.0.21') ON CONFLICT (identity_key) DO UPDATE
+                                         SET hostname = EXCLUDED.hostname RETURNING id""", host, host.split(".")[0])
+            return await conn.fetchval("""INSERT INTO client_push_jobs (host_id, credential_id, transport, server_url)
+                                          VALUES ($1, $2, 'ssh', 'https://octofleet.example.com') RETURNING id""", row, account)
+
+    async def push(self, job_id, key):
+        fingerprint = client_push.host_key_fingerprint(key)
+        with mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, fingerprint)), \
+                mock.patch.object(client_push, "run_ssh", lambda *_: None):
+            await client_push.process_job(self.pool, job_id)
+        async with self.pool.acquire() as conn:
+            return await conn.fetchrow("SELECT status, step, error FROM client_push_jobs WHERE id = $1", job_id)
+
+    async def test_first_use_is_off_by_default_the_job_waits_and_says_so(self):
+        account = await self.account()
+        listed = await agentless_discovery.list_credentials(self.pool, self.user)
+        self.assertIs(next(c for c in listed["credentials"] if c["id"] == str(account))["trustFirstUse"], False)
+        state = await self.push(await self.job(account, "srv-01.example.com"), key_line())
+        self.assertEqual(state["status"], "awaiting_host_key")
+        self.assertEqual([event for event, _ in self.events], ["client_push_host_key_waiting"])
+        self.assertIn("srv-01.example.com waits for an approval", self.events[0][1]["message"])
+        waiting = await push_waiting.waiting(self.pool, self.user)
+        self.assertEqual((waiting["count"], waiting["jobs"][0]["target"]), (1, "srv-01.example.com"))
+
+    async def test_first_use_pins_the_first_key_and_a_later_other_key_stops(self):
+        account = await self.account(first_use=True)
+        first = key_line()
+        state = await self.push(await self.job(account, "srv-02.example.com"), first)
+        self.assertNotEqual(state["status"], "awaiting_host_key")
+        rows = (await push_host_keys.list_host_keys(search="srv-02", source=None, key_type=None, sort="date", limit=50, offset=0,
+                                                    db=self.pool, _user=self.user))["rows"]
+        self.assertEqual([(r["source"], r["by"]) for r in rows], [("first_use", None)])
+        async with self.pool.acquire() as conn:
+            via = await conn.fetchval("SELECT details::jsonb->>'via' FROM audit_log WHERE action = 'client_push.trust_host_key'")
+        self.assertEqual(via, "first use")
+        later = await self.push(await self.job(account, "srv-02.example.com"), key_line())
+        self.assertEqual((later["status"], later["step"]), ("failed", "host_key_mismatch"))
+        self.assertIn("does not match the key approved automatically on first use", later["error"])
+
+    async def test_sshfp_counts_only_when_validated(self):
+        account = await self.account()
+        key = key_line()
+        with mock.patch.object(push_sshfp, "query", lambda _name: (False, sshfp_of(key))):
+            state = await self.push(await self.job(account, "srv-03.example.com"), key)
+        self.assertEqual(state["status"], "awaiting_host_key")
+        with mock.patch.object(push_sshfp, "query", lambda _name: (True, sshfp_of(key))):
+            state = await self.push(await self.job(account, "srv-04.example.com"), key)
+            self.assertNotEqual(state["status"], "awaiting_host_key")
+            stopped = await self.push(await self.job(account, "srv-05.example.com"), key_line())
+        self.assertEqual((stopped["status"], stopped["step"]), ("failed", "host_key_mismatch"))
+        self.assertIn("SSHFP records of srv-05.example.com", stopped["error"])
+        rows = (await push_host_keys.list_host_keys(search="srv-04", source="sshfp", key_type=None, sort="date", limit=50, offset=0,
+                                                    db=self.pool, _user=self.user))["rows"]
+        self.assertEqual(len(rows), 1)
+
+    async def test_a_waiting_job_is_reminded_daily_and_expires_at_its_deadline(self):
+        account = await self.account()
+        job = await self.job(account, "srv-06.example.com")
+        await self.push(job, key_line())
+        now = datetime.now(timezone.utc)
+        self.assertEqual(await push_waiting.tick(self.pool, now + timedelta(hours=2)), {"expired": 0, "reminded": 0})
+        push_waiting._next_check = datetime.min.replace(tzinfo=timezone.utc)
+        self.assertEqual(await push_waiting.tick(self.pool, now + timedelta(days=1, minutes=1)), {"expired": 0, "reminded": 1})
+        self.assertIn("still waits", self.events[-1][1]["message"])
+        push_waiting._next_check = datetime.min.replace(tzinfo=timezone.utc)
+        self.assertEqual(await push_waiting.tick(self.pool, now + timedelta(days=8)), {"expired": 1, "reminded": 0})
+        self.assertEqual(self.events[-1][0], "client_push_host_key_expired")
+        async with self.pool.acquire() as conn:
+            state = await conn.fetchrow("SELECT status, step, error FROM client_push_jobs WHERE id = $1", job)
+        self.assertEqual(tuple(state), ("failed", "host_key_expired", "Expired: the host key was never approved"))
+
+    async def test_the_account_test_offers_the_approval_and_goes_on_after_it(self):
+        account = await self.account()
+        key = key_line()
+        fingerprint = client_push.host_key_fingerprint(key)
+        request = client_push.CredentialTest(target="10.0.0.31")
+        connected = []
+        with mock.patch.object(client_push, "ssh_host_key", lambda *_: (key, fingerprint)), \
+                mock.patch.object(client_push, "login_of", lambda _c: None), \
+                mock.patch.object(client_push, "test_connection", lambda *args: connected.append(args[4]) or "192.0.2.4"):
+            first = await client_push.test_credential(account, request, self.pool, self.user)
+            self.assertEqual(first["ok"], False)
+            self.assertEqual(first["hostKey"], {"target": "10.0.0.31", "address": "10.0.0.31", "fingerprint": fingerprint})
+            with self.assertRaises(Exception) as wrong:
+                await client_push.approve_test_host_key(account, client_push.TestHostKeyApproval(
+                    target="10.0.0.31", fingerprint="SHA256:other"), self.pool, self.user)
+            self.assertEqual(wrong.exception.status_code, 400)
+            approved = await client_push.approve_test_host_key(account, client_push.TestHostKeyApproval(
+                target="10.0.0.31", fingerprint=fingerprint), self.pool, self.user)
+            self.assertEqual(approved, {"approved": True, "fingerprint": fingerprint})
+            again = await client_push.test_credential(account, request, self.pool, self.user)
+        self.assertEqual(again["ok"], True)
+        self.assertEqual(connected, [key])  # the login used the pinned key

@@ -102,6 +102,7 @@ import pending_registration
 import push_host_keys
 import push_keys
 import push_trust
+import push_waiting
 import query_schema
 import remediation
 import retention
@@ -268,6 +269,7 @@ async def lifespan(app: FastAPI):
     await push_keys.ensure_schema(db_pool)
     await push_trust.ensure_schema(db_pool)
     await push_host_keys.ensure_schema(db_pool)
+    await push_waiting.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
     await discovery_classify.ensure_schema(db_pool)
@@ -564,6 +566,7 @@ app.include_router(nodes_router)
 app.include_router(agentless_discovery.router)
 app.include_router(client_push.router)
 app.include_router(push_host_keys.router)
+app.include_router(push_waiting.router)
 app.include_router(discovered.router)
 app.include_router(discovery_status.router)
 app.include_router(discovery_data.router)

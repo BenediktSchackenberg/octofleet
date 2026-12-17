@@ -42,7 +42,21 @@ def test_test_says_why_a_target_is_outside_and_tries_only_inside(account):
     assert "its address is in none of the networks" in outside.json()["detail"]
     unknown = test("nothing-here.invalid")
     assert unknown.status_code == 403 and unknown.json()["detail"] == "nothing-here.invalid does not resolve (DNS)"
-    # inside: Test goes on to the connection (no host key approved for this address: it says so)
+    # inside: Test goes on to the connection (nothing answers at this documentation address: it says so, no scope error)
     inside = test("2001:DB8::10")
     assert inside.status_code == 200, inside.text
-    assert inside.json()["ok"] is False and "host key" in inside.json()["error"]
+    assert inside.json()["ok"] is False and "outside the scope" not in inside.json()["error"]
+
+
+def test_approving_a_test_host_key_checks_the_scope_and_the_key_again(account):
+    def approve(target, fingerprint="SHA256:ExampleFingerprint"):
+        return requests.post(f"{API}/discovery/credentials/{account['id']}/approve-host-key", headers=HEADERS, timeout=30,
+                             json={"target": target, "fingerprint": fingerprint})
+    outside = approve("203.0.113.7")
+    assert outside.status_code == 403 and "outside the scope" in outside.json()["detail"], outside.text
+    # inside, but nothing answers there: no key is pinned from a fingerprint the server did not read itself
+    unread = approve("192.0.2.10")
+    assert unread.status_code == 502 and "could not be read" in unread.json()["detail"], unread.text
+    missing = requests.post(f"{API}/discovery/credentials/00000000-0000-0000-0000-000000000000/approve-host-key", headers=HEADERS,
+                            timeout=10, json={"target": "192.0.2.10", "fingerprint": "SHA256:x"})
+    assert missing.status_code == 404

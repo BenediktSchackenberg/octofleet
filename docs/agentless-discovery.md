@@ -604,6 +604,63 @@ agent and systemd unit over SFTP into `~/octofleet-stage` of the account (a fixe
 account can write), checks their SHA-256 hashes on the target, runs `~/octofleet-stage/install.sh` as root (or
 with `sudo -n`), and removes the staged files.
 
+#### How a host key gets approved - in this order
+
+Every installation job, and an account's **Test**, decides the host key a target presents the same way:
+
+| # | Way | Setting | Recommended |
+|---|---|---|---|
+| 1 | **Pinned key** - approved before for this target (by hand or by one of the ways below) | - | - |
+| 2 | **Host CA** (`@cert-authority`) or an imported **known_hosts** line | [Trusted host keys](#trusted-host-keys) | yes: the keys come from a source you already trust |
+| 3 | **SSHFP** records of the target's DNS name, only with a **DNSSEC-validated** answer | always tried for an FQDN | yes, where the zone is signed |
+| 4 | **Trust on first use** | per installation account, **off** by default | only on a network path you trust |
+| 5 | **Approval by hand** - the dialog: the fingerprint typed from the target | - | the fallback |
+
+A key that contradicts a step stops the job (`host_key_mismatch`, not retried): a revoked key, a known_hosts line or
+validated SSHFP records with another key, a certificate the CA did not sign - and **a key other than the pinned one**
+(*The SSH host key of ... was refused: it does not match the key approved before (SHA256:...). If the host was
+reinstalled, Forget its key under Trusted host keys and push again*). Every automatic approval is pinned, listed on
+Trusted host keys with its source and audited (`client_push.trust_host_key` with `via`).
+
+**SSHFP and DNSSEC.** The server asks its resolver for the SSHFP records (RFC 4255) of the target's FQDN with the
+DNSSEC OK and AD bits set, and counts the answer only when the reply has **AD** (Authenticated Data): the resolver
+validated the DNSSEC chain. Octofleet does not validate signatures itself, so the resolver must be a validating one
+on a path you trust: set `OCTOFLEET_DNSSEC_RESOLVER` (comma-separated addresses, e.g. a local unbound or the
+validating resolver of the network) - without it the system's resolvers are asked, and Docker's embedded DNS may not
+pass AD on. **Without AD SSHFP does not count** (no DNSSEC for the zone, a resolver that does not validate): the job
+goes on to trust on first use, if the account allows it, or waits for an approval by hand, as without SSHFP.
+Validated records for other key types only say nothing about this key. Create the records on a target with
+`ssh-keygen -r <fqdn>`.
+
+**Trust on first use** (the installation account's *Trust the first host key a target in this account's scope
+presents*; off by default; turning it on needs `nodes:push` and a confirm) stores the first key a target presents
+as *Approved automatically (first use)* - listed on Trusted host keys, audited with `via` *first use*; a later
+different key still stops the job. The risk in one sentence: **whoever impersonates a host at the first connection
+gets a root push.** For comparison: Ansible (`host_key_checking = False`) and Puppet Bolt (`host-key-check: false`)
+can turn the check off entirely - every key, every time; OpenSSH's `StrictHostKeyChecking accept-new` is trust on
+first use as here. All of them document it as a convenience for networks you trust, not as a default; here it is
+limited to the account's scope, off by default, and never replaces a pinned key.
+
+#### When an installation waits for an approval
+
+A job that reaches step 5 waits (*Host key needs approval*, the fingerprint received, **Approve**) - in the
+Discovered row (the rows follow a moving job every 5 s), the installations list and the job's own state. Nobody has
+to look for it:
+
+- **The bell** and **Tasks** show *N installations wait for a host key approval* to users with `nodes:push`; the
+  entry opens the oldest job's approval dialog (`/settings/discovery?approve=<job>`).
+- **Events**: `client_push_host_key_waiting` once per job when it starts to wait and once a day while it waits
+  (*still waits*), `client_push_host_key_expired` when its deadline (7 days after it was queued) passes - to the
+  channels of the alert rules for these events (Alerts -> Rules), with the cooldown of the rule. They carry the
+  target, the fingerprint received and the job id; no user data.
+- At the deadline the job ends: failed, step `host_key_expired`, *Expired: host key never approved* (audited as
+  `client_push.host_key_expired`).
+
+**Test** on an installation account meets the same decision: a key that is not approved yet is offered in the Test
+result (*The target presented the host key SHA256:...*) with **Approve SSH host key** - the same dialog; the server
+reads the key again at the address the scope check passes and pins it only when the typed fingerprint matches.
+The Test then goes on. Approving needs `nodes:push`.
+
 #### Approving host keys at scale: known_hosts and host CAs
 
 One click per host does not scale. **Import known_hosts** on [Trusted host keys](#trusted-host-keys) imports
@@ -633,7 +690,9 @@ every trust decision in one table:
 
 | Source | What it is |
 |---|---|
-| Approved by hand | a key an admin approved in a push job's dialog, pinned for that host |
+| Approved by hand | a key an admin approved in a push job's or a Test's dialog, pinned for that host |
+| Approved automatically (first use) | the first key a target presented to an account with trust on first use |
+| SSHFP (DNSSEC) | a key that matched the target's DNSSEC-validated SSHFP records |
 | Imported | an imported `known_hosts` line, or a key a job pinned because such a line matched |
 | Host CA | an `@cert-authority` line, or a certified key a job pinned because the CA signed it |
 | Revoked | an `@revoked` line or a revoked key: refused everywhere |

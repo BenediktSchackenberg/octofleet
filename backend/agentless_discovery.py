@@ -180,6 +180,7 @@ def credential_out(row) -> dict:
     if row["kind"] == "ssh":
         out["auth"] = row["auth"]
         out["removeAfterInstall"] = row["remove_after_install"]
+        out["trustFirstUse"] = row["trust_first_use"]
         if row["auth"] == "imported" and row["public_key"]:
             # an existing automation account's key: what it is, never the key; its line is the shop's own
             blob = base64.b64decode(row["public_key"].split()[1])
@@ -198,7 +199,7 @@ def credential_out(row) -> dict:
 
 
 CREDENTIAL_COLUMNS = ("id, name, kind, username, scope, created_by, created_at, auth, public_key, previous_public_key, "
-                      "key_from, key_created_at, remove_after_install")
+                      "key_from, key_created_at, remove_after_install, trust_first_use")
 
 
 @router.get("/discovery/credentials")
@@ -329,6 +330,8 @@ class CredentialUpdate(BaseModel):
     scope: str | None = Field(default=None, max_length=1000)
     keyFrom: list[str] | None = None
     removeAfterInstall: bool | None = None
+    # trust on first use: off by default; turning it on is a trust decision (nodes:push)
+    trustFirstUse: bool | None = None
 
 
 @router.patch("/discovery/credentials/{credential_id}")
@@ -337,7 +340,8 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
     fields = body.model_fields_set
     new_password = body.password if body.password else None
     async with db.acquire() as conn, conn.transaction():
-        current = await conn.fetchrow("""SELECT kind, name, username, scope, auth, key_from, remove_after_install
+        current = await conn.fetchrow("""SELECT kind, name, username, scope, auth, key_from, remove_after_install,
+                                                  trust_first_use
                                            FROM discovery_credentials WHERE id = $1 FOR UPDATE""", credential_id)
         if current is None:
             raise HTTPException(404, "Credential not found")
@@ -357,6 +361,12 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
             except ValueError as error:
                 raise HTTPException(400, f"from=: {error}") from None
         remove_after = current["remove_after_install"] if body.removeAfterInstall is None else body.removeAfterInstall
+        first_use = current["trust_first_use"] if body.trustFirstUse is None else body.trustFirstUse
+        if first_use and not current["trust_first_use"]:
+            if current["kind"] != "ssh":
+                raise HTTPException(400, "Trust on first use is for SSH installation accounts")
+            if not user.has_permission("nodes:push"):
+                raise HTTPException(403, "Permission denied: nodes:push")
         username = body.username if "username" in fields and body.username else current["username"]
         if current["kind"] == "ad":
             try:
@@ -368,11 +378,12 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
         scope = checked_scope(body.scope) if "scope" in fields else current["scope"]
         row = await conn.fetchrow(f"""
             UPDATE discovery_credentials SET name = $2, username = $3, scope = $4, secret = COALESCE($5, secret),
-                   key_from = $6, remove_after_install = $7
+                   key_from = $6, remove_after_install = $7, trust_first_use = $8
              WHERE id = $1 RETURNING {CREDENTIAL_COLUMNS}
-        """, credential_id, name, username, scope, secret, key_from, remove_after)
+        """, credential_id, name, username, scope, secret, key_from, remove_after, first_use)
         changes = {key: value for key, value in (("name", name), ("username", username), ("scope", scope),
-                                                 ("key_from", key_from), ("remove_after_install", remove_after))
+                                                 ("key_from", key_from), ("remove_after_install", remove_after),
+                                                 ("trust_first_use", first_use))
                    if value != current[key]}
         # the password itself is never logged, only that it changed
         await log_audit(conn, user.id, "discovery_credential.update", "discovery_credential", str(credential_id),

@@ -15,6 +15,7 @@ import client_push
 import push_host_keys
 import push_keys
 import push_trust
+import push_waiting
 from auth import CurrentUser
 
 
@@ -31,7 +32,7 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=3)
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
-        for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys):
+        for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys, push_waiting):
             await module.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
 
@@ -76,7 +77,7 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         page = await self.listing(limit=3, offset=3)
         self.assertEqual((page["total"], len(page["rows"])), (4, 1))
         summary = await push_host_keys.host_keys_summary(self.pool, self.user)
-        self.assertEqual(summary["counts"], {"hand": 2, "imported": 1, "ca": 1, "revoked": 0})
+        self.assertEqual(summary["counts"], {"hand": 2, "first_use": 0, "sshfp": 0, "imported": 1, "ca": 1, "revoked": 0})
 
         # Forget: the next push to that host asks again
         key_of = {r["hosts"]: r["key"] for r in everything["rows"]}

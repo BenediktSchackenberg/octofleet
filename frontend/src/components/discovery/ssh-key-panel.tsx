@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EXAMPLES } from "./examples";
+import { FirstUseSetting } from "./host-key-approval";
 import type { Account } from "./accounts-block";
 
 /** A key line or the setup commands with Copy (over plain HTTP too; a failed copy says so and selects the text) */
@@ -97,6 +98,7 @@ function ImportedKeyPanel({ account, canEdit, onChanged }: { account: Account; c
           </div>
         </div>
       )}
+      <FirstUseSetting account={account} canEdit={canEdit} onChanged={onChanged} />
       {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
     </div>
   );
@@ -181,6 +183,7 @@ export function SshKeyPanel({ account, canEdit, onChanged }: { account: Account;
           {canEdit && <Button size="sm" variant="outline" onClick={() => void dismissPrevious()}>{d("previousDone")}</Button>}
         </div>
       )}
+      <FirstUseSetting account={account} canEdit={canEdit} onChanged={onChanged} />
       {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
     </div>
   );

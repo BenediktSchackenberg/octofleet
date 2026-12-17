@@ -2931,7 +2931,8 @@
     "types": {
       "approval": "Agent-Freigabe",
       "remediation_failed": "Behebung",
-      "alert_failed": "Alarm nicht gesendet"
+      "alert_failed": "Alarm nicht gesendet",
+      "hostKeyApproval": "Host-Schlüssel bestätigen"
     },
     "repeatedSince": "schlägt fehl seit {time}",
     "showResolved": "Erledigte Job-Fehler anzeigen ({count})",
@@ -4171,7 +4172,9 @@
       "vulnerability_coverage_drop": "Prüfabdeckung gesunken",
       "vulnerability_unknown_program": "Neues Programm ohne Schwachstellenprüfung",
       "remediation_fix_source_behind": "Auto-Fix: Fix-Quelle im Rückstand",
-      "discovery_certificate_expiring": "AD-Erkennung: vertrauenswürdiges Zertifikat läuft in 30 Tagen ab"
+      "discovery_certificate_expiring": "AD-Erkennung: vertrauenswürdiges Zertifikat läuft in 30 Tagen ab",
+      "client_push_host_key_waiting": "Client Push: eine Installation wartet auf die Bestätigung eines Host-Schlüssels (und einmal am Tag, solange sie wartet)",
+      "client_push_host_key_expired": "Client Push: eine Installation ist abgelaufen - Host-Schlüssel nie bestätigt"
     },
     "status": {
       "sent": "Gesendet",
@@ -7742,7 +7745,12 @@
       "onTarget": "Kopiere den Fingerabdruck vom Ziel (Konsole oder eine bestehende Sitzung), nicht von dieser Seite:",
       "enter": "Fingerabdruck vom Ziel",
       "mismatch": "Passt nicht zum Fingerabdruck, den dieser Server erhalten hat - nicht freigeben.",
-      "approve": "Freigeben"
+      "approve": "Freigeben",
+      "testOffer": "Das Ziel hat den Host-Schlüssel {fingerprint} gezeigt. Vergleichen Sie ihn mit dem Ziel und bestätigen Sie ihn; der Test läuft dann weiter.",
+      "firstUse": "Dem ersten Host-Schlüssel eines Ziels im Bereich dieses Kontos vertrauen (Trust on first use)",
+      "firstUseRisk": "Risiko: wer sich bei der ersten Verbindung als der Host ausgibt, bekommt einen Root-Push. Aus, außer der Netzweg zu neuen Hosts ist vertrauenswürdig; known_hosts, eine Host-CA oder DNSSEC-validiertes SSHFP sind sicherer.",
+      "firstUseConfirm": "Trust on first use: der erste Schlüssel jedes neuen Ziels wird ohne Prüfung bestätigt. Wer sich in dem Moment als der Host ausgibt, bekommt den Agent als root installiert. Einschalten?",
+      "waiting": "{n} Installationen warten auf die Bestätigung eines Host-Schlüssels"
     },
     "knownHosts": {
       "title": "Bekannte Hosts und Host-CAs",
@@ -7810,7 +7818,9 @@
         "hand": "{n} von Hand bestätigt",
         "imported": "{n} importiert",
         "ca": "{n} Host-CAs",
-        "revoked": "{n} gesperrt"
+        "revoked": "{n} gesperrt",
+        "first_use": "{n} bei erster Verbindung",
+        "sshfp": "{n} per SSHFP"
       },
       "mismatchJobs": "{n} Aufträge in den letzten {days} Tagen wegen abweichendem Schlüssel gestoppt",
       "line": "{n} vertrauenswürdige Host-Schlüssel",
@@ -7822,7 +7832,9 @@
         "hand": "Von Hand bestätigt",
         "imported": "Importiert",
         "ca": "Host-CA",
-        "revoked": "Gesperrt"
+        "revoked": "Gesperrt",
+        "first_use": "Automatisch bestätigt (erste Verbindung)",
+        "sshfp": "SSHFP (DNSSEC)"
       },
       "keyType": "Schlüsseltyp",
       "allKeyTypes": "Alle Schlüsseltypen",
@@ -7905,7 +7917,11 @@
       "failed": "Fehlgeschlagen",
       "accessRemoved": "Zugang entfernt: Die Schlüsselzeile ist auf dem Ziel gelöscht",
       "accessNotFound": "Zugang entfernen: Die Schlüsselzeile war nicht auf dem Ziel (schon entfernt?)",
-      "accessFailed": "Zugang wurde nicht entfernt"
+      "accessFailed": "Zugang wurde nicht entfernt",
+      "steps": {
+        "host_key_expired": "Abgelaufen: Host-Schlüssel nie bestätigt",
+        "host_key_mismatch": "Gestoppt: Host-Schlüssel abgelehnt"
+      }
     },
     "installations": "Agent-Installationen",
     "installationsNote": "Jede Installation aus Fleet -> Entdeckt oder auf einer hier eingegebenen Adresse, mit ihrem Zustand. Die Jobs-Seite listet sie auch.",

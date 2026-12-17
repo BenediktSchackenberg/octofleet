@@ -2931,7 +2931,8 @@
     "types": {
       "approval": "Aprobación de agente",
       "remediation_failed": "Remediación",
-      "alert_failed": "Alerta no enviada"
+      "alert_failed": "Alerta no enviada",
+      "hostKeyApproval": "Aprobación de clave de host"
     },
     "repeatedSince": "falla desde {time}",
     "showResolved": "Mostrar fallos de trabajos resueltos ({count})",
@@ -4171,7 +4172,9 @@
       "vulnerability_coverage_drop": "Bajó la cobertura de comprobación",
       "vulnerability_unknown_program": "Programa nuevo sin comprobación de vulnerabilidades",
       "remediation_fix_source_behind": "Auto-Fix: fuente de corrección atrasada",
-      "discovery_certificate_expiring": "Descubrimiento de AD: un certificado de confianza caduca en 30 días"
+      "discovery_certificate_expiring": "Descubrimiento de AD: un certificado de confianza caduca en 30 días",
+      "client_push_host_key_waiting": "Client push: una instalación espera la aprobación de una clave de host (y una vez al día mientras espera)",
+      "client_push_host_key_expired": "Client push: una instalación caducó - la clave de host nunca se aprobó"
     },
     "status": {
       "sent": "Enviada",
@@ -7742,7 +7745,12 @@
       "onTarget": "Copie la huella desde el destino (consola o una sesión existente), no desde esta página:",
       "enter": "Huella del destino",
       "mismatch": "No coincide con la huella que recibió este servidor: no la apruebe.",
-      "approve": "Aprobar"
+      "approve": "Aprobar",
+      "testOffer": "El destino presentó la clave de host {fingerprint}. Compárela con el destino y apruébela; después la prueba continúa.",
+      "firstUse": "Confiar en la primera clave de host que presente un destino en el ámbito de esta cuenta (trust on first use)",
+      "firstUseRisk": "Riesgo: quien suplante un host en la primera conexión recibe un push como root. Desactivado salvo que la ruta de red a los hosts nuevos sea de confianza; known_hosts, una CA de host o SSHFP validado por DNSSEC son más seguros.",
+      "firstUseConfirm": "Trust on first use: la primera clave de cada destino nuevo se aprueba sin comprobación. Quien suplante el host en ese momento obtiene el agente instalado como root. ¿Activarlo?",
+      "waiting": "{n} instalaciones esperan la aprobación de una clave de host"
     },
     "knownHosts": {
       "title": "Hosts conocidos y CA de host",
@@ -7810,7 +7818,9 @@
         "hand": "{n} aprobadas a mano",
         "imported": "{n} importadas",
         "ca": "{n} CA de host",
-        "revoked": "{n} revocadas"
+        "revoked": "{n} revocadas",
+        "first_use": "{n} en el primer uso",
+        "sshfp": "{n} por SSHFP"
       },
       "mismatchJobs": "{n} trabajos detenidos por una clave distinta en los últimos {days} días",
       "line": "{n} claves de host de confianza",
@@ -7822,7 +7832,9 @@
         "hand": "Aprobada a mano",
         "imported": "Importada",
         "ca": "CA de host",
-        "revoked": "Revocada"
+        "revoked": "Revocada",
+        "first_use": "Aprobada automáticamente (primer uso)",
+        "sshfp": "SSHFP (DNSSEC)"
       },
       "keyType": "Tipo de clave",
       "allKeyTypes": "Todos los tipos",
@@ -7905,7 +7917,11 @@
       "failed": "Fallido",
       "accessRemoved": "Acceso quitado: la línea de clave ya no está en el destino",
       "accessNotFound": "Quitar acceso: la línea de clave no estaba en el destino (¿ya quitada?)",
-      "accessFailed": "No se quitó el acceso"
+      "accessFailed": "No se quitó el acceso",
+      "steps": {
+        "host_key_expired": "Caducada: la clave de host nunca se aprobó",
+        "host_key_mismatch": "Detenida: clave de host rechazada"
+      }
     },
     "installations": "Instalaciones del agente",
     "installationsNote": "Cada instalación iniciada en Flota -> Descubiertos o en una dirección introducida aquí, con su estado. La página de trabajos también las muestra.",

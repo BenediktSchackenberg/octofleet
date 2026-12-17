@@ -14,15 +14,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { LOADING, LoadedList, load, type Loaded } from "./loaded";
 
 /** One trust decision (push_host_keys.py): a key pinned for one host, or an imported known_hosts line */
-type HostKey = { key: string; pinned: boolean; source: "hand" | "imported" | "ca" | "revoked"; hosts: string; keyType: string;
+type HostKey = { key: string; pinned: boolean; source: Source; hosts: string; keyType: string;
   fingerprint: string; by: string | null; at: string; lastUsedAt: string | null };
 type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
-export type HostKeysSummary = { counts: Record<"hand" | "imported" | "ca" | "revoked", number>; total: number; mismatchJobs: number;
+export type HostKeysSummary = { counts: Partial<Record<Source, number>>; total: number; mismatchJobs: number;
   mismatchDays: number };
 
 export const HOST_KEYS_HREF = "/settings/discovery/host-keys";
 const PAGE = 50;
-const SOURCES = ["hand", "imported", "ca", "revoked"] as const;
+const SOURCES = ["hand", "first_use", "sshfp", "imported", "ca", "revoked"] as const;
+type Source = (typeof SOURCES)[number];
 
 /** The counts of the Trusted host keys page (its overview card and the line on the Client push page) */
 export function useHostKeysSummary(version = 0): HostKeysSummary | null {
@@ -41,7 +42,9 @@ export function HostKeysCounts({ summary }: { summary: HostKeysSummary }) {
   const k = (key: string, vars?: Record<string, string | number>) => t(`discovery.hostKeys.${key}`, vars);
   return (
     <span data-testid="discovery-host-keys-counts">
-      {SOURCES.map((source) => k(`count.${source}`, { n: formatNumber(summary.counts[source] ?? 0) })).join(", ")}
+      {/* the automatic sources only once they occur: most installations never use them */}
+      {SOURCES.filter((source) => !["first_use", "sshfp"].includes(source) || (summary.counts[source] ?? 0) > 0)
+        .map((source) => k(`count.${source}`, { n: formatNumber(summary.counts[source] ?? 0) })).join(", ")}
       {summary.mismatchJobs > 0 && <>{" - "}<StateText tone="warn">{k("mismatchJobs", { n: summary.mismatchJobs, days: summary.mismatchDays })}</StateText></>}
     </span>
   );
