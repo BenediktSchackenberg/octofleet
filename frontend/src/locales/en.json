@@ -8165,7 +8165,12 @@
       },
       "checkHostKeys": "Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced",
       "checkHostKeysShort": "Check host keys",
-      "approveShort": "Approve host key"
+      "approveShort": "Approve host key",
+      "gone": {
+        "removed_on_device": "Agent removed on the device {time}",
+        "uninstalled": "Agent uninstalled {time}",
+        "node_deleted": "Node deleted {time}"
+      }
     },
     "installations": "Agent installations",
     "installationsNote": "Every installation started in Fleet -> Discovered or on an address entered here, with its state. The Jobs page lists them too.",
@@ -8598,7 +8603,10 @@
       "installed": "Installed {time}",
       "other": "{state} {time}",
       "node_deleted": "agent removed {date} (node deleted)",
-      "uninstalled": "agent removed {date} (uninstalled)"
+      "uninstalled": "agent removed {date} (uninstalled)",
+      "removed_on_device": "agent removed on the device {date}",
+      "earlierOne": "1 earlier install",
+      "earlier": "{n} earlier installs"
     },
     "type": "Type",
     "allTypes": "All types",

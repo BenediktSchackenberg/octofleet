@@ -76,7 +76,7 @@ export const checkHostKeysHref = (target?: string) => `${HOST_KEYS_HREF}${target
 /** A refused host key: Retry would be refused again until a host key decision changed (client_push.retry_now) */
 export const refusedKey = (job: PushJob) => job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
 
-export function PushState({ job, canPush, onChanged, target, openApproval = false, stateOnly = false }: {
+export function PushState({ job, canPush, onChanged, target, openApproval = false, stateOnly = false, removed = null }: {
   job: PushJob; canPush: boolean; onChanged: () => void | Promise<void>; target?: string;
   /** What became of the agent this job installed (the device's newest history item): its state comes first */
   removed?: AgentRemoval | null;
@@ -167,6 +167,9 @@ export function ApproveHostKeyButton({ job, target, onChanged, className, label 
     </>
   );
 }
+
+/** What became of an installed agent: removed on the device (its goodbye), uninstalled from the console, node deleted */
+export type AgentRemoval = { at: string; how: "node_deleted" | "uninstalled" | "removed_on_device" };
 
 /** One install job of a device (any of its rows), and what became of its agent (discovered_merge.HISTORY_OF) */
 export type PushHistoryItem = { id: string; status: string; step: string; createdAt: string; updatedAt: string;

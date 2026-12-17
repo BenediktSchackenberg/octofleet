@@ -68,17 +68,6 @@ def _higher_part(match: str) -> str:
             f" WHERE ({rank('o')} < {rank('t')} OR ({rank('o')} = {rank('t')} AND o.id < t.id)) AND {COUNTS}")
 
 
-# The discovery_hosts rows another row of the same device leads (they are listed as members, not as rows): computed
-# once per query, set-based - one hash join per key over the table (MAC, address, FQDN, PTR name = FQDN) - instead of
-# one index probe per key and row (at 55,000 rows: ~60 ms instead of ~190 ms). The list reads it as an anti-join.
-COVERED_HOSTS = "covered_host AS MATERIALIZED (" + " UNION ".join([
-    _higher_part("o.mac = t.mac"),
-    _higher_part(f"o.ip = t.ip AND {no_contradiction('o', 't')} AND {near('o', 't')}"),
-    _higher_part(f"lower(o.fqdn) = lower(t.fqdn) AND {no_contradiction('o', 't')}"),
-    _higher_part(f"lower(o.fqdn) = lower(t.details->'ptr'->>'name') AND {no_contradiction('o', 't')}"),
-]) + ")"
-
-
 def ptr_names(owner: str, row: str) -> str:
     """`row`'s PTR name names `owner` (owner.fqdn = row's PTR name), and nothing stronger names `owner` elsewhere: an
     AD computer with a forward result of its own (its A record) or an address conflict (discovery_names) is that
@@ -89,14 +78,20 @@ def ptr_names(owner: str, row: str) -> str:
             f" AND COALESCE({owner}.details->'dns'->>'status', '') <> 'ok') OR {owner}.details->'ptrAddresses' ? {row}.ip)")
 
 
+# The discovery_hosts rows another row of the same device leads (they are listed as members, not as rows): computed
+# once per query, set-based - one hash join per key over the table (MAC, address, FQDN, PTR name = FQDN) - instead of
+# one index probe per key and row (at 55,000 rows: ~60 ms instead of ~190 ms). The list reads it as an anti-join.
+COVERED_HOSTS = "covered_host AS MATERIALIZED (" + " UNION ".join([
+    _higher_part("o.mac = t.mac"),
+    _higher_part(f"o.ip = t.ip AND {no_contradiction('o', 't')} AND {near('o', 't')}"),
+    _higher_part(f"lower(o.fqdn) = lower(t.fqdn) AND {no_contradiction('o', 't')}"),
+    _higher_part(ptr_names("o", "t")),
+]) + ")"
+
+
 def covered(t: str = "h") -> str:
-    """A discovery_hosts row `t` that another row of the same device leads (it is listed as a member, not a row)"""
-    return "(" + " OR ".join([
-        f"({t}.mac IS NOT NULL AND {_higher(f'o.mac = {t}.mac', t)})",
-        f"({t}.ip IS NOT NULL AND {_higher(f'o.ip = {t}.ip AND {no_contradiction('o', t)} AND {near('o', t)}', t)})",
-        f"({t}.fqdn IS NOT NULL AND {_higher(f'lower(o.fqdn) = lower({t}.fqdn) AND {no_contradiction('o', t)}', t)})",
-        f"({t}.details->'ptr'->>'name' IS NOT NULL AND {_higher(ptr_names('o', t), t)})",
-    ]) + ")"
+    """A discovery_hosts row `t` that another row of the same device leads (needs the COVERED_HOSTS CTE)"""
+    return f"EXISTS (SELECT 1 FROM covered_host c WHERE c.id = {t}.id)"
 
 
 # a PXE row (discovered_systems, lowest rank) is a member of any discovery_hosts row with its MAC, or its address

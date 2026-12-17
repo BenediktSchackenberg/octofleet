@@ -125,6 +125,8 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         by_mac = await self.node("srv-31", "02:A7:00:00:00:31", "10.0.0.99")   # its address changed since
         by_ptr = await self.node("srv-32", "02:A7:00:00:00:99", "10.0.0.98")
         async with self.pool.acquire() as conn:
+            # a full DNS name only (the node's name with the domain it reports), never a short name
+            await conn.execute("UPDATE nodes SET domain = 'example.com' WHERE id = $1", by_ptr)
             for ip in ("10.0.0.31", "10.0.0.32"):
                 await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, ip) VALUES ($1, 'manual', $2)""",
                                    "manual:" + ip, ip)

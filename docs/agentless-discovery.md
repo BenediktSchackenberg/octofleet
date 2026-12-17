@@ -92,10 +92,15 @@ of the others saw (*seen by SRV-01 (Ethernet 3)*, another MAC, an SSH banner); a
 ignored on its own get a line of their own: *Also seen by PXE: 02:a7:00:00:00:21*, *... - ignored there*. The
 list, its views and counts, the filters, the search (a member's whole MAC or address finds the device) and the CSV
 all read this one definition. **Ignore** and **Restore** (also in bulk) act on the device: every member, PXE rows of
-its MACs included. The install state is the newest job of any member, and below it the earlier jobs: *Installed
-16.12.2026 21:05 - agent removed 17.12.2026 (node deleted)* - the node an installation ended in is kept with the
-job, and the node's deletion or uninstall in the audit log names when. Each join is one indexed lookup per row
-(MAC, address, FQDN, PTR name), the members and history only for the rows of the page.
+its MACs included. The install state is the newest job of any member - the latest state first: when that install's
+agent was removed since, the state is the removal (*Agent removed on the device 17.12.2026 14:40*, *Agent uninstalled
+...*, *Node deleted ...*) with *Installed ...* under it. The earlier jobs are folded as *4 earlier installs* (each on
+hover and when opened): *Installed 16.12.2026 21:05 - agent removed on the device 17.12.2026 14:40*. The node an
+installation ended in is kept with the job; its first removal after the job (the agent's goodbye, an uninstall from
+the console or the node's deletion, in the audit log) names when, so a device installed and removed several times
+lists each removal at its own install (up to 10 jobs). Which rows another row of their device leads is one
+set-based pass per request (one hash join per key: MAC, address, FQDN, PTR name); the members and history are
+indexed lookups for the rows of the page only.
 
 **The summary line** on top counts the list's views, and each count opens its view: *Needs action* (with its
 *install candidates* and *unknown* devices), *Install requested*, *Unmanaged*, *Not seen recently*, *Probably
@@ -1358,9 +1363,9 @@ only). The goodbye sends it (`POST /api/v1/agent/removed/{node}`, header `X-Octo
 most, it never fails or holds the uninstall. The server marks the node *Agent removed on the device <time>*
 (audited as `node.agent_removed`), spends the secret, stops counting the node as managed (dashboard) and lists
 the device in Discovered again with that note and **Install agent**. The note is found by every row of the device,
-not only the one that leads it: a host name, FQDN or PTR name (short or full) of any member, a MAC of the node's
-adapters, or an address of an adapter whose MAC does not contradict the row's (a device on a reused address is not
-taken for the removed one). A replayed goodbye, another node's secret
+not only the one that leads it, by stable keys of any member: the AD object GUID, the full DNS name (FQDN or PTR
+name) against the node's full name, a MAC of the node's adapters, or an address of an adapter whose MAC does not
+contradict the row's (a device on a reused address is not taken for the removed one) - never a short name. A replayed goodbye, another node's secret
 or a guess is refused (403) and changes nothing. A node the console is removing (**Uninstall agent and delete
 node**) keeps that flow. An agent that reports again for the node (reinstalled) makes it active again.
 Not covered: an agent from before this change (no secret yet: it claims one at its next inventory), and an agent

@@ -339,18 +339,32 @@ LINKED_OF = """(
       FROM discovery_hosts l LEFT JOIN nodes rn ON rn.node_id = l.details->>'reportingNode'
      WHERE l.id = ANY(r.member_ids))"""
 # the node whose agent was removed on this device, for "Agent removed on the device <time>": by stable keys only
-# (AD object GUID, full DNS name, MAC), never a short name - few nodes are removed, so the filter comes first
+# (AD object GUID, full DNS name - the FQDN or the PTR name -, MAC, an address only where no MAC contradicts), never a
+# short name - of the lead AND every member: a device led by a manual row (an address only) has its MAC on the
+# neighbor member and its name on the probe member. Few nodes are removed (a partial index), so that filter comes first.
 REMOVED_OF = """(
     SELECT jsonb_build_object('at', n.agent_removed_at, 'node', n.id, 'hostname', n.hostname) FROM nodes n
       LEFT JOIN system_current sc ON sc.node_id = n.id
-     WHERE n.agent_removed_at IS NOT NULL
-       AND ((r.object_guid IS NOT NULL AND n.ad_object_guid = r.object_guid)
-            OR (r.fqdn IS NOT NULL AND lower(r.fqdn) IN (lower(n.hostname), lower(n.node_id),
-                lower(n.hostname || '.' || COALESCE(NULLIF(sc.domain, ''), NULLIF(n.domain, '')))))
-            OR (r.mac IS NOT NULL AND EXISTS (
+     WHERE n.agent_removed_at IS NOT NULL AND EXISTS (
+        SELECT 1 FROM (SELECT r.object_guid, r.fqdn, r.mac, r.ip, r.details->'ptr'->>'name' AS ptr
+                       UNION ALL
+                       SELECT m.object_guid, m.fqdn, m.mac, m.ip, m.details->'ptr'->>'name' FROM discovery_hosts m
+                        WHERE m.id = ANY(r.member_ids) AND m.id <> r.id) k
+         WHERE (k.object_guid IS NOT NULL AND n.ad_object_guid = k.object_guid)
+            OR (lower(n.hostname) LIKE '%.%' AND lower(n.hostname) IN (lower(k.fqdn), lower(k.ptr)))
+            OR (lower(n.node_id) LIKE '%.%' AND lower(n.node_id) IN (lower(k.fqdn), lower(k.ptr)))
+            OR lower(n.hostname || '.' || COALESCE(NULLIF(sc.domain, ''), NULLIF(n.domain, ''))) IN (lower(k.fqdn), lower(k.ptr))
+            OR ((k.mac IS NOT NULL OR k.ip IS NOT NULL) AND EXISTS (
                 SELECT 1 FROM network_current nc,
                   LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a
-                 WHERE nc.node_id = n.id AND regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = r.mac)))
+                 WHERE nc.node_id = n.id
+                   AND (regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac
+                        OR (k.ip IS NOT NULL
+                            AND (k.mac IS NULL OR a->>'macAddress' IS NULL
+                                 OR regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac)
+                            AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array'
+                                                                             THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr
+                                         WHERE addr->>'address' = k.ip))))))
      ORDER BY n.agent_removed_at DESC LIMIT 1)"""
 # what the page shows of each listed row's device (for the rows of one page only); needs r.member_ids (WITH_MEMBERS)
 DEVICE = (f"{LINKED_OF} AS linked, {discovered_merge.PUSH_OF} AS push, {discovered_merge.MEMBERS_OF} AS members,"

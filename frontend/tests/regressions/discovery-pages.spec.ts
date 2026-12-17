@@ -866,7 +866,15 @@ test('one row per device: the other rows are listed as members, and the install 
   // what each method saw is in the row's names (linked); a member line only for what they do not say: ignored there
   await expect(shown.getByTestId('discovered-member')).toHaveText([
     'Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:f5 - ignored there']);
-  await expect(shown.getByTestId('discovered-push-history')).toHaveText(/^Installed .+ - agent removed .+ \(node deleted\)$/);
+  // the latest state first: the removal, the install under it - and said once (not again under the name)
+  await expect(shown.getByTestId('push-state-text')).toHaveText(/^Agent removed on the device .+$/);
+  await expect(shown.getByTestId('discovered-agent-removed')).toHaveCount(0);
+  const history = shown.getByTestId('discovered-push-history');
+  await expect(history.locator('summary')).toHaveText('1 earlier install');
+  await expect(history.locator('summary')).toHaveAttribute('title', /^Installed .+ - agent removed .+ \(node deleted\)$/);
+  await expect(history.locator('li')).toBeHidden();
+  await history.locator('summary').click();
+  await expect(history.locator('li')).toHaveText([/^Installed .+ - agent removed .+ \(node deleted\)$/]);
   await expect(page.locator('[data-testid^="discovered-row-"]')).toHaveCount(1);
 });
 

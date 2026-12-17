@@ -8165,7 +8165,12 @@
       },
       "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der vertraute Schlüssel vergessen, widerrufen oder ersetzt ist",
       "checkHostKeysShort": "Host-Schlüssel prüfen",
-      "approveShort": "Schlüssel freigeben"
+      "approveShort": "Schlüssel freigeben",
+      "gone": {
+        "removed_on_device": "Agent auf dem Gerät entfernt {time}",
+        "uninstalled": "Agent deinstalliert {time}",
+        "node_deleted": "Node gelöscht {time}"
+      }
     },
     "installations": "Agent-Installationen",
     "installationsNote": "Jede Installation aus Fleet -> Entdeckt oder auf einer hier eingegebenen Adresse, mit ihrem Zustand. Die Jobs-Seite listet sie auch.",
@@ -8598,7 +8603,10 @@
       "installed": "Installiert {time}",
       "other": "{state} {time}",
       "node_deleted": "Agent entfernt {date} (Node gelöscht)",
-      "uninstalled": "Agent entfernt {date} (deinstalliert)"
+      "uninstalled": "Agent entfernt {date} (deinstalliert)",
+      "removed_on_device": "Agent auf dem Gerät entfernt {date}",
+      "earlierOne": "1 frühere Installation",
+      "earlier": "{n} frühere Installationen"
     },
     "type": "Typ",
     "allTypes": "Alle Typen",

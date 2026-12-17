@@ -8165,7 +8165,12 @@
       },
       "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar, revocar o sustituir la clave de confianza",
       "checkHostKeysShort": "Revisar claves de host",
-      "approveShort": "Aprobar clave"
+      "approveShort": "Aprobar clave",
+      "gone": {
+        "removed_on_device": "Agente eliminado en el dispositivo {time}",
+        "uninstalled": "Agente desinstalado {time}",
+        "node_deleted": "Nodo eliminado {time}"
+      }
     },
     "installations": "Instalaciones del agente",
     "installationsNote": "Cada instalación iniciada en Flota -> Descubiertos o en una dirección introducida aquí, con su estado. La página de trabajos también las muestra.",
@@ -8598,7 +8603,10 @@
       "installed": "Instalado {time}",
       "other": "{state} {time}",
       "node_deleted": "agente eliminado {date} (nodo eliminado)",
-      "uninstalled": "agente eliminado {date} (desinstalado)"
+      "uninstalled": "agente eliminado {date} (desinstalado)",
+      "removed_on_device": "agente eliminado en el dispositivo {date}",
+      "earlierOne": "1 instalación anterior",
+      "earlier": "{n} instalaciones anteriores"
     },
     "type": "Tipo",
     "allTypes": "Todos los tipos",

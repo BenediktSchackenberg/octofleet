@@ -554,7 +554,8 @@ function DiscoveredList() {
                 <TableCell className={`${ACTIONS_COLUMN} z-[1]`} data-testid="discovered-actions">
                   {/* the agent install state of this device, above the buttons that start one */}
                   {row.push && <div className="mb-1 text-left text-xs" data-testid="discovered-push-state">
-                    <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} target={String(name(row))} stateOnly /></div>}
+                    <PushState job={row.push} canPush={canPush} onChanged={async () => reload()} target={String(name(row))} stateOnly
+                      removed={row.history?.[0]?.id === row.push.id ? row.history[0].removed : null} /></div>}
                   {/* earlier installs of the device, and what became of their agents */}
                   {row.history && <div className="mb-1 text-left text-xs"><PushHistory items={row.history} /></div>}
                   <RowActions name={String(name(row))} primary={primaryOf(row)} items={menuOf(row)} />

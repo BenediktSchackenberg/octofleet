@@ -140,6 +140,8 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS discovery_hosts_host_idx ON discovery_hosts (lower(hostname));
             CREATE INDEX IF NOT EXISTS discovery_hosts_mac_idx ON discovery_hosts (mac);
             CREATE INDEX IF NOT EXISTS discovery_hosts_ip_idx ON discovery_hosts (ip);
+            CREATE INDEX IF NOT EXISTS discovery_hosts_no_banner_idx ON discovery_hosts (id)
+                WHERE source = 'probe' AND details->>'service' = 'ssh' AND NOT (details ? 'ssh');
             -- passive neighbor discovery's settings: interface patterns that agents (and the server) skip
             CREATE TABLE IF NOT EXISTS discovery_neighbor_settings (
                 id boolean PRIMARY KEY DEFAULT true CHECK (id), skip_interfaces text[] NOT NULL
@@ -1222,6 +1224,7 @@ async def worker(pool):
             next_ptr_retry = datetime.now(timezone.utc) + timedelta(minutes=10)
             try:
                 await retry_reverse_dns(pool)
+                await read_missing_banners(pool)
                 missed = await discovery_misses.mark_neighbor_misses(pool)
                 if missed["removed"]:
                     async with pool.acquire() as conn:
