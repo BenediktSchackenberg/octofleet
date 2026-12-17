@@ -1579,6 +1579,9 @@ test('Cancel install: an open install is cancelled after the app confirm naming 
   await confirm.getByTestId('push-cancel-confirm-confirm').click();
   await expect.poll(() => calls).toEqual(['POST']);
   await expect(state.getByTestId('push-state-text')).toHaveText('Cancelled');
+  // a deliberate cancel is not shown as an error: its reason is not red
+  await expect(state.getByTestId('push-state-error')).toHaveText('Cancelled by admin');
+  await expect(state.getByTestId('push-state-error').locator('span')).not.toHaveClass(/text-red/);
   await expect(state.getByTestId('push-cancel')).toHaveCount(0);
   await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
 });

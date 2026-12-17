@@ -102,7 +102,9 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
       <div title={job.step} data-testid="push-state-text"><StateText tone={TONE[job.status]}>{state}</StateText>
         {job.attempt > 1 && <span className="text-muted-foreground"> - {d("attempt", { n: job.attempt })}</span>}</div>
       {job.updated_at && <div className="text-muted-foreground">{formatDateTime(job.updated_at)}</div>}
-      {job.error && <div><StateText tone="bad">{job.error}</StateText></div>}
+      {/* a deliberate cancel is no error: its reason ("Cancelled by admin") in the neutral state colour */}
+      {job.error && <div data-testid="push-state-error">
+        <StateText tone={job.status === "cancelled" ? undefined : "bad"}>{job.error}</StateText></div>}
       {job.access_removal === "removed" && <div data-testid="push-access"><StateText tone="good">{d("push.accessRemoved")}</StateText></div>}
       {job.access_removal === "not_found" && <div data-testid="push-access"><StateText tone="warn">{d("push.accessNotFound")}</StateText></div>}
       {job.access_removal === "failed" && <div data-testid="push-access"><StateText tone="bad">{job.access_error ?? d("push.accessFailed")}</StateText></div>}
