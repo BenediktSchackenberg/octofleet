@@ -233,7 +233,7 @@ KB_RE = re.compile(r"^KB\d{4,10}$", re.IGNORECASE)
 # Defaults of the time limits (minutes) - per step, how long the agent may take; preview: a node's fresh pretend; confirm:
 # how long a run waits for a click; restart: until the node answers again after its restart. Admin-settable (C).
 DEFAULT_TIMEOUTS = {
-    "preview": 15, "confirm": 240, "drain": 30, "maintenance_on": 5, "install": 180, "restart": 30,
+    "preview": 15, "confirm": 240, "drain": 30, "maintenance_on": 2, "install": 180, "restart": 30,
     "maintenance_off": 10, "resume": 10, "wait_healthy": 60, "update_check": 30, "failback": 30, "rebalance": 60,
     "pre_script": 15, "post_script": 15,
 }
@@ -670,7 +670,7 @@ async def dispatch_preview(conn, run) -> None:
         minutes = max(1, math.ceil(left.total_seconds() / 60))  # whole minutes: it is shown and stored as a time limit
     payload = {"runId": str(run["id"]), "mode": "pretend", "node": node["name"], "clusterId": str(run["cluster_id"]),
                "position": run["position"], "count": len(plan), "last": run["position"] == len(plan),
-               "maintenanceWaitSeconds": settings.get("maintenanceWaitSeconds", cr.MAINTENANCE_WAIT_SECONDS),
+               "maintenanceWaitSeconds": limits["maintenance_on"] * 60,
                "healthWaitMinutes": limits["wait_healthy"], "from": run["current_step"],
                # what the install step lets through: the node's waiting installations
                "updates": await waiting_updates(conn, node["nodeId"])}
@@ -1075,8 +1075,9 @@ async def dispatch_step(conn, run) -> None:
     agent_step = AGENT_STEP.get(step, step)
     limits = timeouts(cr._json(run["settings"]) or {})
     minutes = limits.get(agent_step, 30)
-    seconds = (cr._json(run["settings"]) or {}).get("maintenanceWaitSeconds", cr.MAINTENANCE_WAIT_SECONDS) \
-        if step == "maintenance_on" else minutes * 60
+    # maintenance_on: how long the agent waits until all the node's disks are In Maintenance Mode (default 2 min: the
+    # 120 s of the manual procedure)
+    seconds = minutes * 60
     settings = cr._json(run["settings"]) or {}
     payload = {"runId": str(run["id"]), "mode": run["mode"], "node": node["name"], "clusterId": str(run["cluster_id"]),
                "step": agent_step, "attempt": 1, "timeoutSeconds": int(seconds), "pollSeconds": 15}
