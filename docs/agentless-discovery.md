@@ -734,9 +734,12 @@ reads one table, sorted by its indexes.
   imported line of that key for the host's aliases -, and the next push to the host asks for an approval again
   (unless another imported line or a host CA decides). Forgetting a revoked entry takes the refusal back.
 - **Revoke** - the key must never be trusted again (a compromised host, a key that leaked, a retired image): it
-  becomes an `@revoked` entry for every host, and every pin and host line with that key is removed - of this host
-  and of any other host that shares the key. A push that meets it stops with *The SSH host key of ... was refused*
-  (not retried). Revoking a host CA's key also removes the CA entry.
+  becomes an `@revoked` entry for every host (`*`), and every pin and host line with that key is removed - of this
+  host and of any other host that shares the key. A push that meets it stops with *The SSH host key of ... was
+  refused* (not retried). Revoking a host CA's key also removes the CA entry. The revoked entry keeps the record:
+  *Was trusted for srv-01, 192.0.2.96 - imported by admin, approved on first use; revoked by operator at ...* - the
+  hosts and who had trusted the key are kept for the record only (the search finds the entry by them); the entry
+  still names `*`, the record never makes the key match a host.
 
 Both work on one entry or on the entries chosen (at most 500 at a time) after a confirm in an Octofleet dialog (not
 the browser's) that names each host with its aliases and the fingerprint, and says what happens; for Revoke the button

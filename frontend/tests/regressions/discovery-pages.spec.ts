@@ -1077,7 +1077,7 @@ test('known hosts: lines are imported on Trusted host keys, waiting jobs approve
 const hostKeyRow = (over: Record<string, unknown>) => ({ key: 'group:00000000-0000-0000-0000-0000000000c1', kind: 'host', pinned: true,
   source: 'hand', sources: ['hand'], aliases: ['srv-01.example.com'], keyType: 'ssh-ed25519', fingerprint: 'SHA256:HandExample',
   by: 'admin', users: ['admin'], decisions: [{ source: 'hand', origin: 'push', host: 'srv-01.example.com', by: 'admin', at: '2026-12-16T20:00:00Z', pinned: true }],
-  at: '2026-12-16T20:00:00Z', lastUsedAt: null, lastPushAt: null, lastTestAt: null, ...over });
+  at: '2026-12-16T20:00:00Z', lastUsedAt: null, lastPushAt: null, lastTestAt: null, former: null, ...over });
 
 test('trusted host keys: one paged list of every decision, searched on the server, Forget and Revoke one or many', async ({ page }) => {
   const rows = [hostKeyRow({}),
@@ -1225,6 +1225,19 @@ test('trusted host keys: each decision says whether a Test or a push pinned it; 
   await expect(row.getByTestId('discovery-host-key-used')).toContainText('Last test: ');
   await expect(page.getByTestId(`discovery-host-key-${unused.key}`).getByTestId('discovery-host-key-used')).toHaveText('never');
   await expect(page.getByLabel('Sort').locator('option[value="last_used"]')).toHaveText('Last used (push or Test)');
+});
+
+test('trusted host keys: a revoked key keeps the hosts it was trusted for and who trusted it, for the record', async ({ page }) => {
+  const revoked = hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000ca', kind: 'revoked', pinned: false, source: 'revoked',
+    sources: ['revoked'], aliases: ['*'], users: ['operator'], fingerprint: 'SHA256:RevokedExample', decisions: [],
+    former: { hosts: ['srv-01', '192.0.2.96'], trustedBy: [{ source: 'imported', by: 'admin' }, { source: 'first_use', by: null }] } });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [revoked] }));
+  await page.goto('/settings/discovery/host-keys');
+  const record = page.getByTestId(`discovery-host-key-${revoked.key}`).getByTestId('discovery-host-key-former');
+  await expect(record).toContainText('Was trusted for srv-01, 192.0.2.96');
+  await expect(record).toContainText('imported by admin, approved on first use; revoked by operator at ');
+  await expect(page.getByTestId(`discovery-host-key-${revoked.key}`).getByTestId('discovery-host-key-source')).toHaveText('Revoked');
 });
 
 test('trusted host keys: read-only for a user without nodes:push', async ({ page }) => {

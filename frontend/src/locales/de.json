@@ -7884,7 +7884,7 @@
         "forgetRevokedEffect": "Der Schlüssel wird nicht mehr abgelehnt: ein Push, der ihn sieht, entscheidet wieder wie bei jedem anderen Schlüssel.",
         "revokeTitle": "Host-Schlüssel von {host} sperren?",
         "revokeTitleMany": "{n} Host-Schlüssel sperren?",
-        "revokeEffect": "Der Schlüssel wird überall abgelehnt - für diese Hosts und für jeden anderen Host mit demselben Schlüssel: ein Push, der ihn sieht, stoppt.",
+        "revokeEffect": "Der Schlüssel wird überall abgelehnt - für diese Hosts und für jeden anderen Host mit demselben Schlüssel: ein Push, der ihn sieht, stoppt. Der gesperrte Eintrag behält diese Hosts und wer dem Schlüssel vertraut hatte, zur Nachvollziehbarkeit.",
         "more": "und {n} weitere",
         "moreOne": "und {n} weiterer"
       },
@@ -7905,7 +7905,27 @@
       "lastTest": "Letzter Test: {time}",
       "mismatchJobsOne": "{n} Auftrag in den letzten {days} Tagen wegen abweichendem Schlüssel gestoppt",
       "chosenOne": "{n} ausgewählt",
-      "totalOne": "{n} Eintrag"
+      "totalOne": "{n} Eintrag",
+      "former": {
+        "hosts": "War vertrauenswürdig für {hosts}",
+        "revoked": "gesperrt von {by} am {time}",
+        "way": {
+          "hand": "von Hand bestätigt von {by}",
+          "imported": "importiert von {by}",
+          "ca": "Host-CA importiert von {by}",
+          "first_use": "bei erster Verbindung bestätigt für {by}",
+          "sshfp": "per SSHFP bestätigt für {by}",
+          "revoked": "gesperrt von {by}"
+        },
+        "wayAuto": {
+          "hand": "von Hand bestätigt",
+          "imported": "importiert",
+          "ca": "von einer Host-CA bestätigt",
+          "first_use": "bei erster Verbindung bestätigt",
+          "sshfp": "per SSHFP (DNSSEC) bestätigt",
+          "revoked": "gesperrt"
+        }
+      }
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",

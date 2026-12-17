@@ -69,9 +69,12 @@ def test_forget_and_revoke_one_or_many(imported):
     assert listing(search=tag)["total"] == 58
     revoked = requests.post(f"{API}/client-push/host-keys/revoke", headers=ADMIN, json={"keys": [rows[2]["key"]]}, timeout=10)
     assert revoked.status_code == 200 and revoked.json() == {"revoked": 1}
-    assert listing(search=tag)["total"] == 57
+    # the revoked entry keeps the host it was trusted for and who imported it - found by that host, matching none
+    assert listing(search=tag)["total"] == 58 and listing(search=tag, source="revoked")["total"] == 1
     entry = listing(search=rows[2]["fingerprint"], source="revoked")["rows"]
     assert [(r["aliases"], r["by"]) for r in entry] == [(["*"], entry[0]["by"])] and entry[0]["by"]
+    assert entry[0]["former"]["hosts"] == rows[2]["aliases"]
+    assert [(w["source"], bool(w["by"])) for w in entry[0]["former"]["trustedBy"]] == [("imported", True)]
     audit = requests.get(f"{API}/audit", headers=ADMIN, params={"resource_type": "client_push_host_key", "limit": 20}, timeout=10)
     assert audit.status_code == 200, audit.text
     actions = {(e["action"], rows[2]["fingerprint"] in str(e["details"])) for e in audit.json()["entries"]}

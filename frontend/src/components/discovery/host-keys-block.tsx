@@ -23,7 +23,9 @@ type Decision = { source: Source; origin: "test" | "push" | "import" | null; hos
  * and every decision about it */
 type HostKey = { key: string; kind: "host" | "ca" | "revoked"; pinned: boolean; source: Source; sources: Source[];
   aliases: string[]; keyType: string; fingerprint: string; by: string | null; users: string[]; decisions: Decision[];
-  at: string; lastUsedAt: string | null; lastPushAt: string | null; lastTestAt: string | null };
+  at: string; lastUsedAt: string | null; lastPushAt: string | null; lastTestAt: string | null;
+  /** a revoked key: the hosts it was trusted for and who had trusted it - the record only, never matched */
+  former: { hosts: string[]; trustedBy: { source: Source; by: string | null }[] } | null };
 type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
 export type HostKeysSummary = { counts: Partial<Record<Source, number>>; total: number; mismatchJobs: number;
   mismatchDays: number };
@@ -90,6 +92,21 @@ function Decisions({ decisions, hashed }: { decisions: Decision[]; hashed: strin
       {decisions.map((d, i) => <li key={i}>{k("decision", { host: shown(d.host, hashed), source: k(`sources.${d.source}`),
         origin: k(`origin.${d.origin ?? "unknown"}`) })}{d.by ? ` (${d.by})` : ""}</li>)}
     </ul>
+  );
+}
+
+/** A revoked key's record: "Was trusted for srv-01, 192.0.2.96 - imported by admin; revoked by operator at ..." */
+function Former({ row, hashed }: { row: HostKey; hashed: string }) {
+  const { t } = useI18n();
+  const k = (key: string, vars?: Record<string, string | number>) => t(`discovery.hostKeys.${key}`, vars);
+  if (!row.former) return null;
+  const ways = row.former.trustedBy.map((w) => w.by ? k(`former.way.${w.source}`, { by: w.by }) : k(`former.wayAuto.${w.source}`));
+  return (
+    <div className="text-xs text-muted-foreground" data-testid="discovery-host-key-former">
+      {row.former.hosts.length > 0 && <div>{k("former.hosts", { hosts: row.former.hosts.map((a) => shown(a, hashed)).join(", ") })}</div>}
+      <div>{[ways.join(", "), k("former.revoked", { by: row.users.join(", ") || "-", time: formatDateTime(row.at) })]
+        .filter(Boolean).join("; ")}</div>
+    </div>
   );
 }
 
@@ -214,7 +231,8 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
                 {canEdit && <TableCell><input type="checkbox" aria-label={k("choose", { host: shown(row.aliases[0] ?? "", k("hashed")) })} checked={chosen.includes(row.key)}
                   onChange={(e) => setChosen((list) => e.target.checked ? [...list, row.key] : list.filter((key) => key !== row.key))} /></TableCell>}
                 <TableCell className="max-w-72 whitespace-normal [overflow-wrap:anywhere]" data-testid="discovery-host-key-hosts">
-                  <Aliases aliases={row.aliases} hashed={k("hashed")} /></TableCell>
+                  <Aliases aliases={row.aliases} hashed={k("hashed")} />
+                  {row.kind === "revoked" && <Former row={row} hashed={k("hashed")} />}</TableCell>
                 <TableCell className="whitespace-normal text-xs">
                   <div className="font-mono [overflow-wrap:anywhere]">{row.keyType}</div>
                   <div className="flex flex-wrap items-center gap-2"><span className="font-mono [overflow-wrap:anywhere]">{row.fingerprint}</span>

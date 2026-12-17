@@ -7884,7 +7884,7 @@
         "forgetRevokedEffect": "The key is no longer refused: a push that meets it is decided as any other key again.",
         "revokeTitle": "Revoke the host key of {host}?",
         "revokeTitleMany": "Revoke {n} host keys?",
-        "revokeEffect": "The key is refused everywhere - for these hosts and for every other host that has the same key: a push that meets it stops.",
+        "revokeEffect": "The key is refused everywhere - for these hosts and for every other host that has the same key: a push that meets it stops. The revoked entry keeps these hosts and who had trusted the key, for the record.",
         "more": "and {n} more",
         "moreOne": "and {n} more"
       },
@@ -7905,7 +7905,27 @@
       "lastTest": "Last test: {time}",
       "mismatchJobsOne": "{n} job stopped by a key mismatch in the last {days} days",
       "chosenOne": "{n} chosen",
-      "totalOne": "{n} entry"
+      "totalOne": "{n} entry",
+      "former": {
+        "hosts": "Was trusted for {hosts}",
+        "revoked": "revoked by {by} at {time}",
+        "way": {
+          "hand": "approved by hand by {by}",
+          "imported": "imported by {by}",
+          "ca": "host CA imported by {by}",
+          "first_use": "approved on first use for {by}",
+          "sshfp": "approved by SSHFP for {by}",
+          "revoked": "revoked by {by}"
+        },
+        "wayAuto": {
+          "hand": "approved by hand",
+          "imported": "imported",
+          "ca": "approved by a host CA",
+          "first_use": "approved on first use",
+          "sshfp": "approved by SSHFP (DNSSEC)",
+          "revoked": "revoked"
+        }
+      }
     },
     "presence": {
       "title": "Agents removed or lost",

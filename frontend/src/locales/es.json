@@ -7884,7 +7884,7 @@
         "forgetRevokedEffect": "La clave ya no se rechaza: un push que la encuentre la decide como cualquier otra clave.",
         "revokeTitle": "¿Revocar la clave de host de {host}?",
         "revokeTitleMany": "¿Revocar {n} claves de host?",
-        "revokeEffect": "La clave se rechaza en todas partes - para estos hosts y para cualquier otro host con la misma clave: un push que la encuentre se detiene.",
+        "revokeEffect": "La clave se rechaza en todas partes - para estos hosts y para cualquier otro host con la misma clave: un push que la encuentre se detiene. La entrada revocada conserva estos hosts y quién había confiado en la clave, como registro.",
         "more": "y {n} más",
         "moreOne": "y {n} más"
       },
@@ -7905,7 +7905,27 @@
       "lastTest": "Última prueba: {time}",
       "mismatchJobsOne": "{n} trabajo detenido por una clave distinta en los últimos {days} días",
       "chosenOne": "{n} seleccionada",
-      "totalOne": "{n} entrada"
+      "totalOne": "{n} entrada",
+      "former": {
+        "hosts": "Era de confianza para {hosts}",
+        "revoked": "revocada por {by} el {time}",
+        "way": {
+          "hand": "aprobada a mano por {by}",
+          "imported": "importada por {by}",
+          "ca": "CA de host importada por {by}",
+          "first_use": "aprobada en el primer uso para {by}",
+          "sshfp": "aprobada por SSHFP para {by}",
+          "revoked": "revocada por {by}"
+        },
+        "wayAuto": {
+          "hand": "aprobada a mano",
+          "imported": "importada",
+          "ca": "aprobada por una CA de host",
+          "first_use": "aprobada en el primer uso",
+          "sshfp": "aprobada por SSHFP (DNSSEC)",
+          "revoked": "revocada"
+        }
+      }
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",

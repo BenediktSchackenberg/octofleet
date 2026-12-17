@@ -93,9 +93,14 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         # Revoke: an @revoked entry, the pin goes, a push stops with "was refused"
         self.assertEqual(await push_host_keys.revoke_host_keys(push_host_keys.HostKeyAction(keys=[key_of["2001:db8::7"]]),
                                                                self.pool, self.user), {"revoked": 1})
-        self.assertEqual([r["source"] for r in (await self.listing(search="2001:db8::7"))["rows"]], [])
+        # the record stays on the revoked entry (found by the host it was trusted for); it matches no host by name
+        self.assertEqual([r["source"] for r in (await self.listing(search="2001:db8::7"))["rows"]], ["revoked"])
         revoked = (await self.listing(source="revoked"))["rows"]
-        self.assertEqual([(r["aliases"], r["fingerprint"]) for r in revoked], [(["*"], client_push.host_key_fingerprint(ipv6))])
+        self.assertEqual([(r["aliases"], r["fingerprint"], r["users"]) for r in revoked],
+                         [(["*"], client_push.host_key_fingerprint(ipv6), ["admin"])])
+        self.assertEqual(revoked[0]["former"], {"hosts": ["2001:db8::7"], "trustedBy": [{"source": "hand", "by": "operator"}]})
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT hosts FROM client_push_known_hosts WHERE kind = 'revoked'"), "*")
         async with self.pool.acquire() as conn:
             stopped = await self.job(conn, "2001:db8::7", "2001:db8::7")
         with mock.patch.object(client_push, "ssh_host_key", lambda *_: (ipv6, client_push.host_key_fingerprint(ipv6))):
@@ -155,9 +160,16 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
             left = await conn.fetch("SELECT hostname FROM client_push_host_keys WHERE fingerprint = $1", fingerprint)
             lines = await conn.fetchval("SELECT count(*) FROM client_push_known_hosts WHERE fingerprint = $1", fingerprint)
         self.assertEqual(([r["hostname"] for r in left], lines), (["srv-02.example.com"], 0))
-        # the startup pass groups decisions that have no entry yet, and keeps the others as they are
+        # Revoke the shared key: the clone's entry goes too; the record names every host and way it was trusted
+        clone = (await self.listing(search=fingerprint))["rows"]
+        await push_host_keys.revoke_host_keys(push_host_keys.HostKeyAction(keys=[clone[0]["key"]]), self.pool, self.user)
+        record = (await self.listing(search="srv-02.example.com"))["rows"]
+        self.assertEqual([(r["kind"], r["former"]) for r in record],
+                         [("revoked", {"hosts": ["srv-02.example.com", "192.0.2.97"], "trustedBy": [{"source": "hand", "by": "admin"}]})])
+        self.assertEqual(len((await self.listing(search="192.0.2.96"))["rows"]), 0)  # forgotten before: not in the record
+        # the startup pass groups decisions that have no entry (yet)
         async with self.pool.acquire() as conn:
             await conn.execute("UPDATE client_push_host_keys SET group_id = NULL")
             await conn.execute("DELETE FROM client_push_host_key_groups")
         await push_host_keys.ensure_schema(self.pool)
-        self.assertEqual((await self.listing())["total"], 3)
+        self.assertEqual((await self.listing())["total"], 3)  # the revoked key, the PTR host, the lab host

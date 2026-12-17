@@ -21,7 +21,8 @@ per entry (some 10,000 rows, a few milliseconds).
 - **Forget** removes the whole entry - every pin and line of that key for the host's aliases: the next push to the
   host asks again (or an imported line decides).
 - **Revoke** refuses the key everywhere: it becomes an @revoked entry (hosts *), and every pin and host line with that
-  key goes - for this host and any other that shares the key.
+  key goes - for this host and any other that shares the key. The revoked entry keeps the hosts and who had trusted
+  the key, for the record only (`former`, searchable; never matched against a host).
 Both for one entry or many (at most BULK_MAX), audited as client_push.forget_host_key / client_push.revoke_host_key
 with the hosts and fingerprints - no user data beyond the acting user's id of the audit entry itself.
 """
@@ -68,6 +69,8 @@ async def ensure_schema(pool) -> None:
             ALTER TABLE client_push_host_keys ADD COLUMN IF NOT EXISTS last_test_at timestamptz;
             ALTER TABLE client_push_known_hosts ADD COLUMN IF NOT EXISTS last_push_at timestamptz;
             ALTER TABLE client_push_known_hosts ADD COLUMN IF NOT EXISTS last_test_at timestamptz;
+            -- a revoked key: the hosts it was trusted for and who had trusted it, for the record (never matched)
+            ALTER TABLE client_push_known_hosts ADD COLUMN IF NOT EXISTS former jsonb;
             CREATE UNIQUE INDEX IF NOT EXISTS client_push_host_keys_id_idx ON client_push_host_keys (id);
             CREATE INDEX IF NOT EXISTS client_push_host_keys_approved_idx ON client_push_host_keys (approved_at DESC);
             CREATE INDEX IF NOT EXISTS client_push_host_keys_key_idx ON client_push_host_keys (split_part(public_key, ' ', 2));
@@ -89,6 +92,7 @@ async def ensure_schema(pool) -> None:
             );
             ALTER TABLE client_push_host_key_groups ADD COLUMN IF NOT EXISTS last_push_at timestamptz;
             ALTER TABLE client_push_host_key_groups ADD COLUMN IF NOT EXISTS last_test_at timestamptz;
+            ALTER TABLE client_push_host_key_groups ADD COLUMN IF NOT EXISTS former jsonb;
             CREATE INDEX IF NOT EXISTS client_push_host_key_groups_at_idx ON client_push_host_key_groups (at DESC);
             CREATE INDEX IF NOT EXISTS client_push_host_key_groups_used_idx
                 ON client_push_host_key_groups (last_used_at DESC NULLS LAST);
@@ -101,10 +105,12 @@ async def ensure_schema(pool) -> None:
              WHERE k.hostname <> lower(k.hostname)
                AND NOT EXISTS (SELECT 1 FROM client_push_host_keys o WHERE o.hostname = lower(k.hostname))
         """)
-        # decisions from before the groups (or added while no group was made): grouped once
+        # decisions from before the entries, or whose entry is missing: grouped once (an anti-join by primary key)
         keys = [r["key"] for r in await conn.fetch("""
-            SELECT split_part(public_key, ' ', 2) AS key FROM client_push_host_keys WHERE group_id IS NULL
-            UNION SELECT key_base64 FROM client_push_known_hosts WHERE group_id IS NULL""")]
+            SELECT split_part(k.public_key, ' ', 2) AS key FROM client_push_host_keys k
+             WHERE NOT EXISTS (SELECT 1 FROM client_push_host_key_groups g WHERE g.id = k.group_id)
+            UNION SELECT e.key_base64 FROM client_push_known_hosts e
+             WHERE NOT EXISTS (SELECT 1 FROM client_push_host_key_groups g WHERE g.id = e.group_id)""")]
         async with conn.transaction():
             await regroup(conn, keys)
 
@@ -184,7 +190,7 @@ def members_of(pins, lines) -> list[dict]:
         source = {"host": "imported", "ca": "ca"}.get(line["kind"], "revoked")
         members.append({"table": "entry", "id": line["id"], "kind": line["kind"], "source": source,
                         "by": line["created_by"], "origin": "import", "last_push_at": line["last_push_at"],
-                        "last_test_at": line["last_test_at"], "host": line["hosts"],
+                        "last_test_at": line["last_test_at"], "host": line["hosts"], "former": line["former"],
                         "names": plain_names(line["hosts"]) if line["kind"] == "host" else [], "hosts": line["hosts"],
                         "key_type": line["key_type"], "key_base64": line["key_base64"], "fingerprint": line["fingerprint"],
                         "at": line["created_at"], "last_used_at": line["last_used_at"], "group_id": line["group_id"]})
@@ -247,7 +253,7 @@ async def regroup(conn, keys) -> None:
           FROM client_push_host_keys WHERE split_part(public_key, ' ', 2) = ANY($1::text[])""", keys)
     lines = await conn.fetch("""
         SELECT id, kind, hosts, key_type, key_base64, fingerprint, created_by, created_at, last_used_at, group_id,
-               last_push_at, last_test_at
+               last_push_at, last_test_at, former
           FROM client_push_known_hosts WHERE key_base64 = ANY($1::text[])""", keys)
     members = members_of(pins, lines)
     known = await discovery_aliases(conn, {name for m in members for name in m["names"]})
@@ -271,18 +277,22 @@ async def regroup(conn, keys) -> None:
 
         def last(column: str):
             return max((m[column] for m in group if m[column]), default=None)
+        former = next((m["former"] for m in group if m.get("former")), None)
+        former_hosts = (json.loads(former) if isinstance(former, str) else former or {}).get("hosts", [])
         rows.append((group_id, first["kind"], first["key_base64"], first["key_type"], first["fingerprint"], aliases,
                      (aliases[0] if aliases else "").lower(), sources, users, json.dumps(decisions),
-                     " ".join(aliases + [first["fingerprint"]] + users).lower(), min(m["at"] for m in group),
-                     last("last_used_at"), last("last_push_at"), last("last_test_at")))
+                     " ".join(aliases + former_hosts + [first["fingerprint"]] + users).lower(), min(m["at"] for m in group),
+                     last("last_used_at"), last("last_push_at"), last("last_test_at"),
+                     former if isinstance(former, str) or former is None else json.dumps(former)))
         for member in group:
             (pin_ids if member["table"] == "pin" else line_ids).append(member["id"])
             (pin_groups if member["table"] == "pin" else line_groups).append(group_id)
     await conn.execute("DELETE FROM client_push_host_key_groups WHERE key_base64 = ANY($1::text[])", keys)
     await conn.executemany("""
         INSERT INTO client_push_host_key_groups (id, kind, key_base64, key_type, fingerprint, aliases, sort_host, sources,
-                                                 users, members, search, at, last_used_at, last_push_at, last_test_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15)""", rows)
+                                                 users, members, search, at, last_used_at, last_push_at, last_test_at,
+                                                 former)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15, $16::jsonb)""", rows)
     await conn.execute("""UPDATE client_push_host_keys k SET group_id = u.g FROM unnest($1::uuid[], $2::uuid[]) u(id, g)
                            WHERE k.id = u.id AND k.group_id IS DISTINCT FROM u.g""", pin_ids, pin_groups)
     await conn.execute("""UPDATE client_push_known_hosts e SET group_id = u.g FROM unnest($1::uuid[], $2::uuid[]) u(id, g)
@@ -324,7 +334,8 @@ def row_out(row) -> dict:
             "pinned": any(m["pinned"] for m in members), "aliases": list(row["aliases"]),
             "keyType": row["key_type"], "fingerprint": row["fingerprint"], "by": row["users"][0] if row["users"] else None,
             "users": list(row["users"]), "decisions": members, "at": row["at"], "lastUsedAt": row["last_used_at"],
-            "lastPushAt": row["last_push_at"], "lastTestAt": row["last_test_at"]}
+            "lastPushAt": row["last_push_at"], "lastTestAt": row["last_test_at"],
+            "former": (json.loads(row["former"]) if isinstance(row["former"], str) else row["former"]) if row["former"] else None}
 
 
 @router.get("/client-push/host-keys")
@@ -398,6 +409,20 @@ async def chosen(conn, ids: list[UUID]) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def former_record(groups) -> dict:
+    """What a revoked key was trusted for, from its entries before the revocation: the hosts (every alias) and each
+    way it had been trusted with the user (account names only)"""
+    hosts, trusted_by = [], []
+    for group in groups:
+        hosts += [a for a in group["aliases"] if a not in hosts]
+        decisions = json.loads(group["members"]) if isinstance(group["members"], str) else group["members"]
+        for decision in decisions:
+            way = {"source": decision["source"], "by": decision["by"]}
+            if way not in trusted_by:
+                trusted_by.append(way)
+    return {"hosts": hosts[:MAX_ALIASES], "trustedBy": trusted_by[:20]}
+
+
 def audit_details(rows: list[dict]) -> dict:
     return {"count": len(rows), "hosts": [", ".join(r["aliases"]) for r in rows[:50]],
             "fingerprints": sorted({r["fingerprint"] for r in rows})[:50]}
@@ -424,16 +449,22 @@ async def revoke_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_d
                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
     """Refuse keys everywhere: each becomes an @revoked entry; every pin and host line with that key (of this host and
     of any other host that shares it), and a revoked host CA's entry, are removed. A job that meets the key stops
-    ("was refused"), it never asks for a click."""
+    ("was refused"), it never asks for a click. The revoked entry keeps, for the record, the hosts the key was trusted
+    for and who had trusted it (`former`) - its hosts stay `*`: the record never makes the key match a host."""
     ids = group_ids(body.keys)
     async with db.acquire() as conn, conn.transaction():
         rows = [r for r in await chosen(conn, ids) if r["kind"] != "revoked"]
         keys = sorted({r["key_base64"] for r in rows})
+        trusted = await conn.fetch("""SELECT key_base64, aliases, members FROM client_push_host_key_groups
+                                        WHERE key_base64 = ANY($1::text[]) AND kind <> 'revoked' ORDER BY at""", keys)
         for row in {r["key_base64"]: r for r in rows}.values():
             await conn.execute("""
-                INSERT INTO client_push_known_hosts (kind, hosts, key_type, key_base64, fingerprint, created_by)
-                VALUES ('revoked', '*', $1, $2, $3, $4) ON CONFLICT (kind, hosts, key_base64) DO NOTHING
-            """, row["key_type"], row["key_base64"], row["fingerprint"], user.username)
+                INSERT INTO client_push_known_hosts (kind, hosts, key_type, key_base64, fingerprint, created_by, former)
+                VALUES ('revoked', '*', $1, $2, $3, $4, $5::jsonb)
+                ON CONFLICT (kind, hosts, key_base64) DO UPDATE
+                   SET former = COALESCE(client_push_known_hosts.former, EXCLUDED.former)
+            """, row["key_type"], row["key_base64"], row["fingerprint"], user.username,
+                json.dumps(former_record([t for t in trusted if t["key_base64"] == row["key_base64"]])))
         await conn.execute("DELETE FROM client_push_host_keys WHERE split_part(public_key, ' ', 2) = ANY($1::text[])", keys)
         await conn.execute("DELETE FROM client_push_known_hosts WHERE kind IN ('host', 'ca') AND key_base64 = ANY($1::text[])", keys)
         await regroup(conn, keys)
