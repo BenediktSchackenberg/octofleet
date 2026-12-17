@@ -817,6 +817,23 @@ class InstallFailed(PushStepError):
         self.output = output
 
 
+def transient(error: Exception) -> bool:
+    """Whether an attempt's failure may pass by itself, so the hourly retry makes sense: the host not reachable now
+    (a timeout, a connection refused, reset or closed, no route) or sshd closing before its greeting (MaxStartups, a
+    PerSourcePenalties pause), or an installer that did not finish in time. Anything else needs someone to act - a
+    refused login (key, password, from=), sudo refused, a host key that does not match, the installer's own error, a
+    staging error: retrying it hourly for seven days would only log in again (another sshd login each time) and fail
+    the same way."""
+    import paramiko
+    if isinstance(error, InstallFailed):
+        return error.exit_code is None
+    if isinstance(error, (paramiko.BadHostKeyException, paramiko.AuthenticationException, PushStepError)):
+        return False
+    if isinstance(error, paramiko.SSHException):
+        return "protocol banner" in str(error)
+    return isinstance(error, (TimeoutError, OSError, EOFError))
+
+
 def read_output(channel, limit: int = push_log.READ_BYTES) -> bytes:
     """A command's output until it ends, keeping its last `limit` bytes"""
     kept = bytearray()
@@ -1324,7 +1341,7 @@ async def run_job(pool, job_id: UUID):
             message = f"SSH host key could not be read: {ssh_error_message(exc, job['target'])}"
             async with pool.acquire() as conn:
                 await push_log.record_step(conn, job_id, attempt, "host_key_read", "failed", message, started)
-            await retry_job(pool, job_id, message, attempt)
+            await (retry_job if transient(exc) else needs_action)(pool, job_id, message, attempt)
             return
         async with pool.acquire() as conn:
             await push_log.record_step(conn, job_id, attempt, "host_key_read", "ok", f"{address} presented {fingerprint}",
@@ -1370,7 +1387,8 @@ async def run_job(pool, job_id: UUID):
         async with pool.acquire() as conn:
             await push_log.record_step(conn, job_id, attempt, "credential", "failed",
                                        "Installation credential cannot be decrypted")
-        await retry_job(pool, job_id, "Installation credential cannot be decrypted", attempt)
+        # the discovery key changed, or the passphrase of an imported key is wrong: no retry fixes that
+        await needs_action(pool, job_id, "Installation credential cannot be decrypted", attempt)
         return
     async with pool.acquire() as conn:
         token, token_id = await new_one_use_token(conn, job_id)
@@ -1400,7 +1418,8 @@ async def run_job(pool, job_id: UUID):
             if isinstance(exc, InstallFailed):  # the installer's masked output: what it said before it failed
                 await conn.execute("UPDATE client_push_jobs SET install_output = $2, install_exit_code = $3 WHERE id = $1 AND status <> 'cancelled'",
                                    job_id, exc.output, exc.exit_code)
-        await retry_job(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]), attempt)
+        await (retry_job if transient(exc) else needs_action)(pool, job_id, ssh_error_message(exc, job["target"], job["auth"]),
+                                                              attempt)
         async with pool.acquire() as conn:
             if key_was_used(exc):
                 await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
@@ -1447,8 +1466,22 @@ async def remove_access_after_install(conn, job):
                      "accountId": str(job["credential_id"]), "lines": removed})
 
 
+async def needs_action(pool, job_id: UUID, message: str, attempt: int | None = None):
+    """The attempt failed in a way no retry fixes (transient()): the job fails now - "Failed - needs action", step
+    needs_action - instead of logging in again every hour for seven days. Retry now stays offered for after the fix."""
+    async with pool.acquire() as conn:
+        done = await conn.fetchval("""
+            UPDATE client_push_jobs SET status = 'failed', step = 'needs_action', error = $2, updated_at = now()
+             WHERE id = $1 AND status <> 'cancelled' RETURNING id
+        """, job_id, message)
+        if done:
+            await push_log.record_outcome(conn, job_id, "failed",
+                                          f"{message} - not retried automatically: fix it, then Retry now", attempt=attempt)
+
+
 async def retry_job(pool, job_id: UUID, message: str, attempt: int | None = None):
-    """The attempt failed: again in an hour, or the job fails when its deadline comes first"""
+    """The attempt failed in a way that may pass (transient()): again in an hour, or the job fails when its deadline
+    comes first"""
     async with pool.acquire() as conn:
         status = await conn.fetchval("""
             UPDATE client_push_jobs SET status = CASE WHEN deadline_at <= now() + interval '1 hour'

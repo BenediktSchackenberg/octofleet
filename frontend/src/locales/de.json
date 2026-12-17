@@ -8015,7 +8015,8 @@
       "accessFailed": "Zugang wurde nicht entfernt",
       "steps": {
         "host_key_expired": "Abgelaufen: Host-Schlüssel nie bestätigt",
-        "host_key_mismatch": "Gestoppt: Host-Schlüssel abgelehnt"
+        "host_key_mismatch": "Gestoppt: Host-Schlüssel abgelehnt",
+        "needs_action": "Fehlgeschlagen - Eingriff nötig"
       },
       "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der vertraute Schlüssel vergessen, widerrufen oder ersetzt ist",
       "details": "Details",

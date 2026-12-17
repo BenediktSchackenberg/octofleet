@@ -8015,7 +8015,8 @@
       "accessFailed": "Access was not removed",
       "steps": {
         "host_key_expired": "Expired: host key never approved",
-        "host_key_mismatch": "Stopped: host key refused"
+        "host_key_mismatch": "Stopped: host key refused",
+        "needs_action": "Failed - needs action"
       },
       "checkHostKeys": "Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced",
       "details": "Details",

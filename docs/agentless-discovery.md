@@ -565,7 +565,12 @@ with an enrollment token or the MSI.
 
 Client push needs the discovery key ([step 1 of Active Directory](#step-1-the-discovery-key)). Client push has its
 own switch and requires the `nodes:push` permission. The job runs only for a discovered host. One remote install
-runs at a time per backend process; failed jobs retry hourly for up to seven days. Each installation's state (in words; the internal step
+runs at a time per backend process. A failure that may pass by itself - a timeout, a refused or reset
+connection, a name that does not resolve, sshd closing before its greeting, an installer that did not finish in
+time - is retried hourly for up to seven days. Any other failure - a refused key or password login, sudo refused, a
+host key that does not match or is revoked, the installer's own error, a staging error, a credential that cannot
+be decrypted - is **Failed - needs action** at once (step `needs_action`): no hourly login for seven days that
+fails the same way; **Retry now** stays offered for after the fix. Each installation's state (in words; the internal step
 on hover) and error show in its row in **Fleet → Discovered**, in **Settings → Discovery → Client push → Agent
 installations** and on the **Jobs** page (*Agent installations*; they target a device without an agent, so they
 are not in the job counts). While a job is not final (installed or failed) the list reloads itself - after 3 s,

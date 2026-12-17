@@ -24,7 +24,7 @@ const PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting
 /** An install that is not finished: it can be cancelled (client_push.cancel_job) */
 export const OPEN_PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent"];
 /** Failed steps with words of their own ("Expired: host key never approved") */
-const FAILED_STEPS = ["host_key_expired", "host_key_mismatch"];
+const FAILED_STEPS = ["host_key_expired", "host_key_mismatch", "needs_action"];
 const TONE: Record<string, "good" | "bad" | "warn" | undefined> = { succeeded: "good", failed: "bad", awaiting_host_key: "warn", retry: "warn" };
 /** A job in one of these states changes no more by itself */
 export const FINAL_PUSH_STATES = ["succeeded", "failed", "cancelled"];

@@ -148,9 +148,64 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
 
         failed = await self.job(await self.account(name="push-fail"), "srv-03.example.com")
         await self.push(failed, key_line(), failing_install)
-        self.assertEqual((await self.steps(failed))[-2:], [(1, "installed", "failed"), (1, "retried", "retry")])
+        # sudo refused: no retry fixes it - failed, needs action (not an hourly login for seven days)
+        self.assertEqual((await self.steps(failed))[-2:], [(1, "installed", "failed"), (1, "failed", "failed")])
         await client_push.retry_now(failed, self.pool, self.user)
         self.assertEqual((await self.steps(failed))[-1], (2, "retried", "ok"))
+
+    async def test_only_a_failure_that_may_pass_is_retried_hourly(self):
+        """A timeout, a refused connection, sshd closing before its greeting: retried in an hour. A refused key
+        login, sudo refused, a host key that no longer matches, a credential that cannot be decrypted: failed - needs
+        action at once, Retry now offered."""
+        import paramiko
+
+        def raising(error):
+            def install(*_args, timeline=None, **_kw):
+                raise error
+            return install
+        account = await self.account(name="push-classify")
+        cases = [
+            ("srv-11.example.com", TimeoutError(), "retry", "retry"),
+            ("srv-12.example.com", ConnectionRefusedError(), "retry", "retry"),
+            ("srv-13.example.com", paramiko.SSHException("Error reading SSH protocol banner"), "retry", "retry"),
+            ("srv-14.example.com", client_push.InstallFailed("did not finish", None, ""), "retry", "retry"),
+            ("srv-15.example.com", paramiko.AuthenticationException(), "failed", "needs_action"),
+            ("srv-16.example.com", client_push.InstallFailed("sudo: a password is required", 1, ""), "failed", "needs_action"),
+            ("srv-17.example.com", paramiko.BadHostKeyException("srv-17", mock.Mock(get_base64=lambda: "AAAA"),
+                                                                mock.Mock(get_base64=lambda: "BBBB")), "failed", "needs_action"),
+            ("srv-18.example.com", client_push.PushStepError("Staging the agent files failed (OSError)"), "failed", "needs_action"),
+        ]
+        for host, error, status, step in cases:
+            job = await self.job(account, host)
+            await self.push(job, key_line(), raising(error))
+            async with self.pool.acquire() as conn:
+                state = await conn.fetchrow("SELECT status, step, error, next_attempt_at > now() + interval '50 minutes' AS later "
+                                            "FROM client_push_jobs WHERE id = $1", job)
+            self.assertEqual((state["status"], state["step"]), (status, step), (host, type(error).__name__))
+            if status == "retry":
+                self.assertTrue(state["later"], host)
+        listed = {j["fqdn"]: j for j in (await client_push.list_jobs(self.pool, self.user))["jobs"]}
+        refused = listed["srv-15.example.com"]
+        self.assertIn("SSH password login to srv-15.example.com was refused", refused["error"])
+        self.assertEqual((await self.steps(refused["id"]))[-1], (1, "failed", "failed"))
+        detail = await client_push.job_detail(refused["id"], self.pool, self.user)
+        self.assertIn("not retried automatically: fix it, then Retry now", detail["steps"][-1]["detail"])
+        self.assertEqual(await client_push.retry_now(refused["id"], self.pool, self.user), {"status": "queued"})
+        # the host key could not be read: a timeout is retried, a protocol failure is not
+        for host, error, status in (("srv-19.example.com", TimeoutError(), "retry"),
+                                    ("srv-20.example.com", paramiko.SSHException("Incompatible ssh peer"), "failed")):
+            job = await self.job(account, host)
+            with mock.patch.object(client_push, "ssh_host_key", mock.Mock(side_effect=error)):
+                await client_push.process_job(self.pool, job)
+            async with self.pool.acquire() as conn:
+                self.assertEqual(await conn.fetchval("SELECT status FROM client_push_jobs WHERE id = $1", job), status, host)
+        # a credential that cannot be decrypted: needs action
+        job = await self.job(account, "srv-21.example.com")
+        with mock.patch.object(client_push, "login_of", mock.Mock(side_effect=UnicodeDecodeError("utf-8", b"", 0, 1, "x"))):
+            await self.push(job, key_line())
+        async with self.pool.acquire() as conn:
+            self.assertEqual(tuple(await conn.fetchrow("SELECT status, step FROM client_push_jobs WHERE id = $1", job)),
+                             ("failed", "needs_action"))
 
     async def test_the_timeline_is_bounded_and_goes_with_its_job(self):
         job = await self.job(await self.account(), "srv-04.example.com")
@@ -211,7 +266,7 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"WARNING:client_push:job={job} attempt=1 target=srv-08.example.com account=push-log step=installed "
                       "result=failed ms=", "\n".join(lines))
         self.assertTrue(any("step=host_key_decision result=ok" in line and 'reason="via first use"' in line for line in lines))
-        self.assertTrue(any("step=retried result=retry" in line for line in lines))
+        self.assertTrue(any("step=failed result=failed" in line for line in lines))  # sudo refused: needs action
         self.assertFalse(any("Zt0k3nEXAMPLE1234" in line or "octofleet-push" in line for line in lines))
 
     async def audit(self, action):
@@ -301,7 +356,7 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Installing agent to /opt/octofleet-agent...", data["installer"]["output"])
         self.assertEqual([d["detail"] for d in data["hostKey"]["decisions"]], ["via first use"])
         self.assertEqual(data["hostKey"]["pinned"]["via"], "first use")
-        self.assertEqual(data["timeline"][-1]["step"], "retried")
+        self.assertEqual(data["timeline"][-1]["step"], "failed")
         self.assertIn("linuxAgentOffered", data["versions"])
         self.assertTrue(any(f"job={job}" in line and "step=installed result=failed" in line for line in data["logs"]["lines"]))
         self.assertIn(f"grep 'job={job}'", data["logs"]["note"])
