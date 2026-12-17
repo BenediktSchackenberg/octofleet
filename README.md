@@ -48,7 +48,7 @@ The [release history](https://github.com/BenediktSchackenberg/octofleet/releases
 | Workflow | In Octofleet |
 | --- | --- |
 | **Know your fleet** | Windows and Linux inventory, hardware and software details, live metrics, node search, groups and fleet status. |
-| **Keep it current** | Windows Update and WSUS scans, optional Microsoft Update comparison and installation, Linux package approvals, patch rings, maintenance windows, planned reboots and fleet-wide actions. Failover clusters: their inventory and pretend cluster runs that say what a cluster-aware update would do ([docs/CLUSTER-RUNS.md](docs/CLUSTER-RUNS.md)). |
+| **Keep it current** | Windows Update and WSUS scans, optional Microsoft Update comparison and installation, Linux package approvals, patch rings, maintenance windows, planned reboots and fleet-wide actions. Failover clusters: their inventory and cluster-aware runs - pretend runs that say what an update would do, confirmed runs that do it one node and one clicked step at a time ([docs/CLUSTER-RUNS.md](docs/CLUSTER-RUNS.md)). |
 | **Find risk** | MSRC, NVD and OSV vulnerability checks, CISA KEV badges, scan coverage and feed health, verified mitigations, security events, posture, baselines and evidence. |
 | **Act on a node** | Remote jobs, browser-based shell, Windows screen sessions, services, remediation, software deployments and agent activity. |
 | **Provision systems** | PXE and OS image workflows, discovery, configurable addresses and storage paths under **Settings → Provisioning**. |
