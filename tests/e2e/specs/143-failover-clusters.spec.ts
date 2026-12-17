@@ -60,7 +60,7 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   // Fleet -> Clusters
   await page.goto(`/clusters?q=${encodeURIComponent(name)}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Failover clusters' })).toBeVisible();
-  await expect(page.getByTestId('cluster-read-only')).toHaveText('Read-only. Cluster-aware updates come in steps: pretend runs first.');
+  await expect(page.getByTestId('cluster-read-only')).toContainText('A pretend run below only says what a cluster run would do');
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toContainText('2 of 3 up');
   await expect(row).toContainText('1 paused');
@@ -75,9 +75,10 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('cluster-read-only')).toBeVisible();
-  // no action buttons: the only buttons open a node's disk list
+  // nothing that changes the cluster: the buttons open a node's disk list, and Pretend run (which only reads)
   await expect(page.getByTestId('cluster-disk-toggle')).toHaveCount(3);
-  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(3);
+  await expect(page.getByTestId('cluster-run-pretend')).toHaveText('Pretend run');
+  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(4);
 
   const nodes = page.getByTestId('cluster-nodes');
   await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page

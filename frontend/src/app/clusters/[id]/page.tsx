@@ -12,6 +12,7 @@ import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AsOf, PartNotes, PartProblem, ReadOnlyLine } from "@/components/cluster-parts";
+import { ClusterRunsSection } from "@/components/cluster-runs";
 import {
   diskOk, formatAddress, formatBytes, healthTone, nodeTone, quietOffline, roleTone,
   type AccessPoint, type ClusterDetail, type ClusterPart, type ClusterRole, type GuestLink, type ReadinessReason, type StorageNodeDisks,
@@ -19,9 +20,9 @@ import {
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 
-/** One failover cluster, read-only: its nodes, roles with their owner and preferred owners (Failover Cluster
- *  Manager's role view), CSVs and the S2D health (Windows Admin Center's cluster health), each with when and by which
- *  node it was read. No actions: cluster-aware updates come in steps, pretend runs first. */
+/** One failover cluster: its nodes, roles with their owner and preferred owners (Failover Cluster Manager's role view),
+ *  CSVs and the S2D health (Windows Admin Center's cluster health), each with when and by which node it was read - and
+ *  its cluster runs (pretend runs only say what they would do; nothing on the cluster changes). */
 export default function ClusterPage() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -77,6 +78,8 @@ export default function ClusterPage() {
       <ReadOnlyLine />
 
       <div className="space-y-14">
+        <ClusterRunsSection clusterId={cluster.id} />
+
         <Section title={t("clusters.nodes")} icon={Server} action={<AsOf part={parts.nodes} />} testId="cluster-nodes">
           <PartProblem part={parts.nodes} />
           {parts.nodes.state === "read" && (

@@ -30,7 +30,8 @@
     "error": "Error",
     "success": "Éxito",
     "warning": "Advertencia",
-    "info": "Información"
+    "info": "Información",
+    "close": "Cerrar"
   },
   "account": {
     "changePassword": "Cambiar contraseña",
@@ -1890,7 +1891,9 @@
     "vulnerabilityMappings": "Asignaciones de vulnerabilidades",
     "patchDeployments": "Despliegues de parches",
     "mitigations": "Mitigaciones",
-    "cluster": "Clúster {name}"
+    "cluster": "Clúster {name}",
+    "clusterRuns": "Ejecuciones",
+    "clusterRun": "Ejecución"
   },
   "palette": {
     "categories": {
@@ -3220,6 +3223,10 @@
       "windows_event_log": {
         "title": "Registro de eventos de Windows",
         "description": "Errores, advertencias y eventos seleccionados de los registros Sistema, Aplicación y Seguridad de los nodos Windows - página Eventos"
+      },
+      "cluster_runs": {
+        "title": "Ejecuciones de clúster",
+        "description": "Ejecuciones de clúster con su historial completo, comprobaciones y extractos del registro del agente - Flota -> Clústeres; las ejecuciones activas se conservan"
       }
     }
   },
@@ -3483,7 +3490,8 @@
       "Security": "Eventos de seguridad, endurecimiento y contadores de eventos",
       "SelfUpdate": "Versiones del agente para la autoactualización de los agentes",
       "Updates": "Parches, actualizaciones de Windows y Linux, reglas de aprobación, reinicios",
-      "Vulnerabilities": "Detección de vulnerabilidades y datos CVE (NVD, OSV, Microsoft MSRC)"
+      "Vulnerabilities": "Detección de vulnerabilidades y datos CVE (NVD, OSV, Microsoft MSRC)",
+      "Cluster": "Clústeres de conmutación por error: su inventario y las ejecuciones de clúster (una línea por paso)"
     },
     "accessLog": "Una línea por solicitud HTTP",
     "access": {
@@ -6832,7 +6840,8 @@
     "users": "Usuarios",
     "roles": "Roles",
     "apiKeys": "Claves de API",
-    "audit": "Auditoría"
+    "audit": "Auditoría",
+    "clusters": "Clústeres de conmutación por error"
   },
   "driverSetting": {
     "label": "Actualizaciones de controladores",
@@ -7420,7 +7429,7 @@
   "clusters": {
     "title": "Clústeres de conmutación por error",
     "description": "Clústeres de conmutación por error de Windows tal como los informan sus nodos: nodos, roles, CSV y estado de Storage Spaces Direct.",
-    "readOnly": "Solo lectura. Las actualizaciones compatibles con clústeres llegan por pasos: primero ejecuciones de prueba.",
+    "readOnly": "Esta página muestra lo que informan los nodos del clúster. Una ejecución de prueba abajo solo dice lo que haría una ejecución de clúster: en el clúster no cambia nada.",
     "search": "Buscar clústeres",
     "loadError": "No se pudieron cargar los clústeres.",
     "notFound": "Este clúster no es conocido.",
@@ -7655,5 +7664,128 @@
     "next": "Espera la próxima ventana de mantenimiento del nodo",
     "ruleNone": "Ninguna ventana de mantenimiento se aplica a ninguno de los {count} nodos que esta regla abarca ahora: sus trabajos esperarían hasta que se añada una",
     "ruleSome": "{count} de los {total} nodos que esta regla abarca ahora no tienen ventana de mantenimiento: sus trabajos esperarían hasta que se añada una"
+  },
+  "clusterRuns": {
+    "title": "Ejecuciones de clúster",
+    "intro": "La ejecución compatible con clústeres de Octofleet: un nodo cada vez - comprobaciones, vaciado (drain), modo de mantenimiento del almacenamiento (S2D), instalación, reinicio, fin del mantenimiento, reanudación, espera a la reparación, conmutación por recuperación, roles de vuelta a su primer propietario preferido. Una ejecución de prueba solo lee y dice por nodo y paso lo que haría.",
+    "pretendRun": "Ejecución de prueba",
+    "none": "Todavía no hay ejecuciones de clúster.",
+    "started": "Inicio",
+    "startedToast": "Ejecución de prueba iniciada",
+    "startFailed": "La ejecución no pudo iniciarse",
+    "run": "Ejecución",
+    "by": "Por",
+    "result": "Resultado",
+    "planTitle": "Plan de la ejecución de prueba",
+    "planPretend": "Solo lectura: el agente de cada nodo lee el clúster y dice lo que haría. No se vacía, pausa, pone en mantenimiento, instala ni reinicia nada.",
+    "planAsOf": "Orden según el inventario del clúster del {time}; cada nodo vuelve a comprobar justo antes de su turno.",
+    "why": "Por qué aquí",
+    "openRun": "Abrir la ejecución",
+    "planSettings": "Un nodo cada vez; cada nodo responde en {minutes} min. Valores de una ejecución real: espera del mantenimiento del almacenamiento {seconds} s, espera de la reparación hasta {wait} min.",
+    "startPretend": "Iniciar ejecución de prueba",
+    "nodeLine": "Ejecución de clúster de {cluster}, {time}:",
+    "mode": {
+      "pretend": "Ejecución de prueba",
+      "confirm": "Ejecución confirmada",
+      "auto": "Ejecución automática"
+    },
+    "pageTitle": {
+      "pretend": "Ejecución de prueba",
+      "confirm": "Ejecución de clúster (cada paso confirmado)",
+      "auto": "Ejecución de clúster (automática)"
+    },
+    "state": {
+      "running": "en curso",
+      "waiting": "esperando",
+      "stopping": "deteniéndose",
+      "finished": "terminada",
+      "stopped": "detenida",
+      "failed": "fallida"
+    },
+    "outcome": {
+      "would_complete": "llegaría al final",
+      "would_stop": "se detendría",
+      "completed": "completada",
+      "stopped": "detenida",
+      "failed": "fallida"
+    },
+    "refusal": {
+      "mode": "Tipo de ejecución desconocido.",
+      "mode_not_available": "En esta versión solo hay ejecuciones de prueba.",
+      "setting_off": "Configuración -> Clústeres de conmutación por error está desactivado: los agentes no leen el clúster.",
+      "nodes_unknown": "No se leyeron los nodos del clúster.",
+      "roles_unknown": "No se leyeron los roles del clúster: no se sabe si Windows Cluster-Aware Updating está configurado.",
+      "cau_configured": "Windows Cluster-Aware Updating está configurado en este clúster ({roles}): nunca deben funcionar dos mecanismos de actualización en un clúster.",
+      "node_not_up": "El nodo {node} está {state}: se informa, no se toca.",
+      "disks_unknown": "No se leyeron los discos del grupo de almacenamiento.",
+      "disks_in_maintenance": "{count} disco(s) de {node} están en mantenimiento de almacenamiento: se informa, no se toca.",
+      "node_without_agent": "El nodo {node} no tiene un agente de Octofleet que informe de este clúster.",
+      "agent_too_old": "El agente de {node} todavía no conoce las ejecuciones de clúster; actualícelo primero.",
+      "too_few_nodes": "Una ejecución de clúster necesita al menos dos nodos.",
+      "run_active": "Hay otra ejecución activa de este clúster."
+    },
+    "copyText": "Copiar como texto",
+    "copied": "La ejecución está en el portapapeles como texto",
+    "copyFailed": "No se pudo copiar el texto",
+    "diagnostics": "Descargar diagnóstico",
+    "downloadFailed": "No se pudo descargar el diagnóstico",
+    "stop": "Detener",
+    "stopConfirm": "¿Detener esta ejecución? Se detiene entre nodos (una ejecución real: entre pasos) y deja cada nodo como está.",
+    "stopAsked": "Detención solicitada",
+    "notFound": "Esta ejecución de clúster no existe (o la retención la eliminó).",
+    "loadError": "No se pudo cargar la ejecución de clúster.",
+    "startedBy": "Iniciada por {by}, {time}",
+    "finishedAt": "terminó {time}",
+    "nodeCount": "{count} nodos",
+    "pretendLine": "Ejecución de prueba: los agentes solo leen. No se cambió nada en el clúster.",
+    "resultTitle": "Resultado",
+    "atNode": "En el nodo {node} ({position} de {count}).",
+    "stopRequested": "Detención solicitada por {by}, {time}",
+    "wouldStopAt": "Una ejecución real se detendría en {node}, paso {step}: {reason}",
+    "orderTitle": "Orden previsto",
+    "notEvaluated": "sin evaluar",
+    "nodeTitle": "{node} ({position} de {count})",
+    "nodeCost": "Leído el {time} en {read} ms, CPU del agente {cpu} ms, agente {agent}",
+    "stepColumn": "Paso",
+    "decision": "Decisión",
+    "wouldDoColumn": "Lo que haría, y las comprobaciones",
+    "expected": "Esperado",
+    "checkOk": "OK",
+    "checkFailed": "Fallo",
+    "checkInfo": "Info",
+    "timelineTitle": "Historial",
+    "timelineShow": "Mostrar las {count} entradas",
+    "time": "Hora",
+    "message": "Mensaje",
+    "page": "Página {page} de {pages}",
+    "step": {
+      "evaluate": "Evaluar el nodo",
+      "precheck": "Comprobaciones",
+      "drain": "Vaciar (drain)",
+      "maintenance_on": "Mantenimiento del almacenamiento activado",
+      "install": "Instalar actualizaciones",
+      "restart": "Reiniciar",
+      "maintenance_off": "Mantenimiento del almacenamiento desactivado",
+      "resume": "Reanudar (sin conmutación por recuperación)",
+      "wait_healthy": "Esperar a la reparación",
+      "failback": "Conmutación por recuperación",
+      "rebalance": "Roles a su primer propietario preferido"
+    },
+    "decisionName": {
+      "would_do": "lo haría",
+      "skip": "omitido",
+      "would_stop": "se detendría",
+      "not_reached": "no alcanzado"
+    },
+    "kind": {
+      "start": "Inicio",
+      "dispatch": "Trabajo entregado",
+      "report": "Informe del nodo",
+      "step": "Paso",
+      "stop_request": "Detención solicitada",
+      "error": "Error",
+      "finish": "Fin"
+    },
+    "allRuns": "Las {count} ejecuciones"
   }
 }

@@ -30,7 +30,8 @@
     "error": "Error",
     "success": "Success",
     "warning": "Warning",
-    "info": "Info"
+    "info": "Info",
+    "close": "Close"
   },
   "account": {
     "changePassword": "Change password",
@@ -1890,7 +1891,9 @@
     "vulnerabilityMappings": "Vulnerability mappings",
     "patchDeployments": "Patch deployments",
     "mitigations": "Mitigations",
-    "cluster": "Cluster {name}"
+    "cluster": "Cluster {name}",
+    "clusterRuns": "Runs",
+    "clusterRun": "Run"
   },
   "palette": {
     "categories": {
@@ -3220,6 +3223,10 @@
       "windows_event_log": {
         "title": "Windows Event Log",
         "description": "Errors, warnings and selected events of the Windows nodes' System, Application and Security logs - Events page"
+      },
+      "cluster_runs": {
+        "title": "Cluster runs",
+        "description": "Cluster runs with their full timeline, checks and agent log excerpts - Fleet -> Clusters; runs that are still active are kept"
       }
     }
   },
@@ -3483,7 +3490,8 @@
       "Security": "Security events, hardening and event counters",
       "SelfUpdate": "Agent releases for the agents' self-update",
       "Updates": "Patches, Windows and Linux updates, approval rules, reboots",
-      "Vulnerabilities": "Vulnerability matching and CVE data (NVD, OSV, Microsoft MSRC)"
+      "Vulnerabilities": "Vulnerability matching and CVE data (NVD, OSV, Microsoft MSRC)",
+      "Cluster": "Failover clusters: their inventory and cluster runs (one line per step)"
     },
     "accessLog": "One line per HTTP request",
     "access": {
@@ -6832,7 +6840,8 @@
     "users": "Users",
     "roles": "Roles",
     "apiKeys": "API keys",
-    "audit": "Audit"
+    "audit": "Audit",
+    "clusters": "Failover clusters"
   },
   "driverSetting": {
     "label": "Driver updates",
@@ -7420,7 +7429,7 @@
   "clusters": {
     "title": "Failover clusters",
     "description": "Windows failover clusters as their nodes report them: nodes, roles, CSVs and Storage Spaces Direct health.",
-    "readOnly": "Read-only. Cluster-aware updates come in steps: pretend runs first.",
+    "readOnly": "This page shows what the cluster's nodes report. A pretend run below only says what a cluster run would do - nothing on the cluster changes.",
     "search": "Search clusters",
     "loadError": "The clusters could not be loaded.",
     "notFound": "This cluster is not known.",
@@ -7655,5 +7664,128 @@
     "next": "Waits for the node's next maintenance window",
     "ruleNone": "No maintenance window applies to any of the {count} nodes this rule matches now: their jobs would wait until one is added",
     "ruleSome": "{count} of the {total} nodes this rule matches now have no maintenance window: their jobs would wait until one is added"
+  },
+  "clusterRuns": {
+    "title": "Cluster runs",
+    "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait for the repair, failback, roles back to their first preferred owner. A pretend run only reads and says per node and step what it would do.",
+    "pretendRun": "Pretend run",
+    "none": "No cluster run yet.",
+    "started": "Started",
+    "startedToast": "Pretend run started",
+    "startFailed": "The run could not start",
+    "run": "Run",
+    "by": "By",
+    "result": "Result",
+    "planTitle": "Plan of the pretend run",
+    "planPretend": "Read-only: each node's agent reads the cluster and says what it would do. Nothing is drained, paused, put into maintenance, installed or restarted.",
+    "planAsOf": "Order from the cluster's inventory as of {time}; each node checks again right before its turn.",
+    "why": "Why here",
+    "openRun": "Open the run",
+    "planSettings": "One node at a time; each node answers within {minutes} min. Values a real run would use: storage maintenance wait {seconds} s, repair wait up to {wait} min.",
+    "startPretend": "Start pretend run",
+    "nodeLine": "Cluster run of {cluster}, {time}:",
+    "mode": {
+      "pretend": "Pretend run",
+      "confirm": "Confirmed run",
+      "auto": "Automatic run"
+    },
+    "pageTitle": {
+      "pretend": "Pretend run",
+      "confirm": "Cluster run (confirm each step)",
+      "auto": "Cluster run (automatic)"
+    },
+    "state": {
+      "running": "running",
+      "waiting": "waiting",
+      "stopping": "stopping",
+      "finished": "finished",
+      "stopped": "stopped",
+      "failed": "failed"
+    },
+    "outcome": {
+      "would_complete": "would go through",
+      "would_stop": "would stop",
+      "completed": "completed",
+      "stopped": "stopped",
+      "failed": "failed"
+    },
+    "refusal": {
+      "mode": "Unknown kind of run.",
+      "mode_not_available": "Only pretend runs are available in this version.",
+      "setting_off": "Settings -> Failover clusters is Off: the agents do not read the cluster.",
+      "nodes_unknown": "The cluster's nodes were not read.",
+      "roles_unknown": "The cluster's roles were not read - whether Windows Cluster-Aware Updating is configured is unknown.",
+      "cau_configured": "Windows Cluster-Aware Updating is configured on this cluster ({roles}): two update engines must never run on one cluster.",
+      "node_not_up": "Node {node} is {state}: reported, not touched.",
+      "disks_unknown": "The storage pool's disks were not read.",
+      "disks_in_maintenance": "{count} disk(s) of {node} are in storage maintenance: reported, not touched.",
+      "node_without_agent": "Node {node} has no Octofleet agent that reports this cluster.",
+      "agent_too_old": "The agent on {node} does not know cluster runs yet; update it first.",
+      "too_few_nodes": "A cluster run needs at least two nodes.",
+      "run_active": "Another run of this cluster is active."
+    },
+    "copyText": "Copy as text",
+    "copied": "The run is in the clipboard as text",
+    "copyFailed": "The text could not be copied",
+    "diagnostics": "Download diagnostics",
+    "downloadFailed": "The diagnostics could not be downloaded",
+    "stop": "Stop",
+    "stopConfirm": "Stop this run? It stops between nodes (a real run: between steps) and leaves every node as it is.",
+    "stopAsked": "Stop asked",
+    "notFound": "This cluster run does not exist (or was removed by the retention).",
+    "loadError": "The cluster run could not be loaded.",
+    "startedBy": "Started by {by}, {time}",
+    "finishedAt": "ended {time}",
+    "nodeCount": "{count} nodes",
+    "pretendLine": "Pretend run: the agents only read. Nothing on the cluster was changed.",
+    "resultTitle": "Result",
+    "atNode": "At node {node} ({position} of {count}).",
+    "stopRequested": "Stop asked by {by}, {time}",
+    "wouldStopAt": "A real run would stop at {node}, step {step}: {reason}",
+    "orderTitle": "Planned order",
+    "notEvaluated": "not evaluated",
+    "nodeTitle": "{node} ({position} of {count})",
+    "nodeCost": "Read at {time} in {read} ms, agent CPU {cpu} ms, agent {agent}",
+    "stepColumn": "Step",
+    "decision": "Decision",
+    "wouldDoColumn": "What it would do, and the checks",
+    "expected": "Expected",
+    "checkOk": "OK",
+    "checkFailed": "Failed",
+    "checkInfo": "Info",
+    "timelineTitle": "Timeline",
+    "timelineShow": "Show all {count} entries",
+    "time": "Time",
+    "message": "Message",
+    "page": "Page {page} of {pages}",
+    "step": {
+      "evaluate": "Evaluate the node",
+      "precheck": "Checks",
+      "drain": "Drain",
+      "maintenance_on": "Storage maintenance on",
+      "install": "Install updates",
+      "restart": "Restart",
+      "maintenance_off": "Storage maintenance off",
+      "resume": "Resume (no failback)",
+      "wait_healthy": "Wait for the repair",
+      "failback": "Failback",
+      "rebalance": "Roles to their first preferred owner"
+    },
+    "decisionName": {
+      "would_do": "would do",
+      "skip": "skipped",
+      "would_stop": "would stop",
+      "not_reached": "not reached"
+    },
+    "kind": {
+      "start": "Start",
+      "dispatch": "Job handed out",
+      "report": "Node report",
+      "step": "Step",
+      "stop_request": "Stop asked",
+      "error": "Error",
+      "finish": "End"
+    },
+    "allRuns": "All {count} runs"
   }
 }

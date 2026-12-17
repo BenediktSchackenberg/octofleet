@@ -30,7 +30,8 @@
     "error": "Fehler",
     "success": "Erfolg",
     "warning": "Warnung",
-    "info": "Info"
+    "info": "Info",
+    "close": "Schließen"
   },
   "account": {
     "changePassword": "Passwort ändern",
@@ -1890,7 +1891,9 @@
     "vulnerabilityMappings": "Schwachstellenzuordnungen",
     "patchDeployments": "Patch-Deployments",
     "mitigations": "Mitigationen",
-    "cluster": "Cluster {name}"
+    "cluster": "Cluster {name}",
+    "clusterRuns": "Läufe",
+    "clusterRun": "Lauf"
   },
   "palette": {
     "categories": {
@@ -3220,6 +3223,10 @@
       "windows_event_log": {
         "title": "Windows-Ereignisprotokoll",
         "description": "Fehler, Warnungen und ausgewählte Ereignisse aus den Protokollen System, Anwendung und Sicherheit der Windows-Nodes - Seite Ereignisse"
+      },
+      "cluster_runs": {
+        "title": "Clusterläufe",
+        "description": "Clusterläufe mit vollständigem Verlauf, Prüfungen und Agent-Logauszügen - Flotte -> Cluster; aktive Läufe bleiben erhalten"
       }
     }
   },
@@ -3483,7 +3490,8 @@
       "Security": "Sicherheitsereignisse, Härtung und Ereigniszähler",
       "SelfUpdate": "Agent-Versionen für das Selbst-Update der Agents",
       "Updates": "Patches, Windows- und Linux-Updates, Freigaberegeln, Neustarts",
-      "Vulnerabilities": "Schwachstellenabgleich und CVE-Daten (NVD, OSV, Microsoft MSRC)"
+      "Vulnerabilities": "Schwachstellenabgleich und CVE-Daten (NVD, OSV, Microsoft MSRC)",
+      "Cluster": "Failovercluster: ihr Inventar und Clusterläufe (eine Zeile pro Schritt)"
     },
     "accessLog": "Eine Zeile pro HTTP-Anfrage",
     "access": {
@@ -6832,7 +6840,8 @@
     "users": "Benutzer",
     "roles": "Rollen",
     "apiKeys": "API-Schlüssel",
-    "audit": "Audit"
+    "audit": "Audit",
+    "clusters": "Failovercluster"
   },
   "driverSetting": {
     "label": "Treiberupdates",
@@ -7420,7 +7429,7 @@
   "clusters": {
     "title": "Failover-Cluster",
     "description": "Windows-Failover-Cluster, wie ihre Knoten sie melden: Knoten, Rollen, CSVs und der Zustand von Storage Spaces Direct.",
-    "readOnly": "Nur lesend. Clusterfähige Updates kommen schrittweise: zuerst Probeläufe.",
+    "readOnly": "Diese Seite zeigt, was die Knoten des Clusters melden. Ein Probelauf unten sagt nur, was ein Clusterlauf tun würde - am Cluster ändert sich nichts.",
     "search": "Cluster suchen",
     "loadError": "Die Cluster konnten nicht geladen werden.",
     "notFound": "Dieser Cluster ist nicht bekannt.",
@@ -7655,5 +7664,128 @@
     "next": "Wartet auf das nächste Wartungsfenster des Nodes",
     "ruleNone": "Für keinen der {count} Nodes, die diese Regel jetzt trifft, gilt ein Wartungsfenster: ihre Jobs würden warten, bis eins hinzukommt",
     "ruleSome": "{count} der {total} Nodes, die diese Regel jetzt trifft, haben kein Wartungsfenster: ihre Jobs würden warten, bis eins hinzukommt"
+  },
+  "clusterRuns": {
+    "title": "Clusterläufe",
+    "intro": "Octofleets eigener clusterfähiger Lauf: ein Knoten nach dem anderen - Prüfungen, Ausgleichen (Drain), Speicherwartungsmodus (S2D), Installieren, Neustart, Wartung aus, Fortsetzen, auf die Reparatur warten, Failback, Rollen zurück zum ersten bevorzugten Besitzer. Ein Probelauf liest nur und sagt pro Knoten und Schritt, was er tun würde.",
+    "pretendRun": "Probelauf",
+    "none": "Noch kein Clusterlauf.",
+    "started": "Gestartet",
+    "startedToast": "Probelauf gestartet",
+    "startFailed": "Der Lauf konnte nicht starten",
+    "run": "Lauf",
+    "by": "Von",
+    "result": "Ergebnis",
+    "planTitle": "Plan des Probelaufs",
+    "planPretend": "Nur lesend: Der Agent jedes Knotens liest den Cluster und sagt, was er tun würde. Nichts wird ausgeglichen, angehalten, in Wartung versetzt, installiert oder neu gestartet.",
+    "planAsOf": "Reihenfolge aus dem Clusterinventar vom {time}; jeder Knoten prüft direkt vor seinem Zug erneut.",
+    "why": "Warum hier",
+    "openRun": "Lauf öffnen",
+    "planSettings": "Ein Knoten nach dem anderen; jeder Knoten antwortet innerhalb von {minutes} min. Werte eines echten Laufs: Warten auf die Speicherwartung {seconds} s, auf die Reparatur bis zu {wait} min.",
+    "startPretend": "Probelauf starten",
+    "nodeLine": "Clusterlauf von {cluster}, {time}:",
+    "mode": {
+      "pretend": "Probelauf",
+      "confirm": "Bestätigter Lauf",
+      "auto": "Automatischer Lauf"
+    },
+    "pageTitle": {
+      "pretend": "Probelauf",
+      "confirm": "Clusterlauf (jeder Schritt bestätigt)",
+      "auto": "Clusterlauf (automatisch)"
+    },
+    "state": {
+      "running": "läuft",
+      "waiting": "wartet",
+      "stopping": "hält an",
+      "finished": "beendet",
+      "stopped": "angehalten",
+      "failed": "fehlgeschlagen"
+    },
+    "outcome": {
+      "would_complete": "würde durchlaufen",
+      "would_stop": "würde anhalten",
+      "completed": "abgeschlossen",
+      "stopped": "angehalten",
+      "failed": "fehlgeschlagen"
+    },
+    "refusal": {
+      "mode": "Unbekannte Art von Lauf.",
+      "mode_not_available": "In dieser Version gibt es nur Probeläufe.",
+      "setting_off": "Einstellungen -> Failovercluster ist Aus: Die Agents lesen den Cluster nicht.",
+      "nodes_unknown": "Die Knoten des Clusters wurden nicht gelesen.",
+      "roles_unknown": "Die Rollen des Clusters wurden nicht gelesen - ob Windows Cluster-Aware Updating eingerichtet ist, ist unbekannt.",
+      "cau_configured": "Auf diesem Cluster ist Windows Cluster-Aware Updating eingerichtet ({roles}): Zwei Update-Mechanismen dürfen nie auf einem Cluster laufen.",
+      "node_not_up": "Knoten {node} ist {state}: gemeldet, nicht angefasst.",
+      "disks_unknown": "Die Datenträger des Speicherpools wurden nicht gelesen.",
+      "disks_in_maintenance": "{count} Datenträger von {node} sind in Speicherwartung: gemeldet, nicht angefasst.",
+      "node_without_agent": "Knoten {node} hat keinen Octofleet-Agent, der diesen Cluster meldet.",
+      "agent_too_old": "Der Agent auf {node} kennt noch keine Clusterläufe; zuerst aktualisieren.",
+      "too_few_nodes": "Ein Clusterlauf braucht mindestens zwei Knoten.",
+      "run_active": "Ein anderer Lauf dieses Clusters ist aktiv."
+    },
+    "copyText": "Als Text kopieren",
+    "copied": "Der Lauf ist als Text in der Zwischenablage",
+    "copyFailed": "Der Text konnte nicht kopiert werden",
+    "diagnostics": "Diagnose herunterladen",
+    "downloadFailed": "Die Diagnose konnte nicht heruntergeladen werden",
+    "stop": "Anhalten",
+    "stopConfirm": "Diesen Lauf anhalten? Er hält zwischen Knoten an (ein echter Lauf: zwischen Schritten) und lässt jeden Knoten, wie er ist.",
+    "stopAsked": "Anhalten angefordert",
+    "notFound": "Diesen Clusterlauf gibt es nicht (oder die Aufbewahrung hat ihn entfernt).",
+    "loadError": "Der Clusterlauf konnte nicht geladen werden.",
+    "startedBy": "Gestartet von {by}, {time}",
+    "finishedAt": "beendet {time}",
+    "nodeCount": "{count} Knoten",
+    "pretendLine": "Probelauf: Die Agents lesen nur. Am Cluster wurde nichts geändert.",
+    "resultTitle": "Ergebnis",
+    "atNode": "Bei Knoten {node} ({position} von {count}).",
+    "stopRequested": "Anhalten angefordert von {by}, {time}",
+    "wouldStopAt": "Ein echter Lauf würde bei {node} anhalten, Schritt {step}: {reason}",
+    "orderTitle": "Geplante Reihenfolge",
+    "notEvaluated": "nicht ausgewertet",
+    "nodeTitle": "{node} ({position} von {count})",
+    "nodeCost": "Gelesen am {time} in {read} ms, Agent-CPU {cpu} ms, Agent {agent}",
+    "stepColumn": "Schritt",
+    "decision": "Entscheidung",
+    "wouldDoColumn": "Was er tun würde, und die Prüfungen",
+    "expected": "Erwartet",
+    "checkOk": "OK",
+    "checkFailed": "Fehler",
+    "checkInfo": "Info",
+    "timelineTitle": "Verlauf",
+    "timelineShow": "Alle {count} Einträge zeigen",
+    "time": "Zeit",
+    "message": "Meldung",
+    "page": "Seite {page} von {pages}",
+    "step": {
+      "evaluate": "Knoten auswerten",
+      "precheck": "Prüfungen",
+      "drain": "Ausgleichen (Drain)",
+      "maintenance_on": "Speicherwartung ein",
+      "install": "Updates installieren",
+      "restart": "Neustart",
+      "maintenance_off": "Speicherwartung aus",
+      "resume": "Fortsetzen (ohne Failback)",
+      "wait_healthy": "Auf die Reparatur warten",
+      "failback": "Failback",
+      "rebalance": "Rollen zum ersten bevorzugten Besitzer"
+    },
+    "decisionName": {
+      "would_do": "würde ausführen",
+      "skip": "übersprungen",
+      "would_stop": "würde anhalten",
+      "not_reached": "nicht erreicht"
+    },
+    "kind": {
+      "start": "Start",
+      "dispatch": "Auftrag ausgegeben",
+      "report": "Knotenbericht",
+      "step": "Schritt",
+      "stop_request": "Anhalten angefordert",
+      "error": "Fehler",
+      "finish": "Ende"
+    },
+    "allRuns": "Alle {count} Läufe"
   }
 }
