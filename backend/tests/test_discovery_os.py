@@ -26,7 +26,7 @@ class OsFamily(unittest.TestCase):
             ((("ad_os", "Windows Server 2022 Standard"),), "windows", "high"),
             ((("ad_os", "Red Hat Enterprise Linux"),), "linux", "high"),
             ((("ad_os", "Data ONTAP"),), "other", "medium"),
-            ((("name", "srv-debian13-01"),), "linux", "low"),
+            ((("name", "linux-app01"),), "linux", "low"),
             ((("ptr", "wks-042.example.com"),), "windows", "low"),
             ((("ttl", "64"),), "linux", "low"),
             ((("ttl", "128"),), "windows", "low"),

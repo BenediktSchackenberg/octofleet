@@ -53,7 +53,7 @@ PTR name), the members and history only for the rows of the page.
   the **OS** which operating system it runs (Windows, Linux, other, unknown). A Linux VM is type *Virtual machine*, OS
   *Linux*. The OS comes from the SSH banner (the distribution's OpenSSH package: `Debian-2+deb12u3`, `Ubuntu-3ubuntu13`;
   a bare `Debian-7` is a Debian release before its first update or Debian-based firmware: *medium*), AD's
-  operatingSystem (*high*), WinRM answering (*medium*), the host or reverse DNS name (`srv-debian13-01`,
+  operatingSystem (*high*), WinRM answering (*medium*), the host or reverse DNS name (`linux-app01.example.com`,
   `wks-042`: *low*, a hint) and, where a method records it, the IP TTL (64 Linux/Unix, 128 Windows: *low*). Hovering
   the *OS* line in the Kind column lists the evidence. Both are stored on the row (indexed) when it is classified;
   rows classified before this are classified again once, in the background.
