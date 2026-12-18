@@ -221,6 +221,7 @@ NVD_API_KEY=your-nvd-api-key
 ```nginx
 server {
     listen 443 ssl;
+    http2 on;                         # nginx 1.25.1+; older: "listen 443 ssl http2;" - see below
     server_name octofleet.example.com;
 
     ssl_certificate     /etc/ssl/certs/octofleet.pem;
@@ -257,6 +258,13 @@ server {
     }
 }
 ```
+
+**HTTP/2.** Over HTTP/1.1 a browser opens at most 6 connections to one host and port, and every live stream
+(server-sent events: agent events, a node's live view, patch and remediation progress) holds one for as long as it
+is open. The UI shares its always-open stream between all tabs of a browser (one visible tab holds it, none while all
+are hidden), but a live view per tab still takes a connection each. Over HTTP/2 all requests share one connection
+and the limit does not apply: turn it on in the proxy (`http2 on;` above; Caddy and Traefik use HTTP/2 for HTTPS by
+default). The direct ports 3000 and 8080 serve HTTP/1.1 only.
 
 Open the UI at `https://octofleet.example.com` (not on port 3000) and leave `BROWSER_API_URL` empty: the UI then calls `https://octofleet.example.com/api/v1/...` and opens its WebSockets with `wss://` on the same address. Set `CORS_ORIGINS=https://octofleet.example.com`, and `TRUSTED_PROXIES` to the proxy's address as the backend sees it (so the audit log shows the client, not the proxy). Agents can keep using `http://<server>:8080` as long as that port stays reachable, or use `https://octofleet.example.com` as their API URL (with a certificate the node trusts).
 
