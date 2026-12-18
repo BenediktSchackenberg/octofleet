@@ -15,7 +15,7 @@ with an open port is a hit. For each hit, depending on what is open:
 
 No login is tried, never a default password, nothing is written; one request per method and address. Every
 connection attempt and UDP packet of a run goes through one rate limit (`rate` per second, default 50). To an IDS
-this is a port scan; docs/agentless-discovery.md says which ports, from which address, and how to allow it.
+this is a port scan; docs/discovery/fingerprinting.md says which ports, from which address, and how to allow it.
 
 The answers are evidence for the classification rules (discovery_classify.py: open_port, tls_subject, tls_issuer,
 http_title, http_server, redfish, snmp_descr, snmp_object_id); each method's outcome per address and per run is kept

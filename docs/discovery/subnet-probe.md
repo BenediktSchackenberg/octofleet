@@ -44,10 +44,10 @@ without PTR record, 1 lookups failed (1 timeout)* and *SSH: 15 of 17 sent a bann
 
 - **A run fails or stops:** its row says why (max run time, outside the window, refused range). Every message a run can show: [Status and failure messages](messages.md).
 - **Few hits:** the probe asks only ports 22 and 5986; a device that answers on neither is not found
-  (use passive neighbor discovery as well). A firewall
+  (fingerprinting asks more ports). A firewall
   between the Octofleet server and the subnet hides everything behind it.
 
 ## Undo
 
-- **Cancel** stops a queued or running run; switch probing off and nothing new is queued.
+- **Cancel** stops a queued or running run; switch probing off and nothing new is queued. Switch [fingerprinting](fingerprinting.md) off on its own.
 - Rows already found stay in the list; hide them with **Ignore**. How long discovery data is kept: [Data protection](data-protection.md).

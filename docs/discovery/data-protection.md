@@ -13,6 +13,10 @@ address are personal data, so enable passive discovery only for groups that need
 it in your record of processing activities.
 The end-of-life dates and the MAC vendor listings are public reference data; downloading them sends nothing about the
 installation or its devices (only product names and the listing paths).
+Fingerprinting stores what devices answer: page titles, server headers, certificate names, Redfish vendor and
+product, and SNMP sysDescr/sysName. A certificate name or sysName can contain a person's name on a personal device;
+fingerprint only subnets of infrastructure, keep client and guest networks out, and use ignore rules for anything
+personal that slips in. Probe rows are kept until removed.
 MAC addresses of personal devices (a laptop, a phone) can appear in neighbor reports and in the server's neighbor
 table, and identify a person's device even when the MAC is randomised per network: they follow the same retention
 and ignore rules as every row - ignore such devices, or limit passive discovery to server groups. The vendor lookup
