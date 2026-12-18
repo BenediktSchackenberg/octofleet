@@ -13,17 +13,26 @@ import { approveHref } from "@/components/discovery/host-key-approval";
 /** Installations waiting for a host key approval (client push): not an alert to mark read, a task until approved */
 type Waiting = { count: number; jobs: { id: string }[] };
 
+/** A row of /alert-history: the text and the node are in event_data, the time is created_at (older code read
+ *  message/sent_at, which the rows do not have) */
 interface Alert {
   id: string;
   event_type: string;
-  message: string;
+  message?: string;
+  event_data?: { message?: string; node?: string; hostname?: string } | null;
   severity?: string;
-  sent_at: string;
+  sent_at?: string;
+  created_at?: string;
   node_id?: string;
   hostname?: string;
 }
 
+const alertText = (alert: Alert) => alert.message || alert.event_data?.message || alert.event_type;
+const alertTime = (alert: Alert) => alert.sent_at || alert.created_at || "";
+const alertNode = (alert: Alert) => alert.node_id || alert.event_data?.node;
+
 function timeAgo(dateStr: string, t: ReturnType<typeof useI18n>["t"]): string {
+  if (!dateStr) return "";
   const diff = Date.now() - new Date(dateStr).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return t("time.now");
@@ -106,7 +115,7 @@ export function NotificationCenter() {
   return (
     <div ref={ref} className="relative">
       <button
-        onClick={handleOpen}
+        onClick={handleOpen} aria-label={t("widgets.notifications.title")} data-testid="notifications-bell"
         className="relative p-2 text-muted-foreground hover:text-foreground transition-colors"
       >
         <Bell className={`h-4 w-4 ${hasNew ? "animate-pulse text-yellow-400" : ""}`} />
@@ -154,9 +163,13 @@ export function NotificationCenter() {
                     }`}
                   >
                     <div className="mt-0.5">{severityIcon(alert)}</div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-foreground truncate">{alert.message || alert.event_type}</p>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">{timeAgo(alert.sent_at, t)}</p>
+                    <div className="flex-1 min-w-0" data-testid={`notification-${alert.event_type}`}>
+                      {/* the whole text (a lost agent names the host and its last contact), the node linked by its id */}
+                      {alertNode(alert)
+                        ? <Link href={`/nodes/${alertNode(alert)}`} onClick={() => setOpen(false)}
+                            className="block text-xs text-foreground break-words hover:underline">{alertText(alert)}</Link>
+                        : <p className="text-xs text-foreground break-words">{alertText(alert)}</p>}
+                      <p className="text-[10px] text-muted-foreground mt-0.5">{timeAgo(alertTime(alert), t)}</p>
                     </div>
                   </div>
                 ))

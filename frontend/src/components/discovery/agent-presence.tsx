@@ -15,7 +15,7 @@ import { LoadedList, LOADING, load, type Loaded } from "@/components/discovery/l
 export type Evidence = { at: string; source: "ad" | "neighbor" | "probe"; host: string };
 export type LostAgent = { node: string; nodeId: string; hostname: string; lastContact: string; lostSince: string | null;
   evidence: Evidence };
-type Settings = { lostDays: number | null; defaultLostDays: number; lost: number };
+type Settings = { lostDays: number | null; notifyBell: boolean; defaultLostDays: number; lost: number };
 
 /** Settings -> Discovery: after how many days without contact a node whose device is still seen counts as lost */
 export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
@@ -24,19 +24,21 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [days, setDays] = useState("");
   const [off, setOff] = useState(false);
+  const [bell, setBell] = useState(true);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     void apiClient.richGet<Settings>("/discovery/agent-presence", { showErrorToast: false }).then((result) => {
       if (!result.ok || !result.data) return;
       setSettings(result.data);
       setOff(result.data.lostDays === null);
+      setBell(result.data.notifyBell);
       setDays(String(result.data.lostDays ?? result.data.defaultLostDays));
     });
   }, []);
   const value = Number(days);
   const valid = off || (Number.isInteger(value) && value >= 1 && value <= 365);
   const save = async () => {
-    const answer = await apiClient.put<Settings>("/discovery/agent-presence", { lostDays: off ? null : value });
+    const answer = await apiClient.put<Settings>("/discovery/agent-presence", { lostDays: off ? null : value, notifyBell: bell });
     if (answer) { setSettings(answer); setSaved(true); }
   };
   if (!settings) return null;
@@ -49,6 +51,9 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
             aria-label={d("days")} onChange={(e) => { setDays(e.target.value); setSaved(false); }} />{d("daysUnit")}</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={off} disabled={!canEdit}
           onChange={(e) => { setOff(e.target.checked); setSaved(false); }} />{d("off")}</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={bell} disabled={!canEdit || off}
+          data-testid="discovery-agent-presence-bell"
+          onChange={(e) => { setBell(e.target.checked); setSaved(false); }} />{d("bell")}</label>
         <Button size="sm" disabled={!canEdit || !valid} onClick={() => void save()}>{t("common.save")}</Button>
         {saved && <StateText tone="good">{d("saved")}</StateText>}
       </div>

@@ -1532,9 +1532,9 @@ test('discovery settings: lost-agent detection after 3 days by default, can be s
   await page.route((url) => url.pathname.endsWith('/discovery/agent-presence'), async (route) => {
     if (route.request().method() === 'PUT') {
       saved = route.request().postDataJSON();
-      return json(route, { lostDays: null, defaultLostDays: 3, lost: 0 });
+      return json(route, { lostDays: null, notifyBell: true, defaultLostDays: 3, lost: 0 });
     }
-    return json(route, { lostDays: 3, defaultLostDays: 3, lost: 2 });
+    return json(route, { lostDays: 3, notifyBell: true, defaultLostDays: 3, lost: 2 });
   });
   await page.goto('/settings/discovery');
   const block = page.getByTestId('discovery-agent-presence');
@@ -1545,8 +1545,29 @@ test('discovery settings: lost-agent detection after 3 days by default, can be s
   await block.getByRole('checkbox', { name: 'Off' }).click();
   await expect(block.getByLabel('Days')).toBeDisabled();
   await block.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(() => saved).toEqual({ lostDays: null });
+  await expect.poll(() => saved).toEqual({ lostDays: null, notifyBell: true });
   await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 0');
+  // the bell notification (L1) is on by default and can be switched off with the days
+  await block.getByRole('checkbox', { name: 'Off' }).click();
+  await expect(block.getByTestId('discovery-agent-presence-bell')).toBeChecked();
+  await block.getByTestId('discovery-agent-presence-bell').click();
+  await block.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved).toEqual({ lostDays: 3, notifyBell: false });
+});
+
+test('a lost agent shows in the bell with its whole message and links its node (L1, no alert rule needed)', async ({ page }) => {
+  const node = '00000000-0000-0000-0000-0000000000c1';
+  const message = 'Agent lost: srv-05.example.com is on the network, its agent stopped reporting (last contact 2026-12-14 08:05 UTC)';
+  await page.route((url) => url.pathname.endsWith('/api/v1/alert-history'), (route) => json(route, [
+    { id: '00000000-0000-0000-0000-0000000000c2', rule_id: null, channel_id: null, event_type: 'agent_lost', status: 'sent',
+      event_data: { message, hostname: 'srv-05.example.com', node, bell: true }, created_at: new Date(Date.now() - 5 * 60000).toISOString() },
+  ]));
+  await page.goto('/settings/discovery');
+  await page.getByTestId('notifications-bell').click();
+  const item = page.getByTestId('notification-agent_lost');
+  await expect(item).toContainText(message);  // not "agent_lost", and not cut
+  await expect(item).toContainText('5 min');
+  await expect(item.getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
 });
 
 test('a refused host key offers Check host keys, not a retry that fails again; Retry comes back after a decision', async ({ page }) => {

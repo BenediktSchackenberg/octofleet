@@ -7957,6 +7957,7 @@
       "days": "Días",
       "daysUnit": "días sin contacto",
       "off": "Desactivado",
+      "bell": "Notificación en la campana cuando se pierde un agente (sin regla de alerta)",
       "saved": "Guardado",
       "count": "Perdidos ahora: {count}",
       "removed": "Agente eliminado en el dispositivo {time}",

@@ -1,5 +1,6 @@
 """Agent removed on the device (its uninstall's goodbye) and lost agents (silent, but the device is on the network),
 on a real TimescaleDB. TEST_DATABASE_URL must permit CREATE DATABASE."""
+import json
 import os
 import unittest
 import uuid
@@ -167,7 +168,7 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         await self.seen("probe", None, "10.0.0.24", ptr="srv-24.example.com")                   # address + PTR name
         await self.seen("probe", None, "10.0.0.22")                                             # an address alone: no
 
-        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 2, "ended": 0})
+        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 2, "ended": 0, "alertFailures": 0})
         self.assertEqual(sorted(data["hostname"] for event, data in self.events if event == "agent_lost"), ["srv-21", "srv-24"])
         page = await agent_presence.list_lost(db=self.pool, _user=self.user)
         self.assertEqual(page["total"], 2)
@@ -178,11 +179,11 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await agent_presence.node_presence("srv-23", self.pool, self.user))["lost"])
 
         agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
-        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 0, "ended": 0})  # one event, not again
+        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 0, "ended": 0, "alertFailures": 0})  # one event, not again
         async with self.pool.acquire() as conn:
             await conn.execute("UPDATE nodes SET last_seen = now() WHERE id = $1", lost)  # it reports again
         agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
-        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 0, "ended": 1})
+        self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 0, "ended": 1, "alertFailures": 0})
 
         # Off: nothing is lost; the setting is audited
         await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=None), self.pool, self.user)
@@ -217,3 +218,79 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         # the form says which node has the agent, and links it by its id
         self.assertEqual(not_lost.exception.detail, {"code": "has_agent", "message": "10.0.0.31 already has an agent: srv-31",
                                                      "target": "10.0.0.31", "node": {"id": str(node), "hostname": "srv-31"}})
+
+    async def bell_rows(self):
+        async with self.pool.acquire() as conn:
+            return [dict(row) for row in await conn.fetch(
+                "SELECT event_type, event_data, status, rule_id FROM alert_history ORDER BY created_at")]
+
+    async def audit(self, action):
+        async with self.pool.acquire() as conn:
+            return await conn.fetch("SELECT resource_id, details FROM audit_log WHERE action = $1 ORDER BY id", action)
+
+    async def test_lost_and_back_are_logged_audited_and_in_the_bell(self):
+        # L1: a lost agent was silent - only agent_lost_at, and an alert only if a rule existed
+        node = await self.node("srv-51", "02:A7:00:00:00:51", "10.0.0.51", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a700000051", "10.0.0.51")
+        with self.assertLogs("agent_presence", "INFO") as logs:
+            self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 1, "ended": 0, "alertFailures": 0})
+        line = next(line for line in logs.output if "agent_presence: lost" in line)
+        self.assertRegex(line, rf"lost node={node} host=srv-51 last_seen=\d{{4}}-\d\d-\d\dT\d\d:\d\dZ seen_by=neighbor$")
+        lost = await self.audit("node.agent_lost")
+        self.assertEqual([row["resource_id"] for row in lost], [str(node)])
+        bell = await self.bell_rows()  # no alert rule exists: the bell has it anyway
+        self.assertEqual(len(bell), 1)
+        self.assertEqual((bell[0]["event_type"], bell[0]["status"], bell[0]["rule_id"]), ("agent_lost", "sent", None))
+        data = json.loads(bell[0]["event_data"])
+        self.assertEqual(data["node"], str(node))
+        self.assertTrue(data["message"].startswith("Agent lost: srv-51 is on the network"))
+        self.assertEqual([event for event, _ in self.events], ["agent_lost"])  # alert rules still get the event
+
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE nodes SET last_seen = now() WHERE id = $1", node)  # it reports again
+        agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
+        with self.assertLogs("agent_presence", "INFO") as logs:
+            self.assertEqual((await agent_presence.mark_lost(self.pool))["ended"], 1)
+        self.assertTrue(any(f"agent_presence: back node={node} host=srv-51" in line for line in logs.output))
+        self.assertEqual([row["resource_id"] for row in await self.audit("node.agent_back")], [str(node)])
+        self.assertEqual(len(await self.bell_rows()), 1)  # the bell only says when it is lost
+
+    async def test_the_bell_can_be_switched_off_and_a_rule_is_not_doubled(self):
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=3, notifyBell=False), self.pool, self.user)
+        self.assertFalse((await agent_presence.get_settings(self.pool, self.user))["notifyBell"])
+        # left out of a later save: unchanged
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=4), self.pool, self.user)
+        self.assertFalse((await agent_presence.get_settings(self.pool, self.user))["notifyBell"])
+        await self.node("srv-52", "02:A7:00:00:00:52", "10.0.0.52", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a700000052", "10.0.0.52")
+        await agent_presence.mark_lost(self.pool)
+        self.assertEqual(await self.bell_rows(), [])  # off
+        self.assertEqual(len(await self.audit("node.agent_lost")), 1)  # still audited
+        saved = await self.audit("discovery.agent_presence")
+        self.assertEqual(json.loads(saved[-1]["details"])["before"], {"lostDays": 3, "notifyBell": False})
+
+        # on, with an enabled agent_lost rule: the rule's history row is the bell's entry, no second one
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=4, notifyBell=True), self.pool, self.user)
+        async with self.pool.acquire() as conn:
+            channel = await conn.fetchval("""INSERT INTO alert_channels (name, channel_type, config) VALUES ('Example', 'webhook', '{}')
+                                             RETURNING id""")
+            await conn.execute("""INSERT INTO alert_rules (name, event_type, channel_id, enabled) VALUES ('Lost', 'agent_lost', $1, true)""",
+                               channel)
+        await self.node("srv-53", "02:A7:00:00:00:53", "10.0.0.53", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a700000053", "10.0.0.53")
+        agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
+        self.assertEqual((await agent_presence.mark_lost(self.pool))["started"], 1)
+        self.assertEqual(await self.bell_rows(), [])  # the (mocked) rule writes it
+
+    async def test_failed_alerts_are_counted_and_logged(self):
+        async def broken(_pool, event, data):
+            raise ConnectionError("webhook unreachable")
+        await self.node("srv-54", "02:A7:00:00:00:54", "10.0.0.54", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a700000054", "10.0.0.54")
+        with mock.patch.object(alert_notify, "trigger_alert", broken), self.assertLogs("agent_presence", "WARNING") as logs:
+            result = await agent_presence.mark_lost(self.pool)
+        self.assertEqual(result, {"started": 1, "ended": 0, "alertFailures": 1})
+        self.assertTrue(any("agent_lost alert failed" in line and "error=ConnectionError" in line for line in logs.output))
+        self.assertTrue(any("1 of 1 agent_lost alerts failed" in line for line in logs.output))
+        async with self.pool.acquire() as conn:  # the node is marked anyway
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM nodes WHERE agent_lost_at IS NOT NULL"), 1)

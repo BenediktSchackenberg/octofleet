@@ -7957,6 +7957,7 @@
       "days": "Tage",
       "daysUnit": "Tagen ohne Kontakt",
       "off": "Aus",
+      "bell": "Benachrichtigung in der Glocke, wenn ein Agent verloren ist (ohne Alarmregel)",
       "saved": "Gespeichert",
       "count": "Derzeit verloren: {count}",
       "removed": "Agent auf dem Gerät entfernt {time}",

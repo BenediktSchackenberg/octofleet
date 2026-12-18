@@ -7957,6 +7957,7 @@
       "days": "Days",
       "daysUnit": "days without contact",
       "off": "Off",
+      "bell": "Bell notification when an agent is lost (no alert rule needed)",
       "saved": "Saved",
       "count": "Lost now: {count}",
       "removed": "Agent removed on the device {time}",

@@ -1034,7 +1034,11 @@ contact, by a stable key: the AD computer object's last logon (by objectGUID), a
 node's MACs, or a probe row at the node's address whose reverse DNS name is the node's name (an address alone
 does not count: DHCP reuses it). Then: *Agent lost: the device is on the network, its agent stopped reporting*
 on the node page, the **Agent lost (N)** filter in Discovered with **Reinstall** (the account is named and
-confirmed first), and one `agent_lost` event when it starts (an alert rule can send it). No fresh evidence: the
+confirmed first). When it starts, the backend logs `agent_presence: lost node=<id> host=<name> last_seen=<time>
+seen_by=<method>` (and `back ...` when it ends; no user data), writes the audit entries `node.agent_lost` /
+`node.agent_back`, puts a notification in the bell (on by default, no alert rule needed; *Bell notification when
+an agent is lost* switches it off - with an enabled `agent_lost` rule the rule's entry is the bell's), and raises
+one `agent_lost` event for alert rules; a rule that fails is logged and counted, never silent. No fresh evidence: the
 node is just offline - a device that is away (on vacation, switched off) is not lost, however long; only one still
 seen on the network while its agent stays silent is. The setting's help says so. One SQL definition (`agent_presence.LOST`) for the list, the count and the node page; it
 reads the nodes silent for longer than the setting by `nodes (last_seen)`, then one indexed lookup per source.

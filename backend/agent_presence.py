@@ -16,8 +16,10 @@
    discovery still sees the device alive by a stable key, newer than that last contact - the AD computer object's
    lastLogon (by objectGUID), a neighbor row with one of the node's MACs, or a probe row at the node's address whose
    PTR name is the node's name. "Agent lost: the device is on the network, its agent stopped reporting". One SQL
-   definition for the list, the counts and the node page; one event (agent_lost) when it starts. Nothing is deleted;
-   no evidence means the node stays plain offline.
+   definition for the list, the counts and the node page. When it starts: a log line (node id, host name, last
+   contact - no user data), an audit entry (node.agent_lost), a bell notification (on by default, needs no alert
+   rule; switched off in the setting) and the agent_lost event for alert rules; when it ends a log line and
+   node.agent_back. Nothing is deleted; no evidence means the node stays plain offline.
 """
 from __future__ import annotations
 
@@ -56,6 +58,8 @@ async def ensure_schema(pool) -> None:
             CREATE TABLE IF NOT EXISTS agent_presence_settings (
                 id boolean PRIMARY KEY DEFAULT true CHECK (id),
                 lost_days integer DEFAULT 3 CHECK (lost_days IS NULL OR lost_days BETWEEN 1 AND 365));
+            -- a lost agent shows in the bell without an alert rule; off here
+            ALTER TABLE agent_presence_settings ADD COLUMN IF NOT EXISTS notify_bell boolean NOT NULL DEFAULT true;
             INSERT INTO agent_presence_settings (id) VALUES (true) ON CONFLICT DO NOTHING;
         """)
 
@@ -161,31 +165,69 @@ async def lost_nodes(conn, node_id=None) -> list[dict]:
 
 
 _next_check = datetime.min.replace(tzinfo=timezone.utc)
+# one lock for the worker and a saved setting: two evaluations at once would both see a node as new
+_evaluating = asyncio.Lock()
+
+
+def lost_message(hostname: str, last_seen: datetime) -> str:
+    return (f"Agent lost: {hostname} is on the network, its agent stopped reporting "
+            f"(last contact {last_seen:%Y-%m-%d %H:%M} UTC)")
+
+
+async def evaluate(pool) -> dict:
+    """Nodes that became lost get agent_lost_at, a log line, an audit entry, a bell notification (unless switched off)
+    and the agent_lost event; nodes no longer lost lose it, with a log line and an audit entry. Returns the counts,
+    alertFailures: agent_lost events whose alert rules could not run (logged)"""
+    import alert_notify
+    async with _evaluating:
+        async with pool.acquire() as conn, conn.transaction():
+            lost = await lost_nodes(conn)
+            ids = [row["id"] for row in lost]
+            started = await conn.fetch("""UPDATE nodes SET agent_lost_at = now() WHERE id = ANY($1::uuid[]) AND agent_lost_at IS NULL
+                                           RETURNING id, hostname, last_seen""", ids)
+            ended = await conn.fetch("""UPDATE nodes SET agent_lost_at = NULL WHERE agent_lost_at IS NOT NULL AND NOT (id = ANY($1::uuid[]))
+                                         RETURNING id, hostname, last_seen""", ids)
+            bell = started and await conn.fetchval("SELECT notify_bell FROM agent_presence_settings WHERE id")
+            # an enabled agent_lost rule writes its own history row, which the bell shows: no second entry then
+            if bell:
+                bell = not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM alert_rules WHERE event_type = 'agent_lost' AND enabled)")
+            evidence = {row["id"]: row["evidence"] for row in lost}
+            for row in started:
+                source = evidence.get(row["id"])
+                source = (json.loads(source) if isinstance(source, str) else source or {}).get("source")
+                log.info("agent_presence: lost node=%s host=%s last_seen=%s seen_by=%s", row["id"], row["hostname"],
+                         f"{row['last_seen']:%Y-%m-%dT%H:%MZ}", source)
+                await log_audit(conn, None, "node.agent_lost", "node", str(row["id"]),
+                                {"hostname": row["hostname"], "lastContact": row["last_seen"].isoformat(), "seenBy": source})
+                if bell:
+                    await conn.execute("""INSERT INTO alert_history (event_type, event_data, status) VALUES ('agent_lost', $1::jsonb, 'sent')""",
+                                       json.dumps({"message": lost_message(row["hostname"], row["last_seen"]),
+                                                   "hostname": row["hostname"], "node": str(row["id"]), "bell": True}))
+            for row in ended:
+                log.info("agent_presence: back node=%s host=%s last_seen=%s", row["id"], row["hostname"],
+                         f"{row['last_seen']:%Y-%m-%dT%H:%MZ}" if row["last_seen"] else None)
+                await log_audit(conn, None, "node.agent_back", "node", str(row["id"]), {"hostname": row["hostname"]})
+    failures = 0
+    for row in started:
+        try:
+            await alert_notify.trigger_alert(pool, "agent_lost", {
+                "message": lost_message(row["hostname"], row["last_seen"]), "hostname": row["hostname"], "node": str(row["id"])})
+        except Exception as error:  # the node page, Discovered, the audit log and the bell say it anyway
+            failures += 1
+            log.warning("agent_presence: agent_lost alert failed node=%s error=%s", row["id"], type(error).__name__)
+    if failures:
+        log.warning("agent_presence: %d of %d agent_lost alerts failed", failures, len(started))
+    return {"started": len(started), "ended": len(ended), "alertFailures": failures}
 
 
 async def mark_lost(pool, now: datetime | None = None) -> dict:
-    """Every CHECK_EVERY: nodes that became lost get agent_lost_at and one event; nodes no longer lost lose it"""
+    """The worker's check, every CHECK_EVERY (evaluate)"""
     global _next_check
-    import alert_notify
     now = now or datetime.now(timezone.utc)
     if now < _next_check:
         return {}
     _next_check = now + CHECK_EVERY
-    async with pool.acquire() as conn, conn.transaction():
-        lost = await lost_nodes(conn)
-        ids = [row["id"] for row in lost]
-        started = await conn.fetch("""UPDATE nodes SET agent_lost_at = now() WHERE id = ANY($1::uuid[]) AND agent_lost_at IS NULL
-                                       RETURNING id, hostname, last_seen""", ids)
-        ended = await conn.execute("UPDATE nodes SET agent_lost_at = NULL WHERE agent_lost_at IS NOT NULL AND NOT (id = ANY($1::uuid[]))", ids)
-    for row in started:
-        try:
-            await alert_notify.trigger_alert(pool, "agent_lost", {
-                "message": f"Agent lost: {row['hostname']} is on the network, its agent stopped reporting "
-                           f"(last contact {row['last_seen']:%Y-%m-%d %H:%M} UTC)",
-                "hostname": row["hostname"], "node": str(row["id"])})
-        except Exception:
-            pass  # best effort: the node page and Discovered say it anyway
-    return {"started": len(started), "ended": int(ended.split()[-1])}
+    return await evaluate(pool)
 
 
 async def worker(pool) -> None:
@@ -219,22 +261,29 @@ async def list_lost(limit: int = 50, offset: int = 0, db: asyncpg.Pool = Depends
 
 class PresenceSettings(BaseModel):
     lostDays: int | None = Field(default=None, ge=1, le=365)
+    # the bell notification for a lost agent; left out: unchanged
+    notifyBell: bool | None = None
 
 
 @router.get("/discovery/agent-presence")
 async def get_settings(db: asyncpg.Pool = Depends(get_db), _user: CurrentUser = Depends(require_user_permission("settings:read"))):
     async with db.acquire() as conn:
-        days = await conn.fetchval("SELECT lost_days FROM agent_presence_settings WHERE id")
+        settings = await conn.fetchrow("SELECT lost_days, notify_bell FROM agent_presence_settings WHERE id")
         lost = await conn.fetchval(f"SELECT count(*) FROM ({LOST_SQL}) l")
-    return {"lostDays": days, "defaultLostDays": DEFAULT_LOST_DAYS, "lost": lost}
+    return {"lostDays": settings["lost_days"], "notifyBell": settings["notify_bell"], "defaultLostDays": DEFAULT_LOST_DAYS,
+            "lost": lost}
 
 
 @router.put("/discovery/agent-presence")
 async def put_settings(body: PresenceSettings, db: asyncpg.Pool = Depends(get_db),
                        user: CurrentUser = Depends(require_user_permission("settings:write"))):
-    async with db.acquire() as conn:
-        await conn.execute("UPDATE agent_presence_settings SET lost_days = $1 WHERE id", body.lostDays)
-        await log_audit(conn, user.id, "discovery.agent_presence", "settings", None, {"lostDays": body.lostDays})
+    async with db.acquire() as conn, conn.transaction():
+        before = await conn.fetchrow("SELECT lost_days, notify_bell FROM agent_presence_settings WHERE id FOR UPDATE")
+        bell = before["notify_bell"] if body.notifyBell is None else body.notifyBell
+        await conn.execute("UPDATE agent_presence_settings SET lost_days = $1, notify_bell = $2 WHERE id", body.lostDays, bell)
+        await log_audit(conn, user.id, "discovery.agent_presence", "settings", None,
+                        {"lostDays": body.lostDays, "notifyBell": bell,
+                         "before": {"lostDays": before["lost_days"], "notifyBell": before["notify_bell"]}})
     return await get_settings(db, user)
 
 
