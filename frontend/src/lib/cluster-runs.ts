@@ -14,6 +14,15 @@ export interface PlannedNode {
   tier?: number;
   state?: number | null;
   stateName?: string | null;
+  /** the node's roles by kind (VM, File Server, ...) */
+  kinds?: { label: string; count: number }[];
+  /** set by an admin's fixed order for the cluster */
+  fixed?: boolean;
+  /** what a run does with the node: install, restart only, not touched (nothing to install, no restart pending), unknown */
+  touch?: "install" | "restart_only" | "untouched" | "unknown";
+  updates?: string[] | null;
+  restartPending?: boolean | null;
+  build?: string | null;
 }
 
 /** Why a run may not start: code (texts in the locales: clusterRuns.refusal.<code>), message (English, from the server) */
@@ -26,7 +35,26 @@ export interface RelatedCluster {
 }
 
 /** Whether a node's running VMs fit on the others when it is drained (true fits, false does not, null unknown) */
-export interface NodeCapacity { node: string; ok: boolean | null; value: string }
+export interface NodeCapacity {
+  node: string; ok: boolean | null; value: string;
+  /** where each running VM role would go (the click on the capacity) */
+  moves?: { vm: string; mb: number; to: string | null; estimated?: boolean }[];
+  /** the free memory each other node keeps after taking them */
+  keeps?: { node: string; freeMb: number }[];
+  /** running VMs that are no cluster role: not moved, down with the restart */
+  down?: { vm: string; stopAction: string; mb: number | null }[];
+}
+
+/** A kind of role and how it moves when its node is drained */
+export interface RoleType {
+  key: string; label: string; move: string; how: string; checks: string; needsOk: boolean; count: number; roles: string[];
+}
+
+/** A running VM that is no cluster role: the restart stops it (its stop action) */
+export interface LocalVm { node: string; vm: string; stopAction: number | null; stopActionName: string; mb: number | null }
+
+/** The admin's OK given at the start: "node/vm" (short node name, lower case) and role names (lower case) */
+export interface RunAccept { vms: string[]; roles: string[] }
 
 export interface RunPlan {
   clusterId: string; cluster: string | null; s2d: boolean | null; mode: RunMode;
@@ -35,6 +63,13 @@ export interface RunPlan {
   inventoryAt: string | null;
   settings: { nodeMinutes: number; maintenanceWaitSeconds: number; healthWaitMinutes: number };
   related: RelatedCluster[]; capacity: NodeCapacity[];
+  hyperV?: boolean; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; fixedOrder?: string[] | null;
+  nothingToDo?: boolean;
+}
+
+/** The key the server expects for a VM's OK: short node name / VM name, lower case */
+export function acceptKey(node: string, vm: string): string {
+  return `${node.split(".")[0].toLowerCase()}/${vm.trim().toLowerCase()}`;
 }
 
 export interface RunCheck { id: string; label: string; reads: string; value: string; expected: string; ok: boolean | null }
@@ -62,7 +97,7 @@ export interface ClusterRun extends ClusterRunSummary {
   s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
   stepDeadline: string | null; stopReason: string | null;
   wouldStop: { node: string; position: number; step: string; reason: string | null }[];
-  settings: Record<string, number> & { related?: RelatedCluster[] };
+  settings: Record<string, number> & { related?: RelatedCluster[]; accept?: RunAccept };
 }
 
 export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
@@ -86,11 +121,11 @@ export function isActive(state: RunState | string | null | undefined): boolean {
 /** The colour of a run's end or a step's decision: green fine, amber would stop / stopped, red failed */
 export function outcomeTone(value: string | null | undefined): "good" | "bad" | "warn" | undefined {
   if (!value) return undefined;
-  if (["would_complete", "would_do", "completed", "ok", "finished"].includes(value)) return "good";
+  if (["would_complete", "would_do", "completed", "ok", "finished", "nothing_to_do"].includes(value)) return "good";
   if (["failed", "timeout"].includes(value)) return "bad";
   if (["would_stop", "stopped", "stopping"].includes(value)) return "warn";
   return undefined;
 }
 
 export const STEP_KEYS = ["precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume",
-  "wait_healthy", "failback", "rebalance"] as const;
+  "wait_healthy", "update_check", "failback", "rebalance"] as const;

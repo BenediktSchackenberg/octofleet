@@ -98,6 +98,11 @@ export default function ClusterRunPage() {
               t("clusterRuns.nodeCount", { count: run.plan.length })].filter(Boolean).join(" · ")}
           </p>
           <RelatedClusters t={t} related={run.settings.related} />
+          {(run.settings.accept?.vms.length || run.settings.accept?.roles.length) ? (
+            <p className="text-xs text-muted-foreground" data-testid="cluster-run-accepted">
+              {t("clusterRuns.accepted", { items: [...(run.settings.accept?.vms ?? []), ...(run.settings.accept?.roles ?? [])].join(", ") })}
+            </p>
+          ) : null}
           {run.mode === "pretend" && <p className="text-sm font-medium text-green-700 dark:text-green-400" data-testid="cluster-run-pretend-line">{t("clusterRuns.pretendLine")}</p>}
         </div>
         <div className="flex flex-wrap gap-2" data-testid="cluster-run-actions">

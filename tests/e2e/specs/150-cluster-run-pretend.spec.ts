@@ -4,8 +4,9 @@ import { API_URL, getAuthHeaders, runAlone } from './helpers';
 // not while spec 146 has Settings -> Failover clusters Off (a run is refused then)
 runAlone('failover-clusters');
 
-// A pretend run of a 2-node file server cluster whose role prefers node 1: the plan (node 2 first, the preferred owner
-// last, with the reason) is shown before it starts; the agents are simulated through the agent API with fixture reports
+// A pretend run of a 2-node file server cluster whose role runs on node 1: the plan (node 2 first - the least to move -
+// with the reason, what the run does with each node, the role types instead of the capacity: no Hyper-V) is shown before
+// it starts; the agents are simulated through the agent API with fixture reports
 // (invented names); the run page shows every node, step, check and value, the decision, the planned order, a would-stop
 // and the text to copy; the node page links to the run. Light and dark.
 for (const scheme of ['light', 'dark'] as const) {
@@ -22,7 +23,7 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
         preferredOwners: [n1, n2], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 2, local: local(),
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 4, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -44,8 +45,13 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
   const order = planPanel.getByTestId('cluster-run-order').getByRole('row');
   await expect(order.nth(1)).toContainText(n2);
   await expect(order.nth(2)).toContainText(n1);
-  await expect(order.nth(2)).toContainText('first preferred owner of 1 role(s) (FS-DATA)');
-  await expect(order.nth(1).getByTestId('cluster-run-capacity')).toContainText('0 running VM(s), 0.0 GB fit');
+  await expect(order.nth(2)).toContainText('no running VM and 1 other role(s) to move; the least to move first');
+  await expect(order.nth(2).getByTestId('cluster-run-kinds')).toContainText('File Server 1');
+  await expect(order.nth(1).getByTestId('cluster-run-touch')).toContainText('nothing to install, no restart pending: not touched');
+  await expect(order.nth(1).getByTestId('cluster-run-touch')).toContainText('build 20348.2849');
+  await expect(planPanel.getByTestId('cluster-run-capacity')).toHaveCount(0);
+  await expect(planPanel.getByTestId('cluster-run-nothing')).toContainText('a run would do nothing');
+  await expect(planPanel.getByTestId('cluster-run-fixed-order')).toContainText('Order by the rule: the node with the least to move first');
   await expect(planPanel.getByTestId('cluster-run-refusals')).toHaveCount(0);
   await planPanel.screenshot({ path: `screenshots/cluster-run-plan-${scheme}.png` });
   await planPanel.getByTestId('cluster-run-start').click();
@@ -126,7 +132,7 @@ test('cluster run: viewer without the button, CAU configured refused in the plan
         preferredOwners: [], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 2, local: local(),
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 4, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -156,9 +162,76 @@ test('cluster run: viewer without the button, CAU configured refused in the plan
   await expect(page.getByTestId('cluster-run-pretend')).toHaveCount(0);
 });
 
-/** The node's own values as the agent sends them (cluster.local): 64 GB free, no VM (a file server cluster) */
-function local() {
-  return { readAt: new Date().toISOString(), totalMb: 131072, freeMb: 65536, vms: [], policy: { locked: false, reason: 'full language mode' } };
+// A Hyper-V cluster: node b runs a VM that is no cluster role. The plan says it goes down with the restart (its stop
+// action), it is not counted on the others; ticked, the OK goes with the start and the run page shows it. An admin sets a
+// fixed node order, which wins over the rule.
+test('cluster run: a VM without role needs an OK, the capacity with its placement, a fixed order', async ({ page, request }) => {
+  const tag = `hv-${Date.now()}`;
+  const name = `E2E-HVCLU-${tag}`;
+  const clusterId = crypto.randomUUID();
+  const [n1, n2] = ['a', 'b'].map((x) => `e2e-hv${x}-${tag}`);
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const parts = {
+    nodes: { ok: true, ms: 8, items: [{ name: n1, state: 0, stateName: 'Up' }, { name: n2, state: 0, stateName: 'Up' }] },
+    roles: { ok: true, ms: 12, items: [
+      { name: 'vm-app-01', type: 111, typeName: 'Virtual Machine', isCore: false, state: 0, stateName: 'Online', ownerNode: n2,
+        preferredOwners: [n2, n1], resources: [] },
+      { name: 'Cluster Group', type: 1, typeName: 'Cluster', isCore: true, state: 0, stateName: 'Online', ownerNode: n1,
+        preferredOwners: [], resources: [] }] },
+  };
+  const values: Record<string, ReturnType<typeof local>> = {
+    [n1]: local(),
+    [n2]: local([{ name: 'vm-app-01', running: true, neededMb: 8192, stopAction: 3, stopActionName: 'save' },
+                 { name: 'vm-lab-02', running: true, neededMb: 4096, stopAction: 2, stopActionName: 'turn off' }]),
+  };
+  for (const hostname of [n1, n2]) {
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 4, local: values[hostname],
+                      inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
+    expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+      hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
+  }
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('cluster-run-pretend').click();
+  const planPanel = page.getByTestId('cluster-run-plan');
+  const order = planPanel.getByTestId('cluster-run-order').getByRole('row');
+  // b runs one VM role; a owns the Cluster Group: last
+  await expect(order.nth(1)).toContainText(n2);
+  await expect(order.nth(2)).toContainText("owns the cluster's core group (Cluster Group): last");
+  const capacity = order.nth(1).getByTestId('cluster-run-capacity');
+  await expect(capacity).toContainText(`fits on the others - ${n1} keeps 56.0 GB free after taking these VMs`);
+  await expect(capacity).toContainText('the larger of assigned now and startup memory');
+  await expect(capacity).toContainText('down with the restart: vm-lab-02 (stop action: turn off)');
+  await capacity.locator('summary').click();
+  await expect(capacity.getByTestId('cluster-run-placement')).toContainText(`vm-app-01 (8.0 GB) to ${n1}`);
+  const accept = planPanel.getByTestId('cluster-run-accept');
+  await expect(accept).toContainText(`VM vm-lab-02 on ${n2} is no cluster role: not moved by the drain - goes down with the restart (stop action: turn off)`);
+  await accept.getByRole('checkbox').check();
+
+  // a fixed order: a first
+  await planPanel.getByTestId('cluster-run-fixed-order-edit').click();
+  await planPanel.getByTestId('cluster-run-fixed-order-input').fill(`${n1}, ${n2}`);
+  await planPanel.getByRole('button', { name: 'Save' }).click();
+  await expect(planPanel.getByTestId('cluster-run-fixed-order')).toContainText(`Fixed order for this cluster: ${n1}, ${n2}`);
+  await expect(order.nth(1)).toContainText(n1);
+  await expect(order.nth(1)).toContainText('fixed order (set for this cluster)');
+  await expect(accept.getByRole('checkbox')).toBeChecked();   // the OK survives the reload of the plan
+  await planPanel.getByTestId('cluster-run-start').click();
+  await expect(page).toHaveURL(new RegExp(`/clusters/${clusterId}/runs/[0-9a-f-]{36}$`));
+  await expect(page.getByTestId('cluster-run-accepted')).toContainText(`Accepted at the start: ${n2.toLowerCase()}/vm-lab-02`);
+  const runId = page.url().split('/').pop()!;
+  expect((await request.post(`${API_URL}/api/v1/cluster-runs/${runId}/stop`, { headers, data: {} })).ok()).toBeTruthy();
+  expect((await request.put(`${API_URL}/api/v1/clusters/${clusterId}/run-order`, { headers, data: { order: null } })).ok()).toBeTruthy();
+});
+
+type LocalVm = { name: string; running: boolean; neededMb: number; stopAction: number; stopActionName: string };
+
+/** The node's own values as the agent sends them (cluster.local): 64 GB free, its VMs (none: a file server cluster), no
+ *  Exchange, an access point, no restart pending */
+function local(vms: LocalVm[] = []) {
+  return { readAt: new Date().toISOString(), totalMb: 131072, freeMb: 65536, vms, policy: { locked: false, reason: 'full language mode' },
+           hyperV: vms.length > 0, exchange: false, accessPoint: 1, restartPending: false, build: '20348.2849' };
 }
 
 /** The node's agent: takes its cluster_pretend job and answers with a fixture report */

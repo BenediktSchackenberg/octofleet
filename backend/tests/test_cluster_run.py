@@ -18,7 +18,7 @@ def node(name, state=0):
 
 def role(name, owner, preferred=None, type_=111, core=False, resources=None):
     return {"name": name, "ownerNode": owner, "preferredOwners": preferred, "type": type_, "isCore": core,
-            "resources": resources or []}
+            "resources": resources or [], "state": 0}
 
 
 S2D_PARTS = {
@@ -30,34 +30,61 @@ S2D_PARTS = {
 }
 
 
-def members(names, run_version=2):
+def members(names, run_version=4):
     return [{"nodeId": f"00000000-0000-0000-0000-00000000000{i}", "hostname": f"{n}.example.test", "agentVersion": "0.12.2.0",
-             "cluster": {"runVersion": run_version}} for i, n in enumerate(names, 1)]
+             "cluster": {"runVersion": run_version}, "local": {"exchange": False, "accessPoint": 1}} for i, n in enumerate(names, 1)]
 
 
 class OrderTests(unittest.TestCase):
-    def test_no_roles_first_preferred_owners_last(self):
+    """R3-2b: the least to move first (running VM roles, their memory, other roles), the core group's owner last, by name"""
+
+    def test_the_least_to_move_first_the_core_groups_owner_last(self):
         order = cluster_run.plan_order(S2D_PARTS)
-        # S2N3: nothing; S2N1 and S2N2 are each one role's first preferred owner - S2N1 owns fewer roles now (the core
-        # group does not count), so it goes first
-        self.assertEqual([n["name"] for n in order], ["S2N3", "S2N1", "S2N2"])
+        # S2N3: nothing to move; S2N2: 2 running VMs; S2N1 owns the Cluster Group (last, whatever it runs)
+        self.assertEqual([n["name"] for n in order], ["S2N3", "S2N2", "S2N1"])
         self.assertEqual([n["position"] for n in order], [1, 2, 3])
-        self.assertEqual(order[0]["reason"], "owns no role and is no role's first preferred owner")
-        self.assertEqual(order[2]["preferredOf"], ["VM1"])
-        self.assertIn("first preferred owner of 1 role(s) (VM1)", order[2]["reason"])
-        self.assertIn("owns 2 now", order[2]["reason"])
+        self.assertEqual(order[0]["reason"], "no running VM and 0 other role(s) to move; the least to move first")
+        self.assertEqual(order[1]["reason"], "2 running VM(s) and 0 other role(s) to move; the least to move first")
+        self.assertIn("owns the cluster's core group (Cluster Group): last, so that group moves once", order[2]["reason"])
 
-    def test_file_server_cluster_node_one_last(self):
-        parts = {"nodes": part([node("FSN1"), node("FSN2")]),
-                 "roles": part([role("FS-DATA", "FSN1", ["FSN1", "FSN2"], 100)])}
-        order = cluster_run.plan_order(parts)
-        self.assertEqual([n["name"] for n in order], ["FSN2", "FSN1"])
-        self.assertEqual(order[1]["tier"], 2)
-
-    def test_owners_before_preferred_owners_and_core_groups_do_not_count(self):
+    def test_fewest_running_vms_then_their_memory_then_by_name(self):
+        # the user's 3-node case: 003 runs fewer VMs than 001 and 002 (7 each); 002 owns the core group
+        roles = [role("Cluster Group", "N2", None, 1, True)]
+        roles += [role(f"vm1-{i}", "N1", ["N1"]) for i in range(7)] + [role(f"vm2-{i}", "N2", ["N2"]) for i in range(7)]
+        roles += [role(f"vm3-{i}", "N3", ["N3"]) for i in range(3)]
+        parts = {"nodes": part([node("N1"), node("N2"), node("N3")]), "roles": part(roles)}
+        self.assertEqual([n["name"] for n in cluster_run.plan_order(parts)], ["N3", "N1", "N2"])
+        # equal counts: the smaller memory first; equal memory: by name
         parts = {"nodes": part([node("A"), node("B"), node("C")]),
-                 "roles": part([role("Cluster Group", "A", ["A"], 1, True), role("R1", "B", []), role("R2", "C", ["C"])])}
-        self.assertEqual([n["name"] for n in cluster_run.plan_order(parts)], ["A", "B", "C"])
+                 "roles": part([role("va", "A"), role("vb", "B"), role("vc", "C")])}
+        locals_ = {"a": {"vms": [vm("va", 16)]}, "b": {"vms": [vm("vb", 8)]}, "c": {"vms": [vm("vc", 8)]}}
+        order = cluster_run.plan_order(parts, locals_)
+        self.assertEqual([n["name"] for n in order], ["B", "C", "A"])
+        self.assertEqual(order[2]["vmMb"], 16 * GB)
+
+    def test_a_vm_not_running_and_other_roles(self):
+        parts = {"nodes": part([node("A"), node("B")]),
+                 "roles": part([{**role("v-off", "A"), "state": 1}, role("fs", "A", None, 100), role("v-on", "B")])}
+        order = cluster_run.plan_order(parts)
+        # A: no running VM, 2 other roles (the VM that is off counts as another role to move); B: one running VM
+        self.assertEqual([n["name"] for n in order], ["A", "B"])
+        self.assertEqual(order[0]["otherRoles"], 2)
+
+    def test_file_server_cluster(self):
+        parts = {"nodes": part([node("FSN1"), node("FSN2")]),
+                 "roles": part([role("Cluster Group", "FSN2", None, 1, True), role("FS-DATA", "FSN1", ["FSN1", "FSN2"], 100)])}
+        self.assertEqual([n["name"] for n in cluster_run.plan_order(parts)], ["FSN1", "FSN2"])
+
+    def test_an_admins_fixed_order_wins(self):
+        order = cluster_run.plan_order(S2D_PARTS, None, ["s2n1.example.test", "S2N3", "s2n2"])
+        self.assertEqual([n["name"] for n in order], ["S2N1", "S2N3", "S2N2"])
+        self.assertTrue(order[0]["reason"].startswith("fixed order (set for this cluster); "))
+        self.assertIsNone(cluster_run.fixed_order_problem(["S2N1", "S2N3", "S2N2"], order))
+        # a fixed order that does not name exactly the nodes: the rule, and a refusal
+        for stale in (["S2N1", "S2N2"], ["S2N1", "S2N2", "S2N3", "S2N4"], ["S2N1", "S2N1", "S2N2"]):
+            order = cluster_run.plan_order(S2D_PARTS, None, stale)
+            self.assertEqual([n["name"] for n in order], ["S2N3", "S2N2", "S2N1"], stale)
+            self.assertIn("does not name exactly the cluster's nodes", cluster_run.fixed_order_problem(stale, order))
 
     def test_unread_parts_give_no_order(self):
         self.assertEqual(cluster_run.plan_order({"nodes": {"ok": False, "error": "timed out"}}), [])
@@ -118,6 +145,10 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]))[0], ["setting_off"])
         cluster_setting.apply("auto")
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="confirm")[0], ["mode_not_available"])
+        unknown = members(["S2N1", "S2N2", "S2N3"])
+        unknown[1]["local"] = {}
+        self.assertEqual(self.codes(S2D_PARTS, unknown)[0], [])  # pretend: the agent's check says "not read"
+        self.assertEqual(self.codes(S2D_PARTS, unknown, mode="confirm")[0], ["mode_not_available", "exchange_unknown"])
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode", "mode_not_available"])
 
     def test_one_node_is_not_a_cluster_run(self):
@@ -177,7 +208,7 @@ class ViewTests(unittest.TestCase):
 
     def test_versions(self):
         self.assertEqual(cluster_run.versions(cluster_run.detail_view(self.row())),
-                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 2})
+                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 4})
 
 
 class SchemaTests(unittest.TestCase):
@@ -241,27 +272,37 @@ class CapacityTests(unittest.TestCase):
         self.assertTrue(all(f["ok"] is True for f in fits.values()), fits)
         moves = {m["vm"]: m["to"] for m in fits["S2N2"]["moves"]}
         self.assertEqual(moves, {"VM1": "S2N3", "VM2": "S2N1"})  # each to its next preferred owner
-        self.assertIn("S2N2: 2 running VM(s), 24.0 GB fit", fits["S2N2"]["value"])
+        self.assertEqual(fits["S2N2"]["value"], "S2N2: fits on the others - S2N1 keeps 56.0 GB free, S2N3 keeps 16.0 GB free after "
+                         "taking these VMs (2 running VM role(s), 24.0 GB; memory counted per VM: the larger of assigned now and "
+                         "startup memory)")
+        self.assertEqual(fits["S2N2"]["keeps"], [{"node": "S2N1", "freeMb": 56 * GB}, {"node": "S2N3", "freeMb": 16 * GB}])
 
     def test_does_not_fit(self):
         # S2N2's 48 GB VM: S2N1 has 40 - 4 GB, S2N3 20 - 4 GB
         fits = self.fits([local(40), local(64, [vm("VM1", 48)]), local(20)])
         self.assertIs(fits["S2N2"]["ok"], False)
         self.assertIn("VM1 (48.0 GB) does not fit", fits["S2N2"]["value"])
-        self.assertIn("S2N1 40.0 GB, S2N3 20.0 GB", fits["S2N2"]["value"])
+        self.assertIn("does not fit on the others - after taking the rest: S2N1 keeps 40.0 GB free, S2N3 keeps 20.0 GB free",
+                      fits["S2N2"]["value"])
 
     def test_the_vms_fit_one_by_one_not_only_in_sum(self):
         # 2 x 20 GB from S2N3: 26 + 26 GB free, each takes one (sum 40 < 44, and each fits only once per node)
-        fits = self.fits([local(26), local(26), local(64, [vm("VM3", 20), vm("VMX", 20)])])
+        parts = {**S2D_VM_PARTS, "roles": part(S2D_VM_PARTS["roles"]["items"] + [role("VMX", "S2N3", None)])}
+        fits = self.fits([local(26), local(26), local(64, [vm("VM3", 20), vm("VMX", 20)])], parts)
         self.assertIs(fits["S2N3"]["ok"], True)
         self.assertEqual(sorted(m["to"] for m in fits["S2N3"]["moves"]), ["S2N1", "S2N2"])
-        fits = self.fits([local(26), local(20), local(64, [vm("VM3", 20), vm("VMX", 20)])])
+        fits = self.fits([local(26), local(20), local(64, [vm("VM3", 20), vm("VMX", 20)])], parts)
         self.assertIs(fits["S2N3"]["ok"], False)
 
-    def test_off_vms_need_nothing_and_an_unmatched_vm_counts_as_moving(self):
-        fits = self.fits([local(10), local(10), local(64, [vm("OFFVM", 64, running=False), vm("LOCALVM", 4)])])
+    def test_off_vms_need_nothing_and_a_vm_without_role_does_not_move(self):
+        # R3-1: a running VM that is no cluster role is never moved by a drain - it goes down with the restart
+        fits = self.fits([local(10), local(10), local(64, [vm("OFFVM", 64, running=False),
+                                                           {**vm("LOCALVM", 40), "stopActionName": "save"}])])
         self.assertIs(fits["S2N3"]["ok"], True)
-        self.assertIn("counted as moving, no VM role found: LOCALVM", fits["S2N3"]["value"])
+        self.assertEqual([m["vm"] for m in fits["S2N3"]["moves"]], [])  # VM3 is a role, but this fake node does not run it
+        self.assertEqual(fits["S2N3"]["down"], [{"vm": "LOCALVM", "stopAction": "save", "mb": 40 * GB}])
+        self.assertEqual(fits["S2N3"]["value"], "S2N3: no running VM role to move; not moved (no cluster role), down with the "
+                         "restart: LOCALVM (stop action: save)")
 
     def test_the_vm_role_by_its_resource_name(self):
         parts = {**S2D_VM_PARTS, "roles": part([role("app-role", "S2N2", ["S2N2", "S2N3"],
@@ -295,6 +336,7 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual([f["node"] for f in fits if f["ok"] is not True], ["S2N2"])
         check = cluster_run.capacity_check(fits[1])
         self.assertEqual((check["id"], check["ok"], check["expected"]), ("capacity", False, "every running VM fits"))
+        self.assertTrue(check["label"].startswith("Fits on the others: "))
 
     def test_the_drain_step_stops_before_anything_is_touched(self):
         steps = [{"step": s, "decision": "would_do", "reason": "-", "checks": []} for s in cluster_run.STEPS]
@@ -317,6 +359,90 @@ class CapacityTests(unittest.TestCase):
         cluster_run.apply_capacity(ok, {"node": "S2N2", "ok": True, "value": "fits", "moves": []})
         self.assertIsNone(ok["stopStep"])
         self.assertIs(ok["steps"][0]["checks"][0]["ok"], True)
+
+
+class RoundThreeTests(unittest.TestCase):
+    def test_role_kinds(self):
+        def kind(r):
+            return cluster_run.role_kind(r)["key"]
+        self.assertEqual(kind(role("AG1", "N1", None, 9999, resources=[{"type": "SQL Server Availability Group"}])), "sql_ag")
+        self.assertEqual(kind(role("SQL1", "N1", None, 9999, resources=[{"type": "SQL Server"}, {"type": "SQL Server Agent"}])), "sql_fci")
+        self.assertEqual([kind(role("x", "N1", None, t)) for t in (111, 100, 114, 107, 108, 109, 102, 113, 103, 115, 101)],
+                         ["vm", "file_server", "sofs", "generic_application", "generic_service", "generic_script", "dhcp",
+                          "iscsi_target", "msdtc", "replica_broker", "print"])
+        self.assertEqual(kind(role("Cluster Group", "N1", None, 1, True)), "cluster")
+        self.assertEqual(kind(role("User Manager Group", "N1", None, 124)), "cluster")
+        unknown = cluster_run.role_kind(role("X1", "N1", None, 130))
+        self.assertEqual((unknown["key"], unknown["label"], unknown["needsOk"]), ("unknown", "unknown (130)", True))
+        self.assertTrue(cluster_run.role_kind(role("AG1", "N1", None, 9999, resources=[{"type": "SQL Server Availability Group"}]))["needsOk"])
+        types = cluster_run.role_types({"roles": part([role("Cluster Group", "N1", None, 1, True), role("FS1", "N1", None, 100),
+                                                        role("VM1", "N1"), role("X1", "N1", None, 130)])})
+        self.assertEqual([(t["label"], t["count"]) for t in types],
+                         [("VM", 1), ("File Server", 1), ("unknown (130)", 1), ("cluster group", 1)])
+
+    def test_vms_without_role_and_roles_that_need_an_ok(self):
+        parts = {**S2D_VM_PARTS, "roles": part(S2D_VM_PARTS["roles"]["items"] + [
+            role("AG1", "S2N1", None, 9999, resources=[{"type": "SQL Server Availability Group"}])])}
+        ms = with_local(["S2N1", "S2N2", "S2N3"], [local(64), local(64, [vm("VM1", 8)]),
+                                                   local(64, [vm("VM3", 8), {**vm("wks-alpha-001", 4), "stopActionName": "save"},
+                                                              vm("srv-off-001", 2, running=False)])])
+        self.assertEqual(cluster_run.local_vms(parts, ms), [{"node": "S2N3.example.test", "vm": "wks-alpha-001", "stopAction": None,
+                                                            "stopActionName": "save", "mb": 4 * GB}])
+        refused = cluster_run.acceptance_refusals(parts, ms, cluster_run.clean_accept(None))
+        self.assertEqual([(r["code"], r["accept"]) for r in refused],
+                         [("non_clustered_vm", "s2n3/wks-alpha-001"), ("role_needs_ok", "ag1")])
+        self.assertIn("the restart stops it (stop action: save)", refused[0]["message"])
+        accepted = cluster_run.clean_accept({"vms": ["S2N3/WKS-alpha-001", "bogus"], "roles": ["AG1"]})
+        self.assertEqual(accepted, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"]})
+        self.assertEqual(cluster_run.acceptance_refusals(parts, ms, accepted), [])
+
+    def test_an_exchange_dag_is_refused(self):
+        ms = members(["N1", "N2"])
+        ms[0]["local"] = {"exchange": True, "accessPoint": 0}
+        ms[1]["local"] = {"exchange": True, "accessPoint": 0}
+        codes = [r["code"] for r in cluster_run.dag_refusals(ms, "pretend")]
+        self.assertEqual(codes, ["exchange_dag", "no_access_point", "exchange_dag"])
+        ms[0]["local"], ms[1]["local"] = {"exchange": False, "accessPoint": 1}, {}
+        self.assertEqual(cluster_run.dag_refusals(ms, "pretend"), [])
+        self.assertEqual([r["code"] for r in cluster_run.dag_refusals(ms, "confirm")], ["exchange_unknown"])
+        self.assertIn("StartDagServerMaintenance", cluster_run.dag_refusals([{"hostname": "N1", "local": {"exchange": True}}], "pretend")[0]["message"])
+
+    def test_what_a_run_does_with_a_node(self):
+        self.assertEqual(cluster_run.node_touch(["KB5044281"], {}), "install")
+        self.assertEqual(cluster_run.node_touch([], {"restartPending": True}), "restart_only")
+        self.assertEqual(cluster_run.node_touch([], {"restartPending": False}), "untouched")
+        self.assertEqual(cluster_run.node_touch([], {}), "unknown")
+        self.assertEqual(cluster_run.node_touch(None, {"restartPending": False}), "unknown")
+
+    def test_the_drain_gets_the_oks_and_an_untouched_node_nothing(self):
+        steps = [{"step": s, "decision": "would_do", "reason": "-", "checks": []} for s in cluster_run.STEPS]
+        report = {"stopStep": None, "steps": steps}
+        fit = {"node": "S2N3", "ok": True, "value": "fits", "moves": [], "down": [{"vm": "wks-alpha-001", "stopAction": "save", "mb": 1}]}
+        roles = [role("AG1", "S2N3", None, 9999, resources=[{"type": "SQL Server Availability Group"}])]
+        cluster_run.apply_capacity(report, fit, {"vms": [], "roles": []}, "S2N3", roles)
+        self.assertEqual(report["stopStep"], "drain")
+        self.assertEqual(report["stopReason"], "VM wks-alpha-001 is no cluster role and is not accepted (stop action: save); "
+                                               "role AG1 (SQL Server availability group) needs an OK")
+        self.assertEqual([c["id"] for c in steps[1]["checks"]], ["capacity", "accepted_vms", "accepted_roles"])
+        ok = {"stopStep": None, "steps": [{"step": "drain", "decision": "would_do", "checks": []}]}
+        cluster_run.apply_capacity(ok, {"node": "S2N2", "ok": True, "value": "fits", "moves": []}, {}, "S2N2", [])
+        self.assertEqual([c["id"] for c in ok["steps"][0]["checks"]], ["capacity"])  # no VM without role: no extra check
+        steps = [{"step": s, "decision": "would_do", "reason": "-", "checks": []} for s in cluster_run.STEPS]
+        report = {"stopStep": None, "steps": steps}
+        cluster_run.apply_capacity(report, fit, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"]}, "S2N3", roles)
+        self.assertIsNone(report["stopStep"])
+        self.assertEqual(steps[1]["checks"][1]["value"], "wks-alpha-001 (stop action: save) - accepted")
+        # a node that is not touched: its drain is skipped, no capacity or OK is asked
+        steps = [{"step": s, "decision": "skip" if s != "precheck" else "would_do", "reason": "-", "checks": []} for s in cluster_run.STEPS]
+        report = {"stopStep": None, "steps": steps}
+        cluster_run.apply_capacity(report, {"node": "S2N3", "ok": None, "value": "unknown", "moves": []}, {}, "S2N3", roles)
+        self.assertIsNone(report["stopStep"])
+        self.assertEqual(steps[1]["checks"], [])
+
+    def test_step_labels(self):
+        self.assertEqual(cluster_run.STEP_LABELS["failback"], "Move roles back (failback)")
+        self.assertEqual(cluster_run.STEPS.index("update_check"), cluster_run.STEPS.index("wait_healthy") + 1)
+        self.assertEqual(set(cluster_run.STEP_LABELS), set(cluster_run.STEPS))
 
 
 class RelatedTests(unittest.TestCase):

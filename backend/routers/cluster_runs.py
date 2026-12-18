@@ -62,8 +62,11 @@ async def list_runs(cluster_id: str, limit: int = Query(20, ge=1, le=200), offse
 @router.post("/api/v1/clusters/{cluster_id}/runs")
 async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
                     user=Depends(require_user_permission("clusters:run"))):
-    """Starts a run: `{"mode": "pretend", "note": "..."}`. 409 with `refusals` when it may not start (another run active,
-    Windows CAU configured, a node not Up or in maintenance, an agent too old, ...). Audited (cluster_run.start)."""
+    """Starts a run: `{"mode": "pretend", "note": "...", "accept": {"vms": ["node/vm"], "roles": ["role"]}}`. `accept`: the
+    admin's OK for running VMs that are no cluster role (they go down with their node's restart) and roles that need one
+    (SQL availability group, unknown type) - kept with the run and audited. 409 with `refusals` when it may not start
+    (another run active, Windows CAU configured, an Exchange DAG, a node not Up or in maintenance, an agent too old, ...).
+    Audited (cluster_run.start)."""
     key = _uuid(cluster_id, "Cluster")
     mode = data.get("mode") if isinstance(data, dict) else None
     note = data.get("note") if isinstance(data, dict) and isinstance(data.get("note"), str) else None
@@ -72,13 +75,49 @@ async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_
         async with conn.transaction():
             try:
                 run = await cluster_run.start(conn, key, mode or "", username, _user_id(user), client_ip.current(),
-                                              (note or "").strip()[:500] or None)
+                                              (note or "").strip()[:500] or None,
+                                              data.get("accept") if isinstance(data, dict) else None)
             except LookupError:
                 raise not_found("Cluster", cluster_id) from None
             except cluster_run.Refused as refused:
                 cluster_run.log.info("Cluster run on %s refused for %s: %s", cluster_id, username, refused)
                 return JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
     return run
+
+
+@router.put("/api/v1/clusters/{cluster_id}/run-order")
+async def put_run_order(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
+                        user=Depends(require_user_permission("settings:write"))):
+    """`{"order": ["node1", "node2", ...]}`: the cluster's fixed node order for its runs - it wins over the order rule (the
+    least to move first, the core group's owner last). It must name exactly the cluster's nodes, each once (short or full
+    names); `null` or `[]` clears it. Audited (cluster_run.order)."""
+    key = _uuid(cluster_id, "Cluster")
+    order = data.get("order") if isinstance(data, dict) else None
+    if order is not None and (not isinstance(order, list) or not all(isinstance(n, str) and n.strip() for n in order)
+                              or len(order) > 64):
+        return JSONResponse(status_code=422, content={"detail": "order: a list of node names (at most 64), or null"})
+    username = getattr(user, "username", None) or "system"
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow("SELECT parts, run_node_order FROM failover_clusters WHERE id = $1 FOR UPDATE", key)
+            if row is None:
+                raise not_found("Cluster", cluster_id)
+            names = [n.strip()[:256] for n in order or []]
+            if names:
+                nodes = cluster_run.plan_order(cluster_run._json(row["parts"]) or {})
+                problem = cluster_run.fixed_order_problem(names, nodes)
+                if problem:
+                    return JSONResponse(status_code=422, content={"detail": problem})
+            await conn.execute("UPDATE failover_clusters SET run_node_order = $2 WHERE id = $1", key, names or None)
+            await conn.execute("""
+                INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+                VALUES ($1, 'cluster_run.order', 'failover_cluster', $2, $3::jsonb, $4::inet)
+            """, _user_id(user), str(key), json.dumps({"by": username, "before": list(row["run_node_order"] or []) or None,
+                                                       "order": names or None,
+                                                       "outcome": "fixed order set" if names else "fixed order cleared: the rule"}),
+                client_ip.current())
+    cluster_run.log.info("Cluster %s: fixed run order %s by %s", cluster_id, ", ".join(names) if names else "cleared", username)
+    return {"clusterId": str(key), "order": names or None}
 
 
 @router.get("/api/v1/cluster-runs/{run_id}", dependencies=_read)

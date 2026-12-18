@@ -13,7 +13,8 @@ import { useLiveReload } from "@/hooks/useLiveReload";
 import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fitTone, isActive, outcomeTone, type ClusterRunSummary, type Refusal, type RelatedCluster, type RunPlan } from "@/lib/cluster-runs";
+import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type NodeCapacity, type PlannedNode, type Refusal,
+  type RelatedCluster, type RunAccept, type RunPlan } from "@/lib/cluster-runs";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 /** the newest runs on the cluster page; all of them on /clusters/<id>/runs */
@@ -62,11 +63,14 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
   const router = useRouter();
   const reload = useLiveReload();
   const canRun = hasPermission("clusters:run");
+  const canOrder = hasPermission("settings:write");
   const [runs, setRuns] = useState<ClusterRunSummary[] | null>(null);
   const [total, setTotal] = useState(0);
   const [plan, setPlan] = useState<RunPlan | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [starting, setStarting] = useState(false);
+  // the admin's OK for VMs that are no cluster role and roles that need one: sent with the start, kept with the run
+  const [accept, setAccept] = useState<RunAccept>({ vms: [], roles: [] });
 
   useEffect(() => {
     let cancelled = false;
@@ -91,7 +95,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
   const start = async () => {
     setStarting(true);
     const res = await apiClient.request<{ id: string }>(`/clusters/${clusterId}/runs`, {
-      method: "POST", body: JSON.stringify({ mode: "pretend" }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+      method: "POST", body: JSON.stringify({ mode: "pretend", accept }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
     setStarting(false);
     if (res.ok && res.data) {
@@ -112,7 +116,8 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
           </Button>
         : undefined}>
       <p className="mb-3 text-sm text-muted-foreground">{t("clusterRuns.intro")}</p>
-      {planOpen && <PlanPanel t={t} plan={plan} starting={starting} onStart={start} onClose={() => setPlanOpen(false)} />}
+      {planOpen && <PlanPanel t={t} plan={plan} starting={starting} onStart={start} onClose={() => setPlanOpen(false)}
+        accept={accept} onAccept={setAccept} canOrder={canOrder} clusterId={clusterId} onReload={loadPlan} />}
       {runs === null ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
         : runs.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="cluster-runs-none">{t("clusterRuns.none")}</p>
         : <RunsTable t={t} clusterId={clusterId} runs={runs} />}
@@ -151,10 +156,41 @@ export function RunsTable({ t, clusterId, runs }: { t: T; clusterId: string; run
   );
 }
 
-/** The plan of a pretend run before it starts: the order with the reason per node, what stands in the way, Start */
-function PlanPanel({ t, plan, starting, onStart, onClose }: {
+/** What a run does with a node: install N updates, restart only, not touched, or unknown */
+function touchText(t: T, n: PlannedNode): string {
+  if (n.touch === "install") return t("clusterRuns.touch.install", { count: n.updates?.length ?? 0 });
+  return n.touch ? t(`clusterRuns.touch.${n.touch}`) : "-";
+}
+
+const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
+
+/** The capacity of a node: the line (fits on the others, what each keeps free), a click shows where each VM would go */
+function CapacityCell({ t, name, fit }: { t: T; name: string; fit: NodeCapacity | undefined }) {
+  if (!fit) return <>-</>;
+  const text = fit.value.startsWith(`${name}: `) ? fit.value.slice(name.length + 2) : fit.value;
+  if (!fit.moves || fit.moves.length === 0) return <StateText tone={fitTone(fit.ok)}>{text}</StateText>;
+  return (
+    <details>
+      <summary className="cursor-pointer"><StateText tone={fitTone(fit.ok)}>{text}</StateText></summary>
+      <ul className="mt-1 space-y-0.5 text-muted-foreground" data-testid="cluster-run-placement">
+        {fit.moves.map((m) => (
+          <li key={m.vm}>{t("clusterRuns.moveTo", { vm: m.vm, size: gb(m.mb), node: m.to ?? "-" })}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** The plan of a pretend run before it starts: the order with the reason per node, what it does with each, the capacity
+ *  (with Hyper-V) or the role types, the VMs that go down with a restart and the roles that need an OK, what stands in the
+ *  way, Start */
+function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canOrder, clusterId, onReload }: {
   t: T; plan: RunPlan | null; starting: boolean; onStart: () => void; onClose: () => void;
+  accept: RunAccept; onAccept: (a: RunAccept) => void; canOrder: boolean; clusterId: string; onReload: () => Promise<void>;
 }) {
+  const needsOk = (plan?.roleTypes ?? []).filter((k) => k.needsOk);
+  const toggle = (list: "vms" | "roles", key: string, on: boolean) =>
+    onAccept({ ...accept, [list]: on ? [...accept[list].filter((k) => k !== key), key] : accept[list].filter((k) => k !== key) });
   return (
     <div className="mb-6 space-y-3 border-l-2 border-foreground/25 pl-4" data-testid="cluster-run-plan">
       <div className="flex items-center justify-between gap-2">
@@ -171,24 +207,64 @@ function PlanPanel({ t, plan, starting, onStart, onClose }: {
                 <TableHead className="w-12">#</TableHead>
                 <TableHead>{t("clusters.node")}</TableHead>
                 <TableHead>{t("clusterRuns.why")}</TableHead>
-                <TableHead>{t("clusterRuns.capacity")}</TableHead>
+                <TableHead>{t("clusterRuns.does")}</TableHead>
+                <TableHead>{plan.hyperV ? t("clusterRuns.capacity") : t("clusterRuns.roleTypes")}</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {plan.order.map((n) => {
-                  const fit = plan.capacity?.find((c) => c.node === n.name);
-                  return (
-                    <TableRow key={n.name}>
-                      <TableCell>{n.position}</TableCell>
-                      <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
-                      <TableCell className="text-muted-foreground">{n.reason}</TableCell>
-                      <TableCell className="max-w-md whitespace-normal text-xs" data-testid="cluster-run-capacity">
-                        {fit ? <StateText tone={fitTone(fit.ok)}>{fit.value.startsWith(`${n.name}: `) ? fit.value.slice(n.name.length + 2) : fit.value}</StateText> : "-"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                {plan.order.map((n) => (
+                  <TableRow key={n.name}>
+                    <TableCell>{n.position}</TableCell>
+                    <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
+                    <TableCell className="text-muted-foreground">{n.reason}</TableCell>
+                    <TableCell className="text-xs" data-testid="cluster-run-touch">
+                      <StateText tone={n.touch === "unknown" ? "warn" : undefined}>{touchText(t, n)}</StateText>
+                      {n.build && <span className="block text-muted-foreground">{t("clusterRuns.build", { build: n.build })}</span>}
+                    </TableCell>
+                    <TableCell className="max-w-md whitespace-normal text-xs" data-testid={plan.hyperV ? "cluster-run-capacity" : "cluster-run-kinds"}>
+                      {plan.hyperV
+                        ? <CapacityCell t={t} name={n.name} fit={plan.capacity?.find((c) => c.node === n.name)} />
+                        : (n.kinds ?? []).map((k) => `${k.label} ${k.count}`).join(", ") || "-"}
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
+          )}
+          {plan.nothingToDo && <p className="text-sm" role="status" data-testid="cluster-run-nothing">{t("clusterRuns.nothingToDo")}</p>}
+          <FixedOrder t={t} plan={plan} canOrder={canOrder} clusterId={clusterId} onReload={onReload} />
+          {(plan.roleTypes ?? []).length > 0 && (
+            <details data-testid="cluster-run-role-types">
+              <summary className="cursor-pointer text-sm font-medium">{t("clusterRuns.roleTypesTitle")}</summary>
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {(plan.roleTypes ?? []).map((k) => (
+                  <li key={k.label}><span className="font-medium">{k.label} ({k.count})</span>: {k.how}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {((plan.localVms ?? []).length > 0 || needsOk.length > 0) && (
+            <div className="space-y-1 text-sm" data-testid="cluster-run-accept">
+              <p className="font-medium">{t("clusterRuns.acceptTitle")}</p>
+              <p className="text-xs text-muted-foreground">{t("clusterRuns.acceptHint")}</p>
+              {(plan.localVms ?? []).map((v) => {
+                const key = acceptKey(v.node, v.vm);
+                return (
+                  <label key={key} className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-1" checked={accept.vms.includes(key)} onChange={(e) => toggle("vms", key, e.target.checked)} />
+                    <span>{t("clusterRuns.localVm", { vm: v.vm, node: v.node, action: v.stopActionName })}</span>
+                  </label>
+                );
+              })}
+              {needsOk.flatMap((k) => k.roles.map((r) => {
+                const key = r.trim().toLowerCase();
+                return (
+                  <label key={key} className="flex items-start gap-2">
+                    <input type="checkbox" className="mt-1" checked={accept.roles.includes(key)} onChange={(e) => toggle("roles", key, e.target.checked)} />
+                    <span>{t("clusterRuns.roleNeedsOk", { role: r, kind: k.label, how: k.how })}</span>
+                  </label>
+                );
+              }))}
+            </div>
           )}
           <RelatedClusters t={t} related={plan.related} />
           {plan.refusals.length > 0 && (
@@ -213,6 +289,49 @@ function PlanPanel({ t, plan, starting, onStart, onClose }: {
             <Button size="sm" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/** The cluster's fixed node order (wins over the rule): shown, and set or cleared by an admin (settings:write) */
+function FixedOrder({ t, plan, canOrder, clusterId, onReload }: {
+  t: T; plan: RunPlan; canOrder: boolean; clusterId: string; onReload: () => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const save = async (order: string[] | null) => {
+    setSaving(true);
+    const res = await apiClient.request(`/clusters/${clusterId}/run-order`, {
+      method: "PUT", body: JSON.stringify({ order }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    setSaving(false);
+    if (res.ok) {
+      toast.success(t("clusterRuns.fixedOrderSaved"));
+      setEditing(false);
+      await onReload();
+    } else {
+      toast.error(t("clusterRuns.fixedOrderFailed"), { description: res.error ?? undefined });
+    }
+  };
+  return (
+    <div className="space-y-1 text-xs text-muted-foreground" data-testid="cluster-run-fixed-order">
+      <p>{plan.fixedOrder?.length ? t("clusterRuns.fixedOrderSet", { order: plan.fixedOrder.join(", ") }) : t("clusterRuns.fixedOrderNone")}</p>
+      {canOrder && !editing && (
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => { setValue((plan.fixedOrder ?? plan.order.map((n) => n.name)).join(", ")); setEditing(true); }}
+            data-testid="cluster-run-fixed-order-edit">{t("clusterRuns.fixedOrderEdit")}</Button>
+          {plan.fixedOrder?.length ? <Button size="sm" variant="ghost" disabled={saving} onClick={() => save(null)}>{t("clusterRuns.fixedOrderClear")}</Button> : null}
+        </div>
+      )}
+      {canOrder && editing && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input className="min-w-72 rounded-md border bg-background px-2 py-1 text-sm text-foreground" value={value}
+            aria-label={t("clusterRuns.fixedOrderLabel")} onChange={(e) => setValue(e.target.value)} data-testid="cluster-run-fixed-order-input" />
+          <Button size="sm" disabled={saving} onClick={() => save(value.split(",").map((v) => v.trim()).filter(Boolean))}>{t("common.save")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>{t("common.cancel")}</Button>
+        </div>
       )}
     </div>
   );

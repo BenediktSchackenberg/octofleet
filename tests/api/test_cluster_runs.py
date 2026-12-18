@@ -36,15 +36,17 @@ def roles_part(roles):
 FRESH = object()
 
 
-def local(free_gb=64, vms=()):
-    """The node's own values as the agent sends them (cluster.local): read now, memory in MB, its VMs"""
+def local(free_gb=64, vms=(), **extra):
+    """The node's own values as the agent sends them (cluster.local): read now, memory in MB, its VMs, Hyper-V, Exchange
+    (not installed), the access point (a normal cluster), no restart pending"""
     return {"readAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "totalMb": 256 * 1024,
             "freeMb": free_gb * 1024, "vms": [{"name": n, "running": True, "neededMb": gb * 1024, "state": 2,
-                                              "stateName": "Running"} for n, gb in vms],
-            "policy": {"locked": False, "reason": "full language mode"}}
+                                              "stateName": "Running", "stopAction": 3, "stopActionName": "save"} for n, gb in vms],
+            "policy": {"locked": False, "reason": "full language mode"}, "hyperV": bool(vms), "exchange": False,
+            "accessPoint": 1, "restartPending": False, "build": "20348.2849", **extra}
 
 
-def push(hostname, cid, name, read_at, parts, run_version=2, s2d=False, local_values=FRESH):
+def push(hostname, cid, name, read_at, parts, run_version=4, s2d=False, local_values=FRESH):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": s2d, "error": None,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": s2d, "readAt": read_at, "parts": parts}}
     if run_version is not None:
@@ -59,7 +61,7 @@ def push(hostname, cid, name, read_at, parts, run_version=2, s2d=False, local_va
     return r.json()["id"]
 
 
-def file_server_cluster(roles=None, paused=(), run_version=2, extra_roles=()):
+def file_server_cluster(roles=None, paused=(), run_version=4, extra_roles=()):
     """A 2-node file server cluster whose role prefers node 1; both nodes report"""
     tag = uuid.uuid4().hex[:6]
     cid = str(uuid.uuid4())
@@ -75,8 +77,11 @@ def plan(cid, headers=HEADERS):
     return requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=headers, timeout=10)
 
 
-def start(cid, headers=HEADERS, mode="pretend"):
-    return requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=headers, json={"mode": mode, "note": "compare with scripts"}, timeout=15)
+def start(cid, headers=HEADERS, mode="pretend", accept=None):
+    body = {"mode": mode, "note": "compare with scripts"}
+    if accept is not None:
+        body["accept"] = accept
+    return requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=headers, json=body, timeout=15)
 
 
 def run(run_id):
@@ -130,9 +135,14 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     cid, n1, n2, ids = file_server_cluster()
     p = plan(cid).json()
     assert p["canStart"] is True and p["refusals"] == []
-    # the preferred owner (node 1) goes last
+    # the least to move first: node 2 owns nothing, node 1 the file server role
     assert [n["name"] for n in p["order"]] == [n2, n1]
-    assert p["order"][1]["preferredOf"] == ["FS-DATA"] and "first preferred owner of 1 role(s) (FS-DATA)" in p["order"][1]["reason"]
+    assert p["order"][1]["preferredOf"] == ["FS-DATA"] and p["order"][1]["reason"] == \
+        "no running VM and 1 other role(s) to move; the least to move first"
+    # no Hyper-V: the role types, not the capacity, say what moves
+    assert p["hyperV"] is False and [(t["label"], t["count"]) for t in p["roleTypes"]] == [("File Server", 1)]
+    # nothing approved and no restart pending: a real run would not touch either node
+    assert p["localVms"] == [] and p["fixedOrder"] is None and p["nothingToDo"] is True
 
     r = start(cid, ADMIN)
     assert r.status_code == 200, r.text
@@ -145,6 +155,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     assert (payload["mode"], payload["node"], payload["position"], payload["count"], payload["last"]) == ("pretend", n2, 1, 2, False)
     assert payload["runId"] == run_id and payload["clusterId"] == cid and payload["maintenanceWaitSeconds"] == 120
     assert payload["updates"] == []  # no approved update is pending on the node
+    assert payload["next"] == n1  # the next node: roles waiting on it are cleared from it when they move back
     # a second run of the same cluster is refused while this one is active
     again = start(cid, ADMIN)
     assert again.status_code == 409 and again.json()["refusals"][0]["code"] == "run_active"
@@ -152,6 +163,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     answer(first[0], report(first[0]))
     second = pending(n1)
     assert len(second) == 1 and json.loads(second[0]["commandPayload"])["last"] is True
+    assert json.loads(second[0]["commandPayload"])["next"] is None
     answer(second[0], report(second[0], stop_step="precheck"))
 
     detail = run(run_id)
@@ -166,7 +178,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     assert node["steps"][0]["checks"][0]["value"] == "all Up" and node["steps"][1]["details"] == ["role FS-DATA would move"]
     # the server's capacity check joins the drain step: no VM on the node, nothing to fit
     capacity = node["steps"][1]["checks"][-1]
-    assert capacity["id"] == "capacity" and capacity["ok"] is True and capacity["value"].startswith(f"{n2}: 0 running VM(s)")
+    assert capacity["id"] == "capacity" and capacity["ok"] is True and capacity["value"] == f"{n2}: no running VM role to move"
     assert detail["nodes"][1]["steps"][0]["decision"] == "would_stop"
     assert detail["startedBy"] == "admin" and detail["finishedAt"]
 
@@ -188,7 +200,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     diag = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/diagnostics", headers=HEADERS, timeout=10)
     assert diag.status_code == 200 and f'cluster-run-{run_id}.json' in diag.headers["content-disposition"]
     body = diag.json()
-    assert body["versions"] == {"agents": {n2: "0.12.2.0", n1: "0.12.2.0"}, "runProtocol": 2}
+    assert body["versions"] == {"agents": {n2: "0.12.2.0", n1: "0.12.2.0"}, "runProtocol": 4}
     assert [a["lines"] for a in body["agentLogs"]] == [[f"line for {n2}"], [f"line for {n1}"]]
     assert body["timelineTotal"] == t["total"] and body["text"] == text.text
 
@@ -234,6 +246,9 @@ def test_refusals_paused_node_and_old_agents():
     # agents of the first pretend version (no memory, VMs or PowerShell lockdown): too old
     cid_1, _, _, _ = file_server_cluster(run_version=1)
     assert {x["code"] for x in plan(cid_1).json()["refusals"]} == {"agent_too_old"}
+    # agents before round 3 (no stop action, build, pending restart, Exchange): too old
+    cid_2, _, _, _ = file_server_cluster(run_version=2)
+    assert {x["code"] for x in plan(cid_2).json()["refusals"]} == {"agent_too_old"}
     # only pretend runs in this version; an unknown cluster is 404
     assert start(cid, ADMIN, mode="auto").status_code == 409
     assert start(str(uuid.uuid4()), ADMIN).status_code == 404
@@ -338,7 +353,9 @@ def test_capacity_n_minus_one_and_the_drain_stop():
     assert {f["node"]: f["ok"] for f in plan(cid).json()["capacity"]}[b] is False
     push(a, cid, "x", "2026-12-17T09:10:00Z", parts, local_values=local(96))
     fits = {f["node"]: f for f in plan(cid).json()["capacity"]}
-    assert fits[b]["ok"] is True and fits[b]["value"].startswith(f"{b}: 1 running VM(s), 48.0 GB fit"), fits[b]
+    assert fits[b]["ok"] is True and fits[b]["value"].startswith(f"{b}: fits on the others - {a} keeps 48.0 GB free, {c} keeps "
+                                                                 "20.0 GB free after taking these VMs (1 running VM role(s), 48.0 GB"), fits[b]
+    assert fits[b]["moves"] == [{"vm": "VMBIG", "mb": 48 * 1024, "to": a, "clustered": True, "estimated": False}]
 
 
 def test_capacity_unknown_is_never_fine():
@@ -408,3 +425,93 @@ def test_the_install_line_gets_the_approved_updates():
     assert json.loads(job["commandPayload"])["updates"] == [kb]
     answer(job, report(job))
     assert finish_run(second.json()["id"], [n1])["state"] == "finished"
+
+
+def test_a_vm_without_role_goes_down_with_the_restart_and_needs_an_ok():
+    # R3-1: node b runs VMLOCAL, which is no cluster role: not counted on the others, listed with its stop action
+    cid, (a, b, c), _, _ = s2d_cluster([local(8), local(8, [("VM1", 4), ("VMLOCAL", 40)]), local(8)], [("VM1", 1, [1, 0])])
+    p = plan(cid).json()
+    fits = {f["node"]: f for f in p["capacity"]}
+    assert fits[b]["ok"] is True and [m["vm"] for m in fits[b]["moves"]] == ["VM1"], fits[b]
+    assert fits[b]["value"].endswith("; not moved (no cluster role), down with the restart: VMLOCAL (stop action: save)")
+    assert p["hyperV"] is True and p["localVms"] == [{"node": b, "vm": "VMLOCAL", "stopAction": 3, "stopActionName": "save",
+                                                      "mb": 40 * 1024}]
+    # a pretend run starts; its drain stops with the VM not accepted
+    run_id = start(cid, ADMIN).json()["id"]
+    d = finish_run(run_id, [n["name"] for n in run(run_id)["plan"]])
+    stop = next(w for w in d["wouldStop"] if w["node"] == b)
+    assert stop["step"] == "drain" and stop["reason"] == "VM VMLOCAL is no cluster role and is not accepted (stop action: save)"
+    # accepted at the start: the drain goes on, the OK is kept with the run and audited
+    accept = {"vms": [f"{b}/vmlocal"]}
+    run_id = start(cid, ADMIN, accept=accept).json()["id"]
+    d = finish_run(run_id, [n["name"] for n in run(run_id)["plan"]])
+    assert d["outcome"] == "would_complete", d["wouldStop"]
+    assert d["settings"]["accept"] == {"vms": [f"{b}/vmlocal"], "roles": []}
+    node_b = next(n for n in d["nodes"] if n["name"] == b)
+    drain = next(s for s in node_b["steps"] if s["step"] == "drain")
+    assert [c["id"] for c in drain["checks"]][-2:] == ["capacity", "accepted_vms"]
+    assert drain["checks"][-1]["value"] == "VMLOCAL (stop action: save) - accepted"
+    text = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/text", headers=HEADERS, timeout=10).text
+    assert f"Accepted at the start: VM {b}/vmlocal" in text
+    # a changing run is refused until it is accepted
+    codes = [x["code"] for x in plan_mode(cid, "confirm")["refusals"]]
+    assert "non_clustered_vm" in codes, codes
+
+
+def test_the_order_rule_and_an_admins_fixed_order():
+    # b runs 2 VMs, c one, a none and owns the core group: c, b, a
+    tag = uuid.uuid4().hex[:6]
+    cid = str(uuid.uuid4())
+    a, b, c = f"ora{tag}", f"orb{tag}", f"orc{tag}"
+    parts = {"nodes": nodes_part([a, b, c]),
+             "roles": {"ok": True, "items": roles_part([("V1", b, [b], 111), ("V2", b, [b], 111), ("V3", c, [c], 111)])["items"]
+                       + [{"name": "Cluster Group", "type": 1, "isCore": True, "state": 0, "ownerNode": a, "resources": []}]}}
+    for n, v in ((a, local(64)), (b, local(64, [("V1", 4), ("V2", 4)])), (c, local(64, [("V3", 4)]))):
+        push(n, cid, f"ORCLU-{tag}", "2026-12-17T09:00:00Z", parts, local_values=v)
+    p = plan(cid).json()
+    assert [n["name"] for n in p["order"]] == [c, b, a], p["order"]
+    assert p["order"][0]["reason"] == "1 running VM(s) (4.0 GB) and 0 other role(s) to move; the least to move first"
+    assert "owns the cluster's core group (Cluster Group): last" in p["order"][2]["reason"]
+    url = f"{API_URL}/api/v1/clusters/{cid}/run-order"
+    # a viewer may not set it; it must name exactly the cluster's nodes
+    user_id, headers = viewer()
+    try:
+        assert requests.put(url, headers=headers, json={"order": [a, b, c]}, timeout=10).status_code == 403
+    finally:
+        requests.delete(f"{API_URL}/api/v1/users/{user_id}", headers=HEADERS, timeout=10)
+    assert requests.put(url, headers=ADMIN, json={"order": [a, b]}, timeout=10).status_code == 422
+    assert requests.put(url, headers=ADMIN, json={"order": "x"}, timeout=10).status_code == 422
+    r = requests.put(url, headers=ADMIN, json={"order": [a, f"{c}.example.test", b]}, timeout=10)
+    assert r.status_code == 200 and r.json()["order"] == [a, f"{c}.example.test", b], r.text
+    p = plan(cid).json()
+    assert [n["name"] for n in p["order"]] == [a, c, b] and p["order"][0]["reason"].startswith("fixed order (set for this cluster); ")
+    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.order", "limit": 50}, timeout=10)
+    assert any(e.get("resource_id") == cid for e in audit.json()["entries"])
+    # a node leaves the cluster: the fixed order no longer fits - the rule's order, and a refusal
+    push(a, cid, f"ORCLU-{tag}", "2026-12-17T09:10:00Z", {**parts, "nodes": nodes_part([a, b, c, f"ord{tag}"])}, local_values=local(64))
+    p = plan(cid).json()
+    assert "fixed_order" in [x["code"] for x in p["refusals"]]
+    assert requests.put(url, headers=ADMIN, json={"order": None}, timeout=10).json()["order"] is None
+
+
+def test_an_exchange_dag_is_refused_and_a_run_with_nothing_to_do():
+    cid, n1, n2, _ = file_server_cluster()
+    parts = {"nodes": nodes_part([n1, n2]), "roles": roles_part([("FS-DATA", n1, [n1, n2], 100)])}
+    push(n1, cid, "X", "2026-12-17T09:10:00Z", parts, local_values=local(64, exchange=True, accessPoint=0))
+    r = start(cid, ADMIN)
+    assert r.status_code == 409 and [x["code"] for x in r.json()["refusals"]] == ["exchange_dag", "no_access_point"]
+    assert "StartDagServerMaintenance" in r.json()["refusals"][0]["message"]
+    # no Exchange, nothing to install, no restart pending anywhere: a pretend run says a real run does nothing
+    push(n1, cid, "X", "2026-12-17T09:11:00Z", parts, local_values=local(64))
+    p = plan(cid).json()
+    assert p["nothingToDo"] is True and [n["touch"] for n in p["order"]] == ["untouched", "untouched"]
+    assert "nothing_to_do" in [x["code"] for x in plan_mode(cid, "confirm")["refusals"]]
+    run_id = start(cid, ADMIN).json()["id"]
+    for name in (n2, n1):
+        job = pending(name)[0]
+        body = report(job)
+        body["steps"][1]["decision"] = "skip"  # the agent skips the drain of an untouched node
+        answer(job, body)
+    d = run(run_id)
+    assert (d["state"], d["outcome"]) == ("finished", "nothing_to_do"), (d["outcome"], d["reason"])
+    assert d["reason"] == "no node has anything to install or a restart pending: a real run would do nothing"

@@ -7667,7 +7667,7 @@
   },
   "clusterRuns": {
     "title": "Clusterläufe",
-    "intro": "Octofleets eigener clusterfähiger Lauf: ein Knoten nach dem anderen - Prüfungen, Ausgleichen (Drain), Speicherwartungsmodus (S2D), Installieren, Neustart, Wartung aus, Fortsetzen, warten, bis der Cluster fehlerfrei ist, Failback, Rollen zurück zum ersten bevorzugten Besitzer. Ein Probelauf liest nur und sagt pro Knoten und Schritt, was er tun würde.",
+    "intro": "Octofleets eigener clusterfähiger Lauf: ein Knoten nach dem anderen - Prüfungen, Drain, Speicherwartungsmodus (S2D), Installation, Neustart, Wartung aus, Fortsetzen, warten bis der Cluster gesund ist, Updates prüfen, Rollen zurückverschieben, Rollen zu ihrem ersten bevorzugten Besitzer. Ein Knoten ohne zu installierende Updates und ohne ausstehenden Neustart wird nicht angefasst. Ein Probelauf liest nur und sagt je Knoten und Schritt, was er tun würde.",
     "pretendRun": "Probelauf",
     "none": "Noch kein Clusterlauf.",
     "started": "Gestartet",
@@ -7707,7 +7707,8 @@
       "would_stop": "würde anhalten",
       "completed": "abgeschlossen",
       "stopped": "angehalten",
-      "failed": "fehlgeschlagen"
+      "failed": "fehlgeschlagen",
+      "nothing_to_do": "nichts zu tun"
     },
     "refusal": {
       "mode": "Unbekannte Art von Lauf.",
@@ -7724,7 +7725,14 @@
       "too_few_nodes": "Ein Clusterlauf braucht mindestens zwei Knoten.",
       "run_active": "Ein anderer Lauf dieses Clusters ist aktiv.",
       "related_run_active": "Ein Lauf des verbundenen Clusters {cluster} ist aktiv: Cluster, die aufeinander laufen, nur einer nach dem anderen.",
-      "capacity": "Kapazität von {node}: {value}"
+      "capacity": "Kapazität von {node}: {value}",
+      "exchange_dag": "Auf {node} ist Exchange Server installiert: eine Exchange-DAG wird nicht von einem Clusterlauf neu gestartet (sie braucht ihre eigene Wartungsreihenfolge: StartDagServerMaintenance, StopDagServerMaintenance).",
+      "exchange_unknown": "Ob auf {node} Exchange Server installiert ist, wurde nicht gelesen (eine Exchange-DAG wird nie von einem Clusterlauf neu gestartet).",
+      "no_access_point": "Der Cluster hat keinen administrativen Zugriffspunkt, wie eine Exchange-DAG: abgelehnt.",
+      "non_clustered_vm": "VM {vm} auf {node} ist keine Clusterrolle: ein Drain verschiebt sie nicht, der Neustart stoppt sie (Stoppaktion: {stopAction}). Bestätigen, hochverfügbar machen oder vorher verschieben.",
+      "role_needs_ok": "Rolle {role} ({kind}) braucht Ihre Bestätigung.",
+      "nothing_to_do": "Kein Knoten hat etwas zu installieren oder einen ausstehenden Neustart: der Lauf würde nichts tun.",
+      "fixed_order": "Die feste Knotenreihenfolge nennt nicht genau die Knoten des Clusters: ändern oder löschen."
     },
     "copyText": "Als Text kopieren",
     "copied": "Der Lauf ist als Text in der Zwischenablage",
@@ -7768,10 +7776,11 @@
       "install": "Updates installieren",
       "restart": "Neustart",
       "maintenance_off": "Speicherwartung aus",
-      "resume": "Fortsetzen (ohne Failback)",
+      "resume": "Fortsetzen (Rollen bleiben, wo sie sind)",
       "wait_healthy": "Warten, bis der Cluster fehlerfrei ist",
-      "failback": "Failback",
-      "rebalance": "Rollen zum ersten bevorzugten Besitzer"
+      "failback": "Rollen zurückverschieben (Failback)",
+      "rebalance": "Rollen zum ersten bevorzugten Besitzer",
+      "update_check": "Updates prüfen"
     },
     "decisionName": {
       "would_do": "würde ausführen",
@@ -7789,10 +7798,34 @@
       "finish": "Ende"
     },
     "allRuns": "Alle {count} Läufe",
-    "capacity": "VMs passen auf die anderen",
+    "capacity": "Passt auf die anderen",
     "related": {
       "guest": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster und werden während dieses Laufs live verschoben",
       "host": "Hostcluster - die Knoten dieses Clusters ({nodes}) sind VMs darauf"
-    }
+    },
+    "roleTypes": "Rollentypen",
+    "roleTypesTitle": "Rollentypen und wie jeder verschoben wird",
+    "does": "Was der Lauf tut",
+    "touch": {
+      "install": "{count} Update(s) zu installieren",
+      "restart_only": "nur Neustart (ein Neustart steht aus)",
+      "untouched": "nichts zu installieren, kein Neustart ausstehend: nicht angefasst",
+      "unknown": "Updates oder ausstehender Neustart unbekannt"
+    },
+    "build": "Build {build}",
+    "moveTo": "{vm} ({size}) nach {node}",
+    "nothingToDo": "Kein Knoten hat etwas zu installieren oder einen ausstehenden Neustart: ein Lauf würde nichts tun.",
+    "acceptTitle": "Braucht Ihre Bestätigung",
+    "acceptHint": "Angehakt: der Lauf geht mit ihnen weiter (beim Lauf und im Audit-Log gespeichert). Nicht angehakt: ein Probelauf stoppt beim Drain des Knotens, ein echter Lauf startet nicht.",
+    "localVm": "VM {vm} auf {node} ist keine Clusterrolle: der Drain verschiebt sie nicht - sie geht mit dem Neustart herunter (Stoppaktion: {action})",
+    "roleNeedsOk": "Rolle {role} ({kind}): {how}",
+    "accepted": "Beim Start bestätigt: {items}",
+    "fixedOrderNone": "Reihenfolge nach der Regel: der Knoten mit dem wenigsten zu verschieben zuerst, der Besitzer der Kerngruppe des Clusters (Cluster Group) zuletzt, Gleichstand nach Name.",
+    "fixedOrderSet": "Feste Reihenfolge für diesen Cluster: {order} (geht vor der Regel).",
+    "fixedOrderEdit": "Feste Reihenfolge setzen",
+    "fixedOrderClear": "Feste Reihenfolge löschen",
+    "fixedOrderLabel": "Knotennamen in Reihenfolge, durch Kommas getrennt",
+    "fixedOrderSaved": "Knotenreihenfolge gespeichert",
+    "fixedOrderFailed": "Die Knotenreihenfolge konnte nicht gespeichert werden"
   }
 }

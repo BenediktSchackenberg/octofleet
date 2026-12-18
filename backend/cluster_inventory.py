@@ -47,10 +47,14 @@ DISK = {"name": S, "serial": S, "health": I, "healthName": S, "operationalStatus
         "maintenance": B, "bus": S, "size": N, "enclosure": I, "slot": I, "statusCodes": [I], "inMaintenance": B}
 # A node's own values (agent `cluster.local`, stored per member): memory, its VMs with the memory a move needs, PowerShell
 VM = {"name": S, "id": S, "state": I, "stateName": S, "running": B, "startupMb": N, "dynamic": B, "maximumMb": N,
-      "assignedMb": N, "neededMb": N, "estimated": B}
+      "assignedMb": N, "neededMb": N, "estimated": B, "stopAction": I, "stopActionName": S}
 MAX_VMS = 1000
 LOCAL = {"readAt": S, "totalMb": N, "freeMb": N, "memoryError": S, "vms": [VM], "vmsError": S,
-         "policy": {"locked": B, "reason": S, "lockdownPolicy": S, "appLockerScriptMode": I, "userModeCodeIntegrity": I}}
+         "policy": {"locked": B, "reason": S, "lockdownPolicy": S, "appLockerScriptMode": I, "userModeCodeIntegrity": I},
+         # cluster runs, round 3: Hyper-V, Windows' build, a pending restart, Windows Update's source and policy, Exchange
+         # (a DAG member), the cluster's administrative access point
+         "hyperV": B, "build": S, "buildNumber": I, "ubr": I, "restartPending": B, "restartReasons": [S], "updateSource": S,
+         "autoInstall": B, "autoUpdate": S, "exchange": B, "accessPoint": I}
 # CLUSGROUP_TYPE, https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type: CoreSddc and
 # UserManager follow InfrastructureFileServer = 122 in the documented declaration without values of their own, so by
 # C's enum rule they are 123 and 124. Agents before this sent "Unknown (123)"; later values stay "Unknown (n)".

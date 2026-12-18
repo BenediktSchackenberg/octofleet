@@ -7667,7 +7667,7 @@
   },
   "clusterRuns": {
     "title": "Cluster runs",
-    "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait until the cluster is healthy, failback, roles back to their first preferred owner. A pretend run only reads and says per node and step what it would do.",
+    "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait until the cluster is healthy, check the updates, move the roles back, roles to their first preferred owner. A node with nothing to install and no restart pending is not touched. A pretend run only reads and says per node and step what it would do.",
     "pretendRun": "Pretend run",
     "none": "No cluster run yet.",
     "started": "Started",
@@ -7707,7 +7707,8 @@
       "would_stop": "would stop",
       "completed": "completed",
       "stopped": "stopped",
-      "failed": "failed"
+      "failed": "failed",
+      "nothing_to_do": "nothing to do"
     },
     "refusal": {
       "mode": "Unknown kind of run.",
@@ -7724,7 +7725,14 @@
       "too_few_nodes": "A cluster run needs at least two nodes.",
       "run_active": "Another run of this cluster is active.",
       "related_run_active": "A run of the related cluster {cluster} is active: one run at a time for clusters that run on each other.",
-      "capacity": "Capacity of {node}: {value}"
+      "capacity": "Capacity of {node}: {value}",
+      "exchange_dag": "Exchange Server is installed on {node}: an Exchange DAG is not restarted by a cluster run (it needs its own maintenance order: StartDagServerMaintenance, StopDagServerMaintenance).",
+      "exchange_unknown": "Whether Exchange Server is installed on {node} was not read (an Exchange DAG is never restarted by a cluster run).",
+      "no_access_point": "The cluster has no administrative access point, as an Exchange DAG: refused.",
+      "non_clustered_vm": "VM {vm} on {node} is no cluster role: a drain does not move it, the restart stops it (stop action: {stopAction}). Accept it, make it highly available or move it first.",
+      "role_needs_ok": "Role {role} ({kind}) needs your OK.",
+      "nothing_to_do": "No node has anything to install or a restart pending: the run would do nothing.",
+      "fixed_order": "The fixed node order does not name exactly the cluster's nodes: change it or clear it."
     },
     "copyText": "Copy as text",
     "copied": "The run is in the clipboard as text",
@@ -7768,10 +7776,11 @@
       "install": "Install updates",
       "restart": "Restart",
       "maintenance_off": "Storage maintenance off",
-      "resume": "Resume (no failback)",
+      "resume": "Resume (roles stay where they are)",
       "wait_healthy": "Wait until the cluster is healthy",
-      "failback": "Failback",
-      "rebalance": "Roles to their first preferred owner"
+      "failback": "Move roles back (failback)",
+      "rebalance": "Roles to their first preferred owner",
+      "update_check": "Check the updates"
     },
     "decisionName": {
       "would_do": "would do",
@@ -7789,10 +7798,34 @@
       "finish": "End"
     },
     "allRuns": "All {count} runs",
-    "capacity": "VMs fit on the others",
+    "capacity": "Fits on the others",
     "related": {
       "guest": "guest cluster - its nodes ({nodes}) are VMs on this cluster and move live during this run",
       "host": "host cluster - this cluster's nodes ({nodes}) are VMs on it"
-    }
+    },
+    "roleTypes": "Role types",
+    "roleTypesTitle": "Role types and how each moves",
+    "does": "What the run does",
+    "touch": {
+      "install": "{count} update(s) to install",
+      "restart_only": "restart only (a restart is pending)",
+      "untouched": "nothing to install, no restart pending: not touched",
+      "unknown": "updates or pending restart unknown"
+    },
+    "build": "build {build}",
+    "moveTo": "{vm} ({size}) to {node}",
+    "nothingToDo": "No node has anything to install or a restart pending: a run would do nothing.",
+    "acceptTitle": "Needs your OK",
+    "acceptHint": "Ticked: the run goes on with them (kept with the run and in the audit log). Not ticked: a pretend run stops at the node's drain, a real run does not start.",
+    "localVm": "VM {vm} on {node} is no cluster role: not moved by the drain - goes down with the restart (stop action: {action})",
+    "roleNeedsOk": "Role {role} ({kind}): {how}",
+    "accepted": "Accepted at the start: {items}",
+    "fixedOrderNone": "Order by the rule: the node with the least to move first, the owner of the cluster's core group (Cluster Group) last, ties by name.",
+    "fixedOrderSet": "Fixed order for this cluster: {order} (wins over the rule).",
+    "fixedOrderEdit": "Set a fixed order",
+    "fixedOrderClear": "Clear the fixed order",
+    "fixedOrderLabel": "Node names in order, separated by commas",
+    "fixedOrderSaved": "Node order saved",
+    "fixedOrderFailed": "The node order could not be saved"
   }
 }

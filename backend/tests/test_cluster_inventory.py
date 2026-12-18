@@ -328,6 +328,16 @@ class CodesAndLocalTests(unittest.TestCase):
         self.assertIsNone(ci.local_values(None))
         self.assertEqual(len(ci.local_values({"vms": [{"name": "v"}] * 5000})["vms"]), ci.MAX_VMS)
 
+    def test_local_values_of_round_three(self):
+        value = ci.local_values({"hyperV": True, "build": "20348.2849", "buildNumber": 20348, "ubr": 2849, "restartPending": False,
+                                 "restartReasons": ["x"], "updateSource": "WSUS https://wsus.example.test:8531", "autoInstall": False,
+                                 "autoUpdate": "AUOptions 3", "exchange": False, "accessPoint": 1,
+                                 "vms": [{"name": "VM1", "stopAction": 3, "stopActionName": "save"}]})
+        self.assertEqual((value["hyperV"], value["build"], value["ubr"], value["restartPending"], value["exchange"], value["accessPoint"],
+                          value["updateSource"], value["vms"][0]["stopActionName"]),
+                         (True, "20348.2849", 2849, False, False, 1, "WSUS https://wsus.example.test:8531", "save"))
+        self.assertIsNone(ci.local_values({"exchange": "yes"})["exchange"])  # never a text for a yes/no
+
 
 class PoolDisksTests(unittest.TestCase):
     """The node page's pool disks (Hardware -> Disks): the node's storage node group of the stored inventory"""

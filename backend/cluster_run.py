@@ -49,13 +49,19 @@ PRETEND_JOB = "cluster_pretend"
 # Job types only this module creates (POST /jobs refuses them: job_types.SERVER_ONLY)
 JOB_TYPES = (PRETEND_JOB,)
 STEPS = ("precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy",
-         "failback", "rebalance")
+         "update_check", "failback", "rebalance")
+# What the run page, the text and the log call a step (the ids stay: "failback" is Microsoft's term for "move roles back")
+STEP_LABELS = {"precheck": "Check the cluster", "drain": "Drain", "maintenance_on": "Storage maintenance on",
+               "install": "Install updates", "restart": "Restart", "maintenance_off": "Storage maintenance off",
+               "resume": "Resume", "wait_healthy": "Wait until healthy", "update_check": "Check the updates",
+               "failback": "Move roles back (failback)", "rebalance": "Roles to their first preferred owner"}
 # How long a node's pretend job may take before the run fails (a node offline, an agent that does not answer)
 PRETEND_NODE_MINUTES = 15
 MAINTENANCE_WAIT_SECONDS = 120
 HEALTH_WAIT_MINUTES = 60
-# 2: the agent reports its node's own values (memory, VMs, PowerShell lockdown), possible owners and status codes
-RUN_PROTOCOL = 2
+# 2: the agent reports its node's own values (memory, VMs, PowerShell lockdown), possible owners and status codes; 4: also
+# Hyper-V, the VMs' stop action, build, pending restart, update source and policy, Exchange, the access point, role kinds
+RUN_PROTOCOL = 4
 VM_GROUP_TYPE = 111
 # Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
 CAPACITY_RESERVE_MB = 4096
@@ -92,6 +98,8 @@ CREATE TABLE IF NOT EXISTS cluster_runs (
     would_stop jsonb NOT NULL DEFAULT '[]'::jsonb,
     updated_at timestamptz NOT NULL DEFAULT NOW()
 );
+-- an admin's fixed node order for the cluster's runs (wins over the order rule; null: the rule)
+ALTER TABLE failover_clusters ADD COLUMN IF NOT EXISTS run_node_order text[];
 -- one active run per cluster: the database refuses a second one
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cluster_runs_active ON cluster_runs (cluster_id) WHERE state IN ('running', 'waiting', 'stopping');
 CREATE INDEX IF NOT EXISTS idx_cluster_runs_cluster ON cluster_runs (cluster_id, started_at DESC);
@@ -169,37 +177,240 @@ def _items(parts: dict, name: str) -> Optional[list]:
     return part["items"]
 
 
-def plan_order(parts: dict) -> list:
-    """The cluster's nodes in the order a run takes them, each with the reason: first the nodes that own no role and are
-    no role's first preferred owner, then those that own roles, last the preferred owners (fewest first) - so the roles
-    end on the nodes they prefer. Ties by name. Core groups (the cluster's own) do not count."""
+CORE_CLUSTER_TYPE = 1
+
+
+def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list] = None) -> list:
+    """The cluster's nodes in the order a run takes them, each with the reason. The rule: the node with the least to move
+    first - fewest running VM roles, then their memory, then the fewest other roles (least risk while the procedure
+    proves itself on this cluster); the owner of the cluster's core group (Cluster Group) last, so that group moves once;
+    ties by name. Every node gets all of its roles back after its turn ("Move roles back"), so the order does not decide
+    where the roles end. An admin's fixed order for the cluster (`fixed`, short names) wins when it names exactly the
+    cluster's nodes. `locals_`: short name -> the node's own values (the VMs' memory)."""
     nodes = _items(parts, "nodes") or []
-    roles = [r for r in (_items(parts, "roles") or []) if isinstance(r, dict) and not r.get("isCore")]
+    roles = [r for r in (_items(parts, "roles") or []) if isinstance(r, dict)]
+    locals_ = locals_ or {}
+    vm_mb = {}
+    for local in locals_.values():
+        for vm in (local or {}).get("vms") or []:
+            if isinstance(vm, dict) and vm.get("running") and isinstance(vm.get("neededMb"), int):
+                vm_mb[_vm_key(vm.get("name"))] = vm["neededMb"]
     order = []
     for node in nodes:
         name = node.get("name")
         if not name:
             continue
-        owned = sorted(r["name"] for r in roles if short(r.get("ownerNode")) == short(name) and r.get("name"))
+        mine = [r for r in roles if short(r.get("ownerNode")) == short(name) and r.get("name")]
+        owned = sorted(r["name"] for r in mine if not r.get("isCore"))
+        vms = [r for r in mine if r.get("type") == VM_GROUP_TYPE and r.get("state") == 0]
+        mb = sum(vm_mb.get(_vm_key(r["name"]), 0) for r in vms)
+        others = [r for r in mine if not r.get("isCore") and r not in vms]
+        core = any(r.get("isCore") and r.get("type") == CORE_CLUSTER_TYPE for r in mine)
         preferred = sorted(r["name"] for r in roles
-                           if r.get("name") and (r.get("preferredOwners") or [None])[0] is not None
+                           if r.get("name") and not r.get("isCore") and (r.get("preferredOwners") or [None])[0] is not None
                            and short(r["preferredOwners"][0]) == short(name))
-        tier = 2 if preferred else 1 if owned else 0
-        if tier == 0:
-            reason = "owns no role and is no role's first preferred owner"
-        elif tier == 1:
-            reason = f"owns {len(owned)} role(s) ({_names(owned)}); first preferred owner of none"
-        else:
-            reason = (f"first preferred owner of {len(preferred)} role(s) ({_names(preferred)}) - late, so they end on it"
-                      + (f"; owns {len(owned)} now" if owned else ""))
+        known = any(_vm_key(r["name"]) in vm_mb for r in vms)
+        what = (f"{len(vms)} running VM(s)" + (f" ({_gb(mb)})" if known else "") if vms else "no running VM") \
+            + f" and {len(others)} other role(s) to move"
+        reason = what + ("; owns the cluster's core group (Cluster Group): last, so that group moves once" if core else
+                         "; the least to move first")
+        kinds = {}
+        for r in mine:
+            if not r.get("isCore"):
+                label = role_kind(r)["label"]
+                kinds[label] = kinds.get(label, 0) + 1
         order.append({"name": name, "state": node.get("state"), "stateName": node.get("stateName"),
-                      "owned": owned, "preferredOf": preferred, "tier": tier, "reason": reason,
-                      "_key": (tier, len(preferred), len(owned), name.lower())})
+                      "owned": owned, "preferredOf": preferred, "tier": 1 if core else 0, "reason": reason,
+                      "kinds": [{"label": k, "count": v} for k, v in sorted(kinds.items())],
+                      "runningVms": len(vms), "vmMb": mb, "otherRoles": len(others), "coreGroup": core,
+                      "_key": (core, len(vms), mb, len(others), name.lower())})
     order.sort(key=lambda n: n["_key"])
+    fixed_names = [short(f) for f in (fixed or []) if isinstance(f, str) and f.strip()]
+    if fixed_names:
+        by_short = {short(n["name"]): n for n in order}
+        if sorted(fixed_names) == sorted(by_short) and len(set(fixed_names)) == len(fixed_names):
+            order = [by_short[f] for f in fixed_names]
+            for n in order:
+                n["reason"] = "fixed order (set for this cluster); " + n["reason"].split("; ")[0]
+                n["fixed"] = True
     for position, node in enumerate(order, 1):
         node.pop("_key")
         node["position"] = position
     return order
+
+
+def fixed_order_problem(fixed: Optional[list], order: list) -> Optional[str]:
+    """Why the cluster's fixed order cannot be used (None: none set, or it names exactly the cluster's nodes)"""
+    names = [short(f) for f in (fixed or []) if isinstance(f, str) and f.strip()]
+    if not names:
+        return None
+    nodes = sorted(short(n["name"]) for n in order)
+    if sorted(names) != nodes or len(set(names)) != len(names):
+        return (f"the fixed node order ({', '.join(fixed or [])}) does not name exactly the cluster's nodes "
+                f"({', '.join(n['name'] for n in order)}): change it or clear it")
+    return None
+
+
+# --- role types: how each kind of role moves when its node is drained (the agent keeps the same table, RoleKinds.cs) ---
+
+SHORT_OUTAGE = "failover: offline on this node, online on the other - a short outage"
+# key, label, how it moves (live / transparent / failover / cluster), what the run says, the checks it makes, needs an OK
+ROLE_KINDS = {
+    "vm": ("VM", "live", "live migration: the VM keeps running", "online, the destination a possible owner, memory fits", False),
+    "file_server": ("File Server", "failover", "failover: SMB clients reconnect after a short outage (continuously available shares: transparent)",
+                    "online, the destination a possible owner", False),
+    "sofs": ("Scale-Out File Server", "transparent", "moves transparently: continuously available shares",
+             "online, the destination a possible owner", False),
+    "generic_application": ("Generic Application", "failover", SHORT_OUTAGE + " (the application restarts)", "online, possible owner", False),
+    "generic_service": ("Generic Service", "failover", SHORT_OUTAGE + " (the service restarts)", "online, possible owner", False),
+    "generic_script": ("Generic Script", "failover", SHORT_OUTAGE + " (the script's resource restarts)", "online, possible owner", False),
+    "sql_fci": ("SQL Server (failover cluster instance)", "failover", SHORT_OUTAGE + " (SQL Server stops and starts; open transactions roll back)",
+                "online, possible owner", False),
+    "sql_ag": ("SQL Server availability group", "failover",
+               "fails over only to a synchronized synchronous-commit replica - the agent cannot read that state: your OK is needed",
+               "your OK (check sys.dm_hadr_availability_replica_states: synchronized, synchronous commit)", True),
+    "dhcp": ("DHCP Server", "failover", SHORT_OUTAGE + " (clients keep their leases)", "online, possible owner", False),
+    "iscsi_target": ("iSCSI Target Server", "failover", SHORT_OUTAGE + " (initiators reconnect; with MPIO without errors)", "online, possible owner", False),
+    "msdtc": ("Distributed Transaction Coordinator", "failover", SHORT_OUTAGE + " (transactions in flight abort)", "online, possible owner", False),
+    "replica_broker": ("Hyper-V Replica Broker", "failover", SHORT_OUTAGE + " (replication waits and catches up)", "online, possible owner", False),
+    "print": ("Print Server", "failover", SHORT_OUTAGE + " (print jobs in flight may need a restart)", "online, possible owner", False),
+    "msmq": ("Message Queuing", "failover", SHORT_OUTAGE, "online, possible owner", False),
+    "wins": ("WINS Server", "failover", SHORT_OUTAGE, "online, possible owner", False),
+    "dfs_namespace": ("DFS Namespace Server", "failover", SHORT_OUTAGE, "online, possible owner", False),
+    "isns": ("iSNS Server", "failover", SHORT_OUTAGE, "online, possible owner", False),
+    "session_broker": ("RD Connection Broker", "failover", SHORT_OUTAGE, "online, possible owner", False),
+    "task_scheduler": ("Clustered Task", "failover", SHORT_OUTAGE, "online, possible owner", False),
+    "storage_replica": ("Storage Replica", "failover", SHORT_OUTAGE + " (replication resumes)", "online, possible owner", False),
+    "infrastructure_fs": ("Infrastructure File Server", "failover", SHORT_OUTAGE, "online, possible owner", False),
+    "cluster": ("cluster group", "cluster", "the cluster's own group: moves with the drain", "-", False),
+}
+ROLE_KIND_BY_TYPE = {111: "vm", 100: "file_server", 114: "sofs", 107: "generic_application", 108: "generic_service",
+                     109: "generic_script", 102: "dhcp", 113: "iscsi_target", 103: "msdtc", 115: "replica_broker", 101: "print",
+                     104: "msmq", 105: "wins", 106: "dfs_namespace", 110: "isns", 112: "session_broker", 116: "task_scheduler",
+                     119: "storage_replica", 122: "infrastructure_fs"}
+SQL_AG_RESOURCE = "sql server availability group"
+SQL_RESOURCE = "sql server"
+
+
+def role_kind(role: dict) -> dict:
+    """The kind of a role (ROLE_KINDS), by its group type and - for SQL Server - its resources' types; never by its name"""
+    types = {str((r or {}).get("type") or "").lower() for r in (role.get("resources") or []) if isinstance(r, dict)}
+    if SQL_AG_RESOURCE in types:
+        key = "sql_ag"
+    elif role.get("isCore") or role.get("type") in (123, 124):
+        key = "cluster"
+    elif SQL_RESOURCE in types:
+        key = "sql_fci"
+    else:
+        key = ROLE_KIND_BY_TYPE.get(role.get("type"))
+    if key is None:
+        code = role.get("type") if isinstance(role.get("type"), int) else "?"
+        return {"key": "unknown", "label": f"unknown ({code})", "move": "failover",
+                "how": "unknown type: expected to fail over with a short outage - your OK is needed", "checks": "your OK",
+                "needsOk": True}
+    label, move, how, checks, needs = ROLE_KINDS[key]
+    return {"key": key, "label": label, "move": move, "how": how, "checks": checks, "needsOk": needs}
+
+
+def role_types(parts: dict) -> list:
+    """The cluster's roles by kind: per kind its label, how it moves, how many and which (for the plan)"""
+    kinds = {}
+    for role in _items(parts, "roles") or []:
+        if not isinstance(role, dict) or not role.get("name"):
+            continue
+        kind = role_kind(role)
+        entry = kinds.setdefault(kind["label"], {**kind, "count": 0, "roles": []})
+        entry["count"] += 1
+        if len(entry["roles"]) < 20:
+            entry["roles"].append(role["name"])
+    order = {"vm": 0, "cluster": 99}
+    return sorted(kinds.values(), key=lambda k: (order.get(k["key"], 1 if not k["needsOk"] else 2), k["label"].lower()))
+
+
+def accept_key(node: str, vm: str) -> str:
+    return f"{short(node)}/{_vm_key(vm)}"
+
+
+def clean_accept(value) -> dict:
+    """The acceptances of a start: {"vms": ["node/vm"], "roles": ["role"]} (cut, lower-cased)"""
+    value = value if isinstance(value, dict) else {}
+    vms = [v.strip().lower()[:300] for v in (value.get("vms") or []) if isinstance(v, str) and "/" in v][:500]
+    roles = [r.strip().lower()[:256] for r in (value.get("roles") or []) if isinstance(r, str) and r.strip()][:500]
+    return {"vms": sorted(set(vms)), "roles": sorted(set(roles))}
+
+
+def local_vms(parts: dict, members: list) -> list:
+    """Running VMs on the cluster's nodes that are no cluster role: a drain never moves them, the node's restart stops them
+    (their stop action). [{node, vm, stopAction, stopActionName, mb}]"""
+    clustered = set(vm_roles(parts))
+    out = []
+    for m in members:
+        local = m.get("local") if isinstance(m.get("local"), dict) else {}
+        for vm in local.get("vms") or []:
+            if isinstance(vm, dict) and vm.get("running") and _vm_key(vm.get("name")) not in clustered:
+                out.append({"node": m.get("hostname"), "vm": vm.get("name"), "stopAction": vm.get("stopAction"),
+                            "stopActionName": vm.get("stopActionName") or "unknown", "mb": vm.get("neededMb")})
+    return sorted(out, key=lambda v: (short(v["node"]), _vm_key(v["vm"])))
+
+
+def acceptance_refusals(parts: dict, members: list, accept: dict) -> list:
+    """What a confirmed or automatic run needs an admin's OK for, not given: each running VM that is no cluster role (it
+    goes down with its node's restart), each role whose kind needs an OK (SQL availability group, unknown type)"""
+    out = []
+    for vm in local_vms(parts, members):
+        if accept_key(vm["node"], vm["vm"]) not in accept["vms"]:
+            out.append({"code": "non_clustered_vm", "message": f"VM {vm['vm']} on {vm['node']} is no cluster role: a drain does not "
+                        f"move it, the restart stops it (stop action: {vm['stopActionName']}) - accept it, make it highly "
+                        "available or move it first", "node": vm["node"], "vm": vm["vm"], "stopAction": vm["stopActionName"],
+                        "accept": accept_key(vm["node"], vm["vm"])})
+    for role in _items(parts, "roles") or []:
+        if not isinstance(role, dict) or not role.get("name"):
+            continue
+        kind = role_kind(role)
+        if kind["needsOk"] and role["name"].strip().lower() not in accept["roles"]:
+            out.append({"code": "role_needs_ok", "message": f"role {role['name']} ({kind['label']}): {kind['how']}",
+                        "role": role["name"], "kind": kind["label"], "accept": role["name"].strip().lower()})
+    return out
+
+
+def dag_refusals(members: list, mode: str) -> list:
+    """An Exchange DAG has its own maintenance order (StartDagServerMaintenance / StopDagServerMaintenance): refused.
+    Exchange installed on a node, or the cluster without an administrative access point (every DAG since Exchange 2013
+    SP1); a confirmed or automatic run also when it is not known"""
+    out = []
+    for m in members:
+        local = m.get("local") if isinstance(m.get("local"), dict) else {}
+        name = m.get("hostname")
+        if local.get("exchange") is True:
+            out.append({"code": "exchange_dag", "message": f"Exchange Server is installed on {name}: an Exchange DAG is not "
+                        "restarted by a cluster run (it needs its own maintenance order: StartDagServerMaintenance, "
+                        "StopDagServerMaintenance)", "node": name})
+        elif local.get("exchange") is None and mode != "pretend":
+            out.append({"code": "exchange_unknown", "message": f"whether Exchange Server is installed on {name} was not read "
+                        "(an Exchange DAG is never restarted by a cluster run)", "node": name})
+        if local.get("accessPoint") == 0:
+            out.append({"code": "no_access_point", "message": f"the cluster has no administrative access point (read on {name}), "
+                        "as an Exchange DAG: refused", "node": name})
+    seen, unique = set(), []
+    for r in out:
+        key = (r["code"], r["code"] != "no_access_point" and r.get("node"))
+        if key not in seen:
+            seen.add(key)
+            unique.append(r)
+    return unique
+
+
+def node_touch(updates: Optional[list], local) -> str:
+    """What a run does with a node: install (updates), restart_only (none, but a restart is pending), untouched (nothing to
+    install, no restart pending), unknown (the list or the pending restart not known: never "nothing")"""
+    pending = local.get("restartPending") if isinstance(local, dict) else None
+    if updates is None:
+        return "unknown"
+    if updates:
+        return "install"
+    if pending is True:
+        return "restart_only"
+    return "untouched" if pending is False else "unknown"
 
 
 def _names(names: list, limit: int = 5) -> str:
@@ -280,7 +491,9 @@ def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datet
     problem = local_problem(local, now)
     if problem:
         return {"node": source, "ok": None, "value": f"{source}: {problem}", "moves": []}
-    running = [v for v in local["vms"] if isinstance(v, dict) and v.get("running")]
+    # a VM that is no cluster role is never moved by a drain: it goes down with the restart, it needs no room elsewhere
+    stays = [v for v in local["vms"] if isinstance(v, dict) and v.get("running") and _vm_key(v.get("name")) not in roles]
+    running = [v for v in local["vms"] if isinstance(v, dict) and v.get("running") and _vm_key(v.get("name")) in roles]
     unknown = [v.get("name") or "?" for v in running if not isinstance(v.get("neededMb"), int)]
     if unknown:
         return {"node": source, "ok": None, "value": f"{source}: the memory of {_names(unknown)} is unknown", "moves": []}
@@ -303,20 +516,23 @@ def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datet
             misfits.append(vm)
             continue
         free[to] -= vm["neededMb"]
-        moves.append({"vm": vm.get("name"), "mb": vm["neededMb"], "to": to, "clustered": role is not None,
+        moves.append({"vm": vm.get("name"), "mb": vm["neededMb"], "to": to, "clustered": True,
                       "estimated": bool(vm.get("estimated"))})
     need = sum(v["neededMb"] for v in running)
-    after = ", ".join(f"{d} {_gb(free[d] + CAPACITY_RESERVE_MB)}" for d in dests)
+    keeps = [{"node": d, "freeMb": free[d] + CAPACITY_RESERVE_MB} for d in dests]
+    after = ", ".join(f"{k['node']} keeps {_gb(k['freeMb'])} free" for k in keeps)
+    down = [{"vm": v.get("name"), "stopAction": v.get("stopActionName") or "unknown", "mb": v.get("neededMb")} for v in stays]
+    tail = ("; not moved (no cluster role), down with the restart: "
+            + ", ".join(f"{d['vm']} (stop action: {d['stopAction']})" for d in down)) if down else ""
+    counted = "memory counted per VM: the larger of assigned now and startup memory"
     if misfits:
         largest = misfits[0]
-        value = (f"{source}: {len(running)} running VM(s), {_gb(need)}; {largest.get('name')} ({_gb(largest['neededMb'])}) does "
-                 f"not fit - free after the others (with {_gb(CAPACITY_RESERVE_MB)} kept per node): {after}")
-        return {"node": source, "ok": False, "value": value, "moves": moves, "needMb": need}
-    value = f"{source}: {len(running)} running VM(s), {_gb(need)} fit; free after the drain: {after}"
-    unmatched = [m["vm"] for m in moves if not m["clustered"]]
-    if unmatched:
-        value += f" (counted as moving, no VM role found: {_names(unmatched)})"
-    return {"node": source, "ok": True, "value": value, "moves": moves, "needMb": need}
+        value = (f"{source}: {len(running)} running VM role(s), {_gb(need)}; {largest.get('name')} ({_gb(largest['neededMb'])}) does "
+                 f"not fit on the others - after taking the rest: {after} ({_gb(CAPACITY_RESERVE_MB)} kept per node; {counted}){tail}")
+        return {"node": source, "ok": False, "value": value, "moves": moves, "needMb": need, "keeps": keeps, "down": down}
+    value = (f"{source}: fits on the others - {after} after taking these VMs ({len(running)} running VM role(s), {_gb(need)}; "
+             f"{counted}){tail}") if running else f"{source}: no running VM role to move{tail}"
+    return {"node": source, "ok": True, "value": value, "moves": moves, "needMb": need, "keeps": keeps, "down": down}
 
 
 def capacity(parts: dict, members: list, now: Optional[datetime] = None) -> list:
@@ -331,7 +547,7 @@ def capacity(parts: dict, members: list, now: Optional[datetime] = None) -> list
 
 def capacity_check(fit: dict) -> dict:
     """The capacity as a check of the drain step (the same shape as the agent's checks)"""
-    return {"id": "capacity", "label": "The node's running VMs fit on the other nodes (checked by the server)",
+    return {"id": "capacity", "label": "Fits on the others: the node's running VM roles fit on the other nodes (checked by the server)",
             "reads": f"each node's free memory and VMs (Win32_OperatingSystem, Msvm_MemorySettingData), {CAPACITY_RESERVE_MB} MB kept per node",
             "value": fit["value"], "expected": "every running VM fits", "ok": fit["ok"]}
 
@@ -394,12 +610,13 @@ def refusals(cluster: dict, parts: dict, members: list, order: list, mode: str) 
                    "know cluster runs; update it first", node=node["name"], agentVersion=member.get("agentVersion"))
     if nodes is not None and len(order) < 2:
         refuse("too_few_nodes", "a cluster run needs at least two nodes")
+    out.extend(dag_refusals(members, mode))
     return out
 
 
 # One query: the cluster, its members with their agents' cluster report, the active run
 CLUSTER_SQL = """
-SELECT c.id, c.name, c.s2d, c.parts, c.reported_at,
+SELECT c.id, c.name, c.s2d, c.parts, c.reported_at, c.run_node_order,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('nodeId', n.id, 'hostname', n.hostname, 'agentVersion', n.agent_version,
                                                     'cluster', sc.cluster, 'local', m.local) ORDER BY LOWER(n.hostname))
                    FROM failover_cluster_nodes m JOIN nodes n ON n.id = m.node_id
@@ -432,8 +649,9 @@ SELECT c.id, c.name, c.s2d, c.parts, c.reported_at,
 """
 
 
-async def preview(conn, cluster_id, mode: str = "pretend") -> Optional[dict]:
-    """The plan a run would follow now and why it may not start (GET .../run-plan); None: no such cluster"""
+async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict] = None) -> Optional[dict]:
+    """The plan a run would follow now and why it may not start (GET .../run-plan); None: no such cluster. `accept`: the
+    admin's OK for VMs that are no cluster role and roles that need one (clean_accept)"""
     row = await conn.fetchrow(CLUSTER_SQL, cluster_id)
     if row is None:
         return None
@@ -443,8 +661,24 @@ async def preview(conn, cluster_id, mode: str = "pretend") -> Optional[dict]:
         m["cluster"] = _json(m.get("cluster"))
     for m in members:
         m["local"] = _json(m.get("local"))
-    order = plan_order(parts)
+    accept = clean_accept(accept)
+    locals_ = {short(m.get("hostname")): m.get("local") for m in members}
+    fixed = list(row["run_node_order"] or [])
+    order = plan_order(parts, locals_, fixed)
     refused = refusals({"s2d": row["s2d"]}, parts, members, order, mode)
+    if (problem := fixed_order_problem(fixed, order)) is not None:
+        refused.append({"code": "fixed_order", "message": problem, "order": fixed})
+    # what the run does with each node: install, restart only, untouched (nothing to install, no restart pending)
+    for node in order:
+        node["updates"] = await approved_updates(conn, node["nodeId"]) if node.get("nodeId") else None
+        node["restartPending"] = (locals_.get(short(node["name"])) or {}).get("restartPending")
+        node["build"] = (locals_.get(short(node["name"])) or {}).get("build")
+        node["touch"] = node_touch(node["updates"], locals_.get(short(node["name"])))
+    if mode != "pretend":
+        refused.extend(acceptance_refusals(parts, members, accept))
+        if order and all(n["touch"] == "untouched" for n in order):
+            refused.append({"code": "nothing_to_do", "message": "no node has anything to install or a restart pending: "
+                            "the run would do nothing"})
     active = _json(row["active"])
     if active:
         refused.insert(0, {"code": "run_active", "message": "another run of this cluster is active", "runId": active["id"]})
@@ -462,8 +696,13 @@ async def preview(conn, cluster_id, mode: str = "pretend") -> Optional[dict]:
             if fit["ok"] is not True:
                 refused.append({"code": "capacity", "message": "capacity: " + fit["value"], "node": fit["node"], "value": fit["value"]})
     nodes_part = parts.get("nodes") if isinstance(parts.get("nodes"), dict) else {}
+    # the capacity only where VMs run: Hyper-V on a node, or a VM role (else the role types say what moves)
+    hyper_v = any((m.get("local") or {}).get("hyperV") is True for m in members) or bool(vm_roles(parts))
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
+            "hyperV": hyper_v, "roleTypes": role_types(parts), "localVms": local_vms(parts, members), "accept": accept,
+            "fixedOrder": fixed or None,
+            "nothingToDo": bool(order) and all(n["touch"] == "untouched" for n in order),
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),
             "settings": {"nodeMinutes": PRETEND_NODE_MINUTES, "maintenanceWaitSeconds": MAINTENANCE_WAIT_SECONDS,
                          "healthWaitMinutes": HEALTH_WAIT_MINUTES}}
@@ -497,18 +736,22 @@ async def audit(conn, user_id, action: str, run_id, details: dict, ip: Optional[
     """, user_id, action, str(run_id), json.dumps(details), ip)
 
 
-async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optional[str], note: Optional[str] = None) -> dict:
+async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optional[str], note: Optional[str] = None,
+                accept: Optional[dict] = None) -> dict:
     """Starts a run (in the caller's transaction) and hands the first node its job; Refused with the reasons otherwise.
     The plan is fixed at the start and kept with the run."""
     # one start at a time: the related-cluster refusal reads other clusters' runs (the unique index covers one cluster only)
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:cluster-run-start'))")
-    plan = await preview(conn, cluster_id, mode)
+    plan = await preview(conn, cluster_id, mode, accept)
     if plan is None:
         raise LookupError("cluster")
     if plan["refusals"]:
         raise Refused(plan["refusals"])
-    order = [{k: n[k] for k in ("position", "name", "nodeId", "reason", "owned", "preferredOf", "tier")} for n in plan["order"]]
+    order = [{k: n.get(k) for k in ("position", "name", "nodeId", "reason", "owned", "preferredOf", "tier", "fixed", "touch",
+                                    "updates", "restartPending", "build")} for n in plan["order"]]
     settings = dict(plan["settings"])
+    # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
+    settings["accept"] = plan["accept"]
     settings["related"] = [{k: r.get(k) for k in ("relation", "clusterId", "name", "nodes", "note")} for r in plan["related"]]
     run_id = uuid.uuid4()
     try:
@@ -529,7 +772,7 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
                         "capacity": plan["capacity"]})
     await audit(conn, user_id, "cluster_run.start", run_id,
                 {"by": username, "cluster": plan["cluster"], "clusterId": str(cluster_id), "mode": mode,
-                 "order": [n["name"] for n in order], "note": note, "outcome": "started"}, ip)
+                 "order": [n["name"] for n in order], "note": note, "accepted": plan["accept"], "outcome": "started"}, ip)
     step_line(run_id, plan["cluster"], None, "start", mode, 1, None, "running",
               f"started by {username}; order {', '.join(n['name'] for n in order)}")
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run_id)
@@ -547,7 +790,9 @@ async def dispatch(conn, run) -> None:
                "position": position, "count": len(plan), "last": position == len(plan),
                "maintenanceWaitSeconds": settings.get("maintenanceWaitSeconds", MAINTENANCE_WAIT_SECONDS),
                "healthWaitMinutes": settings.get("healthWaitMinutes", HEALTH_WAIT_MINUTES),
-               "updates": await approved_updates(conn, node["nodeId"])}
+               "updates": await approved_updates(conn, node["nodeId"]),
+               # the next node: roles that wait on it during this node's turn are cleared from it when they move back
+               "next": plan[position]["name"] if position < len(plan) else None}
     job_id, instance_id = uuid.uuid4(), uuid.uuid4()
     minutes = settings.get("nodeMinutes", PRETEND_NODE_MINUTES)
     await conn.execute("""
@@ -627,20 +872,47 @@ async def on_job_result(conn, instance_id: str, success: bool, stdout: Optional[
     return True
 
 
-def apply_capacity(report: dict, fit: dict) -> None:
-    """The server's capacity check joins the node's drain step; a node whose VMs do not fit (or whose fit is unknown)
-    stops the run at the drain - before anything is touched - unless it stopped earlier"""
+def apply_capacity(report: dict, fit: dict, accept: Optional[dict] = None, node: Optional[str] = None,
+                   roles: Optional[list] = None) -> None:
+    """The server's checks join the node's drain step: the capacity (a node whose VMs do not fit, or whose fit is unknown,
+    stops the run at the drain - before anything is touched) and the admin's OK for the node's running VMs that are no
+    cluster role and its roles that need one - unless it stopped earlier. A node that is not touched (nothing to install,
+    no restart pending: the drain is skipped) gets neither."""
     steps = [s for s in (report.get("steps") or []) if isinstance(s, dict)]
     drain = next((s for s in steps if s.get("step") == "drain"), None)
-    if drain is None:
+    if drain is None or drain.get("decision") == "skip":
         return
-    drain["checks"] = [c for c in (drain.get("checks") or []) if isinstance(c, dict)] + [capacity_check(fit)]
-    if fit["ok"] is True:
+    checks = [capacity_check(fit)]
+    missing = []
+    if accept is not None and node is not None:
+        accept = clean_accept(accept)
+        vms = [d for d in fit.get("down") or [] if accept_key(node, d["vm"]) not in accept["vms"]]
+        if fit.get("down"):
+            checks.append({"id": "accepted_vms", "label": "Running VMs that are no cluster role: accepted by an admin (they go "
+                           "down with the restart)", "reads": "the node's VMs and the VM roles; the OK given at the start",
+                           "value": ", ".join(f"{d['vm']} (stop action: {d['stopAction']}){'' if d in vms else ' - accepted'}"
+                                              for d in fit["down"]),
+                           "expected": "each accepted", "ok": not vms})
+        missing += [f"VM {d['vm']} is no cluster role and is not accepted (stop action: {d['stopAction']})" for d in vms]
+        needs = [r for r in roles or [] if isinstance(r, dict) and short(r.get("ownerNode")) == short(node)
+                 and role_kind(r)["needsOk"]]
+        open_ = [r for r in needs if (r.get("name") or "").strip().lower() not in accept["roles"]]
+        if needs:
+            checks.append({"id": "accepted_roles", "label": "Roles that need an admin's OK (SQL availability group, unknown type)",
+                           "reads": "the role's group and resource types; the OK given at the start",
+                           "value": ", ".join(f"{r['name']} ({role_kind(r)['label']}){'' if r not in open_ else ' - not accepted'}" for r in needs),
+                           "expected": "each accepted", "ok": not open_})
+        missing += [f"role {r['name']} ({role_kind(r)['label']}) needs an OK" for r in open_]
+    drain["checks"] = [c for c in (drain.get("checks") or []) if isinstance(c, dict)] + checks
+    if fit["ok"] is True and not missing:
         return
     stop = report.get("stopStep")
     if stop in STEPS and STEPS.index(stop) <= STEPS.index("drain"):
         return
-    reason = ("the VMs do not fit: " if fit["ok"] is False else "the capacity is unknown: ") + fit["value"]
+    if fit["ok"] is not True:
+        reason = ("the VMs do not fit: " if fit["ok"] is False else "the capacity is unknown: ") + fit["value"]
+    else:
+        reason = "; ".join(missing)
     report["stopStep"], report["stopReason"] = "drain", reason
     drain["decision"], drain["reason"] = "would_stop", reason
     for step in steps[steps.index(drain) + 1:]:
@@ -667,12 +939,15 @@ async def node_capacity(conn, run, node: dict, report: dict) -> dict:
     fresh = cluster_inventory.local_values(report.get("local"))
     if fresh is not None:
         locals_[short(node["name"])] = fresh
-    return fit_node(node["name"], up, locals_, vm_roles(parts or {}), datetime.now(timezone.utc), fresh)
+    fit = fit_node(node["name"], up, locals_, vm_roles(parts or {}), datetime.now(timezone.utc), fresh)
+    fit["roles"] = _items(parts or {}, "roles") or []
+    return fit
 
 
 async def record_report(conn, run, node: dict, report: dict, duration: Optional[int], instance_id) -> None:
     """A node's report: one event with the cost and the log excerpt, one per step with its checks and decision"""
-    apply_capacity(report, await node_capacity(conn, run, node, report))
+    fit = await node_capacity(conn, run, node, report)
+    apply_capacity(report, fit, (_json(run["settings"]) or {}).get("accept") or {}, node["name"], fit.pop("roles", None))
     meta = {k: report.get(k) for k in ("readAt", "readMs", "planMs", "cpuMs", "partMs", "agentVersion", "stopStep",
                                        "stopReason", "cluster", "clusterId", "s2d", "log")}
     summary = ("every step would run" if not report.get("stopStep")
@@ -705,6 +980,13 @@ async def advance(conn, run) -> None:
         outcome = "would_stop" if would else "would_complete"
         reason = ("a real run would stop at " + ", ".join(f"{w['node']} ({w['step']})" for w in would)) if would \
             else "a real run would go through every node and step"
+        # every node not touched (its drain skipped: nothing to install, no restart pending): a real run does nothing
+        skipped = await conn.fetchval("""
+            SELECT COUNT(DISTINCT position) FROM cluster_run_events
+             WHERE run_id = $1 AND kind = 'step' AND step = 'drain' AND result = 'skip'
+        """, run["id"])
+        if not would and skipped == len(plan):
+            outcome, reason = "nothing_to_do", "no node has anything to install or a restart pending: a real run would do nothing"
         await finish(conn, run, "finished", outcome, reason)
         return
     await conn.execute("UPDATE cluster_runs SET position = position + 1, updated_at = NOW() WHERE id = $1", run["id"])
@@ -896,7 +1178,13 @@ def as_text(run: dict) -> str:
              + (f" - {run['reason']}" if run["reason"] else ""),
              "", "Planned order:"]
     for n in run["plan"]:
-        lines.append(f"  {n['position']}. {n['name']} - {n['reason']}")
+        touch = {"untouched": "nothing to install and no restart pending: not touched", "restart_only": "restart only (a restart is pending)",
+                 "install": f"{len(n.get('updates') or [])} update(s) to install"}.get(n.get("touch"))
+        lines.append(f"  {n['position']}. {n['name']} - {n['reason']}" + (f" - {touch}" if touch else ""))
+    accepted = ((run.get("settings") or {}).get("accept") or {})
+    if accepted.get("vms") or accepted.get("roles"):
+        lines.append("Accepted at the start: " + ", ".join([f"VM {v}" for v in accepted.get("vms") or []]
+                                                           + [f"role {r}" for r in accepted.get("roles") or []]))
     related = (run.get("settings") or {}).get("related") or []
     if related:
         lines += ["", "Related clusters:"] + [f"  {r.get('note') or related_note(r)}" for r in related if isinstance(r, dict)]
@@ -915,7 +1203,7 @@ def as_text(run: dict) -> str:
             head += " - not evaluated"
         lines.append(head)
         for step in node["steps"]:
-            lines.append(f"  [{step.get('step')}] {step.get('decision')} - {step.get('action')}")
+            lines.append(f"  [{STEP_LABELS.get(step.get('step'), step.get('step'))}] {step.get('decision')} - {step.get('action')}")
             if step.get("reason"):
                 lines.append(f"      reason: {step['reason']}")
             for command in (step.get("command") or "").splitlines():
