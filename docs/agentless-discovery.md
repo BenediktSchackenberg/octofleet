@@ -159,7 +159,8 @@ names (CNO/VCO) offer no install.
   the *OS* line in the Kind column lists the evidence. Both are stored on the row (indexed) when it is classified;
   rows classified before this are classified again once, in the background. A kind set by hand that is a type
   (printer, storage ...) sets the type too. The grouping of **Needs action** stays by kind.
-- **Filters**: source, type, OS, OS name (text, AD's operatingSystem), OU, search (name, IP or MAC in any
+- **Filters**: source, type, OS, OS name (text: what the OS column shows - AD's operatingSystem or the OS the
+  classification found, e.g. *Ubuntu 16.04* from an SSH banner; any case, any part), OU, search (name, IP or MAC in any
   notation), within the view. The filters are kept in the URL under the API's names - `source`, `device_type`,
   `os_family`, `os_name`, `ou`, `search`, `view`, `sort`, and `row`, `ignore_rule` from links - so
   `/discovered?device_type=vm&os_family=linux` shows what `GET /api/v1/discovered?device_type=vm&os_family=linux`

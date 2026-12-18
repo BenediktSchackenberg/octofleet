@@ -177,7 +177,7 @@ ROWS = f"""
            h.kind, h.kind_confidence, h.classification, h.disabled,
            h.install_requested_at, h.install_requested_by, h.unmanaged_at IS NOT NULL AS unmanaged, h.unmanaged_at,
            h.unmanaged_by, h.kind_override, h.kind_set_at, h.kind_set_by, h.ignored_at, h.ignored_by,
-           h.misses, h.missed_at, h.device_type, h.os_family, h.os_confidence
+           h.misses, h.missed_at, h.device_type, h.os_family, h.os_confidence, h.os_text
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.fqdn', 'h.mac', AD_NO_IP)}
@@ -188,7 +188,7 @@ ROWS = f"""
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
            '{{}}'::text[], ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification, false,
            NULL::timestamptz, NULL::text, false, NULL::timestamptz, NULL::text, NULL::text, NULL::timestamptz, NULL::text,
-           NULL::timestamptz, NULL::text, 0, NULL::timestamptz, ds.device_type, ds.os_family, ds.os_confidence
+           NULL::timestamptz, NULL::text, 0, NULL::timestamptz, ds.device_type, ds.os_family, ds.os_confidence, ds.os_text
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'NULL::text', PXE_MAC, 'ds.ip_address')}
        AND NOT {discovered_merge.PXE_COVERED.format(mac=PXE_MAC)}
@@ -286,6 +286,15 @@ def addresses_of(out: dict, linked: list[dict]) -> list[str]:
         if value not in found:
             found.append(value)
     return found
+
+
+def os_text_value(text: str | None) -> str | None:
+    """The OS filter's text as discovery_classify.OS_TEXT holds it: lower case, spaces as one, LIKE's wildcards as
+    text ("Ubuntu  16.04" finds "ubuntu 16.04"; "_" is an underscore)"""
+    if not text or not text.strip():
+        return None
+    words = " ".join(text.lower().split())
+    return words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def filters(source, os_name, ou, search, kind=None, row=None, view=None, keys=None, ignore_rule=None,
@@ -438,6 +447,7 @@ def decisions_of(out: dict) -> None:
 def row_out(row) -> dict:
     out = dict(row)
     out.pop("total", None)  # the window count of list_discovered, not a row field
+    out.pop("os_text", None)  # the OS filter's text, not a field of the row
     decisions_of(out)
     out["details"] = _json(row["details"]) or {}
     linked = _json(row["linked"]) or []
@@ -545,13 +555,13 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
     the list as before, newest first."""
     kind, os_family = os_axis(kind, os_family)
     check_list_args(source, kind, view, sort, device_type, os_family)
-    values = {"source": source, "os": os_name, "ou": ou, "kind": kind, **search_values(search),
+    values = {"source": source, "os": os_text_value(os_name), "ou": ou, "kind": kind, **search_values(search),
               **discovered_merge.search_values(search), "device_type": device_type, "os_family": os_family,
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset, "row": row, "ignore_rule": str(ignore_rule) if ignore_rule else None}
     if view:  # a neighbor always merges with its AD row, stale or ignored: one device, one row, in that row's view
         values.update(include_ignored=True, include_stale=True)
-    where = filters(source, os_name, ou, search, kind, row, view, None, values["ignore_rule"], device_type, os_family)
+    where = filters(source, values["os"], ou, search, kind, row, view, None, values["ignore_rule"], device_type, os_family)
     order = SORTS[sort or ("kind" if view else "last_seen")]
     async with db.acquire() as conn:
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
@@ -694,12 +704,12 @@ async def export_discovered(source: str | None = None, os_name: str | None = Non
     kind, os_family = os_axis(kind, os_family)
     check_list_args(source, kind, view, sort, device_type, os_family)
     chosen = check_keys(keys.split(",")) if keys else None
-    values = {"source": source, "os": os_name, "ou": ou, "kind": kind, "view": view, "keys": chosen, **search_values(search),
+    values = {"source": source, "os": os_text_value(os_name), "ou": ou, "kind": kind, "view": view, "keys": chosen, **search_values(search),
               **discovered_merge.search_values(search), "device_type": device_type, "os_family": os_family,
               "include_ignored": include_ignored, "include_stale": include_stale}
     if view:
         values.update(include_ignored=True, include_stale=True)
-    where = filters(source, os_name, ou, search, kind, None, view, chosen, None, device_type, os_family)
+    where = filters(source, values["os"], ou, search, kind, None, view, chosen, None, device_type, os_family)
     order = SORTS[sort or ("kind" if view else "last_seen")]
     filters_used = {k: v for k, v in values.items()
                     if v and k not in ("search_mac", "search_ip", "search_full_mac", "search_full_ip", "keys")}

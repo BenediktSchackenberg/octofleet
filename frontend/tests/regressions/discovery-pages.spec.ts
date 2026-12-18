@@ -2967,3 +2967,38 @@ test.describe('R7-2: the window says since when until a whole day is counted', (
     await expect(pxe).not.toContainText('Last 24 h');
   });
 });
+
+test('R7-1: the OS name filter sends what the row shows ("Ubuntu 16.04") to the list and the CSV export', async ({ page }) => {
+  // a neighbor row: no AD operatingSystem, its OS from the classification (the row shows "Ubuntu 16.04")
+  const neighbor = { ...row, key: 'host:00000000-0000-0000-0000-0000000000f7', id: '00000000-0000-0000-0000-0000000000f7',
+    source: 'neighbor', sources: ['neighbor'], hostname: null, fqdn: null, ip: '10.0.0.77', os_name: null, eol: null,
+    classification: { ...row.classification, os: { name: 'Ubuntu', release: '16.04', product: 'ubuntu' } } };
+  const listed: string[] = [];
+  const exported: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    const os = new URL(route.request().url()).searchParams.get('os_name');
+    listed.push(os ?? '');
+    // the server's rule (discovered.os_text_value + OS_TEXT): lower case, spaces as one, AD's OS or name + release
+    const shown = 'ubuntu 16.04';
+    const match = !os || shown.includes(os.toLowerCase().split(/\s+/).filter(Boolean).join(' '));
+    return json(route, { rows: match ? [neighbor] : [], total: match ? 1 : 0 });
+  });
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered/export'), (route) => {
+    exported.push(new URL(route.request().url()).searchParams.get('os_name') ?? '');
+    return route.fulfill({ status: 200, body: '\uFEFFkey\r\n', headers: { 'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename=discovered.csv' } });
+  });
+  await page.goto('/discovered');
+  const os = page.getByTestId('discovered-os-name');
+  await os.click();
+  await os.pressSequentially('Ubuntu 16.04');
+  await expect(page).toHaveURL(/[?&]os_name=Ubuntu(\+|%20)16\.04(&|$)/);
+  await expect.poll(() => listed.at(-1)).toBe('Ubuntu 16.04');
+  const table = page.getByRole('table');
+  await expect(table).toContainText('Ubuntu 16.04');
+  await expect(table).toContainText('10.0.0.77');
+  const download = page.waitForEvent('download');
+  await page.getByTestId('discovered-export').click();
+  await download;
+  expect(exported).toEqual(['Ubuntu 16.04']);  // the export filters by the same text
+});
