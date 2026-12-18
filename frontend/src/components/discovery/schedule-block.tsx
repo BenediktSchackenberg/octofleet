@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -25,6 +25,53 @@ type Every = "off" | "daily" | "weekly";
 /** The neighbor report intervals offered (the server takes 15 minutes to 24 hours) */
 const REPORT_CHOICES = [15, 30, 60, 120, 240, 480, 720, 1440];
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
+
+/**
+ * A select that saves on commit - a click on an option, Enter, leaving it, or a pause of COMMIT_PAUSE_MS after the
+ * last key - not on every change: the arrow keys change a closed select's value step by step, and each step was
+ * saved and audited (R6-6). While a save runs (onCommit's promise) the committed choice stays shown: falling back to
+ * the old value until the answer came, the next arrow key stepped from the old value.
+ */
+const COMMIT_PAUSE_MS = 1500;
+function CommitSelect({ value, onCommit, children, ...rest }: Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "value" | "onChange"> & {
+  value: string | number; onCommit: (value: string) => void | Promise<void>; "data-testid"?: string;
+}) {
+  const [pending, setPending] = useState<string | null>(null);
+  const keyboard = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const saving = useRef<string | null>(null);
+  const commit = (next: string) => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    if (next === String(value)) { setPending(null); return; }
+    saving.current = next;
+    // shown until the save is done (then the value is the saved one, or the old one after an error) - unless a
+    // newer choice was made meanwhile
+    void Promise.resolve(onCommit(next)).finally(() => {
+      if (saving.current !== next) return;
+      saving.current = null;
+      setPending((shown) => (shown === next ? null : shown));
+    });
+  };
+  return (
+    <select {...rest} value={pending ?? value}
+      onPointerDown={() => { keyboard.current = false; }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { if (pending !== null && timer.current) { e.preventDefault(); commit(pending); } return; }
+        keyboard.current = true;
+      }}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (!keyboard.current) { setPending(next); commit(next); return; }
+        setPending(next);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => commit(next), COMMIT_PAUSE_MS);
+      }}
+      onBlur={() => { keyboard.current = false; if (pending !== null && timer.current) commit(pending); }}>
+      {children}
+    </select>
+  );
+}
 
 /** The browser's time zone (the zone the page shows times in) */
 function browserTimeZone(): string {
@@ -99,17 +146,17 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
     ? d("windowOpens", { start: window.start, timezone: window.timezone, days: window.days.map((day) => t(`discovery.probe.day${day}`)).join(", ") })
     : d("noWindow", { time: formatTime(midnightUtc, { hour: "numeric", minute: "2-digit" }), timezone: browserTimeZone() });
   const everyText = (s: ProbeSchedule) => (s.every === "daily" ? d("daily") : d("weeklyOn", { day: t(`discovery.probe.day${s.weekday}`) }));
-  const everySelect = (value: Every, onChange: (v: Every) => void, label: string, testId: string) => (
-    <select className={SELECT_FIELD} aria-label={label} value={value} disabled={!canEdit} data-testid={testId}
-      onChange={(e) => onChange(e.target.value as Every)}>
+  const everySelect = (value: Every, onChange: (v: Every) => void | Promise<unknown>, label: string, testId: string) => (
+    <CommitSelect className={SELECT_FIELD} aria-label={label} value={value} disabled={!canEdit} data-testid={testId}
+      onCommit={async (v) => { await onChange(v as Every); }}>
       {(["off", "daily", "weekly"] as const).map((v) => <option key={v} value={v}>{d(v)}</option>)}
-    </select>
+    </CommitSelect>
   );
-  const daySelect = (value: number, onChange: (v: number) => void, label: string, testId: string) => (
-    <select className={SELECT_FIELD} aria-label={label} value={value} disabled={!canEdit} data-testid={testId}
-      onChange={(e) => onChange(Number(e.target.value))}>
+  const daySelect = (value: number, onChange: (v: number) => void | Promise<unknown>, label: string, testId: string) => (
+    <CommitSelect className={SELECT_FIELD} aria-label={label} value={value} disabled={!canEdit} data-testid={testId}
+      onCommit={async (v) => { await onChange(Number(v)); }}>
       {DAYS.map((day) => <option key={day} value={day} disabled={!!window && !window.days.includes(day)}>{t(`discovery.probe.day${day}`)}</option>)}
-    </select>
+    </CommitSelect>
   );
 
   return (
@@ -136,11 +183,11 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
             <TableCell><Link className="underline-offset-2 hover:underline" href="/settings/discovery/neighbors">{d("neighbors")}</Link></TableCell>
             <TableCell>
               {reportMinutes === null ? "-" : canEdit
-                ? <select className={SELECT_FIELD} aria-label={d("reportInterval")} value={reportMinutes} data-testid="discovery-schedule-report"
-                    onChange={(e) => void saveReport(Number(e.target.value))}>
+                ? <CommitSelect className={SELECT_FIELD} aria-label={d("reportInterval")} value={reportMinutes} data-testid="discovery-schedule-report"
+                    onCommit={(v) => saveReport(Number(v))}>
                     {[...new Set([...REPORT_CHOICES, reportMinutes])].sort((a, b) => a - b).map((m) =>
                       <option key={m} value={m}>{phrase("every", m)}</option>)}
-                  </select>
+                  </CommitSelect>
                 : phrase("every", reportMinutes)}
             </TableCell>
             <TableCell>{neighborGroups === null || reportMinutes === null ? "-" : neighborGroups > 0
@@ -152,9 +199,9 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
               <TableCell><Link className="underline-offset-2 hover:underline" href="/settings/discovery/probe">{d("probe", { cidr: s.cidr })}</Link></TableCell>
               <TableCell>
                 {canEdit ? <div className="flex flex-wrap gap-2">
-                  {everySelect(s.every, (v) => void saveProbe(s.cidr, v, s.weekday ?? window?.days[0] ?? 1), d("everyFor", { cidr: s.cidr }),
+                  {everySelect(s.every, (v) => saveProbe(s.cidr, v, s.weekday ?? window?.days[0] ?? 1), d("everyFor", { cidr: s.cidr }),
                     `discovery-schedule-every-${s.cidr}`)}
-                  {s.every === "weekly" && daySelect(s.weekday ?? 1, (v) => void saveProbe(s.cidr, "weekly", v), d("dayFor", { cidr: s.cidr }),
+                  {s.every === "weekly" && daySelect(s.weekday ?? 1, (v) => saveProbe(s.cidr, "weekly", v), d("dayFor", { cidr: s.cidr }),
                     `discovery-schedule-day-${s.cidr}`)}
                 </div> : everyText(s)}
               </TableCell>

@@ -2,6 +2,7 @@
 recurring probe per subnet - queued when the probe window opens on its day, skipped while a run of its range is
 queued or running, refused when it overlaps another schedule, moved when the window changes.
 TEST_DATABASE_URL must permit CREATE DATABASE."""
+import json
 import os
 import unittest
 import uuid
@@ -59,6 +60,23 @@ class DiscoverySchedule(unittest.IsolatedAsyncioTestCase):
             agentless_discovery.NeighborSettings(skipInterfaces=["lab-*"]), db=self.pool, user=ADMIN)
         policy = await agentless_discovery.neighbor_policy("node-01", db=self.pool, _user=None)
         self.assertEqual((policy["skipInterfaces"], policy["reportMinutes"]), (["lab-*"], 30))
+        # R6-6: one audit entry per real change - the same interval again writes none
+        async with self.pool.acquire() as conn:
+            def audits():
+                return conn.fetch("""SELECT details FROM audit_log WHERE action = 'discovery_neighbor_settings.update'
+                                     ORDER BY id""")
+            self.assertEqual(len(await audits()), 2)
+            for _ in range(3):
+                await agentless_discovery.set_neighbor_settings(
+                    agentless_discovery.NeighborSettings(reportMinutes=30, skipInterfaces=["lab-*"]), db=self.pool, user=ADMIN)
+            self.assertEqual(len(await audits()), 2)
+            await agentless_discovery.set_neighbor_settings(
+                agentless_discovery.NeighborSettings(reportMinutes=15, skipInterfaces=["lab-*"]), db=self.pool, user=ADMIN)
+            last = await audits()
+            self.assertEqual(len(last), 3)
+            details = last[-1]["details"]
+            details = json.loads(details) if isinstance(details, str) else details
+            self.assertEqual(details, {"reportMinutes": {"old": 30, "new": 15}})  # only what changed
         with self.assertRaises(ValueError):
             agentless_discovery.NeighborSettings(reportMinutes=5)
         with self.assertRaises(ValueError):

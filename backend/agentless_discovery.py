@@ -1474,13 +1474,15 @@ async def set_neighbor_settings(body: NeighborSettings, db: asyncpg.Pool = Depen
                                                                   ELSE discovery_neighbor_settings.skip_interfaces END,
                                            report_minutes = COALESCE($2::integer, discovery_neighbor_settings.report_minutes)""",
                            patterns, body.reportMinutes, REPORT_MINUTES, patterns is not None)
-        changes = {}
-        if patterns is not None:
-            changes["skipInterfaces"] = {"old": old_patterns, "new": patterns}
-        if body.reportMinutes is not None:
-            changes["reportMinutes"] = {"old": old_minutes, "new": body.reportMinutes}
-        await log_audit(conn, user.id, "discovery_neighbor_settings.update", "discovery_neighbor_settings", None, changes)
         new_patterns, new_minutes = await neighbor_settings(conn)
+        # one audit entry per real change: a save that changes nothing (the same interval again) writes none
+        changes = {}
+        if patterns is not None and new_patterns != old_patterns:
+            changes["skipInterfaces"] = {"old": old_patterns, "new": new_patterns}
+        if body.reportMinutes is not None and new_minutes != old_minutes:
+            changes["reportMinutes"] = {"old": old_minutes, "new": new_minutes}
+        if changes:
+            await log_audit(conn, user.id, "discovery_neighbor_settings.update", "discovery_neighbor_settings", None, changes)
     return {"skipInterfaces": new_patterns, "reportMinutes": new_minutes}
 
 

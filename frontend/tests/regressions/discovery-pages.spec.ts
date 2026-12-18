@@ -2852,7 +2852,7 @@ test('R6-7: Discovered keeps every key typed at full speed in the search, OS and
 });
 
 /** The schedule section's mocks: one AD source every hour, report interval 60, probe window or none; PUTs recorded */
-async function scheduleMocks(page: Page, window: unknown) {
+async function scheduleMocks(page: Page, window: unknown, saveDelayMs = 0) {
   const puts: { path: string; body: Record<string, unknown> }[] = [];
   let minutes = 60;
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
@@ -2860,10 +2860,11 @@ async function scheduleMocks(page: Page, window: unknown) {
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/neighbor-groups'), (route) => json(route, { groupIds: ['g1'] }));
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probes'), (route) => json(route, { enabled: true, rate: 10,
     concurrency: 20, maxRunMinutes: 240, exclude: [], inWindow: false, maxAddresses: 65536, jobs: [], window }));
-  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/neighbor-settings'), (route) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/neighbor-settings'), async (route) => {
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON();
       puts.push({ path: 'neighbor-settings', body });
+      if (saveDelayMs) await new Promise((done) => setTimeout(done, saveDelayMs));
       minutes = body.reportMinutes;
     }
     return json(route, { skipInterfaces: [], defaults: [], reportMinutes: minutes });
@@ -2871,6 +2872,35 @@ async function scheduleMocks(page: Page, window: unknown) {
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probe-schedules'), (route) => json(route, { schedules: [] }));
   return puts;
 }
+
+test('R6-6: the neighbor interval saves once on commit, not on every arrow key', async ({ page }) => {
+  // each save answers after 700 ms: the committed choice stays shown meanwhile, and the next key steps from it
+  const puts = await scheduleMocks(page, null, 700);
+  await page.goto('/settings/discovery');
+  const select = page.getByTestId('discovery-schedule-report');
+  await expect(select).toHaveValue('60');
+  await select.focus();
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');  // 2 h, 4 h, 8 h
+  await expect(select).toHaveValue('480');
+  expect(puts).toEqual([]);  // nothing saved while stepping through
+  await page.keyboard.press('Tab');  // leaving it commits
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ path: 'neighbor-settings', body: { reportMinutes: 480 } });
+  await expect(page.getByTestId('discovery-schedule-card').getByRole('status')).toHaveText('Agents report every 8 hours from their next policy check');
+  // Enter commits too; a pause after the last key as well; a click (mouse) at once
+  await select.focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1].body).toEqual({ reportMinutes: 240 });
+  expect(await select.inputValue()).toBe('240');  // while the save runs (no waiting for its answer): not back to 8 h
+  await page.keyboard.press('ArrowUp');  // still within the save: steps from 4 h to 2 h
+  await expect.poll(() => puts.length, { timeout: 4000 }).toBe(3);
+  expect(puts[2].body).toEqual({ reportMinutes: 120 });
+  await select.selectOption('60');
+  await expect.poll(() => puts.length).toBe(4);
+  await expect(page.getByTestId('discovery-schedule-card').getByRole('status')).toHaveText('Agents report every hour from their next policy check');
+});
 
 test.describe('R6-2/R6-3: times in the user\'s zone, "every hour" in every language', () => {
   test.use({ timezoneId: 'Europe/Berlin' });
