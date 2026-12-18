@@ -235,6 +235,25 @@ for (const locale of ["en", "de", "es"]) {
   walk(messages, []);
 }
 
+// One word per meaning on the discovery pages: where English says "revoked" (a host key, a token), German says
+// "widerrufen" and Spanish "revocar" - never "gesperrt"/"sperren" ("blocked") on one card and "widerrufen" on the next
+const VOCABULARY = { de: /sperr/i, es: /bloque/i };
+const english = JSON.parse(readFileSync(join(srcDir, "locales", "en.json"), "utf8"));
+for (const [locale, wrong] of Object.entries(VOCABULARY)) {
+  const messages = JSON.parse(readFileSync(join(srcDir, "locales", `${locale}.json`), "utf8"));
+  const walk = (node, source, path) => {
+    for (const [key, value] of Object.entries(node)) {
+      const en = source?.[key];
+      if (value && typeof value === "object") walk(value, en, [...path, key]);
+      else if (PLURAL_SCOPES.includes(path[0]) && typeof value === "string" && typeof en === "string" && /revok/i.test(en)
+               && wrong.test(value)) {
+        pluralProblems.push(`${locale}: ${[...path, key].join(".")} says revoked as "${value.match(wrong)[0]}...": ${value}`);
+      }
+    }
+  };
+  walk(messages, english, []);
+}
+
 const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
 let failed = false;
 for (const [file, count] of Object.entries(found)) {
@@ -255,7 +274,8 @@ if (rawFormat.length) {
 
 if (pluralProblems.length) {
   failed = true;
-  console.error("\nCounts without real plural forms (use countKey from src/lib/plural.ts with a key and its ...One form):");
+  console.error("\nCounts without real plural forms (use countKey from src/lib/plural.ts with a key and its ...One form)," +
+    " or the wrong word for revoked (de: widerrufen, es: revocar):");
   for (const line of pluralProblems) console.error(`  ${line}`);
 }
 

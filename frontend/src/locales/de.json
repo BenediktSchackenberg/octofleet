@@ -7774,7 +7774,7 @@
       "kinds": {
         "host": "Host-Schlüssel",
         "ca": "Host-CA",
-        "revoked": "Gesperrt"
+        "revoked": "Widerrufen"
       },
       "hashed": "gehashter Name",
       "import": "known_hosts importieren",
@@ -7792,8 +7792,8 @@
         "hostsOne": "{n} Host-Schlüssel",
         "cas": "{n} Host-CAs",
         "casOne": "{n} Host-CA",
-        "revoked": "{n} gesperrt",
-        "revokedOne": "{n} gesperrt",
+        "revoked": "{n} widerrufen",
+        "revokedOne": "{n} widerrufen",
         "known": "{n} schon bekannt",
         "knownOne": "{n} schon bekannt",
         "skipped": "{n} Zeilen übersprungen",
@@ -7836,18 +7836,18 @@
     "scopeLabel": "Bereich: IP-Adressen, Netze, Domänen oder eine OU",
     "hostKeys": {
       "title": "Vertrauenswürdige Host-Schlüssel",
-      "description": "Jede Entscheidung über SSH-Host-Schlüssel beim Client Push: von Hand bestätigte Schlüssel, importierte known_hosts-Zeilen, Host-CAs und gesperrte Schlüssel. Vergessen Sie einen Schlüssel, wenn ein Host neu installiert wurde (der nächste Push fragt erneut); sperren Sie ihn, wenn ihm nie wieder vertraut werden darf (kompromittierter oder ausgemusterter Host).",
+      "description": "Jede Entscheidung über SSH-Host-Schlüssel beim Client Push: von Hand bestätigte Schlüssel, importierte known_hosts-Zeilen, Host-CAs und widerrufene Schlüssel. Vergessen Sie einen Schlüssel, wenn ein Host neu installiert wurde (der nächste Push fragt erneut); widerrufen Sie ihn, wenn ihm nie wieder vertraut werden darf (kompromittierter oder ausgemusterter Host).",
       "count": {
         "hand": "{n} von Hand bestätigt",
         "imported": "{n} importiert",
         "ca": "{n} Host-CAs",
-        "revoked": "{n} gesperrt",
+        "revoked": "{n} widerrufen",
         "first_use": "{n} bei erster Verbindung",
         "sshfp": "{n} per SSHFP",
         "handOne": "{n} von Hand bestätigt",
         "importedOne": "{n} importiert",
         "caOne": "{n} Host-CA",
-        "revokedOne": "{n} gesperrt",
+        "revokedOne": "{n} widerrufen",
         "first_useOne": "{n} bei erster Verbindung",
         "sshfpOne": "{n} per SSHFP"
       },
@@ -7860,7 +7860,7 @@
         "hand": "Von Hand bestätigt",
         "imported": "Importiert",
         "ca": "Host-CA",
-        "revoked": "Gesperrt",
+        "revoked": "Widerrufen",
         "first_use": "Automatisch bestätigt (erste Verbindung)",
         "sshfp": "SSHFP (DNSSEC)"
       },
@@ -7872,7 +7872,7 @@
       "sortHost": "Host",
       "chosen": "{n} ausgewählt",
       "forget": "Vergessen",
-      "revoke": "Sperren",
+      "revoke": "Widerrufen",
       "noMatches": "Kein Host-Schlüssel passt.",
       "empty": "Noch keine vertrauenswürdigen Host-Schlüssel: jeder neue Host-Schlüssel braucht eine Bestätigung von Hand, oder importieren Sie unten known_hosts.",
       "chooseAll": "Alle auf dieser Seite auswählen",
@@ -7888,22 +7888,22 @@
       "confirm": {
         "forgetTitle": "Host-Schlüssel von {host} vergessen?",
         "forgetTitleMany": "{n} Host-Schlüssel vergessen?",
-        "forgetRevokedTitle": "Sperre von {fingerprint} zurücknehmen?",
+        "forgetRevokedTitle": "Widerruf von {fingerprint} zurücknehmen?",
         "forgetEffect": "Jede Festlegung und jede importierte Zeile dieses Schlüssels für diese Namen und Adressen wird entfernt: der nächste Push zum Host fragt erneut nach einer Bestätigung (außer eine andere importierte Zeile oder eine Host-CA entscheidet).",
         "forgetRevokedEffect": "Der Schlüssel wird nicht mehr abgelehnt: ein Push, der ihn sieht, entscheidet wieder wie bei jedem anderen Schlüssel.",
-        "revokeTitle": "Host-Schlüssel von {host} sperren?",
-        "revokeTitleMany": "{n} Host-Schlüssel sperren?",
-        "revokeEffect": "Der Schlüssel wird überall abgelehnt - für diese Hosts und für jeden anderen Host mit demselben Schlüssel: ein Push, der ihn sieht, stoppt. Der gesperrte Eintrag behält diese Hosts und wer dem Schlüssel vertraut hatte, zur Nachvollziehbarkeit.",
+        "revokeTitle": "Host-Schlüssel von {host} widerrufen?",
+        "revokeTitleMany": "{n} Host-Schlüssel widerrufen?",
+        "revokeEffect": "Der Schlüssel wird überall abgelehnt - für diese Hosts und für jeden anderen Host mit demselben Schlüssel: ein Push, der ihn sieht, stoppt. Der widerrufene Eintrag behält diese Hosts und wer dem Schlüssel vertraut hatte, zur Nachvollziehbarkeit.",
         "more": "und {n} weitere",
         "moreOne": "und {n} weiterer",
-        "revokedFor": "Überall gesperrt - war vertraut für {hosts}",
-        "revokedEverywhere": "Überall gesperrt (*)"
+        "revokedFor": "Überall widerrufen - war vertraut für {hosts}",
+        "revokedEverywhere": "Überall widerrufen (*)"
       },
       "done": {
         "forget": "{n} Einträge vergessen",
-        "revoke": "{n} Schlüssel gesperrt",
+        "revoke": "{n} Schlüssel widerrufen",
         "forgetOne": "{n} Eintrag vergessen",
-        "revokeOne": "{n} Schlüssel gesperrt"
+        "revokeOne": "{n} Schlüssel widerrufen"
       },
       "decision": "{host}: {source}, {origin}",
       "decisionViaAddress": "{host}: vertraut über den Schlüssel von {address}",
@@ -7921,14 +7921,14 @@
       "totalOne": "{n} Eintrag",
       "former": {
         "hosts": "War vertrauenswürdig für {hosts}",
-        "revoked": "gesperrt von {by} am {time}",
+        "revoked": "widerrufen von {by} am {time}",
         "way": {
           "hand": "von Hand bestätigt von {by}",
           "imported": "importiert von {by}",
           "ca": "Host-CA importiert von {by}",
           "first_use": "bei erster Verbindung bestätigt für {by}",
           "sshfp": "per SSHFP bestätigt für {by}",
-          "revoked": "gesperrt von {by}"
+          "revoked": "widerrufen von {by}"
         },
         "wayAuto": {
           "hand": "von Hand bestätigt",
@@ -7936,15 +7936,15 @@
           "ca": "von einer Host-CA bestätigt",
           "first_use": "bei erster Verbindung bestätigt",
           "sshfp": "per SSHFP (DNSSEC) bestätigt",
-          "revoked": "gesperrt"
+          "revoked": "widerrufen"
         }
       },
       "lineTrusted": "{n} vertrauenswürdige Host-Schlüssel",
       "lineTrustedOne": "{n} vertrauenswürdiger Host-Schlüssel",
-      "lineRevoked": "{n} gesperrt",
-      "lineRevokedOne": "{n} gesperrt",
-      "revokedJobs": "{n} Aufträge in den letzten {days} Tagen wegen gesperrtem Schlüssel gestoppt",
-      "revokedJobsOne": "{n} Auftrag in den letzten {days} Tagen wegen gesperrtem Schlüssel gestoppt",
+      "lineRevoked": "{n} widerrufen",
+      "lineRevokedOne": "{n} widerrufen",
+      "revokedJobs": "{n} Aufträge in den letzten {days} Tagen wegen eines widerrufenen Schlüssels gestoppt",
+      "revokedJobsOne": "{n} Auftrag in den letzten {days} Tagen wegen eines widerrufenen Schlüssels gestoppt",
       "mismatchJobsOn": "{n} Aufträge in den letzten {days} Tagen wegen eines abweichenden Schlüssels gestoppt: {hosts}",
       "mismatchJobsOnOne": "{n} Auftrag in den letzten {days} Tagen wegen eines abweichenden Schlüssels gestoppt: {hosts}",
       "revokedJobsOn": "{n} Aufträge in den letzten {days} Tagen wegen eines widerrufenen Schlüssels gestoppt: {hosts}",
