@@ -7835,7 +7835,8 @@
       "fixed_order": "Die feste Knotenreihenfolge nennt nicht genau die Knoten des Clusters: ändern oder löschen.",
       "staged_auto_install": "{node}: Windows Update installiert selbst, oder das ist nicht bekannt ({value}) - kein gestaffelter Lauf",
       "staged_not_an_update": "{node}: eine Installation wartet, die kein Windows-Update ist - gestaffelte Läufe installieren nur Updates",
-      "staged_driver": "{node}: ein Treiber-, Firmware- oder Servicing-Stack-Update wartet - nur auf einem geleerten Knoten: ohne Staffelung starten"
+      "staged_driver": "{node}: ein Treiber-, Firmware- oder Servicing-Stack-Update wartet - nur auf einem geleerten Knoten: ohne Staffelung starten",
+      "staged_auto": "Gestaffelt (zuerst installieren, dann die rollierenden Neustarts) gibt es nur für bestätigte Läufe"
     },
     "copyText": "Als Text kopieren",
     "copied": "Der Lauf ist als Text in der Zwischenablage",
@@ -8052,7 +8053,8 @@
       "maintenance_off": "Speicherwartung aus",
       "resume": "Fortsetzen",
       "wait_healthy": "Warten, bis der Cluster fehlerfrei ist",
-      "failback": "Failback",
+      "update_check": "Updates prüfen (die Windows-Update-Suche)",
+      "failback": "Rollen zurückverschieben (Failback)",
       "post_script": "Nachher-Skript",
       "rebalance": "Rollen zum ersten bevorzugten Besitzer"
     },

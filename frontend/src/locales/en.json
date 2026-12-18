@@ -7835,7 +7835,8 @@
       "fixed_order": "The fixed node order does not name exactly the cluster's nodes: change it or clear it.",
       "staged_auto_install": "{node}: Windows Update installs by itself, or that is not known ({value}) - no staged run",
       "staged_not_an_update": "{node}: an installation waits that is no Windows update - staged runs install updates only",
-      "staged_driver": "{node}: a driver, firmware or servicing stack update waits - only on a drained node: start without staged"
+      "staged_driver": "{node}: a driver, firmware or servicing stack update waits - only on a drained node: start without staged",
+      "staged_auto": "Staged (install first, then the rolling restarts) is for confirmed runs only"
     },
     "copyText": "Copy as text",
     "copied": "The run is in the clipboard as text",
@@ -8052,7 +8053,8 @@
       "maintenance_off": "Storage maintenance off",
       "resume": "Resume",
       "wait_healthy": "Wait until the cluster is healthy",
-      "failback": "Failback",
+      "update_check": "Check the updates (the Windows Update scan)",
+      "failback": "Move roles back (failback)",
       "post_script": "Post script",
       "rebalance": "Roles to their first preferred owner"
     },

@@ -1362,6 +1362,10 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
             raise Refused([{"code": "settings", "message": str(exc)}]) from None
         settings["scripts"] = {k: cluster_run_auto._digest(v) for k, v in scripts.items()}
         first_step = cluster_run_steps.node_steps(settings)[0]
+        if settings.get("staged") and mode == "auto":
+            # staged needs an admin at each node's install and at the restarts that follow: confirmed runs only
+            raise Refused([{"code": "staged_auto", "message": "staged (install first, then the rolling restarts) is for "
+                                                                  "confirmed runs only"}])
         if settings.get("staged"):
             # staged: install everywhere first, then the rolling restarts - only when no node can restart by itself
             if staged := await cluster_run_steps.staged_refusals(conn, cluster_id, order):

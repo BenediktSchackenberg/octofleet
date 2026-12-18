@@ -150,7 +150,8 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
   const start = async () => {
     if (!planMode) return;
     setStarting(true);
-    const body = planMode === "pretend" ? { mode: planMode, accept } : { mode: planMode, accept, ...options };
+    const body = planMode === "pretend" ? { mode: planMode, accept }
+      : { mode: planMode, accept, ...options, staged: planMode === "confirm" && options.staged };
     const res = await apiClient.request<{ id: string }>(`/clusters/${clusterId}/runs`, {
       method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
@@ -699,13 +700,13 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
               {number("maxRetriesPerNode", 5)}
               {number("maxFailedNodes", Math.max(0, nodes - 1))}
               <p className="text-xs text-muted-foreground">{t("clusterRuns.optionHint")}</p>
-              {/* staged: install everywhere first, then the rolling restarts - off by default */}
-              <label className="flex items-start gap-2">
+              {/* staged: install everywhere first, then the rolling restarts - off by default, confirmed runs only */}
+              {mode === "confirm" && <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-1" checked={options.staged} data-testid="cluster-run-staged"
                   onChange={(e) => onOptions({ ...options, staged: e.target.checked })} />
                 <span>{t("clusterRuns.option.staged")}<span className="block text-xs text-muted-foreground">{t("clusterRuns.option.stagedHint")}</span></span>
-              </label>
-              {options.staged && (
+              </label>}
+              {mode === "confirm" && options.staged && (
                 <label className="flex items-center gap-2">
                   <span className="w-56 text-muted-foreground">{t("clusterRuns.option.stagedOnFail")}</span>
                   <select value={options.stagedOnFail} data-testid="cluster-run-staged-on-fail"

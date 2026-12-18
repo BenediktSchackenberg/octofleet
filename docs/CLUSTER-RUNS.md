@@ -506,9 +506,13 @@ A confirmed run without the clicks - **off by default**, per cluster:
   (*Automatic run*). Started by *automatic* in the run record.
 - **What it does:** everything a confirmed run does - the plan and its refusals (also: no window open, a kill switch
   on), one node at a time, the fresh check before every step (a failed one stops the run), the restart only with the
-  run's permit and the boot check, the time limits - except the clicks. Only nodes with something to install are
-  touched (like Windows CAU); the others are recorded as *not touched*. Before a node's first step its window must still
-  be open, else the run stops there (nothing on that node changed).
+  run's permit and the boot check, the update check after the restart, the time limits - except the clicks. Only nodes
+  with something to do are touched (like Windows CAU): a node with nothing to install and no restart pending (its last
+  inventory; when that says a restart is pending or does not say, the check before the drain decides with a fresh read)
+  is recorded as *not touched*, before its pre script; a node with nothing to install but a restart pending gets the
+  restart only. The upkeep starts automatic runs only for waiting installations. Before a node's first step its window
+  must still be open, else the run stops there (nothing on that node changed). *Staged* is for confirmed runs only (an
+  automatic run with it is refused).
 - **When it stops** (a failed check, step or script, a time limit, a stop, a kill switch), the cluster's automatic runs
   are **switched off** by Octofleet with the reason (shown on the cluster page, audited) - an admin looks at it and
   switches them on again.
@@ -520,6 +524,8 @@ SHA-256): PowerShell the agent runs on **each node** as the local system, as a n
 
 - the **pre script** before the node's first step (before the drain): if it fails (exit code not 0), the run stops
   **before anything on the node changed**;
+  while the node is in the run, other jobs that change it wait (*the node is in a cluster run*) - the run's own script
+  goes;
 - the **post script** after the node's failback: if it fails, the run stops there (the node is back in the cluster).
 
 In confirmed runs each script is shown and waits for a click like every changing step; in automatic runs it runs

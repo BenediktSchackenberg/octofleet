@@ -7835,7 +7835,8 @@
       "fixed_order": "El orden fijo de nodos no nombra exactamente los nodos del clúster: cámbielo o bórrelo.",
       "staged_auto_install": "{node}: Windows Update instala por sí mismo, o no se sabe ({value}) - sin ejecución escalonada",
       "staged_not_an_update": "{node}: espera una instalación que no es una actualización de Windows - las ejecuciones escalonadas solo instalan actualizaciones",
-      "staged_driver": "{node}: espera una actualización de controlador, firmware o pila de servicio - solo en un nodo vaciado: iniciar sin escalonado"
+      "staged_driver": "{node}: espera una actualización de controlador, firmware o pila de servicio - solo en un nodo vaciado: iniciar sin escalonado",
+      "staged_auto": "Escalonado (instalar primero, luego los reinicios sucesivos) es solo para ejecuciones confirmadas"
     },
     "copyText": "Copiar como texto",
     "copied": "La ejecución está en el portapapeles como texto",
@@ -8052,7 +8053,8 @@
       "maintenance_off": "Mantenimiento del almacenamiento desactivado",
       "resume": "Reanudar",
       "wait_healthy": "Esperar hasta que el clúster esté en buen estado",
-      "failback": "Conmutación por recuperación",
+      "update_check": "Comprobar las actualizaciones (la búsqueda de Windows Update)",
+      "failback": "Devolver los roles (failback)",
       "post_script": "Script posterior",
       "rebalance": "Roles a su primer propietario preferido"
     },

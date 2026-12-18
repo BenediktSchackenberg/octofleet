@@ -219,7 +219,7 @@ export const HEALTH_WAIT_KEYS: { key: string; min: number; max: number }[] = [
 
 /** The time limits in the order of a run */
 export const TIMEOUT_KEYS = ["preview", "confirm", "pre_script", "drain", "maintenance_on", "install", "restart", "maintenance_off",
-  "resume", "wait_healthy", "failback", "post_script", "rebalance"] as const;
+  "resume", "wait_healthy", "update_check", "failback", "post_script", "rebalance"] as const;
 
 export interface ClusterRunSummary {
   id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;

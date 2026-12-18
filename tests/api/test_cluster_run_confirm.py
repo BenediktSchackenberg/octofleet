@@ -63,6 +63,16 @@ def windows():
         requests.delete(f"{API_URL}/api/v1/maintenance-windows/{w}", headers=HEADERS, timeout=10)
 
 
+# the clusters the fixture made: cid -> (name, parts, run_version, local values), for a node's next inventory
+CLUSTERS = {}
+
+
+def repush(cid, hostname, **extra):
+    """The node's next inventory: the same cluster, its own values changed (e.g. no restart pending any more)"""
+    name, parts, run_version, before = CLUSTERS[cid]
+    return push(hostname, cid, name, parts, run_version, **{**before, **extra})
+
+
 @pytest.fixture
 def cluster(windows):
     """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 7, a window open now
@@ -75,6 +85,7 @@ def cluster(windows):
                  "roles": {"ok": True, "items": [{"name": "FS-DATA", "type": 100, "typeName": "Other", "isCore": False, "state": 0,
                                                   "stateName": "Online", "ownerNode": n1, "preferredOwners": [n1, n2], "resources": []}]}}
         ids = {n: push(n, cid, f"FSCLU-{tag}", parts, run_version, **extra) for n in (n1, n2)}
+        CLUSTERS[cid] = (f"FSCLU-{tag}", parts, run_version, extra)
         if window:
             for node_uuid in ids.values():
                 windows(node_uuid, open_now)
