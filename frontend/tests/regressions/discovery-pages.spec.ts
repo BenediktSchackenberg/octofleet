@@ -280,6 +280,14 @@ test('discovery settings: a scan under a second reads "<1 s", never "0 s"', asyn
     '58 computers - changes only (delta), <1 s');
 });
 
+test('<html lang> is the language the page is shown in, not the server\'s "de"', async ({ page }) => {
+  await page.goto('/settings/discovery');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.addInitScript(() => localStorage.setItem('locale', 'es'));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+});
+
 test('discovery settings: one computer is "1 computer", not "1 computers"', async ({ page }) => {
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
     { ...source, last_result: { ...source.last_result, computers: 1 } }] }));
