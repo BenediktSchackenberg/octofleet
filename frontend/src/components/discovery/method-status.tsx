@@ -127,6 +127,12 @@ export function methodSummary(t: Translate, status: MethodStatus): { short: stri
   return { short: methodResult(t, status), details: [] };
 }
 
+/** The AD page at the source(s) whose DCs were skipped: one source is opened and marked there, more -> the page */
+export const adSourcesHref = (sourceIds: string[]) => {
+  const ids = [...new Set(sourceIds)];
+  return ids.length === 1 ? `/settings/discovery/ad?source=${encodeURIComponent(ids[0])}` : "/settings/discovery/ad";
+};
+
 /** Where a method is configured (its error is in full there) */
 export function methodPage(method: string): string {
   if (method.startsWith("ad:") || method.startsWith("addc:") || method === "ad_dns") return "/settings/discovery/ad";
@@ -203,22 +209,22 @@ export function dcReasonShort(t: Translate, text: string | null): string {
 /**
  * Fleet -> Discovered: one short line per method whose last run failed (red), pointing to Settings -> Discovery.
  * A domain controller that was skipped while another one answered is a warning, not a failure: one amber line per
- * reason ("1 domain controller skipped - no LDAPS certificate"); the long explanation stays in Settings. When no DC
+ * reason ("1 domain controller skipped - no LDAPS certificate"), a link to the source on the AD page where the long
+ * explanation and the fix are. When no DC
  * answered, the AD source's own line is red and its DCs add nothing.
  */
 export function MethodFailures({ list }: { list: MethodStatus[] }) {
   const { t } = useI18n();
   const failed = list.filter((status) => !status.ok && status.lastError && !status.method.startsWith("addc:"));
   const failedSources = new Set(failed.filter((status) => status.method.startsWith("ad:")).map((status) => status.method.slice(3)));
-  const skipped = new Map<string, number>();
+  const skipped = new Map<string, string[]>();  // reason -> the source of each skipped DC
   for (const status of list) {
     if (!status.method.startsWith("addc:") || status.ok || !status.lastError) continue;
     if (failedSources.has(status.method.split(":")[1])) continue;
     const reason = dcReasonShort(t, status.lastError);
-    skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+    skipped.set(reason, [...(skipped.get(reason) ?? []), status.method.split(":")[1]]);
   }
   if (failed.length === 0 && skipped.size === 0) return null;
-  const settings = <Link href="/settings/discovery/ad" className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>;
   return (
     <div className="space-y-1 text-sm" data-testid="discovered-method-failures">
       {failed.length > 0 && <div role="alert" className="space-y-1">
@@ -229,9 +235,12 @@ export function MethodFailures({ list }: { list: MethodStatus[] }) {
             <Link href={methodPage(status.method)} className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>
           </p>
         ))}</div>}
-      {[...skipped].map(([reason, count]) => (
+      {/* the count links to the source on the AD page (one source: opened and marked there), where reason and fix are */}
+      {[...skipped].map(([reason, sources]) => (
         <p key={reason} data-testid="discovered-dc-skipped">
-          <StateText tone="warn">{t(countKey("discovered.status.dcSkippedLine", count), { n: count, reason })}</StateText>{" "}{settings}
+          <Link href={adSourcesHref(sources)} className="underline decoration-amber-500/60 underline-offset-2 hover:decoration-amber-500">
+            <StateText tone="warn">{t(countKey("discovered.status.dcSkippedLine", sources.length), { n: sources.length, reason })}</StateText>
+            {" "}{t("discovered.status.seeSettings")}</Link>
         </p>
       ))}
     </div>

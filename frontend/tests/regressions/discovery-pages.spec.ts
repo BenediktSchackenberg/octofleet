@@ -1976,6 +1976,8 @@ test('discovered: a DC skipped while another answered is one amber line, red onl
   const failures = page.getByTestId('discovered-method-failures');
   await expect(failures.getByTestId('discovered-dc-skipped')).toHaveText(
     '1 domain controller skipped - no LDAPS certificate; see Settings -> Discovery');
+  // the amber count is a link to its source on the AD page
+  await expect(failures.getByTestId('discovered-dc-skipped').getByRole('link')).toHaveAttribute('href', `/settings/discovery/ad?source=${src}`);
   await expect(failures.getByRole('alert')).toHaveCount(0);
   await expect(failures).not.toContainText('closed the TLS handshake');
   sourceOk = false;
@@ -2658,4 +2660,39 @@ test('the sudoers file is per user: an account says which other accounts with it
   await expect(page.getByTestId(`discovery-key-line-${other.id}`)).toHaveText(other.keyLine);
   await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).toContainText('/etc/sudoers.d/svc-lab');
   await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).not.toContainText('Also uses it');
+});
+
+test('overview: every amber count is a link to what it counts, in a real plural; the AD page marks the linked source', async ({ page }) => {
+  const handshake = 'dc-01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS (a domain controller needs one)';
+  const stoppedJob = { ...job, status: 'failed', step: 'host_key_mismatch', error: 'The SSH host key of srv-01.example.com was refused' };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: [
+    { method: `ad:${source.id}`, sourceId: source.id, name: source.name, lastRunAt: '2026-12-16T10:00:00Z', lastOkAt: '2026-12-16T10:00:00Z',
+      ok: true, counts: { computers: 58, full: true, dc: 'dc-02.example.com' }, lastError: null, lastErrorAt: null, failures: 0 },
+    { method: `addc:${source.id}:dc-01.example.com`, sourceId: source.id, name: source.name, dc: 'dc-01.example.com',
+      lastRunAt: '2026-12-16T10:00:00Z', lastOkAt: null, ok: false, counts: {}, lastError: handshake, lastErrorAt: '2026-12-16T10:00:00Z', failures: 1 },
+    { method: 'neighbor', lastRunAt: '2026-12-16T08:12:00Z', lastOkAt: null, ok: false, lastError: 'agent report rejected',
+      lastErrorAt: '2026-12-16T08:12:00Z', counts: {} }] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
+    { ...source, last_skipped: [{ dc: 'dc-01.example.com', reason: handshake }] }] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 1, imported: 0, ca: 0, revoked: 0 }, trusted: 1, revoked: 0, total: 1, mismatchJobs: 1, revokedJobs: 0,
+      mismatchDays: 7, stoppedJobs: [{ id: stoppedJob.id, reason: 'mismatch', target: 'srv-01.example.com' }] }));
+  await page.goto('/settings/discovery');
+  const ad = page.getByTestId('discovery-card-ad-problem');
+  await expect(ad).toHaveText('1 domain controller skipped - no LDAPS certificate');
+  await expect(ad.getByRole('link')).toHaveAttribute('href', `/settings/discovery/ad?source=${source.id}`);
+  const keys = page.getByTestId('discovery-card-host-keys-problem');
+  await expect(keys).toHaveText('1 job stopped by a key mismatch on srv-01.example.com in the last 7 days');
+  await expect(keys.getByRole('link')).toHaveAttribute('href', `/settings/discovery/push?job=${stoppedJob.id}`);
+  // a failed method links to its page; a count of one says it in the singular
+  await expect(page.getByTestId('discovery-card-neighbors-problem').getByRole('link')).toHaveAttribute('href', '/settings/discovery/neighbors');
+  await expect(page.getByTestId('discovery-card-push')).toContainText('1 SSH installation account');
+  await expect(page.getByTestId('discovery-card-ad')).toContainText('1 of 1 source scans on schedule');
+  // the AD page: the linked source is marked, its skipped DC says how the DC gets a certificate
+  await ad.getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`/settings/discovery/ad\\?source=${source.id}$`));
+  await expect(page.getByTestId(`discovery-source-${source.id}`)).toHaveAttribute('data-marked', 'true');
+  await expect(page.getByTestId(`discovery-source-skipped-${source.id}`).getByTestId('discovery-ldaps-docs')).toHaveAttribute('href',
+    /agentless-discovery\.md#step-3-ldaps-on-the-domain-controllers$/);
 });

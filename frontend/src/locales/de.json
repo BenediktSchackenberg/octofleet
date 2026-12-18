@@ -7646,6 +7646,7 @@
     "answeredBy": "Antwort von {dc}",
     "skippedDc": "übersprungen: {dc}",
     "noCaDocs": "Anleitung: selbstsigniertes DC-Zertifikat (Doku)",
+    "ldapsDocs": "Anleitung: LDAPS-Zertifikat auf dem DC (Doku)",
     "editSource": "Quelle {name} bearbeiten",
     "saveSource": "Quelle speichern",
     "editSourceNote": "Die Vorschau prüft die geänderte Quelle vor dem Speichern. Eine neue Domäne, ein neuer fester DC, Basis-DN, Bereich oder Filter macht den nächsten Scan zu einem vollständigen.",

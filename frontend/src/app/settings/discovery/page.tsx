@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { type Account } from "@/components/discovery/accounts-block";
-import { MethodStatusBlock, dcReasonShort, methodName, methodSummary, type MethodStatus } from "@/components/discovery/method-status";
+import { MethodStatusBlock, adSourcesHref, dcReasonShort, methodName, methodPage, methodSummary, type MethodStatus } from "@/components/discovery/method-status";
 import { type DataSources } from "@/components/discovery/data-sources-block";
 import { type Rules } from "@/components/discovery/rules-block";
 import { type EolOverride } from "@/components/discovery/eol";
@@ -22,12 +22,12 @@ import { type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { type Source } from "@/components/discovery/sources-block";
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { More, SettingsCard } from "@/components/discovery/settings-layout";
-import { HOST_KEYS_HREF, hostKeysCountsText, useHostKeysSummary } from "@/components/discovery/host-keys-block";
+import { HOST_KEYS_HREF, hostKeysCountsText, stoppedJobLinks, useHostKeysSummary } from "@/components/discovery/host-keys-block";
 import { countKey } from "@/lib/plural";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 /** A card's problem: amber (a warning, e.g. a DC skipped while another answered) or red (failed), one line */
-type Problem = { tone: "warn" | "bad"; text: string; title?: string } | null;
+type Problem = { tone: "warn" | "bad"; text: string; title?: string; href?: string } | null;
 
 /** Old links to the sections of the one long page land on the page each section moved to */
 export const MOVED_ANCHORS: Record<string, string> = {
@@ -43,13 +43,14 @@ export const MOVED_ANCHORS: Record<string, string> = {
 const latest = (list: MethodStatus[]) => list.filter((s) => s.lastRunAt)
   .sort((a, b) => (b.lastRunAt ?? "").localeCompare(a.lastRunAt ?? ""))[0];
 
-/** The red line of a card whose last run failed: short, the full error on its own page (and on hover) */
+/** The red line of a card whose last run failed: short, the full error on its own page (and on hover), linked there */
 function failedProblem(t: Translate, list: MethodStatus[]): Problem {
   const failed = list.filter((s) => !s.ok && s.lastError && !s.method.startsWith("addc:"));
   if (!failed.length) return null;
   return { tone: "bad", title: failed.map((s) => `${methodName(t, s)}: ${s.lastError}`).join("\n"),
     text: failed.length === 1 ? t("discovery.overview.failedOne", { method: methodName(t, failed[0]) })
-      : t("discovery.overview.failedMany", { n: failed.length }) };
+      : t("discovery.overview.failedMany", { n: failed.length }),
+    href: new Set(failed.map((s) => methodPage(s.method))).size === 1 ? methodPage(failed[0].method) : undefined };
 }
 
 /**
@@ -114,8 +115,10 @@ export default function DiscoverySettingsPage() {
   const adFailed = failedProblem(t, ad);
   const failedSources = new Set(ad.filter((s) => s.method.startsWith("ad:") && !s.ok && s.lastError).map((s) => s.method.slice(3)));
   const skipped = ad.filter((s) => s.method.startsWith("addc:") && !s.ok && s.lastError && !failedSources.has(s.method.split(":")[1]));
+  // a skipped DC links to its source on the AD page (the reason and the fix are there)
   const adProblem: Problem = adFailed ?? (skipped.length ? { tone: "warn", title: skipped.map((s) => s.lastError).join("\n"),
-    text: t(countKey("discovered.status.dcSkippedLine", skipped.length), { n: skipped.length, reason: dcReasonShort(t, skipped[0].lastError) }).replace(/;$/, "") } : null);
+    text: t(countKey("discovered.status.dcSkippedLine", skipped.length), { n: skipped.length, reason: dcReasonShort(t, skipped[0].lastError) }).replace(/;$/, ""),
+    href: adSourcesHref(skipped.map((s) => s.method.split(":")[1])) } : null);
   const sourcesOn = sources?.filter((s) => s.enabled).length;
 
   const neighbor = of((m) => m === "neighbor" || m === "neighbor_ptr");
@@ -153,8 +156,8 @@ export default function DiscoverySettingsPage() {
           result={o("pushWhat")} />
         <MethodCard title={d("hostKeys.title")} icon={ShieldCheck} href={HOST_KEYS_HREF} testId="discovery-card-host-keys"
           result={hostKeys ? hostKeysCountsText(t, hostKeys) : undefined}
-          problem={hostKeys && hostKeys.mismatchJobs > 0
-            ? { tone: "warn", text: d(countKey("hostKeys.mismatchJobs", hostKeys.mismatchJobs), { n: hostKeys.mismatchJobs, days: hostKeys.mismatchDays }) } : undefined} />
+          problem={hostKeys ? stoppedJobLinks(hostKeys, (key, vars) => d(`hostKeys.${key}`, vars))
+            .map(({ text, href }) => ({ tone: "warn" as const, text, href })) : undefined} />
         <MethodCard title={t("discovered.data.title")} icon={Database} href="/settings/discovery/reference" testId="discovery-card-reference"
           on={data === null ? null : dataList.some(([, s]) => s.enabled && !s.envOff)}
           lastRun={latest(reference)?.lastRunAt}
@@ -185,7 +188,7 @@ export default function DiscoverySettingsPage() {
 /** One method on the overview: on/off, last run, a one-line result, at most one problem line, "Configure" */
 function MethodCard({ title, icon: Icon, href, on, onText, lastRun, result, problem, children, testId }: {
   title: string; icon: LucideIcon; href: string; on?: boolean | null; onText?: string; lastRun?: string | null; result?: string;
-  problem?: Problem; children?: React.ReactNode; testId: string;
+  problem?: Problem | Problem[]; children?: React.ReactNode; testId: string;
 }) {
   const { t } = useI18n();
   const o = (key: string, vars?: Record<string, string | number>) => t(`discovery.overview.${key}`, vars);
@@ -203,9 +206,12 @@ function MethodCard({ title, icon: Icon, href, on, onText, lastRun, result, prob
         {o("lastRun")}: {lastRun ? formatDateTime(lastRun) : o("never")}</p>}
       {result && <p className="line-clamp-2 text-sm" title={result} data-testid={`${testId}-result`}>{result}</p>}
       {children}
-      {problem && <p className="truncate text-sm" title={problem.title ?? problem.text} data-testid={`${testId}-problem`}
-        role={problem.tone === "bad" ? "alert" : undefined}>
-        <StateText tone={problem.tone}>{problem.text}</StateText></p>}
+      {/* a problem with a count links to what it counts (the jobs, the source with the skipped DC, the failed method) */}
+      {(Array.isArray(problem) ? problem : [problem]).filter((p): p is NonNullable<Problem> => Boolean(p)).map((p) => (
+        <p key={p.text} className="truncate text-sm" title={p.title ?? p.text} data-testid={`${testId}-problem`}
+          role={p.tone === "bad" ? "alert" : undefined}>
+          {p.href ? <Link href={p.href} className={`underline underline-offset-2 ${p.tone === "bad" ? "decoration-red-500/60" : "decoration-amber-500/60"}`}>
+            <StateText tone={p.tone}>{p.text}</StateText></Link> : <StateText tone={p.tone}>{p.text}</StateText>}</p>))}
       <div className="mt-auto pt-1">
         <Button asChild size="sm" variant="outline"><Link href={href} data-testid={`${testId}-configure`}>{o("configure")}</Link></Button>
       </div>

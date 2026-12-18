@@ -7646,6 +7646,7 @@
     "answeredBy": "answered by {dc}",
     "skippedDc": "skipped: {dc}",
     "noCaDocs": "How to: a self-signed DC certificate (docs)",
+    "ldapsDocs": "How to: an LDAPS certificate on the DC (docs)",
     "editSource": "Edit source {name}",
     "saveSource": "Save source",
     "editSourceNote": "Preview checks the changed source before you save. A new domain, pinned DC, base DN, scope or filter makes the next scan a full one.",

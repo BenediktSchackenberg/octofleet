@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Pencil, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -40,6 +41,14 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
+  // ?source=<id>: the link of a skipped DC (overview card, Fleet -> Discovered) - that source is marked and scrolled to
+  const marked = useSearchParams().get("source");
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (!marked || scrolled.current || !sources.data?.some((s) => s.id === marked)) return;
+    scrolled.current = true;
+    document.getElementById(`discovery-source-${marked}`)?.scrollIntoView?.({ block: "center" });
+  }, [marked, sources.data]);
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   const [host, setHost] = useState("");
@@ -124,7 +133,9 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
           <TableBody>
             {items.map((source) => (
               <Fragment key={source.id}>
-              <TableRow data-testid={`discovery-source-${source.id}`} className={source.last_skipped?.length ? "border-b-0" : undefined}>
+              <TableRow id={`discovery-source-${source.id}`} data-testid={`discovery-source-${source.id}`}
+                data-marked={source.id === marked ? "true" : undefined}
+                className={[source.id === marked ? "bg-amber-500/10" : "", source.last_skipped?.length ? "border-b-0" : ""].join(" ").trim() || undefined}>
                 <TableCell className="font-medium">{source.name}</TableCell>
                 <TableCell className="font-mono text-xs">
                   <div>{source.domain ?? source.host}</div>
@@ -172,7 +183,8 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
               {/* the DCs the last scan skipped: a line of their own under the row, the full width, at the table's size
                   (in the domain column they were squeezed into a narrow column in small type) */}
               {!!source.last_skipped?.length && (
-                <TableRow data-testid={`discovery-source-skipped-row-${source.id}`}>
+                <TableRow data-testid={`discovery-source-skipped-row-${source.id}`}
+                  className={source.id === marked ? "bg-amber-500/10" : undefined}>
                   <TableCell colSpan={6} className="whitespace-normal pt-0">
                     <SkippedDcs skipped={source.last_skipped} testId={`discovery-source-skipped-${source.id}`} size="text-sm" />
                   </TableCell>
