@@ -11,3 +11,13 @@ that left the source; ignored entries stay until deleted. Neighbor and probe ent
 until removed - if a machine can be assigned to one person (a personal laptop), its MAC and IP
 address are personal data, so enable passive discovery only for groups that need it and document
 it in your record of processing activities.
+The end-of-life dates and the MAC vendor listings are public reference data; downloading them sends nothing about the
+installation or its devices (only product names and the listing paths).
+MAC addresses of personal devices (a laptop, a phone) can appear in neighbor reports and in the server's neighbor
+table, and identify a person's device even when the MAC is randomised per network: they follow the same retention
+and ignore rules as every row - ignore such devices, or limit passive discovery to server groups. The vendor lookup
+happens locally; no MAC leaves the server.
+The subnet probe also keeps each hit's SSH banner (the SSH software and its version) and its reverse DNS name.
+A PTR name can name a person (`jdoe-laptop.example.com`); it comes from your own DNS, is shown only to users
+with `nodes:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts
+and error reasons only, never device names, user names or secrets.

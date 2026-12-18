@@ -19,9 +19,13 @@ Installs the Linux agent over SSH on hosts discovery found.
 Client push needs the discovery key ([step 1 of Active Directory](operations.md#the-discovery-key)). Client push has its own switch and requires the `nodes:push` permission. Add a separate
 SSH account in **Settings → Discovery → Client push → Installation accounts (SSH)**, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
 discovered host and never returns the password. One remote install runs at a time per backend
-process; failed jobs retry hourly for up to seven days. The job list shows its step and error.
-You can also enter a hostname or IPv4 address beside the installation account to queue a
-manual target; the same account scope and known-agent checks apply.
+process; failed jobs retry hourly for up to seven days. Each installation's state, step and error show in
+its row in **Fleet → Discovered**, in **Settings → Discovery → Client push → Agent installations** and on the
+**Jobs** page (*Agent installations*; they target a device without an agent, so they are not in the job counts).
+Under **Agent installations** you can also enter a hostname or IPv4 address with an installation account to
+queue a manual target; the same account scope and known-agent checks apply. An address another method already saw
+joins that device's row and takes the name that row knows (host name, else FQDN or PTR name) - only as its name: the
+installation still connects to the address entered.
 An administrator can request **Retry now** for a failed or delayed job; this revokes its
 previous enrollment token and starts a fresh seven-day window.
 
