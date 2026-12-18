@@ -56,7 +56,7 @@ MISMATCH_DAYS = 7
 MAX_ALIASES = 50
 # how an entry is made (regroup); an entry made by an older version is made again once, at the start
 # (2: the aliases are the names the check accepts)
-GROUP_VERSION = 2
+GROUP_VERSION = 3
 
 
 async def ensure_schema(pool) -> None:
@@ -113,6 +113,18 @@ async def ensure_schema(pool) -> None:
              WHERE k.hostname <> lower(k.hostname)
                AND NOT EXISTS (SELECT 1 FROM client_push_host_keys o WHERE o.hostname = lower(k.hostname))
         """)
+        # a name trusted via the pin of its address (OpenSSH CheckHostIP) was recorded as made by a Test or a push,
+        # with the address pin's approver - shown as "Approved by hand, pinned by a Test". Before entries of version
+        # 3: such pins once get the origin 'address', found by their audit entry (at the pin's time, timestamp index)
+        if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM client_push_host_key_groups WHERE version < 3)"):
+            await conn.execute("""
+                UPDATE client_push_host_keys k SET pinned_in = 'address'
+                 WHERE k.pinned_in IS DISTINCT FROM 'address' AND k.address IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM audit_log a
+                     WHERE a."timestamp" BETWEEN k.approved_at - interval '1 minute' AND k.approved_at + interval '1 minute'
+                       AND a.action = 'client_push.trust_host_key' AND lower(a.details->>'target') = k.hostname
+                       AND a.details->>'fingerprint' = k.fingerprint
+                       AND a.details->>'via' LIKE 'the pin of its address %')""")
         # decisions from before the entries, or whose entry is missing: grouped once (an anti-join by primary key)
         keys = [r["key"] for r in await conn.fetch("""
             SELECT split_part(k.public_key, ' ', 2) AS key FROM client_push_host_keys k
@@ -218,7 +230,8 @@ def members_of(pins, lines) -> list[dict]:
         key_type, key_base64 = pin["public_key"].split(" ", 1)
         names = [a for a in (alias(pin["hostname"]), alias(pin["address"])) if a]
         members.append({"table": "pin", "id": pin["id"], "kind": "host", "source": source, "by": by,
-                        "origin": pin["pinned_in"], "last_push_at": pin["last_push_at"], "last_test_at": pin["last_test_at"],
+                        "origin": pin["pinned_in"], "address": pin["address"],
+                        "last_push_at": pin["last_push_at"], "last_test_at": pin["last_test_at"],
                         "host": pin["hostname"], "names": list(dict.fromkeys(names)), "hosts": None,
                         "key_type": key_type, "key_base64": key_base64, "fingerprint": pin["fingerprint"],
                         "at": pin["approved_at"], "last_used_at": pin["last_used_at"], "group_id": pin["group_id"]})
@@ -313,6 +326,7 @@ async def regroup(conn, keys) -> None:
         sources = sorted({m["source"] for m in group}, key=SOURCES.index)
         users = sorted({m["by"] for m in group if m["by"]})
         decisions = [{"source": m["source"], "origin": m["origin"], "host": m["host"], "by": m["by"],
+                      "address": m.get("address") if m["origin"] == "address" else None,
                       "at": m["at"].isoformat(), "pinned": m["table"] == "pin"}
                      for m in sorted(group, key=lambda m: m["at"])][:MAX_ALIASES]
 

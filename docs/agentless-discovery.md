@@ -763,7 +763,8 @@ entries - a search for the fingerprint shows all of them.
 the key it presents - or, when the name has no pin of its own, when that key equals the pin of the **address the name
 resolves to** (from the discovery data, else DNS), as OpenSSH's `CheckHostIP` does. The name is then pinned as well,
 with the address pin's source and approver, audited as `client_push.trust_host_key` with `via` *the pin of its
-address 192.0.2.96*. A key pinned for `192.0.2.96` therefore also covers `srv-01.example.com` and `srv-01` when they
+address 192.0.2.96*; the entry says so on that name's line (*srv-01: trusted via the pin of 192.0.2.96*), not
+*pinned by a Test*. A key pinned for `192.0.2.96` therefore also covers `srv-01.example.com` and `srv-01` when they
 resolve to that address: the entry lists them (the discovery data's names for a pinned address). A mismatch on
 either side stops the job or the Test: another key at the address, or a name whose own pin disagrees with its
 address's pin (*it does not match the key pinned for its address 192.0.2.96*). The address a key was merely read at

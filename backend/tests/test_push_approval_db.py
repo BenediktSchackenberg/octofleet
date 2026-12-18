@@ -191,8 +191,17 @@ class Approval(unittest.IsolatedAsyncioTestCase):
         rows = (await entries())["rows"]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["aliases"], ["mon-01", "mon-01.example.com", "192.0.2.96"])
-        self.assertEqual(sorted((d["host"], d["source"], d["by"]) for d in rows[0]["decisions"]),
-                         [("192.0.2.96", "hand", "admin"), ("mon-01", "hand", "admin"), ("mon-01.example.com", "hand", "admin")])
+        self.assertEqual(sorted((d["host"], d["source"], d["by"], d["origin"], d["address"]) for d in rows[0]["decisions"]),
+                         [("192.0.2.96", "hand", "admin", "test", None),
+                          ("mon-01", "hand", "admin", "address", "192.0.2.96"),
+                          ("mon-01.example.com", "hand", "admin", "address", "192.0.2.96")])
+        # pins made so before this was recorded (origin 'test', entries of version 2): found by their audit entry
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_host_keys SET pinned_in = 'test'")
+            await conn.execute("UPDATE client_push_host_key_groups SET version = 2")
+        await push_host_keys.ensure_schema(self.pool)
+        self.assertEqual(sorted((d["host"], d["origin"]) for d in (await entries())["rows"][0]["decisions"]),
+                         [("192.0.2.96", "test"), ("mon-01", "address"), ("mon-01.example.com", "address")])
         async with self.pool.acquire() as conn:
             audits = await conn.fetch("""SELECT details::jsonb->>'target' AS target, details::jsonb->>'via' AS via FROM audit_log
                                           WHERE action = 'client_push.trust_host_key' ORDER BY "timestamp", id""")

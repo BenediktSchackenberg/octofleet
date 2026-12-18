@@ -7901,11 +7901,13 @@
         "revokeOne": "{n} clave revocada"
       },
       "decision": "{host}: {source}, {origin}",
+      "decisionViaAddress": "{host}: de confianza por la clave fijada de {address}",
       "origin": {
         "test": "fijada por una prueba",
         "push": "fijada por un push",
         "import": "línea importada",
-        "unknown": "fijada"
+        "unknown": "fijada",
+        "address": "de confianza por la clave de su dirección"
       },
       "lastPush": "Último push: {time}",
       "lastTest": "Última prueba: {time}",

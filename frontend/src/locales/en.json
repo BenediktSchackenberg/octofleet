@@ -7901,11 +7901,13 @@
         "revokeOne": "{n} key revoked"
       },
       "decision": "{host}: {source}, {origin}",
+      "decisionViaAddress": "{host}: trusted via the pin of {address}",
       "origin": {
         "test": "pinned by a Test",
         "push": "pinned by a push",
         "import": "imported line",
-        "unknown": "pinned"
+        "unknown": "pinned",
+        "address": "trusted via its address's pin"
       },
       "lastPush": "Last push: {time}",
       "lastTest": "Last test: {time}",

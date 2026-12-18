@@ -17,8 +17,10 @@ import { LOADING, LoadedList, load, type Loaded } from "./loaded";
 
 /** One decision of an entry: a key pinned for one name - by an account's Test or by a push job (`origin`; older pins
  * have none) -, or an imported known_hosts line */
-type Decision = { source: Source; origin: "test" | "push" | "import" | null; host: string; by: string | null; at: string;
-  pinned: boolean };
+type Decision = { source: Source; origin: "test" | "push" | "import" | "address" | null; host: string; by: string | null;
+  at: string; pinned: boolean;
+  /** origin "address": the name was trusted via the pin of this address (it resolves to it, the keys match) */
+  address?: string | null };
 /** One entry (push_host_keys.py): one key and one host with all its aliases - names, FQDN, addresses, patterns -
  * and every decision about it */
 type HostKey = { key: string; kind: "host" | "ca" | "revoked"; pinned: boolean; source: Source; sources: Source[];
@@ -91,14 +93,17 @@ export function HostKeysLine() {
 /** A hashed known_hosts name stays hidden */
 const shown = (alias: string, hashed: string) => (alias.startsWith("|1|") ? hashed : alias);
 
-/** How each decision of an entry came about: "srv-01: Approved by hand, pinned by a Test (admin)" */
+/** How each decision of an entry came about: "srv-01: Approved by hand, pinned by a Test (admin)", or for a name
+ * trusted by its address's pin "srv-01: trusted via the pin of 192.0.2.96" (who approved that pin is on its line) */
 function Decisions({ decisions, hashed }: { decisions: Decision[]; hashed: string }) {
   const { t } = useI18n();
   const k = (key: string, vars?: Record<string, string | number>) => t(`discovery.hostKeys.${key}`, vars);
   return (
     <ul className="text-muted-foreground" data-testid="discovery-host-key-decisions">
-      {decisions.map((d, i) => <li key={i}>{k("decision", { host: shown(d.host, hashed), source: k(`sources.${d.source}`),
-        origin: k(`origin.${d.origin ?? "unknown"}`) })}{d.by ? ` (${d.by})` : ""}</li>)}
+      {decisions.map((d, i) => d.origin === "address" && d.address
+        ? <li key={i} data-testid="discovery-host-key-via-address">{k("decisionViaAddress", { host: shown(d.host, hashed), address: d.address })}</li>
+        : <li key={i}>{k("decision", { host: shown(d.host, hashed), source: k(`sources.${d.source}`),
+          origin: k(`origin.${d.origin ?? "unknown"}`) })}{d.by ? ` (${d.by})` : ""}</li>)}
     </ul>
   );
 }

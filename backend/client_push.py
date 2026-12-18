@@ -1309,9 +1309,12 @@ async def pin_host_key(conn, target: str, key: str, via: str, user_id, resource_
     address it was read at - one entry on Trusted host keys with the host's other names - and where (`origin`: a
     'test' of an installation account or a 'push' job), audited"""
     approved_by = via
-    if via.startswith(ADDRESS_PIN):  # the name joins its address's pin: the same source and approver as that pin
+    if via.startswith(ADDRESS_PIN):  # the name joins its address's pin: the same source and approver as that pin,
+        # and its own origin - "trusted via the pin of 192.0.2.96", not "pinned by a Test"
+        address = via[len(ADDRESS_PIN):]
+        origin = "address"
         approved_by = await conn.fetchval("SELECT approved_by FROM client_push_host_keys WHERE hostname = $1",
-                                          via[len(ADDRESS_PIN):]) or via
+                                          address) or via
     await push_host_keys.store_pin(conn, target, key, host_key_fingerprint(key), approved_by, address, origin)
     await log_audit(conn, user_id, "client_push.trust_host_key", resource_type, resource_id,
                     {"target": target, "fingerprint": host_key_fingerprint(key), "via": via})

@@ -7901,11 +7901,13 @@
         "revokeOne": "{n} Schlüssel gesperrt"
       },
       "decision": "{host}: {source}, {origin}",
+      "decisionViaAddress": "{host}: vertraut über den Schlüssel von {address}",
       "origin": {
         "test": "festgelegt durch einen Test",
         "push": "festgelegt durch einen Push",
         "import": "importierte Zeile",
-        "unknown": "festgelegt"
+        "unknown": "festgelegt",
+        "address": "vertraut über den Schlüssel seiner Adresse"
       },
       "lastPush": "Letzter Push: {time}",
       "lastTest": "Letzter Test: {time}",

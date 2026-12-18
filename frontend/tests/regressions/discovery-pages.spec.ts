@@ -1240,14 +1240,17 @@ test('trusted host keys: each decision says whether a Test or a push pinned it; 
   const entry = hostKeyRow({ aliases: ['srv-01', '192.0.2.96'], sources: ['first_use', 'imported'], users: ['admin'],
     lastUsedAt: '2026-12-17T09:00:00Z', lastPushAt: '2026-12-17T09:00:00Z', lastTestAt: '2026-12-17T08:00:00Z',
     decisions: [{ source: 'first_use', origin: 'test', host: 'srv-01', by: null, at: '2026-12-16T20:00:00Z', pinned: true },
-      { source: 'imported', origin: 'import', host: '192.0.2.96', by: 'admin', at: '2026-12-16T19:00:00Z', pinned: false }] });
+      { source: 'imported', origin: 'import', host: '192.0.2.96', by: 'admin', at: '2026-12-16T19:00:00Z', pinned: false },
+      // a name trusted by its address's pin: no "Approved by hand, pinned by a Test" for it
+      { source: 'first_use', origin: 'address', address: '192.0.2.96', host: 'srv-01.example.com', by: null, at: '2026-12-16T21:00:00Z', pinned: true }] });
   const unused = hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000c9', aliases: ['srv-09.example.com'] });
   await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
     json(route, { total: 2, keyTypes: ['ssh-ed25519'], rows: [entry, unused] }));
   await page.goto('/settings/discovery/host-keys');
   const row = page.getByTestId(`discovery-host-key-${entry.key}`);
   await expect(row.getByTestId('discovery-host-key-decisions').locator('li')).toHaveText([
-    'srv-01: Approved automatically (first use), pinned by a Test', '192.0.2.96: Imported, imported line (admin)']);
+    'srv-01: Approved automatically (first use), pinned by a Test', '192.0.2.96: Imported, imported line (admin)',
+    'srv-01.example.com: trusted via the pin of 192.0.2.96']);
   await expect(page.getByTestId(`discovery-host-key-${unused.key}`).getByTestId('discovery-host-key-decisions'))
     .toHaveText('srv-01.example.com: Approved by hand, pinned by a push (admin)');
   await expect(row.getByTestId('discovery-host-key-used')).toContainText('Last push: ');
