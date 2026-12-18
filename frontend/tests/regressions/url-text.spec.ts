@@ -32,24 +32,24 @@ test('the clusters search keeps every key typed at full speed, the URL follows, 
   await page.goto('/clusters');
   const field = page.getByTestId('clusters-search');
   await field.click();
-  await field.pressSequentially('srv-debian13');  // no delay between the keys
-  await expect(field).toHaveValue('srv-debian13');
-  await expect(page).toHaveURL(/\/clusters\?q=srv-debian13$/);
-  await expect.poll(() => searches.at(-1)).toBe('srv-debian13');
+  await field.pressSequentially('linux-app42');  // no delay between the keys
+  await expect(field).toHaveValue('linux-app42');
+  await expect(page).toHaveURL(/\/clusters\?q=linux-app42$/);
+  await expect.poll(() => searches.at(-1)).toBe('linux-app42');
   await field.pressSequentially('-cl');  // more keys after the URL was written
-  await expect(field).toHaveValue('srv-debian13-cl');
-  await expect(page).toHaveURL(/q=srv-debian13-cl$/);
+  await expect(field).toHaveValue('linux-app42-cl');
+  await expect(page).toHaveURL(/q=linux-app42-cl$/);
 
   // a URL change from outside while the field has the focus does not overwrite what is typed ...
   await page.evaluate(() => window.history.pushState(null, '', '/clusters?q=other'));
-  await expect(field).toHaveValue('srv-debian13-cl');
+  await expect(field).toHaveValue('linux-app42-cl');
   // ... and shows once it has not: on blur, and on Back/Forward
   await field.blur();
   await expect(field).toHaveValue('other');
   await page.goBack();
-  await expect(page).toHaveURL(/q=srv-debian13-cl$/);
-  await expect(field).toHaveValue('srv-debian13-cl');
+  await expect(page).toHaveURL(/q=linux-app42-cl$/);
+  await expect(field).toHaveValue('linux-app42-cl');
 
   await page.reload();
-  await expect(page.getByTestId('clusters-search')).toHaveValue('srv-debian13-cl');
+  await expect(page.getByTestId('clusters-search')).toHaveValue('linux-app42-cl');
 });

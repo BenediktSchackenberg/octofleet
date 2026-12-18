@@ -6,8 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * A text field whose value is kept in the URL (a search, a name filter).
  *
  * Binding the field to the value read back from the URL loses keystrokes: router.replace lands later, and every
- * render in between puts the old URL value back into the field, so the next key is typed into that ("debian13"
- * became "3"). Here the field keeps its own text; the URL follows `delay` ms after the last keystroke (at once on
+ * render in between puts the old URL value back into the field, so the next key is typed into that ("linux-app42"
+ * became "2"). Here the field keeps its own text; the URL follows `delay` ms after the last keystroke (at once on
  * blur or Enter), and while the field has the focus the URL is never read back into it. A URL change from outside
  * (Back/Forward, a link, Clear filters) shows in the field while it does not have the focus.
  *
