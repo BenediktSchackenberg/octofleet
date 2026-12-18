@@ -5,7 +5,10 @@ using OctofleetAgent.Service.Discovery;
 
 namespace OctofleetAgent.Service;
 
-/// <summary>Reports Get-NetNeighbor only when the server enables passive discovery for this node's group.</summary>
+/// <summary>
+/// Reports Get-NetNeighbor only when the server enables passive discovery for this node's group, at the interval the
+/// policy gives (reportMinutes, 15 minutes to 24 hours; one hour from an older server or without an answer).
+/// </summary>
 public sealed class NeighborDiscoveryService : BackgroundService
 {
     private readonly ILogger<NeighborDiscoveryService> _logger;
@@ -18,28 +21,31 @@ public sealed class NeighborDiscoveryService : BackgroundService
         await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await ReportAsync(stoppingToken); }
+            var interval = NeighborFilter.DefaultReportInterval;
+            try { interval = await ReportAsync(stoppingToken); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogDebug("Passive discovery skipped: {Message}", ex.Message);
             }
-            await Task.Delay(TimeSpan.FromHours(1), stoppingToken);
+            await Task.Delay(interval, stoppingToken);
         }
     }
 
-    private async Task ReportAsync(CancellationToken ct)
+    /// <summary>Reads the policy, reports when enabled; returns the wait until the next report</summary>
+    private async Task<TimeSpan> ReportAsync(CancellationToken ct)
     {
         var config = ServiceConfig.Load();
-        if (!config.IsInventoryConfigured) return;
+        if (!config.IsInventoryConfigured) return NeighborFilter.DefaultReportInterval;
         var nodeId = Environment.MachineName.ToUpperInvariant();
         var baseUrl = config.InventoryApiUrl.TrimEnd('/');
         using var policyRequest = new HttpRequestMessage(HttpMethod.Get,
             $"{baseUrl}/api/v1/agent/neighbors/policy/{Uri.EscapeDataString(nodeId)}");
         policyRequest.Headers.Add("X-API-Key", config.InventoryApiKey);
         using var policyResponse = await _client.SendAsync(policyRequest, ct);
-        if (!policyResponse.IsSuccessStatusCode) return;
+        if (!policyResponse.IsSuccessStatusCode) return NeighborFilter.DefaultReportInterval;
         using var policy = JsonDocument.Parse(await policyResponse.Content.ReadAsStringAsync(ct));
-        if (!policy.RootElement.TryGetProperty("enabled", out var enabled) || !enabled.GetBoolean()) return;
+        var interval = NeighborFilter.ReportInterval(policy.RootElement);
+        if (!policy.RootElement.TryGetProperty("enabled", out var enabled) || !enabled.GetBoolean()) return interval;
 
         var skip = NeighborFilter.Patterns(policy.RootElement);
         // the entry's state (the server drops unresolved ones) and the prefix length of this machine's address on
@@ -57,10 +63,10 @@ public sealed class NeighborDiscoveryService : BackgroundService
         start.ArgumentList.Add("-Command");
         start.ArgumentList.Add(script);
         using var process = Process.Start(start);
-        if (process == null) return;
+        if (process == null) return interval;
         var output = await process.StandardOutput.ReadToEndAsync(ct);
         await process.WaitForExitAsync(ct);
-        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output)) return;
+        if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output)) return interval;
 
         using var document = JsonDocument.Parse(output);
         var entries = document.RootElement.ValueKind == JsonValueKind.Array
@@ -85,5 +91,6 @@ public sealed class NeighborDiscoveryService : BackgroundService
         using var response = await _client.SendAsync(reportRequest, ct);
         if (!response.IsSuccessStatusCode)
             _logger.LogDebug("Passive discovery report returned HTTP {Status}", (int)response.StatusCode);
+        return interval;
     }
 }

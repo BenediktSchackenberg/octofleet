@@ -31,6 +31,16 @@ using (var policy = JsonDocument.Parse("""{"enabled": true, "skipInterfaces": []
     Assert(NeighborFilter.Patterns(policy.RootElement).Count == 0, "an empty list skips nothing");
 using (var policy = JsonDocument.Parse("""{"enabled": true}"""))
     Assert(NeighborFilter.Patterns(policy.RootElement).SequenceEqual(defaults), "an older server: the defaults");
+// the report interval of the policy (Settings -> Discovery -> Discovery schedule), kept within 15 min and 24 h
+foreach (var (answer, minutes, what) in new[] {
+    ("""{"enabled": true, "reportMinutes": 30}""", 30, "the policy's interval"),
+    ("""{"enabled": true}""", 60, "an older server: one hour"),
+    ("""{"enabled": true, "reportMinutes": 5}""", 15, "below 15 minutes: 15"),
+    ("""{"enabled": true, "reportMinutes": 100000}""", 1440, "above a day: a day"),
+    ("""{"enabled": true, "reportMinutes": "30"}""", 60, "not a number: one hour"),
+    ("""{"enabled": false, "reportMinutes": 240}""", 240, "also when this node does not report (the next check)") })
+    using (var policy = JsonDocument.Parse(answer))
+        Assert(NeighborFilter.ReportInterval(policy.RootElement) == TimeSpan.FromMinutes(minutes), $"report interval: {what}");
 using (var policy = JsonDocument.Parse("""{"enabled": true, "skipInterfaces": ["a.b", "x[1]"]}"""))
 {
     var patterns = NeighborFilter.Patterns(policy.RootElement);

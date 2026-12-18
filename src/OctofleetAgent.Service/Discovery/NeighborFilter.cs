@@ -17,6 +17,23 @@ public static class NeighborFilter
         "docker0", "br-*", "veth*", "virbr*", "cni*", "flannel*", "cali*", "vEthernet (Default Switch)", "vEthernet (WSL*)"
     };
 
+    /// <summary>Report interval without an answer (no policy, an older server): one hour, as before</summary>
+    public static readonly TimeSpan DefaultReportInterval = TimeSpan.FromHours(1);
+    public const int MinReportMinutes = 15;
+    public const int MaxReportMinutes = 1440;
+
+    /// <summary>
+    /// How often the agent reports its neighbor table: the policy's reportMinutes (Settings -> Discovery -> Discovery
+    /// schedule), kept within 15 minutes and 24 hours; the default when the answer has none (an older server)
+    /// </summary>
+    public static TimeSpan ReportInterval(JsonElement policy)
+    {
+        if (!policy.TryGetProperty("reportMinutes", out var value) || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out var minutes))
+            return DefaultReportInterval;
+        return TimeSpan.FromMinutes(Math.Clamp(minutes, MinReportMinutes, MaxReportMinutes));
+    }
+
     /// <summary>The interface patterns of the policy answer, or the defaults when it has none</summary>
     public static IReadOnlyList<string> Patterns(JsonElement policy)
     {

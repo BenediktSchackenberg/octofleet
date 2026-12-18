@@ -356,6 +356,14 @@ IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the g
 off. The list combines these observations with AD entries and excludes known nodes by hostname,
 IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
 
+**How often agents report** is the **Neighbor reports** line of **Settings → Discovery → Discovery schedule**:
+15 minutes to 24 hours, one hour by default (what agents did before the setting existed). Agents get it with their
+policy and ask again after that time, also when their group does not report. The Windows agent reports first
+2 minutes after its start, the Linux agent after its first inventory push. Cost per report: on Linux about 10 ms CPU
+(`ip neigh` and `jq`, 33 entries, measured); on Windows one short PowerShell run (`Get-NetNeighbor`), in the order of
+a second of CPU (estimated). The server stores one report per agent each time: 10,000 agents every 15 minutes are
+about 11 reports a second, every hour about 3.
+
 **Entries that are not devices are filtered and counted, never dropped silently.** A neighbor table
 also holds the subnet's broadcast address (with the prefix length the agent reports for its own
 address on that interface; without it, `x.x.x.255` with `ff:ff:ff:ff:ff:ff`), the network address,

@@ -10,6 +10,9 @@ command -v jq >/dev/null 2>&1 || { echo "jq is required"; exit 2; }
 
 eval "$(grep '^NEIGHBOR_SKIP_DEFAULT=' "$AGENT")"
 eval "$(awk '/^collect_neighbors\(\) \{/ { f = 1 } f { print } f && /^}$/ { exit }' "$AGENT")"
+eval "$(awk '/^neighbor_interval\(\) \{/ { f = 1 } f { print } f && /^}$/ { exit }' "$AGENT")"
+eval "$(awk '/^push_neighbors\(\) \{/ { f = 1 } f { print } f && /^}$/ { exit }' "$AGENT")"
+declare -F neighbor_interval push_neighbors >/dev/null || { echo "neighbor_interval or push_neighbors not found in $AGENT"; exit 2; }
 declare -F collect_neighbors >/dev/null || { echo "collect_neighbors not found in $AGENT"; exit 2; }
 
 failures=0
@@ -60,6 +63,28 @@ out=$(collect_neighbors '{"enabled":true,"skipInterfaces":["eth?"]}')
 check "? matches one character" test "$(jq '[.[] | select(.interface == "eth0")] | length' <<<"$out")" = 0
 out=$(collect_neighbors '{"enabled":true,"skipInterfaces":[]}')
 check "an empty list skips nothing" test "$(jq length <<<"$out")" = 7
+
+# the report interval: the policy's reportMinutes (Settings -> Discovery -> Discovery schedule), 15 min to 24 h
+check "the policy's interval" test "$(neighbor_interval '{"enabled":true,"reportMinutes":30}')" = 1800
+check "an older server: one hour" test "$(neighbor_interval '{"enabled":true}')" = 3600
+check "below 15 minutes: 15" test "$(neighbor_interval '{"reportMinutes":5}')" = 900
+check "above a day: a day" test "$(neighbor_interval '{"reportMinutes":100000}')" = 86400
+check "not a number: one hour" test "$(neighbor_interval '{"reportMinutes":"30"}')" = 3600
+check "no JSON: one hour" test "$(neighbor_interval 'Bad Gateway')" = 3600
+
+# push_neighbors sets the next report from the answer, also when this node does not report; no answer: an hour
+API_URL=https://octofleet.example.com API_KEY=test NODE_ID=node-01
+POLICY='{"enabled":false,"reportMinutes":240}' SENT=0
+curl() { case "$*" in *neighbors/policy*) [ -n "$POLICY" ] && echo "$POLICY" || return 22 ;; *) SENT=$((SENT + 1)) ;; esac; }
+start=$(date +%s); push_neighbors
+check "a disabled node: no report, the next check after reportMinutes" \
+    test "$SENT" = 0 -a "$NEIGHBOR_DUE" -ge $((start + 14400)) -a "$NEIGHBOR_DUE" -le $(( $(date +%s) + 14400 ))
+POLICY='{"enabled":true,"reportMinutes":15}'; start=$(date +%s); push_neighbors
+check "an enabled node reports and comes back after 15 minutes" \
+    test "$SENT" = 1 -a "$NEIGHBOR_DUE" -ge $((start + 900)) -a "$NEIGHBOR_DUE" -le $(( $(date +%s) + 900 ))
+POLICY=''; start=$(date +%s); push_neighbors
+check "no answer: the next try in an hour" test "$NEIGHBOR_DUE" -ge $((start + 3600)) -a "$SENT" = 1
+unset -f curl
 
 [ "$failures" -eq 0 ] && echo "All neighbor collection tests passed." || echo "$failures test(s) failed."
 exit "$failures"

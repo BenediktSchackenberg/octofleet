@@ -198,6 +198,12 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS domain text")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_dc text")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS usn_dc text")
+        # the discovery schedule: how often agents report their neighbor table (NULL interface patterns: the
+        # defaults)
+        await conn.execute("""
+            ALTER TABLE discovery_neighbor_settings ALTER COLUMN skip_interfaces DROP NOT NULL;
+            ALTER TABLE discovery_neighbor_settings ADD COLUMN IF NOT EXISTS report_minutes integer NOT NULL DEFAULT 60;
+        """)
         await conn.execute("ALTER TABLE discovery_sources ALTER COLUMN host DROP NOT NULL")
         # the DCs the last successful scan skipped or found unusable: [{dc, reason}], reasons in words
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_skipped jsonb NOT NULL DEFAULT '[]'::jsonb")
@@ -1399,46 +1405,70 @@ async def neighbor_enabled(conn, node_id: str) -> bool:
     """, node_id))
 
 
+REPORT_MINUTES = 60                  # how often agents report their neighbor table, unless the admin set it
+REPORT_MINUTES_RANGE = (15, 24 * 60)  # 15 minutes to a day: the agents keep to it as well
+
+
+async def neighbor_settings(conn) -> tuple[list[str], int]:
+    """The interface patterns neighbor discovery skips (container and virtual bridges: the admin's, or the defaults)
+    and the report interval in minutes - one query"""
+    row = await conn.fetchrow("SELECT skip_interfaces, report_minutes FROM discovery_neighbor_settings WHERE id")
+    stored = row["skip_interfaces"] if row else None
+    return (list(stored) if stored is not None else list(discovery_junk.DEFAULT_SKIP_INTERFACES),
+            row["report_minutes"] if row else REPORT_MINUTES)
+
+
 async def skip_interfaces(conn) -> list[str]:
-    """The interface patterns neighbor discovery skips (container and virtual bridges): the admin's, or the defaults"""
-    stored = await conn.fetchval("SELECT skip_interfaces FROM discovery_neighbor_settings WHERE id")
-    return list(stored) if stored is not None else list(discovery_junk.DEFAULT_SKIP_INTERFACES)
+    return (await neighbor_settings(conn))[0]
 
 
 @router.get("/agent/neighbors/policy/{node_id}")
 async def neighbor_policy(node_id: str, db: asyncpg.Pool = Depends(get_db),
                           _user: CurrentUser = Depends(require_permission("inventory:write"))):
-    """Whether this node reports its neighbor table, and which interfaces it skips (shell-style patterns)"""
+    """Whether this node reports its neighbor table, which interfaces it skips (shell-style patterns) and how many
+    minutes until its next report (the agent asks again then, also when it does not report)"""
     async with db.acquire() as conn:
-        return {"enabled": await neighbor_enabled(conn, node_id), "skipInterfaces": await skip_interfaces(conn)}
+        patterns, minutes = await neighbor_settings(conn)
+        return {"enabled": await neighbor_enabled(conn, node_id), "skipInterfaces": patterns, "reportMinutes": minutes}
 
 
 class NeighborSettings(BaseModel):
-    skipInterfaces: list[str] = Field(max_length=50)
+    skipInterfaces: list[str] | None = Field(default=None, max_length=50)
+    reportMinutes: int | None = Field(default=None, ge=REPORT_MINUTES_RANGE[0], le=REPORT_MINUTES_RANGE[1])
 
 
 @router.get("/discovery/neighbor-settings")
 async def get_neighbor_settings(db: asyncpg.Pool = Depends(get_db),
                                 _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
-        return {"skipInterfaces": await skip_interfaces(conn),
-                "defaults": list(discovery_junk.DEFAULT_SKIP_INTERFACES)}
+        patterns, minutes = await neighbor_settings(conn)
+        return {"skipInterfaces": patterns, "defaults": list(discovery_junk.DEFAULT_SKIP_INTERFACES),
+                "reportMinutes": minutes, "reportMinutesDefault": REPORT_MINUTES, "reportMinutesRange": list(REPORT_MINUTES_RANGE)}
 
 
 @router.put("/discovery/neighbor-settings")
 async def set_neighbor_settings(body: NeighborSettings, db: asyncpg.Pool = Depends(get_db),
                                 user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
-    patterns = list(dict.fromkeys(p.strip() for p in body.skipInterfaces if p.strip()))
-    if any(len(p) > 64 for p in patterns):
+    """The interface patterns and/or the report interval; a field left out keeps its value"""
+    patterns = None if body.skipInterfaces is None else list(dict.fromkeys(p.strip() for p in body.skipInterfaces if p.strip()))
+    if patterns is not None and any(len(p) > 64 for p in patterns):
         raise HTTPException(400, "An interface pattern is at most 64 characters")
     async with db.acquire() as conn, conn.transaction():
-        old = await skip_interfaces(conn)
+        old_patterns, old_minutes = await neighbor_settings(conn)
         await conn.execute("""
-            INSERT INTO discovery_neighbor_settings (id, skip_interfaces) VALUES (true, $1)
-            ON CONFLICT (id) DO UPDATE SET skip_interfaces = EXCLUDED.skip_interfaces""", patterns)
-        await log_audit(conn, user.id, "discovery_neighbor_settings.update", "discovery_neighbor_settings", None,
-                        {"skipInterfaces": {"old": old, "new": patterns}})
-    return {"skipInterfaces": patterns}
+            INSERT INTO discovery_neighbor_settings (id, skip_interfaces, report_minutes) VALUES (true, $1::text[], COALESCE($2::integer, $3::integer))
+            ON CONFLICT (id) DO UPDATE SET skip_interfaces = CASE WHEN $4::boolean THEN EXCLUDED.skip_interfaces
+                                                                  ELSE discovery_neighbor_settings.skip_interfaces END,
+                                           report_minutes = COALESCE($2::integer, discovery_neighbor_settings.report_minutes)""",
+                           patterns, body.reportMinutes, REPORT_MINUTES, patterns is not None)
+        changes = {}
+        if patterns is not None:
+            changes["skipInterfaces"] = {"old": old_patterns, "new": patterns}
+        if body.reportMinutes is not None:
+            changes["reportMinutes"] = {"old": old_minutes, "new": body.reportMinutes}
+        await log_audit(conn, user.id, "discovery_neighbor_settings.update", "discovery_neighbor_settings", None, changes)
+        new_patterns, new_minutes = await neighbor_settings(conn)
+    return {"skipInterfaces": new_patterns, "reportMinutes": new_minutes}
 
 
 class Neighbor(BaseModel):
@@ -1684,15 +1714,21 @@ def in_window(settings: dict, now: datetime | None = None) -> bool:
     return False
 
 
-@router.post("/discovery/probes", status_code=202)
-async def create_probe(body: ProbeCreate, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+def probe_subnet(cidr: str) -> ipaddress.IPv4Network:
+    """A subnet that may be probed: private IPv4, at most a /16 (400 otherwise)"""
     try:
-        subnet = ipaddress.ip_network(body.cidr, strict=True)
+        subnet = ipaddress.ip_network(cidr, strict=True)
     except ValueError:
         raise HTTPException(400, "Invalid CIDR") from None
     if subnet.version != 4 or subnet.num_addresses > MAX_PROBE_ADDRESSES or not any(subnet.subnet_of(net) for net in PRIVATE_NETWORKS):
         raise HTTPException(400, "Only private IPv4 subnets of at most 65,536 addresses (a /16) are allowed")
+    return subnet
+
+
+@router.post("/discovery/probes", status_code=202)
+async def create_probe(body: ProbeCreate, db: asyncpg.Pool = Depends(get_db),
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    subnet = probe_subnet(body.cidr)
     async with db.acquire() as conn, conn.transaction():
         settings = await probe_settings(conn)
         if not settings["enabled"]:
