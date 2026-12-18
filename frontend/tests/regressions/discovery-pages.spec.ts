@@ -1577,7 +1577,10 @@ test('a refused host key offers Check host keys, not a retry that fails again; R
 
 test('a push job opens its timeline from the job list and from the Discovered row; lists never read it', async ({ page }) => {
   const failed = { ...job, status: 'retry', step: 'retry', attempt: 1, error: 'SSH installation failed with exit code 1: sudo: a password is required' };
-  const detail = { ...failed, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
+  // R6-1: a long host key and a long error are shown in full (wrapped), never cut with "..."
+  const fingerprint = `SHA256:${'Zy9Xw8Vu7Ts6'.repeat(4)}Qr5Po4Nm3Lk2`;
+  const longError = `SSH installation failed with exit code 1: ${'the installer could not write /opt/octofleet-agent/state, '.repeat(4)}sudo: a password is required`;
+  const detail = { ...failed, error: longError, host_fingerprint: fingerprint, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
     account: { id: sshAccount.id, name: sshAccount.name },
     install_output: 'Installing agent to /opt/octofleet-agent...\nsudo: a password is required', install_exit_code: 1,
     steps: [
@@ -1611,6 +1614,17 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   const sideways = await dialog.evaluate((el) => [el, ...el.querySelectorAll('[data-slot="table-container"]')]
     .filter((box) => box.scrollWidth > box.clientWidth + 1).length);
   expect(sideways).toBe(0);
+  // the fingerprint and the error: every character visible (no "...", no clipping), the dialog still not sideways
+  await expect(dialog.getByTestId('push-job-fingerprint')).toHaveText(fingerprint);
+  await expect(dialog.getByTestId('push-job-error')).toHaveText(longError);
+  for (const id of ['push-job-fingerprint', 'push-job-error']) {
+    const cut = await dialog.getByTestId(id).evaluate((el) => {
+      const cell = el.closest('dd')!;
+      return { clipped: cell.scrollWidth > cell.clientWidth + 1, ellipsis: getComputedStyle(cell).textOverflow === 'ellipsis',
+        nowrap: getComputedStyle(cell).whiteSpace === 'nowrap' };
+    });
+    expect(cut).toEqual({ clipped: false, ellipsis: false, nowrap: false });
+  }
   await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
   await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
   await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');

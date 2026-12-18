@@ -70,6 +70,7 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
         {job.error && <p role="alert" className="text-sm"><StateText tone="bad">{job.error}</StateText></p>}
         {!data && !job.error && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
         {data && <div className="space-y-6 text-sm">
+          <div className="[&>dl+dl]:border-t-0">
           <Facts columns={2} items={[
             [p("account"), data.account.name ?? p("accountDeleted")],
             [p("transport"), data.transport.toUpperCase()],
@@ -79,9 +80,14 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
             [p("updated"), formatDateTime(data.updated_at)],
             [p("nextAttempt"), data.status === "retry" ? formatDateTime(data.next_attempt_at) : null],
             [p("deadline"), formatDateTime(data.deadline_at)],
-            [p("fingerprint"), data.host_fingerprint && <span key="fp" className="break-all font-mono">{data.host_fingerprint}</span>],
-            [p("error"), data.error && <span key="error" className="[overflow-wrap:anywhere]"><StateText tone="bad">{data.error}</StateText></span>],
           ]} />
+          {/* the host key and the error in full, on rows of their own: the admin compares the fingerprint character by
+              character, so it wraps (break-all) and is never cut with "..." (a cut value has only a hover text) */}
+          <Facts wrap items={[
+            [p("fingerprint"), data.host_fingerprint && <span key="fp" className="break-all font-mono" data-testid="push-job-fingerprint">{data.host_fingerprint}</span>],
+            [p("error"), data.error && <span key="error" className="[overflow-wrap:anywhere]" data-testid="push-job-error"><StateText tone="bad">{data.error}</StateText></span>],
+          ]} />
+          </div>
           <div className="space-y-2" data-testid="push-job-timeline">
             <h3 className="font-semibold">{p("timeline")}</h3>
             {data.steps.length === 0 && <p className="text-muted-foreground">{p("noSteps")}</p>}
