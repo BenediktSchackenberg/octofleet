@@ -155,7 +155,7 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
         {approval && <span data-testid={`${testId}-approve-known-result`}>{approval}</span>}</div>}
       {stopped && <p className="text-sm" role="status" data-testid={`${testId}-stopped-filter`}>
         <StateText tone="warn">{t(`discovery.stoppedFilter.${stopped}`)}</StateText>{" - "}
-        <Link className="underline hover:text-foreground" href="/settings/discovery#discovery-push" scroll={false}>
+        <Link className="underline hover:text-foreground" href="/settings/discovery/push" scroll={false}>
           {t("discovery.stoppedFilter.all")}</Link></p>}
       <LoadedList list={jobs} empty={t("discovery.noJobs")} testId={testId}>{(items) => (
         <Table>

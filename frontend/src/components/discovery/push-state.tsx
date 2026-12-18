@@ -76,7 +76,7 @@ export const checkHostKeysHref = (target?: string) => `${HOST_KEYS_HREF}${target
 /** A refused host key: Retry would be refused again until a host key decision changed (client_push.retry_now) */
 export const refusedKey = (job: PushJob) => job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
 
-export function PushState({ job, canPush, onChanged, target, openApproval = false, stateOnly = false, removed = null }: {
+export function PushState({ job, canPush, onChanged, target, openApproval = false, openDetails = false, stateOnly = false, removed = null }: {
   job: PushJob; canPush: boolean; onChanged: () => void | Promise<void>; target?: string;
   /** What became of the agent this job installed (the device's newest history item): its state comes first */
   removed?: AgentRemoval | null;
@@ -85,6 +85,8 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   /** The row's one action is elsewhere (Fleet -> Discovered: Retry now or Check host keys is the row's primary
    * button, Approve a waiting job's host key - ApproveHostKeyButton): the state only */
   stateOnly?: boolean;
+  /** Open the job's Details right away (the link of a count on Trusted host keys or Client push) */
+  openDetails?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);

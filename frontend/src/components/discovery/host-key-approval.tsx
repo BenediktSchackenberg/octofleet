@@ -16,6 +16,9 @@ export const HOST_KEY_COMMAND = 'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-ke
 
 /** Where a waiting job's approval dialog opens (the bell, the Tasks page, an event's link) */
 export const approveHref = (jobId: string) => `/settings/discovery/push?approve=${encodeURIComponent(jobId)}`;
+/** One installation's Details on the Client push page, and the installations a host key stopped for a reason */
+export const jobHref = (jobId: string) => `/settings/discovery/push?job=${encodeURIComponent(jobId)}`;
+export const stoppedHref = (reason: "mismatch" | "revoked") => `/settings/discovery/push?stopped=${reason}`;
 
 /**
  * Approving a target's SSH host key - for a waiting installation job and for an account's Test alike: the

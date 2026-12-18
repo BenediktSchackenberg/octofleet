@@ -560,7 +560,7 @@ test('<html lang> is the language the page is shown in, not the server\'s "de"',
 test('discovery settings: one computer is "1 computer", not "1 computers"', async ({ page }) => {
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
     { ...source, last_result: { ...source.last_result, computers: 1 } }] }));
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');
   await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div').first()).toHaveText(
     '1 computer - full scan, 10 s');
 });
@@ -1630,14 +1630,14 @@ test('the amber counts of jobs a host key stopped are links: one job opens its D
   const mismatch = page.getByTestId('discovery-host-keys-counts').getByTestId('discovery-host-keys-mismatchJobs');
   // one job: named, a link to its Details; more jobs than named: the count, a link to the filtered list
   await expect(mismatch).toHaveText(' - 1 job stopped by a key mismatch on srv-01.example.com in the last 7 days');
-  await expect(mismatch.getByRole('link')).toHaveAttribute('href', `/settings/discovery?job=${stoppedJob.id}#discovery-push`);
+  await expect(mismatch.getByRole('link')).toHaveAttribute('href', `/settings/discovery/push?job=${stoppedJob.id}`);
   const revoked = page.getByTestId('discovery-host-keys-counts').getByTestId('discovery-host-keys-revokedJobs');
   await expect(revoked).toHaveText(' - 4 jobs stopped by a revoked key in the last 7 days');
-  await expect(revoked.getByRole('link')).toHaveAttribute('href', '/settings/discovery?stopped=revoked#discovery-push');
+  await expect(revoked.getByRole('link')).toHaveAttribute('href', '/settings/discovery/push?stopped=revoked');
   await mismatch.getByRole('link').click();
   await expect(page.getByTestId('push-job-detail')).toBeVisible();
   await expect(page.getByTestId('push-job-detail').getByRole('heading', { name: 'Installation on srv-01.example.com' })).toBeVisible();
-  await page.goto('/settings/discovery?stopped=revoked#discovery-push');
+  await page.goto('/settings/discovery/push?stopped=revoked');
   await expect(page.getByTestId('settings-push-jobs-stopped-filter')).toContainText('Only the installations a revoked key stopped');
   await expect(page.getByTestId(`push-job-${other.id}`)).toBeVisible();
   await expect(page.getByTestId(`push-job-${stoppedJob.id}`)).toHaveCount(0);
@@ -2398,6 +2398,9 @@ test('a push job opens its timeline from the job list and from the Discovered ro
       { attempt: 1, step: 'host_key_decision', startedAt: '2026-12-15T08:05:02Z', durationMs: 12, result: 'ok', detail: 'via pinned' },
       { attempt: 1, step: 'installed', startedAt: '2026-12-15T08:05:03Z', durationMs: 4200, result: 'failed', detail: failed.error },
       { attempt: 1, step: 'retried', startedAt: '2026-12-15T08:05:08Z', durationMs: null, result: 'retry', detail: 'next attempt in an hour' },
+      // one long word (a fingerprint, a path): wraps in its cell, the dialog never scrolls sideways
+      { attempt: 1, step: 'host_key_read', startedAt: '2026-12-15T08:05:09Z', durationMs: 30, result: 'ok',
+        detail: `192.0.2.21 presented SHA256:${'Ab1Cd2Ef3Gh4'.repeat(12)}/home/octofleet-push/octofleet-stage/install.sh` },
     ] };
   const reads: string[] = [];
   await page.route((url) => url.pathname.includes('/client-push/jobs'), (route) => {
@@ -2417,6 +2420,10 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('Host key decision');
   await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('via pinned');
   await expect(dialog.getByTestId('push-step-installed')).toContainText('4.2 s');
+  await expect(dialog.getByTestId('push-step-host_key_read')).toContainText('presented SHA256:');
+  const sideways = await dialog.evaluate((el) => [el, ...el.querySelectorAll('[data-slot="table-container"]')]
+    .filter((box) => box.scrollWidth > box.clientWidth + 1).length);
+  expect(sideways).toBe(0);
   await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
   await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
   await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');

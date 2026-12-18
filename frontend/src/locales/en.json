@@ -8172,7 +8172,7 @@
         "needs_action": "Failed - needs action",
         "install_timeout_retry": "Installer timed out - one automatic retry"
       },
-      "checkHostKeys": "Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced",
+      "checkHostKeys": "Check host keys - a retry only works after the entry that refused the key is forgotten or replaced",
       "checkHostKeysShort": "Check host keys",
       "approveShort": "Approve host key",
       "gone": {

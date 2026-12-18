@@ -34,6 +34,7 @@ import { MissInfo, type MissSettings } from "@/components/discovery/miss-setting
 import { RowNames, type AddressConflict, type ClusterHost, type LinkedRow } from "@/components/discovery/row-names";
 import { AddressCell, formatMac } from "@/components/discovery/address-cell";
 import { PRIMARY, RowActions, type RowMenuItem } from "@/components/discovery/row-menu";
+import { countKey } from "@/lib/plural";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -613,7 +614,7 @@ function DiscoveredList() {
       )}</LoadedList>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted-foreground" data-testid="discovered-count">{shown < total
-          ? d("countShown", { shown: formatNumber(shown), count: formatNumber(total) }) : d("count", { count: formatNumber(total) })}</span>
+          ? d("countShown", { shown: formatNumber(shown), count: formatNumber(total) }) : d(countKey("count", total), { count: formatNumber(total) })}</span>
         {shown < total && <Button size="sm" variant="outline" disabled={loadingMore} data-testid="discovered-load-more"
           onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : d("loadMore", { n: formatNumber(Math.min(PAGE, total - shown)) })}</Button>}
         {moreError && <span role="alert"><StateText tone="bad">{moreError}</StateText></span>}
