@@ -72,7 +72,7 @@ export default function DiscoveryPushPage() {
         <HostKeysLine />
       </SettingsCard>
       <SettingsCard title={t("discovered.installations")} icon={History} help={t("discovered.installationsNote")} testId="discovery-push-jobs">
-        <PushJobsBlock manual testId="settings-push-jobs" accounts={accounts.data ?? []} />
+        <PushJobsBlock manual testId="settings-push-jobs" accounts={accounts.data ?? (accounts.error === null ? null : [])} />
       </SettingsCard>
       <SettingsCard id="discovery-agent-presence" title={d("presence.title")} icon={Radar} testId="discovery-push-presence">
         <AgentPresenceSetting canEdit={canEdit} />
