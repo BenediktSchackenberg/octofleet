@@ -15,6 +15,7 @@ import { StateText } from "@/components/ui/facts";
 import { SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
+import { useUrlText } from "@/hooks/useUrlText";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ouPath } from "@/components/discovery/ou";
@@ -309,6 +310,12 @@ function DiscoveredList() {
   const lostCount = useLostCount();
   const [showLost, setShowLost] = useState(false);
 
+  // the text filters keep their own text; the URL follows 300 ms after the last key (useUrlText: typing while a
+  // router.replace is still on its way lost keys - 'debian13' became '3')
+  const searchField = useUrlText(filters.search, (value) => update({ search: value, row: "" }));
+  const osNameField = useUrlText(filters.osName, (value) => update({ osName: value }));
+  const ouField = useUrlText(filters.ou, (value) => update({ ou: value }));
+
   const update = (change: Partial<Filters>) => {
     // from the filters last asked for: router.replace lands later, and two quick changes must not undo each other
     const next = { ...(requested.current ?? filters), ...change };
@@ -454,7 +461,7 @@ function DiscoveredList() {
       {exportError && <p role="alert" className="text-sm"><StateText tone="bad">{d("exportFailed", { error: exportError })}</StateText></p>}
       <SummaryLine summary={summary} view={filters.view} onView={(view) => update({ view, type: "", kind: "", row: "" })} />
       <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={filters.search} onChange={(value) => update({ search: value, row: "" })} label={d("search")} className="w-72"
+        <SearchInput {...searchField.field} label={d("search")} className="w-72"
           testId="discovered-search" />
         <select aria-label={d("source")} className={SELECT_FIELD} value={filters.source} onChange={(ev) => update({ source: ev.target.value })}
           data-testid="discovered-source">
@@ -473,11 +480,13 @@ function DiscoveredList() {
         </select>
         {/* text filters with a visible label and an "e.g." example, so an empty field never looks like a filter */}
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("os")}
-          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={filters.osName}
-            data-testid="discovered-os-name" onChange={(ev) => update({ osName: ev.target.value })} /></label>
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: t("discovery.ex.os") })} value={osNameField.value}
+            data-testid="discovered-os-name" onChange={(ev) => osNameField.onChange(ev.target.value)} onFocus={osNameField.onFocus}
+            onBlur={osNameField.onBlur} onKeyDown={osNameField.onKeyDown} /></label>
         <label className="flex items-center gap-1.5 text-sm text-muted-foreground">{d("ou")}
-          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={filters.ou}
-            data-testid="discovered-ou-filter" onChange={(ev) => update({ ou: ev.target.value })} /></label>
+          <Input className="h-9 w-40 text-foreground" placeholder={d("example", { value: EXAMPLES.ou })} value={ouField.value}
+            data-testid="discovered-ou-filter" onChange={(ev) => ouField.onChange(ev.target.value)} onFocus={ouField.onFocus}
+            onBlur={ouField.onBlur} onKeyDown={ouField.onKeyDown} /></label>
         <select aria-label={d("sortBy")} className={SELECT_FIELD} value={filters.sort} onChange={(ev) => update({ sort: ev.target.value })}
           data-testid="discovered-sort">
           <option value="kind">{d("sortKind")}</option>

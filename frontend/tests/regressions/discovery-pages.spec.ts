@@ -2811,3 +2811,41 @@ test('R6-9: the install form says Loading accounts until they arrive, then offer
   await select.selectOption({ label: 'Linux install 2' });
   await expect(select).toHaveValue(second.id);
 });
+
+test('R6-7: Discovered keeps every key typed at full speed in the search, OS and OU fields; the URL follows', async ({ page }) => {
+  const searched: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), async (route) => {
+    searched.push(new URL(route.request().url()).searchParams.get('search') ?? '');
+    await new Promise((resolve) => setTimeout(resolve, 120));  // the list answers while the user still types
+    return json(route, { rows: [row], total: 1 });
+  });
+  await page.goto('/discovered');
+  const field = page.getByTestId('discovered-search');
+  await field.click();
+  await field.pressSequentially('srv-debian13');  // no delay: the round 6 test left '3'
+  await expect(field).toHaveValue('srv-debian13');
+  await expect(page).toHaveURL(/[?&]search=srv-debian13(&|$)/);
+  await expect.poll(() => searched.at(-1)).toBe('srv-debian13');
+  await field.pressSequentially('-01');
+  await expect(field).toHaveValue('srv-debian13-01');
+  await expect(page).toHaveURL(/[?&]search=srv-debian13-01(&|$)/);
+  const os = page.getByTestId('discovered-os-name');
+  await os.click();
+  await os.pressSequentially('debian13');
+  await expect(os).toHaveValue('debian13');
+  await expect(page).toHaveURL(/[?&]os_name=debian13(&|$)/);
+  await expect(field).toHaveValue('srv-debian13-01');  // the other field kept its text
+  const ou = page.getByTestId('discovered-ou-filter');
+  await ou.click();
+  await ou.pressSequentially('Servers/Linux');
+  await expect(ou).toHaveValue('Servers/Linux');
+  await expect(page).toHaveURL(/[?&]ou=Servers%2FLinux(&|$)/);
+  // Clear filters empties the fields (a URL change while they do not have the focus)
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(field).toHaveValue('');
+  await expect(os).toHaveValue('');
+  await expect(ou).toHaveValue('');
+  // a link with a search fills the field
+  await page.goto('/discovered?search=srv-02');
+  await expect(page.getByTestId('discovered-search')).toHaveValue('srv-02');
+});
