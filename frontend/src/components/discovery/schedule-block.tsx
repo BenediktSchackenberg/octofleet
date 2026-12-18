@@ -63,8 +63,10 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
     });
   }, []);
 
-  const interval = (minutes: number) => (minutes % 60 === 0
-    ? d(countKey("hours", minutes / 60), { n: minutes / 60 }) : d("minutes", { n: minutes }));
+  // an interval in a phrase, with the phrase's own one-form: "every hour" / "stündlich" / "cada hora", not
+  // "every 1 hour" (countKey: the `...One` key for exactly one, as every count in these pages)
+  const phrase = (key: "every" | "within" | "reportSaved", minutes: number) => (minutes % 60 === 0
+    ? d(countKey(`${key}Hours`, minutes / 60), { n: minutes / 60 }) : d(`${key}Minutes`, { n: minutes }));
 
   const saveReport = async (minutes: number) => {
     const result = await apiClient.request<{ reportMinutes: number }>("/discovery/neighbor-settings", {
@@ -72,7 +74,7 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
       body: JSON.stringify({ reportMinutes: minutes }),
     });
     if (!result.ok || !result.data) { setError(result.error); return; }
-    setReportMinutes(result.data.reportMinutes); setError(null); setSaved(d("reportSaved", { interval: interval(result.data.reportMinutes) }));
+    setReportMinutes(result.data.reportMinutes); setError(null); setSaved(phrase("reportSaved", result.data.reportMinutes));
   };
   const saveProbe = async (subnet: string, value: Every, day: number | null) => {
     const result = await apiClient.request<{ schedules: ProbeSchedule[] }>("/discovery/probe-schedules", {
@@ -116,7 +118,7 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
               <TableRow key={source.id} data-testid={`discovery-schedule-ad-${source.id}`}>
                 <TableCell><Link className="underline-offset-2 hover:underline" href={`/settings/discovery/ad?source=${encodeURIComponent(source.id)}`}>
                   {d("adSource", { name: source.name })}</Link></TableCell>
-                <TableCell>{source.enabled ? d("adEvery", { interval: interval(source.schedule_minutes ?? 60) }) : d("off")}</TableCell>
+                <TableCell>{source.enabled ? phrase("every", source.schedule_minutes ?? 60) : d("off")}</TableCell>
                 <TableCell data-testid="discovery-schedule-next">{source.running ? d("runningNow")
                   : next === null ? "-" : next.getTime() <= now ? d("dueNow") : formatDateTimeMinutes(next)}</TableCell>
               </TableRow>);
@@ -129,12 +131,12 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
                 ? <select className={SELECT_FIELD} aria-label={d("reportInterval")} value={reportMinutes} data-testid="discovery-schedule-report"
                     onChange={(e) => void saveReport(Number(e.target.value))}>
                     {[...new Set([...REPORT_CHOICES, reportMinutes])].sort((a, b) => a - b).map((m) =>
-                      <option key={m} value={m}>{d("every", { interval: interval(m) })}</option>)}
+                      <option key={m} value={m}>{phrase("every", m)}</option>)}
                   </select>
-                : d("every", { interval: interval(reportMinutes) })}
+                : phrase("every", reportMinutes)}
             </TableCell>
             <TableCell>{neighborGroups === null || reportMinutes === null ? "-" : neighborGroups > 0
-              ? d("neighborsNext", { interval: interval(reportMinutes) }) : d("neighborsNone")}</TableCell>
+              ? phrase("within", reportMinutes) : d("neighborsNone")}</TableCell>
           </TableRow>
           {/* recurring probes: one line per subnet */}
           {(schedules ?? []).map((s) => (

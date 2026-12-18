@@ -2774,11 +2774,12 @@ test('discovery schedule: when each method runs next, the neighbor report interv
   const schedule = page.getByTestId('discovery-schedule-card');
   await expect(schedule).toContainText('like the discovery schedules per method of ConfigMgr and the scan schedules per target of Lansweeper');
   const ad = schedule.getByTestId(`discovery-schedule-ad-${source.id}`);
-  await expect(ad).toContainText('every 1 hour');
+  await expect(ad).toContainText('every hour');  // R6-3: not "every 1 hour"
+  await expect(ad).not.toContainText('every 1 hour');
   await expect(ad.getByTestId('discovery-schedule-next')).toHaveText('due now - at the next check');
   await expect(ad.getByRole('link')).toHaveAttribute('href', `/settings/discovery/ad?source=${source.id}`);
   const neighbors = schedule.getByTestId('discovery-schedule-neighbors');
-  await expect(neighbors).toContainText('each agent within 1 hour, on its own clock');
+  await expect(neighbors).toContainText('each agent within an hour, on its own clock');
   await neighbors.getByLabel('How often agents report their neighbor table').selectOption('15');
   await expect(schedule.getByRole('status')).toHaveText('Agents report every 15 minutes from their next policy check');
   expect(puts[0]).toEqual({ path: 'neighbor-settings', body: { reportMinutes: 15 } });
