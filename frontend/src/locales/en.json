@@ -30,7 +30,8 @@
     "error": "Error",
     "success": "Success",
     "warning": "Warning",
-    "info": "Info"
+    "info": "Info",
+    "remove": "Remove"
   },
   "account": {
     "changePassword": "Change password",
@@ -696,7 +697,6 @@
     "registered": "Registered {time}",
     "approve": "Approve",
     "reject": "Reject",
-    "rejectConfirm": "Really reject this node?",
     "listView": "List view",
     "gridView": "Grid view",
     "onlyProblems": "Only problems ({count})",
@@ -902,7 +902,7 @@
     "title": "Users",
     "createUser": "Create User",
     "editUser": "Edit User",
-    "deleteUser": "Delete User",
+    "deleteUser": "Delete {name}",
     "username": "Username",
     "displayName": "Display Name",
     "email": "Email",
@@ -910,7 +910,7 @@
     "assignRole": "Assign Role",
     "removeRole": "Remove Role",
     "noUsers": "No users found",
-    "deleteConfirm": "Are you sure you want to delete this user?",
+    "deleteConfirm": "Delete the user {name}?",
     "pageTitle": "Access Management",
     "pageSubtitle": "Users, roles & permissions, audit log",
     "userCreated": "User created",
@@ -942,7 +942,7 @@
       "roleCreated": "Role created",
       "roleUpdated": "Role updated",
       "roleDeleted": "Role deleted",
-      "deleteConfirm": "Delete this role?",
+      "deleteConfirm": "Delete the role {name}?",
       "deleteRole": "Delete role",
       "countOne": "{count} role",
       "count": "{count} roles",
@@ -969,7 +969,7 @@
     "subtitle": "Manage API access tokens",
     "createFailed": "Failed to create API key.",
     "createFailedConsole": "Failed to create API key. Check console for details.",
-    "revokeConfirm": "Revoke this API key?",
+    "revokeConfirm": "Revoke the API key {name}?",
     "saveNowTitle": "Save Your API Key Now!",
     "saveNowHint": "This key will only be shown once. Copy it now and store it securely.",
     "savedConfirm": "I've saved this key",
@@ -1087,12 +1087,13 @@
       "verify": "Verify (50 random)",
       "fullScan": "Full scan without cache",
       "clear": "Clear cache",
-      "confirmClear": "Clear the OSV cache? The next scan downloads every advisory again.",
+      "confirmClear": "Clear the OSV cache?",
       "cleared": "{count} cached advisories deleted",
       "verified": "{checked} checked, {changed} corrected",
       "verifyResult": "Last check: {checked} checked, {same} unchanged, {changed} corrected, {failed} not reachable",
       "error": "The cache action failed",
-      "lastRebuilt": "Last rebuilt"
+      "lastRebuilt": "Last rebuilt",
+      "confirmClearBody": "The next scan downloads every advisory again."
     },
     "osvColumn": "OSV advisories",
     "osvCounts": "{downloaded} downloaded · {cached} from cache",
@@ -2805,17 +2806,18 @@
     },
     "detail": {
       "cancel": "Cancel job",
-      "confirmCancel": "Cancel this job? Runs the agent has not fetched yet are cancelled. Runs it already has - waiting on the agent or running - are marked cancelled, but the server cannot stop them: the agent may still run them, and its result then replaces the cancelled state.",
+      "confirmCancel": "Cancel the job {name}?",
       "cancelled": "Job cancelled: {count} runs",
       "cancelledOne": "Job cancelled: 1 run",
       "cancelledAtAgent": "Job cancelled: {count} runs, {agent} of them already with the agent",
       "cancelledAtAgentOne": "Job cancelled: 1 run, already with the agent",
       "cancelledAtAgentHint": "The agent may still run what it already has; its result then replaces the cancelled state.",
       "delete": "Delete",
-      "confirmDelete": "Delete this job permanently?",
+      "confirmDelete": "Delete the job {name} permanently?",
       "retry": "Retry",
       "retryFailed": "The retry failed.",
-      "exitCode": "Exit code"
+      "exitCode": "Exit code",
+      "confirmCancelBody": "Runs the agent has not fetched yet are cancelled. Runs it already has - waiting on the agent or running - are marked cancelled, but the server cannot stop them: the agent may still run them, and its result then replaces the cancelled state."
     },
     "forNodeTitle": "Jobs on",
     "forNodeHint": "State and result are this node's own run of each job.",
@@ -2894,8 +2896,8 @@
     "window": "Failed jobs, remediations and alert deliveries of the last 7 days. A failed job is one entry per node and job type and drops out once a later run of it succeeds on that node.",
     "approve": "Approve",
     "reject": "Reject",
-    "approveConfirm": "Approve the agent {agent}? It becomes a managed node and gets the agent key.",
-    "rejectConfirm": "Reject the agent {agent}? It is not added; it can register again later.",
+    "approveConfirm": "Approve the agent {agent}?",
+    "rejectConfirm": "Reject the agent {agent}?",
     "agentVersion": "agent {version}",
     "status": {
       "waitingApproval": "Waiting for approval",
@@ -2958,7 +2960,9 @@
       "findingsOpen": "{count} open",
       "offlineNodes": "{count} without contact for over an hour",
       "scanned": "States, not tasks: they clear when the nodes are fixed. Vulnerabilities from the scan of {time}."
-    }
+    },
+    "approveConfirmBody": "It becomes a managed node and gets the agent key.",
+    "rejectConfirmBody": "It is not added; it can register again later."
   },
   "jobDetail": {
     "showRaw": "Show raw",
@@ -3153,7 +3157,7 @@
   "retentionPage": {
     "activate": "Activate retention",
     "activationRequired": "Upgrade protection: existing database policies are unchanged. Review these settings and activate them explicitly.",
-    "activateConfirm": "Activate retention for {name} ({days} days)? This replaces existing database policies. Older data may be permanently deleted by the next run.",
+    "activateConfirm": "Activate retention for {name} ({days} days)?",
     "title": "Retention & Data Lifecycle",
     "subtitle": "How long time-series data is kept and when it is compressed",
     "keepHelp": "older data is deleted daily, a whole day (chunk) at a time",
@@ -3164,8 +3168,8 @@
     "legalHoldOff": "Legal hold off",
     "saving": "Saving...",
     "saved": "{name}: settings applied",
-    "releaseHoldConfirm": "Release the legal hold for {name}? Data older than {days} days will be deleted with the next daily run.",
-    "shortenConfirm": "Keep {name} for only {days} days? Older data will be deleted with the next daily run and cannot be restored.",
+    "releaseHoldConfirm": "Release the legal hold for {name}?",
+    "shortenConfirm": "Keep {name} for only {days} days?",
     "notApplied": "Not applied: {table} is not a TimescaleDB hypertable.",
     "holdActive": "Legal hold: no data is deleted.",
     "jobLine": "{type} (job {id}): next run {next}, {last}",
@@ -3221,7 +3225,11 @@
         "title": "Windows Event Log",
         "description": "Errors, warnings and selected events of the Windows nodes' System, Application and Security logs - Events page"
       }
-    }
+    },
+    "activateConfirmBody": "This replaces existing database policies. Older data may be permanently deleted by the next run.",
+    "shortenConfirmBody": "Older data will be deleted with the next daily run and cannot be restored.",
+    "releaseHoldConfirmBody": "Data older than {days} days will be deleted with the next daily run.",
+    "releaseHold": "Release hold"
   },
   "monitoringProfiles": {
     "networkConnections": "Network connections (connect/close)",
@@ -3245,8 +3253,8 @@
     "description": "Which sensors run on which nodes, and how often they report.",
     "newProfile": "New profile",
     "editProfile": "Edit profile",
-    "confirmDelete": "Delete this profile?",
-    "confirmUnassign": "Remove this assignment?",
+    "confirmDelete": "Delete the monitoring profile {name}?",
+    "confirmUnassign": "Remove the profile {profile} from {target}?",
     "tabs": {
       "profiles": "Profiles",
       "assignments": "Assignments"
@@ -3817,7 +3825,7 @@
       "renameFollows": "The rules of {count} dynamic groups follow the new name.",
       "usage": "{nodes} nodes, {groups} dynamic groups, {jobs} jobs",
       "confirmDelete": "Delete the tag {name}?",
-      "confirmDeleteUsed": "Delete the tag {name}? It is used by {usage}. The nodes lose the tag, and dynamic groups that test it lose those members on their next evaluation.",
+      "confirmDeleteUsed": "It is used by {usage}. The nodes lose the tag, and dynamic groups that test it lose those members on their next evaluation.",
       "search": "Search tags",
       "noMatch": "No tag matches the search."
     },
@@ -3928,7 +3936,6 @@
     "submitOne": "Add {count} device",
     "failed": "Error: {error}",
     "unknownError": "Unknown error",
-    "networkError": "Network error: {error}",
     "selected": "selected"
   },
   "deploymentsPage": {
@@ -3989,7 +3996,7 @@
     }
   },
   "deploymentDetail": {
-    "deleteConfirm": "Really delete this deployment?",
+    "deleteConfirm": "Delete the deployment {name}?",
     "notFound": "Deployment not found",
     "pause": "Pause",
     "resume": "Resume",
@@ -4029,7 +4036,7 @@
     "description": "Create profiles and assign them to groups",
     "fillAllFields": "Please fill in all fields.",
     "jobsCreated": "{count} jobs created.",
-    "deleteConfirm": "Really delete this assignment?",
+    "deleteConfirm": "Delete the assignment of {config} to {group}?",
     "tabAssignments": "Assignments",
     "tabProfiles": "Profiles",
     "newAssignment": "New assignment",
@@ -4129,8 +4136,8 @@
   },
   "alertsPage": {
     "title": "Alerts",
-    "deleteChannelConfirm": "Delete this channel?",
-    "deleteRuleConfirm": "Delete this rule?",
+    "deleteChannelConfirm": "Delete the channel {name}?",
+    "deleteRuleConfirm": "Delete the alert rule {name}?",
     "testSent": "Test message sent.",
     "testFailed": "The test message could not be sent.",
     "channels": "Channels",
@@ -5365,8 +5372,8 @@
     "title": "Software metering and licences",
     "description": "What is installed and used, the licences you own and where to save.",
     "loadError": "Could not load the metering overview.",
-    "confirmDeleteCatalog": "Delete this catalog entry with its licences and rules?",
-    "confirmDeleteLicense": "Delete this licence?",
+    "confirmDeleteCatalog": "Delete the catalog entry {name} with its licences and rules?",
+    "confirmDeleteLicense": "Delete the licence for {name}?",
     "discovered": "{count} new applications added to the catalog.",
     "tabs": {
       "dashboard": "Overview",
@@ -5983,10 +5990,10 @@
     "title": "Content lifecycle",
     "never": "never",
     "repoGeneric": "Generic",
-    "confirmDeleteRepo": "Delete this repository with all its content?",
-    "confirmDeleteSnapshot": "Delete this snapshot?",
-    "confirmRollback": "Roll back to the previous snapshot?",
-    "confirmDeletePolicy": "Delete this policy?",
+    "confirmDeleteRepo": "Delete the repository {name} with all its content?",
+    "confirmDeleteSnapshot": "Delete the snapshot {name}?",
+    "confirmRollback": "Roll {name} back to the previous snapshot?",
+    "confirmDeletePolicy": "Delete the policy {name}?",
     "tabs": {
       "pipeline": "Pipeline",
       "repositories": "Repositories",
@@ -6066,10 +6073,10 @@
     "createConfig": "Create configuration",
     "createAssignment": "Create assignment",
     "loadError": "Could not load the SQL Server data.",
-    "confirmDeleteConfig": "Delete this SQL Server configuration?",
+    "confirmDeleteConfig": "Delete the SQL Server configuration {name}?",
     "deleteError": "Could not delete it.",
     "assignError": "Could not create the assignment.",
-    "confirmDeleteAssignment": "Delete this assignment?",
+    "confirmDeleteAssignment": "Delete the assignment of {config} to {group}?",
     "reconciled": "Checked again: {count} jobs created.",
     "reconcileError": "The check could not start.",
     "newConfig": "New configuration",
@@ -6159,7 +6166,7 @@
       "approveFailed": "Could not approve it.",
       "blockFailed": "Could not block it.",
       "addFailed": "Could not add the update.",
-      "confirmPatchAll": "Create update jobs for all outdated instances?",
+      "confirmPatchAll": "Create update jobs for all {count} outdated instances?",
       "patchJobs": "{count} update jobs created.",
       "patchFailed": "Could not create the update jobs.",
       "catalog": "Cumulative updates",
@@ -6172,7 +6179,8 @@
       "ringPilot": "Pilot",
       "ringAll": "All",
       "block": "Block",
-      "outdatedInstances": "Outdated instances"
+      "outdatedInstances": "Outdated instances",
+      "blockTitle": "Block SQL Server {version} CU{cu}?"
     }
   },
   "maintenancePage": {
@@ -6298,9 +6306,9 @@
     "setupFailed": "Setup failed: {error}",
     "nfsRequired": "Server path and mount target are required",
     "mountFailed": "Mount failed: {error}",
-    "unmountConfirm": "Unmount {target}?",
+    "unmountConfirm": "Unmount the NFS share {target}?",
     "unmountFailed": "Unmount failed: {error}",
-    "deleteConfirm": "Delete image \"{name}\"?",
+    "deleteConfirm": "Delete the image \"{name}\"?",
     "deleteFailed": "Failed to delete",
     "scan": "Scan",
     "isoHint": "ISOs should be on an NFS share mounted to this path. Detected ISOs will be shown below.",
@@ -6325,7 +6333,8 @@
     "mountTarget": "Mount Target",
     "addToFstab": "Add to {file} (persistent across reboots)",
     "mount": "Mount",
-    "noIsosDefault": "No ISO files found in the configured ISO folder"
+    "noIsosDefault": "No ISO files found in the configured ISO folder",
+    "unmount": "Unmount"
   },
   "patchDeploymentDetail": {
     "notFound": "Deployment not found.",
@@ -6543,7 +6552,7 @@
     "cacheFile": "Cache file",
     "uploadFailed": "Upload failed: {error}",
     "cacheFailed": "Caching failed: {error}",
-    "deleteConfirm": "Delete {name}?",
+    "deleteConfirm": "Delete the file {name}?",
     "deleteFailed": "The file could not be deleted."
   },
   "timeline": {
@@ -6602,9 +6611,9 @@
     }
   },
   "serviceDetail": {
-    "confirmRemoveNode": "Remove this node from the service?",
+    "confirmRemoveNode": "Remove {node} from the service {name}?",
     "removeNodeFailed": "Could not remove the node.",
-    "confirmDelete": "Delete this service? This cannot be undone.",
+    "confirmDelete": "Delete the service {name}?",
     "deleteFailed": "Could not delete the service.",
     "noNodesToReconcile": "No nodes are assigned to this service.",
     "reconcileStarted": "Reconciliation started - jobs created: {count}",
@@ -6650,7 +6659,8 @@
       "healthy": "Healthy",
       "unhealthy": "Unhealthy",
       "unknown": "Unknown"
-    }
+    },
+    "confirmDeleteBody": "This cannot be undone."
   },
   "backupAmpel": {
     "title": "Backup traffic light",
@@ -7232,7 +7242,7 @@
     "deactivate": "Switch off",
     "editNamed": "Edit {name}",
     "deleteNamed": "Delete {name}",
-    "confirmDelete": "Delete the mitigation \"{name}\"? Its CVEs are open again on the nodes it covered.",
+    "confirmDelete": "Delete the mitigation \"{name}\"?",
     "fromMicrosoft": "Microsoft (Exchange Emergency Mitigation)",
     "fromAdmin": "Defined by {name}",
     "source": "Source",
@@ -7264,7 +7274,8 @@
     "actionValue": "Action value",
     "conditions": "Conditions",
     "conditionsHint": "One per line: input and pattern, \"!\" before the input for a negated condition. The rule's precondition counts too.",
-    "note": "Note"
+    "note": "Note",
+    "confirmDeleteBody": "Its CVEs are open again on the nodes it covered."
   },
   "autoFixSkip": {
     "noNewer": "winget offers nothing newer than {version}",
@@ -7587,7 +7598,7 @@
     "pushJobs": "Client push jobs",
     "trustHostKey": "Approve SSH host key",
     "retryNow": "Retry now",
-    "confirmFingerprint": "Compare this fingerprint with the target through a trusted channel, then type it exactly to approve:",
+    "confirmFingerprint": "Compare this fingerprint with the target through a trusted channel, then type it exactly below to approve:",
     "settingsTitle": "Discovery settings",
     "settingsDescription": "AD, passive neighbors, active probes and optional client push.",
     "credentials": "Credentials",
@@ -7627,7 +7638,9 @@
     "active": "Active subnet probe",
     "activeNote": "Off by default. Only private IPv4 subnets up to /24; at most ten targets per second.",
     "clientPush": "Client push",
-    "pushNote": "Off by default. Requires nodes:push; SSH host keys need explicit approval. Retries hourly for seven days."
+    "pushNote": "Off by default. Requires nodes:push; SSH host keys need explicit approval. Retries hourly for seven days.",
+    "trustHostKeyTitle": "Approve the SSH host key of {host}?",
+    "fingerprint": "Fingerprint"
   },
   "enrollment": {
     "title": "Enrollment tokens",

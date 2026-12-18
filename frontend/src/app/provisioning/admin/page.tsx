@@ -2,6 +2,8 @@
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 
 import { useState, useEffect } from "react";
 import {
@@ -62,7 +64,7 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
   const result = await apiClient.request<T>(endpoint, { ...options, showErrorToast: false, headers: { "Content-Type": "application/json", ...options?.headers } });
   const res = result.data;
   if (!res) {
-    throw new Error('API request failed');
+    throw new Error(result.error || 'API request failed');
   }
   return res;
 }
@@ -274,6 +276,8 @@ function ImageModal({
 // ============================================
 export default function ProvisioningAdminPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
+  const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
   const [activeTab, setActiveTab] = useTabParam<"isos" | "images" | "templates" | "nfs">("isos", ["isos", "images", "templates", "nfs"]);
   const [images, setImages] = useState<ProvisioningImage[]>([]);
   const [templates, setTemplates] = useState<ProvisioningTemplate[]>([]);
@@ -317,7 +321,7 @@ export default function ProvisioningAdminPage() {
       setIsoPath(data.iso_path);
     } catch (err) {
       console.error(err);
-      alert(t("provisioningAdminPage.scanFailed"));
+      toast.error(t("provisioningAdminPage.scanFailed"), { description: reason(err) });
     } finally {
       setIsoLoading(false);
     }
@@ -336,7 +340,7 @@ export default function ProvisioningAdminPage() {
       await loadData();
     } catch (err) {
       setSetupStatus({ ...setupStatus, [iso.path]: "error" });
-      alert(t("provisioningAdminPage.setupFailed", { error: String(err) }));
+      toast.error(t("provisioningAdminPage.setupFailed", { error: reason(err) }));
     }
   };
 
@@ -355,7 +359,7 @@ export default function ProvisioningAdminPage() {
 
   const handleMountNfs = async () => {
     if (!newNfs.server_path || !newNfs.mount_target) {
-      alert(t("provisioningAdminPage.nfsRequired"));
+      toast.error(t("provisioningAdminPage.nfsRequired"));
       return;
     }
     try {
@@ -367,19 +371,20 @@ export default function ProvisioningAdminPage() {
       setNewNfs({ server_path: "", mount_target: mountBase, add_to_fstab: true });
       await loadNfsMounts();
     } catch (err) {
-      alert(t("provisioningAdminPage.mountFailed", { error: String(err) }));
+      toast.error(t("provisioningAdminPage.mountFailed", { error: reason(err) }));
     }
   };
 
   const handleUnmountNfs = async (target: string) => {
-    if (!confirm(t("provisioningAdminPage.unmountConfirm", { target }))) return;
+    if (!(await confirm({ title: t("provisioningAdminPage.unmountConfirm", { target }), confirmLabel: t("provisioningAdminPage.unmount"),
+      tone: "danger", testId: "nfs-unmount-confirm" }))) return;
     try {
       await fetchApi(`/provisioning/iso/nfs/unmount?target=${encodeURIComponent(target)}`, {
         method: "POST",
       });
       await loadNfsMounts();
     } catch (err) {
-      alert(t("provisioningAdminPage.unmountFailed", { error: String(err) }));
+      toast.error(t("provisioningAdminPage.unmountFailed", { error: reason(err) }));
     }
   };
 
@@ -396,17 +401,19 @@ export default function ProvisioningAdminPage() {
   }, []);
 
   const handleDeleteImage = async (id: string, name: string) => {
-    if (!confirm(t("provisioningAdminPage.deleteConfirm", { name }))) return;
+    if (!(await confirm({ title: t("provisioningAdminPage.deleteConfirm", { name }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "image-delete-confirm" }))) return;
     try {
       await fetchApi(`/provisioning/images/${id}`, { method: "DELETE" });
       loadData();
     } catch (err) {
-      alert(t("provisioningAdminPage.deleteFailed"));
+      toast.error(t("provisioningAdminPage.deleteFailed"), { description: reason(err) });
     }
   };
 
   return (
     <div className="min-h-screen bg-zinc-950 text-white">
+      {dialog}
       <div className="max-w-6xl mx-auto p-6">
         {/* Header */}
         <div className="mb-6">

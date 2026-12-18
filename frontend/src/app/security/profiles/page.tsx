@@ -4,6 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { useCallback, useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { AlertTriangle, Plus, Edit, Trash2, Shield, Link2, Monitor, Users } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,7 @@ export default function MonitoringProfilesPage() {
   const [form, setForm] = useState({ name: "", description: "", sensors: {} as Record<string, boolean>, include_paths: "", exclude_paths: "", performance_seconds: "" });
   const { token } = useAuth();
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [fleetDefaults, setFleetDefaults] = useState<Record<string, boolean> | null>(null);
   const [fleetPerf, setFleetPerf] = useState<number | null>(null);
   const [fleetPerfInput, setFleetPerfInput] = useState("");
@@ -173,8 +175,9 @@ export default function MonitoringProfilesPage() {
     fetchAll();
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm(t("monitoringProfiles.confirmDelete"))) return;
+  async function handleDelete(id: string, name: string) {
+    if (!(await confirm({ title: t("monitoringProfiles.confirmDelete", { name }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "profile-delete-confirm" }))) return;
     await apiClient.delete(`/monitoring/profiles/${id}`);
     fetchAll();
   }
@@ -194,8 +197,9 @@ export default function MonitoringProfilesPage() {
     fetchAll();
   }
 
-  async function handleUnassign(id: string) {
-    if (!confirm(t("monitoringProfiles.confirmUnassign"))) return;
+  async function handleUnassign(id: string, profile: string, target: string) {
+    if (!(await confirm({ title: t("monitoringProfiles.confirmUnassign", { profile, target }), confirmLabel: t("common.remove"),
+      tone: "danger", testId: "profile-unassign-confirm" }))) return;
     await apiClient.delete(`/monitoring/assignments/${id}`);
     fetchAll();
   }
@@ -235,6 +239,7 @@ export default function MonitoringProfilesPage() {
 
   return (
     <div className="p-6 space-y-8">
+      {dialog}
       <PageHeader title={t("monitoringProfiles.title")} description={t("monitoringProfiles.description")}
         actions={<Button size="sm" variant="outline" onClick={openCreate}><Plus aria-hidden="true" />{t("monitoringProfiles.newProfile")}</Button>} />
 
@@ -415,7 +420,7 @@ export default function MonitoringProfilesPage() {
                             <Link2 aria-hidden="true" />{t("monitoringProfiles.assign")}
                           </Button>
                           <Button size="sm" variant="ghost" onClick={() => openEdit(p)} aria-label={t("monitoringProfiles.editNamed", { name: p.name })}><Edit aria-hidden="true" /></Button>
-                          <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleDelete(p.id)} aria-label={t("monitoringProfiles.deleteNamed", { name: p.name })}><Trash2 aria-hidden="true" /></Button>
+                          <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleDelete(p.id, p.name)} aria-label={t("monitoringProfiles.deleteNamed", { name: p.name })}><Trash2 aria-hidden="true" /></Button>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -454,7 +459,7 @@ export default function MonitoringProfilesPage() {
                     : <span className="text-muted-foreground">{a.status}</span>}</TableCell>
                   <TableCell>{formatLocalDate(a.created_at)}</TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleUnassign(a.id)}
+                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleUnassign(a.id, a.profile_name || a.profile_id.slice(0, 8), getTargetName(a.target_type, a.target_id))}
                       aria-label={t("monitoringProfiles.unassignNamed", { name: getTargetName(a.target_type, a.target_id) })}><Trash2 aria-hidden="true" /></Button>
                   </TableCell>
                 </TableRow>

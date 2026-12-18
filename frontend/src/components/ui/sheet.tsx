@@ -58,8 +58,9 @@ const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
 >(({ side = "right", className, children, ...props }, ref) => (
+  // the content inside its overlay - one portal, the overlay never on top of it (see DialogContent)
   <SheetPortal>
-    <SheetOverlay />
+    <SheetOverlay>
     <SheetPrimitive.Content
       ref={ref}
       className={cn(sheetVariants({ side }), className)}
@@ -71,6 +72,7 @@ const SheetContent = React.forwardRef<
         <span className="sr-only"><CloseLabel /></span>
       </SheetPrimitive.Close>
     </SheetPrimitive.Content>
+    </SheetOverlay>
   </SheetPortal>
 ))
 SheetContent.displayName = SheetPrimitive.Content.displayName

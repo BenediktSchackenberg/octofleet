@@ -14,6 +14,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { copyText } from "@/lib/clipboard";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 import { formatNumber } from "@/lib/format";
 
 
@@ -43,6 +45,7 @@ interface RepoStats {
 export default function RepoPage() {
   const { hasPermission } = useAuth();
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const canWrite = hasPermission("packages:write");
   const [files, setFiles] = useState<RepoFile[]>([]);
   const [stats, setStats] = useState<RepoStats | null>(null);
@@ -118,7 +121,7 @@ export default function RepoPage() {
       fetchStats();
       form.reset();
     } catch (err) {
-      alert(t('repoPage.uploadFailed', { error: err instanceof Error ? err.message : t('packagesPage.unknownError') }));
+      toast.error(t('repoPage.uploadFailed', { error: err instanceof Error ? err.message : t('packagesPage.unknownError') }));
     } finally {
       setUploading(false);
     }
@@ -138,10 +141,10 @@ export default function RepoPage() {
     };
     
     try {
-      const res = await apiClient.post(`/repo/cache`, data, { showErrorToast: false });
+      const res = await apiClient.richPost(`/repo/cache`, data, { showErrorToast: false });
       
-      if (!res) {
-        throw new Error(t('packagesPage.unknownError'));
+      if (!res.ok) {
+        throw new Error(res.error || t('packagesPage.unknownError'));
       }
       
       setShowCacheModal(false);
@@ -149,23 +152,22 @@ export default function RepoPage() {
       fetchStats();
       form.reset();
     } catch (err) {
-      alert(t('repoPage.cacheFailed', { error: err instanceof Error ? err.message : t('packagesPage.unknownError') }));
+      toast.error(t('repoPage.cacheFailed', { error: err instanceof Error ? err.message : t('packagesPage.unknownError') }));
     } finally {
       setUploading(false);
     }
   };
 
   const handleDelete = async (id: string, filename: string) => {
-    if (!confirm(t('repoPage.deleteConfirm', { name: filename }))) return;
+    if (!(await confirm({ title: t('repoPage.deleteConfirm', { name: filename }), confirmLabel: t('common.delete'),
+      tone: 'danger', testId: 'repo-delete-confirm' }))) return;
     
-    try {
-      const res = await apiClient.delete(`/repo/files/${id}`, { showErrorToast: false });
-      if (res) {
-        fetchFiles();
-        fetchStats();
-      }
-    } catch (err) {
-      alert(t('repoPage.deleteFailed'));
+    const res = await apiClient.request(`/repo/files/${id}`, { method: 'DELETE', showErrorToast: false });
+    if (res.ok) {
+      fetchFiles();
+      fetchStats();
+    } else {
+      toast.error(t('repoPage.deleteFailed'), { description: res.error ?? undefined });
     }
   };
 
@@ -181,6 +183,7 @@ export default function RepoPage() {
 
   return (
     <div className="p-6">
+      {dialog}
       <div className="max-w-7xl">
         <PageHeader
           title={t("repoPage.title")}

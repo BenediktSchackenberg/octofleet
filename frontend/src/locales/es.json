@@ -30,7 +30,8 @@
     "error": "Error",
     "success": "Éxito",
     "warning": "Advertencia",
-    "info": "Información"
+    "info": "Información",
+    "remove": "Quitar"
   },
   "account": {
     "changePassword": "Cambiar contraseña",
@@ -696,7 +697,6 @@
     "registered": "Registrado {time}",
     "approve": "Aprobar",
     "reject": "Rechazar",
-    "rejectConfirm": "¿Rechazar realmente este nodo?",
     "listView": "Vista de lista",
     "gridView": "Vista de cuadrícula",
     "onlyProblems": "Solo problemas ({count})",
@@ -902,7 +902,7 @@
     "title": "Usuarios",
     "createUser": "Crear usuario",
     "editUser": "Editar usuario",
-    "deleteUser": "Eliminar usuario",
+    "deleteUser": "Eliminar {name}",
     "username": "Usuario",
     "displayName": "Nombre para mostrar",
     "email": "Correo electrónico",
@@ -910,7 +910,7 @@
     "assignRole": "Asignar rol",
     "removeRole": "Quitar rol",
     "noUsers": "No se encontraron usuarios",
-    "deleteConfirm": "¿Seguro que deseas eliminar este usuario?",
+    "deleteConfirm": "¿Eliminar el usuario {name}?",
     "pageTitle": "Gestión de accesos",
     "pageSubtitle": "Usuarios, roles y permisos, registro de auditoría",
     "userCreated": "Usuario creado",
@@ -942,7 +942,7 @@
       "roleCreated": "Rol creado",
       "roleUpdated": "Rol actualizado",
       "roleDeleted": "Rol eliminado",
-      "deleteConfirm": "¿Eliminar este rol?",
+      "deleteConfirm": "¿Eliminar el rol {name}?",
       "deleteRole": "Eliminar rol",
       "countOne": "{count} rol",
       "count": "{count} roles",
@@ -969,7 +969,7 @@
     "subtitle": "Gestiona los tokens de acceso a la API",
     "createFailed": "No se pudo crear la clave API.",
     "createFailedConsole": "No se pudo crear la clave API. Consulta la consola para ver los detalles.",
-    "revokeConfirm": "¿Revocar esta clave API?",
+    "revokeConfirm": "¿Revocar la clave API {name}?",
     "saveNowTitle": "¡Guarda tu clave API ahora!",
     "saveNowHint": "Esta clave solo se muestra una vez. Cópiala ahora y guárdala de forma segura.",
     "savedConfirm": "He guardado esta clave",
@@ -1087,12 +1087,13 @@
       "verify": "Verificar (50 al azar)",
       "fullScan": "Escaneo completo sin caché",
       "clear": "Vaciar caché",
-      "confirmClear": "¿Vaciar la caché de OSV? El próximo escaneo descargará de nuevo todos los avisos.",
+      "confirmClear": "¿Vaciar la caché de OSV?",
       "cleared": "{count} avisos eliminados de la caché",
       "verified": "{checked} verificados, {changed} corregidos",
       "verifyResult": "Última verificación: {checked} verificados, {same} sin cambios, {changed} corregidos, {failed} no accesibles",
       "error": "La acción de caché ha fallado",
-      "lastRebuilt": "Última reconstrucción"
+      "lastRebuilt": "Última reconstrucción",
+      "confirmClearBody": "El próximo escaneo descargará de nuevo todos los avisos."
     },
     "osvColumn": "Avisos OSV",
     "osvCounts": "{downloaded} descargados · {cached} de la caché",
@@ -2805,17 +2806,18 @@
     },
     "detail": {
       "cancel": "Cancelar trabajo",
-      "confirmCancel": "¿Cancelar este trabajo? Las ejecuciones que el agente aún no ha recogido se cancelan. Las que ya tiene - en espera en el agente o en curso - se marcan como canceladas, pero el servidor no puede detenerlas: el agente aún puede ejecutarlas y su resultado sustituye entonces la cancelación.",
+      "confirmCancel": "¿Cancelar el trabajo {name}?",
       "cancelled": "Trabajo cancelado: {count} ejecuciones",
       "cancelledOne": "Trabajo cancelado: 1 ejecución",
       "cancelledAtAgent": "Trabajo cancelado: {count} ejecuciones, {agent} de ellas ya en el agente",
       "cancelledAtAgentOne": "Trabajo cancelado: 1 ejecución, ya en el agente",
       "cancelledAtAgentHint": "El agente aún puede ejecutar lo que ya tiene; su resultado sustituye entonces la cancelación.",
       "delete": "Eliminar",
-      "confirmDelete": "¿Eliminar este trabajo definitivamente?",
+      "confirmDelete": "¿Eliminar el trabajo {name} definitivamente?",
       "retry": "Reintentar",
       "retryFailed": "No se pudo reintentar.",
-      "exitCode": "Código de salida"
+      "exitCode": "Código de salida",
+      "confirmCancelBody": "Las ejecuciones que el agente aún no ha recogido se cancelan. Las que ya tiene - en espera en el agente o en curso - se marcan como canceladas, pero el servidor no puede detenerlas: el agente aún puede ejecutarlas y su resultado sustituye entonces la cancelación."
     },
     "forNodeTitle": "Trabajos en",
     "forNodeHint": "El estado y el resultado son la ejecución de cada trabajo en este nodo.",
@@ -2894,8 +2896,8 @@
     "window": "Trabajos, remediaciones y envíos de alertas fallidos de los últimos 7 días. Un trabajo fallido es una entrada por nodo y tipo de trabajo y desaparece cuando una ejecución posterior tiene éxito en ese nodo.",
     "approve": "Aprobar",
     "reject": "Rechazar",
-    "approveConfirm": "¿Aprobar el agente {agent}? Pasa a ser un nodo gestionado y recibe la clave del agente.",
-    "rejectConfirm": "¿Rechazar el agente {agent}? No se añade; puede registrarse de nuevo más tarde.",
+    "approveConfirm": "¿Aprobar el agente {agent}?",
+    "rejectConfirm": "¿Rechazar el agente {agent}?",
     "agentVersion": "agente {version}",
     "status": {
       "waitingApproval": "Esperando aprobación",
@@ -2958,7 +2960,9 @@
       "findingsOpen": "{count} abiertos",
       "offlineNodes": "{count} sin contacto desde hace más de una hora",
       "scanned": "Estados, no tareas: desaparecen cuando se corrigen los nodos. Vulnerabilidades del análisis del {time}."
-    }
+    },
+    "approveConfirmBody": "Pasa a ser un nodo gestionado y recibe la clave del agente.",
+    "rejectConfirmBody": "No se añade; puede registrarse de nuevo más tarde."
   },
   "jobDetail": {
     "showRaw": "Mostrar sin formato",
@@ -3153,7 +3157,7 @@
   "retentionPage": {
     "activate": "Activar retención",
     "activationRequired": "Protección de actualización: las políticas existentes no cambian. Revisa estos ajustes y actívalos explícitamente.",
-    "activateConfirm": "¿Activar retención para {name} ({days} días)? Esto reemplaza las políticas existentes. Los datos antiguos podrían eliminarse permanentemente en la próxima ejecución.",
+    "activateConfirm": "¿Activar retención para {name} ({days} días)?",
     "title": "Retención y ciclo de vida de datos",
     "subtitle": "Cuánto tiempo se conservan los datos de series temporales y cuándo se comprimen",
     "keepHelp": "los datos más antiguos se eliminan a diario, un día completo (chunk) cada vez",
@@ -3164,8 +3168,8 @@
     "legalHoldOff": "Retención legal inactiva",
     "saving": "Guardando...",
     "saved": "{name}: configuración aplicada",
-    "releaseHoldConfirm": "¿Quitar la retención legal de {name}? Los datos con más de {days} días se eliminarán en la próxima ejecución diaria.",
-    "shortenConfirm": "¿Conservar {name} solo {days} días? Los datos más antiguos se eliminarán en la próxima ejecución diaria y no se pueden recuperar.",
+    "releaseHoldConfirm": "¿Quitar la retención legal de {name}?",
+    "shortenConfirm": "¿Conservar {name} solo {days} días?",
     "notApplied": "No aplicado: {table} no es una hypertable de TimescaleDB.",
     "holdActive": "Retención legal: no se elimina ningún dato.",
     "jobLine": "{type} (tarea {id}): próxima ejecución {next}, {last}",
@@ -3221,7 +3225,11 @@
         "title": "Registro de eventos de Windows",
         "description": "Errores, advertencias y eventos seleccionados de los registros Sistema, Aplicación y Seguridad de los nodos Windows - página Eventos"
       }
-    }
+    },
+    "activateConfirmBody": "Esto reemplaza las políticas existentes. Los datos antiguos podrían eliminarse permanentemente en la próxima ejecución.",
+    "shortenConfirmBody": "Los datos más antiguos se eliminarán en la próxima ejecución diaria y no se pueden recuperar.",
+    "releaseHoldConfirmBody": "Los datos con más de {days} días se eliminarán en la próxima ejecución diaria.",
+    "releaseHold": "Quitar retención legal"
   },
   "monitoringProfiles": {
     "networkConnections": "Conexiones de red (apertura/cierre)",
@@ -3245,8 +3253,8 @@
     "description": "Qué sensores se ejecutan en qué nodos y con qué frecuencia informan.",
     "newProfile": "Nuevo perfil",
     "editProfile": "Editar perfil",
-    "confirmDelete": "¿Eliminar este perfil?",
-    "confirmUnassign": "¿Quitar esta asignación?",
+    "confirmDelete": "¿Eliminar el perfil de supervisión {name}?",
+    "confirmUnassign": "¿Quitar el perfil {profile} de {target}?",
     "tabs": {
       "profiles": "Perfiles",
       "assignments": "Asignaciones"
@@ -3817,7 +3825,7 @@
       "renameFollows": "Las reglas de {count} grupos dinámicos siguen el nuevo nombre.",
       "usage": "{nodes} nodos, {groups} grupos dinámicos, {jobs} trabajos",
       "confirmDelete": "¿Eliminar la etiqueta {name}?",
-      "confirmDeleteUsed": "¿Eliminar la etiqueta {name}? La usan {usage}. Los nodos pierden la etiqueta y los grupos dinámicos que la comprueban pierden esos miembros en su próxima evaluación.",
+      "confirmDeleteUsed": "La usan {usage}. Los nodos pierden la etiqueta y los grupos dinámicos que la comprueban pierden esos miembros en su próxima evaluación.",
       "search": "Buscar etiquetas",
       "noMatch": "Ninguna etiqueta coincide con la búsqueda."
     },
@@ -3928,7 +3936,6 @@
     "submitOne": "Añadir {count} dispositivo",
     "failed": "Error: {error}",
     "unknownError": "Error desconocido",
-    "networkError": "Error de red: {error}",
     "selected": "seleccionado"
   },
   "deploymentsPage": {
@@ -3989,7 +3996,7 @@
     }
   },
   "deploymentDetail": {
-    "deleteConfirm": "¿Seguro que desea eliminar este despliegue?",
+    "deleteConfirm": "¿Eliminar el despliegue {name}?",
     "notFound": "No se encontró el despliegue",
     "pause": "Pausar",
     "resume": "Reanudar",
@@ -4029,7 +4036,7 @@
     "description": "Cree perfiles y asígnelos a grupos",
     "fillAllFields": "Rellene todos los campos.",
     "jobsCreated": "Se crearon {count} trabajos.",
-    "deleteConfirm": "¿Seguro que desea eliminar esta asignación?",
+    "deleteConfirm": "¿Eliminar la asignación de {config} a {group}?",
     "tabAssignments": "Asignaciones",
     "tabProfiles": "Perfiles",
     "newAssignment": "Nueva asignación",
@@ -4129,8 +4136,8 @@
   },
   "alertsPage": {
     "title": "Alertas",
-    "deleteChannelConfirm": "¿Eliminar este canal?",
-    "deleteRuleConfirm": "¿Eliminar esta regla?",
+    "deleteChannelConfirm": "¿Eliminar el canal {name}?",
+    "deleteRuleConfirm": "¿Eliminar la regla de alerta {name}?",
     "testSent": "Mensaje de prueba enviado.",
     "testFailed": "No se pudo enviar el mensaje de prueba.",
     "channels": "Canales",
@@ -5365,8 +5372,8 @@
     "title": "Uso de software y licencias",
     "description": "Qué está instalado y se usa, qué licencias tienes y dónde ahorrar.",
     "loadError": "No se pudo cargar el resumen.",
-    "confirmDeleteCatalog": "¿Eliminar esta entrada del catálogo con sus licencias y reglas?",
-    "confirmDeleteLicense": "¿Eliminar esta licencia?",
+    "confirmDeleteCatalog": "¿Eliminar la entrada del catálogo {name} con sus licencias y reglas?",
+    "confirmDeleteLicense": "¿Eliminar la licencia de {name}?",
     "discovered": "{count} aplicaciones nuevas añadidas al catálogo.",
     "tabs": {
       "dashboard": "Resumen",
@@ -5984,10 +5991,10 @@
     "title": "Ciclo de vida del contenido",
     "never": "nunca",
     "repoGeneric": "Genérico",
-    "confirmDeleteRepo": "¿Eliminar este repositorio con todo su contenido?",
-    "confirmDeleteSnapshot": "¿Eliminar esta instantánea?",
-    "confirmRollback": "¿Volver a la instantánea anterior?",
-    "confirmDeletePolicy": "¿Eliminar esta directiva?",
+    "confirmDeleteRepo": "¿Eliminar el repositorio {name} con todo su contenido?",
+    "confirmDeleteSnapshot": "¿Eliminar la instantánea {name}?",
+    "confirmRollback": "¿Volver {name} a la instantánea anterior?",
+    "confirmDeletePolicy": "¿Eliminar la directiva {name}?",
     "tabs": {
       "pipeline": "Entornos",
       "repositories": "Repositorios",
@@ -6067,10 +6074,10 @@
     "createConfig": "Crear configuración",
     "createAssignment": "Crear asignación",
     "loadError": "No se pudieron cargar los datos de SQL Server.",
-    "confirmDeleteConfig": "¿Eliminar esta configuración de SQL Server?",
+    "confirmDeleteConfig": "¿Eliminar la configuración de SQL Server {name}?",
     "deleteError": "No se pudo eliminar.",
     "assignError": "No se pudo crear la asignación.",
-    "confirmDeleteAssignment": "¿Eliminar esta asignación?",
+    "confirmDeleteAssignment": "¿Eliminar la asignación de {config} a {group}?",
     "reconciled": "Comprobado de nuevo: {count} trabajos creados.",
     "reconcileError": "No se pudo iniciar la comprobación.",
     "newConfig": "Nueva configuración",
@@ -6159,7 +6166,7 @@
       "approveFailed": "No se pudo aprobar.",
       "blockFailed": "No se pudo bloquear.",
       "addFailed": "No se pudo añadir la actualización.",
-      "confirmPatchAll": "¿Crear trabajos de actualización para todas las instancias desactualizadas?",
+      "confirmPatchAll": "¿Crear trabajos de actualización para las {count} instancias desactualizadas?",
       "patchJobs": "{count} trabajos de actualización creados.",
       "patchFailed": "No se pudieron crear los trabajos de actualización.",
       "catalog": "Actualizaciones acumulativas",
@@ -6172,7 +6179,8 @@
       "ringPilot": "Piloto",
       "ringAll": "Todos",
       "block": "Bloquear",
-      "outdatedInstances": "Instancias desactualizadas"
+      "outdatedInstances": "Instancias desactualizadas",
+      "blockTitle": "¿Bloquear SQL Server {version} CU{cu}?"
     }
   },
   "maintenancePage": {
@@ -6298,7 +6306,7 @@
     "setupFailed": "Falló la configuración: {error}",
     "nfsRequired": "La ruta del servidor y el destino de montaje son obligatorios",
     "mountFailed": "Falló el montaje: {error}",
-    "unmountConfirm": "¿Desmontar {target}?",
+    "unmountConfirm": "¿Desmontar el recurso NFS {target}?",
     "unmountFailed": "Falló el desmontaje: {error}",
     "deleteConfirm": "¿Eliminar la imagen \"{name}\"?",
     "deleteFailed": "No se pudo eliminar",
@@ -6325,7 +6333,8 @@
     "mountTarget": "Destino de montaje",
     "addToFstab": "Añadir a {file} (persiste tras reinicios)",
     "mount": "Montar",
-    "noIsosDefault": "No se encontraron archivos ISO en la carpeta de ISO configurada"
+    "noIsosDefault": "No se encontraron archivos ISO en la carpeta de ISO configurada",
+    "unmount": "Desmontar"
   },
   "patchDeploymentDetail": {
     "notFound": "No se encontró la implementación.",
@@ -6543,7 +6552,7 @@
     "cacheFile": "Guardar archivo en caché",
     "uploadFailed": "Error al subir: {error}",
     "cacheFailed": "Error al guardar en caché: {error}",
-    "deleteConfirm": "¿Eliminar {name}?",
+    "deleteConfirm": "¿Eliminar el archivo {name}?",
     "deleteFailed": "No se pudo eliminar el archivo."
   },
   "timeline": {
@@ -6602,9 +6611,9 @@
     }
   },
   "serviceDetail": {
-    "confirmRemoveNode": "¿Quitar este nodo del servicio?",
+    "confirmRemoveNode": "¿Quitar {node} del servicio {name}?",
     "removeNodeFailed": "No se pudo quitar el nodo.",
-    "confirmDelete": "¿Eliminar este servicio? No se puede deshacer.",
+    "confirmDelete": "¿Eliminar el servicio {name}?",
     "deleteFailed": "No se pudo eliminar el servicio.",
     "noNodesToReconcile": "Este servicio no tiene nodos asignados.",
     "reconcileStarted": "Conciliación iniciada - trabajos creados: {count}",
@@ -6650,7 +6659,8 @@
       "healthy": "Correcto",
       "unhealthy": "Con fallos",
       "unknown": "Desconocido"
-    }
+    },
+    "confirmDeleteBody": "No se puede deshacer."
   },
   "backupAmpel": {
     "title": "Semáforo de copias de seguridad",
@@ -7232,7 +7242,7 @@
     "deactivate": "Desactivar",
     "editNamed": "Editar {name}",
     "deleteNamed": "Eliminar {name}",
-    "confirmDelete": "¿Eliminar la mitigación \"{name}\"? Sus CVE vuelven a estar abiertas en los nodos que cubría.",
+    "confirmDelete": "¿Eliminar la mitigación \"{name}\"?",
     "fromMicrosoft": "Microsoft (Exchange Emergency Mitigation)",
     "fromAdmin": "Definida por {name}",
     "source": "Fuente",
@@ -7264,7 +7274,8 @@
     "actionValue": "Valor de la acción",
     "conditions": "Condiciones",
     "conditionsHint": "Una por línea: entrada y patrón, \"!\" delante de la entrada para negarla. También cuenta la condición previa de la regla.",
-    "note": "Nota"
+    "note": "Nota",
+    "confirmDeleteBody": "Sus CVE vuelven a estar abiertas en los nodos que cubría."
   },
   "autoFixSkip": {
     "noNewer": "winget no ofrece nada más nuevo que {version}",
@@ -7587,7 +7598,7 @@
     "pushJobs": "Trabajos de instalación remota",
     "trustHostKey": "Aprobar clave SSH",
     "retryNow": "Reintentar ahora",
-    "confirmFingerprint": "Compare la huella con el equipo por un canal de confianza y escríbala exactamente para aprobar:",
+    "confirmFingerprint": "Compare la huella con el equipo por un canal de confianza y escríbala exactamente abajo para aprobar:",
     "settingsTitle": "Configuración de descubrimiento",
     "settingsDescription": "AD, vecinos pasivos, sondeo activo e instalación remota opcional.",
     "credentials": "Credenciales",
@@ -7627,7 +7638,9 @@
     "active": "Sondeo activo de subred",
     "activeNote": "Desactivado por defecto. Solo IPv4 privadas hasta /24; máximo diez destinos por segundo.",
     "clientPush": "Instalación remota",
-    "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días."
+    "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
+    "trustHostKeyTitle": "¿Aprobar la clave SSH de {host}?",
+    "fingerprint": "Huella"
   },
   "enrollment": {
     "title": "Tokens de inscripción",

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ type Job = { id: string; hostname: string | null; ip: string | null; transport: 
 
 export default function WithoutAgentPage() {
   const { t } = useI18n();
+  const { prompt, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const [hosts, setHosts] = useState<Host[]>([]);
   const [total, setTotal] = useState(0);
@@ -69,13 +71,19 @@ export default function WithoutAgentPage() {
     })) await reload();
   };
   const trust = async (job: Job) => {
-    if (!job.host_fingerprint) return;
-    const entered = window.prompt(t("discovery.confirmFingerprint"));
-    if (entered !== job.host_fingerprint) return;
+    const fingerprint = job.host_fingerprint;
+    if (!fingerprint) return;
+    // approved only when typed exactly (the button stays off until then)
+    const entered = await prompt({ title: t("discovery.trustHostKeyTitle", { host: job.hostname || job.ip || job.id }),
+      body: <><p>{t("discovery.confirmFingerprint")}</p><p className="font-mono break-all text-foreground">{fingerprint}</p></>,
+      label: t("discovery.fingerprint"), maxLength: fingerprint.length, valid: (value) => value === fingerprint,
+      confirmLabel: t("discovery.trustHostKey"), testId: "host-key-approve-dialog" });
+    if (entered !== fingerprint) return;
     if (await apiClient.post(`/client-push/jobs/${job.id}/approve-host-key`, { fingerprint: entered })) await reload();
   };
 
   return <div className="p-6 space-y-6">
+    {dialog}
     <PageHeader title={t("discovery.title")} description={t("discovery.description")}
       actions={hasPermission("settings:write") ? <Button variant="outline" asChild><Link href="/settings/discovery">{t("discovery.configure")}</Link></Button> : undefined} />
     <div className="flex flex-wrap gap-2">

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Plus, Play, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
@@ -33,6 +34,7 @@ const SEVERITY_TEXT: Record<string, string> = {
 
 export default function RulesPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [rules, setRules] = useState<Rule[] | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY);
@@ -63,7 +65,8 @@ export default function RulesPage() {
   };
 
   const deleteRule = async (rule: Rule) => {
-    if (!confirm(t("rulesPage.confirmDelete", { name: rule.name }))) return;
+    if (!(await confirm({ title: t("rulesPage.confirmDelete", { name: rule.name }), confirmLabel: t("common.delete"), tone: "danger",
+      testId: "security-rule-delete-confirm" }))) return;
     await apiClient.delete(`/security/rules/${rule.id}`, { showErrorToast: false });
     load();
   };
@@ -78,6 +81,7 @@ export default function RulesPage() {
 
   return (
     <div className="p-6 space-y-10">
+      {dialog}
       <PageHeader
         title={t("rulesPage.title")}
         description={t("rulesPage.description")}

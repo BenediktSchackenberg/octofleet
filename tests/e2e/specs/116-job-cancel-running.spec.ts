@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, answerConfirm } from './helpers';
 
 // Cancel job used to leave running runs running (the agent was restarted, no result ever came): the page
 // reloaded and nothing had changed. Now a running run is marked cancelled with a note, and a popup says
@@ -28,9 +28,8 @@ test(`cancel a job with a running run (${scheme}): popup and cancelled state`, a
   await page.goto(`/jobs/${jobId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Long maintenance script' })).toBeVisible({ timeout: 15_000 });
 
-  let confirmText = '';
-  page.once('dialog', (dialog) => { confirmText = dialog.message(); void dialog.accept(); });
   await page.getByRole('button', { name: 'Cancel job' }).click();
+  const confirmText = await answerConfirm(page, 'job-cancel-confirm', true, 'Cancel the job Long maintenance script?');
 
   const popup = page.locator('[data-sonner-toast]').filter({ hasText: 'Job cancelled' });
   await expect(popup).toContainText('Job cancelled: 1 run, already with the agent', { timeout: 15_000 });

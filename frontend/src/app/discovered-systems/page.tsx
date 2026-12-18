@@ -5,6 +5,7 @@ import { RefreshCw, Radar } from 'lucide-react';
 import { formatDateTime } from "@/lib/format";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useTabParam } from "@/hooks/useTabParam";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ const STATUS_TEXT: Record<string, string> = {
 
 export default function DiscoveredSystemsPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [tab, setTab] = useTabParam<typeof TABS[number]>('all', TABS, 'status');
   const [systems, setSystems] = useState<DiscoveredSystem[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -79,7 +81,8 @@ export default function DiscoveredSystemsPage() {
   };
 
   const deleteSystem = async (system: DiscoveredSystem) => {
-    if (!confirm(t('discoveredPage.confirmDelete', { mac: system.mac_address }))) return;
+    if (!(await confirm({ title: t('discoveredPage.confirmDelete', { mac: system.mac_address }), confirmLabel: t("common.remove"), tone: "danger",
+      testId: "discovered-delete-confirm" }))) return;
     await apiClient.delete(`/discovered-systems/${system.id}`);
     fetchSystems();
   };
@@ -89,6 +92,7 @@ export default function DiscoveredSystemsPage() {
 
   return (
     <div className="p-6 space-y-6">
+      {dialog}
       <PageHeader
         title={t('discoveredPage.title')}
         description={t('discoveredPage.description')}

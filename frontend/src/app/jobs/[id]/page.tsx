@@ -1,6 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
 import { explainExitCode, useErrorCodes } from "@/lib/error-codes";
@@ -264,6 +265,7 @@ function RunHistory({ jobId, runId, version }: { jobId: string; runId: string; v
 
 export default function JobDetailPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const codes = useErrorCodes();
   const { hasPermission } = useAuth();
   const canExecute = hasPermission("jobs:execute");
@@ -306,10 +308,9 @@ export default function JobDetailPage() {
   async function retryRun(runId: string) {
     setBusy(runId);
     try {
-      await apiClient.post(`/jobs/instances/${runId}/retry`, {}, { showErrorToast: false });
+      const res = await apiClient.richPost(`/jobs/instances/${runId}/retry`, {}, { showErrorToast: false });
+      if (!res.ok) toast.error(t("jobsPage.detail.retryFailed"), { description: res.error ?? undefined });
       await fetchJob();
-    } catch {
-      alert(t("jobsPage.detail.retryFailed"));
     } finally {
       setBusy(null);
     }
@@ -318,17 +319,21 @@ export default function JobDetailPage() {
   async function retryAllFailed() {
     setBusy("all");
     try {
-      await apiClient.post(`/jobs/${jobId}/retry-failed`, {}, { showErrorToast: false });
+      const res = await apiClient.richPost(`/jobs/${jobId}/retry-failed`, {}, { showErrorToast: false });
+      if (!res.ok) toast.error(t("jobsPage.detail.retryFailed"), { description: res.error ?? undefined });
       await fetchJob();
-    } catch {
-      alert(t("jobsPage.detail.retryFailed"));
     } finally {
       setBusy(null);
     }
   }
 
   async function cancelOrDelete(cancel: boolean) {
-    if (!confirm(cancel ? t("jobsPage.detail.confirmCancel") : t("jobsPage.detail.confirmDelete"))) return;
+    const name = job?.name ?? jobId;
+    if (!(await confirm(cancel
+      ? { title: t("jobsPage.detail.confirmCancel", { name }), body: t("jobsPage.detail.confirmCancelBody"),
+        confirmLabel: t("jobsPage.detail.cancel"), tone: "danger", testId: "job-cancel-confirm" }
+      : { title: t("jobsPage.detail.confirmDelete", { name }), confirmLabel: t("jobsPage.detail.delete"), tone: "danger",
+        testId: "job-delete-confirm" }))) return;
     setBusy("delete");
     try {
       const result = await apiClient.delete<{ status: string; instancesCancelled?: number; cancelledAtAgent?: number }>(`/jobs/${jobId}`);
@@ -375,6 +380,7 @@ export default function JobDetailPage() {
 
   return (
     <div className="min-h-screen bg-background p-6">
+      {dialog}
       <div className="max-w-7xl">
         {back}
         {/* Header: name and state, the facts in one line; the actions (destructive last, in red) */}

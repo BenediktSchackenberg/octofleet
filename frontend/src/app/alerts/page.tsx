@@ -11,6 +11,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Bell, Plus, Trash2, TestTube, Check, X } from "lucide-react";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
 
@@ -83,6 +85,7 @@ const HISTORY_STATUSES = ['sent', 'failed', 'throttled'];
 
 export default function AlertsPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("alerts:write");
   const eventName = (type: string) =>
@@ -166,15 +169,17 @@ export default function AlertsPage() {
     }
   }
 
-  async function deleteChannel(id: string) {
-    if (!confirm(t("alertsPage.deleteChannelConfirm"))) return;
+  async function deleteChannel(id: string, name: string) {
+    if (!(await confirm({ title: t("alertsPage.deleteChannelConfirm", { name }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "channel-delete-confirm" }))) return;
     const token = localStorage.getItem('token');
     await apiClient.delete(`/alert-channels/${id}`, { showErrorToast: false });
     fetchData();
   }
 
-  async function deleteRule(id: string) {
-    if (!confirm(t("alertsPage.deleteRuleConfirm"))) return;
+  async function deleteRule(id: string, name: string) {
+    if (!(await confirm({ title: t("alertsPage.deleteRuleConfirm", { name }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "rule-delete-confirm" }))) return;
     const token = localStorage.getItem('token');
     await apiClient.delete(`/alert-rules/${id}`, { showErrorToast: false });
     fetchData();
@@ -182,8 +187,9 @@ export default function AlertsPage() {
 
   async function testChannel(id: string) {
     const token = localStorage.getItem('token');
-    const data = await apiClient.post<{ status: string }>(`/alert-channels/${id}/test`, {}, { showErrorToast: false });
-    alert(data?.status === 'sent' ? `✅ ${t("alertsPage.testSent")}` : `❌ ${t("alertsPage.testFailed")}`);
+    const res = await apiClient.richPost<{ status: string }>(`/alert-channels/${id}/test`, {}, { showErrorToast: false });
+    if (res.data?.status === 'sent') toast.success(t("alertsPage.testSent"));
+    else toast.error(t("alertsPage.testFailed"), { description: res.error ?? undefined });
   }
 
   return (
@@ -193,6 +199,7 @@ export default function AlertsPage() {
       icon={<Bell className="h-6 w-6" />}
       loading={loading}
     >
+      {dialog}
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Channels */}
         <Card>
@@ -255,7 +262,7 @@ export default function AlertsPage() {
                           <Button size="icon" variant="ghost" onClick={() => testChannel(ch.id)}>
                             <TestTube className="h-4 w-4" />
                           </Button>
-                          <Button size="icon" variant="ghost" onClick={() => deleteChannel(ch.id)}>
+                          <Button size="icon" variant="ghost" onClick={() => deleteChannel(ch.id, ch.name)}>
                             <Trash2 className="h-4 w-4 text-red-500" />
                           </Button>
                         </>
@@ -347,7 +354,7 @@ export default function AlertsPage() {
                         {rule.enabled ? t("common.active") : t("alertsPage.disabled")}
                       </Badge>
                       {canWrite && (
-                        <Button size="icon" variant="ghost" onClick={() => deleteRule(rule.id)}>
+                        <Button size="icon" variant="ghost" onClick={() => deleteRule(rule.id, rule.name)}>
                           <Trash2 className="h-4 w-4 text-red-500" />
                         </Button>
                       )}

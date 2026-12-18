@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, answerConfirm } from './helpers';
 
 // Mitigations (Settings -> Mitigations): Microsoft's Exchange EM table imported from a saved page, an admin defines a
 // rewrite-rule check in the form, and the Exchange node whose rule does what the check says lists the CVE under
@@ -126,8 +126,8 @@ test('an admin defines a rewrite-rule check: the node lists the CVE as mitigated
 
   // deleted: open again
   await page.goto('/settings/mitigations', { waitUntil: 'domcontentloaded' });
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: `Delete ${TITLE}` }).click();
+  await answerConfirm(page, 'mitigation-delete-confirm', true, `Delete the mitigation "${TITLE}"?`);
   await expect(page.getByRole('row').filter({ hasText: TITLE })).toHaveCount(0);
   await expect.poll(async () => {
     await page.goto(`/nodes/${node}?tab=vulnerabilities&view=cves`, { waitUntil: 'domcontentloaded' });
