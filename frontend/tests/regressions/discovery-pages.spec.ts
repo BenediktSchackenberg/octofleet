@@ -127,7 +127,7 @@ test('discovery settings: an overview with one card per method that fits 1280x80
   await expect(page.getByTestId('discovery-card-push-result')).toHaveText('Linux over SSH; Windows agents: enrollment token');
   await expect(page.getByTestId('discovery-card-reference-result')).toHaveText('MAC vendors: bundled snapshot - OS end of life: synced');
   await expect(page.getByTestId('discovery-card-reference-problem')).toHaveText('The last sync failed - the data in use is older');
-  await expect(page.getByTestId('discovery-eol-summary')).toHaveText(' - 1 dates set by an admin');
+  await expect(page.getByTestId('discovery-eol-summary')).toHaveText(' - 1 date set by an admin');
   // the cards fit one screen: the last one ends above the fold, its Configure in view
   const last = await page.getByTestId('discovery-card-rules').boundingBox();
   expect(last!.y + last!.height).toBeLessThanOrEqual(800);
@@ -420,7 +420,7 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await page.goto('/settings/discovery');
   release();
   await expect(page.getByTestId('discovery-card-rules-result')).toHaveText('1 admin rules, 1 shipped, 0 switched off');
-  await expect(page.getByTestId('discovery-ignore-summary')).toHaveText(' - 1 rules, 2 by hand');
+  await expect(page.getByTestId('discovery-ignore-summary')).toHaveText(' - 1 rule, 2 by hand');
   await expect(page.getByRole('link', { name: 'Ignore rules' })).toHaveAttribute('href', '/settings/discovery/ignore');
 });
 
@@ -1751,7 +1751,7 @@ test('discovered: one device seen by AD and a neighbor, and an old computer acco
   await expect(merged.getByTestId('discovered-linked')).toHaveText('seen by SRV-01 (Ethernet)');
   await expect(merged.getByTestId('discovered-address-cell')).toHaveText(/^10\.0\.0\.5002:a7:00:00:00:50/);
   await expect(merged.getByTestId('discovered-linked').getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
-  await expect(merged.getByTestId('discovered-conflict-others')).toContainText('1 other computer account(s) point to 10.0.0.50 too: OLD-PC');
+  await expect(merged.getByTestId('discovered-conflict-others')).toContainText('1 other computer account points to 10.0.0.50 too: OLD-PC');
   await expect(merged.getByTestId('discovered-conflict-others').getByRole('link')).toHaveAttribute('href', `/discovered?row=${oldPc.id}`);
   const old = page.getByTestId(`discovered-row-${oldPc.key}`);
   await expect(old.getByTestId('discovered-conflict-owner')).toHaveText(
@@ -1975,7 +1975,7 @@ test('discovered: a DC skipped while another answered is one amber line, red onl
   await page.goto('/discovered');
   const failures = page.getByTestId('discovered-method-failures');
   await expect(failures.getByTestId('discovered-dc-skipped')).toHaveText(
-    '1 domain controller(s) skipped - no LDAPS certificate; see Settings -> Discovery');
+    '1 domain controller skipped - no LDAPS certificate; see Settings -> Discovery');
   await expect(failures.getByRole('alert')).toHaveCount(0);
   await expect(failures).not.toContainText('closed the TLS handshake');
   sourceOk = false;

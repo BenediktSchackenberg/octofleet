@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n-context";
 import { formatDate } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { formatMac } from "@/components/discovery/address-cell";
+import { countKey } from "@/lib/plural";
 
 /** What another discovery method saw of the same device (the API's `linked`) */
 export type LinkedRow = { source: string; id: string; ip: string | null; mac: string | null; lastSeen: string;
@@ -50,7 +51,7 @@ export function RowNames({ alsoKnownAs, alsoAt = [], conflict, clusterHosts = []
             {conflict.owner.name ?? conflict.owner.id}</Link>
           {" - "}{lastLogon ? d("probablyOldAccountSince", { date: formatDate(lastLogon) }) : d("probablyOldAccount")}</StateText></div>)}
       {conflict?.others && conflict.others.length > 0 && (
-        <div data-testid="discovered-conflict-others"><StateText tone="warn">{d("conflictOthers", { ip: conflict.ip, n: conflict.count ?? conflict.others.length })}{" "}
+        <div data-testid="discovered-conflict-others"><StateText tone="warn">{d(countKey("conflictOthers", conflict.count ?? conflict.others.length), { ip: conflict.ip, n: conflict.count ?? conflict.others.length })}{" "}
           {conflict.others.map((other, index) => <span key={other.id}>{index > 0 && ", "}
             <Link className="underline hover:text-foreground" href={rowHref(other.id)}>{other.name ?? other.id}</Link></span>)}</StateText></div>)}
       {others.map((item) => (

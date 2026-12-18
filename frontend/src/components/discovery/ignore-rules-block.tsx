@@ -13,6 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { KINDS } from "./kinds";
+import { countKey } from "@/lib/plural";
 
 export type IgnoreRule = { id: string; name: string; enabled: boolean; cidr: string | null; namePattern: string | null;
   kind: string | null; source: string | null; hides?: number };
@@ -104,7 +105,7 @@ export function IgnoreRuleEditor({ draft, onClose, onSaved }: { draft: IgnoreDra
           </FormField>
           {!any && <p className="text-sm text-muted-foreground">{d("ignoreRules.needCondition")}</p>}
           {any && preview && <div className="text-sm" data-testid="discovery-ignore-preview">
-            <p>{d("ignoreRules.wouldHide", { n: formatNumber(preview.count) })}</p>
+            <p>{d(countKey("ignoreRules.wouldHide", preview.count), { n: formatNumber(preview.count) })}</p>
             <ul className="ml-4 list-disc text-xs text-muted-foreground">
               {preview.rows.map((row) => <li key={row.key}>{row.name} ({d(`kinds.${row.kind}`)}, {d(`sources.${row.source}`)})</li>)}
             </ul>
@@ -151,7 +152,7 @@ export function IgnoreRuleList({ rules, canEdit, onEdit, onChanged }: { rules: I
             <TableCell className="whitespace-normal">{conditions(rule)}</TableCell>
             <TableCell data-testid="discovery-ignore-hides">{rule.enabled
               ? <Link className="underline hover:text-foreground" href={`/discovered?view=ignored&ignore_rule=${rule.id}`}>
-                  {d("ignoreRules.hides", { n: formatNumber(rule.hides ?? 0) })}</Link>
+                  {d(countKey("ignoreRules.hides", rule.hides ?? 0), { n: formatNumber(rule.hides ?? 0) })}</Link>
               : <span className="text-muted-foreground">-</span>}</TableCell>
             <TableCell className="text-right">
               {canEdit && <div className="flex justify-end gap-2">

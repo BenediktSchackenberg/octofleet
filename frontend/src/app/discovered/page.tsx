@@ -562,7 +562,7 @@ function DiscoveredList() {
                     {(() => {
                       const text = row.source === "neighbor"
                         ? d("missedNeighbor", { date: formatDate(row.last_seen), days: row.misses * (summary?.missSettings?.neighborDays ?? 7) })
-                        : d("missedProbe", { date: formatDate(row.last_seen), n: row.misses });
+                        : d(countKey("missedProbe", row.misses), { date: formatDate(row.last_seen), n: row.misses });
                       return row.not_seen ? <StateText tone="warn">{text}</StateText> : <span className="text-muted-foreground">{text}</span>;
                     })()}</div>}
                   <RowDecisions rowId={row.id} install={row.installRequest ?? null} unmanaged={row.unmanagedBy ?? null}

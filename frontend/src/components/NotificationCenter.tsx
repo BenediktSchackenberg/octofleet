@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api-client";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
 import { approveHref } from "@/components/discovery/host-key-approval";
+import { countKey } from "@/lib/plural";
 
 /** Installations waiting for a host key approval (client push): not an alert to mark read, a task until approved */
 type Waiting = { count: number; jobs: { id: string }[] };
@@ -148,7 +149,7 @@ export function NotificationCenter() {
               <Link href={approveHref(waiting.jobs[0].id)} onClick={() => setOpen(false)} data-testid="notifications-host-key-waiting"
                 className="flex items-start gap-3 px-4 py-3 border-b border-border bg-amber-500/10 hover:bg-amber-500/20 transition-colors">
                 <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-500" />
-                <span className="text-xs text-foreground">{t("discovery.hostKey.waiting", { n: waitingCount })}</span>
+                <span className="text-xs text-foreground">{t(countKey("discovery.hostKey.waiting", waitingCount), { n: waitingCount })}</span>
               </Link>
             )}
             <div className="max-h-80 overflow-y-auto">

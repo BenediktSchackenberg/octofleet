@@ -6,6 +6,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, type Loaded } from "@/components/discovery/loaded";
+import { countKey } from "@/lib/plural";
 
 export type MethodStatus = { method: string; name?: string; sourceId?: string; enabled?: boolean; dc?: string;
   lastRunAt: string | null; lastOkAt: string | null; counts: Record<string, unknown>;
@@ -67,7 +68,7 @@ export function methodResult(t: Translate, status: MethodStatus): string {
     case "ad_dns": {
       const reasons = Object.entries((c.reasons ?? {}) as Record<string, number>)
         .map(([reason, count]) => `${n(count)} ${ptrReason(t, reason)}`).join(", ");
-      return (c.total === undefined ? "" : t("discovered.result.adDns", { ok: n(c.ok), total: n(c.total), nxdomain: n(c.nxdomain), failed: n(c.failed) })
+      return (c.total === undefined ? "" : t(countKey("discovered.result.adDns", Number(c.total)), { ok: n(c.ok), total: n(c.total), nxdomain: n(c.nxdomain), failed: n(c.failed) })
         + (reasons ? ` (${reasons})` : ""))
         + (Number(c.conflicts ?? 0) > 0 ? (c.total === undefined ? "" : " - ") + t("discovered.result.adDnsConflicts", { n: n(c.conflicts) }) : "");
     }
@@ -120,7 +121,7 @@ export function methodSummary(t: Translate, status: MethodStatus): { short: stri
     return { short: t("discovered.resultShort.ptr", { named: n(c.named), total: n(c.total) }),
       details: [methodResult(t, status)] };
   if (status.method === "ad_dns" && c.total !== undefined)
-    return { short: t("discovered.resultShort.adDns", { ok: n(c.ok), total: n(c.total) }), details: [methodResult(t, status)] };
+    return { short: t(countKey("discovered.resultShort.adDns", Number(c.total)), { ok: n(c.ok), total: n(c.total) }), details: [methodResult(t, status)] };
   if (status.method === "ssh_banner" && c.total !== undefined)
     return { short: t("discovered.resultShort.ssh", { banner: n(c.banner), total: n(c.total) }), details: [methodResult(t, status)] };
   return { short: methodResult(t, status), details: [] };
@@ -230,7 +231,7 @@ export function MethodFailures({ list }: { list: MethodStatus[] }) {
         ))}</div>}
       {[...skipped].map(([reason, count]) => (
         <p key={reason} data-testid="discovered-dc-skipped">
-          <StateText tone="warn">{t("discovered.status.dcSkippedLine", { n: count, reason })}</StateText>{" "}{settings}
+          <StateText tone="warn">{t(countKey("discovered.status.dcSkippedLine", count), { n: count, reason })}</StateText>{" "}{settings}
         </p>
       ))}
     </div>

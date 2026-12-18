@@ -15,6 +15,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Button } from "@/components/ui/button";
 import { load } from "@/components/discovery/loaded";
 import { RuleEditor, RuleGroups, type Draft, type RuleDevice, type Rules } from "@/components/discovery/rules-block";
+import { countKey } from "@/lib/plural";
 
 type DeviceRow = { id: string; fqdn: string | null; hostname: string | null; ip: string | null; kind: string | null;
   classification: { evidence: { type: string; value: string }[] } | null };
@@ -100,7 +101,7 @@ export default function DiscoveryRulesPage() {
           <option value="off">{d("rules.off")}</option>
         </select>
         <span className="text-sm text-muted-foreground" data-testid="discovery-rules-count">
-          {d("rules.shown", { n: visible.length, total: rules?.rules.length ?? 0 })}</span>
+          {d(countKey("rules.shown", rules?.rules.length ?? 0), { n: visible.length, total: rules?.rules.length ?? 0 })}</span>
       </div>
       {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
       {!rules && !error && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}

@@ -11,13 +11,14 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { load } from "./loaded";
+import { countKey } from "@/lib/plural";
 
 export type MissSettings = { misses: number; neighborDays: number; removeAfter: number | null };
 
 /** The current values in one sentence (this block, and the summary line of Fleet -> Discovered) */
 export function missSummary(t: (key: string, vars?: Record<string, string | number>) => string, s: MissSettings) {
   return t("discovery.misses.current", { misses: s.misses, days: s.neighborDays })
-    + " " + (s.removeAfter ? t("discovery.misses.removeOn", { n: s.removeAfter }) : t("discovery.misses.removeOff"));
+    + " " + (s.removeAfter ? t(countKey("discovery.misses.removeOn", s.removeAfter), { n: s.removeAfter }) : t("discovery.misses.removeOff"));
 }
 
 /**

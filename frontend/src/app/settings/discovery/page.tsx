@@ -23,6 +23,7 @@ import { type Source } from "@/components/discovery/sources-block";
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { More, SettingsCard } from "@/components/discovery/settings-layout";
 import { HOST_KEYS_HREF, hostKeysCountsText, useHostKeysSummary } from "@/components/discovery/host-keys-block";
+import { countKey } from "@/lib/plural";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 /** A card's problem: amber (a warning, e.g. a DC skipped while another answered) or red (failed), one line */
@@ -114,7 +115,7 @@ export default function DiscoverySettingsPage() {
   const failedSources = new Set(ad.filter((s) => s.method.startsWith("ad:") && !s.ok && s.lastError).map((s) => s.method.slice(3)));
   const skipped = ad.filter((s) => s.method.startsWith("addc:") && !s.ok && s.lastError && !failedSources.has(s.method.split(":")[1]));
   const adProblem: Problem = adFailed ?? (skipped.length ? { tone: "warn", title: skipped.map((s) => s.lastError).join("\n"),
-    text: t("discovered.status.dcSkippedLine", { n: skipped.length, reason: dcReasonShort(t, skipped[0].lastError) }).replace(/;$/, "") } : null);
+    text: t(countKey("discovered.status.dcSkippedLine", skipped.length), { n: skipped.length, reason: dcReasonShort(t, skipped[0].lastError) }).replace(/;$/, "") } : null);
   const sourcesOn = sources?.filter((s) => s.enabled).length;
 
   const neighbor = of((m) => m === "neighbor" || m === "neighbor_ptr");
@@ -134,12 +135,12 @@ export default function DiscoverySettingsPage() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="discovery-overview">
         <MethodCard title={d("adTitle")} icon={FolderTree} href="/settings/discovery/ad" testId="discovery-card-ad"
           on={sources === null ? null : (sourcesOn ?? 0) > 0}
-          onText={sources ? o("adOn", { n: sourcesOn ?? 0, total: sources.length }) : undefined}
+          onText={sources ? o(countKey("adOn", sources.length), { n: sourcesOn ?? 0, total: sources.length }) : undefined}
           lastRun={latest(ad.filter((s) => s.method.startsWith("ad:")))?.lastRunAt}
           result={short(latest(ad.filter((s) => s.method.startsWith("ad:"))))} problem={adProblem} />
         <MethodCard title={d("passive")} icon={Network} href="/settings/discovery/neighbors" testId="discovery-card-neighbors"
           on={neighborGroups === null ? null : neighborGroups > 0}
-          onText={neighborGroups ? o("neighborsOn", { n: neighborGroups }) : undefined}
+          onText={neighborGroups ? o(countKey("neighborsOn", neighborGroups), { n: neighborGroups }) : undefined}
           lastRun={neighbor.find((s) => s.method === "neighbor")?.lastRunAt}
           result={short(neighbor.find((s) => s.method === "neighbor"))} problem={failedProblem(t, neighbor)} />
         <MethodCard title={d("active")} icon={Radar} href="/settings/discovery/probe" testId="discovery-card-probe"
@@ -148,12 +149,12 @@ export default function DiscoverySettingsPage() {
           lastRun={probeRuns.find((s) => s.method === "probe")?.lastRunAt}
           result={short(probeRuns.find((s) => s.method === "probe"))} problem={failedProblem(t, probeRuns)} />
         <MethodCard title={d("clientPush")} icon={Send} href="/settings/discovery/push" testId="discovery-card-push"
-          on={push} onText={sshAccounts !== null ? o("pushAccounts", { n: sshAccounts }) : undefined}
+          on={push} onText={sshAccounts !== null ? o(countKey("pushAccounts", sshAccounts), { n: sshAccounts }) : undefined}
           result={o("pushWhat")} />
         <MethodCard title={d("hostKeys.title")} icon={ShieldCheck} href={HOST_KEYS_HREF} testId="discovery-card-host-keys"
           result={hostKeys ? hostKeysCountsText(t, hostKeys) : undefined}
           problem={hostKeys && hostKeys.mismatchJobs > 0
-            ? { tone: "warn", text: d("hostKeys.mismatchJobs", { n: hostKeys.mismatchJobs, days: hostKeys.mismatchDays }) } : undefined} />
+            ? { tone: "warn", text: d(countKey("hostKeys.mismatchJobs", hostKeys.mismatchJobs), { n: hostKeys.mismatchJobs, days: hostKeys.mismatchDays }) } : undefined} />
         <MethodCard title={t("discovered.data.title")} icon={Database} href="/settings/discovery/reference" testId="discovery-card-reference"
           on={data === null ? null : dataList.some(([, s]) => s.enabled && !s.envOff)}
           lastRun={latest(reference)?.lastRunAt}
@@ -165,9 +166,9 @@ export default function DiscoverySettingsPage() {
           <ul className="space-y-0.5 text-sm" data-testid="discovery-rule-links">
             <li><Link className="underline-offset-2 hover:underline" href="/settings/discovery/ignore">{t("discovered.ignoreRules.title")}</Link>
               {ignore && <span className="text-muted-foreground" data-testid="discovery-ignore-summary">{" - "}
-                {o("ignoreShort", { rules: ignore.rules.length, byHand: ignore.ignoredByHand ?? 0 })}</span>}</li>
+                {o(countKey("ignoreShort", ignore.rules.length), { rules: ignore.rules.length, byHand: ignore.ignoredByHand ?? 0 })}</span>}</li>
             <li><Link className="underline-offset-2 hover:underline" href="/settings/discovery/eol">{t("discovered.eol.overrides")}</Link>
-              {eol && <span className="text-muted-foreground" data-testid="discovery-eol-summary">{" - "}{d("eolSummary", { n: eol.overrides.length })}</span>}</li>
+              {eol && <span className="text-muted-foreground" data-testid="discovery-eol-summary">{" - "}{d(countKey("eolSummary", eol.overrides.length), { n: eol.overrides.length })}</span>}</li>
             <li><Link className="underline-offset-2 hover:underline" href="/settings/discovery/rules#discovery-misses">{d("misses.title")}</Link></li>
           </ul>
         </MethodCard>

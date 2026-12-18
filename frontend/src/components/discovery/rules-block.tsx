@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "@/components/discovery/examples";
+import { countKey } from "@/lib/plural";
 
 export type Rule = { id: string; origin: "shipped" | "admin"; enabled: boolean; priority: number; evidence: string;
   pattern: string; kind: string; confidence: string; name: string; osName: string | null; osProduct: string | null;
@@ -124,7 +125,7 @@ export function RuleEditor({ open, draft, device, kinds, types, canEdit, onClose
               : d("rules.matchedByNone")}</p>}
             {preview.reach === null && pattern && <p className="text-muted-foreground">{d("rules.reachUnknown")}</p>}
             {preview.reach && <div data-testid="discovery-rule-reach">
-              <p>{d("rules.reach", { n: preview.reach.count, m: preview.reach.changing })}</p>
+              <p>{d(countKey("rules.reach", preview.reach.count), { n: preview.reach.count, m: preview.reach.changing })}</p>
               <ul className="ml-4 list-disc text-xs text-muted-foreground">
                 {preview.reach.rows.map((row) => <li key={row.id}>
                   <Link className="underline hover:text-foreground" href={`/discovered?row=${row.id}`}>{row.name}</Link>
@@ -170,7 +171,7 @@ export function RuleGroups({ rules, canEdit, search, onOpen, onChanged }: {
           data-testid={`discovery-rule-group-${type}`}>
           <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium">
             {d(`evidenceType.${type}`)} <span className="font-normal text-muted-foreground">
-              {d("rules.groupCount", { n: list.length, admin: list.filter((r) => r.origin === "admin").length,
+              {d(countKey("rules.groupCount", list.length), { n: list.length, admin: list.filter((r) => r.origin === "admin").length,
                 off: list.filter((r) => !r.enabled).length })}</span>
           </summary>
           <Table>
