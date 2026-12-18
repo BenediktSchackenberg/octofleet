@@ -199,10 +199,18 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS last_dc text")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS usn_dc text")
         # the discovery schedule: how often agents report their neighbor table (NULL interface patterns: the
-        # defaults)
+        # defaults), and a recurring probe per subnet - queued when the probe window opens on its day, never while
+        # a run of an overlapping range is queued or running
         await conn.execute("""
             ALTER TABLE discovery_neighbor_settings ALTER COLUMN skip_interfaces DROP NOT NULL;
             ALTER TABLE discovery_neighbor_settings ADD COLUMN IF NOT EXISTS report_minutes integer NOT NULL DEFAULT 60;
+            CREATE TABLE IF NOT EXISTS discovery_probe_schedules (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cidr text NOT NULL UNIQUE,
+                every text NOT NULL CHECK (every IN ('daily', 'weekly')), weekday integer CHECK (weekday BETWEEN 1 AND 7),
+                next_run_at timestamptz, last_queued_at timestamptz, last_skipped_at timestamptz, last_job_id uuid,
+                created_by text, created_at timestamptz NOT NULL DEFAULT now()
+            );
+            CREATE INDEX IF NOT EXISTS discovery_probe_schedules_due_idx ON discovery_probe_schedules (next_run_at);
         """)
         await conn.execute("ALTER TABLE discovery_sources ALTER COLUMN host DROP NOT NULL")
         # the DCs the last successful scan skipped or found unusable: [{dc, reason}], reasons in words
@@ -1228,6 +1236,7 @@ async def release_stuck_scans(conn) -> list[str]:
 async def worker(pool):
     next_failure_check = datetime.min.replace(tzinfo=timezone.utc)
     next_certificate_check = datetime.min.replace(tzinfo=timezone.utc)
+    next_probe_schedule_check = datetime.min.replace(tzinfo=timezone.utc)  # recurring probes: due ones once a minute
     next_ptr_retry = datetime.now(timezone.utc) + timedelta(minutes=10)
     while True:
         if datetime.now(timezone.utc) >= next_ptr_retry:
@@ -1269,6 +1278,10 @@ async def worker(pool):
                             last_run_at + schedule_minutes * interval '1 minute' < now())))
                      ORDER BY scan_requested DESC, last_run_at NULLS FIRST LIMIT 1
                 """)
+            if datetime.now(timezone.utc) >= next_probe_schedule_check:
+                next_probe_schedule_check = datetime.now(timezone.utc) + timedelta(minutes=1)
+                async with pool.acquire() as conn:
+                    await queue_due_probes(conn)
             if source_id:
                 await scan_source(pool, source_id)
             else:
@@ -1648,6 +1661,8 @@ async def set_probe_settings(body: ProbeSettings, db: asyncpg.Pool = Depends(get
         await log_audit(conn, user.id, "discovery_probe.settings", "discovery_probe",
                         details={key: value for key, value in body.model_dump().items() if key in fields})
         settings = await probe_settings(conn)
+        if "window" in fields:
+            await reschedule_probes(conn, settings)
     return probe_settings_out(settings)
 
 
@@ -1781,6 +1796,130 @@ async def resume_probe(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
                                run_seconds = 0, owner = NULL WHERE id = $1""", job_id)
         await log_audit(conn, user.id, "discovery_probe.resume", "discovery_probe", str(job_id), {"cidr": job["cidr"]})
     return {"status": "queued"}
+
+
+# --- recurring probes (Settings -> Discovery -> Discovery schedule) --------------------------------------------------
+# One schedule per subnet: daily (every day of the probe window) or weekly (one weekday). A run is queued when the
+# probe window opens on its day (no window: at midnight UTC), so it runs inside the window; schedules of overlapping
+# subnets are refused, and an occurrence whose range is still queued or running is skipped - never two runs of a
+# range at once. Few rows: the scheduler reads the due ones by index once a minute.
+
+def next_probe_run(settings: dict, every: str, weekday: int | None, after: datetime) -> datetime | None:
+    """The next time a recurring probe is queued after `after`: the start of the probe window (midnight without one)
+    on a day of the window (every day without one) - for weekly on its weekday. None: that weekday has no window."""
+    from zoneinfo import ZoneInfo
+    zone = ZoneInfo(settings.get("window_tz") or "UTC")
+    clock = settings.get("window_start") or time(0, 0)
+    days = (settings.get("window_days") or [1, 2, 3, 4, 5, 6, 7]) if settings.get("window_start") else [1, 2, 3, 4, 5, 6, 7]
+    local = after.astimezone(zone)
+    for offset in range(0, 9):
+        day = local.date() + timedelta(days=offset)
+        candidate = datetime.combine(day, clock, tzinfo=zone)
+        if candidate <= after or day.isoweekday() not in days or (every == "weekly" and day.isoweekday() != weekday):
+            continue
+        return candidate.astimezone(timezone.utc)
+    return None
+
+
+async def reschedule_probes(conn, settings: dict, now: datetime | None = None) -> None:
+    """After the window changed: every schedule's next run from now"""
+    now = now or datetime.now(timezone.utc)
+    for row in await conn.fetch("SELECT id, every, weekday FROM discovery_probe_schedules"):
+        await conn.execute("UPDATE discovery_probe_schedules SET next_run_at = $2 WHERE id = $1",
+                           row["id"], next_probe_run(settings, row["every"], row["weekday"], now))
+
+
+async def queue_due_probes(conn, now: datetime | None = None) -> int:
+    """Queue the recurring probes that are due (probing on): a run per schedule, created_by 'schedule'; an occurrence
+    whose range overlaps a queued or running run, or lies inside the exclude list, is skipped. Returns the number queued."""
+    now = now or datetime.now(timezone.utc)
+    queued = 0
+    async with conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock($1)", PROBE_LOCK)
+        settings = await probe_settings(conn)
+        if not settings["enabled"]:
+            return 0
+        for row in await conn.fetch("""SELECT id, cidr, every, weekday, next_run_at FROM discovery_probe_schedules
+                                        WHERE next_run_at <= $1 ORDER BY next_run_at""", now):
+            following = next_probe_run(settings, row["every"], row["weekday"], max(now, row["next_run_at"]))
+            subnet = ipaddress.ip_network(row["cidr"])
+            busy = await conn.fetchval("""SELECT 1 FROM discovery_probe_jobs WHERE status = ANY($2::text[])
+                                           AND cidr::cidr && $1::cidr LIMIT 1""", row["cidr"], list(ACTIVE))
+            if busy or any(subnet.subnet_of(net) for net in settings["exclude"]):
+                await conn.execute("""UPDATE discovery_probe_schedules SET next_run_at = $2, last_skipped_at = $3
+                                       WHERE id = $1""", row["id"], following, now)
+                continue
+            job_id = await conn.fetchval("""INSERT INTO discovery_probe_jobs (cidr, addresses, created_by)
+                                            VALUES ($1, $2, 'schedule') RETURNING id""",
+                                         row["cidr"], len(probe_hosts(row["cidr"])))
+            await conn.execute("""UPDATE discovery_probe_schedules SET next_run_at = $2, last_queued_at = $3,
+                                   last_job_id = $4 WHERE id = $1""", row["id"], following, now, job_id)
+            queued += 1
+    return queued
+
+
+def probe_schedule_out(row) -> dict:
+    return {"id": str(row["id"]), "cidr": row["cidr"], "every": row["every"], "weekday": row["weekday"],
+            "nextRunAt": row["next_run_at"], "lastQueuedAt": row["last_queued_at"], "lastSkippedAt": row["last_skipped_at"],
+            "lastJob": None if row["job_id"] is None else {"id": str(row["job_id"]), "status": row["job_status"],
+                                                            "found": row["job_found"]}}
+
+
+async def list_probe_schedules(conn) -> list[dict]:
+    rows = await conn.fetch("""
+        SELECT s.*, j.id AS job_id, j.status AS job_status, j.found AS job_found
+          FROM discovery_probe_schedules s LEFT JOIN discovery_probe_jobs j ON j.id = s.last_job_id
+         ORDER BY s.cidr::cidr""")
+    return [probe_schedule_out(row) for row in rows]
+
+
+@router.get("/discovery/probe-schedules")
+async def get_probe_schedules(db: asyncpg.Pool = Depends(get_db),
+                              _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
+    async with db.acquire() as conn:
+        return {"schedules": await list_probe_schedules(conn)}
+
+
+class ProbeSchedule(BaseModel):
+    cidr: str
+    every: str = Field(pattern="^(off|daily|weekly)$")
+    weekday: int | None = Field(default=None, ge=1, le=7)
+
+
+@router.put("/discovery/probe-schedules")
+async def set_probe_schedule(body: ProbeSchedule, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    """A subnet's recurring probe: off (removed), daily or weekly on a weekday (1 Monday .. 7 Sunday, a day of the
+    probe window). A subnet that overlaps another schedule is refused: one run of a range at a time."""
+    subnet = probe_subnet(body.cidr)
+    async with db.acquire() as conn, conn.transaction():
+        settings = await probe_settings(conn)
+        if body.every == "off":
+            removed = await conn.fetchval("DELETE FROM discovery_probe_schedules WHERE cidr = $1 RETURNING id", str(subnet))
+            if removed:
+                await log_audit(conn, user.id, "discovery_probe.schedule", "discovery_probe", str(removed),
+                                {"cidr": str(subnet), "every": "off"})
+            return {"schedules": await list_probe_schedules(conn)}
+        if body.every == "weekly" and body.weekday is None:
+            raise HTTPException(400, "A weekly probe needs its weekday")
+        weekday = body.weekday if body.every == "weekly" else None
+        covering = next((str(net) for net in settings["exclude"] if subnet.subnet_of(net)), None)
+        if covering:
+            raise HTTPException(400, f"{subnet} is inside the exclude list ({covering}): nothing would be probed")
+        overlapping = await conn.fetchval("""SELECT cidr FROM discovery_probe_schedules
+                                              WHERE cidr <> $1 AND cidr::cidr && $1::cidr LIMIT 1""", str(subnet))
+        if overlapping:
+            raise HTTPException(409, f"{overlapping} has a recurring probe and overlaps {subnet}: one schedule per range")
+        following = next_probe_run(settings, body.every, weekday, datetime.now(timezone.utc))
+        if following is None:
+            raise HTTPException(400, "That weekday is not a day of the probe window")
+        row_id = await conn.fetchval("""
+            INSERT INTO discovery_probe_schedules (cidr, every, weekday, next_run_at, created_by) VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (cidr) DO UPDATE SET every = EXCLUDED.every, weekday = EXCLUDED.weekday, next_run_at = EXCLUDED.next_run_at
+            RETURNING id""", str(subnet), body.every, weekday, following, user.username)
+        await log_audit(conn, user.id, "discovery_probe.schedule", "discovery_probe", str(row_id),
+                        {"cidr": str(subnet), "every": body.every, "weekday": weekday})
+        return {"schedules": await list_probe_schedules(conn)}
 
 
 async def claim_probe(conn, owner: str = OWNER, now: datetime | None = None):

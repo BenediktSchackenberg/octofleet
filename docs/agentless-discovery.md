@@ -406,6 +406,15 @@ taken over by another one after 90 seconds. Only the owner of the lease may writ
 cannot overwrite the new one. **Cancel** stops a queued, running or paused run; **Resume** continues a stopped,
 failed or cancelled one where it stopped. Queue, cancel, resume and settings changes are audited.
 
+**Recurring probes.** **Settings → Discovery → Discovery schedule** gives each subnet a schedule: off, daily (every
+day of the probe window) or weekly (one weekday of the window). The run is queued when the probe window opens on
+its day (no window: at midnight UTC), so it runs inside the window and pauses at its end like any run; it shows
+as queued by *schedule*. Schedules of overlapping subnets are refused (one schedule per range), and when a run of
+the range is still queued, running or paused at the next due time, that occurrence is skipped (*Last skipped*)
+instead of starting a second one. A subnet inside the exclude list is skipped as well. A changed window moves
+every schedule's next run; probing off queues nothing. The backend checks for due schedules once a minute (an
+index scan: 0.03 ms on 2,000 schedules). Changes are audited (`discovery_probe.schedule`).
+
 **What a firewall or IDS sees.** TCP connects from the Octofleet backend's address (the address of the server,
 or of the Docker host for outbound connections: `OCTOFLEET_PUSH_FROM` documents the same addresses for client
 push) to ports 22 and 5986, an SSH banner read (no key exchange) and one reverse DNS query per hit to the server's
