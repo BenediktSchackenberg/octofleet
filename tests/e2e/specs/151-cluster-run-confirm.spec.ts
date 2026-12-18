@@ -21,10 +21,12 @@ async function cluster(request: APIRequestContext, tag: string) {
   };
   const windows: string[] = [];
   for (const hostname of [n1, n2]) {
-    // run protocol 3; the node's own values (read now, memory free, no VM): the capacity check passes
+    // run protocol 5; the node's own values (read now, memory free, no VM: the capacity check passes; no Exchange, a
+    // normal access point; a restart pending: the node has something to do)
     const local = { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
-                    policy: { locked: false, reason: 'full language mode' } };
-    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 3, local,
+                    policy: { locked: false, reason: 'full language mode' }, hyperV: false, exchange: false, accessPoint: 1,
+                    restartPending: true, restartReasons: ['Windows Update: RebootRequired'], build: '20348.2849' };
+    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 5, local,
                 inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster: c } } })).ok()).toBeTruthy();
@@ -65,6 +67,9 @@ async function check(request: APIRequestContext, hostname: string, decision: 'wo
     kind: 'cluster_run_report', version: 2, runId: p.runId, mode: 'pretend', node: hostname, from: p.from,
     readAt: new Date().toISOString(), bootedAt: '2026-01-01T00:00:00Z', stopStep: null, stopReason: null,
     readMs: 310, planMs: 1, cpuMs: 9, agentVersion: '0.12.2.0', log: [], error: null,
+    // the node's values now: no restart pending (with nothing installed, the restart is skipped)
+    local: { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
+             policy: { locked: false, reason: 'full language mode' }, build: '20348.2849', restartPending: false },
     manualContinue: [`Resume-ClusterNode -Name '${hostname}' -Failback NoFailBack`], manualRollback: [`# nothing to roll back on ${hostname}`],
     steps: [{ step: p.from, action: decision === 'skip' ? `nothing to do for ${p.from}` : `would ${p.from} ${hostname}`,
               command: p.from === 'drain' ? `Suspend-ClusterNode -Name '${hostname}' -Drain -Wait -ErrorAction Stop | Out-Null` : null,
@@ -76,7 +81,7 @@ async function check(request: APIRequestContext, hostname: string, decision: 'wo
 }
 
 /** The agent runs the step (cluster_step) and answers with the state before and after */
-async function act(request: APIRequestContext, hostname: string, result: 'done' | 'failed' = 'done') {
+async function act(request: APIRequestContext, hostname: string, result: 'done' | 'failed' = 'done', extra: object = {}) {
   const job = await take(request, hostname, 'cluster_step');
   const p = JSON.parse(job.commandPayload);
   const before = { nodes: '2 of 2 Up', rolesOnTarget: 1, readAt: new Date().toISOString() };
@@ -89,8 +94,9 @@ async function act(request: APIRequestContext, hostname: string, result: 'done' 
     drained: p.step === 'drain' ? [{ name: 'Cluster Group', type: 1, core: true, state: 0 }] : undefined,
     manualContinue: [`Resume-ClusterNode -Name '${hostname}' -Failback NoFailBack -ErrorAction Stop`],
     manualRollback: [`Resume-ClusterNode -Name '${hostname}' -Failback Immediate -ErrorAction Stop`],
-    durationMs: 1800, readMs: 300, cpuMs: 12, agentVersion: '0.12.2.0', log: [],
+    durationMs: 1800, readMs: 300, cpuMs: 12, agentVersion: '0.12.2.0', log: [], ...extra,
   });
+  return p.step as string;
 }
 
 // A confirmed run: the plan with its options, the fresh check of each changing step on the run page with the command
@@ -114,6 +120,9 @@ test(`cluster run: confirmed run, step by step, stops with the manual commands (
     await expect(planPanel).toContainText('the run waits for your click');
     await expect(planPanel.getByTestId('cluster-run-options')).toContainText('-MaxRetriesPerNode');
     await planPanel.getByTestId('cluster-run-maxRetriesPerNode').fill('1');
+    // staged (install first, then the rolling restarts): off by default
+    await expect(planPanel.getByTestId('cluster-run-staged')).not.toBeChecked();
+    await expect(planPanel.getByTestId('cluster-run-staged-on-fail')).toHaveCount(0);
     await planPanel.screenshot({ path: `screenshots/cluster-run-confirm-plan-${scheme}.png` });
     await planPanel.getByTestId('cluster-run-start').click();
     await expect(page).toHaveURL(new RegExp(`/clusters/${clusterId}/runs/[0-9a-f-]{36}$`));
@@ -136,13 +145,13 @@ test(`cluster run: confirmed run, step by step, stops with the manual commands (
     await waiting.getByTestId('cluster-run-confirm-step').click();
     expect(await check(request, first, 'skip')).toBe('maintenance_off');
     expect(await check(request, first)).toBe('resume');
-    await expect(waiting).toContainText(`Resume (no failback) on ${first}`, { timeout: 15_000 });
+    await expect(waiting).toContainText(`Resume (roles stay where they are) on ${first}`, { timeout: 15_000 });
     await waiting.getByTestId('cluster-run-confirm-step').click();
     await act(request, first, 'failed');
 
     // stopped: the node is left as it is, the commands to go on by hand
     const stopped = page.getByTestId('cluster-run-stopped');
-    await expect(stopped).toContainText(`Stopped at ${first}, step Resume (no failback)`, { timeout: 15_000 });
+    await expect(stopped).toContainText(`Stopped at ${first}, step Resume (roles stay where they are)`, { timeout: 15_000 });
     await expect(stopped).toContainText('the node is still Paused after 600 s (fixture)');
     await expect(stopped.getByTestId('cluster-run-manual-continue')).toContainText(`Resume-ClusterNode -Name '${first}' -Failback NoFailBack`);
     await expect(stopped.getByTestId('cluster-run-manual-rollback')).toContainText(`-Failback Immediate`);
@@ -162,7 +171,7 @@ test(`cluster run: confirmed run, step by step, stops with the manual commands (
     await expect(node.getByTestId('cluster-run-done-step_result-resume')).toContainText('failed');
     await expect(node.getByTestId('cluster-run-done-step_result-resume').getByTestId('cluster-run-error-output'))
       .toContainText('resume: the node is not in a state to do this (fixture)');
-    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Resume (no failback): failed');
+    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Resume (roles stay where they are): failed');
     await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(2)).toContainText('not reached');
     // a failed result is red, not the text colour
     const textColor = await page.locator('body').evaluate((el) => getComputedStyle(el).color);
@@ -174,6 +183,51 @@ test(`cluster run: confirmed run, step by step, stops with the manual commands (
   }
 });
 }
+
+// After the restart: the cluster healthy, then the update check - its values before -> after on the run page; a failed
+// check stops the run before the roles move back (they stay where they are), with the commands to compare by hand
+test('cluster run: the update check after the restart, its values, a failed check stops before the roles move back', async ({ page, request }) => {
+  const { headers, clusterId, first, windows } = await cluster(request, `upd-${Date.now()}`);
+  try {
+    await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+    const started = await request.post(`${API_URL}/api/v1/clusters/${clusterId}/runs`, { headers, data: { mode: 'confirm' } });
+    expect(started.ok()).toBeTruthy();
+    const runId = (await started.json()).id as string;
+    const click = async (step: string) => {
+      const r = await request.post(`${API_URL}/api/v1/cluster-runs/${runId}/confirm`, { headers, data: { step, position: 1 } });
+      expect(r.ok()).toBeTruthy();
+    };
+    expect(await check(request, first)).toBe('drain');
+    await click('drain');
+    await act(request, first);
+    expect(await check(request, first, 'skip')).toBe('maintenance_on');
+    expect(await check(request, first)).toBe('install');
+    await click('install');
+    expect(await check(request, first, 'skip')).toBe('maintenance_off');
+    expect(await check(request, first)).toBe('resume');
+    await click('resume');
+    expect(await act(request, first)).toBe('resume');
+    expect(await act(request, first)).toBe('wait_healthy');
+    expect(await act(request, first, 'failed', {
+      reason: 'No restart is pending: yes - Windows Update: RebootRequired (expected no); the roles are not moved back, the node is left as it is',
+      updateValues: ['build: 20348.2849 -> 20348.2849', 'installed by the run: none (restart only)', 'restart pending: yes',
+                     'scan (WSUS https://wsus.example.test:8531): 0 pending, 412 installed, 38.0 s'],
+    })).toBe('update_check');
+
+    await page.goto(`/clusters/${clusterId}/runs/${runId}`, { waitUntil: 'domcontentloaded' });
+    const stopped = page.getByTestId('cluster-run-stopped');
+    await expect(stopped).toContainText(`Stopped at ${first}, step Check the updates`);
+    await expect(stopped).toContainText('the roles are not moved back');
+    const result = page.getByTestId('cluster-run-node-1').getByTestId('cluster-run-done-step_result-update_check');
+    await expect(result.getByTestId('cluster-run-update-values')).toContainText('build: 20348.2849 -> 20348.2849');
+    await expect(result.getByTestId('cluster-run-update-values')).toContainText('restart pending: yes');
+    // the roles were not moved back: the failback is not reached
+    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Check the updates: failed');
+    await page.screenshot({ path: 'screenshots/cluster-run-update-check-failed.png', fullPage: true });
+  } finally {
+    for (const w of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${w}`, { headers });
+  }
+});
 
 // The kill switches: the cluster's on the cluster page (a reason asked for), shown in the plan as the reason a confirmed
 // run may not start, and the global one in Settings -> Failover clusters, shown on every cluster page
