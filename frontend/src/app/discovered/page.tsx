@@ -310,12 +310,6 @@ function DiscoveredList() {
   const lostCount = useLostCount();
   const [showLost, setShowLost] = useState(false);
 
-  // the text filters keep their own text; the URL follows 300 ms after the last key (useUrlText: typing while a
-  // router.replace is still on its way lost keys - 'debian13' became '3')
-  const searchField = useUrlText(filters.search, (value) => update({ search: value, row: "" }));
-  const osNameField = useUrlText(filters.osName, (value) => update({ osName: value }));
-  const ouField = useUrlText(filters.ou, (value) => update({ ou: value }));
-
   const update = (change: Partial<Filters>) => {
     // from the filters last asked for: router.replace lands later, and two quick changes must not undo each other
     const next = { ...(requested.current ?? filters), ...change };
@@ -325,6 +319,12 @@ function DiscoveredList() {
     const url = filterUrl(next);
     router.replace(`${pathname}${url.size ? `?${url}` : ""}`, { scroll: false });
   };
+
+  // the text filters keep their own text; the URL follows 300 ms after the last key (useUrlText: typing while a
+  // router.replace is still on its way lost keys - 'debian13' became '3')
+  const searchField = useUrlText(filters.search, (value) => update({ search: value, row: "" }));
+  const osNameField = useUrlText(filters.osName, (value) => update({ osName: value }));
+  const ouField = useUrlText(filters.ou, (value) => update({ ou: value }));
 
   const ignore = async (row: DiscoveredRow) => {
     if (await apiClient.patch(`/discovered/${row.origin}/${row.id}/ignore`, { ignored: !row.ignored })) reload();
