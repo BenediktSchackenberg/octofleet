@@ -9,6 +9,8 @@ import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { SearchSelect } from "@/components/search-select";
 import { useNodePick } from "@/hooks/useNodePick";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 
 interface Service {
   id: string;
@@ -67,6 +69,7 @@ const healthLabel = (t: Translate, health: string) => (health in healthColors ? 
 
 export default function ServiceDetailPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const params = useParams();
   const router = useRouter();
   const serviceId = params.serviceId as string;
@@ -106,51 +109,47 @@ export default function ServiceDetailPage() {
     }
   };
 
-  const handleRemoveNode = async (nodeId: string) => {
-    if (!confirm(t('serviceDetail.confirmRemoveNode'))) return;
+  const handleRemoveNode = async (nodeId: string, node: string) => {
+    if (!(await confirm({ title: t('serviceDetail.confirmRemoveNode', { node, name: service?.name ?? '' }),
+      confirmLabel: t('serviceDetail.remove'), tone: 'danger', testId: 'service-node-remove-confirm' }))) return;
     
-    try {
-      const res = await apiClient.delete(`/services/${serviceId}/nodes/${nodeId}`, { showErrorToast: false });
-      if (res) {
-        fetchService();
-        fetchLogs();
-      }
-    } catch (error) {
-      alert(t('serviceDetail.removeNodeFailed'));
+    const res = await apiClient.request(`/services/${serviceId}/nodes/${nodeId}`, { method: 'DELETE', showErrorToast: false });
+    if (res.ok) {
+      fetchService();
+      fetchLogs();
+    } else {
+      toast.error(t('serviceDetail.removeNodeFailed'), { description: res.error ?? undefined });
     }
   };
 
   const handleDeleteService = async () => {
-    if (!confirm(t('serviceDetail.confirmDelete'))) return;
+    if (!(await confirm({ title: t('serviceDetail.confirmDelete', { name: service?.name ?? '' }), body: t('serviceDetail.confirmDeleteBody'),
+      confirmLabel: t('common.delete'), tone: 'danger', testId: 'service-delete-confirm' }))) return;
     
-    try {
-      const res = await apiClient.delete(`/services/${serviceId}`, { showErrorToast: false });
-      if (res) {
-        router.push('/services');
-      }
-    } catch (error) {
-      alert(t('serviceDetail.deleteFailed'));
+    const res = await apiClient.request(`/services/${serviceId}`, { method: 'DELETE', showErrorToast: false });
+    if (res.ok) {
+      router.push('/services');
+    } else {
+      toast.error(t('serviceDetail.deleteFailed'), { description: res.error ?? undefined });
     }
   };
 
   const handleReconcile = async () => {
     if (service?.nodes.length === 0) {
-      alert(t('serviceDetail.noNodesToReconcile'));
+      toast.error(t('serviceDetail.noNodesToReconcile'));
       return;
     }
     
     setReconciling(true);
     try {
-      const data = await apiClient.post<{ jobsCreated: number }>(`/services/${serviceId}/reconcile`, {}, { showErrorToast: false });
+      const res = await apiClient.richPost<{ jobsCreated: number }>(`/services/${serviceId}/reconcile`, {}, { showErrorToast: false });
       
-      if (data) {
-        alert(t('serviceDetail.reconcileStarted', { count: data.jobsCreated }));
+      if (res.data) {
+        toast.success(t('serviceDetail.reconcileStarted', { count: res.data.jobsCreated }));
         fetchLogs();
       } else {
-        alert(t('serviceDetail.reconcileFailed'));
+        toast.error(t('serviceDetail.reconcileFailed'), { description: res.error ?? undefined });
       }
-    } catch (error) {
-      alert(t('serviceDetail.reconcileFailed'));
     } finally {
       setReconciling(false);
     }
@@ -178,6 +177,7 @@ export default function ServiceDetailPage() {
 
   return (
     <div className="p-6">
+      {dialog}
       {/* Breadcrumb */}
       <nav className="text-sm text-muted-foreground mb-4">
         <Link href="/services" className="hover:text-blue-400">{t("nav.services")}</Link>
@@ -294,7 +294,7 @@ export default function ServiceDetailPage() {
                   <td className="p-3 text-muted-foreground text-sm">{node.os_name}</td>
                   <td className="p-3 text-right">
                     <button
-                      onClick={() => handleRemoveNode(node.node_id)}
+                      onClick={() => handleRemoveNode(node.node_id, node.hostname)}
                       className="text-red-400 hover:underline text-sm"
                     >
                       {t("serviceDetail.remove")}
@@ -383,15 +383,13 @@ function AddNodeModal({
     setSaving(true);
     
     try {
-      const res = await apiClient.post(`/services/${serviceId}/nodes`, { nodeId, role }, { showErrorToast: false });
+      const res = await apiClient.richPost(`/services/${serviceId}/nodes`, { nodeId, role }, { showErrorToast: false });
       
-      if (res) {
+      if (res.ok) {
         onAdded();
       } else {
-        alert(t('serviceDetail.addNodeFailed'));
+        toast.error(t('serviceDetail.addNodeFailed'), { description: res.error ?? undefined });
       }
-    } catch (error) {
-      alert(t('serviceDetail.addNodeFailed'));
     } finally {
       setSaving(false);
     }

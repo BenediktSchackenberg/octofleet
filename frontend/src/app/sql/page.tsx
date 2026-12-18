@@ -8,6 +8,7 @@ import CuManagement from './CuManagement';
 import { Database, Plus, RefreshCw, Settings2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchSelect, groupOptions } from "@/components/search-select";
@@ -86,6 +87,7 @@ type TabType = 'configs' | 'assignments' | 'instances' | 'updates';
 export default function SqlPage() {
   const { t } = useI18n();
   const tx = (key: string, vars?: Record<string, string | number>) => t(`sqlPage.${key}`, vars);
+  const { confirm, dialog } = useConfirm();
   const router = useRouter();
   const [activeTab, setActiveTab] = useTabParam<TabType>('configs', ['configs', 'assignments', 'instances', 'updates']);
   const [configs, setConfigs] = useState<MssqlConfig[]>([]);
@@ -217,8 +219,9 @@ export default function SqlPage() {
     }
   };
 
-  const deleteConfig = async (id: string) => {
-    if (!confirm(tx('confirmDeleteConfig'))) return;
+  const deleteConfig = async (id: string, name: string) => {
+    if (!(await confirm({ title: tx('confirmDeleteConfig', { name }), confirmLabel: t('common.delete'), tone: 'danger',
+      testId: 'sql-config-delete-confirm' }))) return;
     
     const token = getToken();
     if (!token) return;
@@ -256,8 +259,9 @@ export default function SqlPage() {
     }
   };
 
-  const deleteAssignment = async (id: string) => {
-    if (!confirm(tx('confirmDeleteAssignment'))) return;
+  const deleteAssignment = async (id: string, config: string, group: string) => {
+    if (!(await confirm({ title: tx('confirmDeleteAssignment', { config, group }), confirmLabel: t('common.delete'),
+      tone: 'danger', testId: 'sql-assignment-delete-confirm' }))) return;
     
     const token = getToken();
     if (!token) return;
@@ -344,6 +348,7 @@ export default function SqlPage() {
 
   return (
     <div className="p-6">
+      {dialog}
       <PageHeader title={tx("title")} description={tx("pageDescription")} />
       <div>
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)}>
@@ -402,7 +407,7 @@ export default function SqlPage() {
                         )}
                       </div>
                       <button
-                        onClick={() => deleteConfig(config.id)}
+                        onClick={() => deleteConfig(config.id, config.name)}
                         className="text-red-400 hover:text-red-300 text-sm"
                       >
                         {tx("delete")}
@@ -518,7 +523,7 @@ export default function SqlPage() {
                               {tx("deploy")}
                             </button>
                             <button
-                              onClick={() => deleteAssignment(a.id)}
+                              onClick={() => deleteAssignment(a.id, a.configName, a.groupName)}
                               className="text-red-400 hover:text-red-300 text-sm"
                             >
                               {tx("delete")}

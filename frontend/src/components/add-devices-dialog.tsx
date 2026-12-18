@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n-context";
+import { toast } from "sonner";
 import { Check, Laptop, Server } from "lucide-react";
 
 interface Node {
@@ -73,21 +74,19 @@ export function AddDevicesDialog({ groupId, existingMemberIds, onMembersAdded }:
 
     setLoading(true);
     try {
-      const data = await apiClient.post(`/groups/${groupId}/members`, {
+      const res = await apiClient.richPost(`/groups/${groupId}/members`, {
           nodeIds: selectedIds,
           assignedBy: 'admin',
         }, { showErrorToast: false });
 
-      if (data) {
+      if (res.ok) {
         setOpen(false);
         setSelectedIds([]);
         onMembersAdded?.();
         router.refresh();
       } else {
-        alert(t("addDevices.failed", { error: (data as any)?.detail || t("addDevices.unknownError") }));
+        toast.error(t("addDevices.failed", { error: res.error || t("addDevices.unknownError") }));
       }
-    } catch (err) {
-      alert(t("addDevices.networkError", { error: String(err) }));
     } finally {
       setLoading(false);
     }

@@ -1,4 +1,4 @@
-import { Page, test, type APIResponse, type Route } from '@playwright/test';
+import { Page, expect, test, type APIResponse, type Locator, type Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -112,4 +112,39 @@ export function runAlone(name: string) {
     } catch { /* already released */ }
     owner = null;
   });
+}
+
+/** Fails the test on any native browser popup (window.confirm / alert / prompt): the app uses its own dialogs */
+export function noNativeDialogs(page: Page) {
+  page.on('dialog', (dialog) => {
+    void dialog.dismiss();
+    throw new Error(`native ${dialog.type()}() shown: ${dialog.message()}`);
+  });
+}
+
+/** Click an app dialog's button by mouse (no force), after checking that it is what the mouse would hit: no overlay -
+ * of its own dialog or of one opened before - lies on top of it, and the dialog lies inside its own overlay */
+export async function clickOnTop(page: Page, button: Locator) {
+  await expect(button).toBeVisible();
+  await button.click({ trial: true }); // visible, stable (the zoom-in is over), receives the pointer
+  const box = await button.boundingBox();
+  if (!box) throw new Error('the button has no box');
+  const id = await button.getAttribute('data-testid');
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('data-testid'),
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  expect(hit).toBe(id);
+  expect(await button.evaluate((b) => b.closest('[role="dialog"]')?.parentElement?.matches('.fixed.inset-0[data-state="open"]'))).toBe(true);
+  await button.click();
+}
+
+/** Answer the app's confirm dialog (components/ui/confirm-dialog.tsx) by mouse: its title must contain `title`; the
+ * dialog is gone afterwards. Returns the dialog's text (title and body). */
+export async function answerConfirm(page: Page, testId: string, confirm: boolean, title?: string | RegExp) {
+  const dialog = page.getByTestId(testId);
+  await expect(dialog).toBeVisible();
+  if (title) await expect(dialog.getByRole('heading')).toContainText(title);
+  const text = await dialog.innerText();
+  await clickOnTop(page, dialog.getByTestId(`${testId}-${confirm ? 'confirm' : 'cancel'}`));
+  await expect(dialog).toHaveCount(0);
+  return text;
 }

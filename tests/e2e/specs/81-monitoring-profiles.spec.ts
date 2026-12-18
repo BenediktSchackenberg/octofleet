@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, answerConfirm } from './helpers';
 
 // Monitoring profiles: line tabs, the fleet defaults as settings rows, profiles in the shared table,
 // the shared dialogs, and the node is assigned with the server-search picker (no full node list).
@@ -34,12 +34,12 @@ test('monitoring profiles: create, assign to a node by search, list, delete', as
 
   await page.getByRole('tab', { name: /Assignments/ }).click();
   await expect(page).toHaveURL(/tab=assignments/);
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: `Remove the assignment of ${hostname}` }).click();
+  await answerConfirm(page, 'profile-unassign-confirm', true, `Remove the profile ${name} from ${hostname}?`);
   await expect(page.getByRole('row', { name: new RegExp(hostname) })).toHaveCount(0);
 
   await page.getByRole('tab', { name: /Profiles/ }).click();
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: `Delete ${name}` }).click();
+  await answerConfirm(page, 'profile-delete-confirm', true, `Delete the monitoring profile ${name}?`);
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 });

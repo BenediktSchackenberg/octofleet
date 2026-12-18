@@ -16,6 +16,7 @@ import {
 import { CheckCircle, XCircle, Clock, RefreshCw, Pause, Play, Trash2, ArrowLeft, Download, Package, Rocket, Server } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { explainExitCode, useErrorCodes } from "@/lib/error-codes";
 import { useAuth } from "@/lib/auth-context";
 
@@ -76,6 +77,7 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
   const codes = useErrorCodes();
   const { id } = use(params);
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("deployments:write");
   // Deployment and node states; unknown values are shown as sent by the server
@@ -111,7 +113,8 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
   }
 
   async function deleteDeployment() {
-    if (!confirm(t("deploymentDetail.deleteConfirm"))) return;
+    if (!(await confirm({ title: t("deploymentDetail.deleteConfirm", { name: deployment?.name ?? id }),
+      confirmLabel: t("common.delete"), tone: "danger", testId: "deployment-delete-confirm" }))) return;
     await apiClient.delete(`/deployments/${id}`, { showErrorToast: false });
     router.push("/deployments");
   }
@@ -152,6 +155,7 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
 
   return (
     <div className="p-6">
+      {dialog}
       <div className="max-w-7xl space-y-10">
         <div>
           {backLink}

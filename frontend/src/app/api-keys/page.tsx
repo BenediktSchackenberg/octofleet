@@ -12,6 +12,8 @@ import { useAuth } from "@/lib/auth-context";
 import { Plus, Trash2, Key, Copy, Check, AlertTriangle } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 import { copyText } from "@/lib/clipboard";
 import { NvdApiKeySetting } from "@/components/settings/NvdApiKeySetting";
 
@@ -31,6 +33,7 @@ interface ApiKey {
 
 export default function ApiKeysPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { user, isAdmin, hasPermission } = useAuth();
   const canWrite = hasPermission("api-keys:write");
   const [keys, setKeys] = useState<ApiKey[]>([]);
@@ -60,26 +63,28 @@ export default function ApiKeysPage() {
 
   async function createKey() {
     try {
-      const res = await apiClient.post<{ key: string }>(`/api-keys`, {
+      const result = await apiClient.richPost<{ key: string }>(`/api-keys`, {
           name: newKeyName,
           expires_days: expiresDays ? Number(expiresDays) : null,
         }, { showErrorToast: false });
+      const res = result.data;
       if (res) {
         setCreatedKey(res.key);
         setNewKeyName("");
         setExpiresDays("");
         fetchKeys();
       } else {
-        alert(t("apiKeys.createFailed"));
+        toast.error(t("apiKeys.createFailed"), { description: result.error ?? undefined });
       }
     } catch (e) {
       console.error("Failed to create API key:", e);
-      alert(t("apiKeys.createFailedConsole"));
+      toast.error(t("apiKeys.createFailedConsole"));
     }
   }
 
-  async function revokeKey(keyId: string) {
-    if (!confirm(t("apiKeys.revokeConfirm"))) return;
+  async function revokeKey(keyId: string, name: string) {
+    if (!(await confirm({ title: t("apiKeys.revokeConfirm", { name }), confirmLabel: t("apiKeys.revoke"), tone: "danger",
+      testId: "api-key-revoke-confirm" }))) return;
     try {
       await apiClient.delete(`/api-keys/${keyId}`, { showErrorToast: false });
       fetchKeys();
@@ -119,6 +124,7 @@ export default function ApiKeysPage() {
 
   return (
     <div className="min-h-screen bg-background p-6">
+      {dialog}
 <div className="flex items-center justify-between mb-6">
         <div>
           <BackToSettings />
@@ -273,7 +279,7 @@ export default function ApiKeysPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => revokeKey(key.id)}
+                          onClick={() => revokeKey(key.id, key.name)}
                           className="text-red-500 hover:text-red-400"
                         >
                           <Trash2 className="h-4 w-4" />

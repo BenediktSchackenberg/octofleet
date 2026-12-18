@@ -7,6 +7,7 @@ import { ExternalLink, Pencil, Plus, RefreshCw, ShieldCheck, Trash2 } from "luci
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -52,6 +53,7 @@ function describeCheck(c: Check, m: T): string {
 export default function MitigationsPage() {
   const { t } = useI18n();
   const m: T = (key, vars) => t(`mitigationsPage.${key}`, vars);
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canRead = hasPermission("vulnerabilities:read");
   const canWrite = hasPermission("settings:write");
@@ -73,7 +75,8 @@ export default function MitigationsPage() {
     load();
   }
   async function remove(d: Definition) {
-    if (!window.confirm(m("confirmDelete", { name: d.title }))) return;
+    if (!(await confirm({ title: m("confirmDelete", { name: d.title }), body: m("confirmDeleteBody"),
+      confirmLabel: t("common.delete"), tone: "danger", testId: "mitigation-delete-confirm" }))) return;
     const ok = await apiClient.delete(`/vulnerabilities/mitigations/${d.id}`, { showErrorToast: false });
     if (!ok) toast.error(m("saveError"));
     load();
@@ -91,6 +94,7 @@ export default function MitigationsPage() {
   const em = data?.microsoft_em;
   return (
     <div className="p-6 space-y-6">
+      {dialog}
       <div>
         <BackToSettings />
         <PageHeader title={m("title")} description={m("description")}

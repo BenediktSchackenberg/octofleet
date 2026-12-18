@@ -7,6 +7,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { formatTimeOfDay } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -27,6 +28,7 @@ export default function MaintenanceWindowsPage() {
   const { hasPermission } = useAuth();
   const canEdit = hasPermission("settings:write");
   const m = (key: string, vars?: Record<string, string | number>) => t(`maintenancePage.${key}`, vars);
+  const { confirm, dialog } = useConfirm();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -75,13 +77,15 @@ export default function MaintenanceWindowsPage() {
   };
 
   const deleteWindow = async (w: MaintenanceWindow) => {
-    if (!confirm(m("confirmDelete", { name: w.name }))) return;
+    if (!(await confirm({ title: m("confirmDelete", { name: w.name }), confirmLabel: t("common.delete"), tone: "danger",
+      testId: "window-delete-confirm" }))) return;
     await apiClient.delete(`/maintenance-windows/${w.id}`, { showErrorToast: false });
     fetchWindows();
   };
 
   return (
     <div className="p-6 space-y-6">
+      {dialog}
       <div>
         <BackToSettings />
         <PageHeader title={m("title")} description={m("description")}

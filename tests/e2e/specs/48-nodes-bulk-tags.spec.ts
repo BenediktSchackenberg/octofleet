@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, answerConfirm } from './helpers';
 
 // Nodes list: select the nodes a search shows, tag them (a new tag) and add them to a group in one
 // action each; the Groups page manages the tag (rename, delete with where it is used).
@@ -73,8 +73,8 @@ test('bulk: tag and group the shown nodes, then rename and delete the tag', asyn
   await expect(page.getByText(`${tagName}-renamed`, { exact: true }).first()).toBeVisible();
 
   await page.goto('/groups', { waitUntil: 'domcontentloaded' });
-  page.once('dialog', (d) => { expect(d.message()).toContain('2 nodes'); d.accept(); });
   await page.getByRole('row', { name: new RegExp(`${tagName}-renamed`) }).getByRole('button', { name: `Delete ${tagName}-renamed` }).click();
+  expect(await answerConfirm(page, 'tag-delete-confirm', true, `Delete the tag ${tagName}-renamed?`)).toContain('2 nodes');
   await expect(page.getByRole('row', { name: new RegExp(`${tagName}-renamed`) })).toHaveCount(0);
   await page.evaluate(() => { localStorage.removeItem('locale'); localStorage.removeItem('octofleet-nodes-view'); });
 });
