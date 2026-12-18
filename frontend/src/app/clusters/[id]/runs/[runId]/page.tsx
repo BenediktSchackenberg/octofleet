@@ -321,6 +321,11 @@ function NodeDone({ t, node, count }: { t: T; node: RunNode; count: number }) {
                           <ol className="mt-1 space-y-0.5 font-mono">{(r.detail?.reads ?? []).map((line, j) => <li key={j} className="break-words">{line}</li>)}</ol>
                         </details>
                       )}
+                      {(r.detail?.updateValues ?? []).length > 0 && (
+                        <ul className="space-y-0.5 font-mono text-xs" data-testid="cluster-run-update-values" aria-label={t("clusterRuns.updateValues")}>
+                          {(r.detail?.updateValues ?? []).map((line, j) => <li key={j} className="break-words">{line}</li>)}
+                        </ul>
+                      )}
                       {(r.detail?.before || r.detail?.after) && (
                         <dl className="grid grid-cols-[6rem_1fr] gap-x-2 text-xs text-muted-foreground" data-testid="cluster-run-before-after">
                           <dt>{t("clusterRuns.before")}</dt><dd>{stateText(t, r.detail?.before)}</dd>

@@ -22,7 +22,9 @@ export interface ClusterInstallWait {
   reason?: "cluster_maintenance_window";
   /** no_window: none applies to the node; window_closed: windows apply, none is open; cluster_busy: another node of
    *  the cluster installs; cluster_run: a confirmed cluster run is active - only its node at its install step installs */
-  wait: "no_window" | "window_closed" | "cluster_busy" | "cluster_run";
+  wait: "no_window" | "window_closed" | "cluster_busy" | "cluster_run" | "cluster_run_node";
+  /** cluster_run_node: the run's step the node is at */
+  step?: string;
   cluster?: string | null;
   cluster_state?: "member" | "unknown";
   windows?: { id: string; name: string }[];
@@ -60,7 +62,9 @@ function AddWindowLink() {
 export function ClusterInstallWaitLine({ detail, compact = false }: { detail: ClusterInstallWait; compact?: boolean }) {
   const { t } = useI18n();
   const names = (detail.windows ?? []).map((w) => w.name).join(", ");
-  const text = detail.wait === "cluster_run"
+  const text = detail.wait === "cluster_run_node"
+    ? t("clusterWindow.wait.runNode", { cluster: detail.cluster ?? "" })
+    : detail.wait === "cluster_run"
     ? t("clusterWindow.wait.run", { cluster: detail.cluster ?? "" })
     : detail.wait === "cluster_busy"
     ? t("clusterWindow.wait.busy", { cluster: detail.cluster ?? "", node: detail.busy_node ?? "" })

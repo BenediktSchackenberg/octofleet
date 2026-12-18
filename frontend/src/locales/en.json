@@ -3597,7 +3597,8 @@
       "none": "Waiting: cluster node - installs only in a maintenance window, none applies to this node",
       "closed": "Waiting: cluster node - installs only in a maintenance window, none is open now ({windows})",
       "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time",
-      "run": "Waiting: a cluster run of {cluster} is active - only the node at its install step installs"
+      "run": "Waiting: a cluster run of {cluster} is active - only the node at its install step installs",
+      "runNode": "Waiting: the node is in a cluster run of {cluster} - this job changes the node and runs after the run left it"
     },
     "node": {
       "none": "Cluster node - installs only in a maintenance window, none applies to this node",
@@ -7742,7 +7743,10 @@
       "non_clustered_vm": "VM {vm} on {node} is no cluster role: a drain does not move it, the restart stops it (stop action: {stopAction}). Accept it, make it highly available or move it first.",
       "role_needs_ok": "Role {role} ({kind}) needs your OK.",
       "nothing_to_do": "No node has anything to install or a restart pending: the run would do nothing.",
-      "fixed_order": "The fixed node order does not name exactly the cluster's nodes: change it or clear it."
+      "fixed_order": "The fixed node order does not name exactly the cluster's nodes: change it or clear it.",
+      "staged_auto_install": "{node}: Windows Update may install and restart by itself (or its policy was not read) - no staged run",
+      "staged_not_an_update": "{node}: an installation waits that is no Windows update - staged runs install updates only",
+      "staged_driver": "{node}: a driver, firmware or servicing stack update waits - only on a drained node: start without staged"
     },
     "copyText": "Copy as text",
     "copied": "The run is in the clipboard as text",
@@ -7804,7 +7808,9 @@
       "wait_healthy": "Wait until the cluster is healthy",
       "failback": "Move roles back (failback)",
       "rebalance": "Roles to their first preferred owner",
-      "update_check": "Check the updates"
+      "update_check": "Check the updates",
+      "stage_install": "Install first (staged)",
+      "stage_health": "Health check after the install (staged)"
     },
     "decisionName": {
       "would_do": "would do",
@@ -7841,7 +7847,12 @@
     "startConfirm": "Start confirmed run",
     "option": {
       "maxRetriesPerNode": "Retries per node (installs)",
-      "maxFailedNodes": "Failed nodes before the run stops"
+      "maxFailedNodes": "Failed nodes before the run stops",
+      "staged": "Staged: install on every node first, then the rolling restarts",
+      "stagedHint": "Off by default. One node installs at a time with a health check after it; no node restarts then. Refused when Windows Update could restart a node by itself, or for driver, firmware and servicing stack updates. Everything inside the maintenance window open at the start (at most 12 h).",
+      "stagedOnFail": "A staged installation fails",
+      "stagedStop": "stop the run",
+      "stagedSkip": "do not restart that node (within max failed nodes)"
     },
     "optionHint": "Like Windows CAU's -MaxRetriesPerNode and -MaxFailedNodes. 0 and 0: the first failed install stops the run. A failed check always stops it.",
     "kill": {
@@ -7950,6 +7961,7 @@
     "fixedOrderFailed": "The node order could not be saved",
     "touchNotFreshNoHyperV": "values older than 3 h or incomplete: treated as restarting",
     "ifTouched": "If this node were touched (not in this run)",
+    "updateValues": "The update check's values (before -> after)",
     "eventResult": {
       "running": "running",
       "handed_out": "handed out",

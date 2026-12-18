@@ -233,7 +233,7 @@ away](#when-the-octofleet-server-is-away).
 The same plan and refusals as a pretend run, and in addition it refuses to start when a **kill switch** is on (the
 cluster's or the global one), when **no maintenance window is open now** for every node (cluster nodes install only in
 a window; a run is not started outside one), while an **installation runs** on a node of the cluster, or when an agent
-is older than run protocol 3. Then, **one node at a time, one step at a time**:
+is older than run protocol 5. Then, **one node at a time, one step at a time**:
 
 1. **Check.** Before every step that changes something (drain, storage maintenance on, install, restart, maintenance
    off, resume, failback, the rebalance) the server hands the node a fresh `cluster_pretend` job for exactly that step.
@@ -247,13 +247,18 @@ is older than run protocol 3. Then, **one node at a time, one step at a time**:
    builds the command from what it read, checks the preconditions once more, runs it, and waits for the end state
    (drained and no role left; all the node's disks In Maintenance Mode within 120 s; resumed; ...). It returns the
    state **before and after**, the command, its output and error output (apart) and how long it took. *Wait until the
-   cluster is healthy* runs without a click: it changes nothing ([below](#wait-until-the-cluster-is-healthy)).
+   cluster is healthy* and *Check the updates* run without a click: they change nothing
+   ([below](#wait-until-the-cluster-is-healthy), [Check the updates](#check-the-updates)).
    - **Drain:** the result lists every role it moved off the node (the cluster's own groups too) with its state before;
      the run keeps the list for the failback.
    - **Install:** the node's waiting installations (Octofleet jobs) are let through the maintenance-window gate - only
      this node's, only while a window is open; during a run the installations of the cluster's other nodes wait (*a
      cluster run is active*). The check before the click and the step's result name what is let through (the KB IDs of
-     the waiting updates, else the job's name). Nothing waiting for the node: install and restart are skipped.
+     the waiting updates, else the job's name). Nothing waiting for the node: the install is skipped; the restart too
+     when no restart is pending (the check before the drain read it) - a pending restart still restarts the node, and
+     when it was not read the run stops before the restart. A node with nothing to install and no restart pending is
+     [not touched](#nothing-to-do-not-touched): the check before its drain says so and every step of it is skipped;
+     when that is so for every node the run ends with *nothing to do*.
    - **Restart:** the agent restarts only with a **permit** from this run, which the restart guard checks once more right
      before the call (the node is paused, owns no role, with S2D all its disks in maintenance; read at most 120 s ago).
      The next check is handed out 90 s later and must come from a node that **booted after the restart** - else the run
@@ -267,7 +272,8 @@ is older than run protocol 3. Then, **one node at a time, one step at a time**:
 4. **Stop.** A failed check, a failed or refused step, a step without an answer within its time limit, a stop asked for,
    or a kill switch: the run ends **there and leaves the node as it is - nothing is undone**. The run page shows the
    reason and the commands to continue or to roll back by hand (below). A running step is never cut off; the stop is
-   honoured before the next step.
+   honoured before the next step - except the two steps that only wait (*Wait until the cluster is healthy*, *Check the
+   updates*): the stop ends them at the agent's next poll ([below](#while-a-step-waits)).
 
 ### Wait until the cluster is healthy
 
@@ -289,6 +295,55 @@ node left as it is (an alert in automatic runs):
 | a virtual disk Detached or Incomplete | `MSFT_VirtualDisk.OperationalStatus` 0xD002, 0xD003 |
 
 The four values (60 s, 3 reads, 30 s, 20 minutes) are kept with each run.
+
+### Check the updates
+
+After the cluster is healthy again and before the roles move back, the agent scans the node for updates - from the
+source the node is configured for (WSUS when its policy names one, else Windows Update; the same search plan as the
+agent's own scans, so the scan also reports the node's status there) - within a time limit (`update_check`, 30 min by
+default), and checks:
+
+| Check | Read | Fails when |
+|---|---|---|
+| `scan` | Windows Update API search | it did not finish in time, failed or is blocked by policy |
+| `build_raised` | registry `CurrentBuildNumber`, `UBR` | the run installed something and the build is not higher than before the run (the check before the drain read it); after a restart only it is information |
+| `installed_present` | the scan's installed updates and `Win32_QuickFixEngineering` | an update the run installed (KB ID) is missing, or neither was read |
+| `nothing_pending` | the scan's updates not installed | an approved update for the node is still pending, or the scan did not finish |
+| `restart_pending_now` | registry `RebootRequired`, CBS `RebootPending` | a restart is still pending, or it was not read |
+
+Each value is logged and shown as *before -> after* (*"build: 20348.2849 -> 20348.2966"*). A failed check stops the run
+before the next node: the roles are **not** moved back (they stay where the drain put them) and the run page shows the
+commands to compare by hand (`Get-ItemProperty ... CurrentBuildNumber, UBR`, `Get-HotFix`, the `RebootRequired` key) and
+then to move the roles back. The run compares with the agent's own reads, not with the text of an update's title.
+
+### While a step waits
+
+*Wait until the cluster is healthy* and *Check the updates* run in the **background** on the agent: they take minutes,
+and meanwhile the agent keeps polling. Read-only jobs (inventory, update scans, diagnostics) run as usual. A job that
+**changes the node** (a script, PowerShell, the agent's restart or removal, a service reconcile) waits - on the server
+while the node is the run's current node (*"Waiting: the node is in a cluster run"*, on the job), and on the agent
+while the step runs - and goes once the run left the node. A **stop** reaches the waiting step at the agent's next
+poll: the server sends a `cluster_cancel` job, the agent ends the wait (result *cancelled*), and the run stops with the
+node left as it is. If the agent restarts during a wait (an update of the agent itself), the wait is gone: no answer
+comes and the run stops when the step's time is up - nothing is assumed.
+
+### Staged: install first, then the rolling restarts
+
+Off by default (option *Staged* when starting a confirmed run). First every node installs, one at a time, each
+followed by a health check; the node stays in the cluster and nothing restarts. Then the normal rolling restarts, node
+by node (their install step finds nothing more to install). Guards:
+
+- **Refused at the start** when Windows Update could install and restart a node by itself (its policy allows automatic
+  installs, or it was not read), when a waiting installation is a **driver, firmware or servicing stack update** (those
+  only on a drained node: start without *Staged*), or when one is no Windows update.
+- **One node installs at a time**, each install with a click (the maintenance window must be open), then the health
+  check (*Health check after the install*), which also reads whether the node's restart is now pending.
+- **A failed installation** stops the run (default); with *do not restart that node* the node is counted as failed
+  (within *max failed nodes*) and skipped in the rolling restarts.
+- **Before the first drain** every node that installed must have its restart pending - otherwise the run stops and no
+  node is drained. A node that **restarted by itself** (it booted after the run started) stops the run.
+- **The same maintenance window:** every step inside a window of the node that was open at the start, and the whole
+  run within 12 hours - otherwise the run stops before the next step.
 
 ### PowerShell on the node
 
@@ -360,6 +415,7 @@ preconditions:
 | Storage maintenance off | `target_state` Paused (back after the restart) |
 | Resume | `target_state` Paused; S2D: `target_disks` none In Maintenance Mode |
 | Wait until the cluster is healthy | `target_state` Up |
+| Check the updates | `target_state` Up |
 | Failback | `target_state` Up; S2D: storage healthy, no disk of any node in maintenance; `drained_roles` the roles the drain moved are known; per role `role_state:<role>`, `role_owner:<role>` |
 | Rebalance | `target_state` Up; S2D: storage healthy, no disk of any node in maintenance |
 
@@ -532,6 +588,9 @@ when convenient.
   maintenance order), named in the refusal.
 - **SQL Server availability groups:** a planned manual failover only to a synchronized synchronous-commit secondary -
   why an availability group needs your OK.
+- **ConfigMgr** update deployments that *suppress the system restart on servers* (install now, restart later in a
+  window): the model for the *Staged* option - here with the guards above, since a staged node must not restart on its
+  own. CAU itself installs only on the drained node.
 - **Windows Admin Center** S2D maintenance flow: pause and drain, enable storage maintenance mode, and after the restart
   disable it and wait for the storage jobs before the next node.
 - **Azure Update Manager** pre/post maintenance events: the model for the alerts and the scripts of the automatic runs.

@@ -128,6 +128,10 @@ export interface StepDone {
   error?: string | null;
   /** wait_healthy: each read with its value */
   reads?: string[] | null;
+  /** update_check: each value before -> after (build, installed, pending restart, the scan) */
+  updateValues?: string[] | null;
+  /** a node with nothing to install and no restart pending: none of its steps ran */
+  untouched?: boolean | null;
   /** drain: the roles it moved off the node (the failback moves exactly these back); null: not known */
   drained?: { name: string; type: number; core: boolean; state: number | null }[] | null;
   /** install: what it let through (KB IDs, else the job's name) */
@@ -203,5 +207,5 @@ export function outcomeTone(value: string | null | undefined): "good" | "bad" | 
   return undefined;
 }
 
-export const STEP_KEYS = ["precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume",
-  "wait_healthy", "update_check", "failback", "rebalance"] as const;
+export const STEP_KEYS = ["precheck", "stage_install", "stage_health", "drain", "maintenance_on", "install", "restart",
+  "maintenance_off", "resume", "wait_healthy", "update_check", "failback", "rebalance"] as const;

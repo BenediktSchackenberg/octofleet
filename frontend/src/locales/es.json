@@ -3597,7 +3597,8 @@
       "none": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
       "closed": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna está abierta ahora ({windows})",
       "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez",
-      "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación"
+      "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación",
+      "runNode": "En espera: el nodo está en una ejecución de clúster de {cluster} - este trabajo cambia el nodo y se ejecuta cuando la ejecución lo haya dejado"
     },
     "node": {
       "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
@@ -7742,7 +7743,10 @@
       "non_clustered_vm": "La VM {vm} en {node} no es un rol del clúster: el drenaje no la mueve, el reinicio la detiene (acción de parada: {stopAction}). Acéptela, hágala de alta disponibilidad o muévala antes.",
       "role_needs_ok": "El rol {role} ({kind}) necesita su aprobación.",
       "nothing_to_do": "Ningún nodo tiene nada que instalar ni un reinicio pendiente: la ejecución no haría nada.",
-      "fixed_order": "El orden fijo de nodos no nombra exactamente los nodos del clúster: cámbielo o bórrelo."
+      "fixed_order": "El orden fijo de nodos no nombra exactamente los nodos del clúster: cámbielo o bórrelo.",
+      "staged_auto_install": "{node}: Windows Update puede instalar y reiniciar por sí mismo (o no se leyó su directiva) - sin ejecución escalonada",
+      "staged_not_an_update": "{node}: espera una instalación que no es una actualización de Windows - las ejecuciones escalonadas solo instalan actualizaciones",
+      "staged_driver": "{node}: espera una actualización de controlador, firmware o pila de servicio - solo en un nodo vaciado: iniciar sin escalonado"
     },
     "copyText": "Copiar como texto",
     "copied": "La ejecución está en el portapapeles como texto",
@@ -7804,7 +7808,9 @@
       "wait_healthy": "Esperar a que el clúster esté en buen estado",
       "failback": "Devolver los roles (failback)",
       "rebalance": "Roles a su primer propietario preferido",
-      "update_check": "Comprobar las actualizaciones"
+      "update_check": "Comprobar las actualizaciones",
+      "stage_install": "Instalar primero (escalonado)",
+      "stage_health": "Comprobación de estado tras la instalación (escalonado)"
     },
     "decisionName": {
       "would_do": "lo haría",
@@ -7841,7 +7847,12 @@
     "startConfirm": "Iniciar ejecución confirmada",
     "option": {
       "maxRetriesPerNode": "Reintentos por nodo (instalaciones)",
-      "maxFailedNodes": "Nodos fallidos antes de detenerse"
+      "maxFailedNodes": "Nodos fallidos antes de detenerse",
+      "staged": "Escalonado: instalar primero en todos los nodos, luego los reinicios sucesivos",
+      "stagedHint": "Desactivado por defecto. Un nodo instala a la vez, con una comprobación de estado después; ningún nodo se reinicia entonces. Se rechaza si Windows Update pudiera reiniciar un nodo por sí mismo, y con actualizaciones de controladores, firmware y pila de servicio. Todo dentro de la ventana de mantenimiento abierta al inicio (como máximo 12 h).",
+      "stagedOnFail": "Falla una instalación escalonada",
+      "stagedStop": "detener la ejecución",
+      "stagedSkip": "no reiniciar ese nodo (dentro del máximo de nodos fallidos)"
     },
     "optionHint": "Como -MaxRetriesPerNode y -MaxFailedNodes de Windows CAU. 0 y 0: la primera instalación fallida detiene la ejecución. Una comprobación fallida siempre la detiene.",
     "kill": {
@@ -7950,6 +7961,7 @@
     "fixedOrderFailed": "No se pudo guardar el orden de nodos",
     "touchNotFreshNoHyperV": "valores de más de 3 h o incompletos: se trata como un reinicio",
     "ifTouched": "Si este nodo se tocara (no en esta ejecución)",
+    "updateValues": "Los valores de la comprobación de actualizaciones (antes -> después)",
     "eventResult": {
       "running": "en curso",
       "handed_out": "entregado",

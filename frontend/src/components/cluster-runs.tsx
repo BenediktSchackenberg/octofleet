@@ -109,7 +109,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
   const [plan, setPlan] = useState<RunPlan | null>(null);
   const [planMode, setPlanMode] = useState<RunMode | null>(null);
   const [starting, setStarting] = useState(false);
-  const [options, setOptions] = useState({ maxRetriesPerNode: 0, maxFailedNodes: 0 });
+  const [options, setOptions] = useState<RunOptions>({ maxRetriesPerNode: 0, maxFailedNodes: 0, staged: false, stagedOnFail: "stop" });
   // the admin's OK for VMs that are no cluster role and roles that need one: sent with the start, kept with the run
   const [accept, setAccept] = useState<RunAccept>({ vms: [], roles: [] });
   const [kill, setKill] = useState<{ global: KillState; cluster: KillState } | null>(null);
@@ -259,7 +259,7 @@ export function KillSwitchLine({ t, scope, state, global, canEdit, onSet }: {
   );
 }
 
-type RunOptions = { maxRetriesPerNode: number; maxFailedNodes: number };
+type RunOptions = { maxRetriesPerNode: number; maxFailedNodes: number; staged: boolean; stagedOnFail: "stop" | "skip_node" };
 
 /** What a run does with a node: install N updates, restart only, not touched, or unknown */
 export function touchText(t: T, n: PlannedNode): string {
@@ -307,7 +307,7 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
   const infoVms = (plan?.localVms ?? []).filter((v) => v.affected === false);
   const toggle = (list: "vms" | "roles", key: string, on: boolean) =>
     onAccept({ ...accept, [list]: on ? [...accept[list].filter((k) => k !== key), key] : accept[list].filter((k) => k !== key) });
-  const number = (key: keyof RunOptions, max: number) => (
+  const number = (key: "maxRetriesPerNode" | "maxFailedNodes", max: number) => (
     <label className="flex items-center gap-2">
       <span className="w-56 text-muted-foreground">{t(`clusterRuns.option.${key}`)}</span>
       <input type="number" min={0} max={max} value={options[key]} data-testid={`cluster-run-${key}`}
@@ -436,6 +436,23 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
               {number("maxRetriesPerNode", 5)}
               {number("maxFailedNodes", Math.max(0, nodes - 1))}
               <p className="text-xs text-muted-foreground">{t("clusterRuns.optionHint")}</p>
+              {/* staged: install everywhere first, then the rolling restarts - off by default */}
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={options.staged} data-testid="cluster-run-staged"
+                  onChange={(e) => onOptions({ ...options, staged: e.target.checked })} />
+                <span>{t("clusterRuns.option.staged")}<span className="block text-xs text-muted-foreground">{t("clusterRuns.option.stagedHint")}</span></span>
+              </label>
+              {options.staged && (
+                <label className="flex items-center gap-2">
+                  <span className="w-56 text-muted-foreground">{t("clusterRuns.option.stagedOnFail")}</span>
+                  <select value={options.stagedOnFail} data-testid="cluster-run-staged-on-fail"
+                    className="h-8 rounded-md border bg-background px-2 text-sm"
+                    onChange={(e) => onOptions({ ...options, stagedOnFail: e.target.value === "skip_node" ? "skip_node" : "stop" })}>
+                    <option value="stop">{t("clusterRuns.option.stagedStop")}</option>
+                    <option value="skip_node">{t("clusterRuns.option.stagedSkip")}</option>
+                  </select>
+                </label>
+              )}
             </div>
           )}
           <div className="flex gap-2">
