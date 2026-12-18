@@ -11,8 +11,14 @@ public interface IClusterReader
     ClusterReadResult Read();
 }
 
-/// <summary>The cluster as read now (null when it could not be read: why in Error), this machine's name and the cost</summary>
-public sealed record ClusterReadResult(ClusterSnapshot? Snapshot, string LocalName, string? Error, long ReadMs, long CpuMs);
+/// <summary>The cluster as read now (null when it could not be read: why in Error), this machine's name and the cost:
+/// CpuMs is the agent process's CPU time during the read (every thread of the agent), QueryCpuMs the sum of the threads'
+/// CPU time of the read's own queries (null: not measured), Queries each query's cost</summary>
+public sealed record ClusterReadResult(ClusterSnapshot? Snapshot, string LocalName, string? Error, long ReadMs, long CpuMs)
+{
+    public IReadOnlyList<QueryCost>? Queries { get; init; }
+    public double? QueryCpuMs { get; init; }
+}
 
 /// <summary>
 /// The pretend run on the agent (job type <c>cluster_pretend</c>): reads the cluster (IClusterReader - WMI SELECTs only)
@@ -33,6 +39,8 @@ public static class ClusterPretendExecutor
     public const string Mode = "pretend";
     /// <summary>The log lines kept in the report (Cluster.log on the node has them all)</summary>
     public const int MaxLogLines = 300;
+    /// <summary>The most query costs a report carries (a read makes about 30; a 16-node fallback up to 16 more)</summary>
+    public const int MaxQueries = 80;
 
     public static PretendRequest? Parse(string payload, out string? error)
     {
@@ -117,8 +125,11 @@ public static class ClusterPretendExecutor
             return report;
         }
         report.PartMs = read.Snapshot.PartMs;
-        Log("info", $"{tag}: cluster {read.Snapshot.Name ?? "-"} read in {read.ReadMs} ms (agent CPU {CpuTime.Text(read.CpuMs)}): " +
+        Log("info", $"{tag}: cluster {read.Snapshot.Name ?? "-"} read in {read.ReadMs} ms (agent CPU {CpuTime.Text(read.CpuMs)}" +
+            (read.QueryCpuMs is { } own ? $", the read's own queries {CpuTime.Text(own)}" : "") + "): " +
             string.Join(", ", read.Snapshot.PartMs.Select(p => $"{p.Key} {p.Value} ms")));
+        if (read.Queries is { Count: > 0 } queries)
+            Log("info", $"{tag}: queries ({queries.Count}): {QueryCosts.Text(queries)}");
 
         var watch = Stopwatch.StartNew();
         var plan = ClusterRunPlanner.Evaluate(read.Snapshot, request, read.LocalName);
@@ -129,6 +140,9 @@ public static class ClusterPretendExecutor
         plan.CpuMs = read.CpuMs;
         plan.PlanMs = watch.ElapsedMilliseconds;
         plan.PartMs = read.Snapshot.PartMs;
+        plan.QueryCpuMs = read.QueryCpuMs is { } q ? Math.Round(q, 1) : null;
+        plan.Queries = read.Queries?.Take(MaxQueries).Select(c => new QueryCostReport(c.Query, c.Rows, c.Ms,
+            c.CpuMs is { } cpu ? Math.Round(cpu, 1) : null, c.Error?.Length > 200 ? c.Error[..200] : c.Error)).ToList();
         plan.Local = read.Snapshot.Local;
         plan.Log = report.Log;
         if (plan.Local is { } local)

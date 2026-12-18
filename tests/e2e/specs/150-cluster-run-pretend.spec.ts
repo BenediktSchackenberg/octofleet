@@ -73,7 +73,14 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
 
   const first = page.getByTestId('cluster-run-node-1');
   await expect(first).toContainText(`${n2} (1 of 2)`);
-  await expect(first.getByTestId('cluster-run-node-cost')).toContainText('agent CPU 20 ms');
+  await expect(first.getByTestId('cluster-run-node-cost')).toContainText('agent CPU 20 ms (the read\'s own queries <16 ms)');
+  // C5-4: where the read's time goes - each query, costliest first
+  const queries = first.getByTestId('cluster-run-node-queries');
+  await expect(queries.locator('summary')).toHaveText('Queries of the read (2)');
+  await queries.locator('summary').click();
+  await expect(queries.getByRole('row').nth(1)).toContainText('MSCluster_Resource');
+  await expect(queries.getByRole('row').nth(1)).toContainText('120');
+  await expect(queries.getByRole('row').nth(2)).toContainText('MSCluster_Node');
   const drain = first.getByTestId('cluster-run-step-drain');
   await expect(drain).toContainText('would do');
   await expect(drain).toContainText(`Suspend-ClusterNode -Name '${n2}' -Drain -Wait`);
@@ -164,6 +171,10 @@ test(`cluster run: a node that is not touched (${scheme})`, async ({ page, reque
   // the checks still run and are not greyed
   await expect(first.getByTestId('cluster-run-step-precheck')).not.toHaveAttribute('data-untouched', 'true');
   await expect(first.getByTestId('cluster-run-step-precheck')).toContainText('would do');
+  // C5-2: its checks are read, nothing is done to it - never "before touching" (a round 4 agent's line, turned by the server)
+  await expect(first.getByTestId('cluster-run-step-precheck')).toContainText('checks only - the node is not touched');
+  await expect(first.getByTestId('cluster-run-step-precheck')).not.toContainText('before touching');
+  await expect(first.getByTestId('cluster-run-node-queries')).toHaveCount(0);   // a round 4 agent sends no query costs
   // greyed: the muted text colour, not the body's
   const textColor = await page.locator('body').evaluate((el) => getComputedStyle(el).color);
   expect(await drain.evaluate((el) => getComputedStyle(el).color)).not.toBe(textColor);
@@ -235,10 +246,11 @@ test('cluster run: a VM without role needs an OK, the capacity with its placemen
       { name: 'Cluster Group', type: 1, typeName: 'Cluster', isCore: true, state: 0, stateName: 'Online', ownerNode: n1,
         preferredOwners: [], resources: [] }] },
   };
+  // C5-3: b restarts (a restart is pending) - its VM without role needs the OK; a is not touched - its VM is information
   const values: Record<string, ReturnType<typeof local>> = {
-    [n1]: local(),
-    [n2]: local([{ name: 'vm-app-01', running: true, neededMb: 8192, stopAction: 3, stopActionName: 'save' },
-                 { name: 'vm-lab-02', running: true, neededMb: 4096, stopAction: 2, stopActionName: 'turn off' }]),
+    [n1]: local([{ name: 'vm-tool-03', running: true, neededMb: 2048, stopAction: 3, stopActionName: 'save' }]),
+    [n2]: { ...local([{ name: 'vm-app-01', running: true, neededMb: 8192, stopAction: 3, stopActionName: 'save' },
+                      { name: 'vm-lab-02', running: true, neededMb: 4096, stopAction: 2, stopActionName: 'turn off' }]), restartPending: true },
   };
   for (const hostname of [n1, n2]) {
     const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 4, local: values[hostname],
@@ -263,6 +275,12 @@ test('cluster run: a VM without role needs an OK, the capacity with its placemen
   await expect(capacity.getByTestId('cluster-run-placement')).toContainText(`vm-app-01 (8.0 GB) to ${n1}`);
   const accept = planPanel.getByTestId('cluster-run-accept');
   await expect(accept).toContainText(`VM vm-lab-02 on ${n2} is no cluster role: not moved by the drain - goes down with the restart (stop action: turn off)`);
+  await expect(accept.getByRole('checkbox')).toHaveCount(1);
+  await expect(accept).not.toContainText('vm-tool-03');
+  const notAffected = planPanel.getByTestId('cluster-run-not-affected');
+  await expect(notAffected).toContainText(`VM vm-tool-03 on ${n1} is no cluster role - not affected: the node is not restarted (nothing to install, no restart pending)`);
+  await expect(notAffected.getByRole('checkbox')).toHaveCount(0);
+  await expect(order.nth(2).getByTestId('cluster-run-capacity')).toHaveText('not drained: the node is not touched');
   await accept.getByRole('checkbox').check();
 
   // a fixed order: a first
@@ -280,6 +298,68 @@ test('cluster run: a VM without role needs an OK, the capacity with its placemen
   expect((await request.post(`${API_URL}/api/v1/cluster-runs/${runId}/stop`, { headers, data: {} })).ok()).toBeTruthy();
   expect((await request.put(`${API_URL}/api/v1/clusters/${clusterId}/run-order`, { headers, data: { order: null } })).ok()).toBeTruthy();
 });
+
+// C5-1: the plan's table wraps: nothing cut, no sideways scroll, rows start at the top - a 3-node S2D-like cluster with
+// long names and long reasons, at a laptop's 1280 px and at 1920 px, light and dark
+for (const scheme of ['light', 'dark'] as const) {
+for (const width of [1280, 1920]) {
+test(`cluster run: the plan fits without sideways scroll (${width} px, ${scheme})`, async ({ page, request }) => {
+  const tag = `w${width}-${scheme}-${Date.now()}`;
+  const name = `E2E-S2DCLU-${tag}`;
+  const clusterId = crypto.randomUUID();
+  const nodes = ['a', 'b', 'c'].map((x) => `e2e-hyperconverged-node-${x}-${tag}.corp.example.test`);
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const vms = nodes.flatMap((n, i) => Array.from({ length: 6 }, (_, k) => ({ name: `vm-application-server-${i}${k}`, owner: n })));
+  const parts = {
+    nodes: { ok: true, ms: 8, items: nodes.map((n) => ({ name: n, state: 0, stateName: 'Up' })) },
+    roles: { ok: true, ms: 12, items: [
+      ...vms.map((v) => ({ name: v.name, type: 111, typeName: 'Virtual Machine', isCore: false, state: 0, stateName: 'Online',
+                           ownerNode: v.owner, preferredOwners: nodes, resources: [] })),
+      { name: 'Cluster Group', type: 1, typeName: 'Cluster', isCore: true, state: 0, stateName: 'Online', ownerNode: nodes[0], preferredOwners: [], resources: [] },
+      { name: 'SDDC Group', type: 0, typeName: 'Unknown', isCore: false, state: 0, stateName: 'Online', ownerNode: nodes[1], preferredOwners: [], resources: [] }] },
+  };
+  for (const [i, hostname] of nodes.entries()) {
+    const mine = vms.filter((v) => v.owner === hostname).map((v) => ({ name: v.name, running: true, neededMb: 16384, stopAction: 3, stopActionName: 'save' }));
+    if (i === 2) mine.push({ name: 'wks-standalone-workstation-001', running: true, neededMb: 8192, stopAction: 3, stopActionName: 'save' });
+    const cluster = { member: true, state: 'member', name, nodes, s2d: false, error: null, runVersion: 4,
+                      local: { ...local(mine), freeMb: 300000, restartPending: i !== 2 },
+                      inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
+    expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+      hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
+  }
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.setViewportSize({ width, height: 1000 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('cluster-run-pretend').click();
+  const planPanel = page.getByTestId('cluster-run-plan');
+  const table = planPanel.getByTestId('cluster-run-order');
+  await expect(table.getByRole('row')).toHaveCount(4);
+  await expect(table.getByRole('row').nth(3)).toContainText('Cluster Group');
+  // every column is in view: the table's box does not scroll, the page does not scroll sideways
+  const box = table.locator('xpath=..');
+  const sizes = await box.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(sizes.scroll, `the plan's table scrolls sideways (${sizes.scroll} > ${sizes.client})`).toBeLessThanOrEqual(sizes.client);
+  const pageSizes = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+  expect(pageSizes.scroll).toBeLessThanOrEqual(pageSizes.client);
+  // the right columns are inside the panel, and their text is not cut
+  const panelBox = (await planPanel.boundingBox())!;
+  for (const id of ['cluster-run-touch', 'cluster-run-capacity']) {
+    const cell = table.getByTestId(id).first();
+    const b = (await cell.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
+    expect(await cell.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  // the cells start at the top: no blank space above a short cell in a tall row
+  const firstRow = table.getByRole('row').nth(1);
+  const tops = await firstRow.getByRole('cell').evaluateAll((cells) => cells.map((c) => getComputedStyle(c).verticalAlign));
+  expect(new Set(tops)).toEqual(new Set(['top']));
+  // the not touched node: its VM without role is information, not an OK (C5-3)
+  await expect(planPanel.getByTestId('cluster-run-not-affected')).toContainText('wks-standalone-workstation-001');
+  await planPanel.screenshot({ path: `screenshots/cluster-run-plan-${width}-${scheme}.png` });
+});
+}
+}
 
 type LocalVm = { name: string; running: boolean; neededMb: number; stopAction: number; stopActionName: string };
 
@@ -306,6 +386,8 @@ async function answer(request: APIRequestContext, hostname: string, stop: boolea
     kind: 'cluster_run_report', version: 1, runId: payload.runId, mode: 'pretend', node: hostname, cluster: 'x',
     readAt: new Date().toISOString(), stopStep: stop ? 'precheck' : null, stopReason: stop ? 'a fixture check failed' : null,
     readMs: 640, planMs: 1, cpuMs: 20, partMs: { nodes: 8, roles: 12 }, agentVersion: '0.12.2.0', log: [`checks of ${hostname}`], error: null,
+    queryCpuMs: 15.6, queries: [{ query: 'MSCluster_Node', rows: 2, ms: 8, cpuMs: 0, error: null },
+                                { query: 'MSCluster_Resource', rows: 120, ms: 40, cpuMs: 15.6, error: null }],
     steps: [
       { step: 'precheck', action: `would check the cluster before touching ${hostname}`, command: null, decision: stop ? 'would_stop' : 'would_do',
         reason: stop ? 'a fixture check failed' : 'every check passed', details: null,
@@ -319,7 +401,7 @@ async function answer(request: APIRequestContext, hostname: string, stop: boolea
   if (untouched) {
     // the round 4 agent: nothing to install, no restart pending - every step but the checks skipped, a read below one tick
     const why = 'nothing to install and no restart pending: not touched (no drain, no restart)';
-    Object.assign(report, { untouched: true, readMs: 296, cpuMs: 0, steps: [report.steps[0],
+    Object.assign(report, { untouched: true, readMs: 296, cpuMs: 0, queryCpuMs: undefined, queries: undefined, steps: [report.steps[0],
       ...['drain', 'maintenance_on', 'install', 'restart', 'maintenance_off', 'resume', 'wait_healthy', 'update_check', 'failback']
         .map((step) => ({ step, action: 'skipped - not touched', command: null, decision: 'skip', reason: why, checks: [], details: null }))] });
   }

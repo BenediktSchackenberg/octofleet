@@ -73,6 +73,11 @@ public sealed class NodeRunReport
     public long PlanMs { get; set; }
     public long CpuMs { get; set; }
     public Dictionary<string, long> PartMs { get; set; } = new();
+    /// <summary>The sum of the threads' CPU time of the read's own queries (CpuMs counts the whole agent process); null:
+    /// not measured (an agent before round 5, or not Windows)</summary>
+    public double? QueryCpuMs { get; set; }
+    /// <summary>Each query of the read: class, rows, ms, its thread's CPU ms, error (C5-4)</summary>
+    public List<QueryCostReport>? Queries { get; set; }
     public string? AgentVersion { get; set; }
     /// <summary>The lines this job wrote to Cluster.log (the agent log excerpt kept with the run)</summary>
     public List<string> Log { get; set; } = new();
@@ -96,3 +101,6 @@ public sealed record PretendRequest(string RunId, string Node, string? ClusterId
     public const int DefaultMaintenanceWaitSeconds = 120;
     public const int DefaultHealthWaitMinutes = 60;
 }
+
+/// <summary>One query of the cluster read as reported (QueryCost)</summary>
+public sealed record QueryCostReport(string Query, int Rows, long Ms, double? CpuMs, string? Error);

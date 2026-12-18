@@ -162,6 +162,10 @@ function touchText(t: T, n: PlannedNode): string {
   return n.touch ? t(`clusterRuns.touch.${n.touch}`) : "-";
 }
 
+// the plan's table: every cell wraps (long names too) and starts at the top
+const PLAN_HEAD = "whitespace-normal align-bottom";
+const PLAN_CELL = "whitespace-normal align-top [overflow-wrap:anywhere]";
+
 const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
 
 /** The capacity of a node: the line (fits on the others, what each keeps free), a click shows where each VM would go */
@@ -189,6 +193,9 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
   accept: RunAccept; onAccept: (a: RunAccept) => void; canOrder: boolean; clusterId: string; onReload: () => Promise<void>;
 }) {
   const needsOk = (plan?.roleTypes ?? []).filter((k) => k.needsOk);
+  // a VM without a role needs the OK only where its node may restart; on a node known not to restart it is information
+  const askVms = (plan?.localVms ?? []).filter((v) => v.affected !== false);
+  const infoVms = (plan?.localVms ?? []).filter((v) => v.affected === false);
   const toggle = (list: "vms" | "roles", key: string, on: boolean) =>
     onAccept({ ...accept, [list]: on ? [...accept[list].filter((k) => k !== key), key] : accept[list].filter((k) => k !== key) });
   return (
@@ -202,27 +209,37 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
         <>
           {plan.inventoryAt && <p className="text-xs text-muted-foreground">{t("clusterRuns.planAsOf", { time: formatDateTime(plan.inventoryAt) })}</p>}
           {plan.order.length > 0 && (
-            <Table data-testid="cluster-run-order">
+            // fixed columns that wrap and start at the top: nothing is cut or scrolls sideways at 1280 px (C5-1)
+            <Table data-testid="cluster-run-order" className="table-fixed">
+              <colgroup>
+                <col className="w-10" /><col className="w-[18%]" /><col className="w-[30%]" /><col className="w-[20%]" /><col />
+              </colgroup>
               <TableHeader><TableRow>
-                <TableHead className="w-12">#</TableHead>
-                <TableHead>{t("clusters.node")}</TableHead>
-                <TableHead>{t("clusterRuns.why")}</TableHead>
-                <TableHead>{t("clusterRuns.does")}</TableHead>
-                <TableHead>{plan.hyperV ? t("clusterRuns.capacity") : t("clusterRuns.roleTypes")}</TableHead>
+                <TableHead className={PLAN_HEAD}>#</TableHead>
+                <TableHead className={PLAN_HEAD}>{t("clusters.node")}</TableHead>
+                <TableHead className={PLAN_HEAD}>{t("clusterRuns.why")}</TableHead>
+                <TableHead className={PLAN_HEAD}>{t("clusterRuns.does")}</TableHead>
+                <TableHead className={PLAN_HEAD}>{plan.hyperV ? t("clusterRuns.capacity") : t("clusterRuns.roleTypes")}</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {plan.order.map((n) => (
-                  <TableRow key={n.name}>
-                    <TableCell>{n.position}</TableCell>
-                    <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
-                    <TableCell className="text-muted-foreground">{n.reason}</TableCell>
-                    <TableCell className="text-xs" data-testid="cluster-run-touch">
+                  <TableRow key={n.name} className="hover:bg-transparent">
+                    <TableCell className={PLAN_CELL}>{n.position}</TableCell>
+                    <TableCell className={PLAN_CELL}>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
+                    <TableCell className={`${PLAN_CELL} text-muted-foreground`}>{n.reason}</TableCell>
+                    <TableCell className={`${PLAN_CELL} text-xs`} data-testid="cluster-run-touch">
                       <StateText tone={n.touch === "unknown" ? "warn" : undefined}>{touchText(t, n)}</StateText>
+                      {n.touch === "untouched" && n.restarts === true && (
+                        <span className="block"><StateText tone="warn">{t("clusterRuns.touchNotFresh")}</StateText></span>
+                      )}
                       {n.build && <span className="block text-muted-foreground">{t("clusterRuns.build", { build: n.build })}</span>}
                     </TableCell>
-                    <TableCell className="max-w-md whitespace-normal text-xs" data-testid={plan.hyperV ? "cluster-run-capacity" : "cluster-run-kinds"}>
+                    <TableCell className={`${PLAN_CELL} text-xs`} data-testid={plan.hyperV ? "cluster-run-capacity" : "cluster-run-kinds"}>
+                      {/* a node known not to be touched is not drained: nothing has to fit on the others (its role types stay) */}
                       {plan.hyperV
-                        ? <CapacityCell t={t} name={n.name} fit={plan.capacity?.find((c) => c.node === n.name)} />
+                        ? n.touch === "untouched" && n.restarts === false
+                          ? <span className="text-muted-foreground">{t("clusterRuns.notDrained")}</span>
+                          : <CapacityCell t={t} name={n.name} fit={plan.capacity?.find((c) => c.node === n.name)} />
                         : (n.kinds ?? []).map((k) => `${k.label} ${k.count}`).join(", ") || "-"}
                     </TableCell>
                   </TableRow>
@@ -242,11 +259,11 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
               </ul>
             </details>
           )}
-          {((plan.localVms ?? []).length > 0 || needsOk.length > 0) && (
+          {(askVms.length > 0 || needsOk.length > 0) && (
             <div className="space-y-1 text-sm" data-testid="cluster-run-accept">
               <p className="font-medium">{t("clusterRuns.acceptTitle")}</p>
               <p className="text-xs text-muted-foreground">{t("clusterRuns.acceptHint")}</p>
-              {(plan.localVms ?? []).map((v) => {
+              {askVms.map((v) => {
                 const key = acceptKey(v.node, v.vm);
                 return (
                   <label key={key} className="flex items-start gap-2">
@@ -264,6 +281,14 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                   </label>
                 );
               }))}
+            </div>
+          )}
+          {infoVms.length > 0 && (
+            <div className="space-y-1 text-sm" data-testid="cluster-run-not-affected">
+              <p className="font-medium">{t("clusterRuns.notAffectedTitle")}</p>
+              <ul className="space-y-0.5 text-xs text-muted-foreground">
+                {infoVms.map((v) => <li key={acceptKey(v.node, v.vm)}>{t("clusterRuns.localVmNotAffected", { vm: v.vm, node: v.node })}</li>)}
+              </ul>
             </div>
           )}
           <RelatedClusters t={t} related={plan.related} />

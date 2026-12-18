@@ -268,24 +268,43 @@ public static class ClusterInventoryProbe
     private static WmiRows QueryOnce(ManagementScope scope, string query, TimeSpan limit, string[] properties)
     {
         var watch = Stopwatch.StartNew();
-        var task = Task.Run(() => Rows(scope, query, limit, properties));
+        // the CPU time of the thread that runs the query (the process's counts every thread of the agent): QueryCosts
+        double? cpu = null;
+        var task = Task.Run(() =>
+        {
+            var start = ThreadCpu.CurrentMs();
+            try
+            {
+                return Rows(scope, query, limit, properties);
+            }
+            finally
+            {
+                var end = ThreadCpu.CurrentMs();
+                cpu = start is { } a && end is { } b ? Math.Max(0, b - a) : null;
+            }
+        });
+        WmiRows result;
         try
         {
             // WMI's own timeout applies per object read; this wait bounds the whole query
             if (!task.Wait(limit))
             {
                 _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                return WmiRows.Failed($"timed out after {limit.TotalSeconds:0} s", watch.ElapsedMilliseconds);
+                result = WmiRows.Failed($"timed out after {limit.TotalSeconds:0} s", watch.ElapsedMilliseconds);
             }
-            return new WmiRows(task.Result, null, watch.ElapsedMilliseconds);
+            else
+                result = new WmiRows(task.Result, null, watch.ElapsedMilliseconds);
         }
         catch (AggregateException ex)
         {
             var inner = ex.InnerException ?? ex;
             var error = inner is ManagementException { ErrorCode: ManagementStatus.Timedout }
                 ? $"timed out after {limit.TotalSeconds:0} s" : $"{inner.GetType().Name}: {inner.Message}";
-            return WmiRows.Failed(error, watch.ElapsedMilliseconds);
+            result = WmiRows.Failed(error, watch.ElapsedMilliseconds);
         }
+        // a query still running (timed out) has no CPU time yet: not measured
+        QueryCosts.Add(new QueryCost(QueryCosts.Name(query), result.Rows?.Count ?? 0, result.Ms, task.IsCompleted ? cpu : null, result.Error));
+        return result;
     }
 
     private static List<IReadOnlyDictionary<string, object?>> Rows(ManagementScope scope, string query, TimeSpan limit, string[] properties)

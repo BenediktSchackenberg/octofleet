@@ -20,6 +20,8 @@ export interface PlannedNode {
   fixed?: boolean;
   /** what a run does with the node: install, restart only, not touched (nothing to install, no restart pending), unknown */
   touch?: "install" | "restart_only" | "untouched" | "unknown";
+  /** whether the run may restart the node: false only when known not to (not touched, values fresh) */
+  restarts?: boolean;
   updates?: string[] | null;
   restartPending?: boolean | null;
   build?: string | null;
@@ -50,8 +52,12 @@ export interface RoleType {
   key: string; label: string; move: string; how: string; checks: string; needsOk: boolean; count: number; roles: string[];
 }
 
-/** A running VM that is no cluster role: the restart stops it (its stop action) */
-export interface LocalVm { node: string; vm: string; stopAction: number | null; stopActionName: string; mb: number | null }
+/** A running VM that is no cluster role: the restart stops it (its stop action). `affected` false: its node is known not
+ *  to restart (nothing to install, no restart pending) - no OK is needed; missing (an older server): affected */
+export interface LocalVm {
+  node: string; vm: string; stopAction: number | null; stopActionName: string; mb: number | null;
+  affected?: boolean; note?: string | null;
+}
 
 /** The admin's OK given at the start: "node/vm" (short node name, lower case) and role names (lower case) */
 export interface RunAccept { vms: string[]; roles: string[] }
@@ -86,6 +92,9 @@ export interface NodeReport {
   detail: { readAt?: string; readMs?: number; planMs?: number; cpuMs?: number; partMs?: Record<string, number>;
             /** the agent's CPU time as shown ("<16 ms" below one Windows clock tick); untouched: not touched at all */
             cpuText?: string; untouched?: boolean | null;
+            /** C5-4: the read's own queries' CPU (cpuText counts the whole agent process) and each query's cost */
+            queryCpuMs?: number | null; queryCpuText?: string | null;
+            queries?: { query: string; rows: number | null; ms: number | null; cpuMs: number | null; error: string | null }[] | null;
             agentVersion?: string | null; stopStep?: string | null; stopReason?: string | null };
 }
 

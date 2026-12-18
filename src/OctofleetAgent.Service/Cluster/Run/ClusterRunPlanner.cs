@@ -54,6 +54,8 @@ public static class ClusterRunPlanner
         foreach (var listed in steps)
         {
             var step = Bounded(listed);
+            if (untouched != null && step.Step == RunSteps.Precheck)
+                step = step with { Action = ChecksOnlyAction(step.Action, request.Node) };
             if (untouched != null && step.Step != RunSteps.Precheck && step.Step != RunSteps.Rebalance && report.StopStep == null)
             {
                 report.Steps.Add(step with { Action = NotTouchedAction, Decision = RunDecisions.Skip, Reason = untouched, Command = null });
@@ -143,7 +145,7 @@ public static class ClusterRunPlanner
             checks.Add(new RunCheck("storage", "Storage checks", "MSCluster_Cluster.S2DEnabled", "0 (no S2D)",
                 "skipped without S2D", null));
         LocalChecks(s, checks);
-        return CheckStep(RunSteps.Precheck, $"would check the cluster before touching {node}", checks);
+        return CheckStep(RunSteps.Precheck, PrecheckWhat(node), checks);
     }
 
     /// <summary>The roles not online, by name; the cluster's own groups (core) named apart with what their state means - an
@@ -362,6 +364,21 @@ public static class ClusterRunPlanner
     /// (no list from the server, or a pending restart not read) is never "nothing": the install step says so.</summary>
     /// <summary>The line of every step of a node that is not touched (its planned action would read as if it ran)</summary>
     public const string NotTouchedAction = "skipped - not touched";
+
+    /// <summary>The precheck line of a node that is not touched: its checks are read, nothing is done to it (a real run
+    /// reads the same before the drain and skips the node) - never "before touching"</summary>
+    public const string ChecksOnly = "checks only - the node is not touched";
+
+    public static string ChecksOnlyAction(string action, string node)
+    {
+        var touching = PrecheckWhat(node);
+        if (!action.StartsWith(touching, StringComparison.Ordinal))
+            return action;
+        var rest = action[touching.Length..];
+        return rest.Length == 0 || rest[0] == ':' ? ChecksOnly + rest : action;
+    }
+
+    public static string PrecheckWhat(string node) => $"would check the cluster before touching {node}";
 
     public static string? Untouched(List<string>? updates, NodeLocalReport? local) =>
         updates is { Count: 0 } && local?.RestartPending == false

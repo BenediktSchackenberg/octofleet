@@ -362,26 +362,45 @@ def clean_accept(value) -> dict:
     return {"vms": sorted(set(vms)), "roles": sorted(set(roles))}
 
 
-def local_vms(parts: dict, members: list) -> list:
+NOT_RESTARTED = "not affected: the node is not restarted (nothing to install, no restart pending)"
+
+
+def restarts(touch: Optional[str], local, now: datetime) -> bool:
+    """Whether a run may restart the node, as far as the plan can tell: False only when it is known not to - nothing to
+    install, no restart pending, read within LOCAL_MAX_AGE_MINUTES. Unknown (no touch, a stale or missing inventory, an
+    agent that does not report) is a restart: a VM there still needs the admin's OK (fail safe)"""
+    if touch != "untouched":
+        return True
+    return local_problem(local, now) is not None
+
+
+def local_vms(parts: dict, members: list, touches: Optional[dict] = None, now: Optional[datetime] = None) -> list:
     """Running VMs on the cluster's nodes that are no cluster role: a drain never moves them, the node's restart stops them
-    (their stop action). [{node, vm, stopAction, stopActionName, mb}]"""
+    (their stop action). [{node, vm, stopAction, stopActionName, mb, affected, note}] - `affected`: the node may restart
+    (restarts(); `touches`: each node's node_touch by short name, none given = every node may restart)"""
+    now = now or datetime.now(timezone.utc)
     clustered = set(vm_roles(parts))
     out = []
     for m in members:
         local = m.get("local") if isinstance(m.get("local"), dict) else {}
+        affected = True if touches is None else restarts(touches.get(short(m.get("hostname"))), m.get("local"), now)
         for vm in local.get("vms") or []:
             if isinstance(vm, dict) and vm.get("running") and _vm_key(vm.get("name")) not in clustered:
                 out.append({"node": m.get("hostname"), "vm": vm.get("name"), "stopAction": vm.get("stopAction"),
-                            "stopActionName": vm.get("stopActionName") or "unknown", "mb": vm.get("neededMb")})
+                            "stopActionName": vm.get("stopActionName") or "unknown", "mb": vm.get("neededMb"),
+                            "affected": affected, "note": None if affected else NOT_RESTARTED})
     return sorted(out, key=lambda v: (short(v["node"]), _vm_key(v["vm"])))
 
 
-def acceptance_refusals(parts: dict, members: list, accept: dict) -> list:
-    """What a confirmed or automatic run needs an admin's OK for, not given: each running VM that is no cluster role (it
-    goes down with its node's restart), each role whose kind needs an OK (SQL availability group, unknown type)"""
+def acceptance_refusals(parts: dict, members: list, accept: dict, touches: Optional[dict] = None,
+                        now: Optional[datetime] = None) -> list:
+    """What a confirmed or automatic run needs an admin's OK for, not given: each running VM that is no cluster role on a
+    node that may restart (it goes down with the restart; a node known not to be touched restarts nothing), each role
+    whose kind needs an OK (SQL availability group, unknown type). The check before each drain asks again with fresh
+    values (apply_capacity): a node that turns out to need a restart stops there without the OK."""
     out = []
-    for vm in local_vms(parts, members):
-        if accept_key(vm["node"], vm["vm"]) not in accept["vms"]:
+    for vm in local_vms(parts, members, touches, now):
+        if vm["affected"] and accept_key(vm["node"], vm["vm"]) not in accept["vms"]:
             out.append({"code": "non_clustered_vm", "message": f"VM {vm['vm']} on {vm['node']} is no cluster role: a drain does not "
                         f"move it, the restart stops it (stop action: {vm['stopActionName']}) - accept it, make it highly "
                         "available or move it first", "node": vm["node"], "vm": vm["vm"], "stopAction": vm["stopActionName"],
@@ -697,8 +716,11 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
         node["restartPending"] = (locals_.get(short(node["name"])) or {}).get("restartPending")
         node["build"] = (locals_.get(short(node["name"])) or {}).get("build")
         node["touch"] = node_touch(node["updates"], locals_.get(short(node["name"])))
+        # False only when known: not touched, values fresh - else its VMs without a role need the OK (restarts)
+        node["restarts"] = restarts(node["touch"], locals_.get(short(node["name"])), datetime.now(timezone.utc))
+    touches = {short(n["name"]): n["touch"] for n in order}
     if mode != "pretend":
-        refused.extend(acceptance_refusals(parts, members, accept))
+        refused.extend(acceptance_refusals(parts, members, accept, touches))
         if order and all(n["touch"] == "untouched" for n in order):
             refused.append({"code": "nothing_to_do", "message": "no node has anything to install or a restart pending: "
                             "the run would do nothing"})
@@ -723,7 +745,7 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
     hyper_v = any((m.get("local") or {}).get("hyperV") is True for m in members) or bool(vm_roles(parts))
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
-            "hyperV": hyper_v, "roleTypes": role_types(parts), "localVms": local_vms(parts, members), "accept": accept,
+            "hyperV": hyper_v, "roleTypes": role_types(parts), "localVms": local_vms(parts, members, touches), "accept": accept,
             "fixedOrder": fixed or None,
             "nothingToDo": bool(order) and all(n["touch"] == "untouched" for n in order),
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),
@@ -982,6 +1004,61 @@ def cpu_text(ms) -> str:
     return "<16 ms" if ms < CPU_TICK_MS else f"{ms:.0f} ms"
 
 
+CHECKS_ONLY = "checks only - the node is not touched"
+
+
+def checks_only(action, node: str):
+    """The precheck line of a node that is not touched (C5-2): its checks are read, nothing is done to it - as the agent's
+    ClusterRunPlanner.ChecksOnlyAction says it since round 5; a round 4 agent's "would check the cluster before touching
+    <node>" is turned into it. Any other text is kept."""
+    if not isinstance(action, str):
+        return action
+    touching = f"would check the cluster before touching {node}"
+    rest = action[len(touching):]
+    return CHECKS_ONLY + rest if action.startswith(touching) and (rest == "" or rest.startswith(":")) else action
+
+
+MAX_QUERIES = 80
+
+
+def clean_queries(value) -> Optional[list]:
+    """The agent's cost per query of its read (C5-4: class, rows, ms, its thread's CPU ms, error), cut and typed; None: not
+    sent (an agent before round 5)"""
+    if not isinstance(value, list):
+        return None
+    out = []
+    for q in value[:MAX_QUERIES]:
+        if not isinstance(q, dict) or not isinstance(q.get("query"), str):
+            continue
+        cpu = q.get("cpuMs")
+        out.append({"query": q["query"][:80],
+                    "rows": q["rows"] if isinstance(q.get("rows"), int) and not isinstance(q.get("rows"), bool) else None,
+                    "ms": q["ms"] if isinstance(q.get("ms"), int) and not isinstance(q.get("ms"), bool) else None,
+                    "cpuMs": cpu if isinstance(cpu, (int, float)) and not isinstance(cpu, bool) and cpu >= 0 else None,
+                    "error": q["error"][:200] if isinstance(q.get("error"), str) else None})
+    return out
+
+
+def cost_text(meta: dict) -> str:
+    """The CPU of a read as said everywhere (event message, diagnostics, run page): the agent process's, and - from round 5
+    agents - the read's own queries' (the process's counts every thread of the agent, e.g. its inventory at the same time)"""
+    text = f"agent CPU {cpu_text(meta.get('cpuMs'))}"
+    own = meta.get("queryCpuMs")
+    if isinstance(own, (int, float)) and not isinstance(own, bool):
+        text += f" (the read's own queries {cpu_text(own)})"
+    return text
+
+
+def queries_text(queries) -> Optional[str]:
+    """The queries, costliest first: "local Msvm_MemorySettingData 412 rows 230 ms CPU 188 ms, ..." (None: none)"""
+    if not queries:
+        return None
+    ordered = sorted(queries, key=lambda q: (-(q.get("cpuMs") or 0), -(q.get("ms") or 0)))
+    return ", ".join(f"{q['query']} {q.get('rows') if q.get('rows') is not None else '-'} rows {q.get('ms') if q.get('ms') is not None else '-'} ms "
+                     f"CPU {'-' if q.get('cpuMs') is None else format(q['cpuMs'], '.0f')} ms" + (" (failed)" if q.get("error") else "")
+                     for q in ordered)
+
+
 def is_untouched(report: dict) -> bool:
     """The node is not touched (nothing to install, no restart pending): the agent says so (`untouched`), or - an agent
     before round 4 - every step but the checks and the cluster-wide rebalance is skipped with its untouched reason"""
@@ -1001,13 +1078,17 @@ async def record_report(conn, run, node: dict, report: dict, duration: Optional[
                                        "stopReason", "cluster", "clusterId", "s2d", "log")}
     untouched = is_untouched(report)
     meta["cpuText"] = cpu_text(report.get("cpuMs"))
+    own = report.get("queryCpuMs")
+    meta["queryCpuMs"] = own if isinstance(own, (int, float)) and not isinstance(own, bool) and own >= 0 else None
+    meta["queryCpuText"] = cpu_text(meta["queryCpuMs"]) if meta["queryCpuMs"] is not None else None
+    meta["queries"] = clean_queries(report.get("queries"))
     if untouched:
         meta["untouched"] = True
     summary = (NOT_TOUCHED if untouched else "every step would run" if not report.get("stopStep")
                else f"a real run would stop at {report['stopStep']}: {report.get('stopReason')}")
     await event(conn, run["id"], "report", node_id=node["nodeId"], node=node["name"], position=run["position"],
                 step="evaluate", result="not_touched" if untouched else "would_stop" if report.get("stopStep") else "would_complete",
-                message=f"{node['name']}: {summary} (read in {report.get('readMs')} ms, agent CPU {meta['cpuText']})",
+                message=f"{node['name']}: {summary} (read in {report.get('readMs')} ms, {cost_text(meta)})",
                 detail=meta, duration_ms=duration, instance_id=instance_id)
     for step in report.get("steps") or []:
         if not isinstance(step, dict):
@@ -1015,6 +1096,8 @@ async def record_report(conn, run, node: dict, report: dict, duration: Optional[
         if untouched and step.get("decision") == "skip":
             # its planned action ("would drain ...") would read as if it ran: the line says what happens
             step = {**step, "action": NOT_TOUCHED_STEP, "command": None, "untouched": True}
+        elif untouched and step.get("step") == "precheck":
+            step = {**step, "action": checks_only(step.get("action"), node["name"])}
         name = step.get("step")
         await event(conn, run["id"], "step", node_id=node["nodeId"], node=node["name"], position=run["position"],
                     step=name, result=step.get("decision"), message=step.get("action"),
@@ -1199,7 +1282,8 @@ def detail_view(row) -> dict:
             node["report"] = {k: e.get(k) for k in ("at", "result", "message", "durationMs", "detail")}
             if isinstance(node["report"]["detail"], dict):
                 # one rule for the CPU time (reports stored before round 4 have no text)
-                node["report"]["detail"] = {**node["report"]["detail"], "cpuText": cpu_text(node["report"]["detail"].get("cpuMs"))}
+                node["report"]["detail"] = {**node["report"]["detail"], "cpuText": cpu_text(node["report"]["detail"].get("cpuMs")),
+                                            "costText": cost_text(node["report"]["detail"])}
             node["steps"] = []  # a later report (never in pretend; a retry later) replaces the earlier steps
         else:
             node["steps"].append({"step": e.get("step"), "attempt": e.get("attempt"), "at": e.get("at"), **(e.get("detail") or {})})
@@ -1253,13 +1337,15 @@ def as_text(run: dict) -> str:
         meta = (report or {}).get("detail") or {}
         head = f"Node {node['name']} ({node['position']}/{len(run['plan'])})"
         if report:
-            head += (f" - read at {meta.get('readAt')}, in {meta.get('readMs')} ms, agent CPU {cpu_text(meta.get('cpuMs'))}, "
+            head += (f" - read at {meta.get('readAt')}, in {meta.get('readMs')} ms, {cost_text(meta)}, "
                      f"agent {meta.get('agentVersion') or '-'}")
             if meta.get("untouched"):
                 head += f"\n  {NOT_TOUCHED}"
             parts = meta.get("partMs") or {}
             if parts:
                 head += "\n  query time per part: " + ", ".join(f"{k} {v} ms" for k, v in parts.items())
+            if (queries := queries_text(meta.get("queries"))) is not None:
+                head += f"\n  queries ({len(meta['queries'])}), costliest first: {queries}"
         else:
             head += " - not evaluated"
         lines.append(head)

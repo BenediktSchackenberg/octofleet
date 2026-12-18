@@ -14,6 +14,20 @@ public sealed class WmiClusterReader : IClusterReader
     {
         var watch = Stopwatch.StartNew();
         var cpu = Process.GetCurrentProcess().TotalProcessorTime;
+        // each query's rows, time and own thread's CPU (the process's CPU counts every thread of the agent): C5-4
+        var queries = QueryCosts.Start();
+        try
+        {
+            return ReadAll(watch, cpu, queries);
+        }
+        finally
+        {
+            QueryCosts.Stop();
+        }
+    }
+
+    private static ClusterReadResult ReadAll(Stopwatch watch, TimeSpan cpu, List<QueryCost> queries)
+    {
         var membership = ClusterProbe.Refresh();
         if (membership.State != ClusterState.Member)
             return Done(null, membership.State == ClusterState.None
@@ -22,7 +36,13 @@ public sealed class WmiClusterReader : IClusterReader
         var inventory = ClusterInventoryProbe.Read(membership);
         if (inventory == null)
             return Done(null, "the cluster inventory could not be read");
-        return Done(ClusterSnapshot.From(inventory) with { Local = ClusterInventoryProbe.ReadLocal() }, null);
+        var clusterQueries = queries.Count;
+        var local = ClusterInventoryProbe.ReadLocal();
+        // the node's own reads (memory, VMs, policy) are not parts of the inventory: tagged "local" in the costs
+        List<QueryCost> costs;
+        lock (queries)
+            costs = queries.Select((q, i) => i < clusterQueries ? q : q with { Query = "local " + q.Query }).ToList();
+        return Done(ClusterSnapshot.From(inventory) with { Local = local }, null) with { Queries = costs, QueryCpuMs = QueryCosts.CpuSum(costs) };
 
         ClusterReadResult Done(ClusterSnapshot? snapshot, string? error) =>
             new(snapshot, Environment.MachineName, error, watch.ElapsedMilliseconds,

@@ -8,7 +8,7 @@ import os
 import random
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -436,7 +436,8 @@ def test_a_vm_without_role_goes_down_with_the_restart_and_needs_an_ok():
     assert fits[b]["ok"] is True and [m["vm"] for m in fits[b]["moves"]] == ["VM1"], fits[b]
     assert fits[b]["value"].endswith("; not moved (no cluster role), down with the restart: VMLOCAL (stop action: save)")
     assert p["hyperV"] is True and p["localVms"] == [{"node": b, "vm": "VMLOCAL", "stopAction": 3, "stopActionName": "save",
-                                                      "mb": 40 * 1024}]
+                                                      "mb": 40 * 1024, "affected": False,
+                                                      "note": "not affected: the node is not restarted (nothing to install, no restart pending)"}]
     # a pretend run starts; its drain stops with the VM not accepted
     run_id = start(cid, ADMIN).json()["id"]
     d = finish_run(run_id, [n["name"] for n in run(run_id)["plan"]])
@@ -454,9 +455,23 @@ def test_a_vm_without_role_goes_down_with_the_restart_and_needs_an_ok():
     assert drain["checks"][-1]["value"] == "VMLOCAL (stop action: save) - accepted"
     text = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/text", headers=HEADERS, timeout=10).text
     assert f"Accepted at the start: VM {b}/vmlocal" in text
-    # a changing run is refused until it is accepted
+    # b is not touched (nothing to install, no restart pending): a changing run does not ask for its VM (C5-3)
     codes = [x["code"] for x in plan_mode(cid, "confirm")["refusals"]]
-    assert "non_clustered_vm" in codes, codes
+    assert "non_clustered_vm" not in codes, codes
+
+
+def test_a_vm_without_role_needs_an_ok_only_on_a_node_that_may_restart():
+    # C5-3: a not touched, b restart pending, c not touched but its values 4 h old - each runs a VM that is no role
+    old = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat().replace("+00:00", "Z")
+    cid, (a, b, c), _, _ = s2d_cluster([local(64, [("VMA", 4)]), local(64, [("VMB", 4)], restartPending=True),
+                                        local(64, [("VMC", 4)], readAt=old)], [])
+    p = plan_mode(cid, "confirm")
+    vms = {v["vm"]: v["affected"] for v in p["localVms"]}
+    assert vms == {"VMA": False, "VMB": True, "VMC": True}, p["localVms"]
+    assert {n["name"]: (n["touch"], n["restarts"]) for n in p["order"]} == {
+        a: ("untouched", False), b: ("restart_only", True), c: ("untouched", True)}
+    asked = sorted(x["vm"] for x in p["refusals"] if x["code"] == "non_clustered_vm")
+    assert asked == ["VMB", "VMC"], p["refusals"]
 
 
 def test_the_order_rule_and_an_admins_fixed_order():

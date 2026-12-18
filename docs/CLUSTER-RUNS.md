@@ -127,6 +127,15 @@ start*, the text, the audit entry `cluster_run.start`). Not ticked: a pretend ru
 no cluster role and is not accepted (stop action: save)"*), a confirmed or automatic run does not start. Instead of
 accepting, make the VM highly available (`Add-ClusterVirtualMachineRole`) or move it to a host outside the cluster.
 
+A VM that is no cluster role is asked for **only on a node the run may restart**. On a node that is
+[not touched](#nothing-to-do-not-touched) - nothing to install, no restart pending, its values read within 3 hours -
+nothing goes down: the plan lists such VMs under **Not affected** (*"... not affected: the node is not restarted"*),
+without a box to tick, and that node's *Fits on the others* says *"not drained: the node is not touched"*. Whether a
+node restarts is decided again with fresh values right before its drain: a node that turns out to need a restart after
+all (an update approved meanwhile, a restart pending since) stops the run there when its VMs were not accepted - nothing
+is changed on it. Unknown is never "not affected": a node whose list or pending restart is not known, or whose values
+are older than 3 hours or incomplete, is treated as restarting (its VMs need the OK; *What the run does* says why).
+
 ## Exchange DAG: refused
 
 An Exchange database availability group is a failover cluster with its own maintenance order: Exchange's
@@ -143,7 +152,9 @@ pre/post scripts) may come later.
 A node with **no approved update pending and no restart pending** is not touched: no drain, no maintenance, no restart -
 the node's report says once *"Not touched: nothing to install, no restart pending"* (timeline, run page, diagnostics
 text; the node's result is *not_touched*), and every step but the checks and *Roles to their first preferred owner* is
-shown greyed as *"skipped - not touched"* - never with what it would have done. A node with nothing to install but a **restart pending** (Windows Update
+shown greyed as *"skipped - not touched"* - never with what it would have done. Its checks are still read, and their line
+says so: *"checks only - the node is not touched: 16 checks ok"* (never *"before touching"*); a confirmed run reads the
+same checks before the node's drain and then skips it. A node with nothing to install but a **restart pending** (Windows Update
 `RebootRequired` or CBS `RebootPending`; `PendingFileRenameOperations` alone does not count, it is listed) gets the
 restart only. When it is not known whether a restart is pending, nothing is assumed: the install step would stop.
 When no node has anything to do, the plan says so, a confirmed or automatic run does not start, and a pretend run ends
@@ -241,7 +252,12 @@ informs (it never stops a run); what the run does with the answer is in the stag
   and mode, every check with its value, every decision with its reason, every command it would run, and how long the
   reads took (ms and CPU ms). No secrets: it holds cluster, node, role, disk and volume names. Windows counts a
   process's CPU time in clock ticks of about 15.6 ms, so a value below one tick is shown as *"<16 ms"* (agent log, run
-  page, timeline, diagnostics text), never *"0 ms"*.
+  page, timeline, diagnostics text), never *"0 ms"*. *Agent CPU* is the whole agent process's CPU during the read - it
+  includes whatever else the agent did at the same time (its regular inventory, another job). Since round 5 the agent
+  also measures **each query of the read** on the thread that ran it: the line says *"agent CPU 359 ms (the read's own
+  queries 62 ms)"*, and Cluster.log, the run page (*Queries of the read*, per node) and the diagnostics text list every
+  query - its WMI class (local reads marked *local*), rows, ms and CPU ms, costliest first. A thread's time is counted in
+  the same 15.6 ms ticks, so one query's value is a sample; the sum over the read is the number to compare between nodes.
 - **Server:** component `Cluster` (Settings -> Logging): one line per step -
   `Cluster run <id> cluster=<name> node=<name> step=<step> mode=pretend attempt=1 duration_ms=<n> result=<decision> reason=<text>` -
   plus starts, stops and timeouts.

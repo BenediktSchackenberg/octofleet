@@ -182,10 +182,36 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
         <p className="mb-3 text-xs text-muted-foreground" data-testid="cluster-run-node-cost"
           title={Object.entries(meta.partMs ?? {}).map(([k, v]) => `${k}: ${v} ms`).join("\n") || undefined}>
           {t("clusterRuns.nodeCost", {
-            time: formatDateTime(meta.readAt ?? node.report.at), read: formatNumber(meta.readMs ?? null), cpu: meta.cpuText ?? "-",
+            time: formatDateTime(meta.readAt ?? node.report.at), read: formatNumber(meta.readMs ?? null),
+            // the agent process's CPU, then the read's own queries' (round 5 agents): the process counts every thread
+            cpu: (meta.cpuText ?? "-") + (meta.queryCpuText ? t("clusterRuns.nodeCostQueries", { cpu: meta.queryCpuText }) : ""),
             agent: meta.agentVersion ?? "-",
           })}
         </p>
+      )}
+      {(meta.queries?.length ?? 0) > 0 && (
+        // C5-4: where the read's time goes - each query, costliest first (also in the diagnostics text)
+        <details className="mb-3 text-xs" data-testid="cluster-run-node-queries">
+          <summary className="cursor-pointer text-muted-foreground">{t("clusterRuns.queriesTitle", { count: meta.queries!.length })}</summary>
+          <Table className="mt-1">
+            <TableHeader><TableRow>
+              <TableHead>{t("clusterRuns.queryColumn")}</TableHead>
+              <TableHead className="text-right">{t("clusterRuns.queryRows")}</TableHead>
+              <TableHead className="text-right">{t("clusterRuns.queryMs")}</TableHead>
+              <TableHead className="text-right">{t("clusterRuns.queryCpu")}</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {[...meta.queries!].sort((a, b) => (b.cpuMs ?? 0) - (a.cpuMs ?? 0) || (b.ms ?? 0) - (a.ms ?? 0)).map((q, i) => (
+                <TableRow key={`${q.query}-${i}`}>
+                  <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{q.query}{q.error ? <span className="text-amber-500"> - {q.error}</span> : null}</TableCell>
+                  <TableCell className="text-right">{q.rows ?? "-"}</TableCell>
+                  <TableCell className="text-right">{q.ms ?? "-"}</TableCell>
+                  <TableCell className="text-right">{q.cpuMs == null ? "-" : Math.round(q.cpuMs)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </details>
       )}
       {meta.untouched && (
         <p className="mb-3 text-sm font-medium" data-testid="cluster-run-node-untouched">{t("clusterRuns.notTouched")}</p>

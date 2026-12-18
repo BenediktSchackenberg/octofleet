@@ -387,7 +387,7 @@ class RoundThreeTests(unittest.TestCase):
                                                    local(64, [vm("VM3", 8), {**vm("wks-alpha-001", 4), "stopActionName": "save"},
                                                               vm("srv-off-001", 2, running=False)])])
         self.assertEqual(cluster_run.local_vms(parts, ms), [{"node": "S2N3.example.test", "vm": "wks-alpha-001", "stopAction": None,
-                                                            "stopActionName": "save", "mb": 4 * GB}])
+                                                            "stopActionName": "save", "mb": 4 * GB, "affected": True, "note": None}])
         refused = cluster_run.acceptance_refusals(parts, ms, cluster_run.clean_accept(None))
         self.assertEqual([(r["code"], r["accept"]) for r in refused],
                          [("non_clustered_vm", "s2n3/wks-alpha-001"), ("role_needs_ok", "ag1")])
@@ -395,6 +395,49 @@ class RoundThreeTests(unittest.TestCase):
         accepted = cluster_run.clean_accept({"vms": ["S2N3/WKS-alpha-001", "bogus"], "roles": ["AG1"]})
         self.assertEqual(accepted, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"]})
         self.assertEqual(cluster_run.acceptance_refusals(parts, ms, accepted), [])
+
+    def test_a_vm_without_role_needs_an_ok_only_where_the_node_may_restart(self):
+        # C5-3: four VMs without a role on S2N3; the OK is asked only when S2N3 may restart
+        vms = [{**vm(n, 4), "stopActionName": "save"} for n in ("wks-alpha-001", "srv-beta-001", "srv-gamma-001", "srv-delta-001")]
+
+        def values(pending=False, at=NOW, **extra):
+            return {**local(64, vms, at), "restartPending": pending, **extra}
+
+        def asked(touch, value):
+            ms = with_local(["S2N1", "S2N2", "S2N3"], [local(64), local(64), value])
+            touches = {"s2n1": "install", "s2n2": "install", "s2n3": touch}
+            listed = cluster_run.local_vms(S2D_VM_PARTS, ms, touches, NOW)
+            refused = cluster_run.acceptance_refusals(S2D_VM_PARTS, ms, cluster_run.clean_accept(None), touches, NOW)
+            return listed, sorted(r["vm"] for r in refused if r["code"] == "non_clustered_vm")
+
+        every = sorted(v["name"] for v in vms)
+        # not touched (nothing to install, no restart pending, read now): listed as information, nothing asked
+        listed, refused = asked("untouched", values())
+        self.assertEqual(refused, [])
+        self.assertEqual({(v["affected"], v["note"]) for v in listed},
+                         {(False, "not affected: the node is not restarted (nothing to install, no restart pending)")})
+        self.assertEqual(len(listed), 4)
+        # it restarts (updates, or a restart pending): asked for each
+        for touch in ("install", "restart_only"):
+            listed, refused = asked(touch, values(pending=touch == "restart_only"))
+            self.assertEqual(refused, every, touch)
+            self.assertTrue(all(v["affected"] and v["note"] is None for v in listed), touch)
+        # unknown: the list or the pending restart not known, the inventory stale, its readAt or memory missing - asked
+        for touch, value in (("unknown", values(pending=None)),
+                             ("untouched", values(at=NOW - timedelta(minutes=cluster_run.LOCAL_MAX_AGE_MINUTES + 1))),
+                             ("untouched", {**values(), "readAt": None}),
+                             ("untouched", {**values(), "freeMb": None}),
+                             (None, values())):
+            listed, refused = asked(touch, value)
+            self.assertEqual(refused, every, (touch, value.get("readAt")))
+            self.assertTrue(all(v["affected"] for v in listed))
+        # no touches given (old callers): every node may restart
+        ms = with_local(["S2N1", "S2N2", "S2N3"], [local(64), local(64), values()])
+        self.assertEqual(len(cluster_run.acceptance_refusals(S2D_VM_PARTS, ms, cluster_run.clean_accept(None))), 4)
+        # accepted: nothing asked even where it restarts
+        ok = cluster_run.clean_accept({"vms": [f"s2n3/{n}" for n in every]})
+        ms = with_local(["S2N1", "S2N2", "S2N3"], [local(64), local(64), values(pending=True)])
+        self.assertEqual(cluster_run.acceptance_refusals(S2D_VM_PARTS, ms, ok, {"s2n3": "restart_only"}, NOW), [])
 
     def test_an_exchange_dag_is_refused(self):
         ms = members(["N1", "N2"])
@@ -505,7 +548,22 @@ class RoundFourTests(unittest.TestCase):
                 self.assertIsNone(steps[s]["detail"]["command"])
                 self.assertTrue(steps[s]["detail"]["untouched"])
                 self.assertNotIn("would", steps[s]["message"])
-            self.assertEqual(steps["precheck"]["message"], "would check the cluster before touching S2N3")
+            # C5-2: the round 4 agent's "before touching" line becomes "checks only" (the agent's own text since round 5)
+            self.assertEqual(steps["precheck"]["message"], "checks only - the node is not touched")
+            self.assertEqual(steps["precheck"]["detail"]["action"], "checks only - the node is not touched")
+
+    def test_the_precheck_of_a_node_not_touched_says_checks_only(self):
+        cases = {"would check the cluster before touching S2N3: 16 checks ok": "checks only - the node is not touched: 16 checks ok",
+                 "would check the cluster before touching S2N3: 1 of 16 checks failed - Every node is Up: S2N1 Down (expected every node Up)":
+                     "checks only - the node is not touched: 1 of 16 checks failed - Every node is Up: S2N1 Down (expected every node Up)",
+                 "checks only - the node is not touched: 16 checks ok": "checks only - the node is not touched: 16 checks ok"}
+        for before, after in cases.items():
+            self.assertEqual(cluster_run.checks_only(before, "S2N3"), after)
+        self.assertEqual(cluster_run.checks_only("would check the cluster before touching S2N1: 16 checks ok", "S2N3"),
+                         "would check the cluster before touching S2N1: 16 checks ok")  # another node's line: kept
+        self.assertEqual(cluster_run.checks_only("would check the cluster before touching S2N30: 16 checks ok", "S2N3"),
+                         "would check the cluster before touching S2N30: 16 checks ok")  # a longer name: kept
+        self.assertIsNone(cluster_run.checks_only(None, "S2N3"))
 
     def test_a_touched_node_is_unchanged(self):
         report = self.untouched_report(False)
@@ -515,6 +573,7 @@ class RoundFourTests(unittest.TestCase):
         self.assertIn("every step would run", events[0]["message"])
         self.assertNotIn("untouched", events[0]["detail"])
         self.assertEqual(events[2]["message"], "would drain S2N3")
+        self.assertEqual(events[1]["message"], "would check the cluster before touching S2N3")  # C5-2: touched: unchanged
         # a restart-only node: install skipped with another reason - touched
         report = self.untouched_report(False)
         for s in report["steps"]:
@@ -564,3 +623,54 @@ class RoundFourTests(unittest.TestCase):
         self.assertEqual(cluster_run.other_roles_text(many), " and 5 other roles to move (FS-A, fs-b, fs-c +2)")
         # a User Manager group without its Id: its name only
         self.assertEqual(cluster_run.role_display(role("User Manager Group", "X", None, 124)), "User Manager Group")
+
+
+class RoundFiveTests(unittest.TestCase):
+    """Round 5: the read's own queries' CPU beside the agent process's, each query's cost (C5-4)"""
+
+    def test_the_costs_of_the_queries_are_kept_typed_and_cut(self):
+        sent = [{"query": "local Msvm_MemorySettingData", "rows": 412, "ms": 230, "cpuMs": 187.5, "error": None},
+                {"query": "MSCluster_Node", "rows": 3, "ms": 12, "cpuMs": None, "error": "x" * 300},
+                {"query": "MSFT_StorageJob", "rows": True, "ms": "4", "cpuMs": -1},
+                "junk", {"rows": 1}]
+        kept = cluster_run.clean_queries(sent)
+        self.assertEqual(kept[0], sent[0])
+        self.assertEqual(kept[1]["error"], "x" * 200)
+        self.assertEqual(kept[2], {"query": "MSFT_StorageJob", "rows": None, "ms": None, "cpuMs": None, "error": None})
+        self.assertEqual(len(kept), 3)
+        self.assertIsNone(cluster_run.clean_queries(None))
+        self.assertEqual(len(cluster_run.clean_queries([{"query": "q"}] * 500)), cluster_run.MAX_QUERIES)
+        self.assertEqual(cluster_run.queries_text(kept), "local Msvm_MemorySettingData 412 rows 230 ms CPU 188 ms, "
+                         "MSCluster_Node 3 rows 12 ms CPU - ms (failed), MSFT_StorageJob - rows - ms CPU - ms")
+        self.assertIsNone(cluster_run.queries_text(None))
+
+    def test_the_cost_line_names_the_reads_own_cpu_beside_the_process(self):
+        self.assertEqual(cluster_run.cost_text({"cpuMs": 359, "queryCpuMs": 62.4}), "agent CPU 359 ms (the read's own queries 62 ms)")
+        self.assertEqual(cluster_run.cost_text({"cpuMs": 359, "queryCpuMs": 3}), "agent CPU 359 ms (the read's own queries <16 ms)")
+        self.assertEqual(cluster_run.cost_text({"cpuMs": 31}), "agent CPU 31 ms")  # a round 4 agent: as before
+        self.assertEqual(cluster_run.cost_text({"cpuMs": 31, "queryCpuMs": True}), "agent CPU 31 ms")
+
+    def test_the_report_event_and_the_diagnostics_carry_them(self):
+        report = RoundFourTests().untouched_report()
+        report.update({"cpuMs": 359, "queryCpuMs": 62.4,
+                       "queries": [{"query": "MSCluster_Node", "rows": 3, "ms": 12, "cpuMs": 15.6, "error": None}]})
+        head = RoundFourTests().record(report)[0]
+        self.assertTrue(head["message"].endswith("(read in 296 ms, agent CPU 359 ms (the read's own queries 62 ms))"), head["message"])
+        self.assertEqual((head["detail"]["queryCpuText"], head["detail"]["queries"][0]["query"]), ("62 ms", "MSCluster_Node"))
+        old = RoundFourTests().record(RoundFourTests().untouched_report())[0]
+        self.assertEqual((old["detail"]["queryCpuMs"], old["detail"]["queries"]), (None, None))
+        self.assertTrue(old["message"].endswith("agent CPU <16 ms)"))
+
+    def test_the_diagnostics_text_lists_the_queries(self):
+        row = ViewTests().row()
+        events = json.loads(row["events"])
+        events[0]["detail"].update({"cpuMs": 359, "queryCpuMs": 62.4, "queries": [
+            {"query": "MSCluster_Node", "rows": 3, "ms": 12, "cpuMs": 15.6, "error": None},
+            {"query": "local Msvm_MemorySettingData", "rows": 412, "ms": 230, "cpuMs": 46.8, "error": None}]})
+        row["events"] = json.dumps(events)
+        view = cluster_run.detail_view(row)
+        self.assertEqual(view["nodes"][0]["report"]["detail"]["costText"], "agent CPU 359 ms (the read's own queries 62 ms)")
+        text = cluster_run.as_text(view)
+        self.assertIn("in 410 ms, agent CPU 359 ms (the read's own queries 62 ms), agent 0.12.2.0", text)
+        self.assertIn("  queries (2), costliest first: local Msvm_MemorySettingData 412 rows 230 ms CPU 47 ms, "
+                      "MSCluster_Node 3 rows 12 ms CPU 16 ms", text)

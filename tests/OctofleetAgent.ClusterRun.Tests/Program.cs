@@ -355,6 +355,13 @@ var sources = new[]
 var forbiddenApis = new[] { "Process.Start", "ProcessStartInfo", "InvokeMethod", "SystemRestart", "RestartCall", ".Put(", "SetValue(",
     "CreateSubKey", "DeleteValue", "File.Write", "File.Delete", "PowerShell.Create", "ClusterActions", "ClusterStepExecutor", "ExitWindowsEx",
     "InitiateShutdown", "InitiateSystemShutdown", "DllImport", "LibraryImport" };
+// C5-4: the read's one native file: GetCurrentThread and GetThreadTimes only (reading the thread's CPU time), nothing else
+var threadCpu = File.ReadAllText(Path.Combine(root, "src/OctofleetAgent.Service/Cluster/ThreadCpu.cs"));
+var natives = System.Text.RegularExpressions.Regex.Matches(threadCpu, @"static extern \w+ (\w+)\(").Select(m => m.Groups[1].Value).ToList();
+Assert(natives.SequenceEqual(new[] { "GetCurrentThread", "GetThreadTimes" })
+    && System.Text.RegularExpressions.Regex.Matches(threadCpu, "DllImport").Count == 2
+    && forbiddenApis.Where(a => a is not ("DllImport" or "LibraryImport")).All(a => !threadCpu.Contains(a, StringComparison.Ordinal)),
+    $"C5-4: ThreadCpu.cs imports GetCurrentThread and GetThreadTimes only ({string.Join(", ", natives)})");
 foreach (var file in sources)
 {
     var text = File.ReadAllText(Path.Combine(root, "src/OctofleetAgent.Service", file));
@@ -414,6 +421,20 @@ Assert(none.StopStep == null && none.Steps.Where(x => x.Step is not (RunSteps.Pr
 Assert(none.Untouched == true && none.Steps.Where(x => x.Step is not (RunSteps.Precheck or RunSteps.Rebalance)).All(x => x.Action == "skipped - not touched")
     && !none.Steps.Any(x => x.Action.StartsWith("would drain", StringComparison.Ordinal) || x.Action.StartsWith("would restart", StringComparison.Ordinal)),
     "C4-2: a node not touched says so (Untouched) and no step reads \"would drain / would restart\"");
+// C5-2: the precheck of a node that is not touched says what it is - checks only, never "before touching"
+var nonePre = Step(none, RunSteps.Precheck);
+Assert(nonePre.Action == $"checks only - the node is not touched: {nonePre.Checks.Count(c => c.Ok != null)} checks ok"
+    && nonePre.Decision == RunDecisions.WouldDo && nonePre.Checks.Count(c => c.Ok != null) >= 14 && !nonePre.Action.Contains("before touching"),
+    $"C5-2: untouched precheck: checks only ({nonePre.Action})");
+var noneDown = ClusterRunPlanner.Evaluate(S2d(s => s with { Nodes = SnapshotPart<ClusterNodeItem>.Of(Node("S2N1"), Node("S2N2"), Node("S2N3", 1)) }),
+    Req("S2N2") with { Updates = new() }, "S2N2");
+Assert(Step(noneDown, RunSteps.Precheck).Action.StartsWith("checks only - the node is not touched: 1 of ", StringComparison.Ordinal)
+    && noneDown.StopStep == RunSteps.Precheck, $"C5-2: a failing check on an untouched node still stops, with the checks-only line ({Step(noneDown, RunSteps.Precheck).Action})");
+Assert(Step(ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() { "KB5044281" } }, "S2N2"), RunSteps.Precheck).Action
+    .StartsWith("would check the cluster before touching S2N2: ", StringComparison.Ordinal), "C5-2: a touched node keeps \"before touching\"");
+Assert(ClusterRunPlanner.ChecksOnlyAction("something else", "S2N2") == "something else"
+    && ClusterRunPlanner.ChecksOnlyAction("would check the cluster before touching S2N20: 3 checks ok", "S2N2") == "would check the cluster before touching S2N20: 3 checks ok",
+    "C5-2: another text (or a longer node name) is kept as it is");
 Assert(withKbsUntouched() == null, "C4-2: a node with something to install is not marked untouched");
 bool? withKbsUntouched() => ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() { "KB5044281" } }, "S2N2").Untouched;
 Assert(ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(Vm("VM1", 8192)), l => { l.RestartPending = true; }) }), Req("S2N2") with { Updates = new() }, "S2N2").Untouched == null,
@@ -547,6 +568,45 @@ ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "run-cpu", mod
     new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 296, 0)), (l, t) => cpuLines.Add(t), "0.12.1.0");
 Assert(cpuLines.Any(l => l.Contains("read in 296 ms (agent CPU <16 ms)")) && !cpuLines.Any(l => l.Contains("agent CPU 0 ms")),
     "C4-3: the agent's log line says agent CPU <16 ms on a 296 ms read");
+
+// C5-4: each query's cost - the class only, rows, ms, its own thread's CPU - and their sum beside the process's CPU
+Assert(QueryCosts.Name("SELECT * FROM MSCluster_Node") == "MSCluster_Node"
+    && QueryCosts.Name("SELECT InstanceID, VirtualQuantity FROM Msvm_MemorySettingData") == "Msvm_MemorySettingData"
+    && QueryCosts.Name("SELECT InstanceID FROM Msvm_VirtualSystemSettingData WHERE VirtualSystemType = 'Microsoft:Hyper-V:System:Realized'") == "Msvm_VirtualSystemSettingData"
+    && QueryCosts.Name("REFERENCES OF {MSFT_StorageNode.ObjectId=\"{1}\\\\S2N2\"} WHERE ResultClass = MSFT_StorageNodeToPhysicalDisk") == "MSFT_StorageNodeToPhysicalDisk (references)"
+    && QueryCosts.Name("odd") == "query", "C5-4: a query is named by its class, never by a path or value");
+var costs = new List<QueryCost> { new("MSCluster_Node", 3, 12, 15.6, null), new("local Msvm_MemorySettingData", 412, 230, 187.5, null), new("MSFT_StorageJob", 0, 4, 0, null) };
+Assert(QueryCosts.CpuSum(costs) is { } sum && Math.Abs(sum - 203.1) < 1e-9 && QueryCosts.CpuSum(costs.Append(new("x", 0, 1, null, "failed")).ToList()) == null
+    && QueryCosts.CpuSum(new List<QueryCost>()) == null, "C5-4: the CPU sum, null when one query was not measured");
+Assert(QueryCosts.Text(costs).StartsWith("local Msvm_MemorySettingData 412 rows 230 ms CPU 188 ms, MSCluster_Node 3 rows 12 ms CPU 16 ms", StringComparison.Ordinal),
+    $"C5-4: the costliest query first ({QueryCosts.Text(costs)})");
+// the collector: only the flow that started it collects - the inventory read on another flow is not mixed in
+var mine = QueryCosts.Start();
+QueryCosts.Add(new("MSCluster_Node", 3, 1, 0, null));
+Task.Run(() => QueryCosts.Add(new("in a task of this flow", 1, 1, 0, null))).Wait();
+var otherFlow = new Thread(() => QueryCosts.Add(new("another flow", 1, 1, 0, null)));
+using (ExecutionContext.SuppressFlow())
+    otherFlow.Start();
+otherFlow.Join();
+QueryCosts.Stop();
+QueryCosts.Add(new("after the stop", 1, 1, 0, null));
+Assert(mine.Select(c => c.Query).SequenceEqual(new[] { "MSCluster_Node", "in a task of this flow" }) && QueryCosts.Current == null,
+    "C5-4: the collector takes this flow's queries only, and nothing after Stop");
+var costLines = new List<string>();
+var costReport = ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "run-cost", mode = "pretend", node = "S2N2", clusterId = S2dId }),
+    new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 359, 359) { Queries = costs, QueryCpuMs = 203.1 }), (l, t) => costLines.Add(t), "0.12.1.0");
+Assert(costReport.QueryCpuMs == 203.1 && costReport.Queries!.Count == 3 && costReport.Queries[1] == new QueryCostReport("local Msvm_MemorySettingData", 412, 230, 187.5, null)
+    && costReport.CpuMs == 359, "C5-4: the report carries each query's cost and their CPU sum beside the process's");
+Assert(costLines.Any(l => l.Contains("read in 359 ms (agent CPU 359 ms, the read's own queries 203 ms)"))
+    && costLines.Any(l => l.Contains("queries (3): local Msvm_MemorySettingData 412 rows 230 ms CPU 188 ms")),
+    "C5-4: Cluster.log: the read's own CPU beside the process's, one line with the queries, costliest first");
+var noCost = ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "run-cost2", mode = "pretend", node = "S2N2", clusterId = S2dId }),
+    new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 296, 0)), (_, _) => { }, "0.12.1.0");
+Assert(noCost.QueryCpuMs == null && noCost.Queries == null,
+    "C5-4: a read without costs (not measured) reports none - never 0");
+var costJson = JsonSerializer.Serialize(costReport, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+Assert(costJson.Contains("\"queryCpuMs\":203.1") && costJson.Contains("\"queries\":[{\"query\":\"MSCluster_Node\",\"rows\":3,\"ms\":12,\"cpuMs\":15.6"),
+    "C5-4: the JSON names the server reads (queryCpuMs, queries)");
 
 // C4-1: the Windows Update policy per value (Microsoft's "Configure Automatic Updates"): only AUOptions 4 installs by itself;
 // no policy, 5 and unknown values are not known (never "ok", never a guess); the scheduled day/time and the restart switches with 4
