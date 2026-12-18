@@ -7555,6 +7555,7 @@
     "refresh": "Actualizar",
     "installAccount": "Cuenta de instalación",
     "selectAccount": "Seleccionar cuenta",
+    "loadingAccounts": "Cargando cuentas",
     "host": "Equipo",
     "install": "Instalar agente",
     "previous": "Anterior",

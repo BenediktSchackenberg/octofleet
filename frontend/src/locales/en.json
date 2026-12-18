@@ -7555,6 +7555,7 @@
     "refresh": "Refresh",
     "installAccount": "Installation account",
     "selectAccount": "Select account",
+    "loadingAccounts": "Loading accounts",
     "host": "Host",
     "install": "Install agent",
     "previous": "Previous",

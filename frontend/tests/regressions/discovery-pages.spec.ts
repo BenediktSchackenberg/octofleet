@@ -1832,3 +1832,18 @@ test('the sudoers file is per user: an account says which other accounts with it
   await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).toContainText('/etc/sudoers.d/svc-lab');
   await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).not.toContainText('Also uses it');
 });
+
+test('R6-9: the install form says Loading accounts until they arrive, then offers them', async ({ page }) => {
+  const second = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Linux install 2' };
+  const release = await holdBack(page, { '/discovery/credentials': { credentials: [sshAccount, second] } });
+  await page.goto('/settings/discovery');
+  const select = page.locator('#settings-push-jobs-account');
+  await expect(select).toBeVisible();
+  await expect(select).toBeDisabled();
+  await expect(select.locator('option')).toHaveText(['Loading accounts']);
+  release();
+  await expect(select).toBeEnabled();
+  await expect(select.locator('option')).toHaveText(['Select account', 'Linux install', 'Linux install 2']);
+  await select.selectOption({ label: 'Linux install 2' });
+  await expect(select).toHaveValue(second.id);
+});

@@ -43,10 +43,11 @@ const fetchPushJobs = (stopped?: string | null) =>
  * with the form to install on an address that is not in the Discovered list (`manual`), and on the Jobs page.
  * While a job is not final the list reloads itself (backing off, stopping when all are final); a job that waits for
  * a host key approval stands out. `accounts`: the page's installation accounts, so one added on the page is offered
- * at once (without it the block loads them itself).
+ * at once (without it the block loads them itself); `null` while the page still loads them - the select says
+ * "Loading accounts" and fills when they arrive.
  */
 export function PushJobsBlock({ manual = false, testId = "push-jobs", title, accounts: pageAccounts }: {
-  manual?: boolean; testId?: string; accounts?: Account[];
+  manual?: boolean; testId?: string; accounts?: Account[] | null;
   /** with a title (the Jobs page), the block shows only when there are installations - or their load failed */
   title?: string;
 }) {
@@ -63,8 +64,10 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
   const detailsId = params.get("job");
   const stoppedParam = params.get("stopped");
   const stopped = stoppedParam === "mismatch" || stoppedParam === "revoked" ? stoppedParam : null;
-  const [ownAccounts, setAccounts] = useState<Account[]>([]);
-  const accounts = (pageAccounts ?? ownAccounts).filter((a) => a.kind === "ssh");
+  const [ownAccounts, setAccounts] = useState<Account[] | null>(null);
+  const given = pageAccounts === undefined ? ownAccounts : pageAccounts;
+  const accountsLoading = given === null;
+  const accounts = (given ?? []).filter((a) => a.kind === "ssh");
   const [accountId, setAccountId] = useState("");
   const [target, setTarget] = useState("");
   // why the install did not start, in the form: "... already has an agent: <node>" or the API's words
@@ -90,7 +93,7 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
     return () => clearTimeout(timer);
   }, [jobs, reload]);
   useEffect(() => {
-    if (!manual || !canPush || pageAccounts) return;
+    if (!manual || !canPush || pageAccounts !== undefined) return;
     void load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"))
       .then((list) => setAccounts(list.data ?? []));
   }, [manual, canPush, pageAccounts]);
@@ -125,10 +128,10 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
       {manual && canPush && (
         <div className="flex flex-wrap items-start gap-4">
           <FormField label={t("discovery.installAccount")} htmlFor={`${testId}-account`} className="w-64"
-            help={accounts.length === 0 ? t("discovery.noSshAccount") : t("discovery.installAccountHelp")}>
-            <select id={`${testId}-account`} className={`${SELECT_FIELD} w-full`} value={accountId}
+            help={accountsLoading ? undefined : accounts.length === 0 ? t("discovery.noSshAccount") : t("discovery.installAccountHelp")}>
+            <select id={`${testId}-account`} className={`${SELECT_FIELD} w-full`} value={accountId} disabled={accountsLoading}
               onChange={(ev) => setAccountId(ev.target.value)}>
-              <option value="">{t("discovery.selectAccount")}</option>
+              <option value="">{t(accountsLoading ? "discovery.loadingAccounts" : "discovery.selectAccount")}</option>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </FormField>

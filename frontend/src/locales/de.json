@@ -7555,6 +7555,7 @@
     "refresh": "Aktualisieren",
     "installAccount": "Installationskonto",
     "selectAccount": "Konto wählen",
+    "loadingAccounts": "Konten werden geladen",
     "host": "Rechner",
     "install": "Agent installieren",
     "previous": "Zurück",
