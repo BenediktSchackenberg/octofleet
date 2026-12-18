@@ -13,8 +13,10 @@ Counters of methods that run per event - a neighbor report, a PXE registration -
 them up in this process's memory, and flush() writes them at most once a minute (the worker; also before the status
 is read) as one upsert per method into an hourly bucket (`discovery_method_counts`, kept KEEP_DAYS) and into the
 lifetime totals (`counts`, since `counts_since`). Before, every report updated one row with a jsonb re-aggregation:
-at 10,000 agents every 15 minutes about 11 updates a second on that row (lock waits, bloat). Counts of a
-process that ends between two flushes are lost (at most a minute's).
+at 10,000 agents every 15 minutes about 11 updates a second on that row (lock waits, bloat). The page shows what is
+true now - distinct devices and the agents that report them, from discovery_hosts and discovery_neighbor_reporters -
+and the last WINDOW_HOURS from the buckets; the lifetime totals only in the details ("entries processed since").
+Counts of a process that ends between two flushes are lost (at most a minute's); the shown device counts are rows.
 """
 from __future__ import annotations
 
@@ -213,6 +215,27 @@ async def worker(pool) -> None:
             pass
 
 
+async def live_counts(conn, methods: set[str]) -> dict[str, dict]:
+    """What is true now, per counted method: the distinct devices (rows) and the agents that report them, and the
+    counts of the last WINDOW_HOURS from the hourly buckets"""
+    out: dict[str, dict] = {}
+    window = {row["method"]: row["counts"] for row in await conn.fetch("""
+        SELECT method, jsonb_object_agg(key, total) AS counts FROM (
+            SELECT method, key, sum(value::bigint) AS total
+              FROM discovery_method_counts, jsonb_each_text(counts)
+             WHERE hour > now() - make_interval(hours => $1) GROUP BY method, key) sums GROUP BY method
+    """, WINDOW_HOURS)}
+    for method in methods & {"neighbor", "pxe"}:
+        counts = window.get(method) or {}
+        out[method] = {"windowHours": WINDOW_HOURS,
+                       "window": json.loads(counts) if isinstance(counts, str) else dict(counts),
+                       "devices": await conn.fetchval("SELECT count(*) FROM discovery_hosts WHERE source = $1", method)}
+    if "neighbor" in out:
+        out["neighbor"]["agents"] = await conn.fetchval(
+            "SELECT count(*) FROM discovery_neighbor_reporters WHERE last_report > now() - make_interval(hours => $1)", WINDOW_HOURS)
+    return out
+
+
 def row_out(row) -> dict:
     return {"method": row["method"], "lastRunAt": row["last_run_at"], "lastOkAt": row["last_ok_at"],
             "counts": json.loads(row["counts"]) if isinstance(row["counts"], str) else row["counts"],
@@ -224,13 +247,15 @@ def row_out(row) -> dict:
 @router.get("/discovery/status")
 async def discovery_status(db: asyncpg.Pool = Depends(get_db),
                            _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
-    """Every method's last run, counts and last error; AD sources by their UUID with their name as text."""
+    """Every method's last run, counts and last error; AD sources by their UUID with their name as text. Counted
+    methods (neighbor, pxe) also say what is true now (`live`: devices, agents, the last 24 hours)."""
     try:
         await flush(db)  # this process's counts of the last minute
     except Exception as error:
         log.warning("discovery_status: writing the method counts failed: %s", type(error).__name__)
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM discovery_method_status ORDER BY method")
+        live = await live_counts(conn, {row["method"] for row in rows})
         sources = {str(r["id"]): r for r in await conn.fetch(
             "SELECT id, name, enabled, last_run_at, last_error FROM discovery_sources")}
     methods = []
@@ -251,6 +276,8 @@ async def discovery_status(db: asyncpg.Pool = Depends(get_db),
             if source is None:
                 continue  # the source was deleted
             item.update(sourceId=str(source["id"]), name=source["name"], enabled=source["enabled"])
+        if row["method"] in live:
+            item["live"] = live[row["method"]]
         methods.append(item)
     # sources that never finished a run since the status table exists: their own last error is the status
     for source in sources.values():

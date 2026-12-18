@@ -2919,3 +2919,28 @@ test.describe('R6-2/R6-3: times in the user\'s zone, "every hour" in every langu
     await expect(page.getByTestId('discovery-schedule-window')).toContainText('um Mitternacht UTC eingereiht - 1:00 Europe/Berlin');
   });
 });
+
+test('R6-13: the neighbor card says the devices and agents of now, not running totals; the totals only in the details', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: [
+    { method: 'neighbor', lastRunAt: '2026-12-18T15:00:00Z', lastOkAt: '2026-12-18T15:00:00Z', ok: true, lastError: null, lastErrorAt: null,
+      counts: { reports: 1543, saved: 46456, skipped: 0, filtered_broadcast: 20000, filtered_bridge: 809 }, countsSince: '2026-12-16T09:00:00Z',
+      live: { devices: 112, agents: 24, windowHours: 24, window: { reports: 96, saved: 2880, filtered_broadcast: 90, filtered_bridge: 6 } } },
+    { method: 'pxe', lastRunAt: '2026-12-18T15:00:00Z', lastOkAt: '2026-12-18T15:00:00Z', ok: true, lastError: null, lastErrorAt: null,
+      counts: { registrations: 40, new: 3 }, countsSince: '2026-12-16T09:00:00Z',
+      live: { devices: 1, windowHours: 24, window: { registrations: 1, new: 1 } } }] }));
+  await page.goto('/settings/discovery');
+  const card = page.getByTestId('discovery-card-neighbors');
+  await expect(card).toContainText('112 devices seen by 24 agents');
+  await expect(card).not.toContainText('46,456');
+  await page.getByText("Show all methods", { exact: true }).click();
+  const neighbor = page.getByTestId('discovery-status-neighbor');
+  await expect(neighbor).toContainText('112 devices seen by 24 agents');
+  await neighbor.getByText('112 devices seen by 24 agents').click();  // the details
+  await expect(neighbor).toContainText('Last 24 h: 96 reports - 96 filtered: 90 broadcast');
+  await expect(neighbor).toContainText('Entries processed since 12/16/2026');
+  await expect(neighbor).toContainText('46,456 saved from 1,543 reports');
+  const pxe = page.getByTestId('discovery-status-pxe');
+  await expect(pxe).toContainText('1 device registered by network boot');
+  await pxe.getByText('1 device registered by network boot').click();
+  await expect(pxe).toContainText('Last 24 h: 1 registration, 1 new');
+});

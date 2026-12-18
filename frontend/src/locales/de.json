@@ -8726,6 +8726,20 @@
       "adDnsOne": "{ok} von {total} Namen aufgelöst",
       "ssh": "{banner} von {total} mit SSH-Banner"
     },
+    "live": {
+      "devices": "{n} Geräte",
+      "devicesOne": "{n} Gerät",
+      "agents": "{n} Agenten",
+      "agentsOne": "{n} Agent",
+      "neighbor": "{devices}, gesehen von {agents}",
+      "window": "Letzte {hours} h: {n} Meldungen",
+      "windowOne": "Letzte {hours} h: {n} Meldung",
+      "since": "Verarbeitete Einträge seit {date} (jede Meldung enthält die ganze Nachbartabelle erneut, das ist keine Geräteanzahl): {saved} gespeichert aus {reports} Meldungen",
+      "pxe": "{devices} per Netzwerkstart registriert",
+      "pxeWindow": "Letzte {hours} h: {n} Registrierungen, {new} neu",
+      "pxeWindowOne": "Letzte {hours} h: {n} Registrierung, {new} neu",
+      "pxeSince": "Registrierungen seit {date}: {registrations}, {new} neu"
+    },
     "addressesMore": "+{n} weitere",
     "addressesFewer": "weniger",
     "moreActions": "Weitere Aktionen für {name}",

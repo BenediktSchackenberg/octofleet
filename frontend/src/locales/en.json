@@ -8726,6 +8726,20 @@
       "adDnsOne": "{ok} of {total} name resolved",
       "ssh": "{banner} of {total} sent an SSH banner"
     },
+    "live": {
+      "devices": "{n} devices",
+      "devicesOne": "{n} device",
+      "agents": "{n} agents",
+      "agentsOne": "{n} agent",
+      "neighbor": "{devices} seen by {agents}",
+      "window": "Last {hours} h: {n} reports",
+      "windowOne": "Last {hours} h: {n} report",
+      "since": "Entries processed since {date} (every report lists its whole neighbor table again, so these are no device count): {saved} saved from {reports} reports",
+      "pxe": "{devices} registered by network boot",
+      "pxeWindow": "Last {hours} h: {n} registrations, {new} new",
+      "pxeWindowOne": "Last {hours} h: {n} registration, {new} new",
+      "pxeSince": "Registrations since {date}: {registrations}, {new} new"
+    },
     "addressesMore": "+{n} more",
     "addressesFewer": "show less",
     "moreActions": "More actions for {name}",

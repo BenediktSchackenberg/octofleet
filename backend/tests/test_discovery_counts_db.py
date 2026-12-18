@@ -1,9 +1,12 @@
-"""R6-13: neighbor report and PXE counters on a real database: nothing is written per report - flush() writes once
-per method, and keeps the counts when it fails. TEST_DATABASE_URL must permit CREATE DATABASE."""
+"""R6-13: neighbor report and PXE counters on a real database. Repeated reports of the same neighbors are the same
+devices (the card said "46,456 neighbors from 1,543 reports" in a network of 112 devices); the last 24 hours come
+from hourly buckets; nothing is written per report - flush() writes once per method. TEST_DATABASE_URL must permit
+CREATE DATABASE."""
 import json
 import os
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -48,6 +51,49 @@ class Counts(unittest.IsolatedAsyncioTestCase):
         await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
         await self.admin.close()
 
+    async def report(self, node, macs):
+        body = agentless_discovery.NeighborReport(nodeId=node, neighbors=[
+            agentless_discovery.Neighbor(ip=f"10.93.0.{i}", mac=f"02:00:00:00:00:{i:02x}", interface="eth0") for i in macs]
+            + [agentless_discovery.Neighbor(ip="10.93.0.255", mac="ff:ff:ff:ff:ff:ff", interface="eth0")])  # filtered
+        await agentless_discovery.report_neighbors(body, db=self.pool, _user=None)
+
+    async def neighbor(self):
+        status = await discovery_status.discovery_status(db=self.pool, _user=None)
+        return next(m for m in status["methods"] if m["method"] == "neighbor")
+
+    async def test_repeated_reports_of_the_same_neighbors_stay_the_same_devices(self):
+        for _ in range(20):  # two agents, each re-lists its neighbors every report; 5 are seen by both
+            await self.report("node-a", range(1, 31))
+            await self.report("node-b", range(26, 41))
+        async with self.pool.acquire() as conn:  # nothing written per report
+            self.assertIsNone(await conn.fetchval("SELECT counts FROM discovery_method_status WHERE method = 'neighbor'"))
+        item = await self.neighbor()  # reading the status writes this process's counts first
+        self.assertEqual((item["live"]["devices"], item["live"]["agents"]), (40, 2))
+        window = item["live"]["window"]
+        self.assertEqual((window["reports"], window["saved"]), (40, 20 * 30 + 20 * 15))
+        self.assertEqual(sum(v for k, v in window.items() if k.startswith("filtered_")), 40)  # one broadcast per report
+        self.assertEqual(item["live"]["windowHours"], 24)
+        self.assertEqual(item["counts"]["reports"], 40)  # lifetime: processed entries, labelled as such on the page
+        self.assertIsNotNone(item["countsSince"])
+
+    async def test_the_window_counts_only_the_last_24_hours(self):
+        await self.report("node-a", range(1, 4))
+        await discovery_status.flush(self.pool)
+        async with self.pool.acquire() as conn:  # an old bucket (two days ago) and one beyond the kept days
+            for hours, reports in ((48, 500), (24 * 9, 900)):
+                await conn.execute("""INSERT INTO discovery_method_counts (method, hour, counts) VALUES
+                                      ('neighbor', date_trunc('hour', now()) - make_interval(hours => $1), $2::jsonb)""",
+                                   hours, json.dumps({"reports": reports}))
+        item = await self.neighbor()
+        self.assertEqual(item["live"]["window"]["reports"], 1)
+        discovery_status._last_flush = datetime.min.replace(tzinfo=timezone.utc)  # the hourly clean-up is due
+        await self.report("node-a", range(1, 4))
+        await discovery_status.flush(self.pool)
+        async with self.pool.acquire() as conn:
+            hours = await conn.fetch("SELECT now() - hour AS age FROM discovery_method_counts WHERE method = 'neighbor'")
+        self.assertTrue(all(row["age"] < timedelta(days=discovery_status.KEEP_DAYS) for row in hours))
+        self.assertEqual(len(hours), 2)  # this hour and two days ago
+
     async def test_flush_writes_once_per_method_and_keeps_counts_on_failure(self):
         for _ in range(100):
             await discovery_status.bump(None, "neighbor", reports=1, saved=3)
@@ -68,3 +114,14 @@ class Counts(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as conn:
             counts = json.loads(await conn.fetchval("SELECT counts FROM discovery_method_status WHERE method = 'neighbor'"))
         self.assertEqual(counts["reports"], 106)
+
+    async def test_pxe_says_its_devices_and_the_last_day(self):
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac) VALUES
+                                  ('pxe:020000000001', 'pxe', '020000000001'), ('pxe:020000000002', 'pxe', '020000000002')""")
+        for _ in range(3):
+            await discovery_status.bump(None, "pxe", registrations=1)
+        status = await discovery_status.discovery_status(db=self.pool, _user=None)
+        pxe = next(m for m in status["methods"] if m["method"] == "pxe")
+        self.assertEqual((pxe["live"]["devices"], pxe["live"]["window"]["registrations"]), (2, 3))
+        self.assertNotIn("agents", pxe["live"])

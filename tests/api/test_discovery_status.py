@@ -47,6 +47,13 @@ def test_neighbor_reports_count_saved_and_skipped():
     # the address outside the private ranges is filtered with its reason, not dropped silently
     for key, grew in (("reports", 1), ("saved", 1), ("filtered_not_private", 1)):
         assert int(after["counts"][key]) == int(before.get(key, 0)) + grew
+    # R6-13: the same report again is the same device - the card counts devices (rows), not entries processed
+    again = requests.post(f"{API}/agent/neighbors", headers=HEADERS, timeout=10, json={"nodeId": f"id-{hostname}", "neighbors": [
+        {"ip": "10.77.0.5", "mac": mac, "interface": "eth0"}]})
+    assert again.status_code == 200
+    live = status()["neighbor"]["live"]
+    assert live["devices"] == after["live"]["devices"] and live["agents"] >= 1
+    assert live["window"]["reports"] == after["live"]["window"]["reports"] + 1
     requests.put(f"{API}/discovery/neighbor-groups/{group}?enabled=false", headers=HEADERS, timeout=10)
 
 

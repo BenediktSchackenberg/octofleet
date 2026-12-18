@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, type Loaded } from "@/components/discovery/loaded";
@@ -10,7 +10,11 @@ import { countKey } from "@/lib/plural";
 
 export type MethodStatus = { method: string; name?: string; sourceId?: string; enabled?: boolean; dc?: string;
   lastRunAt: string | null; lastOkAt: string | null; counts: Record<string, unknown>;
-  lastError: string | null; lastErrorAt: string | null; ok: boolean; failures?: number; durationSeconds?: number | null };
+  lastError: string | null; lastErrorAt: string | null; ok: boolean; failures?: number; durationSeconds?: number | null;
+  /** counted methods (neighbor, pxe): what is true now - distinct devices, reporting agents, the last hours' counts */
+  live?: { devices: number; agents?: number; windowHours: number; window: Record<string, number> };
+  /** since when `counts` (the lifetime totals of a counted method) run */
+  countsSince?: string | null };
 
 /** How long a run took, in words: seconds below two minutes, else minutes, else hours */
 export function duration(t: Translate, seconds: number): string {
@@ -47,6 +51,8 @@ function filteredText(t: Translate, counts: Record<string, unknown>, prefix: str
 /** The last run in numbers, in words */
 export function methodResult(t: Translate, status: MethodStatus): string {
   const c = status.counts ?? {};
+  const live = liveSummary(t, status);
+  if (live) return live.short;
   const kind = status.method.startsWith("ad:") ? "ad" : status.method.startsWith("addc:") ? "addc" : status.method;
   switch (kind) {
     case "ad": {
@@ -96,12 +102,40 @@ export function methodResult(t: Translate, status: MethodStatus): string {
   }
 }
 
+/** A counted method's line from what is true now (R6-13): "112 devices seen by 24 agents"; the last day's reports
+ *  and filtered entries, and the lifetime totals ("entries processed since ...") only in the details. The lifetime
+ *  totals add every report's whole neighbor table again, so they are no device count. */
+function liveSummary(t: Translate, status: MethodStatus): { short: string; details: string[] } | null {
+  const live = status.live;
+  if (!live || !["neighbor", "pxe"].includes(status.method)) return null;
+  const c = status.counts ?? {};
+  const w = live.window ?? {};
+  const devices = t(countKey("discovered.live.devices", live.devices), { n: n(live.devices) });
+  const since = status.countsSince ? formatDate(status.countsSince) : "-";
+  if (status.method === "pxe") {
+    const registrations = Number(w.registrations ?? 0);
+    return { short: t("discovered.live.pxe", { devices }),
+      details: [t(countKey("discovered.live.pxeWindow", registrations), { hours: live.windowHours, n: n(registrations), new: n(w.new) }),
+        t("discovered.live.pxeSince", { date: since, registrations: n(c.registrations), new: n(c.new) })] };
+  }
+  const agents = Number(live.agents ?? 0);
+  const reports = Number(w.reports ?? 0);
+  const filtered = Object.entries(w).filter(([key]) => key.startsWith("filtered_")).reduce((all, [, v]) => all + Number(v ?? 0), 0);
+  return { short: t("discovered.live.neighbor", { devices, agents: t(countKey("discovered.live.agents", agents), { n: n(agents) }) }),
+    details: [t(countKey("discovered.live.window", reports), { hours: live.windowHours, n: n(reports) })
+      + (filtered ? filteredText(t, w, "filtered_", "discovered.result.filtered") : ""),
+      t("discovered.live.since", { date: since, saved: n(c.saved), reports: n(c.reports) })
+        + filteredText(t, c, "filtered_", "discovered.result.filtered") + filteredText(t, c, "cleaned_", "discovered.result.cleaned")] };
+}
+
 /**
- * A method's last run as one short line and the breakdown behind it (shown on expand): "5,962 neighbors from 208
- * reports - 417 filtered", then what was skipped, filtered per reason, ...
+ * A method's last run as one short line and the breakdown behind it (shown on expand). A counted method (neighbor
+ * reports, PXE) says what is true now: "112 devices seen by 24 agents", the last day and the lifetime totals below.
  */
 export function methodSummary(t: Translate, status: MethodStatus): { short: string; details: string[] } {
   const c = status.counts ?? {};
+  const live = liveSummary(t, status);
+  if (live) return live;
   const sum = (prefix: string) => Object.entries(c).filter(([key]) => key.startsWith(prefix)).reduce((all, [, v]) => all + Number(v ?? 0), 0);
   if (status.method === "neighbor" && c.reports !== undefined) {
     const filtered = sum("filtered_");
