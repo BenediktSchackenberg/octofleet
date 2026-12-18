@@ -48,6 +48,7 @@ class JunkCleanup(unittest.IsolatedAsyncioTestCase):
             await conn.execute("INSERT INTO discovery_hosts (identity_key, source, hostname) VALUES ('ad:x', 'ad', 'WKS-01')")
         removed = await agentless_discovery.cleanup_junk(self.pool)
         assert removed == {"multicast": 2, "broadcast": 1, "broadcast_mac": 1, "interface": 3}
+        await discovery_status.flush(self.pool)  # the counters are written once a minute (R6-13), here at once
         async with self.pool.acquire() as conn:
             left = await conn.fetch("SELECT mac FROM discovery_hosts WHERE source = 'neighbor'")
             assert [r["mac"] for r in left] == [mac for mac, _, _, kept in ROWS if kept]

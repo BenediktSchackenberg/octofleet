@@ -311,6 +311,8 @@ async def lifespan(app: FastAPI):
     names_task = asyncio.create_task(discovery_names.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
     agent_presence_task = asyncio.create_task(agent_presence.worker(db_pool))
+    # neighbor report and PXE counters: written once a minute, not one row update per report
+    discovery_counts_task = asyncio.create_task(discovery_status.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
@@ -445,6 +447,11 @@ async def lifespan(app: FastAPI):
     names_task.cancel()
     client_push_task.cancel()
     agent_presence_task.cancel()
+    discovery_counts_task.cancel()
+    try:
+        await discovery_counts_task  # its last flush
+    except (asyncio.CancelledError, Exception):
+        pass
     linux_approval_task.cancel()
     if db_pool:
         await db_pool.close()

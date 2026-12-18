@@ -6,13 +6,23 @@ reports), `probe` (the subnet probe), `pxe` (self-registration by network boot),
 `ssh_banner`, and the data syncs (`eol_sync`, `oui_sync`). Settings -> Discovery shows them all; Fleet -> Discovered
 shows one short line per method whose last run failed (GET /api/v1/discovery/status).
 
-Writing a status is one upsert per run or report (never per discovered device). Errors are stored in words (what
-failed and why), never with secrets, user names or raw protocol answers.
+Writing a status is one upsert per run (never per discovered device). Errors are stored in words (what failed and
+why), never with secrets, user names or raw protocol answers.
+
+Counters of methods that run per event - a neighbor report, a PXE registration - are not a last run: bump() adds
+them up in this process's memory, and flush() writes them at most once a minute (the worker; also before the status
+is read) as one upsert per method into an hourly bucket (`discovery_method_counts`, kept KEEP_DAYS) and into the
+lifetime totals (`counts`, since `counts_since`). Before, every report updated one row with a jsonb re-aggregation:
+at 10,000 agents every 15 minutes about 11 updates a second on that row (lock waits, bloat). Counts of a
+process that ends between two flushes are lost (at most a minute's).
 """
 from __future__ import annotations
 
+import asyncio
 import json
-from datetime import datetime, timezone
+import logging
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 import asyncpg
 from fastapi import APIRouter, Depends
@@ -36,7 +46,26 @@ SCHEMA = """
     ALTER TABLE discovery_method_status ADD COLUMN IF NOT EXISTS failures integer NOT NULL DEFAULT 0;
     ALTER TABLE discovery_method_status ADD COLUMN IF NOT EXISTS last_duration_seconds real;
     ALTER TABLE discovery_method_status ADD COLUMN IF NOT EXISTS alerted_at timestamptz;
+    -- since when the lifetime counters of bump() run; counts per method and hour for the last WINDOW_HOURS
+    ALTER TABLE discovery_method_status ADD COLUMN IF NOT EXISTS counts_since timestamptz;
+    CREATE TABLE IF NOT EXISTS discovery_method_counts (
+        method text NOT NULL,
+        hour timestamptz NOT NULL,
+        counts jsonb NOT NULL DEFAULT '{}'::jsonb,
+        PRIMARY KEY (method, hour)
+    );
 """
+
+# the counted methods' since-date for rows from before counts_since: the first device the method saw
+SINCE_BACKFILL = """
+    UPDATE discovery_method_status s SET counts_since = COALESCE(
+        (SELECT min(first_seen) FROM discovery_hosts h WHERE h.source = s.method), s.last_run_at)
+     WHERE s.counts_since IS NULL AND s.method IN ('neighbor', 'pxe')
+"""
+WINDOW_HOURS = 24
+KEEP_DAYS = 8
+FLUSH_EVERY = timedelta(minutes=1)
+log = logging.getLogger(__name__)
 
 # an alert (event discovery_method_failing) after this many failed runs in a row - once, until a run succeeds
 ALERT_AFTER_FAILURES = 3
@@ -45,6 +74,10 @@ ALERT_AFTER_FAILURES = 3
 async def ensure_schema(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         await conn.execute(SCHEMA)
+        # discovery_hosts.first_seen comes from discovered.ensure_schema; without it (a first start) the next start fills it
+        if await conn.fetchval("""SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                                   WHERE table_name = 'discovery_hosts' AND column_name = 'first_seen')"""):
+            await conn.execute(SINCE_BACKFILL)
 
 
 async def record(conn, method: str, *, counts: dict | None = None, error: str | None = None,
@@ -101,32 +134,101 @@ async def alert_failing(pool) -> list[str]:
     return [row["method"] for row in rows]
 
 
+# bump()'s counts not written yet, per method, and when the method last counted something
+_pending: dict[str, Counter] = {}
+_pending_at: dict[str, datetime] = {}
+_last_flush = datetime.min.replace(tzinfo=timezone.utc)
+_flushing = asyncio.Lock()
+
+
 async def bump(conn, method: str, **increments: int) -> None:
-    """Add to a method's running counters (a neighbor report, a PXE registration) and mark it as run now."""
-    now = datetime.now(timezone.utc)
-    await conn.execute("""
-        INSERT INTO discovery_method_status (method, last_run_at, last_ok_at, counts, ok)
-        VALUES ($1, $2, $2, $3::jsonb, true)
-        ON CONFLICT (method) DO UPDATE SET
-            last_run_at = $2, last_ok_at = $2, ok = true,
-            counts = (SELECT jsonb_object_agg(key, total) FROM (
-                        SELECT key, sum(value::bigint) AS total FROM (
-                            SELECT key, value FROM jsonb_each_text(discovery_method_status.counts) WHERE value ~ '^[0-9]+$'
-                            UNION ALL SELECT key, value FROM jsonb_each_text($3::jsonb)) parts GROUP BY key) sums)
-    """, method, now, json.dumps(increments))
+    """Add to a method's counters (a neighbor report, a PXE registration): in memory, written by flush(). `conn` is
+    not used (no row is touched per report); callers keep passing theirs."""
+    counter = _pending.setdefault(method, Counter())
+    counter.update({key: int(value) for key, value in increments.items() if value})
+    _pending_at[method] = datetime.now(timezone.utc)
+
+
+async def flush(pool) -> int:
+    """Write bump()'s counts: per method one upsert into its hour's bucket and one into its lifetime totals (with
+    last run now). Returns the methods written. On a failure the counts go back to memory for the next flush."""
+    global _last_flush
+    async with _flushing:
+        taken, at = dict(_pending), dict(_pending_at)
+        _pending.clear()
+        _pending_at.clear()
+        if not taken:
+            return 0
+        try:
+            async with pool.acquire() as conn, conn.transaction():
+                for method, counter in sorted(taken.items()):
+                    when = at[method]
+                    hour = when.replace(minute=0, second=0, microsecond=0)
+                    increments = json.dumps(dict(counter))
+                    await conn.execute("""
+                        INSERT INTO discovery_method_counts (method, hour, counts) VALUES ($1, $2, $3::jsonb)
+                        ON CONFLICT (method, hour) DO UPDATE SET counts = (
+                            SELECT jsonb_object_agg(key, total) FROM (
+                                SELECT key, sum(value::bigint) AS total FROM (
+                                    SELECT key, value FROM jsonb_each_text(discovery_method_counts.counts)
+                                    UNION ALL SELECT key, value FROM jsonb_each_text($3::jsonb)) parts GROUP BY key) sums)
+                    """, method, hour, increments)
+                    await conn.execute("""
+                        INSERT INTO discovery_method_status (method, last_run_at, last_ok_at, counts, ok, counts_since)
+                        VALUES ($1, $2, $2, $3::jsonb, true, $2)
+                        ON CONFLICT (method) DO UPDATE SET
+                            last_run_at = GREATEST(discovery_method_status.last_run_at, $2), last_ok_at = $2, ok = true,
+                            counts_since = COALESCE(discovery_method_status.counts_since, $2),
+                            counts = (SELECT jsonb_object_agg(key, total) FROM (
+                                        SELECT key, sum(value::bigint) AS total FROM (
+                                            SELECT key, value FROM jsonb_each_text(discovery_method_status.counts) WHERE value ~ '^[0-9]+$'
+                                            UNION ALL SELECT key, value FROM jsonb_each_text($3::jsonb)) parts GROUP BY key) sums)
+                    """, method, when, increments)
+                if datetime.now(timezone.utc) - _last_flush > timedelta(hours=1):
+                    await conn.execute("DELETE FROM discovery_method_counts WHERE hour < now() - make_interval(days => $1)", KEEP_DAYS)
+        except Exception:
+            for method, counter in taken.items():  # back for the next flush, added to what came meanwhile
+                _pending.setdefault(method, Counter()).update(counter)
+                _pending_at[method] = max(_pending_at.get(method, at[method]), at[method])
+            raise
+        _last_flush = datetime.now(timezone.utc)
+        return len(taken)
+
+
+async def worker(pool) -> None:
+    """Writes bump()'s counts once a minute (and once more when the backend stops)"""
+    try:
+        while True:
+            await asyncio.sleep(FLUSH_EVERY.total_seconds())
+            try:
+                await flush(pool)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                log.warning("discovery_status: writing the method counts failed: %s", type(error).__name__)
+    finally:
+        try:
+            await asyncio.shield(flush(pool))
+        except Exception:
+            pass
 
 
 def row_out(row) -> dict:
     return {"method": row["method"], "lastRunAt": row["last_run_at"], "lastOkAt": row["last_ok_at"],
             "counts": json.loads(row["counts"]) if isinstance(row["counts"], str) else row["counts"],
             "lastError": row["last_error"], "lastErrorAt": row["last_error_at"], "ok": row["ok"],
-            "failures": row["failures"], "durationSeconds": row["last_duration_seconds"]}
+            "failures": row["failures"], "durationSeconds": row["last_duration_seconds"],
+            "countsSince": row["counts_since"]}
 
 
 @router.get("/discovery/status")
 async def discovery_status(db: asyncpg.Pool = Depends(get_db),
                            _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """Every method's last run, counts and last error; AD sources by their UUID with their name as text."""
+    try:
+        await flush(db)  # this process's counts of the last minute
+    except Exception as error:
+        log.warning("discovery_status: writing the method counts failed: %s", type(error).__name__)
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM discovery_method_status ORDER BY method")
         sources = {str(r["id"]): r for r in await conn.fetch(
