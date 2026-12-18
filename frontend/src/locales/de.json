@@ -8030,7 +8030,7 @@
         "needs_action": "Fehlgeschlagen - Eingriff nötig",
         "install_timeout_retry": "Installer-Zeitlimit überschritten - ein automatischer neuer Versuch"
       },
-      "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der vertraute Schlüssel vergessen, widerrufen oder ersetzt ist",
+      "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der Eintrag, der den Schlüssel abgelehnt hat, vergessen oder ersetzt ist",
       "details": "Details",
       "detail": {
         "title": "Installation",

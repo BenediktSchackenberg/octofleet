@@ -8030,7 +8030,7 @@
         "needs_action": "Fallido - requiere acción",
         "install_timeout_retry": "El instalador superó el tiempo límite - un reintento automático"
       },
-      "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar, revocar o sustituir la clave de confianza",
+      "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar o sustituir la entrada que rechazó la clave",
       "details": "Detalles",
       "detail": {
         "title": "Instalación",
