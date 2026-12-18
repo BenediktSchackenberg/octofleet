@@ -82,19 +82,22 @@ CLUSTER_RUN_NODE = "cluster_run_node"
 # the cluster as a confirmed one would and must not read it while a script restarts a service; waiting phases too), no
 # job that changes a node goes to any node of that cluster, not only to the node the run is at
 RUN_NODE_SQL = """
-SELECT r.id, r.cluster_name, r.current_step, r.current_node_id FROM cluster_runs r
+SELECT r.id, r.cluster_name, r.current_step, r.current_node_id, r.current_instance FROM cluster_runs r
   JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
  WHERE m.node_id = $1::uuid AND r.state IN ('running', 'waiting', 'stopping')
  ORDER BY r.started_at DESC LIMIT 1
 """
 
 
-async def run_node_hold(conn, node_uuid, command_type: Optional[str]) -> Optional[dict]:
-    """Why a job that changes the node waits (a run of its cluster is active), None when it may go"""
+async def run_node_hold(conn, node_uuid, command_type: Optional[str], instance_id=None) -> Optional[dict]:
+    """Why a job that changes the node waits (a run of its cluster is active), None when it may go - the run's own job
+    (its pre/post script: the run's current job instance) goes"""
     if (command_type or "run") not in NODE_CHANGING_TYPES:
         return None
     run = await conn.fetchrow(RUN_NODE_SQL, str(node_uuid))
     if run is None:
+        return None
+    if instance_id is not None and run["current_instance"] is not None and str(run["current_instance"]) == str(instance_id):
         return None
     at_node = str(run["current_node_id"]) == str(node_uuid)
     return {"reason": REASON, "wait": CLUSTER_RUN_NODE, "cluster": run["cluster_name"], "run_id": str(run["id"]),

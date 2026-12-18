@@ -832,7 +832,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
             # A job that changes the node (a script, PowerShell, the agent's restart) waits while a cluster run of its
             # cluster is active - any mode, any node of the cluster (R3-5) - it goes after the run ended
             if not install and _is_uuid(resolved_id) and \
-                    (run_hold := await cluster_window.run_node_hold(conn, resolved_id, command_type)) is not None:
+                    (run_hold := await cluster_window.run_node_hold(conn, resolved_id, command_type, row["id"])) is not None:
                 await cluster_window.mark_waiting(conn, "job_instances", row["id"], run_hold, resolved_id, lookup_id,
                                                   extra={"job_id": str(row["job_id"]), "command_type": command_type,
                                                          "created_by": row["created_by"]})
