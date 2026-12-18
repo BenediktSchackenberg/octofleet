@@ -227,6 +227,13 @@ def os_family_of(evidence: list[dict], os: dict | None) -> dict:
     return {"family": family, "confidence": LEVEL[score], "evidence": [u for u in used if u["family"] == family]}
 
 
+# What the OS column of Fleet -> Discovered shows, as one lower-case text the OS filter searches (R7-1: a neighbor row
+# shows "Ubuntu 16.04" from its classification, and the filter read only AD's operatingSystem): AD's operatingSystem,
+# the classified OS name and release as shown ("ubuntu 16.04"), and its product ("ubuntu_linux"), " | " between them.
+# A stored generated column: the list reads it as it is, no JSON per row and query (measured in round 8).
+OS_TEXT = ("lower(COALESCE({os_name}, '') || ' | ' || COALESCE(classification->'os'->>'name', '') || ' '"
+           " || COALESCE(classification->'os'->>'release', '') || ' | ' || COALESCE(classification->'os'->>'product', ''))")
+
 SCHEMA = """
     CREATE TABLE IF NOT EXISTS discovery_classification_rules (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -258,7 +265,10 @@ SCHEMA = """
     CREATE INDEX IF NOT EXISTS discovery_hosts_os_family_idx ON discovery_hosts (os_family);
     -- rows classified before type and OS existed: once more (the worker does it in batches)
     UPDATE discovery_hosts SET class_version = NULL WHERE device_type IS NULL AND class_version IS NOT NULL;
-"""
+    -- the OS filter of Fleet -> Discovered (discovered.filters) searches what the OS column shows: see OS_TEXT
+    ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS os_text text GENERATED ALWAYS AS ({os_text_hosts}) STORED;
+""".replace(
+    "{os_text_hosts}", OS_TEXT.format(os_name="os_name"))
 # the PXE registry (created by schema-full.sql; an install without it skips these)
 PXE_SCHEMA = """
     ALTER TABLE discovered_systems ADD COLUMN IF NOT EXISTS kind text;
@@ -276,7 +286,9 @@ PXE_SCHEMA = """
     CREATE INDEX IF NOT EXISTS discovered_systems_device_type_idx ON discovered_systems (device_type);
     CREATE INDEX IF NOT EXISTS discovered_systems_os_family_idx ON discovered_systems (os_family);
     UPDATE discovered_systems SET class_version = NULL WHERE device_type IS NULL AND class_version IS NOT NULL;
-"""
+    ALTER TABLE discovered_systems ADD COLUMN IF NOT EXISTS os_text text GENERATED ALWAYS AS ({os_text_pxe}) STORED;
+""".replace(
+    "{os_text_pxe}", OS_TEXT.format(os_name="NULL"))
 
 _wake = asyncio.Event()
 

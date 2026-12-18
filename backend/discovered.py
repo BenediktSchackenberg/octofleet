@@ -107,7 +107,7 @@ ROWS = f"""
     SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
            h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored, h.details,
            {STALE} AS stale, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
-           h.kind, h.kind_confidence, h.classification, h.device_type, h.os_family, h.os_confidence
+           h.kind, h.kind_confidence, h.classification, h.device_type, h.os_family, h.os_confidence, h.os_text
       FROM discovery_hosts h
       LEFT JOIN discovery_sources s ON s.id = h.source_id
      WHERE {_no_agent('h.object_guid', 'h.hostname', 'h.mac', 'h.ip')}
@@ -117,7 +117,7 @@ ROWS = f"""
     SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
            NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
            false, ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification,
-           ds.device_type, ds.os_family, ds.os_confidence
+           ds.device_type, ds.os_family, ds.os_confidence, ds.os_text
       FROM discovered_systems ds
      WHERE {_no_agent('NULL::text', 'ds.hostname', PXE_MAC, 'ds.ip_address')}
        AND NOT {discovered_merge.PXE_COVERED.format(mac=PXE_MAC)}
@@ -146,8 +146,17 @@ def rows_sql(with_rules: bool) -> str:
                       r.ou, r.last_logon, r.pwd_last_set, r.first_seen, r.last_seen,
                       r.ignored OR m.rule IS NOT NULL AS ignored, r.details, r.stale, r.pxe_status, r.manufacturer,
                       r.model, r.kind, r.kind_confidence, r.classification, r.device_type, r.os_family, r.os_confidence,
-                      m.rule AS ignored_rule
+                      r.os_text, m.rule AS ignored_rule
                  FROM ({ROWS}) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
+
+
+def os_text_value(text: str | None) -> str | None:
+    """The OS filter's text as discovery_classify.OS_TEXT holds it: lower case, spaces as one, LIKE's wildcards as
+    text ("Ubuntu  16.04" finds "ubuntu 16.04"; "_" is an underscore)"""
+    if not text or not text.strip():
+        return None
+    words = " ".join(text.lower().split())
+    return words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def filters(source, os_name, ou, search, kind=None, device_type=None, os_family=None) -> str:
@@ -162,7 +171,8 @@ def filters(source, os_name, ou, search, kind=None, device_type=None, os_family=
     if os_family:
         conditions.append("COALESCE(r.os_family, 'unknown') = @os_family")
     if os_name:
-        conditions.append("r.os_name ILIKE '%' || @os || '%'")
+        # what the OS column shows (discovery_classify.OS_TEXT), not only AD's operatingSystem (os_text_value)
+        conditions.append("r.os_text LIKE '%' || @os || '%'")
     if ou:
         conditions.append("r.ou ILIKE '%' || @ou || '%'")
     if search:
@@ -206,6 +216,7 @@ def _json(value):
 
 def row_out(row) -> dict:
     out = dict(row)
+    out.pop("os_text", None)  # the OS filter's text, not a field of the row
     out["details"] = _json(row["details"]) or {}
     out["push"] = _json(row["push"])
     out["member_ids"] = [str(x) for x in row["member_ids"] or []]
@@ -267,14 +278,14 @@ async def list_discovered(source: str | None = None, os_name: str | None = None,
         raise HTTPException(400, f"device_type: one of {', '.join(discovery_classify.TYPES)}")
     if os_family and os_family not in discovery_classify.OS_FAMILIES:
         raise HTTPException(400, f"os_family: one of {', '.join(discovery_classify.OS_FAMILIES)}")
-    values = {"source": source, "os": os_name, "ou": ou, "search": search, "kind": kind,
+    values = {"source": source, "os": os_text_value(os_name), "ou": ou, "search": search, "kind": kind,
               "device_type": device_type, "os_family": os_family,
               # a MAC in any notation (aa:bb.., AA-BB.., aabb..); a search with a dot is a name or an address
               "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
               **discovered_merge.search_values(search),
               "include_ignored": include_ignored, "include_stale": include_stale,
               "limit": limit, "offset": offset}
-    where = filters(source, os_name, ou, search, kind, device_type, os_family)
+    where = filters(source, values["os"], ou, search, kind, device_type, os_family)
     async with db.acquire() as conn:
         with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
     ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS

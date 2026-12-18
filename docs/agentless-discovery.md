@@ -57,7 +57,8 @@ PTR name), the members and history only for the rows of the page.
   `wks-042`: *low*, a hint) and, where a method records it, the IP TTL (64 Linux/Unix, 128 Windows: *low*). Hovering
   the *OS* line in the Kind column lists the evidence. Both are stored on the row (indexed) when it is classified;
   rows classified before this are classified again once, in the background.
-- **Filters**: source, type, OS, OS name (text, AD's operatingSystem), OU, search (name, IP or MAC in any
+- **Filters**: source, type, OS, OS name (text: what the OS column shows - AD's operatingSystem or the OS the
+  classification found, e.g. *Ubuntu 16.04* from an SSH banner; any case, any part), OU, search (name, IP or MAC in any
   notation), ignored rows, stale AD entries. The filters are kept in the URL; an older link `?kind=linux` opens the
   list filtered by OS *Linux* (`kind=computer`: type *PC / notebook*). API: `GET /api/v1/discovered?device_type=vm&os_family=linux`. The OU column shows the OU path (*Units/Workstations*), the full
   distinguished name on hover; the OU filter matches any part of it.
