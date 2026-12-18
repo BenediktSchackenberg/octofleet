@@ -206,7 +206,7 @@ public sealed record ClusterRestartPermit(string RunId, string Node, DateTimeOff
         if (!string.Equals(Node.Split('.')[0], localName.Split('.')[0], StringComparison.OrdinalIgnoreCase))
             return $"it is for {Node}, this is {localName}";
         if (now - ReadAt > MaxAge || ReadAt - now > TimeSpan.FromSeconds(5))
-            return $"read {(now - ReadAt).TotalSeconds:0} s ago, at most {MaxAge.TotalSeconds:0} s";
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"read {(now - ReadAt).TotalSeconds:0} s ago, at most {MaxAge.TotalSeconds:0} s");
         if (!Paused)
             return "the node is not paused";
         if (RolesOwned != 0)

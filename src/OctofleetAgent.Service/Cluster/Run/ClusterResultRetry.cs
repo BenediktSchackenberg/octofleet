@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace OctofleetAgent.Service.Cluster.Run;
 
 /// <summary>
@@ -37,10 +39,10 @@ public static class ClusterResultRetry
             }
             if (attempt >= Pauses.Length || ct.IsCancellationRequested)
             {
-                log($"result not sent after {attempt + 1} tries ({(status == null ? "no answer" : status.ToString())}): given up");
+                log(string.Create(CultureInfo.InvariantCulture, $"result not sent after {attempt + 1} tries ({(status == null ? "no answer" : status.Value.ToString(CultureInfo.InvariantCulture))}): given up"));
                 return false;
             }
-            log($"result not sent ({(status == null ? "no answer" : status.ToString())}): try {attempt + 2} in {Pauses[attempt].TotalSeconds:0} s");
+            log(string.Create(CultureInfo.InvariantCulture, $"result not sent ({(status == null ? "no answer" : status.Value.ToString(CultureInfo.InvariantCulture))}): try {attempt + 2} in {Pauses[attempt].TotalSeconds:0} s"));
             try
             {
                 await pause(Pauses[attempt], ct);
