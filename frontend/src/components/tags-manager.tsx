@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Loader2, Pencil, Plus, Tag as TagIcon, Trash2, X } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -24,6 +25,7 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("groups:write");
   const g = (key: string, params?: Record<string, string | number>) => t(`groupsPage.tagsManager.${key}`, params);
+  const { confirm, dialog } = useConfirm();
   const [tags, setTags] = useState<ManagedTag[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", color: null as string | null });
@@ -56,7 +58,9 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
 
   async function remove(tag: ManagedTag) {
     const usage = g("usage", { nodes: tag.device_count, groups: tag.dynamic_groups, jobs: tag.jobs });
-    if (!confirm(tag.device_count || tag.dynamic_groups ? g("confirmDeleteUsed", { name: tag.name, usage }) : g("confirmDelete", { name: tag.name }))) return;
+    if (!(await confirm({ title: g("confirmDelete", { name: tag.name }),
+      body: tag.device_count || tag.dynamic_groups ? g("confirmDeleteUsed", { usage }) : undefined,
+      confirmLabel: t("common.delete"), tone: "danger", testId: "tag-delete-confirm" }))) return;
     setBusy(true);
     const res = await apiClient.request(`/tags/${tag.id}`, { method: "DELETE", showErrorToast: false });
     setBusy(false);
@@ -88,6 +92,7 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <div className="space-y-3">
+      {dialog}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{g("hint")}</p>
         {canWrite && (

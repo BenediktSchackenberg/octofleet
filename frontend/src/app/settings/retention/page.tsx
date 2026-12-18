@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { StateText } from "@/components/ui/facts";
@@ -86,6 +87,7 @@ const NUMBER_INPUT = "h-8 w-20 rounded-md border border-input bg-background px-2
 /** Admin -> Retention: one row per data type, edited in its row (docs/UI-STYLE.md, settings tables) */
 export default function RetentionPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { token, hasPermission } = useAuth();
   const canEdit = hasPermission("settings:write");
   const [items, setItems] = useState<RetentionItem[]>([]);
@@ -120,14 +122,17 @@ export default function RetentionPage() {
     setSaving(null);
   }
 
-  function saveDraft(item: RetentionItem) {
+  async function saveDraft(item: RetentionItem) {
     const draft = drafts[item.category];
     if (draftError(item, draft, t)) return;
     const keep = wholeDays(draft.keep);
-    if (!item.management_enabled
-        && !window.confirm(t("retentionPage.activateConfirm", { name: label(item.category), days: keep }))) return;
-    if (!item.legal_hold && keep < item.keep_days
-        && !window.confirm(t("retentionPage.shortenConfirm", { name: label(item.category), days: keep }))) return;
+    const name = label(item.category);
+    if (!item.management_enabled && !(await confirm({ title: t("retentionPage.activateConfirm", { name, days: keep }),
+      body: t("retentionPage.activateConfirmBody"), confirmLabel: t("retentionPage.activate"), tone: "danger",
+      testId: "retention-activate-confirm" }))) return;
+    if (!item.legal_hold && keep < item.keep_days && !(await confirm({ title: t("retentionPage.shortenConfirm", { name, days: keep }),
+      body: t("retentionPage.shortenConfirmBody"), confirmLabel: t("common.save"), tone: "danger",
+      testId: "retention-shorten-confirm" }))) return;
     save(item, {
       keep_days: keep,
       management_enabled: true,
@@ -135,8 +140,10 @@ export default function RetentionPage() {
     });
   }
 
-  function toggleHold(item: RetentionItem) {
-    if (!item.legal_hold || window.confirm(t("retentionPage.releaseHoldConfirm", { name: label(item.category), days: item.keep_days }))) {
+  async function toggleHold(item: RetentionItem) {
+    if (!item.legal_hold || await confirm({ title: t("retentionPage.releaseHoldConfirm", { name: label(item.category) }),
+      body: t("retentionPage.releaseHoldConfirmBody", { days: item.keep_days }), confirmLabel: t("retentionPage.releaseHold"),
+      tone: "danger", testId: "retention-release-hold-confirm" })) {
       save(item, { legal_hold: !item.legal_hold });
     }
   }
@@ -175,6 +182,7 @@ export default function RetentionPage() {
 
   return (
     <div className="p-6 space-y-6">
+      {dialog}
       {/* title, one line, the rules as one short line (each column header explains its own on hover) */}
       <div>
         <BackToSettings />

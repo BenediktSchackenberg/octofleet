@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { toast } from "sonner";
 import { formatDateTime } from "@/lib/format";
 
 interface DriftEvent {
@@ -47,9 +48,9 @@ export default function DriftEvents() {
   const remediate = async (id: string) => {
     setRemediating(id);
     try {
-      const res = await apiClient.post(`/baselines/drift/${id}/remediate`, {}, { showErrorToast: false });
-      if (!res) {
-        alert(t("complianceDrift.remediateFailed"));
+      const res = await apiClient.richPost(`/baselines/drift/${id}/remediate`, {}, { showErrorToast: false });
+      if (!res.ok) {
+        toast.error(t("complianceDrift.remediateFailed"), { description: res.error ?? undefined });
       }
       await fetchData();
     } finally { setRemediating(null); }

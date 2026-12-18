@@ -4,6 +4,7 @@ import { useTabParam } from "@/hooks/useTabParam";
 import { useState, useEffect, useCallback } from 'react';
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { isKblessKey } from "@/lib/update-tables";
 import { useAuth } from "@/lib/auth-context";
 import Link from 'next/link';
@@ -74,6 +75,7 @@ export default function PatchesPage() {
   const canWrite = hasPermission("packages:write");
   const canDeploy = hasPermission("packages:deploy");
   const { t } = useI18n();
+  const { confirm: askConfirm, dialog } = useConfirm(); // `confirm` is the patch-action panel's state
   const [tab, setTab] = useTabParam<Tab>('catalog', TABS);
   const [compliance, setCompliance] = useState<ComplianceData|null>(null);
   const [patches, setPatches] = useState<PatchItem[]>([]);
@@ -231,7 +233,8 @@ export default function PatchesPage() {
   };
 
   const deleteRing = async (ring: Ring) => {
-    if (!window.confirm(t("patchesPage.rings.confirmDelete", { name: ring.name }))) return;
+    if (!(await askConfirm({ title: t("patchesPage.rings.confirmDelete", { name: ring.name }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "ring-delete-confirm" }))) return;
     const res = await apiClient.request(`/patches/rings/${ring.id}`, { method: "DELETE", showErrorToast: false });
     if (!res.ok) toast.error(t("patchesPage.rings.deleteFailed"), { description: res.error ?? undefined });
     fetchAll();
@@ -252,6 +255,7 @@ export default function PatchesPage() {
         <Button asChild size="sm"><Link href="/patches/deployments/new"><Rocket aria-hidden="true" />{t("patchesPage.newDeployment")}</Link></Button>
       ) : undefined}
     >
+      {dialog}
       <div className="space-y-8">
         <p className="text-sm text-muted-foreground">
           {t("patchesPage.linuxHint")}{' '}

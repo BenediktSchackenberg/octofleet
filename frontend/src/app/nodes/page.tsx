@@ -14,6 +14,7 @@ import { OnboardingDialog } from "@/components/onboarding-dialog";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { NodeRemovalStatus } from "@/components/node-removal";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { useFleetTree } from "@/components/fleet/FleetTree";
 import { STATUS_DOT, STATUS_LABEL, STATUS_VARIANT, statusFromSearch, statusToUrl, type NodeStatus } from "@/lib/node-status";
@@ -187,6 +188,7 @@ function PendingNodesSection({
 
 export default function NodesPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const [nodes, setNodes] = useState<Node[]>([]);
   const [pendingNodes, setPendingNodes] = useState<PendingNode[]>([]);
@@ -313,7 +315,10 @@ export default function NodesPage() {
   }
 
   async function handleReject(pendingId: string) {
-    if (!confirm(t("nodes.rejectConfirm"))) return;
+    const pending = pendingNodes.find((node) => node.id === pendingId);
+    const agent = pending ? (pending.ipAddress ? `${pending.hostname} (${pending.ipAddress})` : pending.hostname) : pendingId;
+    if (!(await confirm({ title: t("tasksPage.rejectConfirm", { agent }), body: t("tasksPage.rejectConfirmBody"),
+      confirmLabel: t("nodes.reject"), tone: "danger", testId: "pending-reject-confirm" }))) return;
     
     setApproving(pendingId);
     try {
@@ -519,6 +524,7 @@ export default function NodesPage() {
         </div>
       }
     >
+      {dialog}
         {/* Pending Nodes Section (on the whole fleet only: waiting nodes are in no branch yet) */}
         <PendingNodesSection 
           pendingNodes={scopeLabel ? [] : pendingNodes}

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { answerConfirm } from './helpers';
 
 async function english(page: import('@playwright/test').Page, path: string) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -20,8 +21,8 @@ test('security policies: create, disable, delete in the shared table', async ({ 
   await expect(row).toContainText('Enabled');
   await row.getByRole('button', { name: 'Disable' }).click();
   await expect(row).toContainText('Disabled');
-  page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: `Delete ${name}` }).click();
+  await answerConfirm(page, 'security-policy-delete-confirm', true, `Delete the policy "${name}"?`);
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 });
 

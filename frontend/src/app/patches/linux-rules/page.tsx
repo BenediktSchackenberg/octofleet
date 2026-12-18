@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,7 @@ function useAge() {
  */
 export default function LinuxRulesPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("packages:write");
   const age = useAge();
@@ -190,7 +192,8 @@ export default function LinuxRulesPage() {
   }
 
   async function remove(rule: LinuxRule) {
-    if (!window.confirm(t("linuxRules.confirmDelete", { name: rule.name }))) return;
+    if (!(await confirm({ title: t("linuxRules.confirmDelete", { name: rule.name }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "linux-rule-delete-confirm" }))) return;
     const res = await apiClient.request(`/patches/linux-rules/${rule.id}`, { method: "DELETE", showErrorToast: false });
     if (!res.ok) toast.error(t("linuxRules.deleteFailed"), { description: res.error ?? undefined });
     else toast.success(t("linuxRules.deleted", { name: rule.name }));
@@ -235,6 +238,7 @@ export default function LinuxRulesPage() {
         </Button>
       ) : undefined}
     >
+      {dialog}
       <div className="space-y-6">
         {/* What the enabled rules approve now (from the server's cache), as facts - no tiles */}
         <div className="max-w-xl">
