@@ -1376,7 +1376,7 @@ ADDRESS_PIN = "the pin of its address "
 
 async def host_key_verdict(conn, target: str, address: str, names: list, public_key: str,
                            first_use: bool) -> tuple[str | None, str, str | None]:
-    """The host key a target presented, decided in this order (docs/agentless-discovery.md, "Approving host keys"):
+    """The host key a target presented, decided in this order (docs/discovery/client-push-host-keys.md):
     1. the key pinned for the target ('approved', via "pinned"); a pinned key that an imported entry contradicts or
        revokes is checked again; a different key than the pinned one stops the job ('mismatch') - unless an
        imported line or a host CA approves the new key;

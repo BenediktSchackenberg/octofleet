@@ -25,3 +25,10 @@ The subnet probe also keeps each hit's SSH banner (the SSH software and its vers
 A PTR name can name a person (`jdoe-laptop.example.com`); it comes from your own DNS, is shown only to users
 with `nodes:read`, and follows the same retention and ignore rules as the row. Method status rows hold counts
 and error reasons only, never device names, user names or secrets.
+
+**Client push keys.** An account stores its key pair (the private key encrypted), its `from=` addresses and who
+created or rotated it (audit log, without key material). A push job stores the target, its steps and whether
+access was removed; its timeline (at most 200 steps, deleted with the job) holds our words, and the installer output
+of its latest attempt is masked (token, passwords, keys, credentials) before it is stored. The log lines name the
+account by its name, never a user name, password, key or token. The key line names the account's ID, no person. The setup commands create a technical user
+(`octofleet-push`) on the targets, not a personal one.

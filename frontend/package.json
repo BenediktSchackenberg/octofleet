@@ -9,6 +9,7 @@
     "lint": "eslint",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:routes": "node scripts/check-route-labels.mjs",
+    "check:docs-links": "node scripts/check-docs-links.mjs",
     "check:clipboard": "node scripts/check-clipboard.mjs",
     "test": "playwright test",
     "test:regressions": "playwright test --config playwright.regression.config.ts",
