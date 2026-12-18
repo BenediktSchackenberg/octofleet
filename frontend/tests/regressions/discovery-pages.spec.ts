@@ -2699,7 +2699,9 @@ test('overview: every amber count is a link to what it counts, in a real plural;
 
 test('discovery schedule: when each method runs next, the neighbor report interval and a recurring probe per subnet', async ({ page }) => {
   const puts: { path: string; body: Record<string, unknown> }[] = [];
-  let schedules = [{ id: '00000000-0000-0000-0000-0000000000c1', cidr: '10.20.0.0/24', every: 'daily', weekday: null,
+  type Schedule = { id: string; cidr: string; every: string; weekday: number | null; nextRunAt: string;
+    lastQueuedAt: string | null; lastSkippedAt: string | null; lastJob: { id: string; status: string; found: number } | null };
+  let schedules: Schedule[] = [{ id: '00000000-0000-0000-0000-0000000000c1', cidr: '10.20.0.0/24', every: 'daily', weekday: null,
     nextRunAt: '2026-12-18T21:00:00Z', lastQueuedAt: '2026-12-17T21:00:00Z', lastSkippedAt: null,
     lastJob: { id: '00000000-0000-0000-0000-0000000000c2', status: 'completed', found: 4 } }];
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
