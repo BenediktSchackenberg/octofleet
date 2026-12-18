@@ -17,6 +17,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: regression-tests-only
           POSTGRES_DB: regression
+          # No telemetry job: TimescaleDB starts a "Telemetry Reporter" worker in every new database, and the DB
+          # tests create one per test. While it waits on the network it ignores SIGTERM, so DROP DATABASE ... WITH
+          # (FORCE), which waits 5 s, fails with "being accessed by other users". Quoted: YAML 1.1 reads off as false.
+          TIMESCALEDB_TELEMETRY: 'off'
         ports:
           - 5432:5432
         options: >-
