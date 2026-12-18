@@ -115,6 +115,34 @@ class Counts(unittest.IsolatedAsyncioTestCase):
             counts = json.loads(await conn.fetchval("SELECT counts FROM discovery_method_status WHERE method = 'neighbor'"))
         self.assertEqual(counts["reports"], 106)
 
+    async def test_a_failure_after_the_last_counted_event_stays_a_failure(self):
+        # dep236: flush() writes up to a minute late; it set ok = true from a registration counted BEFORE a refused one,
+        # so Settings showed PXE as fine (API test_pxe_registration_failure_is_named_until_the_next_good_one failed)
+        async def pxe():
+            status = await discovery_status.discovery_status(db=self.pool, _user=None)
+            return next(m for m in status["methods"] if m["method"] == "pxe")
+        async with self.pool.acquire() as conn:
+            await discovery_status.bump(conn, "pxe", registrations=1)
+            ok_at = discovery_status._pending_at["pxe"]
+            await discovery_status.record(conn, "pxe", merge=True, error="a registration without mac_address was refused")
+        failed = await pxe()  # the read flushes the earlier registration
+        self.assertFalse(failed["ok"])
+        self.assertEqual(failed["counts"]["registrations"], 1)
+        self.assertIn("without mac_address", failed["lastError"])
+        self.assertLess(failed["lastOkAt"], failed["lastErrorAt"])
+        async with self.pool.acquire() as conn:
+            await discovery_status.bump(conn, "pxe", registrations=1)
+        good = await pxe()  # a registration after the failure: fine again, the error text kept
+        self.assertTrue(good["ok"])
+        self.assertEqual(good["counts"]["registrations"], 2)
+        self.assertGreater(good["lastOkAt"], ok_at)
+        self.assertIn("without mac_address", good["lastError"])
+        # a flush of an older event never moves last_ok_at back
+        async with self.pool.acquire() as conn:
+            await discovery_status.bump(conn, "pxe", registrations=1)
+        discovery_status._pending_at["pxe"] = ok_at
+        self.assertEqual((await pxe())["lastOkAt"], good["lastOkAt"])
+
     async def test_pxe_says_its_devices_and_the_last_day(self):
         async with self.pool.acquire() as conn:
             await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, mac) VALUES

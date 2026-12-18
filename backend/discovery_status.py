@@ -179,7 +179,10 @@ async def flush(pool) -> int:
                         INSERT INTO discovery_method_status (method, last_run_at, last_ok_at, counts, ok, counts_since)
                         VALUES ($1, $2, $2, $3::jsonb, true, $2)
                         ON CONFLICT (method) DO UPDATE SET
-                            last_run_at = GREATEST(discovery_method_status.last_run_at, $2), last_ok_at = $2, ok = true,
+                            last_run_at = GREATEST(discovery_method_status.last_run_at, $2),
+                            last_ok_at = GREATEST(discovery_method_status.last_ok_at, $2),
+                            -- written up to a minute late: a failure recorded after the last counted event stays a failure
+                            ok = CASE WHEN discovery_method_status.last_error_at > $2 THEN discovery_method_status.ok ELSE true END,
                             counts_since = COALESCE(discovery_method_status.counts_since, $2),
                             counts = (SELECT jsonb_object_agg(key, total) FROM (
                                         SELECT key, sum(value::bigint) AS total FROM (
