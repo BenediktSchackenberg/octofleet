@@ -2823,19 +2823,19 @@ test('R6-7: Discovered keeps every key typed at full speed in the search, OS and
   await page.goto('/discovered');
   const field = page.getByTestId('discovered-search');
   await field.click();
-  await field.pressSequentially('srv-debian13');  // no delay: the round 6 test left '3'
-  await expect(field).toHaveValue('srv-debian13');
-  await expect(page).toHaveURL(/[?&]search=srv-debian13(&|$)/);
-  await expect.poll(() => searched.at(-1)).toBe('srv-debian13');
+  await field.pressSequentially('linux-app42');  // no delay: the round 6 test left '3'
+  await expect(field).toHaveValue('linux-app42');
+  await expect(page).toHaveURL(/[?&]search=linux-app42(&|$)/);
+  await expect.poll(() => searched.at(-1)).toBe('linux-app42');
   await field.pressSequentially('-01');
-  await expect(field).toHaveValue('srv-debian13-01');
-  await expect(page).toHaveURL(/[?&]search=srv-debian13-01(&|$)/);
+  await expect(field).toHaveValue('linux-app42-01');
+  await expect(page).toHaveURL(/[?&]search=linux-app42-01(&|$)/);
   const os = page.getByTestId('discovered-os-name');
   await os.click();
   await os.pressSequentially('debian13');
   await expect(os).toHaveValue('debian13');
   await expect(page).toHaveURL(/[?&]os_name=debian13(&|$)/);
-  await expect(field).toHaveValue('srv-debian13-01');  // the other field kept its text
+  await expect(field).toHaveValue('linux-app42-01');  // the other field kept its text
   const ou = page.getByTestId('discovered-ou-filter');
   await ou.click();
   await ou.pressSequentially('Servers/Linux');

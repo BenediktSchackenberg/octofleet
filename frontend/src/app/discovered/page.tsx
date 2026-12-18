@@ -321,7 +321,7 @@ function DiscoveredList() {
   };
 
   // the text filters keep their own text; the URL follows 300 ms after the last key (useUrlText: typing while a
-  // router.replace is still on its way lost keys - 'debian13' became '3')
+  // router.replace is still on its way lost keys - 'linux-app42' became '2')
   const searchField = useUrlText(filters.search, (value) => update({ search: value, row: "" }));
   const osNameField = useUrlText(filters.osName, (value) => update({ osName: value }));
   const ouField = useUrlText(filters.ou, (value) => update({ ou: value }));
