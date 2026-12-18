@@ -914,6 +914,10 @@ test('discovered: every filter loads from the URL by the API name and writes it 
   const written = { source: 'neighbor', device_type: 'server', os_family: 'windows', os_name: 'Server 2022', ou: 'OU=Lab',
     search: 'srv-02', sort: 'last_seen' };
   for (const [name, value] of Object.entries(written)) await expect.poll(() => urlParam(name), { message: name }).toBe(value);
+  // the list asks after the URL is written (router.replace, then the page's effect; the route handler hears it later
+  // still): wait for a request with every filter, then check each by name
+  await expect.poll(() => Object.entries(written).every(([name, value]) => asked.at(-1)?.get(name) === value),
+    { message: 'the list asks with every filter' }).toBe(true);
   for (const [name, value] of Object.entries(written)) expect(asked.at(-1)?.get(name), name).toBe(value);
   // a reload shows the same list
   await page.reload();
