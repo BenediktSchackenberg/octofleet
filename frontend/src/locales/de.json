@@ -8025,7 +8025,8 @@
       "steps": {
         "host_key_expired": "Abgelaufen: Host-Schlüssel nie bestätigt",
         "host_key_mismatch": "Gestoppt: Host-Schlüssel abgelehnt",
-        "needs_action": "Fehlgeschlagen - Eingriff nötig"
+        "needs_action": "Fehlgeschlagen - Eingriff nötig",
+        "install_timeout_retry": "Installer-Zeitlimit überschritten - ein automatischer neuer Versuch"
       },
       "checkHostKeys": "Host-Schlüssel prüfen - ein erneuter Versuch klappt erst, wenn der vertraute Schlüssel vergessen, widerrufen oder ersetzt ist",
       "details": "Details",

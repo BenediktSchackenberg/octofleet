@@ -8025,7 +8025,8 @@
       "steps": {
         "host_key_expired": "Caducada: la clave de host nunca se aprobó",
         "host_key_mismatch": "Detenida: clave de host rechazada",
-        "needs_action": "Fallido - requiere acción"
+        "needs_action": "Fallido - requiere acción",
+        "install_timeout_retry": "El instalador superó el tiempo límite - un reintento automático"
       },
       "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar, revocar o sustituir la clave de confianza",
       "details": "Detalles",

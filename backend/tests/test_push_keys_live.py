@@ -9,6 +9,7 @@ import io
 import os
 import socket
 import uuid
+from pathlib import Path
 
 import paramiko
 import pytest
@@ -19,6 +20,8 @@ import push_trust
 from routers import agent_releases
 
 TARGET = os.getenv("SSH_TARGET")
+# the repository's linux-agent folder (tests/sshpush/run.sh mounts it): the real installer's parts a test uses
+REAL_AGENT = Path(os.getenv("REAL_LINUX_AGENT_DIR", "/linux-agent"))
 pytestmark = pytest.mark.skipif(not TARGET, reason="needs the OpenSSH test container (tests/sshpush/run.sh)")
 ADMIN = ("octo-test-admin", "octo-test-admin-password")
 
@@ -89,6 +92,35 @@ def test_the_installer_runs_as_root_through_the_sudoers_line_and_the_stage_is_re
                               "args=--api-url https://octofleet.example.com --enroll-token test-token-1")
     status, _ = as_admin("sudo test -e /home/octofleet-push/octofleet-stage")
     assert status != 0  # staged files removed
+
+
+def test_an_installer_past_its_time_limit_is_stopped_through_sudo(account, monkeypatch):
+    """A hanging installer run as root through the sudoers line: the account signals its own sudo (install.pid), sudo
+    passes SIGTERM on to the installer, which runs in a process group of its own (linux-agent/install.sh's
+    install-group block) - the installer and the command it waits for are gone afterwards; the output so far is kept.
+    Without the block, sudo's SIGTERM reached only the script and the command it waited for kept running."""
+    # the real installer's start (its install-group block), then a download that hangs in the foreground
+    real = (REAL_AGENT / "install.sh").read_text()
+    group = real[real.index("# >>> install-group"):real.index("# <<< install-group")]
+    assert "exec timeout" in group
+    files = agent_releases.LINUX_AGENT_DIR
+    (files / "install.sh").write_text('#!/usr/bin/env bash\nset -euo pipefail\n' + group +
+                                      'echo "Downloading packages..."\necho $$ > /root/octo-install-hang\nsleep 600\n')
+    monkeypatch.setattr(client_push, "INSTALL_LIMIT", 3)
+    monkeypatch.setattr(client_push, "INSTALL_GRACE", 2)
+    monkeypatch.setattr(client_push, "AGENT_CHECK_EVERY", 1)
+    with pytest.raises(client_push.InstallTimedOut) as timed_out:
+        client_push.run_ssh(TARGET, push_keys.PUSH_USER, account["login"], host_key(), "https://octofleet.example.com",
+                            "test-token-hang")
+    assert timed_out.value.state == "stopped"
+    assert timed_out.value.output == "Downloading packages..."
+    status, pid = as_admin("sudo cat /root/octo-install-hang")
+    assert status == 0, pid
+    status, output = as_admin(f"ps -o pid=,user=,args= -p {pid.strip()}; pgrep -f 'sleep 600'")
+    assert status != 0, output  # neither the installer (root) nor its sleep is left
+    status, _ = as_admin("sudo test -e /home/octofleet-push/octofleet-stage")
+    assert status != 0  # staged files removed
+    as_admin("sudo rm -f /root/octo-install-hang")
 
 
 def test_the_sudoers_line_allows_only_the_staged_installer(account):

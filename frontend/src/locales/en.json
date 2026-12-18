@@ -8025,7 +8025,8 @@
       "steps": {
         "host_key_expired": "Expired: host key never approved",
         "host_key_mismatch": "Stopped: host key refused",
-        "needs_action": "Failed - needs action"
+        "needs_action": "Failed - needs action",
+        "install_timeout_retry": "Installer timed out - one automatic retry"
       },
       "checkHostKeys": "Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced",
       "details": "Details",

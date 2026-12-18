@@ -76,6 +76,9 @@ class FakeChannel:
         self.chunks = [data[i:i + 1000] for i in range(0, len(data), 1000)]
         self.code = code
 
+    def settimeout(self, _seconds):
+        pass
+
     def recv(self, _size):
         return self.chunks.pop(0) if self.chunks else b""
 

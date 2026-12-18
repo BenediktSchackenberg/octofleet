@@ -212,6 +212,62 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tuple(await conn.fetchrow("SELECT status, step FROM client_push_jobs WHERE id = $1", job)),
                              ("failed", "needs_action"))
 
+    async def test_an_installer_time_out_checks_the_target_retries_once_then_needs_action(self):
+        """The installer ran into its time limit (run_ssh checked the target): the agent is there -> no second install,
+        the job goes on as installed; else ONE automatic retry in a few minutes, a second time-out is Failed - needs
+        action with the output so far; Retry now starts the count again."""
+        def timing_out(state, output="Downloading packages..."):
+            def install(*_args, timeline=None, agent_seen=None, **_kw):
+                timeline.mark("connected", "ok", "logged in at 192.0.2.21")
+                timeline.mark("staged", "ok", "3 files")
+                error = client_push.InstallTimedOut(client_push.install_timeout_message(state, output), output, state)
+                timeline.mark("installed", "failed", str(error))
+                raise error
+            return install
+        account = await self.account(name="push-timeout")
+
+        async def state(job):
+            async with self.pool.acquire() as conn:
+                return await conn.fetchrow("""SELECT status, step, error, install_output, install_timeouts,
+                                                     next_attempt_at - now() AS wait FROM client_push_jobs WHERE id = $1""", job)
+
+        job, key = await self.job(account, "srv-31.example.com"), key_line()
+        await self.push(job, key, timing_out("stopped"))
+        first = await state(job)
+        self.assertEqual((first["status"], first["step"], first["install_timeouts"]), ("retry", "install_timeout_retry", 1))
+        self.assertLess(first["wait"], timedelta(minutes=client_push.TIMEOUT_RETRY_MINUTES + 1))
+        self.assertGreater(first["wait"], timedelta(minutes=client_push.TIMEOUT_RETRY_MINUTES - 1))
+        self.assertIn("was stopped", first["error"])
+        self.assertEqual(first["install_output"], "Downloading packages...")
+        self.assertIn("one automatic retry", (await client_push.job_detail(job, self.pool, self.user))["steps"][-1]["detail"])
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_jobs SET next_attempt_at = now() WHERE id = $1", job)
+        await self.push(job, key, timing_out("gone", "Still unpacking"))
+        second = await state(job)
+        self.assertEqual((second["status"], second["step"], second["install_timeouts"]), ("failed", "needs_action", 2))
+        self.assertIn("timed out a second time", second["error"])
+        self.assertEqual(second["install_output"], "Still unpacking")
+        self.assertEqual(await client_push.retry_now(str(job), self.pool, self.user), {"status": "queued"})
+        self.assertEqual((await state(job))["install_timeouts"], 0)
+
+        # the agent checked in while the installer ran on: not installed again, the job ends as succeeded
+        job, key = await self.job(account, "srv-32.example.com"), key_line()
+        await self.push(job, key, timing_out("agent"))
+        agent = await state(job)
+        self.assertEqual((agent["status"], agent["install_timeouts"]), ("waiting_for_agent", 0))
+        self.assertIsNone(agent["error"])
+        async with self.pool.acquire() as conn:
+            await conn.execute("INSERT INTO nodes (node_id, hostname, last_seen) VALUES ('srv-32', 'srv-32', now())")
+        installs = []
+        await self.push(job, key, lambda *a, **k: installs.append(a))
+        self.assertEqual(((await state(job))["status"], installs), ("succeeded", []))
+
+        # 'gone' on the target, but the agent did check in by the time the job decides: success as well
+        job = await self.job(account, "srv-33.example.com")
+        with mock.patch.object(client_push, "checked_in", mock.AsyncMock(side_effect=[None, uuid.uuid4()])):
+            await self.push(job, key_line(), timing_out("gone"))
+        self.assertEqual((await state(job))["status"], "waiting_for_agent")
+
     async def test_the_timeline_is_bounded_and_goes_with_its_job(self):
         job = await self.job(await self.account(), "srv-04.example.com")
         start = datetime.now(timezone.utc) + timedelta(minutes=1)

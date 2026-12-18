@@ -566,8 +566,14 @@ with an enrollment token or the MSI.
 Client push needs the discovery key ([step 1 of Active Directory](#step-1-the-discovery-key)). Client push has its
 own switch and requires the `nodes:push` permission. The job runs only for a discovered host. One remote install
 runs at a time per backend process. A failure that may pass by itself - a timeout, a refused or reset
-connection, a name that does not resolve, sshd closing before its greeting, an installer that did not finish in
-time - is retried hourly for up to seven days. Any other failure - a refused key or password login, sudo refused, a
+connection, a name that does not resolve, sshd closing before its greeting - is retried hourly for up to seven
+days. An installer that does not finish within 15 minutes is handled on its own: Octofleet first checks the
+target. If the agent has checked in meanwhile, the install worked and is not run again. If the installer still
+runs, it gets 5 more minutes, then it is stopped cleanly (SIGTERM through sudo to the installer, which runs in a
+process group of its own, so the download or package manager it waits for stops too; SIGKILL 10 s later). If it
+does not run any more and no agent checked in, or after it was stopped, the job gets **one** automatic retry 5
+minutes later (*Installer timed out - one automatic retry*); a second time-out is **Failed - needs action**, with
+the installer's output so far on the job (Details). **Retry now** starts the count again. Any other failure - a refused key or password login, sudo refused, a
 host key that does not match or is revoked, the installer's own error, a staging error, a credential that cannot
 be decrypted - is **Failed - needs action** at once (step `needs_action`): no hourly login for seven days that
 fails the same way; **Retry now** stays offered for after the fix. Each installation's state (in words; the internal step

@@ -25,6 +25,8 @@ const PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting
 export const OPEN_PUSH_STATES = ["queued", "running", "retry", "awaiting_host_key", "waiting_for_agent"];
 /** Failed steps with words of their own ("Expired: host key never approved") */
 const FAILED_STEPS = ["host_key_expired", "host_key_mismatch", "needs_action"];
+/** Retry steps with words of their own ("Installer timed out - one automatic retry") */
+const RETRY_STEPS = ["install_timeout_retry"];
 const TONE: Record<string, "good" | "bad" | "warn" | undefined> = { succeeded: "good", failed: "bad", awaiting_host_key: "warn", retry: "warn" };
 /** A job in one of these states changes no more by itself */
 export const FINAL_PUSH_STATES = ["succeeded", "failed", "cancelled"];
@@ -78,7 +80,8 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
-  const state = job.status === "failed" && FAILED_STEPS.includes(job.step) ? d(`push.steps.${job.step}`)
+  const state = (job.status === "failed" && FAILED_STEPS.includes(job.step))
+    || (job.status === "retry" && RETRY_STEPS.includes(job.step)) ? d(`push.steps.${job.step}`)
     : PUSH_STATES.includes(job.status) ? d(`push.${job.status}`) : job.status;
   const [approving, setApproving] = useState(openApproval && job.status === "awaiting_host_key");
   const [details, setDetails] = useState(false);

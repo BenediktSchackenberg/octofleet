@@ -8,6 +8,8 @@ import json
 import os
 import re
 import shlex
+import socket
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
@@ -79,6 +81,8 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS enrollment_token_id uuid")
         # the node an installation ended in (Discovered: "agent removed ... (node deleted)" after it is gone)
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS node_id uuid")
+        # installer time-outs of the job: the first gets one automatic retry, the second needs action
+        await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS install_timeouts integer NOT NULL DEFAULT 0")
     await push_log.ensure_schema(pool)  # the jobs' timeline (client_push_job_steps)
 
 
@@ -509,7 +513,7 @@ async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
             raise HTTPException(409, "The installation account of this job was deleted: install again with another "
                                      "account (Install agent)")
         row = await conn.fetchrow("""
-            UPDATE client_push_jobs SET status = 'queued', step = 'queued', error = NULL,
+            UPDATE client_push_jobs SET status = 'queued', step = 'queued', error = NULL, install_timeouts = 0,
                 next_attempt_at = now(), deadline_at = now() + interval '7 days',
                 remote_installed_at = NULL, updated_at = now()
              WHERE id = $1 AND status IN ('failed', 'retry') RETURNING id, enrollment_token_id
@@ -832,6 +836,42 @@ class InstallFailed(PushStepError):
         self.output = output
 
 
+# The installer's time limit, and what happens at it (run_ssh, install_timed_out): an installer still running then may
+# finish for INSTALL_GRACE more seconds; then it is stopped (SIGTERM, after STOP_WAIT seconds SIGKILL). Together they
+# stay below the worker's 30 minutes after which a running job counts as lost.
+INSTALL_LIMIT = 15 * 60
+INSTALL_GRACE = 5 * 60
+STOP_WAIT = 20
+# how often the grace period asks the server whether the agent checked in
+AGENT_CHECK_EVERY = 15
+# the automatic retry after the first time-out: once, this many minutes later
+TIMEOUT_RETRY_MINUTES = 5
+
+
+class InstallTimedOut(InstallFailed):
+    """The installer did not finish within INSTALL_LIMIT. `state` is what the check of the target found:
+    'agent' - the agent checked in meanwhile (the install worked; the installer is left to end by itself),
+    'stopped' - it was still running after the grace period and was stopped,
+    'gone' - it was no longer running on the target (and its agent did not check in)."""
+
+    def __init__(self, message: str, output: str, state: str):
+        super().__init__(message, None, output)
+        self.state = state
+
+
+def install_timeout_message(state: str, output: str) -> str:
+    line = push_log.last_line(output)
+    said = f" Its last line: {line}" if line else " It printed nothing."
+    minutes = INSTALL_LIMIT // 60
+    if state == "agent":
+        return (f"The installer did not finish within {minutes} minutes, but the agent checked in - "
+                f"the install worked and is not run again.{said}")
+    if state == "stopped":
+        return (f"The installer was still running after {(INSTALL_LIMIT + INSTALL_GRACE) // 60} minutes and was "
+                f"stopped.{said}")
+    return f"The installer did not finish within {minutes} minutes and was no longer running on the target.{said}"
+
+
 def transient(error: Exception) -> bool:
     """Whether an attempt's failure may pass by itself, so the hourly retry makes sense: the host not reachable now
     (a timeout, a connection refused, reset or closed, no route) or sshd closing before its greeting (MaxStartups, a
@@ -849,11 +889,24 @@ def transient(error: Exception) -> bool:
     return isinstance(error, (TimeoutError, OSError, EOFError))
 
 
-def read_output(channel, limit: int = push_log.READ_BYTES) -> bytes:
-    """A command's output until it ends, keeping its last `limit` bytes"""
-    kept = bytearray()
+def read_output(channel, limit: int = push_log.READ_BYTES, deadline: float | None = None,
+                kept: bytearray | None = None) -> bytes | None:
+    """A command's output until it ends, keeping its last `limit` bytes (in `kept`, when given). With a `deadline`
+    (time.monotonic()): None when it passes first - a chatty command cannot run past it either; what was read so far
+    stays in `kept`."""
+    kept = bytearray() if kept is None else kept
     while True:
-        chunk = channel.recv(32768)
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            channel.settimeout(min(left, 5.0))
+        try:
+            chunk = channel.recv(32768)
+        except (socket.timeout, TimeoutError):
+            if deadline is None:
+                raise
+            continue
         if not chunk:
             return bytes(kept)
         kept += chunk
@@ -1103,13 +1156,46 @@ def linux_files() -> list[Path]:
     return files
 
 
+def remote(client, command: str, timeout: int = 30) -> tuple[int, str]:
+    """A short command on the target: its exit status and output"""
+    _, out, _ = client.exec_command(command, timeout=timeout)
+    text = out.read().decode("utf-8", "replace").strip()
+    return out.channel.recv_exit_status(), text
+
+
+def finish_installer(client, channel, stage: str, kept: bytearray, agent_seen) -> tuple[int | None, str | None]:
+    """The installer is past INSTALL_LIMIT: check the target first. The agent checked in -> 'agent' (left running, no
+    second install). Still running -> it may finish within INSTALL_GRACE (exit code returned), else it is stopped
+    cleanly: SIGTERM to the process the install started as (sudo passes it on to the installer), SIGKILL after
+    STOP_WAIT seconds -> 'stopped'. Neither -> 'gone'. Returns (exit code, None) when it finished after all, else
+    (None, state)."""
+    pid = shlex.quote(stage + "/install.pid")
+    if agent_seen():
+        return None, "agent"
+    running = remote(client, f"kill -0 \"$(cat {pid})\" 2>/dev/null")[0] == 0
+    if not running and not channel.exit_status_ready():
+        return None, "gone"
+    grace_end = time.monotonic() + INSTALL_GRACE
+    while time.monotonic() < grace_end:
+        if read_output(channel, deadline=min(grace_end, time.monotonic() + AGENT_CHECK_EVERY), kept=kept) is not None:
+            return channel.recv_exit_status(), None
+        if agent_seen():
+            return None, "agent"
+    remote(client, f"kill -TERM \"$(cat {pid})\" 2>/dev/null")
+    if read_output(channel, deadline=time.monotonic() + STOP_WAIT, kept=kept) is None:
+        remote(client, f"kill -KILL \"$(cat {pid})\" 2>/dev/null")
+    return None, "stopped"
+
+
 def run_ssh(target: str, username: str, login: "Login | str", trusted_key: str,
-            api_url: str, token: str, timeline: "push_log.Timeline | None" = None) -> dict:
+            api_url: str, token: str, timeline: "push_log.Timeline | None" = None, agent_seen=lambda: False) -> dict:
     """Stage the agent files in ~/octofleet-stage of the account (a fixed path the sudoers line can name, in a
     directory only that account can write), check them, run install.sh as root (directly as root, else with
     sudo -n), and remove the staged files. Each part (connected, staged, installed) is marked on `timeline`.
     Returns {"exitCode", "output"}: the installer's combined output, masked (the token, the account's password or
-    passphrase, key blocks, credentials) and cut to its tail; a failed install raises InstallFailed with both."""
+    passphrase, key blocks, credentials) and cut to its tail; a failed install raises InstallFailed with both.
+    An installer that does not finish within INSTALL_LIMIT: see finish_installer (`agent_seen()`: whether the agent
+    checked in on the server) - InstallTimedOut with the output so far, unless it finished in the grace period."""
     timeline = timeline or push_log.Timeline()
     secrets = [token] + (login.secrets() if isinstance(login, Login) else [login])
     client = pinned_client(target, trusted_key)
@@ -1139,17 +1225,25 @@ def run_ssh(target: str, username: str, login: "Login | str", trusted_key: str,
         part = "installed"
         installer = shlex.quote(stage + "/install.sh")
         script_args = f"--api-url {shlex.quote(api_url)} --enroll-token {shlex.quote(token)}"
-        install = (f"cd {shlex.quote(stage)} && sha256sum -c --quiet SHA256SUMS && "
-                   f"if [ \"$(id -u)\" -eq 0 ]; then {installer} {script_args}; "
-                   f"else sudo -n {installer} {script_args}; fi")
+        # the process the installer runs as writes its id to install.pid (it becomes sudo, or the installer as root),
+        # so a time-out can check whether it still runs and stop it: the account may signal its own sudo, which
+        # passes the signal on
+        run = (f"echo $$ > install.pid; if [ \"$(id -u)\" -eq 0 ]; then exec {installer} {script_args}; "
+               f"else exec sudo -n {installer} {script_args}; fi")
+        install = f"cd {shlex.quote(stage)} && sha256sum -c --quiet SHA256SUMS && exec sh -c {shlex.quote(run)}"
         # stdout and stderr together, read as it comes (the tail kept); stdin closed: sudo -n never waits
-        _, stdout, _ = client.exec_command(f"({install}) </dev/null 2>&1", timeout=900)
-        try:
-            raw = read_output(stdout.channel)
+        _, stdout, _ = client.exec_command(f"({install}) </dev/null 2>&1", timeout=INSTALL_LIMIT)
+        kept = bytearray()
+        state = None
+        if read_output(stdout.channel, deadline=time.monotonic() + INSTALL_LIMIT, kept=kept) is not None:
             code = stdout.channel.recv_exit_status()
-        except TimeoutError:
-            raw, code = b"", None
-        output = push_log.output_tail(raw, secrets)
+        else:
+            code, state = finish_installer(client, stdout.channel, stage, kept, agent_seen)
+        output = push_log.output_tail(bytes(kept), secrets)
+        if state:
+            if state == "agent":
+                stage = None  # the installer may still run from it: left in place, the next install clears it
+            raise InstallTimedOut(install_timeout_message(state, output), output, state)
         if code != 0:
             raise InstallFailed(install_error(code, output, stage), code, output)
         timeline.mark("installed", "ok", "exit code 0")
@@ -1415,9 +1509,22 @@ async def run_job(pool, job_id: UUID):
                                   install_output = NULL, install_exit_code = NULL, updated_at = now() WHERE id = $1 AND status <> 'cancelled'""",
                            job_id, token_id)
     timeline = push_log.Timeline()
+    loop = asyncio.get_running_loop()
+    this_attempt = {**dict(job), "enrollment_token_id": token_id}
+
+    def agent_seen() -> bool:
+        """From the install's thread: whether the agent checked in on the server (checked_in)"""
+        async def check():
+            async with pool.acquire() as conn:
+                return await checked_in(conn, this_attempt)
+        try:
+            return bool(asyncio.run_coroutine_threadsafe(check(), loop).result(15))
+        except Exception:
+            return False
     try:
         installed = await asyncio.to_thread(run_ssh, address, job["username"], login,
-                                            public_key, job["server_url"], token, timeline=timeline) or {}
+                                            public_key, job["server_url"], token, timeline=timeline,
+                                            agent_seen=agent_seen) or {}
         async with pool.acquire() as conn:
             # "last push" on Trusted host keys: the login relied on the pinned key
             await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
@@ -1435,7 +1542,10 @@ async def run_job(pool, job_id: UUID):
                 await conn.execute("UPDATE client_push_jobs SET install_output = $2, install_exit_code = $3 WHERE id = $1 AND status <> 'cancelled'",
                                    job_id, exc.output, exc.exit_code)
         message = ssh_error_message(exc, job["target"], job["auth"], (job["credential_id"], job["username"]))
-        await (retry_job if transient(exc) else needs_action)(pool, job_id, message, attempt)
+        if isinstance(exc, InstallTimedOut):
+            await install_timed_out(pool, this_attempt, exc, attempt)
+        else:
+            await (retry_job if transient(exc) else needs_action)(pool, job_id, message, attempt)
         async with pool.acquire() as conn:
             if key_was_used(exc):
                 await push_host_keys.mark_used(conn, job["target"], "push", public_key, via)
@@ -1480,6 +1590,44 @@ async def remove_access_after_install(conn, job):
     await log_audit(conn, None, "client_push.access_removed", "client_push_job", str(job["id"]),
                     {"target": job["target"], "account": job.get("account_name"),
                      "accountId": str(job["credential_id"]), "lines": removed})
+
+
+async def install_timed_out(pool, job, exc: InstallTimedOut, attempt: int):
+    """The installer ran into its time limit (run_ssh checked the target: exc.state). Instead of "needs action" at once:
+    the agent checked in -> the job goes on as installed (no second install); else the first time-out of the job gets
+    ONE automatic retry in TIMEOUT_RETRY_MINUTES; a second one is "Failed - needs action" with the installer output
+    so far on the job. Retry now starts the count again."""
+    job_id = job["id"]
+    async with pool.acquire() as conn:
+        if exc.state == "agent" or await checked_in(conn, job):
+            done = await conn.fetchval("""
+                UPDATE client_push_jobs SET status = 'waiting_for_agent', step = 'waiting_for_agent',
+                    remote_installed_at = now(), next_attempt_at = now(), error = NULL, updated_at = now()
+                 WHERE id = $1 AND status <> 'cancelled' RETURNING id""", job_id)
+            if done:
+                await push_log.record_step(conn, job_id, attempt, "installed", "info", str(exc))
+            return
+        timeouts = await conn.fetchval("""
+            UPDATE client_push_jobs SET install_timeouts = install_timeouts + 1 WHERE id = $1 AND status <> 'cancelled'
+            RETURNING install_timeouts""", job_id)
+        if timeouts is None:
+            return
+        if timeouts == 1:
+            status = await conn.fetchval(f"""
+                UPDATE client_push_jobs SET status = CASE WHEN deadline_at <= now() + interval '{TIMEOUT_RETRY_MINUTES} minutes'
+                                                         THEN 'failed' ELSE 'retry' END,
+                    step = 'install_timeout_retry', error = $2,
+                    next_attempt_at = now() + interval '{TIMEOUT_RETRY_MINUTES} minutes', updated_at = now()
+                 WHERE id = $1 AND status <> 'cancelled' RETURNING status""", job_id, str(exc))
+            if status == "failed":
+                await push_log.record_outcome(conn, job_id, "failed", f"{exc} - no attempt left before the deadline",
+                                              attempt=attempt)
+            elif status:
+                await push_log.record_step(conn, job_id, attempt, "retried", "retry",
+                                           f"one automatic retry in {TIMEOUT_RETRY_MINUTES} minutes: {exc}")
+            return
+    await needs_action(pool, job_id, f"{exc} The installer timed out a second time - the output so far is on the job "
+                                     f"(Details)", attempt)
 
 
 async def needs_action(pool, job_id: UUID, message: str, attempt: int | None = None):

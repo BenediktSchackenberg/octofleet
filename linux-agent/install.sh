@@ -22,6 +22,18 @@
 
 set -euo pipefail
 
+# >>> install-group
+# A stop (SIGTERM: client push at its time limit, passed on by sudo) ends the whole install - also a download or a
+# package manager it waits for - not only this script: bash defers its traps while a command runs, and sudo passes
+# the signal to this script alone. So, run from a file without a terminal, the install runs under GNU timeout with
+# no time limit: in a process group of its own, which timeout sends a SIGTERM it gets on to (SIGKILL 10 s later).
+# With a terminal it stays in the foreground group (Ctrl+C keeps working).
+if [ -z "${OCTOFLEET_INSTALL_GROUP:-}" ] && [ ! -t 0 ] && [ -f "$0" ] && command -v timeout >/dev/null 2>&1; then
+    export OCTOFLEET_INSTALL_GROUP=1
+    exec timeout --kill-after=10 0 "${BASH:-bash}" "$0" "$@"
+fi
+# <<< install-group
+
 INSTALL_DIR="/opt/octofleet-agent"
 SERVICE_NAME="octofleet-agent"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"

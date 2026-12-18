@@ -29,6 +29,6 @@ done
 docker exec "$ID-target" test -f /ready || { echo "sshd did not come up"; docker logs "$ID-target" | tail -30; exit 1; }
 IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$ID\").IPAddress}}" "$ID-target")
 echo "sshd ready after $(( $(date +%s) - start )) s"
-docker run --rm -u root --network "$ID" -e SSH_TARGET="$IP" -e SSH_TARGET_NAME=srv-push-01.example.com -e JWT_SECRET=sshpush-test-only octo-sshpush-backend:test \
+docker run --rm -u root --network "$ID" -v "$ROOT/linux-agent:/linux-agent:ro" -e SSH_TARGET="$IP" -e SSH_TARGET_NAME=srv-push-01.example.com -e JWT_SECRET=sshpush-test-only octo-sshpush-backend:test \
   python -m pytest tests/test_push_keys_live.py -q -p no:cacheprovider -rs
 echo "done after $(( $(date +%s) - start )) s"
