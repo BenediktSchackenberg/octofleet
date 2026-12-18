@@ -2737,7 +2737,7 @@ test('overview: every amber count is a link to what it counts, in a real plural;
   await expect(page).toHaveURL(new RegExp(`/settings/discovery/ad\\?source=${source.id}$`));
   await expect(page.getByTestId(`discovery-source-${source.id}`)).toHaveAttribute('data-marked', 'true');
   await expect(page.getByTestId(`discovery-source-skipped-${source.id}`).getByTestId('discovery-ldaps-docs')).toHaveAttribute('href',
-    /agentless-discovery\.md#step-3-ldaps-on-the-domain-controllers$/);
+    /discovery\/ldaps\.md$/);
 });
 
 test('discovery schedule: when each method runs next, the neighbor report interval and a recurring probe per subnet', async ({ page }) => {

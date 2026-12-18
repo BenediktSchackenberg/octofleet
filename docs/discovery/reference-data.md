@@ -37,11 +37,11 @@ the AD computer's `operatingSystem` and `operatingSystemVersion` (*Windows 10 En
 | *FreeBSD - release not in the EOL data* | none | the product is known, the release is not (a banner without a release, a release the data lacks): add an admin date or a classification rule that names the release |
 
 For Windows and Windows Server, endoflife.date's end of support is the end of security updates (paid Extended
-Security Updates are not counted). **End-of-life dates set by an admin** (same section) replace the downloaded dates
+Security Updates are not counted). **End-of-life dates set by an admin** (**Settings → Discovery → End-of-life dates**) replace the downloaded dates
 of one product and release - for a support contract that runs longer, or a release the data does not know; the row
 then says *(admin date)*. Override API: `GET /api/v1/discovery/eol-overrides`, `PUT` with
-`{"product", "release", "eolFrom", "eoesFrom", "note"}`, `DELETE /{product}/{release}` (`settings:read` /
-`settings:write`, audited). Nodes with an agent do not use these dates yet.
+`{"product", "release", "eolFrom", "eoesFrom", "note"}`, `DELETE /{product}/{release}` (`discovery:read` /
+`discovery:manage`, audited). Nodes with an agent do not use these dates yet.
 
 **MACs of probe hits.** The probe has no MAC from the network; for a subnet the server is attached to, it reads
 the MAC of each hit from the server's own neighbor table (`/proc/net/arp`, no extra traffic). In a container on a

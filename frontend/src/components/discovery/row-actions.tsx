@@ -18,7 +18,7 @@ type Issued = { installCommand: string; linuxCommand: string; expiresAt: string;
 
 const REPO_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main";
 export const DEPLOY_GUIDES = `${REPO_DOCS}/installer/README.md#deployment`;
-export const PUSH_DOCS = `${REPO_DOCS}/docs/agentless-discovery.md#what-the-installation-account-needs`;
+export const PUSH_DOCS = `${REPO_DOCS}/docs/discovery/client-push.md#what-the-installation-account-needs`;
 /** Kinds that are network or other devices nobody installs an agent on: "Keep as unmanaged device" */
 export const UNMANAGED_KINDS = ["switch", "printer", "storage", "appliance", "bmc", "hypervisor"];
 

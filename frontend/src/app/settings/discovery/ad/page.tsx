@@ -12,7 +12,7 @@ import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { DiscoverySubPage, More, SettingsCard } from "@/components/discovery/settings-layout";
 import { StatusCard } from "@/components/discovery/status-rows";
 
-const AD_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/agentless-discovery.md#active-directory";
+const AD_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/discovery/active-directory.md";
 
 /**
  * Settings -> Discovery -> Active Directory: the sources (with each scan's result and, in full, its error and the

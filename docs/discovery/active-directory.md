@@ -19,7 +19,8 @@ The computers appear in **Fleet → Discovered** with the source *AD*.
 
 ## Setup
 
-> **Experimental.** AD discovery has not been tested against a real domain yet. It needs:
+> Tested on a real domain: two domain controllers, LDAPS with a self-signed certificate pinned per DC, delta and
+> full scans. It needs:
 >
 > - LDAPS (port 636) on the domain controllers, with a certificate Octofleet trusts.
 > - A read account named by its UPN (`svc-octofleet@example.com`). NTLM is not supported.
@@ -37,7 +38,7 @@ Setting it up takes four steps.
 
 ## Step 1: the discovery key
 
-Set `OCTOFLEET_DISCOVERY_KEY` once per server: [The discovery key](operations.md#the-discovery-key) (generate, back up).
+Set `OCTOFLEET_DISCOVERY_KEY` once per server: [The discovery key](operations.md#the-discovery-key) (generate, back up, rotate).
 
 ## Step 2: the AD read account
 
@@ -45,8 +46,11 @@ Create a dedicated, ordinary domain user, e.g. `svc-octofleet` in its own OU for
 
 - **No admin rights and no extra group.** Any authenticated user can read the attributes
   Octofleet needs: `objectGUID`, `dNSHostName`, `cn`, `operatingSystem`,
-  `operatingSystemVersion`, `distinguishedName`, `lastLogonTimestamp`, `pwdLastSet` and
-  `uSNChanged` of computer objects. Nothing else is read and nothing is written.
+  `operatingSystemVersion`, `distinguishedName`, `lastLogonTimestamp`, `pwdLastSet`,
+  `uSNChanged`, `userAccountControl`, `servicePrincipalName` and `description` of computer
+  objects. Nothing else is read and nothing is written. Of `servicePrincipalName` only the
+  service classes are kept (`HOST`, `MSClusterVirtualServer`), and of `description` only the text
+  a failover cluster gives its objects - a description can name a person.
 - **No interactive logon**: add it to *Deny log on locally* and *Deny log on through Remote
   Desktop Services* by group policy.
 - A long random password (30+ characters) that does not expire, or a rotation you follow with
@@ -92,10 +96,26 @@ In **Settings → Discovery → Active Directory → Sources**:
 | Additional LDAP filter | `(operatingSystem=Windows*)` | Optional; always combined with `objectCategory=computer` |
 | Search scope | Subtree | *One level* skips child OUs |
 | Scan interval | 60 minutes | 15 to 10080 |
-| Stale after | 90 days | Computers whose `lastLogonTimestamp` or `pwdLastSet` is older are hidden by default |
+| Stale after | 90 days | Computers whose `lastLogonTimestamp` or `pwdLastSet` is older count as *probably stale* (out of *Needs action*) |
 
-More filter examples: `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` (enabled computers
-only), `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
+More filter examples: `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
+
+**Disabled computer accounts.** Without a filter, a computer object that is disabled in AD
+(`userAccountControl` flag `ACCOUNTDISABLE`, 0x2) is listed, marked *disabled in AD*: it is out of
+*Needs action* and offers no install or push, counts under *Probably stale*, and has a filter and a
+count of its own in the summary line. That is usually what you want: a disabled object is often an
+old computer whose DNS name still points somewhere, and the list shows it. To leave disabled
+objects out entirely, add `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` as the additional
+filter (the bitwise AND match rule): they are then never read, and a full scan removes those already
+listed. Disabling or enabling an object changes its `uSNChanged`, so the next delta scan picks it
+up; a deleted object disappears at the next full scan (once a day).
+
+**Failover cluster names.** The computer objects a failover cluster creates - its cluster name
+object (CNO) and the virtual computer objects of its roles (VCO) - carry the
+`MSClusterVirtualServer` service principal name, and VCOs the description *Failover cluster
+virtual network name account*. They get the kind *Cluster name*: no agent belongs on them, so they
+are out of *Needs action* and push. A cluster whose nodes run the agent links to its page under
+**Clusters** (by the cluster's full DNS name), otherwise to **Settings → Failover clusters**.
 
 Click **Preview** first: it connects, binds, searches and shows how many computers the source
 would find, with the first names - nothing is stored.
@@ -123,12 +143,28 @@ order, a broken DC would often not be tried at all; so after a scan or Preview t
 DCs (up to 10) get one TLS handshake each - no bind, so a wrong password is never repeated - and
 those that fail it are listed the same way.
 
+Each DC a scan tried also has a status of its own (**Settings → Discovery → Active Directory → Status**, right under its source:
+*Domain controller dc01.example.com (AD source Example)*): a skipped DC counts a failure with its reason, the DC
+that answered a success. A DC skipped in 3 scans in a row raises the same alert as a failing method
+(`discovery_method_failing`, *domain controller dc01.example.com of AD source Example failed 3 times in a row: ...*)
+although the scans still work through another DC - once, until that DC answers again. A DC that answered and
+never failed is not listed.
+
+**Fleet → Discovered** says it in one amber line per reason, *1 domain controller(s) skipped - no LDAPS certificate;
+see Settings -> Discovery*: a warning, because the scan worked; the overview's Active Directory card shows the same
+amber line. The long explanation stays on the Active Directory page. Red is only for a scan that failed (no DC
+answered).
+
 The first scan and one scan a day read everything and remove AD entries that are no longer in the
 source; the scans in between ask only for objects whose `uSNChanged` is above the last one seen.
 `uSNChanged` is counted per DC, so the source remembers the DC its cursor came from: a delta scan
 runs only on that DC, and when another DC answers, that scan is a full scan and starts a new cursor.
-The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden ones for
-review.
+The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; the **Probably stale** view lists the computers
+without a recent logon, with their other reasons, for review.
+
+After an upgrade that reads more attributes (this release: `userAccountControl`,
+`servicePrincipalName`, `description`), the next scan of each source is a full scan, once, so every
+listed computer gets them; nothing has to be reset by hand.
 
 Each source row shows what its last scan did, e.g. *58 computers - full scan, 10 s* and below it
 *dc02.example.com - 3 new, 1 removed*: the computers found, full or delta, how long it took (*<1 s*
@@ -173,7 +209,7 @@ answer names the DC that answered.
 
 ## Undo
 
-- Switch the source off (scans stop) or delete it. Rows already found stay in the list; hide them with **Ignore**. How long discovery data is kept: [Data protection](data-protection.md).
+- Switch the source off (scans stop) or delete it. Rows already found stay in the list until retention deletes them (**Settings → Retention**, *Discovered devices*: rows no method has seen for that period); hide them meanwhile with **Ignore** or an [ignore rule](discovered-list.md).
 - Delete the read account in Octofleet, then disable or delete it in AD.
 - Remove the certificates under **Trusted certificates**; a self-signed certificate made for Octofleet comes off
   the DC as in [Remove the certificate again](ldaps.md#remove-the-certificate-again).

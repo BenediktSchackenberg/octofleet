@@ -9,7 +9,7 @@ What the installation account looks like on the targets: the key line, its restr
 Where an automation account already logs in on the targets - the user Ansible, Puppet Bolt or Salt SSH connects
 as, with its key in `authorized_keys` and `sudo` - client push can use that account instead of a new one: in the
 installation account form choose **Use an existing automation account's key** and paste the private key or read the
-key file, with its passphrase if it has one (needs `nodes:push`).
+key file, with its passphrase if it has one (needs `discovery:push`).
 
 - **What it means:** Octofleet then holds a key that is root on every host that account reaches - the same trust
   as ConfigMgr's client push account. Give the account a **scope** ([addresses, networks, domains or an OU](client-push.md#an-installation-accounts-scope)):
@@ -73,7 +73,7 @@ container, and the targets see the Docker host's address (or a NAT gateway's), n
 limited to the container's address (such as 172.18.0.2) could never log in.
 
 The account's **Test** logs in to a target and reads `$SSH_CLIENT` there - the address the target really sees - and
-offers *The target sees 203.0.113.5 - use it for from=?*; **Use it** puts it into `from=` (replacing any address of
+offers *The target sees this server as 192.0.2.4 - use it for from=?*; **Use it** puts it into `from=` (replacing any address of
 the container's own networks). An empty list leaves out `from=` (any address) and the account shows a warning; a
 `from=` with an address of the backend container's own networks shows another one. **Save from=** confirms with
 *Saved*. When the server moves to another address, update `from=` and the line on the targets before the next push.

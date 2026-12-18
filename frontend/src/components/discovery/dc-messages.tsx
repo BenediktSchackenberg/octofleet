@@ -27,7 +27,7 @@ export function SkippedDcs({ skipped, testId, size = "text-xs" }: { skipped?: Sk
 }
 
 /** Docs: LDAPS on the domain controllers - the fix for a DC that has no LDAPS certificate (it closes the TLS handshake) */
-export const LDAPS_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/agentless-discovery.md#step-3-ldaps-on-the-domain-controllers";
+export const LDAPS_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/discovery/ldaps.md";
 
 /** After the reason of a DC without an LDAPS certificate: the link to the docs that say how a DC gets one */
 export function LdapsDocsLink({ text }: { text: string | null | undefined }) {

@@ -15,7 +15,7 @@ import { INSTALL_WAYS_ID, InstallWays } from "@/components/discovery/install-way
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { DiscoverySubPage, More, SettingsCard } from "@/components/discovery/settings-layout";
 
-const PUSH_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/client-push-guide.md";
+const PUSH_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/discovery/client-push.md";
 
 /**
  * Settings -> Discovery -> Client push: first which way to install agents (client push only where an account

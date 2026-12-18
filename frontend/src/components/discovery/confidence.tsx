@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n-context";
 
 /** The kinds whose name alone says little: a line that writes them out */
 export const KIND_HINTS = ["bmc", "cluster", "appliance", "hypervisor", "storage", "computer", "vm"];
-export const CONFIDENCE_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/agentless-discovery.md#how-sure-a-kind-is";
+export const CONFIDENCE_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/discovery/classification.md#how-sure-a-kind-is";
 
 export type Deciding = { rule: string; type: string; value: string };
 

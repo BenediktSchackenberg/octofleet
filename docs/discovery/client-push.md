@@ -12,6 +12,38 @@ Installs the Linux agent over SSH on hosts discovery found. Read [Which way to i
    (a DNS suffix, a subnet or an AD OU).
 4. In **Fleet → Discovered**, **Install agent** on a Linux row; compare and approve the SSH host key when asked ([SSH host keys](client-push-host-keys.md)).
 
+## When to use client push
+
+Client push logs in to a Linux host over SSH with an **installation account**, copies the agent there, runs the
+installer as root with a one-use enrollment token and waits for the agent to check in. It is off by default
+(**Allow client push**), needs the discovery key (`OCTOFLEET_DISCOVERY_KEY`) and the permission `discovery:push`.
+A failure that may pass by itself (timeout, refused connection, a name that does not resolve) is retried hourly
+for seven days; any other failure is *Failed - needs action* at once and waits for **Retry now** after the fix.
+
+It pays off only when an account that may become root **already exists** on the targets. Preparing hosts one by
+one for client push is more work than running the one-line installer on them.
+
+### Windows
+
+There is no client push to Windows. The server refuses WinRM accounts, WinRM jobs and WinRM tests with:
+*Windows client push is not available: it would need NTLM, which Octofleet does not support. Install the agent with
+an enrollment token instead (MSI with ENROLL_TOKEN).* The code comment says it stays off until it uses Kerberos
+over WinRM HTTPS. Install Windows agents with the MSI through GPO, ConfigMgr or Intune
+([installer/README.md](../../installer/README.md#deployment)), or with **Install agent** on a Windows row in
+Discovered, which creates a one-use enrollment token and shows its one-liner.
+
+### Where things are
+
+| What | Where | Permission |
+|---|---|---|
+| Overview of all methods (cards) | **Settings -> Discovery** | `discovery:read` |
+| Which way table, **Allow client push**, **Installation accounts (SSH)** (**Add SSH account** in the card header, the form is a dialog), one line on **Trusted host keys**, **Agent installations**, **Agents removed or lost** | **Settings -> Discovery -> Client push** (`/settings/discovery/push`) | read: `discovery:read`; switch, accounts, Test: `discovery:manage` |
+| Install, Retry now, approve host keys, import keys and known_hosts | the rows of **Fleet -> Discovered**, **Agent installations** | `discovery:push` |
+| Trusted host keys: search, **Forget**, **Revoke**, **Import known_hosts** | **Settings -> Discovery -> Trusted host keys** (`/settings/discovery/host-keys`) | list: `discovery:read`; actions: `discovery:push` |
+| Jobs waiting for a host key approval | the bell, **Tasks**, the row; the link is `/settings/discovery/push?approve=<job>` | `discovery:push` |
+
+See [Permissions](operations.md#permissions) for what each permission allows.
+
 ## Which way to install agents
 
 Read this before you set up client push:
@@ -39,7 +71,7 @@ a real OpenSSH server (`tests/sshpush`). Windows push is not available (it would
 with an enrollment token or the MSI.
 
 Client push needs the discovery key ([step 1 of Active Directory](operations.md#the-discovery-key)). Client push has its
-own switch and requires the `nodes:push` permission. The job runs only for a discovered host. One remote install
+own switch and requires the `discovery:push` permission. The job runs only for a discovered host. One remote install
 runs at a time per backend process. A failure that may pass by itself - a timeout, a refused or reset
 connection, a name that does not resolve, sshd closing before its greeting - is retried hourly for up to seven
 days. An installer that does not finish within 15 minutes is handled on its own: Octofleet first checks the
@@ -66,7 +98,7 @@ host*). A host that already has an agent is named in the form - *192.0.2.96 alre
 linked by its id (the API answers 409 with `{"code": "has_agent", "message", "target", "node": {"id", "hostname"}}`);
 other refusals (scope, an active job) are shown there too, in the API's words. An
 administrator can request **Retry now** for a failed or delayed job; this revokes its previous enrollment token and
-starts a fresh seven-day window. **Cancel install** (`POST /client-push/jobs/{id}/cancel`, `nodes:push`) stops an
+starts a fresh seven-day window. **Cancel install** (`POST /client-push/jobs/{id}/cancel`, `discovery:push`) stops an
 open install - queued, waiting for a retry or a host key approval, running, or waiting for its agent (a wrong host,
 a wrong account): asked in the app's dialog naming the host, the job becomes *Cancelled*, its one-use enrollment token
 is revoked (an installer still running cannot enroll with it), and a run already under way does not change it back.
@@ -123,12 +155,72 @@ agent and systemd unit over SFTP into `~/octofleet-stage` of the account (a fixe
 account can write), checks their SHA-256 hashes on the target, runs `~/octofleet-stage/install.sh` as root (or
 with `sudo -n`), and removes the staged files.
 
+## First push on Linux, step by step
+
+Example: Octofleet at `https://octofleet.example.com`, the Docker host that runs it is seen by targets as
+`198.51.100.10`, the target is `srv-01.example.com` (`192.0.2.21`).
+
+1. **Check the prerequisites.** `OCTOFLEET_DISCOVERY_KEY` is set (Settings -> Discovery -> Status). The target
+   reaches the Octofleet API (the API server URL of **Settings -> Provisioning**, else the address you opened the
+   console with), port 22 is open from the Octofleet host, and the target has `curl`, `jq` and `bc` (the installer
+   installs missing ones with apt-get, dnf, yum or pacman). From the target:
+
+   ```sh
+   curl -sS -o /dev/null -w '%{http_code}\n' https://octofleet.example.com/api/v1/agent/releases/linux/latest
+   ```
+
+   Any HTTP status code means the target reaches the API; a connection or TLS error means it does not.
+
+2. **Allow client push.** Settings -> Discovery -> Client push -> tick **Allow client push**.
+3. **Add the account.** **Add SSH account** in the **Installation accounts (SSH)** card: Name `Linux install`,
+   User `octofleet-push`, Scope `*.example.com, 192.0.2.0/24`, **Octofleet creates a key**. Save.
+4. **Copy the commands.** Under **SSH keys** the account shows its **Key line** and **Commands for a target (as
+   root)**. Leave `from=` empty for now (the account warns; step 7 fills it). Copy the commands.
+5. **Run them on the target as root.** They have this shape (your line and account id differ):
+
+   ```sh
+   id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push
+   install -d -m 700 -o octofleet-push -g octofleet-push /home/octofleet-push/.ssh
+   echo 'no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAAC3Example octofleet-push-<account id>' >> /home/octofleet-push/.ssh/authorized_keys
+   chown octofleet-push: /home/octofleet-push/.ssh/authorized_keys && chmod 600 /home/octofleet-push/.ssh/authorized_keys
+   echo 'octofleet-push ALL=(root) NOPASSWD: /home/octofleet-push/octofleet-stage/install.sh' > /etc/sudoers.d/octofleet-push && chmod 440 /etc/sudoers.d/octofleet-push && visudo -cf /etc/sudoers.d/octofleet-push
+   ```
+
+6. **Test and approve the host key.** Enter `srv-01.example.com` in **Test against (host)**, click **Test** on the
+   account. The result says *The target presented the host key SHA256:...*; click **Approve SSH host key**. On the
+   target's console run:
+
+   ```sh
+   for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
+   ```
+
+   Type or paste the `SHA256:...` value from that output (not from the page). **Approve** is enabled only on an
+   exact match. The Test then goes on and ends with *Connection succeeded*.
+7. **Set from=.** The Test result offers *The target sees this server as 198.51.100.10 - use it for from=?*. Click
+   **Use it**. The key line now starts with `from="198.51.100.10",`. Copy the new **Key line** and replace the old
+   line on the target:
+
+   ```sh
+   sed -i '/ octofleet-push-<account id>$/d' /home/octofleet-push/.ssh/authorized_keys
+   echo '<the new key line>' >> /home/octofleet-push/.ssh/authorized_keys
+   ```
+
+   Run **Test** again: *Connection succeeded - the target sees this server as 198.51.100.10 (matches from=)*.
+8. **Install.** Fleet -> Discovered, search `srv-01`, click **Install agent**. The row says *Installs the agent on
+   srv-01.example.com as Linux install (octofleet-push).*; click **Install**. If the host is not in the list, use
+   **Install on (host)** under **Agent installations** on the Client push page.
+9. **Watch it.** The state goes *Queued*, *Installing*, *Waiting for the agent*, *Installed*, and with **Remove
+   access after install** on: *Access removed: the key line is gone from the target*. The device leaves Discovered
+   and appears under Nodes.
+
 ## Troubleshooting
 
 - A failed job: [failure messages](client-push-troubleshooting.md) (each with its cause and fix) and [timeline, diagnostics and logs](client-push-logs.md).
+- What goes wrong most often: [pitfalls](client-push-pitfalls.md); to try it safely first: the [hands-on lab](client-push-lab.md).
 
 ## Undo
 
 - Switch client push off: no new installation starts.
 - Delete the installation account: its open installs are cancelled with it. Remove its key line on the targets ([Removing access after the install](client-push-account.md#removing-access-after-the-install)).
 - An installed agent stays: uninstall it like any other agent.
+- A complete revert of a test setup, step by step: [Revert](client-push-lab.md#revert).

@@ -63,7 +63,7 @@ TARGETS: dict[str, RetentionTarget] = {t.category: t for t in (
     RetentionTarget("hardware_changes", "hardware_changes", "time", 365, None, "node_id", "time DESC", 7),
     RetentionTarget("windows_event_log", "eventlog_entries", "event_time", 90, None, "", "", 0,
                     kind="rows", time_index="idx_eventlog_event_time"),
-    # discovery (docs/agentless-discovery.md#data-protection-gdpr): devices and PXE systems not seen for the
+    # discovery (docs/discovery/data-protection.md): devices and PXE systems not seen for the
     # period, finished agent installations and probe runs
     RetentionTarget("discovered_devices", "discovery_hosts", "last_seen", 180, None, "", "", 0,
                     kind="rows", time_index="discovery_hosts_last_seen_idx"),

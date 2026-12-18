@@ -20,9 +20,9 @@ only). The goodbye sends it (`POST /api/v1/agent/removed/{node}`, header `X-Octo
 most, it never fails or holds the uninstall. The server marks the node *Agent removed on the device <time>*
 (audited as `node.agent_removed`), spends the secret, stops counting the node as managed (dashboard) and lists
 the device in Discovered again with that note and **Install agent**. The note is found by every row of the device,
-not only the one that leads it: a host name, FQDN or PTR name (short or full) of any member, a MAC of the node's
-adapters, or an address of an adapter whose MAC does not contradict the row's (a device on a reused address is not
-taken for the removed one). A replayed goodbye, another node's secret
+not only the one that leads it, by stable keys of any member: the AD object GUID, the full DNS name (FQDN or PTR
+name) against the node's full name, a MAC of the node's adapters, or an address of an adapter whose MAC does not
+contradict the row's (a device on a reused address is not taken for the removed one) - never a short name. A replayed goodbye, another node's secret
 or a guess is refused (403) and changes nothing. A node the console is removing (**Uninstall agent and delete
 node**) keeps that flow. An agent that reports again for the node (reinstalled) makes it active again.
 Not covered: an agent from before this change (no secret yet: it claims one at its next inventory), and an agent
