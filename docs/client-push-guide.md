@@ -294,7 +294,8 @@ account allows it); else the job waits for an approval by hand.
   data first, else DNS), as long as no pin of the name itself contradicts it. The name is then added to the pin
   (audited as `client_push.trust_host_key`, *via the pin of its address*). If either pin has another key, the job
   stops. Trusted host keys lists, per entry, exactly the names this check accepts: the pin's own names and the
-  discovery names of its addresses.
+  discovery names of its addresses. Its decision for such a name says *trusted via the pin of 192.0.2.21* (not "approved by hand"),
+  also for names added this way before.
 
 **known_hosts import.** **Import known_hosts** on Trusted host keys takes lines as in `~/.ssh/known_hosts`. A
 matching key is approved without a click; a key that contradicts a line of its type stops the job (*Stopped: host
@@ -346,7 +347,7 @@ more (`push_host_keys.refused_now_sql`). Revoking the key again after forgetting
 **Where it shows.**
 
 - the Discovered row (state, fingerprint, **Approve host key**), and **Agent installations** (highlighted, with
-  *N installation(s) wait for a host key approval* and **Approve waiting jobs from known hosts**);
+  *N installations wait for a host key approval* and **Approve waiting jobs from known hosts**);
 - the **bell** and **Tasks** (*Host key approval*) for users with `discovery:push`; the entry opens the oldest
   job's dialog at `/settings/discovery/push?approve=<job>`;
 - alert events (Alerts -> Rules; no rule, no message): `client_push_host_key_waiting` when the job starts to wait
@@ -444,7 +445,8 @@ panel; "Dialog" is the host key approval dialog.
 | Message | Where it shows | Cause | What to do |
 |---|---|---|---|
 | Queued / Installing / Waiting for the agent / Installed | Row, Installations | normal progress | - |
-| Retry pending | Row, Installations | a failure that may pass by itself - timeout, refused or reset connection, a name that does not resolve, sshd closing before its greeting, an installer that did not finish in time; next attempt in an hour | wait, or fix the network and **Retry now** |
+| Retry pending | Row, Installations | a failure that may pass by itself - timeout, refused or reset connection, a name that does not resolve, sshd closing before its greeting; next attempt in an hour | wait, or fix the network and **Retry now** |
+| Installer timed out - one automatic retry | Row, Installations | the installer did not finish within 15 minutes, the agent has not checked in, and the installer was stopped (still running after 5 more minutes: SIGTERM, then SIGKILL) or had ended; next attempt in 5 minutes. When the agent had checked in, the install counts as done and is not run again | wait; a second time-out is **Failed - needs action** with the installer's output so far (Details) |
 | Failed - needs action | Row, Installations | a failure no retry fixes - a refused key or password login, sudo refused, the installer's own error, a staging error, a credential that cannot be decrypted; not retried (step `needs_action`) | fix the cause (the error says which), then **Retry now** |
 | Cancelled (Cancelled by ...) | Row, Installations | **Cancel install** ended an open install (its enrollment token revoked) | install again with **Install agent** |
 | Cancelled: its installation account was deleted | Row, Installations | the account was deleted while the install was open | **Install agent** with another account |
@@ -453,13 +455,13 @@ panel; "Dialog" is the host key approval dialog.
 | Host key needs approval | Row, Installations | no trust source decided the host key | [3.5](#35-host-key-approval) |
 | Stopped: host key refused | Row, Installations | the key contradicts a pin, known_hosts line, CA, revocation or SSHFP | check the host; then Trusted host keys |
 | Expired: host key never approved | Row, Installations | the job waited 7 days | approve or import, then **Retry now** |
-| Check host keys - a retry only works after the trusted key is forgotten, revoked or replaced | Row (primary button), Installations | refused key, no trust decision since | Forget, Revoke or import the right key |
+| Check host keys - a retry only works after the entry that refused the key is forgotten or replaced | Row (primary button), Installations | refused key, no trust decision since | Forget the entry that refused it or import the right key |
 | Access removed: the key line is gone from the target | Row, Installations | removal after install worked | - |
 | Access removal: the key line was not on the target (already removed?) | Row, Installations | no line with the account's comment | check the target; nothing to remove |
 | Access was not removed | Row, Installations | removal failed (details follow) | remove the line by hand |
-| {n} installation(s) wait for a host key approval | Installations | jobs waiting | approve, or **Approve waiting jobs from known hosts** |
+| 1 installation waits / {n} installations wait for a host key approval | Installations | jobs waiting | approve, or **Approve waiting jobs from known hosts** |
 | {n} installations wait for a host key approval | bell, Tasks | jobs waiting | open the entry |
-| {n} jobs stopped by a key mismatch in the last {days} days | Client push (Trusted host keys line), Trusted host keys | refused keys | check those hosts |
+| {n} jobs stopped by a key mismatch / a revoked key in the last {days} days (one job: named, "1 job stopped ... on srv-01.example.com") | Client push (Trusted host keys line), Trusted host keys, its overview card | refused keys | the count is a link: one job opens its Details, more the installations filtered by that reason |
 | {n} jobs stopped by a revoked key in the last {days} days | Client push (Trusted host keys line), Trusted host keys | the key the job met is revoked now | expected if you revoked it; else check the hosts |
 | Does not match the fingerprint this server received - do not approve. | Dialog | typed fingerprint differs | compare again on the console |
 | The target presented the host key {fingerprint}. Compare it with the target and approve it; the Test then goes on. | Test | Test met an unapproved key | **Approve SSH host key** |
