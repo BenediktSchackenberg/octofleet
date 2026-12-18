@@ -661,3 +661,9 @@ test('discovered: one account still asks - the accounts are read again when Inst
   await expect.poll(() => calls[0]).toBe(
     `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh"}`);
 });
+
+test('discovered: one device is "1 device", not "1 devices"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [row], total: 1 }));
+  await page.goto('/discovered');
+  await expect(page.getByTestId('discovered-count')).toHaveText('1 device');
+});

@@ -7734,6 +7734,7 @@
     "ignore": "Ignorieren",
     "restore": "Wiederherstellen",
     "count": "{count} Geräte",
+    "countOne": "{count} Gerät",
     "attempt": "Versuch {n}",
     "queuedAt": "Eingereiht",
     "push": {

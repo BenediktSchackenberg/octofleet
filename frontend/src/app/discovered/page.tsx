@@ -21,6 +21,7 @@ import { PushHistory, PushState, type PushHistoryItem, type PushJob } from "@/co
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
 import { useListVersion } from "@/components/discovery/list-version";
+import { countKey } from "@/lib/plural";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -296,7 +297,7 @@ export default function DiscoveredPage() {
         </Table>
       )}</LoadedList>
       <div className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground" data-testid="discovered-count">{d("count", { count: formatNumber(total) })}</span>
+        <span className="text-muted-foreground" data-testid="discovered-count">{d(countKey("count", total), { count: formatNumber(total) })}</span>
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t("discovery.previous")}</Button>
         <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>{t("discovery.next")}</Button>
       </div>
