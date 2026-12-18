@@ -18,7 +18,7 @@ export type TrustedCertificate = { id: string; kind: "ca" | "server"; subject: s
   notAfter: string; fingerprint: string; expiring: boolean };
 
 /** Docs: step 3, the choice between an own PKI (recommended), pinned self-signed certificates and a public CA */
-const STEP3_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/agentless-discovery.md#step-3-ldaps-on-the-domain-controllers";
+const STEP3_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/discovery/ldaps.md";
 
 /** The day Octofleet starts warning (amber, the alert): 30 days before expiry, as discovery_trust.EXPIRY_WARNING_DAYS */
 const warnsFrom = (iso: string) => new Date(new Date(iso).getTime() - 30 * 86_400_000).toISOString();

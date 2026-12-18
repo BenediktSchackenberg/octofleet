@@ -7591,7 +7591,7 @@
     "settingsDescription": "Find machines without an agent: Active Directory, neighbor tables of agents and optional subnet probes; optionally install the agent over SSH.",
     "intro": "Passive neighbor discovery and the subnet probe need nothing but a switch. Active Directory needs a read account and LDAPS on the domain controllers; client push needs an SSH account on the targets.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimental: not yet tested against a real domain. The domain controllers need an LDAPS certificate - from a public CA, from a CA added under Trusted certificates, or self-signed and pinned there. See docs/agentless-discovery.md.",
+    "adExperimental": "Experimental: not yet tested against a real domain. The domain controllers need an LDAPS certificate - from a public CA, from a CA added under Trusted certificates, or self-signed and pinned there. See docs/discovery/active-directory.md.",
     "adAccounts": "Read accounts",
     "adAccountsNote": "An ordinary domain user named by its UPN (user@domain), no admin rights. The password is encrypted with OCTOFLEET_DISCOVERY_KEY and never shown again.",
     "noAdAccounts": "No read accounts yet. Add one below, then a source.",
