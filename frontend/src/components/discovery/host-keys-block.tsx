@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime, formatNumber } from "@/lib/format";
@@ -157,9 +157,17 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
   const { confirm, dialog } = useConfirm();
   const query = new URLSearchParams({ sort, limit: String(PAGE), offset: String(offset),
     ...(search ? { search } : {}), ...(source ? { source } : {}), ...(keyType ? { key_type: keyType } : {}) }).toString();
+  // another search, filter, sort or page: Loading until its answer arrives (not the old rows and their count); a
+  // reload of the same view after an action keeps the rows it replaces
+  const shownQuery = useRef("");
   useEffect(() => {
     let current = true;
-    void load(`/client-push/host-keys?${query}`, (r: Page) => r).then((found) => { if (current) setPage(found); });
+    if (shownQuery.current !== query) setPage(LOADING);
+    void load(`/client-push/host-keys?${query}`, (r: Page) => r).then((found) => {
+      if (!current) return;
+      shownQuery.current = query;
+      setPage(found);
+    });
     return () => { current = false; };
   }, [query, version]);
   const filter = (change: () => void) => { change(); setOffset(0); setChosen([]); };
@@ -276,13 +284,14 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
           </TableBody>
         </Table>
       )}</LoadedList>
-      <div className="flex items-center gap-2 text-sm">
+      {/* the count only once it is known: "0 entries" before the answer would say something that is not true */}
+      {page.data !== null && <div className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground" data-testid="discovery-host-keys-count">{plural(k, "total", total)}</span>
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => { setOffset(Math.max(0, offset - PAGE)); setChosen([]); }}>
           {t("common.previous")}</Button>
         <Button size="sm" variant="outline" disabled={offset + PAGE >= total} onClick={() => { setOffset(offset + PAGE); setChosen([]); }}>
           {t("common.next")}</Button>
-      </div>
+      </div>}
     </div>
   );
 }

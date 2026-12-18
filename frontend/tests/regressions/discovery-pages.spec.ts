@@ -1317,6 +1317,28 @@ test('trusted host keys: read-only for a user without nodes:push', async ({ page
   await expect(page.getByTestId('discovery-known-hosts-add')).toHaveCount(0);
 });
 
+test('trusted host keys: Loading until the answer arrives - never "0 entries" before it', async ({ page }) => {
+  let release: () => void = () => {};
+  const answered = new Promise<void>((resolve) => { release = resolve; });
+  const searches: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), async (route) => {
+    const search = new URL(route.request().url()).searchParams.get('search') ?? '';
+    searches.push(search);
+    if (search === '') await answered;
+    return json(route, { total: search ? 0 : 1, keyTypes: ['ssh-ed25519'], rows: search ? [] : [hostKeyRow({})] });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  await expect(page.getByTestId('discovery-host-keys-loading')).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-host-keys-empty')).toHaveCount(0);
+  release();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('1 entry');
+  // another search: its own answer decides (no match), not the old rows
+  await page.getByTestId('discovery-host-keys-search').fill('no-such-host');
+  await expect(page.getByTestId('discovery-host-keys-empty')).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('0 entries');
+});
+
 test('a push job shows that access was removed, or why not', async ({ page }) => {
   const removed = { ...job, status: 'succeeded', step: 'access_removed', access_removal: 'removed', access_error: null };
   const failed = { ...job, id: '00000000-0000-0000-0000-0000000000f4', status: 'succeeded', step: 'access_removal_failed',
