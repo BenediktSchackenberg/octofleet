@@ -751,3 +751,73 @@ def test_a_failed_staged_install_stops_or_skips_that_nodes_restart(cluster):
     assert skipped and skipped[-1]["result"] == "skipped" and "not restarted" in skipped[-1]["message"]
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
 
+
+
+def vm_local(name):
+    return {"name": name, "running": True, "neededMb": 4096, "state": 2, "stateName": "Running", "stopAction": 3,
+            "stopActionName": "save"}
+
+
+def test_a_vm_without_role_needs_the_ok_only_on_a_node_that_restarts(windows):
+    """C5-3: node b (no role: first) is not touched and runs VM-B, node a has a restart pending and runs VM-A - both no
+    cluster role. A confirmed run asks only for VM-A; without that OK it does not start, with it it starts. If b turns
+    out to restart after all (a restart pending since), the check before its drain stops the run: VM-B was never OK'd."""
+    tag = uuid.uuid4().hex[:6]
+    cid = str(uuid.uuid4())
+    a, b = f"cva{tag}", f"cvb{tag}"
+    parts = {"nodes": {"ok": True, "items": [{"name": n, "state": 0, "stateName": "Up"} for n in (a, b)]},
+             "roles": {"ok": True, "items": [{"name": "FS-DATA", "type": 100, "typeName": "Other", "isCore": False, "state": 0,
+                                              "stateName": "Online", "ownerNode": a, "preferredOwners": [a, b], "resources": []}]}}
+    ids = {a: push(a, cid, f"FSCLU-{tag}", parts, vms=[vm_local("VM-A")], hyperV=True, restartPending=True),
+           b: push(b, cid, f"FSCLU-{tag}", parts, vms=[vm_local("VM-B")], hyperV=True, restartPending=False)}
+    for node_uuid in ids.values():
+        windows(node_uuid)
+    plan = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "confirm"}, timeout=10).json()
+    assert {v["vm"]: v["affected"] for v in plan["localVms"]} == {"VM-A": True, "VM-B": False}, plan["localVms"]
+    assert [x["vm"] for x in plan["refusals"] if x["code"] == "non_clustered_vm"] == ["VM-A"], plan["refusals"]
+    # without the OK for the node that restarts: refused, nothing starts
+    r = start(cid)
+    assert r.status_code == 409 and [x.get("vm") for x in r.json()["refusals"]] == ["VM-A"], r.text
+    assert jobs(a) == [] and jobs(b) == []
+    # with it: it starts (VM-B on the node that is not touched needs none)
+    r = start(cid, accept={"vms": [f"{a}/vm-a"]})
+    assert r.status_code == 200, r.text
+    run_id = r.json()["id"]
+    assert run(run_id)["plan"][0]["name"] == b
+    # b has a restart pending since the plan: its fresh check before the drain says touched - VM-B was not accepted: stop
+    job = one(b, "cluster_pretend")
+    body = preview(job, pending=True)
+    body["local"] = {**body["local"], "vms": [vm_local("VM-B")], "hyperV": True}
+    answer(job, body)
+    r = run(run_id)
+    assert (r["state"], r["outcome"]) == ("failed", "failed"), r  # a failed check ends the run, as every failed check does
+    assert "VM VM-B is no cluster role and is not accepted (stop action: save)" in r["reason"], r["reason"]
+    assert "nothing was done, the node is left as it is" in r["reason"]
+    assert jobs(b, "cluster_step") == []  # nothing was done to b
+
+
+def test_a_node_that_stays_untouched_needs_no_ok_for_its_vm(windows):
+    """C5-3: the same cluster, b still not touched at its turn: skipped without any OK; a (accepted) goes on to its click"""
+    tag = uuid.uuid4().hex[:6]
+    cid = str(uuid.uuid4())
+    a, b = f"cua{tag}", f"cub{tag}"
+    parts = {"nodes": {"ok": True, "items": [{"name": n, "state": 0, "stateName": "Up"} for n in (a, b)]},
+             "roles": {"ok": True, "items": [{"name": "FS-DATA", "type": 100, "typeName": "Other", "isCore": False, "state": 0,
+                                              "stateName": "Online", "ownerNode": a, "preferredOwners": [a, b], "resources": []}]}}
+    ids = {a: push(a, cid, f"FSCLU-{tag}", parts, vms=[vm_local("VM-A")], hyperV=True, restartPending=True),
+           b: push(b, cid, f"FSCLU-{tag}", parts, vms=[vm_local("VM-B")], hyperV=True, restartPending=False)}
+    for node_uuid in ids.values():
+        windows(node_uuid)
+    run_id = start(cid, accept={"vms": [f"{a}/vm-a"]}).json()["id"]
+    job = one(b, "cluster_pretend")
+    answer(job, preview(job, "skip", "nothing to install and no restart pending: not touched (no drain, no restart)", untouched=True))
+    assert jobs(b) == []
+    job = one(a, "cluster_pretend")
+    body = preview(job, pending=True)
+    body["local"] = {**body["local"], "vms": [vm_local("VM-A")], "hyperV": True}
+    answer(job, body)
+    r = run(run_id)
+    assert (r["state"], r["currentStep"], r["waiting"]["node"]) == ("waiting", "drain", a), r
+    drain = next(s for n in r["nodes"] if n["name"] == a for s in n["steps"] if s["step"] == "drain")
+    assert next(c for c in drain["checks"] if c["id"] == "accepted_vms")["value"] == "VM-A (stop action: save) - accepted"
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
