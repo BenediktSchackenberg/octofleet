@@ -127,9 +127,20 @@ green button) still reads as "click me" and is not used; a hand-written `<button
 `disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`. When the
 reason is not obvious from the form, say it next to the button (e.g. "The fingerprint does not match").
 
-## Popups (job results)
+## Toasts (job results)
 
 A popup (toast) can outlive the page it was started on, so the result of a node job names its node: the title starts with the node's name (*srv-01: 3 updates installed*), and the popup links to the node's page on the matching tab (by UUID) and to the job, where the full result stays. Use `jobToast` (`lib/job-toast.tsx`). A result stays 20 s; a warning or an error stays until it is closed. Short confirmations of the page's own actions (*Saved*) keep the default of 4 s and need no links.
+
+## Confirmations and messages
+
+Never a native browser popup (`window.confirm`, `alert`, `prompt`): it says "host:3000 says ...", cannot be styled or themed, has no red button for a destructive action and blocks the page. ESLint refuses them (`no-alert`, `no-restricted-globals`; `npm run lint:popups` runs in CI on the whole frontend).
+
+- **A question before an action** is the app's confirm dialog: `const { confirm, dialog } = useConfirm()` (`components/ui/confirm-dialog.tsx`), `{dialog}` rendered once in the page, `if (!(await confirm({ ... }))) return;`.
+  - The **title** names the action and its object: *Delete the maintenance window "Patch Tuesday"?*, *Reject the agent srv-01 (192.0.2.10)?* - never *Are you sure?* or *Delete this item?*. What follows from it (data deleted with the next run, runs the agent already has) is one or two sentences in the body.
+  - The confirm button says the action (*Delete*, *Revoke*, *Activate retention*), not *OK*; an action that deletes or cannot be undone has `tone: "danger"` (red).
+  - *Cancel* has the focus when it opens: Enter right after the click, Escape, the close button and a click outside all cancel. The action runs only after the confirm button.
+- **A result or an error** of the page's own action is a toast (`toast.success`, `toast.error` from `sonner`), with the server's reason as its description when there is one (`apiClient.request` / `richPost` return it in `error`).
+- **A question that needs a text** (a reason to block an update, a fingerprint typed to approve) is the same dialog with a field: `const reason = await prompt({ title, label, maxLength })` - required, as long as the server accepts, the confirm button off until the text is valid; `null` when cancelled.
 
 ## A job that is still running
 
