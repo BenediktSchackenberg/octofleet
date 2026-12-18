@@ -11,8 +11,13 @@ from the methods that need nothing to the ones that need setup.
 discovery, the subnet probe (with fingerprinting and SNMP), client push, trusted host keys, reference data, and rules
 and exceptions -
 each with on or off, its last run, its result in one line, at most one amber (a warning, e.g. a domain controller
-skipped while another answered) or red (failed) line, and **Configure**. Below the cards, **Status** opens the table
-of every method. Each method has a page of its own with a back link to the overview and the breadcrumb:
+skipped while another answered) or red (failed) line, and **Configure**; an amber or red line with a count links to
+what it counts (the AD source with the skipped DC, the job a host key stopped, the failed method's page). Below the
+cards, **Discovery schedule** says when each method runs next, in one table - like the discovery schedules per method
+of ConfigMgr and the scan schedules per target of Lansweeper: each AD source with its scan interval (set on the AD
+page) and next scan, how often agents report their neighbor table (15 minutes to 24 hours, see
+[Passive neighbor discovery](#1-passive-neighbor-discovery)) and a recurring probe per subnet (off, daily, weekly,
+see [Recurring probes](#2-active-subnet-probe)). **Status** opens the table of every method. Each method has a page of its own with a back link to the overview and the breadcrumb:
 
 | Page | Path | Holds |
 |---|---|---|

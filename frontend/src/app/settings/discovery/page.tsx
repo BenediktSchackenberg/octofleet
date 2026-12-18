@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { Database, FolderTree, Network, Radar, Send, Tags, ShieldCheck } from "lucide-react";
+import { CalendarClock, Database, FolderTree, Network, Radar, Send, Tags, ShieldCheck } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -24,6 +25,7 @@ import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { More, SettingsCard } from "@/components/discovery/settings-layout";
 import { HOST_KEYS_HREF, hostKeysCountsText, stoppedJobLinks, useHostKeysSummary } from "@/components/discovery/host-keys-block";
 import { countKey } from "@/lib/plural";
+import { ScheduleBlock } from "@/components/discovery/schedule-block";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 /** A card's problem: amber (a warning, e.g. a DC skipped while another answered) or red (failed), one line */
@@ -55,7 +57,8 @@ function failedProblem(t: Translate, list: MethodStatus[]): Problem {
 
 /**
  * Settings -> Discovery: one card per method on one screen - on or off, the last run, its result in one line, one
- * amber or red line for a problem, and "Configure" to the method's own page. The full status table follows.
+ * amber or red line for a problem, and "Configure" to the method's own page. The discovery schedule (when each
+ * method runs next) and the full status table follow.
  */
 export default function DiscoverySettingsPage() {
   const { t } = useI18n();
@@ -73,6 +76,7 @@ export default function DiscoverySettingsPage() {
   const [ignore, setIgnore] = useState<{ rules: IgnoreRule[]; ignoredByHand?: number } | null>(null);
   const [eol, setEol] = useState<{ overrides: EolOverride[] } | null>(null);
   const hostKeys = useHostKeysSummary();
+  const { hasPermission } = useAuth();
 
   // each card shows "-" until its own answer; a failed load leaves the card without numbers, never "off"
   const reload = async () => {
@@ -176,6 +180,11 @@ export default function DiscoverySettingsPage() {
           </ul>
         </MethodCard>
       </div>
+
+      <SettingsCard id="schedule" title={t("discovery.schedule.title")} icon={CalendarClock} testId="discovery-schedule-card"
+        help={<>{t("discovery.schedule.help")}</>}>
+        <ScheduleBlock sources={sources} probe={probe} neighborGroups={neighborGroups} canEdit={hasPermission("discovery:manage")} />
+      </SettingsCard>
 
       <SettingsCard id="status" title={t("discovered.status.title")} testId="discovery-method-status"
         help={<>{o("statusHelp")}</>}>

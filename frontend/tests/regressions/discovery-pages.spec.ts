@@ -2696,3 +2696,58 @@ test('overview: every amber count is a link to what it counts, in a real plural;
   await expect(page.getByTestId(`discovery-source-skipped-${source.id}`).getByTestId('discovery-ldaps-docs')).toHaveAttribute('href',
     /agentless-discovery\.md#step-3-ldaps-on-the-domain-controllers$/);
 });
+
+test('discovery schedule: when each method runs next, the neighbor report interval and a recurring probe per subnet', async ({ page }) => {
+  const puts: { path: string; body: Record<string, unknown> }[] = [];
+  let schedules = [{ id: '00000000-0000-0000-0000-0000000000c1', cidr: '10.20.0.0/24', every: 'daily', weekday: null,
+    nextRunAt: '2026-12-18T21:00:00Z', lastQueuedAt: '2026-12-17T21:00:00Z', lastSkippedAt: null,
+    lastJob: { id: '00000000-0000-0000-0000-0000000000c2', status: 'completed', found: 4 } }];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
+    { ...source, schedule_minutes: 60, last_run_at: '2020-01-01T00:00:00Z' }] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/neighbor-groups'), (route) => json(route, { groupIds: ['g1'] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probes'), (route) => json(route, { enabled: true, rate: 10,
+    concurrency: 20, maxRunMinutes: 240, exclude: [], inWindow: false, maxAddresses: 65536, jobs: [],
+    window: { start: '22:00', end: '05:00', days: [1, 2, 3, 4, 5], timezone: 'Europe/Berlin' } }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/neighbor-settings'), (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      puts.push({ path: 'neighbor-settings', body });
+      return json(route, { skipInterfaces: [], reportMinutes: body.reportMinutes });
+    }
+    return json(route, { skipInterfaces: [], defaults: [], reportMinutes: 60 });
+  });
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probe-schedules'), (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      puts.push({ path: 'probe-schedules', body });
+      schedules = [...schedules, { ...schedules[0], id: '00000000-0000-0000-0000-0000000000c3', cidr: body.cidr, every: body.every,
+        weekday: body.weekday, lastQueuedAt: null, lastJob: null, nextRunAt: '2026-12-23T21:00:00Z' }];
+    }
+    return json(route, { schedules });
+  });
+  await page.goto('/settings/discovery');
+  const schedule = page.getByTestId('discovery-schedule-card');
+  await expect(schedule).toContainText('like the discovery schedules per method of ConfigMgr and the scan schedules per target of Lansweeper');
+  const ad = schedule.getByTestId(`discovery-schedule-ad-${source.id}`);
+  await expect(ad).toContainText('every 1 hour');
+  await expect(ad.getByTestId('discovery-schedule-next')).toHaveText('due now - at the next check');
+  await expect(ad.getByRole('link')).toHaveAttribute('href', `/settings/discovery/ad?source=${source.id}`);
+  const neighbors = schedule.getByTestId('discovery-schedule-neighbors');
+  await expect(neighbors).toContainText('each agent within 1 hour, on its own clock');
+  await neighbors.getByLabel('How often agents report their neighbor table').selectOption('15');
+  await expect(schedule.getByRole('status')).toHaveText('Agents report every 15 minutes from their next policy check');
+  expect(puts[0]).toEqual({ path: 'neighbor-settings', body: { reportMinutes: 15 } });
+  const daily = schedule.getByTestId('discovery-schedule-probe-10.20.0.0/24');
+  await expect(daily).toContainText('Last run: Completed');
+  await expect(schedule.getByTestId('discovery-schedule-window')).toHaveText(
+    'A recurring probe is queued when the probe window opens: 22:00 Europe/Berlin, Mon, Tue, Wed, Thu, Fri.');
+  // a weekly probe: the days without a window cannot be chosen
+  const add = schedule.getByTestId('discovery-schedule-add');
+  await add.getByLabel('Subnet (CIDR)').fill('10.30.0.0/24');
+  await add.getByTestId('discovery-schedule-add-every').selectOption('weekly');
+  await expect(add.getByTestId('discovery-schedule-add-day').locator('option[value="7"]')).toBeDisabled();
+  await add.getByTestId('discovery-schedule-add-day').selectOption('3');
+  await add.getByRole('button', { name: 'Add recurring probe' }).click();
+  await expect(schedule.getByTestId('discovery-schedule-probe-10.30.0.0/24')).toBeVisible();
+  expect(puts[1]).toEqual({ path: 'probe-schedules', body: { cidr: '10.30.0.0/24', every: 'weekly', weekday: 3 } });
+});
