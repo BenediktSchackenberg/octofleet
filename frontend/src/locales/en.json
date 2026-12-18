@@ -8057,6 +8057,8 @@
         "nextAttempt": "Next attempt",
         "deadline": "Deadline",
         "fingerprint": "Host key received",
+        "copyFingerprint": "Copy the host key fingerprint",
+        "copyError": "Copy the error",
         "error": "Error",
         "timeline": "Timeline",
         "noSteps": "No steps recorded (a job from before the timeline existed).",

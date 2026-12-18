@@ -8,6 +8,7 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Facts, StateText } from "@/components/ui/facts";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 
@@ -84,8 +85,12 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
           {/* the host key and the error in full, on rows of their own: the admin compares the fingerprint character by
               character, so it wraps (break-all) and is never cut with "..." (a cut value has only a hover text) */}
           <Facts wrap items={[
-            [p("fingerprint"), data.host_fingerprint && <span key="fp" className="break-all font-mono" data-testid="push-job-fingerprint">{data.host_fingerprint}</span>],
-            [p("error"), data.error && <span key="error" className="[overflow-wrap:anywhere]" data-testid="push-job-error"><StateText tone="bad">{data.error}</StateText></span>],
+            [p("fingerprint"), data.host_fingerprint && <span key="fp" className="flex flex-wrap items-start gap-2">
+              <span className="min-w-0 flex-1 break-all font-mono" id="push-job-fingerprint" data-testid="push-job-fingerprint">{data.host_fingerprint}</span>
+              <CopyButton text={data.host_fingerprint} box="push-job-fingerprint" ariaLabel={p("copyFingerprint")} testId="push-job-fingerprint-copy" /></span>],
+            [p("error"), data.error && <span key="error" className="flex flex-wrap items-start gap-2">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" id="push-job-error" data-testid="push-job-error"><StateText tone="bad">{data.error}</StateText></span>
+              <CopyButton text={data.error} box="push-job-error" ariaLabel={p("copyError")} testId="push-job-error-copy" /></span>],
           ]} />
           </div>
           <div className="space-y-2" data-testid="push-job-timeline">

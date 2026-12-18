@@ -1646,6 +1646,14 @@ test('a push job opens its timeline from the job list and from the Discovered ro
     });
     expect(cut).toEqual({ clipped: false, ellipsis: false, nowrap: false });
   }
+  // R6-11: Copy next to both, the same control as on Trusted host keys; the clipboard gets the whole text
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  for (const [id, text] of [['push-job-fingerprint', fingerprint], ['push-job-error', longError]]) {
+    await dialog.getByTestId(`${id}-copy`).click();
+    await expect(dialog.getByTestId(`${id}-copy`)).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  }
+  await expect(dialog.getByTestId('push-job-fingerprint-copy')).toHaveAttribute('aria-label', 'Copy the host key fingerprint');
   await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
   await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
   await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');
