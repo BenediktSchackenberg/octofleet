@@ -814,11 +814,16 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
         SELECT n.hostname, m.local FROM failover_cluster_nodes m JOIN nodes n ON n.id = m.node_id WHERE m.cluster_id = $1
          ORDER BY LOWER(n.hostname)""", cluster_id)
     for row in rows:
-        auto = (cr._json(row["local"]) or {}).get("autoInstall")
+        local = cr._json(row["local"]) or {}
+        auto = local.get("autoInstall")
         if auto is not False:
-            out.append({"code": "staged_auto_install", "node": row["hostname"],
-                        "message": f"{row['hostname']}: Windows Update " + ("installs and restarts by itself (policy)" if auto
-                                   else "policy not read") + " - staged installs need a node that never restarts on its own"})
+            # only a policy that says it never installs by itself will do: AUOptions 4 installs, and with no policy (the OS
+            # default), AUOptions 5, an unknown value or nothing read it is not known (docs/CLUSTER-RUNS.md, the table)
+            value = str(local.get("autoUpdate") or "the Windows Update policy was not read")[:256]
+            out.append({"code": "staged_auto_install", "node": row["hostname"], "value": value,
+                        "message": f"{row['hostname']}: " + ("Windows Update installs by itself" if auto is True
+                                   else "whether Windows Update installs by itself is not known") + f" ({value})"
+                                   + " - staged installs need a node that never installs or restarts on its own"})
     for node in order:
         waits = await conn.fetch(STAGED_WAITING_SQL, str(node["nodeId"]), list(cluster_window.INSTALL_TYPES))
         kbs = []

@@ -7744,7 +7744,7 @@
       "role_needs_ok": "Rolle {role} ({kind}) braucht Ihre Bestätigung.",
       "nothing_to_do": "Kein Knoten hat etwas zu installieren oder einen ausstehenden Neustart: der Lauf würde nichts tun.",
       "fixed_order": "Die feste Knotenreihenfolge nennt nicht genau die Knoten des Clusters: ändern oder löschen.",
-      "staged_auto_install": "{node}: Windows Update kann selbst installieren und neu starten (oder die Richtlinie wurde nicht gelesen) - kein gestaffelter Lauf",
+      "staged_auto_install": "{node}: Windows Update installiert selbst, oder das ist nicht bekannt ({value}) - kein gestaffelter Lauf",
       "staged_not_an_update": "{node}: eine Installation wartet, die kein Windows-Update ist - gestaffelte Läufe installieren nur Updates",
       "staged_driver": "{node}: ein Treiber-, Firmware- oder Servicing-Stack-Update wartet - nur auf einem geleerten Knoten: ohne Staffelung starten"
     },

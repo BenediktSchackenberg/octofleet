@@ -333,8 +333,10 @@ Off by default (option *Staged* when starting a confirmed run). First every node
 followed by a health check; the node stays in the cluster and nothing restarts. Then the normal rolling restarts, node
 by node (their install step finds nothing more to install). Guards:
 
-- **Refused at the start** when Windows Update could install and restart a node by itself (its policy allows automatic
-  installs, or it was not read), when a waiting installation is a **driver, firmware or servicing stack update** (those
+- **Refused at the start** unless Windows Update's policy shows that a node never installs by itself (`NoAutoUpdate` 1,
+  `AUOptions` 2, 3 or 7 - see the table in *Windows Update's policy*): `AUOptions` 4 installs and restarts by itself;
+  no policy (the OS default), `AUOptions` 5, an unknown value or a policy not read is not known - refused too, with the
+  value read, when a waiting installation is a **driver, firmware or servicing stack update** (those
   only on a drained node: start without *Staged*), or when one is no Windows update.
 - **One node installs at a time**, each install with a click (the maintenance window must be open), then the health
   check (*Health check after the install*), which also reads whether the node's restart is now pending.

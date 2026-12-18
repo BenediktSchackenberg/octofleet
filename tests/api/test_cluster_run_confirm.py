@@ -655,6 +655,7 @@ def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_up
     cid, _, _, _ = cluster()  # the Windows Update policy not read
     r = start(cid, staged=True)
     assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"staged_auto_install"}, r.text
+    assert "whether Windows Update installs by itself is not known (the Windows Update policy was not read)" in r.json()["refusals"][0]["message"]
     cid, _, _, _ = cluster(autoInstall=True)
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_auto_install"}
     cid, first, _, ids = cluster(autoInstall=False)

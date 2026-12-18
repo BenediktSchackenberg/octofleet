@@ -491,6 +491,8 @@ var calmSnap = uc.Read().Snapshot! with { Local = new NodeLocalReport { RestartP
 var untouchedReport = ClusterRunPlanner.Evaluate(calmSnap, new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
 Assert(untouchedReport.Untouched == true && untouchedReport.StopStep == null && untouchedReport.Steps.All(s => s.Decision == RunDecisions.Skip)
     && untouchedReport.Steps[0].Reason.StartsWith("nothing to install and no restart pending"), "before the drain: nothing to do -> every step skipped, not touched");
+Assert(untouchedReport.Steps.All(s => s.Action == "skipped - not touched" && s.Command == null),
+    "C4-2: before the drain, a node not touched: every step reads \"skipped - not touched\", never what it would have done");
 var unknownPending = ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = new NodeLocalReport() },
     new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
 Assert(unknownPending.StopStep == RunSteps.Drain && unknownPending.Untouched == null && unknownPending.Steps[0].Checks.Any(c => c.Id == "restart_pending" && c.Ok == false),

@@ -7744,7 +7744,7 @@
       "role_needs_ok": "Role {role} ({kind}) needs your OK.",
       "nothing_to_do": "No node has anything to install or a restart pending: the run would do nothing.",
       "fixed_order": "The fixed node order does not name exactly the cluster's nodes: change it or clear it.",
-      "staged_auto_install": "{node}: Windows Update may install and restart by itself (or its policy was not read) - no staged run",
+      "staged_auto_install": "{node}: Windows Update installs by itself, or that is not known ({value}) - no staged run",
       "staged_not_an_update": "{node}: an installation waits that is no Windows update - staged runs install updates only",
       "staged_driver": "{node}: a driver, firmware or servicing stack update waits - only on a drained node: start without staged"
     },
