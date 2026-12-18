@@ -12,7 +12,7 @@ async function english(page: Page) {
 }
 
 /** The dialog is open with Cancel focused (Enter would cancel), the confirm button red for `danger` */
-async function opened(page: Page, testId: string, title: string, danger: boolean) {
+async function opened(page: Page, testId: string, title: string | RegExp, danger: boolean) {
   const dialog = page.getByTestId(testId);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading')).toHaveText(title);
@@ -45,6 +45,8 @@ test('Tasks: approve and reject a waiting agent in the app dialog, by mouse; Esc
   };
   const toApprove = `e2e-dlg-approve-${stamp}`;
   const toReject = `e2e-dlg-reject-${stamp}`;
+  // the title names the agent with the address it registered from: "Reject the agent <host> (<ip>)?"
+  const named = (verb: string, hostname: string) => new RegExp(`^${verb} the agent ${hostname} \\(\\S+\\)\\?$`);
   await register(toApprove);
   await register(toReject);
   await english(page);
@@ -54,13 +56,13 @@ test('Tasks: approve and reject a waiting agent in the app dialog, by mouse; Esc
 
   // Escape: nothing happens
   await row(toReject).getByRole('button', { name: 'Reject' }).click();
-  const reject = await opened(page, 'pending-reject-confirm', `Reject the agent ${toReject}?`, true);
+  const reject = await opened(page, 'pending-reject-confirm', named('Reject', toReject), true);
   await expect(reject).toContainText('it can register again later');
   await page.keyboard.press('Escape');
   await expect(reject).toHaveCount(0);
   // Enter right after opening: Cancel has the focus, nothing happens
   await row(toApprove).getByRole('button', { name: 'Approve' }).click();
-  await opened(page, 'pending-approve-confirm', `Approve the agent ${toApprove}?`, false);
+  await opened(page, 'pending-approve-confirm', named('Approve', toApprove), false);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('pending-approve-confirm')).toHaveCount(0);
   // Cancel by mouse: nothing happens
@@ -71,10 +73,10 @@ test('Tasks: approve and reject a waiting agent in the app dialog, by mouse; Esc
 
   // after three dialogs opened and closed: the confirm buttons take the mouse
   await row(toReject).getByRole('button', { name: 'Reject' }).click();
-  await answerConfirm(page, 'pending-reject-confirm', true, `Reject the agent ${toReject}?`);
+  await answerConfirm(page, 'pending-reject-confirm', true, named('Reject', toReject));
   await expect(row(toReject)).toHaveCount(0);
   await row(toApprove).getByRole('button', { name: 'Approve' }).click();
-  await answerConfirm(page, 'pending-approve-confirm', true, `Approve the agent ${toApprove}?`);
+  await answerConfirm(page, 'pending-approve-confirm', true, named('Approve', toApprove));
   await expect(row(toApprove)).toHaveCount(0);
 });
 
