@@ -66,6 +66,7 @@ async def list_runs(cluster_id: str, limit: int = Query(20, ge=1, le=200), offse
 async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
                     user=Depends(require_user_permission("clusters:run"))):
     """Starts a run: `{"mode": "pretend" | "confirm", "note": "...", "maxRetriesPerNode": 0, "maxFailedNodes": 0,
+    "staged": false, "stagedOnFail": "stop" | "skip_node",
     "accept": {"vms": ["node/vm"], "roles": ["role"]}}`. `accept`: the admin's OK for running VMs that are no cluster role
     (they go down with their node's restart) and roles that need one (SQL availability group, unknown type) - kept with
     the run and audited. 409 with `refusals` when it may not start (another run active, Windows CAU configured, an
@@ -73,7 +74,8 @@ async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_
     open, ...). Audited (cluster_run.start)."""
     key = _uuid(cluster_id, "Cluster")
     mode = data.get("mode") if isinstance(data, dict) else None
-    options = {k: data[k] for k in ("maxRetriesPerNode", "maxFailedNodes") if isinstance(data, dict) and k in data}
+    options = {k: data[k] for k in ("maxRetriesPerNode", "maxFailedNodes", "staged", "stagedOnFail")
+               if isinstance(data, dict) and k in data}
     note = data.get("note") if isinstance(data, dict) and isinstance(data.get("note"), str) else None
     username = getattr(user, "username", None) or "system"
     async with db.acquire() as conn:

@@ -211,7 +211,8 @@ STEPS = ("precheck", "drain", "maintenance_on", "install", "restart", "maintenan
 STEP_LABELS = {"precheck": "Check the cluster", "drain": "Drain", "maintenance_on": "Storage maintenance on",
                "install": "Install updates", "restart": "Restart", "maintenance_off": "Storage maintenance off",
                "resume": "Resume", "wait_healthy": "Wait until healthy", "update_check": "Check the updates",
-               "failback": "Move roles back (failback)", "rebalance": "Roles to their first preferred owner"}
+               "failback": "Move roles back (failback)", "rebalance": "Roles to their first preferred owner",
+               "stage_install": "Install first (staged)", "stage_health": "Health check after the install (staged)"}
 # How long a node's pretend job may take before the run fails (a node offline, an agent that does not answer)
 PRETEND_NODE_MINUTES = 15
 MAINTENANCE_WAIT_SECONDS = 120
@@ -1238,6 +1239,11 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
             settings = cluster_run_steps.run_settings(options or {}, settings, len(order))
         except ValueError as exc:
             raise Refused([{"code": "settings", "message": str(exc)}]) from None
+        if settings.get("staged"):
+            # staged: install everywhere first, then the rolling restarts - only when no node can restart by itself
+            if staged := await cluster_run_steps.staged_refusals(conn, cluster_id, order):
+                raise Refused(staged)
+            settings["stagedWindows"] = await cluster_run_steps.staged_windows(conn, order)
     # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
     settings["accept"] = plan["accept"]
     settings["related"] = [{k: r.get(k) for k in ("relation", "clusterId", "name", "nodes", "note", "moving", "staying", "hosts")
@@ -1251,7 +1257,7 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
                                           position, reason, current_step)
                 VALUES ($1, $2, $3, $4, 'running', $5, $6, $7::jsonb, $8::jsonb, 1, $9, $10)
             """, run_id, cluster_id, plan["cluster"], mode, username, user_id, json.dumps(order), json.dumps(settings), note,
-                None if mode == "pretend" else "drain")
+                None if mode == "pretend" else "stage_install" if settings.get("staged") else "drain")
     except Exception as exc:
         if isinstance(exc, asyncpg.UniqueViolationError):
             raise Refused([{"code": "run_active", "message": "another run of this cluster is active"}]) from None
@@ -1727,7 +1733,12 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
             """, run["current_instance"], statuses)
         run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run_id)
         node = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name", "-")
-        installing = run["mode"] != "pretend" and run["current_step"] == "install" and run["phase"] == "execute"
+        installing = run["mode"] != "pretend" and run["current_step"] in ("install", "stage_install") and run["phase"] == "execute"
+        if not cancelled and run["current_instance"] and run["mode"] != "pretend" and run["phase"] == "execute":
+            import cluster_run_steps
+            if run["current_step"] in cluster_run_steps.BACKGROUND:
+                # the agent waits in the background: the stop reaches it at its next poll (it answers "cancelled")
+                await cluster_run_steps.send_cancel(conn, run, username)
         if (cancelled or not run["current_instance"]) and not installing:
             if run["mode"] == "pretend":
                 await finish(conn, run, "stopped", "stopped", stopped_tx("finish.stopped_before", username, node, reason))

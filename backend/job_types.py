@@ -26,6 +26,8 @@ JOB_COMMAND_TYPES = (
 SERVER_ONLY_TYPES = (
     "cluster_pretend",
     "cluster_step",
+    # the stop of a confirmed or automatic run: ends the node's step that waits in the background (the agent)
+    "cluster_cancel",
 )
 
 

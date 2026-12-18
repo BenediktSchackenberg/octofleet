@@ -62,6 +62,29 @@ CLUSTER_RUN = "cluster_run"      # a confirmed cluster run is active: only its n
 
 # A confirmed (or automatic) cluster run of the node's cluster that is active: while it runs, the cluster's installs wait
 # except the node the run is at, during its install step (drained, storage in maintenance). One indexed query.
+# the job types that change a node, apart from installs (the gate holds those): held on the node a confirmed or
+# automatic cluster run is at - "node is in a cluster run"; they run after the run left the node (the agent holds them
+# too while a step waits in the background). Read-only jobs (inventory, update scans, the run's own checks) are not held.
+NODE_CHANGING_TYPES = ("run", "script", "powershell", "restart-agent", "uninstall-agent", "service_reconcile", "reboot")
+CLUSTER_RUN_NODE = "cluster_run_node"
+RUN_NODE_SQL = """
+SELECT r.id, r.cluster_name, r.current_step FROM cluster_runs r
+ WHERE r.current_node_id = $1::uuid AND r.mode <> 'pretend' AND r.state IN ('running', 'waiting', 'stopping')
+ LIMIT 1
+"""
+
+
+async def run_node_hold(conn, node_uuid, command_type: Optional[str]) -> Optional[dict]:
+    """Why a job that changes the node waits (the node is in a cluster run), None when it may go"""
+    if (command_type or "run") not in NODE_CHANGING_TYPES:
+        return None
+    run = await conn.fetchrow(RUN_NODE_SQL, str(node_uuid))
+    if run is None:
+        return None
+    return {"reason": REASON, "wait": CLUSTER_RUN_NODE, "cluster": run["cluster_name"], "run_id": str(run["id"]),
+            "step": run["current_step"], "message": "node is in a cluster run"}
+
+
 RUN_HOLD_SQL = """
 SELECT r.id, r.current_node_id, r.current_step, r.phase FROM cluster_runs r
   JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
@@ -193,7 +216,7 @@ async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]
     if not cluster_guard.blocks(cluster):
         return None
     run = await conn.fetchrow(RUN_HOLD_SQL, str(node_uuid))
-    if run is not None and not (str(run["current_node_id"]) == str(node_uuid) and run["current_step"] == "install"
+    if run is not None and not (str(run["current_node_id"]) == str(node_uuid) and run["current_step"] in ("install", "stage_install")
                                 and run["phase"] == "execute"):
         return {**_detail(cluster, CLUSTER_RUN, []), "run_id": str(run["id"])}
     if forced:

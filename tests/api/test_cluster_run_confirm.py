@@ -22,16 +22,22 @@ WINDOWS = {"name": "Microsoft Windows Server 2025 Datacenter"}
 BOOTED_LONG_AGO = "2026-01-01T00:00:00Z"
 
 
+BUILD = "20348.2849"
+
+
 def local():
-    """The node's own values (cluster.local): read now, plenty of free memory, no VM - the capacity check passes"""
+    """The node's own values (cluster.local): read now, plenty of free memory, no VM - the capacity check passes; no
+    Exchange, a normal access point; a restart pending (so the node has something to do even with nothing to install)"""
     return {"readAt": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"), "totalMb": 256 * 1024,
-            "freeMb": 128 * 1024, "vms": [], "policy": {"locked": False, "reason": "full language mode"}}
+            "freeMb": 128 * 1024, "vms": [], "policy": {"locked": False, "reason": "full language mode"},
+            "hyperV": False, "exchange": False, "accessPoint": 1, "restartPending": True,
+            "restartReasons": ["Windows Update: RebootRequired"], "build": BUILD}
 
 
-def push(hostname, cid, name, parts, run_version=3):
+def push(hostname, cid, name, parts, run_version=5, **extra):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": False, "error": None, "runVersion": run_version,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": False, "readAt": "2026-12-17T09:00:00Z", "parts": parts},
-               "local": local()}
+               "local": {**local(), **extra}}
     r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=AGENT, timeout=30,
                       json={"hostname": hostname, "nodeId": hostname, "system": {"os": WINDOWS, "cluster": cluster}})
     assert r.status_code == 200, r.text
@@ -59,16 +65,16 @@ def windows():
 
 @pytest.fixture
 def cluster(windows):
-    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 3, a window open now
+    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 5, a window open now
     for both nodes. Returns (cid, first, second, ids): the run takes `first` (no role) first."""
-    def make(run_version=3, open_now=True, window=True):
+    def make(run_version=5, open_now=True, window=True, **extra):
         tag = uuid.uuid4().hex[:6]
         cid = str(uuid.uuid4())
         n1, n2 = f"cfa{tag}", f"cfb{tag}"
         parts = {"nodes": {"ok": True, "items": [{"name": n, "state": 0, "stateName": "Up"} for n in (n1, n2)]},
                  "roles": {"ok": True, "items": [{"name": "FS-DATA", "type": 100, "typeName": "Other", "isCore": False, "state": 0,
                                                   "stateName": "Online", "ownerNode": n1, "preferredOwners": [n1, n2], "resources": []}]}}
-        ids = {n: push(n, cid, f"FSCLU-{tag}", parts, run_version) for n in (n1, n2)}
+        ids = {n: push(n, cid, f"FSCLU-{tag}", parts, run_version, **extra) for n in (n1, n2)}
         if window:
             for node_uuid in ids.values():
                 windows(node_uuid, open_now)
@@ -101,8 +107,9 @@ def answer(job, body, success=True):
     assert r.status_code == 200, r.text
 
 
-def preview(job, decision="would_do", reason="every check passed", booted=BOOTED_LONG_AGO):
-    """The agent's fresh check before a step: the step from `from` with its preconditions"""
+def preview(job, decision="would_do", reason="every check passed", booted=BOOTED_LONG_AGO, pending=False, untouched=None):
+    """The agent's fresh check before a step: the step from `from` with its preconditions, the node's own values (build,
+    a pending restart: none by default), for the drain whether the node is not touched at all"""
     p = json.loads(job["commandPayload"])
     step = p["from"]
     checks = [{"id": "others_up", "label": "Every other node is Up", "reads": "MSCluster_Node.State", "value": "all Up",
@@ -113,10 +120,11 @@ def preview(job, decision="would_do", reason="every check passed", booted=BOOTED
             "steps": [{"step": step, "action": f"would {step} {p['node']}", "command": f"{step}-command '{p['node']}'",
                        "checks": checks, "decision": decision, "reason": reason, "details": None}],
             "manualContinue": [f"# continue {step} on {p['node']}"], "manualRollback": [f"# roll back {p['node']}"],
-            "readMs": 300, "planMs": 1, "cpuMs": 10, "agentVersion": "0.12.2.0", "log": [], "error": None}
+            "readMs": 300, "planMs": 1, "cpuMs": 10, "agentVersion": "0.12.2.0", "log": [], "error": None,
+            "local": {**local(), "restartPending": pending}, "untouched": untouched}
 
 
-def step_result(job, result="done", reason="done", drained=None):
+def step_result(job, result="done", reason="done", drained=None, **extra):
     p = json.loads(job["commandPayload"])
     state = {"nodes": "all Up", "rolesOnTarget": 0, "targetDisks": None, "storage": None, "readAt": "2026-12-17T09:06:00Z"}
     return {"kind": "cluster_step_result", "runId": p["runId"], "node": p["node"], "step": p["step"], "result": result,
@@ -124,7 +132,7 @@ def step_result(job, result="done", reason="done", drained=None):
             "checks": [], "doneValue": "ok", "before": state, "after": state,
             "manualContinue": [f"Resume-ClusterNode -Name '{p['node']}'"], "manualRollback": [f"# roll back {p['node']}"],
             "durationMs": 1500, "readMs": 300, "cpuMs": 12, "agentVersion": "0.12.2.0", "log": [],
-            **({"drained": drained} if drained is not None else {})}
+            **({"drained": drained} if drained is not None else {}), **extra}
 
 
 def confirm(run_id, step, position, headers=HEADERS):
@@ -143,7 +151,8 @@ def through(run_id, host, position, plan, drained=()):
     """Takes `host` through its node steps: plan maps step -> 'confirm' | 'skip' | 'none' (no job: decided by the server);
     the drain reports `drained` as the roles it moved"""
     moved = [{"name": n, "type": 100, "core": n == "Cluster Group", "state": 0} for n in drained]
-    for step in ("drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy", "failback"):
+    for step in ("drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy", "update_check",
+                 "failback"):
         how = plan.get(step, "confirm")
         if how == "none":
             continue
@@ -153,6 +162,14 @@ def through(run_id, host, position, plan, drained=()):
             assert json.loads(job["commandPayload"])["healthWait"] == {"minWaitSeconds": 60, "healthyReads": 3,
                                                                        "readIntervalSeconds": 30, "stuckMinutes": 20}
             answer(job, step_result(job))
+            continue
+        if step == "update_check":
+            job = one(host, "cluster_step")
+            # no click: the build before the run (the drain's check read it), nothing installed - restart only
+            check = json.loads(job["commandPayload"])["updateCheck"]
+            assert check["buildBefore"] == BUILD and check["installed"] == [] and check["restartOnly"] is True
+            assert check["scanSeconds"] == 30 * 60 - 60
+            answer(job, step_result(job, updateValues=[f"build: {BUILD} -> {BUILD}"]))
             continue
         job = one(host, "cluster_pretend")
         payload = json.loads(job["commandPayload"])
@@ -330,7 +347,8 @@ def test_no_confirmed_run_outside_a_maintenance_window_nor_with_old_agents(clust
     assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"window_closed"}
     cid, _, _, _ = cluster(window=False)
     assert {x["code"] for x in start(cid).json()["refusals"]} == {"no_window"}
-    cid, _, _, _ = cluster(run_version=2)
+    # protocol 4: pretend runs only (a confirmed run needs 5: the update check, the background wait, the stop)
+    cid, _, _, _ = cluster(run_version=4)
     r = start(cid)
     assert {x["code"] for x in r.json()["refusals"]} == {"agent_too_old"}
     pretend = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "pretend"}, timeout=10)
@@ -350,12 +368,12 @@ def install_job(node_uuid):
     return r.json()["id"]
 
 
-def approved_kb(hostname):
+def approved_kb(hostname, category="security", title="2026-12 Cumulative Update"):
     kb = f"KB58{uuid.uuid4().int % 90000 + 10000}"
     r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=AGENT, timeout=10, json={
         "node_id": hostname, "scan": {"status": "succeeded", "source": "wsus"},
-        "patches": [{"kb_id": kb, "title": f"2026-12 Cumulative Update ({kb})", "category": "security",
-                     "severity": "Critical", "update_id": str(uuid.uuid4())}]})
+        "patches": [{"kb_id": kb, "title": f"{title} ({kb})", "category": category,
+                     "severity": "Critical" if category != "driver" else None, "update_id": str(uuid.uuid4())}]})
     assert r.status_code == 200, r.text
     r = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10)
     entry = next(p for p in r.json()["items"] if p["kb_id"] == kb)
@@ -493,3 +511,242 @@ def test_cluster_step_jobs_are_server_only(cluster):
     r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
         "name": "x", "targetType": "device", "targetId": ids[first], "commandType": "cluster_step", "commandData": {}})
     assert r.status_code in (400, 422), r.text
+
+
+def to_wait(run_id, host, pending=False):
+    """Takes the first node through drain .. resume (nothing installed); returns the wait_healthy job"""
+    job = one(host, "cluster_pretend")
+    answer(job, preview(job, pending=pending))
+    assert confirm(run_id, "drain", 1).status_code == 200
+    job = one(host, "cluster_step")
+    answer(job, step_result(job, drained=[]))
+    job = one(host, "cluster_pretend")
+    answer(job, preview(job, "skip", "not S2D"))
+    job = one(host, "cluster_pretend")
+    answer(job, preview(job))
+    assert confirm(run_id, "install", 1).status_code == 200
+    if pending:
+        # nothing installed, but a restart pending: the restart is still checked and clicked
+        job = one(host, "cluster_pretend")
+        assert json.loads(job["commandPayload"])["from"] == "restart"
+        answer(job, preview(job))
+        assert confirm(run_id, "restart", 1).status_code == 200
+        job = one(host, "cluster_step")
+        answer(job, step_result(job))
+        job = wait_for(lambda: jobs(host, "cluster_pretend"), 30)[0]
+        booted = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1)).isoformat()
+        answer(job, preview(job, "skip", "not S2D", booted=booted))
+    else:
+        job = one(host, "cluster_pretend")
+        answer(job, preview(job, "skip", "not S2D"))
+    job = one(host, "cluster_pretend")
+    assert json.loads(job["commandPayload"])["from"] == "resume"
+    answer(job, preview(job))
+    assert confirm(run_id, "resume", 1).status_code == 200
+    job = one(host, "cluster_step")
+    answer(job, step_result(job))
+    job = one(host, "cluster_step")
+    assert json.loads(job["commandPayload"])["step"] == "wait_healthy"
+    return job
+
+
+def test_the_update_check_runs_after_the_wait_and_the_roles_move_back_after_it(cluster):
+    cid, first, _, _ = cluster()
+    run_id = start(cid).json()["id"]
+    wait = to_wait(run_id, first)
+    answer(wait, step_result(wait))
+    job = one(first, "cluster_step")
+    assert json.loads(job["commandPayload"])["step"] == "update_check"
+    answer(job, step_result(job, reason="no restart pending, nothing approved pending (build 20348.2849)"))
+    job = one(first, "cluster_pretend")
+    assert json.loads(job["commandPayload"])["from"] == "failback"
+    r = run(run_id)
+    done = [x for x in r["nodes"][0]["results"] if x["kind"] == "step_result" and x["step"] == "update_check"]
+    assert done and done[-1]["result"] == "done"
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+
+
+def test_a_restart_only_node_restarts_and_the_update_check_reports_the_values(cluster):
+    cid, first, _, _ = cluster()
+    run_id = start(cid).json()["id"]
+    wait = to_wait(run_id, first, pending=True)
+    answer(wait, step_result(wait))
+    job = one(first, "cluster_step")
+    check = json.loads(job["commandPayload"])
+    assert check["step"] == "update_check" and check["updateCheck"]["restartOnly"] is True
+    values = [f"build: {BUILD} -> {BUILD}", "installed by the run: none (restart only)", "restart pending: no"]
+    checks = [{"id": "restart_pending_now", "label": "No restart is pending", "reads": "registry", "value": "yes - Windows Update: RebootRequired",
+               "expected": "no", "ok": False}]
+    answer(job, {**step_result(job, "failed", "No restart is pending: yes (expected no); the roles are not moved back, the node is left as it is",
+                               updateValues=values, build=BUILD, restartPending=True),
+                 "checks": checks, "manualContinue": ["Get-HotFix", "Move-ClusterGroup -Name 'FS-DATA' -Node 'x'"]})
+    r = run(run_id)
+    assert (r["state"], r["outcome"]) == ("failed", "failed") and r["stopDetail"]["step"] == "update_check", r
+    assert "roles are not moved back" in r["reason"] and r["stopDetail"]["manualContinue"][0] == "Get-HotFix"
+    # the roles stay where they are: no failback check, no further job
+    assert jobs(first) == []
+    result = [x for x in r["nodes"][0]["results"] if x["kind"] == "step_result" and x["step"] == "update_check"][-1]
+    assert result["detail"]["updateValues"] == values and result["detail"]["restartPending"] is True
+    restart = [x for x in r["nodes"][0]["results"] if x["step"] == "restart" and x["kind"] == "confirm"]
+    assert restart, "nothing installed but a restart pending: the restart was clicked, not skipped"
+
+
+def test_a_stop_during_the_wait_reaches_the_agent_at_its_next_poll(cluster):
+    cid, first, _, _ = cluster()
+    run_id = start(cid).json()["id"]
+    wait = to_wait(run_id, first)
+    assert requests.post(f"{API_URL}/api/v1/jobs/instances/{wait['instanceId']}/start", headers=AGENT, timeout=10).status_code == 200
+    r = requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10, json={"reason": "test"})
+    assert r.status_code == 200 and r.json()["outcome"].startswith("stopping after the current step"), r.text
+    # the agent's very next poll gets the stop
+    cancel = one(first, "cluster_cancel")
+    assert json.loads(cancel["commandPayload"]) == {"runId": run_id, "node": first, "step": "wait_healthy"}
+    assert run(run_id)["state"] == "stopping"
+    answer(cancel, {"kind": "x"})
+    answer(wait, step_result(wait, "cancelled", "cancelled by the run's stop (the run was stopped); the node is left as it is"))
+    r = run(run_id)
+    assert (r["state"], r["outcome"]) == ("stopped", "stopped") and "left as it is" in r["reason"], r
+    assert r["stopDetail"]["manualContinue"] and jobs(first) == []
+
+
+def test_a_job_that_changes_the_node_waits_while_the_node_is_in_the_run(cluster):
+    cid, first, second, ids = cluster()
+    run_id = start(cid).json()["id"]
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+        "name": "crun script", "targetType": "device", "targetId": ids[first], "commandType": "run",
+        "commandData": {"command": "hostname"}})
+    assert r.status_code == 200, r.text
+    script = r.json()["id"]
+    # the run's own check goes; the script waits: "node is in a cluster run"
+    handed = jobs(first)
+    assert [j["commandType"] for j in handed] == ["cluster_pretend"], handed
+    waiting = job_detail(script)["instances"][0]
+    assert waiting["status"] == "pending" and waiting["waiting_detail"]["wait"] == "cluster_run_node"
+    assert waiting["waiting_detail"]["message"] == "node is in a cluster run" and waiting["waiting_detail"]["run_id"] == run_id
+    # the other node is not in the run's step: its jobs go
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+        "name": "crun script 2", "targetType": "device", "targetId": ids[second], "commandType": "run",
+        "commandData": {"command": "hostname"}})
+    assert [str(j["jobId"]) for j in jobs(second)] == [str(r.json()["id"])]
+    # the run ends: the script goes, without its waiting note
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+    assert run(run_id)["state"] == "stopped"
+    assert [str(j["jobId"]) for j in jobs(first)] == [str(script)]
+    assert job_detail(script)["instances"][0]["waiting_detail"] is None
+
+
+def test_a_node_with_nothing_to_do_is_not_touched_and_a_run_where_none_has_says_so(cluster):
+    cid, first, second, _ = cluster()
+    run_id = start(cid).json()["id"]
+    for position, host in ((1, first), (2, second)):
+        job = one(host, "cluster_pretend")
+        assert json.loads(job["commandPayload"])["from"] == "drain"
+        answer(job, preview(job, "skip", "nothing to install and no restart pending: not touched (no drain, no restart)", untouched=True))
+        assert jobs(host) == []  # no drain, no other step of that node
+    r = run(run_id)
+    assert (r["state"], r["outcome"]) == ("finished", "nothing_to_do"), r
+    assert "nothing was done" in r["reason"]
+    assert r["settings"]["untouched"] == {first: True, second: True}
+    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.confirm", "limit": 200}, timeout=10)
+    assert not [e for e in audit.json()["entries"] if e.get("resource_id") == run_id]  # no click was needed
+
+
+def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_updates(cluster):
+    cid, _, _, _ = cluster()  # the Windows Update policy not read
+    r = start(cid, staged=True)
+    assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"staged_auto_install"}, r.text
+    cid, _, _, _ = cluster(autoInstall=True)
+    assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_auto_install"}
+    cid, first, _, ids = cluster(autoInstall=False)
+    install_job(ids[first])
+    assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_not_an_update"}
+    cid, first, _, ids = cluster(autoInstall=False)
+    update_job(ids[first], [approved_kb(first, "driver", "Contoso - Storage - 1.2.3")])
+    assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_driver"}
+    cid, first, _, ids = cluster(autoInstall=False)
+    update_job(ids[first], [approved_kb(first, title="2026-12 Servicing Stack Update for Windows Server")])
+    assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_driver"}
+    assert start(cid, staged="yes").json()["refusals"][0]["code"] == "settings"
+
+
+def stage(run_id, host, position, kbs_job=None, pending=True, booted=BOOTED_LONG_AGO):
+    """One node's staged phase: the click, its installation (if one waits), the health check with its pending restart"""
+    r = run(run_id)
+    assert (r["state"], r["currentStep"], r["position"]) == ("waiting", "stage_install", position), r
+    assert jobs(host, "cluster_pretend") == []  # nothing on the node before the click
+    assert confirm(run_id, "stage_install", position).status_code == 200
+    if kbs_job:
+        answer(one(host, kbs_job), {"kind": "x"})
+    job = wait_for(lambda: jobs(host, "cluster_step"))[0]
+    payload = json.loads(job["commandPayload"])
+    assert payload["step"] == "wait_healthy" and "healthWait" in payload
+    answer(job, {**step_result(job, restartPending=pending), "bootedAt": booted})
+
+
+def test_a_staged_run_installs_everywhere_first_then_restarts_node_by_node(cluster):
+    cid, first, second, ids = cluster(autoInstall=False)
+    kbs = [approved_kb(first)]
+    updates = update_job(ids[first], kbs)
+    r = start(cid, staged=True)
+    assert r.status_code == 200, r.text
+    run_id = r.json()["id"]
+    assert run(run_id)["settings"]["staged"] is True and run(run_id)["settings"]["stagedWindows"][first]
+    stage(run_id, first, 1, updates)
+    assert jobs(second, "cluster_pretend") == []
+    stage(run_id, second, 2, None, pending=False)  # nothing installed there: no restart needed
+    # the rolling restarts: the first node's drain check - its restart pending, it did not restart by itself
+    job = one(first, "cluster_pretend")
+    assert json.loads(job["commandPayload"])["from"] == "drain"
+    r = run(run_id)
+    assert r["settings"]["installed"] == {first: kbs} and r["settings"]["stagedPending"] == {first: True, second: False}
+    answer(job, preview(job, pending=True))
+    assert run(run_id)["state"] == "waiting"
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+
+
+def test_staged_stops_before_the_first_drain_when_an_installed_node_has_no_restart_pending(cluster):
+    cid, first, second, ids = cluster(autoInstall=False)
+    updates = update_job(ids[first], [approved_kb(first)])
+    run_id = start(cid, staged=True).json()["id"]
+    stage(run_id, first, 1, updates, pending=False)
+    stage(run_id, second, 2, None, pending=False)
+    r = run(run_id)
+    assert (r["state"], r["outcome"]) == ("failed", "failed") and "no node was drained" in r["reason"], r
+    assert f"{first}: no restart pending" in r["reason"] and jobs(first) == [] and jobs(second) == []
+
+
+def test_staged_stops_when_a_node_restarted_by_itself(cluster):
+    cid, first, second, ids = cluster(autoInstall=False)
+    updates = update_job(ids[first], [approved_kb(first)])
+    run_id = start(cid, staged=True).json()["id"]
+    now = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1)).isoformat()
+    stage(run_id, first, 1, updates, booted=now)
+    r = run(run_id)
+    assert r["state"] == "failed" and "restarted by itself" in r["reason"], r
+
+
+def test_a_failed_staged_install_stops_or_skips_that_nodes_restart(cluster):
+    cid, first, second, ids = cluster(autoInstall=False)
+    updates = update_job(ids[first], [approved_kb(first)])
+    run_id = start(cid, staged=True).json()["id"]
+    assert confirm(run_id, "stage_install", 1).status_code == 200
+    answer(one(first, updates), {"kind": "x"}, success=False)
+    r = wait_for(lambda: (lambda x: x if x["state"] not in ("running", "waiting") else None)(run(run_id)))
+    assert r["state"] == "failed" and "stagedOnFail is stop" in r["reason"], r
+    cid, first, second, ids = cluster(autoInstall=False)
+    updates = update_job(ids[first], [approved_kb(first)])
+    run_id = start(cid, staged=True, stagedOnFail="skip_node", maxFailedNodes=1).json()["id"]
+    assert confirm(run_id, "stage_install", 1).status_code == 200
+    answer(one(first, updates), {"kind": "x"}, success=False)
+    job = wait_for(lambda: jobs(first, "cluster_step"))[0]  # the health check after it still runs
+    answer(job, {**step_result(job, restartPending=False), "bootedAt": BOOTED_LONG_AGO})
+    stage(run_id, second, 2, None, pending=False)
+    # the rolling restarts: the failed node is skipped (not restarted), the second node's drain is checked
+    job = one(second, "cluster_pretend")
+    assert json.loads(job["commandPayload"])["from"] == "drain"
+    r = run(run_id)
+    assert r["settings"]["stagedFailed"] == {first: True} and r["failedNodes"] == 1, r
+    skipped = [x for x in r["nodes"][0]["results"] if x["kind"] == "step_result" and x["step"] == "drain"]
+    assert skipped and skipped[-1]["result"] == "skipped" and "not restarted" in skipped[-1]["message"]
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+

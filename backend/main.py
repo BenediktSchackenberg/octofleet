@@ -818,6 +818,15 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                                  row["job_id"], node_id)
                 continue
 
+            # A job that changes the node (a script, PowerShell, the agent's restart) waits while the node is in a
+            # confirmed or automatic cluster run: "node is in a cluster run" - it goes after the run left the node
+            if not install and _is_uuid(resolved_id) and \
+                    (run_hold := await cluster_window.run_node_hold(conn, resolved_id, command_type)) is not None:
+                await cluster_window.mark_waiting(conn, "job_instances", row["id"], run_hold, resolved_id, lookup_id,
+                                                  extra={"job_id": str(row["job_id"]), "command_type": command_type,
+                                                         "created_by": row["created_by"]})
+                continue
+
             # Mark as queued. An install on a cluster node only in a maintenance window and while no other node of its
             # cluster installs: otherwise it stays pending with the reason (cluster_window), checked again later.
             if install and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state):
@@ -839,8 +848,10 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                 if install_wait:
                     continue
             else:
+                # (a job held while its node was in a cluster run loses its waiting note when it goes)
                 await conn.execute("""
-                    UPDATE job_instances SET status = 'queued', updated_at = NOW()
+                    UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
+                           waiting_detail = NULL, waiting_checked_at = NULL
                     WHERE id = $1
                 """, row["id"])
             

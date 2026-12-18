@@ -1,5 +1,6 @@
 """Confirmed cluster runs (cluster_run_steps): the order of the steps, the settings a run keeps, the agent's step result,
 the time limits, that a cluster job is never handed out twice, and the refusals that only a run that changes needs."""
+import asyncio
 import json
 
 import pytest
@@ -16,20 +17,60 @@ def run(position, step, nodes=3):
 
 def test_every_node_takes_every_step_in_the_manual_order_then_the_rebalance():
     order = steps.steps_of(run(1, "drain", 2))
-    assert order[:8] == [(1, s) for s in ("drain", "maintenance_on", "install", "restart", "maintenance_off", "resume",
-                                          "wait_healthy", "failback")]
-    assert order[8] == (2, "drain") and order[-1] == (2, "rebalance") and len(order) == 17
+    assert order[:9] == [(1, s) for s in ("drain", "maintenance_on", "install", "restart", "maintenance_off", "resume",
+                                          "wait_healthy", "update_check", "failback")]
+    assert order[9] == (2, "drain") and order[-1] == (2, "rebalance") and len(order) == 19
     assert steps.next_step(run(1, "failback", 2)) == (2, "drain")
+    assert steps.next_step(run(1, "wait_healthy", 2)) == (1, "update_check")
+    assert steps.next_step(run(1, "update_check", 2)) == (1, "failback")
     assert steps.next_step(run(2, "failback", 2)) == (2, "rebalance")
     assert steps.next_step(run(2, "rebalance", 2)) is None
-    # the order follows the manual scripts: drain before storage maintenance, the health wait before the failback
-    names = [s for _, s in order[:8]]
+    # the order follows the manual scripts: drain before storage maintenance, the health wait and the update check
+    # before the roles move back
+    names = [s for _, s in order[:9]]
     assert names.index("drain") < names.index("maintenance_on") < names.index("install") < names.index("restart")
-    assert names.index("maintenance_off") < names.index("resume") < names.index("wait_healthy") < names.index("failback")
+    assert names.index("maintenance_off") < names.index("resume") < names.index("wait_healthy") < names.index("update_check") \
+        < names.index("failback")
 
 
-def test_only_the_health_wait_runs_without_a_click():
-    assert set(steps.NODE_STEPS + (steps.FINAL_STEP,)) - set(steps.CHANGING) == {"wait_healthy"}
+def test_only_the_health_wait_and_the_update_check_run_without_a_click_in_the_background():
+    assert set(steps.NODE_STEPS + (steps.FINAL_STEP,)) - set(steps.CHANGING) == {"wait_healthy", "update_check"}
+    assert set(steps.BACKGROUND) == {"wait_healthy", "update_check", "stage_health"}
+    assert steps.DEFAULT_TIMEOUTS["update_check"] == 30
+    assert "cluster_cancel" in job_types.SERVER_ONLY_TYPES
+
+
+def test_kb_ids_the_update_check_looks_for():
+    assert [k for k in ("KB5044281", "kb5044099", "Cumulative Update", "KB12", "KB5044281x") if steps.KB_RE.match(k)] == \
+        ["KB5044281", "kb5044099"]
+
+
+class _Conn:
+    def __init__(self, row):
+        self.row, self.calls = row, 0
+
+    async def fetchrow(self, sql, *args):
+        self.calls += 1
+        return self.row
+
+
+def test_a_job_that_changes_the_node_waits_while_the_node_is_in_a_run():
+    asyncio.run(_hold_case())
+
+
+async def _hold_case():
+    import cluster_window
+    busy = _Conn({"id": "11111111-1111-1111-1111-111111111111", "cluster_name": "CLU-S2D", "current_step": "wait_healthy"})
+    hold = await cluster_window.run_node_hold(busy, "22222222-2222-2222-2222-222222222222", "powershell")
+    assert hold["wait"] == "cluster_run_node" and hold["message"] == "node is in a cluster run" and hold["step"] == "wait_healthy"
+    for kind in ("run", "script", None, "restart-agent", "service_reconcile"):
+        assert (await cluster_window.run_node_hold(busy, "2", kind)) is not None
+    # read-only jobs and the run's own jobs are never held (no query either)
+    calls = busy.calls
+    for kind in ("inventory", "patch_scan", "cluster_pretend", "cluster_step", "cluster_cancel", "patch_install"):
+        assert (await cluster_window.run_node_hold(busy, "2", kind)) is None
+    assert busy.calls == calls
+    assert (await cluster_window.run_node_hold(_Conn(None), "2", "powershell")) is None
 
 
 def test_the_settings_a_run_keeps_and_their_limits():
@@ -173,3 +214,38 @@ def test_the_servers_own_outage_moves_the_deadlines(monkeypatch):
     steady = Conn((now - timedelta(seconds=60)).isoformat())
     assert asyncio.run(cluster_run.outage_shift(steady)) is None and steady.events == []
     assert not any("step_deadline +" in c[0] for c in steady.calls)
+
+
+def test_staged_runs_install_on_every_node_first_then_the_rolling_restarts():
+    staged = {**run(1, "stage_install", 2), "settings": json.dumps({"staged": True})}
+    order = steps.steps_of(staged)
+    assert order[:4] == [(1, "stage_install"), (1, "stage_health"), (2, "stage_install"), (2, "stage_health")]
+    assert order[4] == (1, "drain") and order[-1] == (2, "rebalance") and len(order) == 4 + 19
+    assert steps.next_step({**staged, "position": 2, "current_step": "stage_health"}) == (1, "drain")
+    # not staged: as before
+    assert steps.steps_of(run(1, "drain", 2))[0] == (1, "drain")
+    assert steps.AGENT_STEP["stage_health"] == "wait_healthy" and "stage_install" in steps.INSTALL_STEPS
+
+
+def test_the_staged_settings_off_by_default_and_checked():
+    kept = steps.run_settings({}, {}, 3)
+    assert kept["staged"] is False and kept["stagedOnFail"] == "stop"
+    kept = steps.run_settings({"staged": True, "stagedOnFail": "skip_node"}, {}, 3)
+    assert kept["staged"] is True and kept["stagedOnFail"] == "skip_node"
+    for bad in ({"staged": "yes"}, {"staged": 1}, {"stagedOnFail": "ignore"}):
+        with pytest.raises(ValueError):
+            steps.run_settings(bad, {}, 3)
+
+
+def test_before_the_first_drain_every_node_that_installed_has_its_restart_pending():
+    ok = {"installed": {"N1": ["KB5044281"], "N2": []}, "stagedPending": {"N1": True, "N2": True}}
+    assert steps.staged_pending_problem(ok) is None
+    assert steps.staged_pending_problem({}) is None  # nothing installed anywhere
+    no = {"installed": {"N1": ["KB5044281"]}, "stagedPending": {"N1": False}}
+    assert "N1: no restart pending" in steps.staged_pending_problem(no)
+    unread = {"installed": {"N1": ["KB5044281"]}, "stagedPending": {"N1": None}}
+    assert "N1: whether a restart is pending was not read" in steps.staged_pending_problem(unread)
+    # a node whose staged install failed (skip_node) is not restarted: not checked
+    failed = {"installed": {"N1": ["KB5044281"]}, "stagedPending": {}, "stagedFailed": {"N1": True}}
+    assert steps.staged_pending_problem(failed) is None
+
