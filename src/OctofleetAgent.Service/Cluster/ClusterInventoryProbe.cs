@@ -237,7 +237,7 @@ public static class ClusterInventoryProbe
 
     /// <summary>The registry values of NodeLocal: build, a pending restart, Windows Update's source and policy, Exchange
     /// (values only - nothing is written)</summary>
-    private static NodeRegistry ReadRegistry()
+    internal static NodeRegistry ReadRegistry()
     {
         var hklm = Registry.LocalMachine;
         static int? Dword(RegistryKey? key, string name) => key?.GetValue(name) is int i ? i : null;

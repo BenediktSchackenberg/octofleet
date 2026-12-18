@@ -77,7 +77,7 @@ public sealed class ClusterHealthWatch
                 if (!_jobs.TryGetValue(job.Name, out var seen) || seen.Percent != job.Percent || seen.Bytes != job.BytesProcessed)
                     _jobs[job.Name] = (job.Percent, job.BytesProcessed, now);
                 else if (now - seen.Since >= TimeSpan.FromMinutes(_settings.StuckMinutes))
-                    return $"the storage repair is stuck: job {job.Name} at {job.Percent?.ToString() ?? "?"}% has not moved for {(int)(now - seen.Since).TotalMinutes} min";
+                    return $"the storage repair is stuck: job {job.Name} at {job.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}% has not moved for {(int)(now - seen.Since).TotalMinutes} min";
             }
             foreach (var gone in _jobs.Keys.Where(k => s.Jobs.Items!.All(j => !string.Equals(j.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
                 _jobs.Remove(gone);
@@ -115,7 +115,7 @@ public sealed class ClusterHealthWatch
                 if (s.Jobs.Items!.Count > 0)
                 {
                     problems.Add($"{s.Jobs.Items!.Count} storage job(s) running");
-                    progress.AddRange(s.Jobs.Items!.Select(j => $"{j.Name} {j.StateName} {j.Percent?.ToString() ?? "?"}%"));
+                    progress.AddRange(s.Jobs.Items!.Select(j => $"{j.Name} {j.StateName} {j.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}%"));
                 }
                 var bad = s.VirtualDisks.Items!.Where(v => !v.Ok).Select(v => $"{v.Name} {v.HealthName}").ToList();
                 if (bad.Count > 0)

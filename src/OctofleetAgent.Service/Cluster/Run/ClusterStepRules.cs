@@ -19,8 +19,12 @@ public static class ClusterStepRules
     public static readonly string[] AgentSteps =
     {
         RunSteps.Drain, RunSteps.MaintenanceOn, RunSteps.Restart, RunSteps.MaintenanceOff, RunSteps.Resume,
-        RunSteps.WaitHealthy, RunSteps.Failback, RunSteps.Rebalance,
+        RunSteps.WaitHealthy, RunSteps.UpdateCheck, RunSteps.Failback, RunSteps.Rebalance,
     };
+
+    /// <summary>The steps the agent runs in the background: they only read and wait (minutes, up to an hour) - meanwhile
+    /// the agent keeps polling, a stop (cluster_cancel) reaches them at once, read-only jobs run</summary>
+    public static readonly string[] Background = { RunSteps.WaitHealthy, RunSteps.UpdateCheck };
 
     /// <summary>The steps that change something and wait for an admin's click in a confirmed run</summary>
     public static readonly string[] Changing =
@@ -114,6 +118,9 @@ public static class ClusterStepRules
                 break;
             case RunSteps.WaitHealthy:
                 checks.Add(State("Up (resumed)", target.State == ClusterRunPlanner.NodeUp));
+                break;
+            case RunSteps.UpdateCheck:
+                checks.Add(State("Up (resumed, the cluster healthy)", target.State == ClusterRunPlanner.NodeUp));
                 break;
             case RunSteps.Failback:
                 checks.Add(State("Up", target.State == ClusterRunPlanner.NodeUp));
@@ -253,7 +260,7 @@ public static class ClusterStepRules
                     else
                     {
                         if (s.Jobs.Items!.Count > 0)
-                            problems.Add($"{s.Jobs.Items!.Count} storage job(s): " + string.Join(", ", s.Jobs.Items!.Select(j => $"{j.Name} {j.Percent?.ToString() ?? "?"}%")));
+                            problems.Add($"{s.Jobs.Items!.Count} storage job(s): " + string.Join(", ", s.Jobs.Items!.Select(j => $"{j.Name} {j.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}%")));
                         var bad = s.VirtualDisks.Items!.Where(v => !ClusterRunPlanner.VirtualDiskOk(v)).Select(v => $"{v.Name} {v.HealthName}").ToList();
                         if (bad.Count > 0)
                             problems.Add("virtual disks " + string.Join(", ", bad));
@@ -320,6 +327,15 @@ public static class ClusterStepRules
             RunSteps.MaintenanceOff => (L(storage ? maintenanceOff : null, resumeNo), L(storage ? maintenanceOff : null, resumeNow)),
             RunSteps.Resume => (L(resumeNo), L(resumeNow)),
             RunSteps.WaitHealthy => (L("# wait until no storage job runs and every virtual disk is Healthy, then:", resumeNow), L(resumeNow)),
+            // the update check failed: the roles stay where they are; check the node by hand, then move them back
+            RunSteps.UpdateCheck => (L(new[]
+            {
+                "# compare the build, the installed updates and a pending restart by hand:",
+                "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' | Select-Object CurrentBuildNumber, UBR",
+                "Get-HotFix | Sort-Object InstalledOn | Select-Object -Last 10 HotFixID, InstalledOn",
+                "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired'",
+                "# when all is right, move the roles back:",
+            }.Concat(back).ToArray()), L()),
             RunSteps.Failback => (L(back), L()),
             RunSteps.Rebalance => (L("# move each role to its first preferred owner:",
                 "Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<first preferred owner>' -MigrationType Live",

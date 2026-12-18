@@ -22,5 +22,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/CpuTime.cs" Link="CpuTime.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/ClusterActions.cs" Link="Steps/ClusterActions.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/ClusterStepExecutor.cs" Link="Steps/ClusterStepExecutor.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/UpdateCheck.cs" Link="Steps/UpdateCheck.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/ClusterBackgroundStep.cs" Link="Steps/ClusterBackgroundStep.cs" />
   </ItemGroup>
 </Project>

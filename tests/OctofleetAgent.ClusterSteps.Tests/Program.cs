@@ -399,7 +399,7 @@ var poller = File.ReadAllText(Path.Combine(repo, "src/OctofleetAgent.Service/Job
 Assert(poller.IndexOf("ExecuteClusterStepAsync(baseUrl, job, ct)", StringComparison.Ordinal) is > 0 and var at
     && at < poller.IndexOf("job.PreScript", StringComparison.Ordinal) && poller.Contains("RestartCaller.ClusterRun, _clusterRunLogger, out _, permit)"),
     "JobPoller: cluster_step before any pre/post script; its restart goes through the guard with the permit");
-Assert(poller.Split("await ReportClusterResultAsync(baseUrl, result, ct);").Length == 3,
+Assert(poller.Contains("await ReportClusterResultAsync(baseUrl, result, ct);") && poller.Contains("await ReportClusterResultAsync(baseUrl, result, reportCt ?? ct);"),
     "JobPoller: the results of cluster pretend and step jobs are sent again while the server is away");
 
 // === the server away (a restart, the live migration of its VM): the result is sent again, bounded ===
@@ -425,6 +425,128 @@ Assert(ClusterResultRetry.Again(429) && ClusterResultRetry.Again(408) && !Cluste
 
 var restartSource = File.ReadAllText(Path.Combine(repo, "src/OctofleetAgent.Service/SystemRestart.cs"));
 Assert(restartSource.Contains("if (RefusedOnCluster(caller, logger, permit) is { } refusal)"), "SystemRestart asks the guard with the permit right before the call");
+
+// === round 3: the update check after the restart (update_check) ===
+var upd = new FakeUpdates();
+UpdateState State(string? build, bool? pending, string[]? installed, string[]? pendingKbs, string? error = null) => new()
+{
+    Build = build, RestartPending = pending, RestartReasons = pending == true ? new() { "Windows Update: RebootRequired" } : new(),
+    Source = "WSUS https://wsus.example.test:8531",
+    InstalledKbs = installed == null ? null : new HashSet<string>(installed, StringComparer.OrdinalIgnoreCase),
+    PendingKbs = pendingKbs == null ? null : new HashSet<string>(pendingKbs, StringComparer.OrdinalIgnoreCase), ScanError = error, ScanSeconds = 42.5,
+};
+var req = new UpdateCheckRequest("20348.2849", new() { "KB5044281", "kb5044099" }, new() { "KB5044281", "KB5044099", "KB5044500" }, 1800);
+bool? Ok(List<RunCheck> checks, string id) => checks.Single(c => c.Id == id).Ok;
+var good = UpdateCheckRules.Checks(req, State("20348.2966", false, new[] { "KB5044281", "KB5044099" }, new string[0]));
+Assert(good.All(c => c.Ok != false) && good.Single(c => c.Id == "build_raised").Value == "20348.2849 -> 20348.2966",
+    "update check: raised build, every KB present, nothing pending, no restart pending - all ok; the build before -> after");
+Assert(Ok(UpdateCheckRules.Checks(req, State("20348.2849", false, new[] { "KB5044281", "KB5044099" }, new string[0])), "build_raised") == false,
+    "update check: the build not raised -> failed");
+Assert(Ok(UpdateCheckRules.Checks(req, State("20348.2966", false, null, new string[0])), "build_raised") == true
+    && Ok(UpdateCheckRules.Checks(req, State("20348.2966", false, null, new string[0])), "installed_present") == false,
+    "update check: the installed updates not read -> failed (unknown is never fine)");
+var missingKb = UpdateCheckRules.Checks(req, State("20348.2966", false, new[] { "KB5044281" }, new string[0]));
+Assert(Ok(missingKb, "installed_present") == false && missingKb.Single(c => c.Id == "installed_present").Value == "missing: KB5044099",
+    "update check: an installed KB missing -> failed, named");
+Assert(Ok(UpdateCheckRules.Checks(req, State("20348.2966", true, new[] { "KB5044281", "KB5044099" }, new string[0])), "restart_pending_now") == false
+    && Ok(UpdateCheckRules.Checks(req, State("20348.2966", null, new[] { "KB5044281", "KB5044099" }, new string[0])), "restart_pending_now") == false,
+    "update check: a restart still pending, or not read -> failed");
+var stillPending = UpdateCheckRules.Checks(req, State("20348.2966", false, new[] { "KB5044281", "KB5044099" }, new[] { "KB5044500" }));
+Assert(Ok(stillPending, "nothing_pending") == false && stillPending.Single(c => c.Id == "nothing_pending").Value == "still pending: KB5044500",
+    "update check: an approved update still pending -> failed");
+var scanError = UpdateCheckRules.Checks(req, State("20348.2966", false, new[] { "KB5044281", "KB5044099" }, null, "the Windows Update search did not finish within 1800 s"));
+Assert(Ok(scanError, "scan") == false && Ok(scanError, "nothing_pending") == false, "update check: a scan error (time limit) -> failed");
+var restartOnly = UpdateCheckRules.Checks(new UpdateCheckRequest("20348.2849", new(), new(), 600, true), State("20348.2849", false, new string[0], new string[0]));
+Assert(Ok(restartOnly, "build_raised") == null && restartOnly.All(c => c.Ok != false), "update check, restart only: the build is information, the rest ok");
+Assert(UpdateCheckRules.CompareBuild("20348.10", "20348.9") > 0 && UpdateCheckRules.CompareBuild("26100.1", "20348.9999") > 0
+    && UpdateCheckRules.CompareBuild("x", "20348.1") == null && UpdateCheckRules.Kb(" kb5044281 ") == "KB5044281" && UpdateCheckRules.Kb("5044281") == "KB5044281"
+    && UpdateCheckRules.Kb("KB50x") == null, "builds compared as numbers (2849 < 10000), KB IDs normalised");
+
+string CheckPayload(object? updateCheck) => JsonSerializer.Serialize(new { runId = "run-7", node = "S2N2", clusterId = FakeCluster.S2dId, step = RunSteps.UpdateCheck,
+    attempt = 1, timeoutSeconds = 1900, pollSeconds = 15, mode = "confirm", updateCheck });
+var uc = FakeCluster.ThreeNodeS2d();
+uc.Local = "S2N2";
+upd.State = State("20348.2966", false, new[] { "KB5044281", "KB5044099" }, new string[0]);
+var withUpdates = new ClusterStepExecutor(uc, uc, _ => null, (p, _) => clock += p, () => clock, (l, line) => logs.Add($"[{l}] {line}")) { Updates = upd };
+var ucPayload = new { buildBefore = "20348.2849", installed = new[] { "KB5044281", "KB5044099" }, approved = new[] { "KB5044281" }, scanSeconds = 1800 };
+var ucDone = withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
+Assert(ucDone.Result == StepResults.Done && upd.LastLimit == TimeSpan.FromSeconds(1800) && uc.Commands.Count == 0
+    && ucDone.UpdateValues![0] == "build: 20348.2849 -> 20348.2966" && ucDone.Checks.Any(c => c.Id == "others_up") && ucDone.Checks.Any(c => c.Id == "build_raised"),
+    "update_check step: the scan within its limit, no command run, the values before -> after, done");
+upd.State = State("20348.2849", false, new[] { "KB5044281", "KB5044099" }, new string[0]);
+var ucFail = withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
+Assert(ucFail.Result == StepResults.Failed && ucFail.Reason.Contains("the roles are not moved back")
+    && ucFail.ManualContinue.Any(l => l.Contains("CurrentBuildNumber, UBR")) && ucFail.ManualRollback.All(l => l.StartsWith("Get-")),
+    "update_check: the build not raised fails the step - the roles stay, the manual commands to check and move them back");
+var noReader = Executor(uc).Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
+var noRequest = withUpdates.Run(CheckPayload(null), "0.12.3.0", CancellationToken.None);
+Assert(noReader.Result == StepResults.Refused && noRequest.Result == StepResults.Refused, "update_check without a reader or without the server's values: refused");
+uc.Node("S2N2").State = 2;
+var ucPaused = withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
+Assert(ucPaused.Result == StepResults.Refused && upd.Scans == 2, "update_check: the node not Up -> refused before any scan");
+uc.Node("S2N2").State = 0;
+
+// the confirmed run's check before the drain: nothing to install and no restart pending -> not touched; unknown -> stop
+var calmSnap = uc.Read().Snapshot! with { Local = new NodeLocalReport { RestartPending = false } };
+var untouchedReport = ClusterRunPlanner.Evaluate(calmSnap, new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
+Assert(untouchedReport.Untouched == true && untouchedReport.StopStep == null && untouchedReport.Steps.All(s => s.Decision == RunDecisions.Skip)
+    && untouchedReport.Steps[0].Reason.StartsWith("nothing to install and no restart pending"), "before the drain: nothing to do -> every step skipped, not touched");
+var unknownPending = ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = new NodeLocalReport() },
+    new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
+Assert(unknownPending.StopStep == RunSteps.Drain && unknownPending.Untouched == null && unknownPending.Steps[0].Checks.Any(c => c.Id == "restart_pending" && c.Ok == false),
+    "before the drain: nothing to install and a pending restart not read -> the drain would stop");
+var restartOnlyPlan = ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = new NodeLocalReport { RestartPending = true } },
+    new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
+Assert(restartOnlyPlan.Untouched == null && restartOnlyPlan.Steps[0].Decision == RunDecisions.WouldDo, "before the drain: a restart pending -> the node goes through (restart only)");
+Assert(ClusterStepRules.AgentSteps.Contains(RunSteps.UpdateCheck) && !ClusterStepRules.Changing.Contains(RunSteps.UpdateCheck),
+    "update_check is the agent's, and needs no click (it changes nothing)");
+
+// === round 3: a step in the background - the stop reaches it within one poll ===
+var bg = new ClusterBackgroundStep();
+var neverHealthy = FakeCluster.ThreeNodeS2d();
+neverHealthy.Local = "S2N2";
+neverHealthy.StartRepair(1000000);
+var realClock = new ClusterStepExecutor(neverHealthy, neverHealthy, _ => null, (pause, token) => token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(50)),
+    () => DateTimeOffset.UtcNow, (l, line) => logs.Add($"[{l}] {line}")) { CancelledBecause = () => bg.CancelReason("run-7") };
+StepResult? bgResult = null;
+var waitPayload = Payload("S2N2", RunSteps.WaitHealthy, timeout: 3600);
+Assert(ClusterBackgroundStep.RunsInBackground(waitPayload) && ClusterBackgroundStep.RunsInBackground(CheckPayload(ucPayload))
+    && !ClusterBackgroundStep.RunsInBackground(Payload("S2N2", RunSteps.Drain)) && !ClusterBackgroundStep.RunsInBackground("{broken"),
+    "wait_healthy and update_check run in the background, the changing steps do not");
+var startedBg = bg.TryStart("run-7", "S2N2", RunSteps.WaitHealthy, "i-1", DateTimeOffset.UtcNow, CancellationToken.None,
+    token => { bgResult = realClock.Run(waitPayload, "0.12.3.0", token); return Task.CompletedTask; }, out _);
+Thread.Sleep(200);
+Assert(startedBg && bg.Busy!.StartsWith("run run-7: wait_healthy of S2N2 since ") && bg.Holds("powershell") && bg.Holds("patch_install") && bg.Holds("reboot")
+    && bg.Holds(null) && !bg.Holds("inventory") && !bg.Holds("patch_scan") && !bg.Holds("cluster_pretend") && !bg.Holds(ClusterBackgroundStep.CancelCommandType),
+    "while it waits: jobs that change the node are held, read-only ones and the cancel are not");
+Assert(!bg.TryStart("run-8", "S2N1", RunSteps.WaitHealthy, "i-2", DateTimeOffset.UtcNow, CancellationToken.None, _ => Task.CompletedTask, out var busyNow)
+    && busyNow == "run run-7: wait_healthy of S2N2", "a second background step is refused");
+Assert(!bg.Cancel("run-8", "x").Cancelled, "a cancel for another run cancels nothing");
+var stopWatch = Stopwatch.StartNew();
+var cancel = bg.Cancel("run-7", "the run was stopped");
+var ended = bg.Current.Wait(TimeSpan.FromSeconds(5));
+stopWatch.Stop();
+Assert(cancel.Cancelled && ended && stopWatch.ElapsedMilliseconds < 2000 && bgResult?.Result == StepResults.Cancelled
+    && bgResult.Reason == "cancelled by the run's stop (the run was stopped); the node is left as it is" && bgResult.ManualContinue.Count > 0,
+    $"the stop (cluster_cancel) ends the wait at once ({stopWatch.ElapsedMilliseconds} ms, {bgResult?.Result}: {bgResult?.Reason}): cancelled, the node left as it is, the manual commands");
+Assert(bg.Busy == null && !bg.Holds("powershell") && !bg.Cancel("run-7", "again").Cancelled, "after it: nothing held, nothing left to cancel");
+
+// === round 3: values in InvariantCulture, whatever the machine's language (fi-FI writes times as 09.00.00) ===
+var culture = System.Globalization.CultureInfo.CurrentCulture;
+System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("fi-FI");
+try
+{
+    var fiCluster = FakeCluster.ThreeNodeS2d();
+    var fi = RunStep(fiCluster, "S2N2", RunSteps.Drain);
+    Assert(fi.Log.Count > 0 && System.Text.RegularExpressions.Regex.IsMatch(fi.Log[0], @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z ")
+        && System.Text.RegularExpressions.Regex.IsMatch(fi.After!.ReadAt, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        && UpdateCheckRules.Values(req, State("20348.2966", false, new string[0], new string[0]))[3].EndsWith("42.5 s"),
+        "fi-FI: log times, read-at and the scan seconds in InvariantCulture");
+}
+finally
+{
+    System.Globalization.CultureInfo.CurrentCulture = culture;
+}
 
 // === cost ===
 var big = new FakeCluster { Nodes = Enumerable.Range(1, 16).Select(i => new FakeCluster.N { Name = $"BN{i}", Disks = 26 }).ToList() };

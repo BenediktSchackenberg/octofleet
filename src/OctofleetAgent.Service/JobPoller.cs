@@ -18,6 +18,10 @@ public class JobPoller : BackgroundService
     private readonly ILogger _patchInstallLogger;
     // Cluster runs (pretend) log to Cluster.log: every check, value, decision (LogComponents.Cluster)
     private readonly ILogger _clusterRunLogger;
+    // a cluster step that only reads and waits (wait_healthy, update_check) runs in the background: the poller stays live
+    private readonly Cluster.Steps.ClusterBackgroundStep _background = new();
+    // jobs that change the node, held while that step runs: they run after it ended (the server holds them too)
+    private readonly Queue<PendingJob> _held = new();
     private readonly ServiceConfig _config;
     private readonly HttpClient _httpClient;
     private readonly ConnectionProblems _problems;
@@ -96,6 +100,10 @@ public class JobPoller : BackgroundService
                     continue;
                 }
 
+                // jobs held during a background cluster step: now that it ended, in the order they came
+                while (_background.Busy == null && _held.Count > 0 && !stoppingToken.IsCancellationRequested)
+                    await ExecuteJobAsync(baseUrl, _held.Dequeue(), stoppingToken);
+
                 // Poll for pending jobs
                 var pendingJobs = await GetPendingJobsAsync(baseUrl, nodeId, stoppingToken);
                 
@@ -109,6 +117,14 @@ public class JobPoller : BackgroundService
                     foreach (var job in pendingJobs)
                     {
                         if (stoppingToken.IsCancellationRequested) break;
+                        if (_background.Holds(job.CommandType) && _held.All(h => h.InstanceId != job.InstanceId))
+                        {
+                            // the node is in a cluster run: a job that changes it waits until the step ended
+                            _held.Enqueue(job);
+                            _logger.LogInformation("Job {InstanceId} ({JobName}, {Type}) held: the node is in a cluster run ({Busy}); it runs after that step",
+                                job.InstanceId, job.JobName, job.CommandType, _background.Busy);
+                            continue;
+                        }
                         await ExecuteJobAsync(baseUrl, job, stoppingToken);
                     }
                 }
@@ -192,10 +208,20 @@ public class JobPoller : BackgroundService
             await ExecuteClusterPretendAsync(baseUrl, job, ct);
             return;
         }
-        // a changing step of a confirmed or automatic cluster run: its own path too (no pre/post script, no script runner)
+        // a changing step of a confirmed or automatic cluster run: its own path too (no pre/post script, no script runner);
+        // wait_healthy and update_check only read and wait - in the background, the poller stays live
         if (job.CommandType == Cluster.Steps.ClusterStepExecutor.CommandType)
         {
-            await ExecuteClusterStepAsync(baseUrl, job, ct);
+            if (Cluster.Steps.ClusterBackgroundStep.RunsInBackground(job.CommandPayload))
+                await StartBackgroundClusterStepAsync(baseUrl, job, ct);
+            else
+                await ExecuteClusterStepAsync(baseUrl, job, ct);
+            return;
+        }
+        // the stop of a cluster run: cancels its step in the background at once
+        if (job.CommandType == Cluster.Steps.ClusterBackgroundStep.CancelCommandType)
+        {
+            await ExecuteClusterCancelAsync(baseUrl, job, ct);
             return;
         }
 
@@ -312,7 +338,54 @@ public class JobPoller : BackgroundService
         await ReportClusterResultAsync(baseUrl, result, ct);
     }
 
-    private async Task ExecuteClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    private async Task StartBackgroundClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var request = Cluster.Steps.ClusterStepExecutor.Parse(job.CommandPayload ?? "", out _);
+        var runId = request?.RunId ?? Cluster.Steps.ClusterBackgroundStep.RunIdOf(job.CommandPayload) ?? "-";
+        var started = _background.TryStart(runId, request?.Node ?? "-", request?.Step ?? "-", job.InstanceId, DateTimeOffset.UtcNow, ct,
+            async token =>
+            {
+                try
+                {
+                    await ExecuteClusterStepAsync(baseUrl, job, token, () => _background.CancelReason(runId), ct);
+                }
+                catch (Exception ex)
+                {
+                    // never lost silently: the step runner does not throw; sending may fail when the agent stops
+                    _clusterRunLogger.LogWarning("Cluster run {RunId}: background step job {InstanceId} ended with {Error}", runId, job.InstanceId, ex.Message);
+                }
+            }, out var busy);
+        if (started)
+        {
+            _logger.LogInformation("Cluster run {RunId}: step job {InstanceId} runs in the background; the poller stays live", runId, job.InstanceId);
+            return;
+        }
+        // one at a time (the server never sends two): refused, nothing done
+        var refused = new Cluster.Run.StepResult { RunId = runId, Result = Cluster.Run.StepResults.Refused,
+            Reason = $"another cluster step runs in the background ({busy}); nothing was done" };
+        await ReportClusterResultAsync(baseUrl, new JobResult
+        {
+            InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow, ExitCode = 1, Success = false,
+            Stdout = JsonSerializer.Serialize(refused, JsonOptions), Stderr = refused.Reason,
+        }, ct);
+    }
+
+    private async Task ExecuteClusterCancelAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var runId = Cluster.Steps.ClusterBackgroundStep.RunIdOf(job.CommandPayload);
+        var (cancelled, message) = _background.Cancel(runId, "the run was stopped");
+        _clusterRunLogger.LogInformation("Cluster run {RunId}: stop - {Message}", runId ?? "-", message);
+        await ReportClusterResultAsync(baseUrl, new JobResult
+        {
+            InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow, ExitCode = 0, Success = true,
+            Stdout = (cancelled ? "cancelled: " : "nothing cancelled: ") + message, Stderr = "",
+        }, ct);
+    }
+
+    /// <param name="reportCt">the token of the result's sending: a background step is cancelled by its own token, its
+    /// result must still reach the server (the agent's stopping token)</param>
+    private async Task ExecuteClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct, Func<string?>? cancelledBecause = null,
+        CancellationToken? reportCt = null)
     {
         var result = new JobResult { InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow };
         void Log(string level, string line)
@@ -329,7 +402,11 @@ public class JobPoller : BackgroundService
                 return restart.Ok ? null : restart.ToString();
             },
             (pause, token) => token.WaitHandle.WaitOne(pause),
-            () => DateTimeOffset.UtcNow, Log);
+            () => DateTimeOffset.UtcNow, Log)
+        {
+            Updates = new Cluster.Steps.WindowsUpdateState(),
+            CancelledBecause = cancelledBecause,
+        };
         var step = await Task.Run(() => executor.Run(job.CommandPayload ?? "", AgentVersion.Running, ct), CancellationToken.None);
         result.Stdout = JsonSerializer.Serialize(step, JsonOptions);
         result.Stderr = step.Result is "done" or "skipped" ? "" : step.Reason;
@@ -338,7 +415,7 @@ public class JobPoller : BackgroundService
         result.CompletedAt = DateTime.UtcNow;
         _logger.LogInformation("Cluster run {RunId}: step {Step} on {Node} (job {InstanceId}): {Result} - {Reason}",
             step.RunId, step.Step, step.Node, job.InstanceId, step.Result, step.Reason);
-        await ReportClusterResultAsync(baseUrl, result, ct);
+        await ReportClusterResultAsync(baseUrl, result, reportCt ?? ct);
     }
 
     // E3-08: Helper for executing inline script content

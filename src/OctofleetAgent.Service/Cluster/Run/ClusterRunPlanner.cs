@@ -89,9 +89,18 @@ public static class ClusterRunPlanner
         (report.ManualContinue, report.ManualRollback) = ClusterStepRules.Manual(r.From!, r.Node, s.S2d, r.Drained);
         var all = new List<RunStepReport>
         {
-            Drain(s, r.Node), MaintenanceOn(s, r), Install(r.Node, r.Updates), Restart(s, r.Node), MaintenanceOff(s, r.Node),
-            Resume(r.Node), WaitHealthy(s, r), Failback(s, r.Node, r.Drained, r.Next), Rebalance(s, r.Node, r.Last),
+            Drain(s, r.Node), MaintenanceOn(s, r), Install(r.Node, r.Updates, s.Local), Restart(s, r.Node), MaintenanceOff(s, r.Node),
+            Resume(r.Node), WaitHealthy(s, r), UpdateCheck(r.Node, r.Updates, s.Local), Failback(s, r.Node, r.Drained, r.Next),
+            Rebalance(s, r.Node, r.Last),
         };
+        // before the drain: a node with nothing to install and no restart pending is not touched - every step skipped
+        if (r.From == RunSteps.Drain && Untouched(r.Updates, s.Local) is { } untouched)
+        {
+            report.Untouched = true;
+            foreach (var listed in all.Where(x => x.Step != RunSteps.Rebalance))
+                report.Steps.Add(Bounded(listed) with { Action = NotTouchedAction, Decision = RunDecisions.Skip, Reason = untouched, Command = null });
+            return report;
+        }
         var start = all.FindIndex(x => x.Step == r.From);
         if (start < 0)
         {
@@ -101,7 +110,19 @@ public static class ClusterRunPlanner
         for (var i = start; i < all.Count; i++)
         {
             var step = Bounded(all[i]);
-            if (i == start && step.Step != RunSteps.Install)
+            // before the drain: nothing to install and a pending restart not read - unknown is never "nothing to do"
+            if (i == start && step.Step == RunSteps.Drain && r.Updates is { Count: 0 } && s.Local?.RestartPending == null)
+            {
+                var unknown = new RunCheck("restart_pending", "Whether a restart is pending is known", "registry RebootRequired (Windows Update), RebootPending (CBS)",
+                    "not read", "read (unknown is never \"nothing to do\")", false);
+                step = step with
+                {
+                    Checks = step.Checks.Append(unknown).ToList(),
+                    Decision = RunDecisions.WouldStop,
+                    Reason = "nothing to install and whether a restart is pending was not read: the node is not drained",
+                };
+            }
+            else if (i == start && step.Step != RunSteps.Install)
             {
                 var pre = ClusterStepRules.Preconditions(step.Step, s, r.Node, r.ClusterId, localName, r.Drained);
                 var command = ClusterStepRules.Command(step.Step, s, r.Node, out var skip, r.Drained);

@@ -188,7 +188,17 @@ public sealed record QueryCostReport(string Query, int Rows, long Ms, double? Cp
 /// <param name="Roles">failback: the roles the drain moved from the node (from the drain's result, kept by the server)</param>
 /// <param name="HealthWait">wait_healthy: the minimum wait, the healthy reads in a row, their interval, when a repair is stuck</param>
 public sealed record StepRequest(string RunId, string Node, string? ClusterId, string Step, int Attempt, int TimeoutSeconds,
-    int PollSeconds = 15, string Mode = "confirm", List<DrainedRole>? Roles = null, HealthWaitSettings? HealthWait = null);
+    int PollSeconds = 15, string Mode = "confirm", List<DrainedRole>? Roles = null, HealthWaitSettings? HealthWait = null,
+    UpdateCheckRequest? UpdateCheck = null);
+
+/// <summary>update_check: what the server knows about the node's turn - its build before the run (the drain's check),
+/// the KB IDs the install step installed, the KB IDs approved for it (none may still be pending), the scan's time limit;
+/// RestartOnly: nothing was installed, the node restarted because a restart was pending</summary>
+public sealed record UpdateCheckRequest(string? BuildBefore, List<string> Installed, List<string> Approved, int ScanSeconds,
+    bool RestartOnly = false)
+{
+    public const int MaxKbs = 200;
+}
 
 /// <summary>A role a drain moved from the node, with its state before the drain: failback moves exactly these back</summary>
 public sealed record DrainedRole(string Name, int Type, bool Core, int? State)
@@ -241,6 +251,12 @@ public sealed class StepResult
     public List<DrainedRole>? Drained { get; set; }
     /// <summary>wait_healthy: each read with its value (time, healthy or the problems, the repair's progress)</summary>
     public List<string>? Reads { get; set; }
+    /// <summary>wait_healthy and update_check: the node's own values at the end (registry: Windows' build, whether a
+    /// restart is pending); null when not read</summary>
+    public string? Build { get; set; }
+    public bool? RestartPending { get; set; }
+    /// <summary>update_check: each value before -> after (build, updates, the pending restart, the scan)</summary>
+    public List<string>? UpdateValues { get; set; }
     /// <summary>The end state the step waited for, and the value at the end</summary>
     public string? DoneValue { get; set; }
     public StateSummary? Before { get; set; }
@@ -257,5 +273,7 @@ public sealed class StepResult
 
 public static class StepResults
 {
-    public const string Done = "done", Skipped = "skipped", Refused = "refused", Failed = "failed";
+    /// <summary>cancelled: a step that runs in the background (wait_healthy, update_check) was cancelled - by the run's
+    /// stop (a cluster_cancel job) or because the agent stops; the node is left as it is</summary>
+    public const string Done = "done", Skipped = "skipped", Refused = "refused", Failed = "failed", Cancelled = "cancelled";
 }

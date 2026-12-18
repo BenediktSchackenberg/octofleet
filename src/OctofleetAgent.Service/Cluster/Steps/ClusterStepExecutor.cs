@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using OctofleetAgent.Service.Cluster.Run;
 
@@ -29,6 +30,12 @@ public sealed class ClusterStepExecutor
     private readonly Action<TimeSpan, CancellationToken> _sleep;
     private readonly Func<DateTimeOffset> _now;
     private readonly Action<string, string> _log;
+
+    /// <summary>update_check (and the values at the end of wait_healthy): the node's build, pending restart and its
+    /// Windows Update scan; null: update_check is refused (not readable here)</summary>
+    public IUpdateStateReader? Updates { get; init; }
+    /// <summary>Why a cancelled step was cancelled (the run's stop); null: the agent stops</summary>
+    public Func<string?>? CancelledBecause { get; init; }
 
     /// <param name="restart">restarts with the permit; null when initiated, else why not (the guard's refusal, an error)</param>
     public ClusterStepExecutor(IClusterReader reader, IClusterActions actions, Func<ClusterRestartPermit, string?> restart,
@@ -76,8 +83,21 @@ public sealed class ClusterStepExecutor
                 wait = new HealthWaitSettings(H("minWaitSeconds", d.MinWaitSeconds, 0, 3600), H("healthyReads", d.HealthyReads, 1, 20),
                     H("readIntervalSeconds", d.ReadIntervalSeconds, 5, 600), H("stuckMinutes", d.StuckMinutes, 1, 600));
             }
+            UpdateCheckRequest? check = null;
+            if (root.TryGetProperty("updateCheck", out var uc) && uc.ValueKind == JsonValueKind.Object)
+            {
+                List<string> Kbs(string name) => uc.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array
+                    ? a.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!.Trim())
+                        .Where(k => k.Length is > 0 and <= 40).Distinct(StringComparer.OrdinalIgnoreCase).Take(UpdateCheckRequest.MaxKbs).ToList()
+                    : new List<string>();
+                check = new UpdateCheckRequest(
+                    uc.TryGetProperty("buildBefore", out var bb) && bb.ValueKind == JsonValueKind.String ? bb.GetString() : null,
+                    Kbs("installed"), Kbs("approved"),
+                    uc.TryGetProperty("scanSeconds", out var ss) && ss.ValueKind == JsonValueKind.Number && ss.TryGetInt32(out var sec) ? Math.Clamp(sec, 30, 6 * 3600) : 1800,
+                    uc.TryGetProperty("restartOnly", out var ro) && ro.ValueKind == JsonValueKind.True);
+            }
             return new StepRequest(runId, node.Trim(), Str("clusterId"), step, Int("attempt", 1, 1, 10),
-                Int("timeoutSeconds", 600, 10, 24 * 3600), Int("pollSeconds", 15, 1, 300), mode, roles, wait);
+                Int("timeoutSeconds", 600, 10, 24 * 3600), Int("pollSeconds", 15, 1, 300), mode, roles, wait, check);
         }
         catch (JsonException ex)
         {
@@ -94,7 +114,7 @@ public sealed class ClusterStepExecutor
         void Log(string level, string line)
         {
             if (result.Log.Count < MaxLogLines)
-                result.Log.Add($"{_now():yyyy-MM-ddTHH:mm:ss.fffZ} [{level}] {line}");
+                result.Log.Add(_now().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) + $" [{level}] {line}");
             _log(level, line);
         }
         var request = Parse(payload, out var error);
@@ -116,8 +136,11 @@ public sealed class ClusterStepExecutor
         }
         catch (OperationCanceledException)
         {
-            result.Result = StepResults.Failed;
-            result.Reason = "the job was cancelled (agent stopping); the node is left as it is";
+            // the run's stop (a cluster_cancel job) or the agent stopping: never undone, the node is left as it is
+            var because = CancelledBecause?.Invoke();
+            result.Result = StepResults.Cancelled;
+            result.Reason = (because != null ? $"cancelled by the run's stop ({because})" : "cancelled: the agent is stopping") +
+                            "; the node is left as it is";
             Log("warn", $"{tag}: {result.Reason}");
         }
         catch (Exception ex)
@@ -126,7 +149,7 @@ public sealed class ClusterStepExecutor
             result.Reason = $"unexpected error: {ex.GetType().Name}: {ex.Message}; the node is left as it is";
             Log("error", $"{tag}: {result.Reason}");
         }
-        if (result.Result is StepResults.Failed or StepResults.Refused)
+        if (result.Result is StepResults.Failed or StepResults.Refused or StepResults.Cancelled)
         {
             var (go, back) = ClusterStepRules.Manual(request.Step, request.Node, _lastS2d, request.Roles);
             result.ManualContinue = go;
@@ -219,6 +242,12 @@ public sealed class ClusterStepExecutor
         if (r.Step == RunSteps.WaitHealthy)
         {
             WaitHealthy(r, result, tag, deadline, ct);
+            Local(result, tag);
+            return;
+        }
+        if (r.Step == RunSteps.UpdateCheck)
+        {
+            UpdateCheck(r, result, tag, ct);
             return;
         }
         var command = ClusterStepRules.Command(r.Step, s, r.Node, out var skip, r.Roles);
@@ -312,7 +341,7 @@ public sealed class ClusterStepExecutor
             result.CpuMs += read.CpuMs;
             var now = _now();
             var (state, value) = watch.Observe(read.Snapshot, now);
-            var line = $"{now:HH:mm:ss} {state switch { HealthState.Healthy => "healthy", HealthState.Failed => "FAILED", _ => "waiting" }}: " +
+            var line = $"{now.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)} {state switch { HealthState.Healthy => "healthy", HealthState.Failed => "FAILED", _ => "waiting" }}: " +
                        (read.Snapshot == null ? $"read failed ({read.Error})" : value);
             if (result.Reads.Count < MaxLogLines)
                 result.Reads.Add(line);
@@ -336,7 +365,7 @@ public sealed class ClusterStepExecutor
             if (now >= deadline)
             {
                 result.Result = StepResults.Failed;
-                result.Reason = $"the cluster was not healthy within {r.TimeoutSeconds / 60} min: {value}; the node is left as it is";
+                result.Reason = string.Create(CultureInfo.InvariantCulture, $"the cluster was not healthy within {r.TimeoutSeconds / 60} min: {value}; the node is left as it is");
                 After(r, result, tag);
                 return;
             }
@@ -344,6 +373,64 @@ public sealed class ClusterStepExecutor
             var left = deadline - now;
             _sleep(left < pause ? (left > TimeSpan.Zero ? left : TimeSpan.Zero) : pause, ct);
         }
+    }
+
+    /// <summary>The node's own values at the end of wait_healthy (build, pending restart): a staged run checks with them
+    /// that every node that installed has its restart pending - and none restarted by itself. Never fails the step.</summary>
+    private void Local(StepResult result, string tag)
+    {
+        if (Updates == null)
+            return;
+        try
+        {
+            var local = Updates.ReadLocal();
+            result.Build = local.Build;
+            result.RestartPending = local.RestartPending;
+            _log("info", $"{tag}: build {local.Build ?? "not read"}, restart pending {local.RestartPending switch { true => "yes", false => "no", null => "not read" }}");
+        }
+        catch (Exception ex)
+        {
+            _log("warn", $"{tag}: the node's build and pending restart were not read: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>update_check: a Windows Update scan from the node's own source within its time limit, then the checks
+    /// (UpdateCheckRules). A failed one fails the step: the run stops before the roles move back.</summary>
+    private void UpdateCheck(StepRequest r, StepResult result, string tag, CancellationToken ct)
+    {
+        if (Updates == null || r.UpdateCheck == null)
+        {
+            result.Result = StepResults.Refused;
+            result.Reason = Updates == null ? "the update check cannot read Windows Update on this machine; nothing was done"
+                : "the job carries no update check (what was installed, the build before); nothing was done";
+            return;
+        }
+        _log("info", string.Create(CultureInfo.InvariantCulture,
+            $"{tag}: Windows Update scan (at most {r.UpdateCheck.ScanSeconds} s), build before {r.UpdateCheck.BuildBefore ?? "not read"}, installed by the run: {(r.UpdateCheck.Installed.Count == 0 ? "none" : string.Join(", ", r.UpdateCheck.Installed))}"));
+        var state = Updates.Scan(TimeSpan.FromSeconds(r.UpdateCheck.ScanSeconds), ct);
+        ct.ThrowIfCancellationRequested();
+        result.Build = state.Build;
+        result.RestartPending = state.RestartPending;
+        result.UpdateValues = UpdateCheckRules.Values(r.UpdateCheck, state);
+        foreach (var value in result.UpdateValues)
+            _log("info", $"{tag}: {value}");
+        var checks = UpdateCheckRules.Checks(r.UpdateCheck, state);
+        result.Checks.AddRange(checks);
+        foreach (var check in checks)
+            _log(check.Ok == false ? "warn" : "info", $"{tag}: check {check.Id} = {check.Value} (expected {check.Expected}) -> " +
+                (check.Ok switch { true => "ok", false => "FAILED", null => "info" }));
+        var failed = checks.FirstOrDefault(c => c.Ok == false);
+        result.DoneValue = string.Join("; ", result.UpdateValues);
+        if (failed != null)
+        {
+            result.Result = StepResults.Failed;
+            result.Reason = $"{failed.Label}: {failed.Value} (expected {failed.Expected}); the roles are not moved back, the node is left as it is";
+            return;
+        }
+        result.Result = StepResults.Done;
+        result.Reason = r.UpdateCheck.Installed.Count == 0 ? $"no restart pending, nothing approved pending (build {state.Build ?? "-"})"
+            : $"build {r.UpdateCheck.BuildBefore} -> {state.Build}, every installed update present, nothing approved pending, no restart pending";
+        result.After = result.Before;
     }
 
     private void After(StepRequest r, StepResult result, string tag)
@@ -363,12 +450,12 @@ public sealed class ClusterStepExecutor
         var own = s.Disks?.Ok == true ? s.Disks.Items!.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node)) : null;
         var storage = s.S2d != true ? "no S2D"
             : $"virtual disks {(s.VirtualDisks?.Ok == true ? $"{s.VirtualDisks.Items!.Count(ClusterRunPlanner.VirtualDiskOk)} of {s.VirtualDisks.Items!.Count} Healthy/OK" : "not read")}, " +
-              $"storage jobs {(s.Jobs?.Ok == true ? s.Jobs.Items!.Count.ToString() : "not read")}, " +
-              $"disks in maintenance {(s.Disks?.Ok == true ? s.Disks.Items!.Sum(g => g.Maintenance).ToString() : "not read")}";
+              $"storage jobs {(s.Jobs?.Ok == true ? s.Jobs.Items!.Count.ToString(CultureInfo.InvariantCulture) : "not read")}, " +
+              $"disks in maintenance {(s.Disks?.Ok == true ? s.Disks.Items!.Sum(g => g.Maintenance).ToString(CultureInfo.InvariantCulture) : "not read")}";
         return new StateSummary(nodes,
             roles == null ? "not read" : roles.Count == 0 ? "none" : string.Join(", ", roles.Take(ClusterRunPlanner.MaxListed)) + (roles.Count > ClusterRunPlanner.MaxListed ? $" and {roles.Count - ClusterRunPlanner.MaxListed} more" : ""),
             s.S2d != true ? "-" : own == null ? "unknown" : $"{own.Maintenance} of {own.Total} In Maintenance Mode",
-            storage, DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"));
+            storage, DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
     }
 
     private static string Describe(StateSummary s) => $"nodes: {s.Nodes}; roles on the node: {s.RolesOnTarget}; its disks: {s.TargetDisks}; storage: {s.Storage}";
