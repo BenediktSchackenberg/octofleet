@@ -49,12 +49,14 @@ public static class ClusterRunPlanner
         };
         // a node with nothing to install and no restart pending is not touched at all (only its checks are read)
         var untouched = Untouched(request.Updates, snapshot.Local);
+        if (untouched != null)
+            report.Untouched = true;
         foreach (var listed in steps)
         {
             var step = Bounded(listed);
             if (untouched != null && step.Step != RunSteps.Precheck && step.Step != RunSteps.Rebalance && report.StopStep == null)
             {
-                report.Steps.Add(step with { Decision = RunDecisions.Skip, Reason = untouched, Command = null });
+                report.Steps.Add(step with { Action = NotTouchedAction, Decision = RunDecisions.Skip, Reason = untouched, Command = null });
                 continue;
             }
             if (report.StopStep != null)
@@ -201,10 +203,11 @@ public static class ClusterRunPlanner
         checks.Add(new RunCheck("node_memory", "This node's VMs and memory were read (for the capacity check)",
             "Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem",
             local == null ? "not read"
+                : local.HyperV == false ? "no Hyper-V: memory not needed for moves"
                 : vms == null ? $"VMs not read: {local.VmsError}"
                 : local.FreeMb == null ? $"memory not read: {local.MemoryError}"
                 : $"{vms.Count} VM(s), {vms.Count(v => v.Running)} running, needing {Gb(vms.Sum(v => v.NeededMb ?? 0))}; {Gb(local.FreeMb ?? 0)} of {Gb(local.TotalMb ?? 0)} free",
-            "read", local?.FreeMb != null && vms != null && vms.All(v => v.NeededMb != null)));
+            "read", local?.HyperV == false || (local?.FreeMb != null && vms != null && vms.All(v => v.NeededMb != null))));
     }
 
     private static void StorageChecks(ClusterSnapshot s, string node, List<RunCheck> checks)
@@ -357,6 +360,9 @@ public static class ClusterRunPlanner
 
     /// <summary>Why the node is not touched at all (null: it is): nothing to install and no restart pending. Unknown
     /// (no list from the server, or a pending restart not read) is never "nothing": the install step says so.</summary>
+    /// <summary>The line of every step of a node that is not touched (its planned action would read as if it ran)</summary>
+    public const string NotTouchedAction = "skipped - not touched";
+
     public static string? Untouched(List<string>? updates, NodeLocalReport? local) =>
         updates is { Count: 0 } && local?.RestartPending == false
             ? "nothing to install and no restart pending: not touched (no drain, no restart)"

@@ -77,11 +77,15 @@ export interface RunCheck { id: string; label: string; reads: string; value: str
 export interface RunStep {
   step: string; attempt?: number; at?: string;
   action?: string; command?: string | null; checks?: RunCheck[]; decision?: string; reason?: string; details?: string[] | null;
+  /** the node is not touched (nothing to install, no restart pending): the step is skipped */
+  untouched?: boolean | null;
 }
 
 export interface NodeReport {
   at: string; result: string; message: string; durationMs: number | null;
   detail: { readAt?: string; readMs?: number; planMs?: number; cpuMs?: number; partMs?: Record<string, number>;
+            /** the agent's CPU time as shown ("<16 ms" below one Windows clock tick); untouched: not touched at all */
+            cpuText?: string; untouched?: boolean | null;
             agentVersion?: string | null; stopStep?: string | null; stopReason?: string | null };
 }
 

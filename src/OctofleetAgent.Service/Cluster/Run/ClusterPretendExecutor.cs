@@ -117,7 +117,7 @@ public static class ClusterPretendExecutor
             return report;
         }
         report.PartMs = read.Snapshot.PartMs;
-        Log("info", $"{tag}: cluster {read.Snapshot.Name ?? "-"} read in {read.ReadMs} ms (agent CPU {read.CpuMs} ms): " +
+        Log("info", $"{tag}: cluster {read.Snapshot.Name ?? "-"} read in {read.ReadMs} ms (agent CPU {CpuTime.Text(read.CpuMs)}): " +
             string.Join(", ", read.Snapshot.PartMs.Select(p => $"{p.Key} {p.Value} ms")));
 
         var watch = Stopwatch.StartNew();

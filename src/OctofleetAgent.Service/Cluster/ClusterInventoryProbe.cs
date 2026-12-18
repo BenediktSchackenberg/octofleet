@@ -125,8 +125,8 @@ public static class ClusterInventoryProbe
         var report = ClusterInventory.Build(input);
         var cpuMs = (Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds;
         var failed = report.Parts.Where(p => !p.Value.Ok).Select(p => $"{p.Key}: {p.Value.Error}").ToList();
-        Log.Information("Failover cluster inventory read in {Ms} ms (agent CPU {Cpu:0} ms): {Parts}{Failed}",
-            watch.ElapsedMilliseconds, cpuMs, string.Join(", ", report.Parts.Select(p => $"{p.Key} {p.Value.Ms} ms")),
+        Log.Information("Failover cluster inventory read in {Ms} ms (agent CPU {Cpu}): {Parts}{Failed}",
+            watch.ElapsedMilliseconds, CpuTime.Text(cpuMs), string.Join(", ", report.Parts.Select(p => $"{p.Key} {p.Value.Ms} ms")),
             failed.Count > 0 ? "; unknown: " + string.Join("; ", failed) : "");
         return report;
     }
@@ -240,6 +240,10 @@ public static class ClusterInventoryProbe
             UseWuServer = Dword(au, "UseWUServer"),
             NoAutoUpdate = Dword(au, "NoAutoUpdate"),
             AuOptions = Dword(au, "AUOptions"),
+            ScheduledInstallDay = Dword(au, "ScheduledInstallDay"),
+            ScheduledInstallTime = Dword(au, "ScheduledInstallTime"),
+            NoAutoRebootWithLoggedOnUsers = Dword(au, "NoAutoRebootWithLoggedOnUsers"),
+            AlwaysAutoRebootAtScheduledTime = Dword(au, "AlwaysAutoRebootAtScheduledTime"),
             Exchange = ex15 != null || ex14 != null,
         };
     }

@@ -29,7 +29,7 @@ NodeLocalReport Local(params VmItem[] vms) => new()
 {
     ReadAt = "2026-12-17T09:00:00.000Z", TotalMb = 262144, FreeMb = 131072, Vms = vms.ToList(),
     Policy = new PowerShellPolicy { Locked = false, Reason = "full language mode" }, Exchange = false, HyperV = true, RestartPending = false,
-    Build = "20348.2849", BuildNumber = 20348, Ubr = 2849, UpdateSource = "WSUS https://wsus.example.test:8531", AutoInstall = false, AutoUpdate = "AUOptions 3: download, notify before install",
+    Build = "20348.2849", BuildNumber = 20348, Ubr = 2849, UpdateSource = "WSUS https://wsus.example.test:8531", AutoInstall = false, AutoUpdate = "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself",
 };
 VmItem Vm(string name, long mb, bool running = true) => new(name, Guid.NewGuid().ToString(), running ? 2 : 3, running ? "Running" : "Off",
     running, mb, false, null, null, running ? mb : 0, false);
@@ -176,8 +176,9 @@ var withUpdates = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates =
 Assert(Step(withUpdates, RunSteps.Install).Action == "would install 2 approved update(s) on S2N2: KB5050001, KB5050002 (the installation itself never restarts)"
     && Step(withUpdates, RunSteps.Install).Decision == RunDecisions.WouldDo, "C3: install - the count and the KB numbers");
 var noUpdates = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() }, "S2N2");
-Assert(Step(noUpdates, RunSteps.Install).Action == "would install no update on S2N2: none (no approved update is pending on it)"
-    && Step(noUpdates, RunSteps.Install).Decision == RunDecisions.Skip, "C3: install - none");
+Assert(ClusterRunPlanner.Install("S2N2", new(), Local()).Action == "would install no update on S2N2: none (no approved update is pending on it)"
+    && Step(noUpdates, RunSteps.Install) is { Action: "skipped - not touched", Decision: RunDecisions.Skip },
+    "C3: install - none (C4-2: on a node with no restart pending the step reads \"skipped - not touched\")");
 var payloadUpdates = ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "r", mode = "pretend", node = "S2N2", clusterId = S2dId,
     updates = new object[] { "KB5050001", 7, "KB5050001", "" } }), new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 1, 1)), (_, _) => { }, null);
 Assert(Step(payloadUpdates, RunSteps.Install).Details!.SequenceEqual(new[] { "KB5050001" }), "the payload's update list: strings only, once each");
@@ -410,6 +411,21 @@ var none = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() 
 Assert(none.StopStep == null && none.Steps.Where(x => x.Step is not (RunSteps.Precheck or RunSteps.Rebalance)).All(x => x.Decision == RunDecisions.Skip
     && x.Reason == "nothing to install and no restart pending: not touched (no drain, no restart)" && x.Command == null)
     && Step(none, RunSteps.Precheck).Decision == RunDecisions.WouldDo, "R3-9: nothing to install, no restart pending: not touched (only the checks are read)");
+Assert(none.Untouched == true && none.Steps.Where(x => x.Step is not (RunSteps.Precheck or RunSteps.Rebalance)).All(x => x.Action == "skipped - not touched")
+    && !none.Steps.Any(x => x.Action.StartsWith("would drain", StringComparison.Ordinal) || x.Action.StartsWith("would restart", StringComparison.Ordinal)),
+    "C4-2: a node not touched says so (Untouched) and no step reads \"would drain / would restart\"");
+Assert(withKbsUntouched() == null, "C4-2: a node with something to install is not marked untouched");
+bool? withKbsUntouched() => ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() { "KB5044281" } }, "S2N2").Untouched;
+Assert(ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(Vm("VM1", 8192)), l => { l.RestartPending = true; }) }), Req("S2N2") with { Updates = new() }, "S2N2").Untouched == null,
+    "C4-2: a restart-only node is touched (not marked untouched)");
+
+// C4-4: a node without Hyper-V needs no memory for moves: info, ok - not "0 VM(s) ... free"
+var noHv = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(), l => { l.HyperV = false; l.FreeMb = 12595; l.TotalMb = 16384; }) }), Req("S2N2"), "S2N2");
+Assert(Check(noHv, RunSteps.Precheck, "node_memory") is { Value: "no Hyper-V: memory not needed for moves", Ok: true }, "C4-4: no Hyper-V: memory not needed for moves (ok)");
+var noHvNoMem = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(), l => { l.HyperV = false; l.FreeMb = null; l.Vms = null; }) }), Req("S2N2"), "S2N2");
+Assert(Check(noHvNoMem, RunSteps.Precheck, "node_memory").Ok == true, "C4-4: no Hyper-V and the memory not read: still not needed (no move needs it)");
+var hvUnknown = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(), l => { l.HyperV = null; l.Vms = null; l.VmsError = "denied"; }) }), Req("S2N2"), "S2N2");
+Assert(Check(hvUnknown, RunSteps.Precheck, "node_memory").Ok == false, "C4-4: Hyper-V not known and VMs not read: still a stop (unknown is never fine)");
 var restartOnly = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(Vm("VM1", 8192)), l => { l.RestartPending = true; l.RestartReasons = new() { "Windows Update: RebootRequired" }; }) }),
     Req("S2N2") with { Updates = new() }, "S2N2");
 Assert(restartOnly.StopStep == null && Step(restartOnly, RunSteps.Install).Decision == RunDecisions.Skip
@@ -522,6 +538,51 @@ Assert(nl2.RestartPending == false && nl2.UpdateSource == "Windows Update" && nl
     "PendingFileRenameOperations alone is no pending restart; no WSUS: Windows Update; NoAutoUpdate: no automatic install");
 var nl3 = NodeLocal.Build(new NodeLocalInput { Os = WmiRows.Failed("x"), RegistryError = "UnauthorizedAccessException: denied" });
 Assert(nl3.RestartPending == null && nl3.Exchange == null && nl3.AutoInstall == null && nl3.UpdateSource == null, "the registry not read: every value unknown");
+
+// C4-3: Windows counts CPU time in ticks of ~15.6 ms: below 16 ms is "<16 ms", never "0 ms"
+Assert(CpuTime.Text(0) == "<16 ms" && CpuTime.Text(15.625) == "<16 ms" && CpuTime.Text(15.99) == "<16 ms" && CpuTime.Text(16) == "16 ms"
+    && CpuTime.Text(31.25) == "31 ms" && CpuTime.Text(296.4) == "296 ms", "C4-3: CPU below one tick: <16 ms; from 16 ms the value");
+var cpuLines = new List<string>();
+ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "run-cpu", mode = "pretend", node = "S2N2", clusterId = S2dId }),
+    new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 296, 0)), (l, t) => cpuLines.Add(t), "0.12.1.0");
+Assert(cpuLines.Any(l => l.Contains("read in 296 ms (agent CPU <16 ms)")) && !cpuLines.Any(l => l.Contains("agent CPU 0 ms")),
+    "C4-3: the agent's log line says agent CPU <16 ms on a 296 ms read");
+
+// C4-1: the Windows Update policy per value (Microsoft's "Configure Automatic Updates"): only AUOptions 4 installs by itself;
+// no policy, 5 and unknown values are not known (never "ok", never a guess); the scheduled day/time and the restart switches with 4
+foreach (var (nau, au, want, starts) in new (int?, int?, bool?, string)[]
+{
+    (null, null, null, "no AUOptions policy: the OS default applies"),
+    (1, null, false, "NoAutoUpdate 1: automatic updates are off"),
+    (1, 4, false, "NoAutoUpdate 1:"),
+    (0, 3, false, "AUOptions 3: downloads by itself, notifies before install"),
+    (2, null, null, "NoAutoUpdate 2: unknown value"),
+    (null, 2, false, "AUOptions 2: notify before download and install"),
+    (null, 3, false, "AUOptions 3:"),
+    (null, 4, true, "AUOptions 4: installs by itself at the scheduled time (day not set (every day), time not set (03:00)), then restarts the node"),
+    (null, 5, null, "AUOptions 5: the local admin chooses"),
+    (null, 7, false, "AUOptions 7: downloads by itself, notifies before install and before restart"),
+    (null, 1, null, "AUOptions 1: unknown value"),
+    (null, 6, null, "AUOptions 6: unknown value"),
+    (null, 9, null, "AUOptions 9: unknown value"),
+    (null, -1, null, "AUOptions -1: unknown value"),
+})
+{
+    var (auto, text) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { NoAutoUpdate = nau, AuOptions = au });
+    Assert(auto == want && text.StartsWith(starts, StringComparison.Ordinal) && !text.Contains("ok", StringComparison.OrdinalIgnoreCase)
+        && !text.Contains("may install", StringComparison.Ordinal) && text.Length <= 256,
+        $"C4-1: NoAutoUpdate {nau?.ToString(CultureInfo.InvariantCulture) ?? "-"}, AUOptions {au?.ToString(CultureInfo.InvariantCulture) ?? "-"} -> {want?.ToString() ?? "not known"}: {text}");
+}
+var (a4, t4) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 4, ScheduledInstallDay = 4, ScheduledInstallTime = 3, NoAutoRebootWithLoggedOnUsers = 1 });
+Assert(a4 == true && t4 == "AUOptions 4: installs by itself at the scheduled time (Wednesday, 03:00), then restarts the node; NoAutoRebootWithLoggedOnUsers 1: not while a user is logged on",
+    "C4-1: AUOptions 4 names the scheduled day and time and NoAutoRebootWithLoggedOnUsers: " + t4);
+var (_, t4b) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 4, ScheduledInstallDay = 0, ScheduledInstallTime = 23, NoAutoRebootWithLoggedOnUsers = 1, AlwaysAutoRebootAtScheduledTime = 1 });
+Assert(t4b.Contains("(every day, 23:00)") && t4b.EndsWith("AlwaysAutoRebootAtScheduledTime 1: restarts then even with users logged on") && t4b.Length <= 256,
+    "C4-1: every day, 23:00 and AlwaysAutoRebootAtScheduledTime (" + t4b.Length.ToString(CultureInfo.InvariantCulture) + " chars, the inventory keeps 256)");
+var (_, t4c) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 4, ScheduledInstallDay = 8, ScheduledInstallTime = 24 });
+Assert(t4c.Contains("(unknown day 8, unknown time 24)"), "C4-1: an unknown day and time are named, not guessed: " + t4c);
+var (_, t7) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 7, NoAutoRebootWithLoggedOnUsers = 1, ScheduledInstallDay = 1 });
+Assert(!t7.Contains("NoAutoReboot") && !t7.Contains("Sunday"), "C4-1: the restart switches and the schedule only with AUOptions 4");
 
 Console.WriteLine(failures == 0 ? "All cluster run (pretend) tests passed." : $"{failures} cluster run test(s) FAILED.");
 return failures == 0 ? 0 : 1;

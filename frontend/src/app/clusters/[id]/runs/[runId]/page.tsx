@@ -182,10 +182,13 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
         <p className="mb-3 text-xs text-muted-foreground" data-testid="cluster-run-node-cost"
           title={Object.entries(meta.partMs ?? {}).map(([k, v]) => `${k}: ${v} ms`).join("\n") || undefined}>
           {t("clusterRuns.nodeCost", {
-            time: formatDateTime(meta.readAt ?? node.report.at), read: formatNumber(meta.readMs ?? null), cpu: formatNumber(meta.cpuMs ?? null),
+            time: formatDateTime(meta.readAt ?? node.report.at), read: formatNumber(meta.readMs ?? null), cpu: meta.cpuText ?? "-",
             agent: meta.agentVersion ?? "-",
           })}
         </p>
+      )}
+      {meta.untouched && (
+        <p className="mb-3 text-sm font-medium" data-testid="cluster-run-node-untouched">{t("clusterRuns.notTouched")}</p>
       )}
       <Table>
         <TableHeader><TableRow>
@@ -196,12 +199,16 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
         <TableBody>
           {node.steps.map((s) => (
             <Fragment key={`${s.step}-${s.attempt}`}>
-              <TableRow data-testid={`cluster-run-step-${s.step}`}>
+              <TableRow data-testid={`cluster-run-step-${s.step}`} data-untouched={s.untouched ? "true" : undefined}
+                className={s.untouched ? "text-muted-foreground" : undefined}>
                 <TableCell className="align-top font-medium">{t(`clusterRuns.step.${s.step}`)}</TableCell>
-                <TableCell className="align-top"><StateText tone={DECISION_TONE[s.decision ?? ""]}>{t(`clusterRuns.decisionName.${s.decision}`)}</StateText></TableCell>
                 <TableCell className="align-top">
-                  <div className="whitespace-normal break-words">{s.action}</div>
-                  {s.reason && <div className="whitespace-normal break-words text-xs text-muted-foreground">{s.reason}</div>}
+                  {s.untouched ? t("clusterRuns.notTouchedStep")
+                    : <StateText tone={DECISION_TONE[s.decision ?? ""]}>{t(`clusterRuns.decisionName.${s.decision}`)}</StateText>}
+                </TableCell>
+                <TableCell className="align-top">
+                  {!s.untouched && <div className="whitespace-normal break-words">{s.action}</div>}
+                  {s.reason && !s.untouched && <div className="whitespace-normal break-words text-xs text-muted-foreground">{s.reason}</div>}
                   {s.command && <pre className="mt-1 whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs">{s.command}</pre>}
                   {(s.details ?? []).length > 0 && (
                     <ul className="mt-1 list-disc whitespace-normal break-words pl-5 text-xs text-muted-foreground">{(s.details ?? []).map((d) => <li key={d}>{d}</li>)}</ul>

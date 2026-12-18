@@ -36,9 +36,10 @@ public sealed class NodeLocalReport
     /// <summary>Where Windows Update scans: "WSUS &lt;server&gt;" (UseWUServer 1 and WUServer set) or "Windows Update";
     /// null: not read</summary>
     public string? UpdateSource { get; set; }
-    /// <summary>Whether Windows Update may install (and then restart) by itself: true (automatic install: AUOptions 4, or
-    /// no policy - Windows' default), false (NoAutoUpdate 1, or AUOptions 2/3: notify / download only); null: not read.
-    /// AutoUpdate says which values were read.</summary>
+    /// <summary>Whether Windows Update installs (and then restarts) by itself, from the Group Policy values
+    /// (NodeLocal.AutoUpdatePolicy): true only with AUOptions 4 (scheduled install); false with NoAutoUpdate 1 or AUOptions
+    /// 2, 3, 7; null: not known (no policy - the OS default applies -, AUOptions 5 - the local admin chooses -, an unknown
+    /// value, or not read). AutoUpdate says in words which values were read and what they mean.</summary>
     public bool? AutoInstall { get; set; }
     public string? AutoUpdate { get; set; }
     /// <summary>Exchange Server is installed (HKLM\SOFTWARE\Microsoft\ExchangeServer\v14 or v15 \Setup): a DAG member;
@@ -116,6 +117,10 @@ public sealed record NodeRegistry
     public int? UseWuServer { get; init; }
     public int? NoAutoUpdate { get; init; }
     public int? AuOptions { get; init; }
+    public int? ScheduledInstallDay { get; init; }
+    public int? ScheduledInstallTime { get; init; }
+    public int? NoAutoRebootWithLoggedOnUsers { get; init; }
+    public int? AlwaysAutoRebootAtScheduledTime { get; init; }
     public bool Exchange { get; init; }
 }
 
@@ -160,18 +165,62 @@ public static class NodeLocal
             if (reg.PendingFileRename)
                 report.RestartReasons.Add("PendingFileRenameOperations set (not counted: drivers and virus scanners often leave it)");
             report.UpdateSource = reg.UseWuServer == 1 && !string.IsNullOrWhiteSpace(reg.WuServer) ? $"WSUS {reg.WuServer.Trim()}" : "Windows Update";
-            (report.AutoInstall, report.AutoUpdate) = (reg.NoAutoUpdate, reg.AuOptions) switch
-            {
-                (1, _) => (false, "NoAutoUpdate 1: Windows Update installs nothing by itself"),
-                (_, 2) => (false, "AUOptions 2: notify before download"),
-                (_, 3) => (false, "AUOptions 3: download, notify before install"),
-                (_, 4) => (true, "AUOptions 4: installs automatically and may restart the node by itself"),
-                (_, { } o) => (true, string.Create(CultureInfo.InvariantCulture, $"AUOptions {o}: may install by itself")),
-                _ => (true, "no Windows Update policy: Windows' default may install and restart by itself"),
-            };
+            (report.AutoInstall, report.AutoUpdate) = AutoUpdatePolicy(reg);
             report.Exchange = reg.Exchange;
         }
         return report;
+    }
+
+    private static readonly string[] Days = { "every day", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+
+    /// <summary>The Windows Update Group Policy (HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU) in words, and
+    /// whether it installs by itself. AUOptions per Microsoft's documentation ("Configure Automatic Updates"): 2 notify for
+    /// download and install, 3 download automatically and notify for install, 4 download automatically and install at the
+    /// scheduled time (the only value that installs - and then restarts - by itself; ScheduledInstallDay 0 every day, 1-7
+    /// Sunday-Saturday, ScheduledInstallTime 0-23), 5 the local admin chooses, 7 download automatically, notify for install,
+    /// notify for restart (Windows Server 2016 and later). NoAutoUpdate 1 turns automatic updates off. No policy: the OS
+    /// default applies (not a policy value, so it is not guessed: null). An unknown value is never "ok": null.</summary>
+    public static (bool? AutoInstall, string Text) AutoUpdatePolicy(NodeRegistry reg)
+    {
+        static string I(int v) => v.ToString(CultureInfo.InvariantCulture);
+        if (reg.NoAutoUpdate == 1)
+            return (false, "NoAutoUpdate 1: automatic updates are off - Windows Update installs nothing by itself");
+        if (reg.NoAutoUpdate is { } nau and not 0)
+            return (null, $"NoAutoUpdate {I(nau)}: unknown value - whether it installs by itself is not known");
+        switch (reg.AuOptions)
+        {
+            case null:
+                return (null, "no AUOptions policy: the OS default applies (no policy set) - whether it installs by itself is not known");
+            case 2:
+                return (false, "AUOptions 2: notify before download and install - installs nothing by itself");
+            case 3:
+                return (false, "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself");
+            case 5:
+                return (null, "AUOptions 5: the local admin chooses the setting (not read) - whether it installs by itself is not known");
+            case 7:
+                return (false, "AUOptions 7: downloads by itself, notifies before install and before restart - installs and restarts nothing by itself");
+            case 4:
+                var day = reg.ScheduledInstallDay switch
+                {
+                    null => "day not set (every day)",
+                    { } d when d >= 0 && d <= 7 => Days[d],
+                    { } d => $"unknown day {I(d)}",
+                };
+                var time = reg.ScheduledInstallTime switch
+                {
+                    null => "time not set (03:00)",
+                    { } h when h >= 0 && h <= 23 => string.Create(CultureInfo.InvariantCulture, $"{h:00}:00"),
+                    { } h => $"unknown time {I(h)}",
+                };
+                var text = $"AUOptions 4: installs by itself at the scheduled time ({day}, {time}), then restarts the node";
+                if (reg.NoAutoRebootWithLoggedOnUsers == 1)
+                    text += "; NoAutoRebootWithLoggedOnUsers 1: not while a user is logged on";
+                if (reg.AlwaysAutoRebootAtScheduledTime == 1)
+                    text += "; AlwaysAutoRebootAtScheduledTime 1: restarts then even with users logged on";
+                return (true, text);
+            case { } o:
+                return (null, $"AUOptions {I(o)}: unknown value - whether it installs by itself is not known");
+        }
     }
 
     private static (List<VmItem>?, string?) Vms(NodeLocalInput input)

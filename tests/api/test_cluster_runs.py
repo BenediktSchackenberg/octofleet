@@ -138,7 +138,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     # the least to move first: node 2 owns nothing, node 1 the file server role
     assert [n["name"] for n in p["order"]] == [n2, n1]
     assert p["order"][1]["preferredOf"] == ["FS-DATA"] and p["order"][1]["reason"] == \
-        "no running VM and 1 other role(s) to move; the least to move first"
+        "no running VM and 1 other role to move (FS-DATA); the least to move first"
     # no Hyper-V: the role types, not the capacity, say what moves
     assert p["hyperV"] is False and [(t["label"], t["count"]) for t in p["roleTypes"]] == [("File Server", 1)]
     # nothing approved and no restart pending: a real run would not touch either node
@@ -173,6 +173,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     assert [n["name"] for n in detail["nodes"]] == [n2, n1]
     node = detail["nodes"][0]
     assert node["report"]["result"] == "would_complete" and node["report"]["detail"]["readMs"] == 640
+    assert node["report"]["detail"]["cpuText"] == "20 ms"  # C4-3: one tick or more: the value
     assert "log" not in node["report"]["detail"]  # the log excerpt is in the diagnostics, not on the page
     assert [s["step"] for s in node["steps"]] == ["precheck", "drain"]
     assert node["steps"][0]["checks"][0]["value"] == "all Up" and node["steps"][1]["details"] == ["role FS-DATA would move"]
@@ -470,7 +471,7 @@ def test_the_order_rule_and_an_admins_fixed_order():
         push(n, cid, f"ORCLU-{tag}", "2026-12-17T09:00:00Z", parts, local_values=v)
     p = plan(cid).json()
     assert [n["name"] for n in p["order"]] == [c, b, a], p["order"]
-    assert p["order"][0]["reason"] == "1 running VM(s) (4.0 GB) and 0 other role(s) to move; the least to move first"
+    assert p["order"][0]["reason"] == "1 running VM(s) (4.0 GB) and no other role to move; the least to move first"
     assert "owns the cluster's core group (Cluster Group): last" in p["order"][2]["reason"]
     url = f"{API_URL}/api/v1/clusters/{cid}/run-order"
     # a viewer may not set it; it must name exactly the cluster's nodes

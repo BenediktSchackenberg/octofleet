@@ -45,7 +45,7 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
   const order = planPanel.getByTestId('cluster-run-order').getByRole('row');
   await expect(order.nth(1)).toContainText(n2);
   await expect(order.nth(2)).toContainText(n1);
-  await expect(order.nth(2)).toContainText('no running VM and 1 other role(s) to move; the least to move first');
+  await expect(order.nth(2)).toContainText('no running VM and 1 other role to move (FS-DATA); the least to move first');
   await expect(order.nth(2).getByTestId('cluster-run-kinds')).toContainText('File Server 1');
   await expect(order.nth(1).getByTestId('cluster-run-touch')).toContainText('nothing to install, no restart pending: not touched');
   await expect(order.nth(1).getByTestId('cluster-run-touch')).toContainText('build 20348.2849');
@@ -115,6 +115,62 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
   const line = page.getByTestId('node-cluster-run');
   await expect(line).toContainText(`Cluster run of ${name}`);
   await expect(line.getByRole('link')).toHaveAttribute('href', `/clusters/${clusterId}/runs/${runId}`);
+});
+}
+
+// Round 4 (C4-2, C4-3): a node with nothing to install and no restart pending says once "not touched", its steps are
+// greyed "skipped - not touched" (never "would drain / would restart"); a read below one Windows CPU tick shows "<16 ms"
+for (const scheme of ['light', 'dark'] as const) {
+test(`cluster run: a node that is not touched (${scheme})`, async ({ page, request }) => {
+  const tag = `nt-${scheme}-${Date.now()}`;
+  const name = `E2E-FSCLU-${tag}`;
+  const clusterId = crypto.randomUUID();
+  const [n1, n2] = ['a', 'b'].map((x) => `e2e-fs${x}-${tag}`);
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const parts = {
+    nodes: { ok: true, ms: 8, items: [{ name: n1, state: 0, stateName: 'Up' }, { name: n2, state: 0, stateName: 'Up' }] },
+    roles: { ok: true, ms: 12, items: [
+      { name: 'FS-DATA', type: 100, typeName: 'File server', isCore: false, state: 0, stateName: 'Online', ownerNode: n1,
+        preferredOwners: [n1, n2], resources: [] }] },
+  };
+  for (const hostname of [n1, n2]) {
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 4, local: local(),
+                      inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
+    expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+      hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
+  }
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
+  const section = page.getByTestId('cluster-runs');
+  await section.getByTestId('cluster-run-pretend').click();
+  await section.getByTestId('cluster-run-plan').getByTestId('cluster-run-start').click();
+  await expect(page).toHaveURL(new RegExp(`/clusters/${clusterId}/runs/[0-9a-f-]{36}$`));
+  await answer(request, n2, false, true);
+  await answer(request, n1, false, true);
+
+  const first = page.getByTestId('cluster-run-node-1');
+  await expect(first.getByTestId('cluster-run-node-untouched')).toHaveText('Not touched: nothing to install, no restart pending', { timeout: 15_000 });
+  await expect(first.getByTestId('cluster-run-node-cost')).toContainText('in 296 ms, agent CPU <16 ms');
+  const drain = first.getByTestId('cluster-run-step-drain');
+  await expect(drain).toHaveAttribute('data-untouched', 'true');
+  await expect(drain).toContainText('skipped - not touched');
+  await expect(drain).not.toContainText('would drain');
+  await expect(drain).not.toContainText('Suspend-ClusterNode');
+  // said once per node, not on every step
+  await expect(first.getByText(/nothing to install/)).toHaveCount(1);
+  await expect(first.getByTestId('cluster-run-step-restart')).not.toContainText('would restart');
+  // the checks still run and are not greyed
+  await expect(first.getByTestId('cluster-run-step-precheck')).not.toHaveAttribute('data-untouched', 'true');
+  await expect(first.getByTestId('cluster-run-step-precheck')).toContainText('would do');
+  // greyed: the muted text colour, not the body's
+  const textColor = await page.locator('body').evaluate((el) => getComputedStyle(el).color);
+  expect(await drain.evaluate((el) => getComputedStyle(el).color)).not.toBe(textColor);
+  await page.getByTestId('cluster-run-timeline').getByText(/Show all \d+ entries/).click();
+  await expect(page.getByTestId('cluster-run-timeline').getByRole('row')
+    .filter({ hasText: /not touched: nothing to install, no restart pending \(read in 296 ms, agent CPU <16 ms\)/ })).toHaveCount(2);
+  await page.screenshot({ path: `screenshots/cluster-run-untouched-${scheme}.png`, fullPage: true });
 });
 }
 
@@ -235,7 +291,7 @@ function local(vms: LocalVm[] = []) {
 }
 
 /** The node's agent: takes its cluster_pretend job and answers with a fixture report */
-async function answer(request: APIRequestContext, hostname: string, stop: boolean) {
+async function answer(request: APIRequestContext, hostname: string, stop: boolean, untouched = false) {
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   let job: { instanceId: string; commandPayload: string } | undefined;
   await expect.poll(async () => {
@@ -260,6 +316,13 @@ async function answer(request: APIRequestContext, hostname: string, stop: boolea
         details: [`File server FS-DATA would move to ${other} (preferred owners: ${other}, ${hostname})`] },
     ],
   };
+  if (untouched) {
+    // the round 4 agent: nothing to install, no restart pending - every step but the checks skipped, a read below one tick
+    const why = 'nothing to install and no restart pending: not touched (no drain, no restart)';
+    Object.assign(report, { untouched: true, readMs: 296, cpuMs: 0, steps: [report.steps[0],
+      ...['drain', 'maintenance_on', 'install', 'restart', 'maintenance_off', 'resume', 'wait_healthy', 'update_check', 'failback']
+        .map((step) => ({ step, action: 'skipped - not touched', command: null, decision: 'skip', reason: why, checks: [], details: null }))] });
+  }
   const iid = job!.instanceId;
   expect((await request.post(`${API_URL}/api/v1/jobs/instances/${iid}/start`, { headers })).ok()).toBeTruthy();
   expect((await request.post(`${API_URL}/api/v1/jobs/instances/${iid}/result`, { headers, data: {

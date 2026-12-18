@@ -81,6 +81,9 @@ public sealed class NodeRunReport
     public NodeLocalReport? Local { get; set; }
     /// <summary>A job that could not be evaluated at all (wrong node, unreadable payload): why</summary>
     public string? Error { get; set; }
+    /// <summary>The node has nothing to install and no restart pending - it is not touched (every step skipped; a pretend
+    /// run and a confirmed run's check before the drain); null otherwise</summary>
+    public bool? Untouched { get; set; }
 }
 
 /// <summary>A pretend job's payload (`cluster_pretend`): which run, which node, where it is in the order</summary>

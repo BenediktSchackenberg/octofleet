@@ -78,6 +78,10 @@ The rule, stated per node in *Why here*:
 2. **The owner of the cluster's core group (*Cluster Group*) last** - whatever it runs - so that group moves once.
 3. **Ties by name.**
 
+*Why here* names the other roles that move with the node, at most three, then *"+N"* - e.g. *"no running VM and 2 other
+roles to move (SDDC Group, User Manager Group (Get-ClusterGroup: <Id>))"*; the User Manager group with its
+`Get-ClusterGroup` Id, as everywhere in the run.
+
 Every node gets all of its roles back after its turn (*Move roles back*), so the order does not decide where the roles
 end; *Roles to their first preferred owner* does that at the end.
 
@@ -137,8 +141,9 @@ pre/post scripts) may come later.
 ## Nothing to do: not touched
 
 A node with **no approved update pending and no restart pending** is not touched: no drain, no maintenance, no restart -
-every step but the checks and *Roles to their first preferred owner* says *"nothing to install and no restart pending:
-not touched (no drain, no restart)"*. A node with nothing to install but a **restart pending** (Windows Update
+the node's report says once *"Not touched: nothing to install, no restart pending"* (timeline, run page, diagnostics
+text; the node's result is *not_touched*), and every step but the checks and *Roles to their first preferred owner* is
+shown greyed as *"skipped - not touched"* - never with what it would have done. A node with nothing to install but a **restart pending** (Windows Update
 `RebootRequired` or CBS `RebootPending`; `PendingFileRenameOperations` alone does not count, it is listed) gets the
 restart only. When it is not known whether a restart is pending, nothing is assumed: the install step would stop.
 When no node has anything to do, the plan says so, a confirmed or automatic run does not start, and a pretend run ends
@@ -194,7 +199,7 @@ the rest are *not reached*), or *not reached*.
 
 | Step | What a real run would do (command shown) | Checks (id - what it reads) - a failed one stops |
 |---|---|---|
-| Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). `roles_online` says *"all online; Available Storage offline - holds no disk, normal"* when the only role offline is an empty *Available Storage*. `exchange` - Exchange Server not installed (registry); `access_point` - the cluster has an administrative access point (an Exchange DAG has none); `wu_auto_install` - Windows Update's policy on the node (information: *"Windows' default may install and restart"* when no policy is set) and its source (WSUS server or Windows Update). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (registry `__PSLockdownPolicy`, `SrpV2\Script` `EnforcementMode`, `Win32_DeviceGuard`): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read |
+| Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). `roles_online` says *"all online; Available Storage offline - holds no disk, normal"* when the only role offline is an empty *Available Storage*. `exchange` - Exchange Server not installed (registry); `access_point` - the cluster has an administrative access point (an Exchange DAG has none); `wu_auto_install` - Windows Update's policy on the node (information only; see *Windows Update's policy* below) and its source (WSUS server or Windows Update). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (registry `__PSLockdownPolicy`, `SrpV2\Script` `EnforcementMode`, `Win32_DeviceGuard`): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read (a node without Hyper-V: *"no Hyper-V: memory not needed for moves"*, ok) |
 | Drain | `Suspend-ClusterNode -Name '<node>' -Drain -Wait` - it moves **every** role of the node, the cluster's own groups (*Cluster Group*, *Available Storage*) too, and the ownership of the CSVs the node owns | `roles_on_node` - `MSCluster_ResourceGroup.OwnerNode`; the line names each role with its memory and where it would go - its next preferred owner that is Up, else *"the cluster picks between NODE1 and NODE3"*: *"would drain NODE2: VM1, 8 GB -> NODE3 (preferred owners: NODE2, NODE3); CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between NODE1 and NODE3"*; `csv_owner` - `MSCluster_ClusterSharedVolume` owned by the node (information); `drain_destination` - another node Up; `non_clustered_vms` - running VMs that are no cluster role: *"VM X (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)"*; `capacity` - [the VMs fit](#capacity) (server); `accepted_vms`, `accepted_roles` - [your OK](#needs-your-ok) (server); `after_drain` - a real run checks afterwards that the node owns no role. Each role's detail names its [kind](#role-types) |
 | Storage maintenance on (S2D) | `Get-StorageFaultDomain -Type StorageScaleUnit \| Where-Object FriendlyName -eq '<node>' \| Enable-StorageMaintenanceMode`, then wait up to 120 s until all its pool disks are In Maintenance Mode | the node's disks (`MSFT_PhysicalDisk` by storage node): *"would enable storage maintenance on scale unit NODE1: 6 disks"* |
 | Install | the approved updates pending on the node (what *Install updates* would hand it; no Defender signature update): *"would install 2 approved update(s) on NODE2: KB5050001, KB5050002"*; none but a restart pending: restart only; none and no restart pending: the node is [not touched](#nothing-to-do-not-touched); the installation itself never restarts | `restart_pending` (when nothing is to install and it was not read: stop) |
@@ -213,11 +218,30 @@ jobs and for every virtual disk Healthy before the roles go back and the next no
 
 Lists are cut at 100 entries per step (*"... and N more"*), the agent's log excerpt at 300 lines.
 
+## Windows Update's policy (check `wu_auto_install`)
+
+Read from `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` (Group Policy *Configure Automatic Updates*;
+compare with `Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'`). The check only
+informs (it never stops a run); what the run does with the answer is in the staged mode's section.
+
+| Value | Meaning (Microsoft's documentation) | Installs by itself |
+|---|---|---|
+| `NoAutoUpdate` 1 | automatic updates off | no |
+| `AUOptions` 2 | notify before download and install | no |
+| `AUOptions` 3 | download automatically, notify before install | no |
+| `AUOptions` 4 | download automatically, install at the scheduled time (`ScheduledInstallDay` 0 every day, 1-7 Sunday-Saturday; `ScheduledInstallTime` 0-23; not set: every day, 03:00), then restart; `NoAutoRebootWithLoggedOnUsers` 1: not while a user is logged on; `AlwaysAutoRebootAtScheduledTime` 1: even then - both named in the value | **yes** |
+| `AUOptions` 5 | the local admin chooses (the choice is no policy value) | not known |
+| `AUOptions` 7 | download automatically, notify before install, notify before restart (Windows Server 2016 and later) | no |
+| no `AUOptions` | no policy: the OS default applies - not guessed | not known |
+| any other value | *"unknown value N"* - never ok | not known |
+
 ## Logs
 
 - **Agent:** `C:\Windows\Logs\Octofleet\Cluster.log` (rotated like every component log, 2 MB x 4): per job the run, node
   and mode, every check with its value, every decision with its reason, every command it would run, and how long the
-  reads took (ms and CPU ms). No secrets: it holds cluster, node, role, disk and volume names.
+  reads took (ms and CPU ms). No secrets: it holds cluster, node, role, disk and volume names. Windows counts a
+  process's CPU time in clock ticks of about 15.6 ms, so a value below one tick is shown as *"<16 ms"* (agent log, run
+  page, timeline, diagnostics text), never *"0 ms"*.
 - **Server:** component `Cluster` (Settings -> Logging): one line per step -
   `Cluster run <id> cluster=<name> node=<name> step=<step> mode=pretend attempt=1 duration_ms=<n> result=<decision> reason=<text>` -
   plus starts, stops and timeouts.

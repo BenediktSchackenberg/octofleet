@@ -180,6 +180,29 @@ def _items(parts: dict, name: str) -> Optional[list]:
 CORE_CLUSTER_TYPE = 1
 
 
+USER_MANAGER_GROUP_TYPE = 124
+OTHER_ROLES_NAMED = 3
+
+
+def role_display(role: dict) -> str:
+    """A role's name as the run shows it: the User Manager group with its Get-ClusterGroup Id (the plain list shows that
+    group by its GUID, or not at all) - as the agent's ClusterRunPlanner.Display"""
+    name = str(role.get("name") or "?")
+    rid = role.get("id")
+    if role.get("type") == USER_MANAGER_GROUP_TYPE and isinstance(rid, str) and rid.strip("{} "):
+        return f"{name} (Get-ClusterGroup: {rid.strip('{} ')})"
+    return name
+
+
+def other_roles_text(others: list) -> str:
+    """ "and N other role(s) to move" with their names: at most OTHER_ROLES_NAMED, then "+N" """
+    if not others:
+        return " and no other role to move"
+    names = sorted((role_display(r) for r in others), key=str.lower)
+    shown = ", ".join(names[:OTHER_ROLES_NAMED]) + (f" +{len(names) - OTHER_ROLES_NAMED}" if len(names) > OTHER_ROLES_NAMED else "")
+    return f" and {len(names)} other role{'' if len(names) == 1 else 's'} to move ({shown})"
+
+
 def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list] = None) -> list:
     """The cluster's nodes in the order a run takes them, each with the reason. The rule: the node with the least to move
     first - fewest running VM roles, then their memory, then the fewest other roles (least risk while the procedure
@@ -211,7 +234,7 @@ def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list
                            and short(r["preferredOwners"][0]) == short(name))
         known = any(_vm_key(r["name"]) in vm_mb for r in vms)
         what = (f"{len(vms)} running VM(s)" + (f" ({_gb(mb)})" if known else "") if vms else "no running VM") \
-            + f" and {len(others)} other role(s) to move"
+            + other_roles_text(others)
         reason = what + ("; owns the cluster's core group (Cluster Group): last, so that group moves once" if core else
                          "; the least to move first")
         kinds = {}
@@ -944,25 +967,58 @@ async def node_capacity(conn, run, node: dict, report: dict) -> dict:
     return fit
 
 
+NOT_TOUCHED = "not touched: nothing to install, no restart pending"
+NOT_TOUCHED_STEP = "skipped - not touched"
+# The agent's own text for such a node (ClusterRunPlanner.Untouched) - agents before round 4 send no `untouched` flag
+AGENT_UNTOUCHED_REASON = "nothing to install and no restart pending: not touched (no drain, no restart)"
+# Windows counts a process's CPU time in ticks of about 15.6 ms: a value below one tick is "<16 ms", never "0 ms"
+CPU_TICK_MS = 16
+
+
+def cpu_text(ms) -> str:
+    """The agent's CPU time as shown (the agent's CpuTime.Text says the same): "<16 ms" below one tick, "-" unknown"""
+    if not isinstance(ms, (int, float)) or isinstance(ms, bool) or ms < 0:
+        return "-"
+    return "<16 ms" if ms < CPU_TICK_MS else f"{ms:.0f} ms"
+
+
+def is_untouched(report: dict) -> bool:
+    """The node is not touched (nothing to install, no restart pending): the agent says so (`untouched`), or - an agent
+    before round 4 - every step but the checks and the cluster-wide rebalance is skipped with its untouched reason"""
+    if report.get("untouched") is True:
+        return True
+    if report.get("stopStep"):
+        return False
+    steps = [s for s in report.get("steps") or [] if isinstance(s, dict) and s.get("step") not in ("precheck", "rebalance")]
+    return bool(steps) and all(s.get("decision") == "skip" and s.get("reason") == AGENT_UNTOUCHED_REASON for s in steps)
+
+
 async def record_report(conn, run, node: dict, report: dict, duration: Optional[int], instance_id) -> None:
     """A node's report: one event with the cost and the log excerpt, one per step with its checks and decision"""
     fit = await node_capacity(conn, run, node, report)
     apply_capacity(report, fit, (_json(run["settings"]) or {}).get("accept") or {}, node["name"], fit.pop("roles", None))
     meta = {k: report.get(k) for k in ("readAt", "readMs", "planMs", "cpuMs", "partMs", "agentVersion", "stopStep",
                                        "stopReason", "cluster", "clusterId", "s2d", "log")}
-    summary = ("every step would run" if not report.get("stopStep")
+    untouched = is_untouched(report)
+    meta["cpuText"] = cpu_text(report.get("cpuMs"))
+    if untouched:
+        meta["untouched"] = True
+    summary = (NOT_TOUCHED if untouched else "every step would run" if not report.get("stopStep")
                else f"a real run would stop at {report['stopStep']}: {report.get('stopReason')}")
     await event(conn, run["id"], "report", node_id=node["nodeId"], node=node["name"], position=run["position"],
-                step="evaluate", result="would_stop" if report.get("stopStep") else "would_complete",
-                message=f"{node['name']}: {summary} (read in {report.get('readMs')} ms, agent CPU {report.get('cpuMs')} ms)",
+                step="evaluate", result="not_touched" if untouched else "would_stop" if report.get("stopStep") else "would_complete",
+                message=f"{node['name']}: {summary} (read in {report.get('readMs')} ms, agent CPU {meta['cpuText']})",
                 detail=meta, duration_ms=duration, instance_id=instance_id)
     for step in report.get("steps") or []:
         if not isinstance(step, dict):
             continue
+        if untouched and step.get("decision") == "skip":
+            # its planned action ("would drain ...") would read as if it ran: the line says what happens
+            step = {**step, "action": NOT_TOUCHED_STEP, "command": None, "untouched": True}
         name = step.get("step")
         await event(conn, run["id"], "step", node_id=node["nodeId"], node=node["name"], position=run["position"],
                     step=name, result=step.get("decision"), message=step.get("action"),
-                    detail={k: step.get(k) for k in ("action", "command", "checks", "decision", "reason", "details")},
+                    detail={k: step.get(k) for k in ("action", "command", "checks", "decision", "reason", "details", "untouched")},
                     instance_id=instance_id)
         step_line(run["id"], run["cluster_name"], node["name"], name, run["mode"], 1, None, step.get("decision"),
                   step.get("reason"), warn=step.get("decision") == "would_stop")
@@ -1141,6 +1197,9 @@ def detail_view(row) -> dict:
             continue
         if e["kind"] == "report":
             node["report"] = {k: e.get(k) for k in ("at", "result", "message", "durationMs", "detail")}
+            if isinstance(node["report"]["detail"], dict):
+                # one rule for the CPU time (reports stored before round 4 have no text)
+                node["report"]["detail"] = {**node["report"]["detail"], "cpuText": cpu_text(node["report"]["detail"].get("cpuMs"))}
             node["steps"] = []  # a later report (never in pretend; a retry later) replaces the earlier steps
         else:
             node["steps"].append({"step": e.get("step"), "attempt": e.get("attempt"), "at": e.get("at"), **(e.get("detail") or {})})
@@ -1194,8 +1253,10 @@ def as_text(run: dict) -> str:
         meta = (report or {}).get("detail") or {}
         head = f"Node {node['name']} ({node['position']}/{len(run['plan'])})"
         if report:
-            head += (f" - read at {meta.get('readAt')}, in {meta.get('readMs')} ms, agent CPU {meta.get('cpuMs')} ms, "
+            head += (f" - read at {meta.get('readAt')}, in {meta.get('readMs')} ms, agent CPU {cpu_text(meta.get('cpuMs'))}, "
                      f"agent {meta.get('agentVersion') or '-'}")
+            if meta.get("untouched"):
+                head += f"\n  {NOT_TOUCHED}"
             parts = meta.get("partMs") or {}
             if parts:
                 head += "\n  query time per part: " + ", ".join(f"{k} {v} ms" for k, v in parts.items())

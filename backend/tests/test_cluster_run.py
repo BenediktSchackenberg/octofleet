@@ -43,8 +43,8 @@ class OrderTests(unittest.TestCase):
         # S2N3: nothing to move; S2N2: 2 running VMs; S2N1 owns the Cluster Group (last, whatever it runs)
         self.assertEqual([n["name"] for n in order], ["S2N3", "S2N2", "S2N1"])
         self.assertEqual([n["position"] for n in order], [1, 2, 3])
-        self.assertEqual(order[0]["reason"], "no running VM and 0 other role(s) to move; the least to move first")
-        self.assertEqual(order[1]["reason"], "2 running VM(s) and 0 other role(s) to move; the least to move first")
+        self.assertEqual(order[0]["reason"], "no running VM and no other role to move; the least to move first")
+        self.assertEqual(order[1]["reason"], "2 running VM(s) and no other role to move; the least to move first")
         self.assertIn("owns the cluster's core group (Cluster Group): last, so that group moves once", order[2]["reason"])
 
     def test_fewest_running_vms_then_their_memory_then_by_name(self):
@@ -201,7 +201,7 @@ class ViewTests(unittest.TestCase):
         self.assertIn("pretend (read-only: nothing on the cluster was changed)", text)
         self.assertIn("Cluster: FSCLU (no S2D)", text)
         self.assertIn("  1. FSN2 - owns no role and is no role's first preferred owner", text)
-        self.assertIn("Node FSN2 (1/2) - read at 2026-12-17T09:00:00Z, in 410 ms, agent CPU 12 ms, agent 0.12.2.0", text)
+        self.assertIn("Node FSN2 (1/2) - read at 2026-12-17T09:00:00Z, in 410 ms, agent CPU <16 ms, agent 0.12.2.0", text)
         self.assertIn("      ok   nodes_up: FSN1 Up, FSN2 Up (expected every node Up; reads MSCluster_Node.State)", text)
         self.assertIn("      > Suspend-ClusterNode -Name 'FSN2' -Drain -Wait", text)
         self.assertIn("Node FSN1 (2/2) - not evaluated", text)
@@ -455,3 +455,112 @@ class RelatedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoundFourTests(unittest.TestCase):
+    """Round 4: a node that is not touched says so once (C4-2), CPU below one Windows tick (C4-3), the other roles by
+    name (C4-5)"""
+
+    def record(self, report):
+        import asyncio
+        from unittest import mock
+        events = []
+
+        async def fake_event(conn, run_id, kind, **kw):
+            events.append({"kind": kind, **kw})
+
+        async def fake_capacity(conn, run, node, report):
+            return {"node": node["name"], "ok": True, "value": "fits", "moves": []}
+
+        run = {"id": "r1", "settings": "{}", "position": 1, "cluster_name": "S2DCLU", "mode": "pretend"}
+        with mock.patch.object(cluster_run, "event", fake_event), mock.patch.object(cluster_run, "node_capacity", fake_capacity), \
+                mock.patch.object(cluster_run, "apply_capacity", lambda *a, **k: None):
+            asyncio.run(cluster_run.record_report(None, run, {"name": "S2N3", "nodeId": "n3"}, report, 300, None))
+        return events
+
+    STEPS = ["precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy",
+             "update_check", "failback", "rebalance"]
+
+    def untouched_report(self, flag=True):
+        steps = [{"step": s, "action": "would check the cluster before touching S2N3" if s == "precheck" else f"would {s} S2N3",
+                  "command": f"Do-{s}", "decision": "would_do" if s in ("precheck", "rebalance") else "skip",
+                  "reason": "every check passed" if s in ("precheck", "rebalance") else cluster_run.AGENT_UNTOUCHED_REASON,
+                  "checks": []} for s in self.STEPS]
+        report = {"readMs": 296, "cpuMs": 0, "steps": steps}
+        if flag:
+            report["untouched"] = True
+        return report
+
+    def test_a_node_not_touched_says_so_once_and_its_steps_read_skipped(self):
+        for flag in (True, False):  # the round 4 agent's flag, and an older agent's skip reasons
+            events = self.record(self.untouched_report(flag))
+            head = events[0]
+            self.assertEqual(head["result"], "not_touched")
+            self.assertEqual(head["message"], "S2N3: not touched: nothing to install, no restart pending (read in 296 ms, agent CPU <16 ms)")
+            self.assertTrue(head["detail"]["untouched"])
+            steps = {e["step"]: e for e in events[1:]}
+            for s in self.STEPS[1:-1]:
+                self.assertEqual(steps[s]["message"], "skipped - not touched", s)
+                self.assertEqual(steps[s]["detail"]["action"], "skipped - not touched")
+                self.assertIsNone(steps[s]["detail"]["command"])
+                self.assertTrue(steps[s]["detail"]["untouched"])
+                self.assertNotIn("would", steps[s]["message"])
+            self.assertEqual(steps["precheck"]["message"], "would check the cluster before touching S2N3")
+
+    def test_a_touched_node_is_unchanged(self):
+        report = self.untouched_report(False)
+        report["steps"][1] = {**report["steps"][1], "decision": "would_do", "reason": "the node can be drained"}
+        events = self.record(report)
+        self.assertEqual(events[0]["result"], "would_complete")
+        self.assertIn("every step would run", events[0]["message"])
+        self.assertNotIn("untouched", events[0]["detail"])
+        self.assertEqual(events[2]["message"], "would drain S2N3")
+        # a restart-only node: install skipped with another reason - touched
+        report = self.untouched_report(False)
+        for s in report["steps"]:
+            if s["step"] == "install":
+                s["reason"] = "none: no approved update is pending; the node restarts because a restart is pending"
+            elif s["decision"] == "skip":
+                s["decision"], s["reason"] = "would_do", "ok"
+        self.assertFalse(cluster_run.is_untouched(report))
+        # a node that would stop is never "not touched"
+        report = self.untouched_report(False)
+        report["stopStep"] = "install"
+        self.assertFalse(cluster_run.is_untouched(report))
+        self.assertFalse(cluster_run.is_untouched({"steps": []}))
+
+    def test_the_diagnostics_text_says_not_touched(self):
+        row = ViewTests().row()
+        events = json.loads(row["events"])
+        events[0]["detail"]["untouched"] = True
+        events[0]["detail"]["cpuMs"] = 0
+        events.append({"kind": "step", "position": 1, "step": "restart", "attempt": 1, "result": "skip",
+                       "detail": {"action": "skipped - not touched", "decision": "skip", "untouched": True,
+                                  "reason": cluster_run.AGENT_UNTOUCHED_REASON}})
+        row["events"] = json.dumps(events)
+        text = cluster_run.as_text(cluster_run.detail_view(row))
+        self.assertIn("in 410 ms, agent CPU <16 ms, agent 0.12.2.0\n  not touched: nothing to install, no restart pending", text)
+        self.assertIn("[Restart] skip - skipped - not touched", text)
+
+    def test_cpu_below_one_tick(self):
+        for ms, want in ((0, "<16 ms"), (15, "<16 ms"), (15.9, "<16 ms"), (16, "16 ms"), (31, "31 ms"), (296, "296 ms"),
+                         (None, "-"), (-1, "-"), ("12", "-"), (True, "-")):
+            self.assertEqual(cluster_run.cpu_text(ms), want, ms)
+        # the run page gets the text for every report, also one stored before round 4
+        view = cluster_run.detail_view(ViewTests().row())
+        self.assertEqual(view["nodes"][0]["report"]["detail"]["cpuText"], "<16 ms")
+
+    def test_the_other_roles_are_named(self):
+        um = {**role("User Manager Group", "S2N3", None, 124), "id": "{6a1b0c2d-0000-4000-8000-000000000001}"}
+        sddc = role("SDDC Group", "S2N3", None, 123)
+        parts = {"nodes": part([node("S2N1"), node("S2N3")]),
+                 "roles": part([role("Cluster Group", "S2N1", None, 1, True), sddc, um, role("VM9", "S2N1")])}
+        by = {n["name"]: n for n in cluster_run.plan_order(parts)}
+        self.assertEqual(by["S2N3"]["reason"], "no running VM and 2 other roles to move (SDDC Group, User Manager Group "
+                                               "(Get-ClusterGroup: 6a1b0c2d-0000-4000-8000-000000000001)); the least to move first")
+        self.assertEqual(cluster_run.other_roles_text([sddc]), " and 1 other role to move (SDDC Group)")
+        self.assertEqual(cluster_run.other_roles_text([]), " and no other role to move")
+        many = [role(n, "X", None, 100) for n in ("fs-d", "FS-A", "fs-c", "fs-b", "fs-e")]
+        self.assertEqual(cluster_run.other_roles_text(many), " and 5 other roles to move (FS-A, fs-b, fs-c +2)")
+        # a User Manager group without its Id: its name only
+        self.assertEqual(cluster_run.role_display(role("User Manager Group", "X", None, 124)), "User Manager Group")
