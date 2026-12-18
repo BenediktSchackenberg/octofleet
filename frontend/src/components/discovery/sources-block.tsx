@@ -15,6 +15,7 @@ import { SUBHEADING, type Account } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
+import { countKey } from "@/lib/plural";
 
 /** What the last successful scan did */
 export type ScanResult = { computers: number; new: number; removed: number; full: boolean; dc: string; durationSeconds: number };
@@ -68,7 +69,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
     setBusy(false);
     if (!result.ok || !result.data) { setPreview({ ok: false, text: result.error ?? "" }); return; }
     const names = result.data.sample.slice(0, 5).map((s) => s.fqdn || s.hostname).filter(Boolean).join(", ");
-    setPreview({ ok: true, text: d("previewFound", { count: result.data.count }) + ` (${d("answeredBy", { dc: result.data.dc })})`
+    setPreview({ ok: true, text: d(countKey("previewFound", result.data.count), { count: result.data.count }) + ` (${d("answeredBy", { dc: result.data.dc })})`
       + (names ? ` - ${names}` : ""), skipped: result.data.skipped ?? [] });
   };
   const reset = () => {
@@ -143,7 +144,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                     const where = `${result.dc ? `${result.dc} - ` : ""}${d("scanChanges", { added: result.new, removed: result.removed })}`;
                     return (
                       <div className="text-xs text-muted-foreground" data-testid={`discovery-source-result-${source.id}`}>
-                        <div className="whitespace-nowrap">{d("scanResult", { count: result.computers,
+                        <div className="whitespace-nowrap">{d(countKey("scanResult", result.computers), { count: result.computers,
                           kind: result.full ? d("fullScan") : d("deltaScan"), duration: scanDuration(result.durationSeconds) })}</div>
                         <div className="truncate" title={where}>{where}</div>
                       </div>);

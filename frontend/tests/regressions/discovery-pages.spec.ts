@@ -271,6 +271,14 @@ test('discovery settings: a scan under a second reads "<1 s", never "0 s"', asyn
     '58 computers - changes only (delta), <1 s');
 });
 
+test('discovery settings: one computer is "1 computer", not "1 computers"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
+    { ...source, last_result: { ...source.last_result, computers: 1 } }] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div').first()).toHaveText(
+    '1 computer - full scan, 10 s');
+});
+
 test('discovery settings: three trust cases, a pinned DC certificate that expires soon is amber', async ({ page }) => {
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/trusted-certificates'),
     (route) => json(route, { certificates: [pinnedCertificate] }));
