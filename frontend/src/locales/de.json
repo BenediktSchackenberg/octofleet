@@ -7594,7 +7594,7 @@
       "reportSavedHours": "Agenten melden ab ihrer nächsten Richtlinien-Abfrage alle {n} Stunden",
       "reportSavedHoursOne": "Agenten melden ab ihrer nächsten Richtlinien-Abfrage stündlich",
       "reportSavedMinutes": "Agenten melden ab ihrer nächsten Richtlinien-Abfrage alle {n} Minuten",
-      "noWindow": "Kein Scan-Fenster: ein wiederkehrender Scan wird um 00:00 UTC eingereiht.",
+      "noWindow": "Kein Scan-Fenster: ein wiederkehrender Scan wird um Mitternacht UTC eingereiht - {time} {timezone}.",
       "title": "Discovery-Zeitplan",
       "help": "Wann jede Methode läuft, an einer Stelle - wie die Discovery-Zeitpläne je Methode in ConfigMgr und die Scan-Zeitpläne je Ziel in Lansweeper. Das AD-Scan-Intervall wird je Quelle auf der Seite Active Directory eingestellt.",
       "method": "Methode",

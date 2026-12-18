@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDateTimeMinutes } from "@/lib/format";
+import { formatDateTimeMinutes, formatTime } from "@/lib/format";
 import { countKey } from "@/lib/plural";
 import { StateText } from "@/components/ui/facts";
 import { SELECT_FIELD } from "@/components/ui/form-field";
@@ -25,6 +25,11 @@ type Every = "off" | "daily" | "weekly";
 /** The neighbor report intervals offered (the server takes 15 minutes to 24 hours) */
 const REPORT_CHOICES = [15, 30, 60, 120, 240, 480, 720, 1440];
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
+
+/** The browser's time zone (the zone the page shows times in) */
+function browserTimeZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
+}
 
 /** The next scheduled AD scan: the last one plus the source's interval; never scanned: at once */
 export function nextAdScan(source: Source, now: number): Date | null {
@@ -87,9 +92,12 @@ export function ScheduleBlock({ sources, probe, neighborGroups, canEdit }: {
   };
 
   const window = probe?.window;
+  // without a window the server queues at 00:00 UTC: said in the user's own time and zone, like every other time
+  const midnightUtc = new Date(now);
+  midnightUtc.setUTCHours(0, 0, 0, 0);
   const windowText = window
     ? d("windowOpens", { start: window.start, timezone: window.timezone, days: window.days.map((day) => t(`discovery.probe.day${day}`)).join(", ") })
-    : d("noWindow");
+    : d("noWindow", { time: formatTime(midnightUtc, { hour: "numeric", minute: "2-digit" }), timezone: browserTimeZone() });
   const everyText = (s: ProbeSchedule) => (s.every === "daily" ? d("daily") : d("weeklyOn", { day: t(`discovery.probe.day${s.weekday}`) }));
   const everySelect = (value: Every, onChange: (v: Every) => void, label: string, testId: string) => (
     <select className={SELECT_FIELD} aria-label={label} value={value} disabled={!canEdit} data-testid={testId}

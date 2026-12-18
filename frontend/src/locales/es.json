@@ -7594,7 +7594,7 @@
       "reportSavedHours": "Los agentes informan cada {n} horas desde su próxima consulta de la directiva",
       "reportSavedHoursOne": "Los agentes informan cada hora desde su próxima consulta de la directiva",
       "reportSavedMinutes": "Los agentes informan cada {n} minutos desde su próxima consulta de la directiva",
-      "noWindow": "Sin ventana de sondeo: un sondeo periódico se encola a las 00:00 UTC.",
+      "noWindow": "Sin ventana de sondeo: un sondeo periódico se encola a medianoche UTC - {time} {timezone}.",
       "title": "Programación del descubrimiento",
       "help": "Cuándo se ejecuta cada método, en un solo lugar - como las programaciones de descubrimiento por método de ConfigMgr y las programaciones de escaneo por destino de Lansweeper. El intervalo de escaneo de AD se define por origen en la página de Active Directory.",
       "method": "Método",

@@ -7594,7 +7594,7 @@
       "reportSavedHours": "Agents report every {n} hours from their next policy check",
       "reportSavedHoursOne": "Agents report every hour from their next policy check",
       "reportSavedMinutes": "Agents report every {n} minutes from their next policy check",
-      "noWindow": "No probe window: a recurring probe is queued at 00:00 UTC.",
+      "noWindow": "No probe window: a recurring probe is queued at midnight UTC - {time} {timezone}.",
       "title": "Discovery schedule",
       "help": "When each method runs, in one place - like the discovery schedules per method of ConfigMgr and the scan schedules per target of Lansweeper. The AD scan interval is set per source on the Active Directory page.",
       "method": "Method",

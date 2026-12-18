@@ -2850,3 +2850,42 @@ test('R6-7: Discovered keeps every key typed at full speed in the search, OS and
   await page.goto('/discovered?search=srv-02');
   await expect(page.getByTestId('discovered-search')).toHaveValue('srv-02');
 });
+
+/** The schedule section's mocks: one AD source every hour, report interval 60, probe window or none; PUTs recorded */
+async function scheduleMocks(page: Page, window: unknown) {
+  const puts: { path: string; body: Record<string, unknown> }[] = [];
+  let minutes = 60;
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
+    { ...source, schedule_minutes: 60, last_run_at: '2020-01-01T00:00:00Z' }] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/neighbor-groups'), (route) => json(route, { groupIds: ['g1'] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probes'), (route) => json(route, { enabled: true, rate: 10,
+    concurrency: 20, maxRunMinutes: 240, exclude: [], inWindow: false, maxAddresses: 65536, jobs: [], window }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/neighbor-settings'), (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      puts.push({ path: 'neighbor-settings', body });
+      minutes = body.reportMinutes;
+    }
+    return json(route, { skipInterfaces: [], defaults: [], reportMinutes: minutes });
+  });
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probe-schedules'), (route) => json(route, { schedules: [] }));
+  return puts;
+}
+
+test.describe('R6-2/R6-3: times in the user\'s zone, "every hour" in every language', () => {
+  test.use({ timezoneId: 'Europe/Berlin' });
+  test('without a probe window the queue time is midnight UTC in local time; de says stündlich', async ({ page }) => {
+    await scheduleMocks(page, null);
+    await page.goto('/settings/discovery');
+    const window = page.getByTestId('discovery-schedule-window');
+    await expect(window).toHaveText('No probe window: a recurring probe is queued at midnight UTC - 1:00 AM Europe/Berlin.');
+    await expect(window).not.toContainText('00:00 UTC');
+    await page.addInitScript(() => localStorage.setItem('locale', 'de'));  // after the setup's 'en'
+    await page.reload();
+    const schedule = page.getByTestId('discovery-schedule-card');
+    await expect(schedule.getByTestId(`discovery-schedule-ad-${source.id}`)).toContainText('stündlich');
+    await expect(schedule).not.toContainText('alle 1 Stunde');
+    await expect(schedule.getByTestId('discovery-schedule-neighbors')).toContainText('jeder Agent innerhalb einer Stunde');
+    await expect(page.getByTestId('discovery-schedule-window')).toContainText('um Mitternacht UTC eingereiht - 1:00 Europe/Berlin');
+  });
+});
