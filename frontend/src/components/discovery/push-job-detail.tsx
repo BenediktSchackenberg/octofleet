@@ -80,7 +80,7 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
             [p("nextAttempt"), data.status === "retry" ? formatDateTime(data.next_attempt_at) : null],
             [p("deadline"), formatDateTime(data.deadline_at)],
             [p("fingerprint"), data.host_fingerprint && <span key="fp" className="break-all font-mono">{data.host_fingerprint}</span>],
-            [p("error"), data.error && <StateText key="error" tone="bad">{data.error}</StateText>],
+            [p("error"), data.error && <span key="error" className="[overflow-wrap:anywhere]"><StateText tone="bad">{data.error}</StateText></span>],
           ]} />
           <div className="space-y-2" data-testid="push-job-timeline">
             <h3 className="font-semibold">{p("timeline")}</h3>
@@ -88,20 +88,23 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
             {attempts.map((attempt) => (
               <div key={attempt} className="space-y-1">
                 <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{p("attempt", { n: attempt })}</div>
-                <Table>
+                {/* fixed columns: the detail takes the rest and wraps anywhere (a fingerprint, a path, a URL), so the
+                    dialog never scrolls sideways */}
+                <Table className="table-fixed">
                   <TableHeader><TableRow>
-                    <TableHead>{p("time")}</TableHead><TableHead>{p("step")}</TableHead>
-                    <TableHead>{p("duration")}</TableHead><TableHead>{p("result")}</TableHead><TableHead>{p("detail")}</TableHead>
+                    <TableHead className="w-40">{p("time")}</TableHead><TableHead className="w-36">{p("step")}</TableHead>
+                    <TableHead className="w-20">{p("duration")}</TableHead><TableHead className="w-24">{p("result")}</TableHead>
+                    <TableHead>{p("detail")}</TableHead>
                   </TableRow></TableHeader>
                   <TableBody>
                     {data.steps.filter((s) => s.attempt === attempt).map((s, i) => (
                       <TableRow key={i} data-testid={`push-step-${s.step}`}>
                         <TableCell className="whitespace-nowrap">{formatDateTime(s.startedAt)}</TableCell>
-                        <TableCell className="whitespace-nowrap" title={s.step}>
+                        <TableCell className="whitespace-normal" title={s.step}>
                           {STEP_NAMES.includes(s.step) ? p(`steps.${s.step}`) : s.step}</TableCell>
                         <TableCell className="whitespace-nowrap">{duration(s.durationMs)}</TableCell>
                         <TableCell><StateText tone={RESULT_TONE[s.result]}>{p(`results.${s.result}`)}</StateText></TableCell>
-                        <TableCell className="max-w-md whitespace-normal break-words">{s.detail}</TableCell>
+                        <TableCell className="whitespace-normal [overflow-wrap:anywhere]" data-testid="push-step-detail">{s.detail}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

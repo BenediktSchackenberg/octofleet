@@ -1525,6 +1525,9 @@ test('a push job opens its timeline from the job list and from the Discovered ro
       { attempt: 1, step: 'host_key_decision', startedAt: '2026-12-15T08:05:02Z', durationMs: 12, result: 'ok', detail: 'via pinned' },
       { attempt: 1, step: 'installed', startedAt: '2026-12-15T08:05:03Z', durationMs: 4200, result: 'failed', detail: failed.error },
       { attempt: 1, step: 'retried', startedAt: '2026-12-15T08:05:08Z', durationMs: null, result: 'retry', detail: 'next attempt in an hour' },
+      // one long word (a fingerprint, a path): wraps in its cell, the dialog never scrolls sideways
+      { attempt: 1, step: 'host_key_read', startedAt: '2026-12-15T08:05:09Z', durationMs: 30, result: 'ok',
+        detail: `192.0.2.21 presented SHA256:${'Ab1Cd2Ef3Gh4'.repeat(12)}/home/octofleet-push/octofleet-stage/install.sh` },
     ] };
   const reads: string[] = [];
   await page.route((url) => url.pathname.includes('/client-push/jobs'), (route) => {
@@ -1544,6 +1547,10 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('Host key decision');
   await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('via pinned');
   await expect(dialog.getByTestId('push-step-installed')).toContainText('4.2 s');
+  await expect(dialog.getByTestId('push-step-host_key_read')).toContainText('presented SHA256:');
+  const sideways = await dialog.evaluate((el) => [el, ...el.querySelectorAll('[data-slot="table-container"]')]
+    .filter((box) => box.scrollWidth > box.clientWidth + 1).length);
+  expect(sideways).toBe(0);
   await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
   await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
   await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');
