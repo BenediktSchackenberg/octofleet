@@ -56,6 +56,14 @@ SCHEMA = """
         counts jsonb NOT NULL DEFAULT '{}'::jsonb,
         PRIMARY KEY (method, hour)
     );
+    -- when the hourly buckets started: until WINDOW_HOURS have passed, the window is shorter (R7-2). A database that
+    -- has buckets from before this row existed starts at its first bucket's hour (rounded down to the hour).
+    CREATE TABLE IF NOT EXISTS discovery_counts_started (
+        id boolean PRIMARY KEY DEFAULT true CHECK (id),
+        started_at timestamptz NOT NULL
+    );
+    INSERT INTO discovery_counts_started (id, started_at)
+    SELECT true, LEAST(now(), (SELECT min(hour) FROM discovery_method_counts)) ON CONFLICT (id) DO NOTHING;
 """
 
 # the counted methods' since-date for rows from before counts_since: the first device the method saw
@@ -228,9 +236,13 @@ async def live_counts(conn, methods: set[str]) -> dict[str, dict]:
               FROM discovery_method_counts, jsonb_each_text(counts)
              WHERE hour > now() - make_interval(hours => $1) GROUP BY method, key) sums GROUP BY method
     """, WINDOW_HOURS)}
+    # the buckets started less than WINDOW_HOURS ago (the first start with them, e.g. right after a deploy): the window
+    # is "since <time>", not "last 24 h" (R7-2). Stored, so a restart does not move it.
+    started = await conn.fetchval("SELECT started_at FROM discovery_counts_started WHERE id")
+    since = started if started and started > datetime.now(timezone.utc) - timedelta(hours=WINDOW_HOURS) else None
     for method in methods & {"neighbor", "pxe"}:
         counts = window.get(method) or {}
-        out[method] = {"windowHours": WINDOW_HOURS,
+        out[method] = {"windowHours": WINDOW_HOURS, "windowSince": since,
                        "window": json.loads(counts) if isinstance(counts, str) else dict(counts),
                        "devices": await conn.fetchval("SELECT count(*) FROM discovery_hosts WHERE source = $1", method)}
     if "neighbor" in out:

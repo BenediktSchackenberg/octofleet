@@ -2944,3 +2944,26 @@ test('R6-13: the neighbor card says the devices and agents of now, not running t
   await pxe.getByText('1 device registered by network boot').click();
   await expect(pxe).toContainText('Last 24 h: 1 registration, 1 new');
 });
+
+test.describe('R7-2: the window says since when until a whole day is counted', () => {
+  test.use({ timezoneId: 'Europe/Berlin' });
+  test('right after the upgrade: "Since <time>", never "Last 24 h"', async ({ page }) => {
+    await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: [
+      { method: 'neighbor', lastRunAt: '2026-12-18T19:00:00Z', lastOkAt: '2026-12-18T19:00:00Z', ok: true, lastError: null, lastErrorAt: null,
+        counts: { reports: 1691, saved: 50896 }, countsSince: '2026-12-16T09:00:00Z',
+        live: { devices: 112, agents: 24, windowHours: 24, windowSince: '2026-12-18T17:44:00Z', window: { reports: 148, saved: 4440 } } },
+      { method: 'pxe', lastRunAt: '2026-12-18T19:00:00Z', lastOkAt: '2026-12-18T19:00:00Z', ok: true, lastError: null, lastErrorAt: null,
+        counts: { registrations: 40, new: 3 }, countsSince: '2026-12-16T09:00:00Z',
+        live: { devices: 1, windowHours: 24, windowSince: '2026-12-18T17:44:00Z', window: { registrations: 1, new: 0 } } }] }));
+    await page.goto('/settings/discovery');
+    await page.getByText("Show all methods", { exact: true }).click();
+    const neighbor = page.getByTestId('discovery-status-neighbor');
+    await neighbor.getByText('112 devices seen by 24 agents').click();  // the details
+    await expect(neighbor).toContainText(/Since 12\/18\/2026,? 6:44\s?PM: 148 reports/);
+    await expect(neighbor).not.toContainText('Last 24 h');
+    const pxe = page.getByTestId('discovery-status-pxe');
+    await pxe.getByText('1 device registered by network boot').click();
+    await expect(pxe).toContainText(/Since 12\/18\/2026,? 6:44\s?PM: 1 registration, 0 new/);
+    await expect(pxe).not.toContainText('Last 24 h');
+  });
+});

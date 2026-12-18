@@ -1579,7 +1579,9 @@ the last 24 hours), *2 devices registered by network boot* - and on expand the l
 - 96 filtered: 90 broadcast, ...*) and the lifetime totals, labelled *Entries processed since <date>*: every report
 lists the agent's whole neighbor table again, so these add up to far more than the devices and are no device count.
 The counts are kept in the backend's memory and written at most once a minute (an hourly bucket per method,
-`discovery_method_counts`, kept 8 days, and the lifetime totals) - not one update of one row per report.
+`discovery_method_counts`, kept 8 days, and the lifetime totals) - not one update of one row per report. Until the
+buckets hold a whole day (the first 24 hours after the upgrade that added them), the line says since when instead:
+*Since 12/18/2026, 6:44 PM: 148 reports*. That time is stored, so a restart does not move it.
 
 Each run also keeps how long it took (*took 3 min*) and how many runs failed in a row (*last run failed (4 in a
 row)*). After **3 failed runs in a row** a method raises the alert event *Discovery: a method failed 3 times in a

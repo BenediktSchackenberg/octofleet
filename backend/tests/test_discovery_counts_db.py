@@ -94,6 +94,30 @@ class Counts(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(row["age"] < timedelta(days=discovery_status.KEEP_DAYS) for row in hours))
         self.assertEqual(len(hours), 2)  # this hour and two days ago
 
+    async def test_the_window_says_since_when_until_a_day_is_counted(self):
+        # R7-2: right after the upgrade that added the buckets the card said "Last 24 h: 148 reports" for the hour
+        # since the deploy. Until a whole day is counted the window says since when; a restart does not move it.
+        await self.report("node-a", range(1, 4))
+        item = await self.neighbor()
+        since = item["live"]["windowSince"]
+        self.assertIsNotNone(since)
+        self.assertLess(datetime.now(timezone.utc) - since, timedelta(minutes=5))
+        await discovery_status.ensure_schema(self.pool)  # a restart
+        self.assertEqual((await self.neighbor())["live"]["windowSince"], since)
+        async with self.pool.acquire() as conn:  # a day later: the whole window is counted
+            await conn.execute("UPDATE discovery_counts_started SET started_at = now() - interval '25 hours'")
+        self.assertIsNone((await self.neighbor())["live"]["windowSince"])
+        # a database that already had buckets before this row existed (the -236 deploy): its first bucket's hour
+        async with self.pool.acquire() as conn:
+            await conn.execute("DROP TABLE discovery_counts_started")
+            await conn.execute("""INSERT INTO discovery_method_counts (method, hour, counts)
+                                  VALUES ('neighbor', date_trunc('hour', now()) - interval '3 hours', '{"reports": 5}')""")
+            first = await conn.fetchval("SELECT min(hour) FROM discovery_method_counts")
+        await discovery_status.ensure_schema(self.pool)
+        item = await self.neighbor()
+        self.assertEqual(item["live"]["windowSince"], first)
+        self.assertEqual(item["live"]["window"]["reports"], 6)
+
     async def test_flush_writes_once_per_method_and_keeps_counts_on_failure(self):
         for _ in range(100):
             await discovery_status.bump(None, "neighbor", reports=1, saved=3)

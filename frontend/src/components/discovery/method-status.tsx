@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatDateTimeMinutes, formatNumber } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, type Loaded } from "@/components/discovery/loaded";
@@ -12,7 +12,7 @@ export type MethodStatus = { method: string; name?: string; sourceId?: string; e
   lastRunAt: string | null; lastOkAt: string | null; counts: Record<string, unknown>;
   lastError: string | null; lastErrorAt: string | null; ok: boolean; failures?: number; durationSeconds?: number | null;
   /** counted methods (neighbor, pxe): what is true now - distinct devices, reporting agents, the last hours' counts */
-  live?: { devices: number; agents?: number; windowHours: number; window: Record<string, number> };
+  live?: { devices: number; agents?: number; windowHours: number; windowSince?: string | null; window: Record<string, number> };
   /** since when `counts` (the lifetime totals of a counted method) run */
   countsSince?: string | null };
 
@@ -112,17 +112,22 @@ function liveSummary(t: Translate, status: MethodStatus): { short: string; detai
   const w = live.window ?? {};
   const devices = t(countKey("discovered.live.devices", live.devices), { n: n(live.devices) });
   const since = status.countsSince ? formatDate(status.countsSince) : "-";
+  // the window's counts started less than windowHours ago (right after the upgrade that added them): "Since <time>"
+  // until a whole day is counted, never "Last 24 h" for a shorter time (R7-2)
+  const windowKey = (key: string, count: number) =>
+    countKey(live.windowSince ? `${key}Since` : key, count);
+  const windowValues = { hours: live.windowHours, since: live.windowSince ? formatDateTimeMinutes(live.windowSince) : "" };
   if (status.method === "pxe") {
     const registrations = Number(w.registrations ?? 0);
     return { short: t("discovered.live.pxe", { devices }),
-      details: [t(countKey("discovered.live.pxeWindow", registrations), { hours: live.windowHours, n: n(registrations), new: n(w.new) }),
+      details: [t(windowKey("discovered.live.pxeWindow", registrations), { ...windowValues, n: n(registrations), new: n(w.new) }),
         t("discovered.live.pxeSince", { date: since, registrations: n(c.registrations), new: n(c.new) })] };
   }
   const agents = Number(live.agents ?? 0);
   const reports = Number(w.reports ?? 0);
   const filtered = Object.entries(w).filter(([key]) => key.startsWith("filtered_")).reduce((all, [, v]) => all + Number(v ?? 0), 0);
   return { short: t("discovered.live.neighbor", { devices, agents: t(countKey("discovered.live.agents", agents), { n: n(agents) }) }),
-    details: [t(countKey("discovered.live.window", reports), { hours: live.windowHours, n: n(reports) })
+    details: [t(windowKey("discovered.live.window", reports), { ...windowValues, n: n(reports) })
       + (filtered ? filteredText(t, w, "filtered_", "discovered.result.filtered") : ""),
       t("discovered.live.since", { date: since, saved: n(c.saved), reports: n(c.reports) })
         + filteredText(t, c, "filtered_", "discovered.result.filtered") + filteredText(t, c, "cleaned_", "discovered.result.cleaned")] };
