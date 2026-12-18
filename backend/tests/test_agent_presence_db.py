@@ -294,3 +294,24 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("1 of 1 agent_lost alerts failed" in line for line in logs.output))
         async with self.pool.acquire() as conn:  # the node is marked anyway
             self.assertEqual(await conn.fetchval("SELECT count(*) FROM nodes WHERE agent_lost_at IS NOT NULL"), 1)
+
+    async def test_saving_the_setting_evaluates_at_once(self):
+        # L2: "Lost now: 0" right after the save, but agent_lost_at stayed set until the 10-minute check
+        node = await self.node("srv-55", "02:A7:00:00:00:55", "10.0.0.55", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a700000055", "10.0.0.55")
+        await agent_presence.mark_lost(self.pool)  # the worker ran: lost, and its next check is 10 minutes away
+
+        async def lost_at():
+            async with self.pool.acquire() as conn:
+                return await conn.fetchval("SELECT agent_lost_at FROM nodes WHERE id = $1", node)
+        self.assertIsNotNone(await lost_at())
+        answer = await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=7), self.pool, self.user)
+        self.assertEqual(answer["lost"], 0)
+        self.assertIsNone(await lost_at())  # at once, not after the worker's next check
+        self.assertFalse((await agent_presence.node_presence(str(node), self.pool, self.user))["lost"])
+        self.assertEqual([row["resource_id"] for row in await self.audit("node.agent_back")], [str(node)])
+        answer = await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=3), self.pool, self.user)
+        self.assertEqual(answer["lost"], 1)
+        self.assertIsNotNone(await lost_at())
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=None), self.pool, self.user)  # Off
+        self.assertIsNone(await lost_at())

@@ -1038,7 +1038,8 @@ confirmed first). When it starts, the backend logs `agent_presence: lost node=<i
 seen_by=<method>` (and `back ...` when it ends; no user data), writes the audit entries `node.agent_lost` /
 `node.agent_back`, puts a notification in the bell (on by default, no alert rule needed; *Bell notification when
 an agent is lost* switches it off - with an enabled `agent_lost` rule the rule's entry is the bell's), and raises
-one `agent_lost` event for alert rules; a rule that fails is logged and counted, never silent. No fresh evidence: the
+one `agent_lost` event for alert rules; a rule that fails is logged and counted, never silent. The check runs
+every 10 minutes and right after the setting is saved, so *Lost now* and the nodes agree at once. No fresh evidence: the
 node is just offline - a device that is away (on vacation, switched off) is not lost, however long; only one still
 seen on the network while its agent stays silent is. The setting's help says so. One SQL definition (`agent_presence.LOST`) for the list, the count and the node page; it
 reads the nodes silent for longer than the setting by `nodes (last_seen)`, then one indexed lookup per source.

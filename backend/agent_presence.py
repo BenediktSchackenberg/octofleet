@@ -19,7 +19,8 @@
    definition for the list, the counts and the node page. When it starts: a log line (node id, host name, last
    contact - no user data), an audit entry (node.agent_lost), a bell notification (on by default, needs no alert
    rule; switched off in the setting) and the agent_lost event for alert rules; when it ends a log line and
-   node.agent_back. Nothing is deleted; no evidence means the node stays plain offline.
+   node.agent_back. Saving the setting evaluates at once (the same code as the 10-minute check), so the node page
+   and the counts agree right away. Nothing is deleted; no evidence means the node stays plain offline.
 """
 from __future__ import annotations
 
@@ -284,6 +285,8 @@ async def put_settings(body: PresenceSettings, db: asyncpg.Pool = Depends(get_db
         await log_audit(conn, user.id, "discovery.agent_presence", "settings", None,
                         {"lostDays": body.lostDays, "notifyBell": bell,
                          "before": {"lostDays": before["lost_days"], "notifyBell": before["notify_bell"]}})
+    # at once, as the 10-minute check would: nodes.agent_lost_at (the node page, Reinstall) agrees with "Lost now"
+    await evaluate(db)
     return await get_settings(db, user)
 
 
