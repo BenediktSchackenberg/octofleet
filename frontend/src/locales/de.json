@@ -7701,6 +7701,11 @@
     "noSshAccount": "Legen Sie ein SSH-Konto unter Discovery-Einstellungen -> Client Push an.",
     "manualTargetHelp": "Ein Hostname oder eine IPv4-Adresse, die nicht in der Liste steht.",
     "noJobs": "Noch keine Installationsaufträge.",
+    "stoppedFilter": {
+      "mismatch": "Nur die Installationen, die in den letzten 7 Tagen ein abweichender Schlüssel gestoppt hat",
+      "revoked": "Nur die Installationen, die in den letzten 7 Tagen ein widerrufener Schlüssel gestoppt hat",
+      "all": "Alle Installationen zeigen"
+    },
     "transport": "Transport",
     "key": {
       "title": "SSH-Schlüssel",
@@ -7939,7 +7944,11 @@
       "lineRevoked": "{n} gesperrt",
       "lineRevokedOne": "{n} gesperrt",
       "revokedJobs": "{n} Aufträge in den letzten {days} Tagen wegen gesperrtem Schlüssel gestoppt",
-      "revokedJobsOne": "{n} Auftrag in den letzten {days} Tagen wegen gesperrtem Schlüssel gestoppt"
+      "revokedJobsOne": "{n} Auftrag in den letzten {days} Tagen wegen gesperrtem Schlüssel gestoppt",
+      "mismatchJobsOn": "{n} Aufträge in den letzten {days} Tagen wegen eines abweichenden Schlüssels gestoppt: {hosts}",
+      "mismatchJobsOnOne": "{n} Auftrag in den letzten {days} Tagen wegen eines abweichenden Schlüssels gestoppt: {hosts}",
+      "revokedJobsOn": "{n} Aufträge in den letzten {days} Tagen wegen eines widerrufenen Schlüssels gestoppt: {hosts}",
+      "revokedJobsOnOne": "{n} Auftrag in den letzten {days} Tagen wegen eines widerrufenen Schlüssels gestoppt: {hosts}"
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",

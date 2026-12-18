@@ -7701,6 +7701,11 @@
     "noSshAccount": "Añada una cuenta SSH en Configuración de descubrimiento -> Instalación remota.",
     "manualTargetHelp": "Un nombre de host o una dirección IPv4 que no está en la lista.",
     "noJobs": "Aún no hay trabajos de instalación.",
+    "stoppedFilter": {
+      "mismatch": "Solo las instalaciones que una clave distinta detuvo en los últimos 7 días",
+      "revoked": "Solo las instalaciones que una clave revocada detuvo en los últimos 7 días",
+      "all": "Mostrar todas las instalaciones"
+    },
     "transport": "Transporte",
     "key": {
       "title": "Claves SSH",
@@ -7939,7 +7944,11 @@
       "lineRevoked": "{n} revocadas",
       "lineRevokedOne": "{n} revocada",
       "revokedJobs": "{n} trabajos detenidos por una clave revocada en los últimos {days} días",
-      "revokedJobsOne": "{n} trabajo detenido por una clave revocada en los últimos {days} días"
+      "revokedJobsOne": "{n} trabajo detenido por una clave revocada en los últimos {days} días",
+      "mismatchJobsOn": "{n} trabajos detenidos por una clave distinta en {hosts} en los últimos {days} días",
+      "mismatchJobsOnOne": "{n} trabajo detenido por una clave distinta en {hosts} en los últimos {days} días",
+      "revokedJobsOn": "{n} trabajos detenidos por una clave revocada en {hosts} en los últimos {days} días",
+      "revokedJobsOnOne": "{n} trabajo detenido por una clave revocada en {hosts} en los últimos {days} días"
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",

@@ -35,7 +35,8 @@ function HasAgentText({ detail }: { detail: HasAgent }) {
 const POLL_FIRST = 3000;
 const POLL_MAX = 60000;
 
-const fetchPushJobs = () => load("/client-push/jobs", (r: { jobs: Job[] }) => r.jobs);
+const fetchPushJobs = (stopped?: string | null) =>
+  load(`/client-push/jobs${stopped ? `?stopped=${stopped}` : ""}`, (r: { jobs: Job[] }) => r.jobs);
 
 /**
  * The agent installations (client push jobs), newest first, with their state and actions. On Settings -> Discovery
@@ -55,7 +56,13 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
   const canPush = hasPermission("nodes:push");
   const [jobs, setJobs] = useState<Loaded<Job[]>>(LOADING);
   // ?approve=<job>: the link of the bell, the Tasks page and an event opens that job's approval dialog
-  const approveId = useSearchParams().get("approve");
+  const params = useSearchParams();
+  const approveId = params.get("approve");
+  // ?job=<id>: that installation's Details open (one job a host key stopped); ?stopped=mismatch|revoked: only the
+  // installations a host key stopped for that reason in the last days (the links of the amber counts)
+  const detailsId = params.get("job");
+  const stoppedParam = params.get("stopped");
+  const stopped = stoppedParam === "mismatch" || stoppedParam === "revoked" ? stoppedParam : null;
   const [ownAccounts, setAccounts] = useState<Account[]>([]);
   const accounts = (pageAccounts ?? ownAccounts).filter((a) => a.kind === "ssh");
   const [accountId, setAccountId] = useState("");
@@ -63,13 +70,13 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
   // why the install did not start, in the form: "... already has an agent: <node>" or the API's words
   const [refused, setRefused] = useState<{ detail?: HasAgent; text?: string } | null>(null);
 
-  const reload = useCallback(async () => { setJobs(await fetchPushJobs()); }, []);
-  // state is set in the callback, never in the effect
+  const reload = useCallback(async () => { setJobs(await fetchPushJobs(stopped)); }, [stopped]);
+  // state is set in the callback, never in the effect; an answer for another filter is dropped
   useEffect(() => {
     let live = true;
-    void fetchPushJobs().then((list) => { if (live) setJobs(list); });
+    void fetchPushJobs(stopped).then((list) => { if (live) setJobs(list); });
     return () => { live = false; };
-  }, []);
+  }, [stopped]);
   // while a job can still change: reload, backing off while nothing changes
   const delay = useRef(POLL_FIRST);
   const last = useRef("");
@@ -143,6 +150,10 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
         {canPush && <Button size="sm" variant="outline" onClick={() => void approveKnown()} data-testid={`${testId}-approve-known`}>
           {t("discovery.knownHosts.approveWaiting")}</Button>}
         {approval && <span data-testid={`${testId}-approve-known-result`}>{approval}</span>}</div>}
+      {stopped && <p className="text-sm" role="status" data-testid={`${testId}-stopped-filter`}>
+        <StateText tone="warn">{t(`discovery.stoppedFilter.${stopped}`)}</StateText>{" - "}
+        <Link className="underline hover:text-foreground" href="/settings/discovery#discovery-push" scroll={false}>
+          {t("discovery.stoppedFilter.all")}</Link></p>}
       <LoadedList list={jobs} empty={t("discovery.noJobs")} testId={testId}>{(items) => (
         <Table>
           <TableHeader><TableRow>
@@ -159,7 +170,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
                 <TableCell>{job.transport.toUpperCase()}</TableCell>
                 <TableCell>{formatDateTime(job.created_at)}</TableCell>
                 <TableCell className="max-w-96 whitespace-normal text-xs"><PushState job={job} canPush={canPush} onChanged={reload}
-                  target={job.fqdn || job.hostname || job.ip || undefined} openApproval={job.id === approveId} /></TableCell>
+                  target={job.fqdn || job.hostname || job.ip || undefined} openApproval={job.id === approveId}
+                  openDetails={job.id === detailsId} /></TableCell>
               </TableRow>
             ))}
           </TableBody>

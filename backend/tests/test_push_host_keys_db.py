@@ -129,6 +129,13 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
             await client_push.process_job(self.pool, mismatched)
         summary = await push_host_keys.host_keys_summary(self.pool, self.user)
         self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (1, 1))
+        # each count names its jobs' hosts and links to them; the job list filters by the reason
+        self.assertEqual(sorted((j["reason"], j["target"], j["id"]) for j in summary["stoppedJobs"]),
+                         [("mismatch", "2001:db8::8", str(mismatched)), ("revoked", "2001:db8::7", str(stopped))])
+        for reason, job in (("mismatch", mismatched), ("revoked", stopped)):
+            listed = (await client_push.list_jobs(self.pool, self.user, stopped=reason))["jobs"]
+            self.assertEqual([j["id"] for j in listed], [str(job)], reason)
+        self.assertGreaterEqual(len((await client_push.list_jobs(self.pool, self.user))["jobs"]), 3)
 
     async def test_a_pin_from_before_last_push_was_recorded_gets_it_from_its_jobs(self):
         key, unused = key_line(), key_line()

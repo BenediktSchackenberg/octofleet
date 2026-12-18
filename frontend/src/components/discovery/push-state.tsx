@@ -71,12 +71,14 @@ export function usePushPolling(jobs: (PushJob | null | undefined)[], reload: () 
  * key (in a dialog: the fingerprint typed or pasted from the target, exactly) or retry now. Details opens the job's
  * timeline (read only then: the lists never read it).
  */
-export function PushState({ job, canPush, onChanged, target, openApproval = false, removed = null }: {
+export function PushState({ job, canPush, onChanged, target, openApproval = false, openDetails = false, removed = null }: {
   job: PushJob; canPush: boolean; onChanged: () => void | Promise<void>; target?: string;
   /** What became of the agent this job installed (the device's newest history item): its state comes first */
   removed?: AgentRemoval | null;
   /** Open the approval dialog right away (a link from the bell, the Tasks page or an event) */
   openApproval?: boolean;
+  /** Open the job's Details right away (the link of a count on Trusted host keys or Client push) */
+  openDetails?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
@@ -84,7 +86,7 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
     || (job.status === "retry" && RETRY_STEPS.includes(job.step)) ? d(`push.steps.${job.step}`)
     : PUSH_STATES.includes(job.status) ? d(`push.${job.status}`) : job.status;
   const [approving, setApproving] = useState(openApproval && job.status === "awaiting_host_key");
-  const [details, setDetails] = useState(false);
+  const [details, setDetails] = useState(openDetails);
   // a refused host key: Retry would be refused again until a host key decision changed - check the trusted keys first
   const refused = job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
   const retry = async () => {

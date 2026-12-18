@@ -7701,6 +7701,11 @@
     "noSshAccount": "Add an SSH account under Discovery settings -> Client push.",
     "manualTargetHelp": "A host name or IPv4 address that is not in the list.",
     "noJobs": "No install jobs yet.",
+    "stoppedFilter": {
+      "mismatch": "Only the installations a key mismatch stopped in the last 7 days",
+      "revoked": "Only the installations a revoked key stopped in the last 7 days",
+      "all": "Show all installations"
+    },
     "transport": "Transport",
     "key": {
       "title": "SSH keys",
@@ -7939,7 +7944,11 @@
       "lineRevoked": "{n} revoked",
       "lineRevokedOne": "{n} revoked",
       "revokedJobs": "{n} jobs stopped by a revoked key in the last {days} days",
-      "revokedJobsOne": "{n} job stopped by a revoked key in the last {days} days"
+      "revokedJobsOne": "{n} job stopped by a revoked key in the last {days} days",
+      "mismatchJobsOn": "{n} jobs stopped by a key mismatch on {hosts} in the last {days} days",
+      "mismatchJobsOnOne": "{n} job stopped by a key mismatch on {hosts} in the last {days} days",
+      "revokedJobsOn": "{n} jobs stopped by a revoked key on {hosts} in the last {days} days",
+      "revokedJobsOnOne": "{n} job stopped by a revoked key on {hosts} in the last {days} days"
     },
     "presence": {
       "title": "Agents removed or lost",

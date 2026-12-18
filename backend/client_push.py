@@ -12,6 +12,7 @@ import socket
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 import asyncpg
@@ -389,16 +390,22 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
 
 @router.get("/client-push/jobs")
 async def list_jobs(db: asyncpg.Pool = Depends(get_db),
-                    _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                    _user: CurrentUser = Depends(require_user_permission("nodes:read")),
+                    stopped: Literal["mismatch", "revoked"] | None = None):
+    """The newest 200 installations; `stopped`: only those a host key stopped for that reason in the last
+    push_host_keys.MISMATCH_DAYS days (the links of the amber counts on Trusted host keys and Client push)"""
+    where = "" if stopped is None else f"""
+             WHERE j.step = 'host_key_mismatch' AND j.host_key_stop IS NOT DISTINCT FROM $1
+               AND j.updated_at > now() - interval '{push_host_keys.MISMATCH_DAYS} days'"""
     async with db.acquire() as conn:
         rows = await conn.fetch(f"""
             SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, j.transport, j.status,
                    j.step, j.attempt, j.next_attempt_at, j.deadline_at, j.error,
                    j.host_fingerprint, j.created_at, j.updated_at, j.access_removal, j.access_error,
                    {trust_changed_sql()} AS trust_changed, j.credential_id IS NULL AS account_gone
-              FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
+              FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id{where}
              ORDER BY j.created_at DESC LIMIT 200
-        """)
+        """, *([] if stopped is None else [stopped]))
     return {"jobs": [{**dict(row), "id": str(row["id"]), "host_id": str(row["host_id"])} for row in rows]}
 
 

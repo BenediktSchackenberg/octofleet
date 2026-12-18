@@ -1317,6 +1317,44 @@ test('trusted host keys: read-only for a user without nodes:push', async ({ page
   await expect(page.getByTestId('discovery-known-hosts-add')).toHaveCount(0);
 });
 
+test('the amber counts of jobs a host key stopped are links: one job opens its Details, several the filtered list', async ({ page }) => {
+  const stoppedJob = { ...job, status: 'failed', step: 'host_key_mismatch', error: 'The SSH host key of srv-01.example.com was refused' };
+  const other = { ...stoppedJob, id: '00000000-0000-0000-0000-0000000000f9', fqdn: 'srv-02.example.com', hostname: 'srv-02' };
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 1, imported: 0, ca: 0, revoked: 0 }, trusted: 1, revoked: 0, total: 1, mismatchJobs: 1, revokedJobs: 4,
+      mismatchDays: 7, stoppedJobs: [{ id: stoppedJob.id, reason: 'mismatch', target: 'srv-01.example.com' },
+        { id: other.id, reason: 'revoked', target: 'srv-02.example.com' }] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 0, keyTypes: [], rows: [] }));
+  const lists: string[] = [];
+  await page.route((url) => url.pathname.includes('/client-push/jobs'), (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith(`/client-push/jobs/${stoppedJob.id}`)) return json(route, { ...stoppedJob, target: 'srv-01.example.com',
+      account: { id: sshAccount.id, name: sshAccount.name }, install_output: null, install_exit_code: null, steps: [] });
+    lists.push(url.searchParams.get('stopped') ?? '');
+    return json(route, { jobs: url.searchParams.get('stopped') === 'revoked' ? [other] : [stoppedJob, other] });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  const mismatch = page.getByTestId('discovery-host-keys-counts').getByTestId('discovery-host-keys-mismatchJobs');
+  // one job: named, a link to its Details; more jobs than named: the count, a link to the filtered list
+  await expect(mismatch).toHaveText(' - 1 job stopped by a key mismatch on srv-01.example.com in the last 7 days');
+  await expect(mismatch.getByRole('link')).toHaveAttribute('href', `/settings/discovery?job=${stoppedJob.id}#discovery-push`);
+  const revoked = page.getByTestId('discovery-host-keys-counts').getByTestId('discovery-host-keys-revokedJobs');
+  await expect(revoked).toHaveText(' - 4 jobs stopped by a revoked key in the last 7 days');
+  await expect(revoked.getByRole('link')).toHaveAttribute('href', '/settings/discovery?stopped=revoked#discovery-push');
+  await mismatch.getByRole('link').click();
+  await expect(page.getByTestId('push-job-detail')).toBeVisible();
+  await expect(page.getByTestId('push-job-detail').getByRole('heading', { name: 'Installation on srv-01.example.com' })).toBeVisible();
+  await page.goto('/settings/discovery?stopped=revoked#discovery-push');
+  await expect(page.getByTestId('settings-push-jobs-stopped-filter')).toContainText('Only the installations a revoked key stopped');
+  await expect(page.getByTestId(`push-job-${other.id}`)).toBeVisible();
+  await expect(page.getByTestId(`push-job-${stoppedJob.id}`)).toHaveCount(0);
+  expect(lists).toContain('revoked');
+  await page.getByTestId('settings-push-jobs-stopped-filter').getByRole('link', { name: 'Show all installations' }).click();
+  await expect(page.getByTestId(`push-job-${stoppedJob.id}`)).toBeVisible();
+  await expect(page.getByTestId('settings-push-jobs-stopped-filter')).toHaveCount(0);
+});
+
 test('trusted host keys: Loading until the answer arrives - never "0 entries" before it', async ({ page }) => {
   let release: () => void = () => {};
   const answered = new Promise<void>((resolve) => { release = resolve; });

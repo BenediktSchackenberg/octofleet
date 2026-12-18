@@ -53,6 +53,8 @@ SOURCES = ("hand", "first_use", "sshfp", "imported", "ca", "revoked")
 SORTS = {"date": "g.at DESC, g.id", "last_used": "g.last_used_at DESC NULLS LAST, g.at DESC, g.id",
          "host": "g.sort_host, g.id"}
 MISMATCH_DAYS = 7
+# the jobs a host key stopped are named in the summary line up to this many per reason (more: a link to the list)
+STOPPED_NAMED = 3
 MAX_ALIASES = 50
 # how an entry is made (regroup); an entry made by an older version is made again once, at the start
 # (2: the aliases are the names the check accepts)
@@ -442,11 +444,20 @@ async def host_keys_summary(db: asyncpg.Pool = Depends(get_db),
                    count(*) FILTER (WHERE j.host_key_stop = 'revoked') AS revoked
               FROM client_push_jobs j
              WHERE j.step = 'host_key_mismatch' AND j.updated_at > now() - interval '{MISMATCH_DAYS} days'""")
+        # the newest of those jobs per reason with their host, so the line names them and links to the job
+        newest = await conn.fetch(f"""
+            SELECT id, reason, target FROM (
+                SELECT j.id, COALESCE(j.host_key_stop, 'mismatch') AS reason, COALESCE(h.fqdn, h.ip, h.hostname) AS target,
+                       row_number() OVER (PARTITION BY COALESCE(j.host_key_stop, 'mismatch') ORDER BY j.updated_at DESC) AS n
+                  FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
+                 WHERE j.step = 'host_key_mismatch' AND j.updated_at > now() - interval '{MISMATCH_DAYS} days') s
+             WHERE n <= {STOPPED_NAMED}""")
     # trusted (host keys and host CAs) and revoked apart: one revoked key is not "1 trusted host key"
     trusted, revoked = kinds.get(False, 0), kinds.get(True, 0)
     return {"counts": {source: counts.get(source, 0) for source in SOURCES}, "trusted": trusted, "revoked": revoked,
             "total": trusted + revoked, "mismatchJobs": stopped["mismatch"], "revokedJobs": stopped["revoked"],
-            "mismatchDays": MISMATCH_DAYS}
+            "mismatchDays": MISMATCH_DAYS,
+            "stoppedJobs": [{"id": str(r["id"]), "reason": r["reason"], "target": r["target"]} for r in newest]}
 
 
 class HostKeyAction(BaseModel):

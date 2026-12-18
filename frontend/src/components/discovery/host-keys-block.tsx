@@ -14,6 +14,7 @@ import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog"
 import { CopyButton } from "@/components/ui/copy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LOADING, LoadedList, load, type Loaded } from "./loaded";
+import { jobHref, stoppedHref } from "./host-key-approval";
 
 /** One decision of an entry: a key pinned for one name - by an account's Test or by a push job (`origin`; older pins
  * have none) -, or an imported known_hosts line */
@@ -30,13 +31,25 @@ type HostKey = { key: string; kind: "host" | "ca" | "revoked"; pinned: boolean; 
   former: { hosts: string[]; trustedBy: { source: Source; by: string | null }[] } | null };
 type Page = { total: number; rows: HostKey[]; keyTypes: string[] };
 export type HostKeysSummary = { counts: Partial<Record<Source, number>>; trusted: number; revoked: number; total: number;
-  mismatchJobs: number; revokedJobs?: number; mismatchDays: number };
+  mismatchJobs: number; revokedJobs?: number; mismatchDays: number;
+  /** the newest jobs per reason (a few), to name their hosts and link to them */
+  stoppedJobs?: { id: string; reason: "mismatch" | "revoked"; target: string }[] };
 
-/** The jobs a host key stopped in the last days, in amber: by a key mismatch and by a revoked key apart */
+/** The jobs a host key stopped in the last days, in amber: by a key mismatch and by a revoked key apart. Each count
+ * is a link to the affected jobs - one job: its Details; more: the job list filtered to them - and names the hosts
+ * when there are only a few ("1 job stopped by a key mismatch on srv-01.example.com in the last 7 days"). */
 function StoppedJobs({ summary, k }: { summary: HostKeysSummary; k: (key: string, vars?: Record<string, string | number>) => string }) {
-  const parts = [["mismatchJobs", summary.mismatchJobs], ["revokedJobs", summary.revokedJobs ?? 0]] as const;
-  return <>{parts.filter(([, n]) => n > 0).map(([key, n]) => <span key={key} data-testid={`discovery-host-keys-${key}`}>{" - "}
-    <StateText tone="warn">{plural(k, key, n, { days: summary.mismatchDays })}</StateText></span>)}</>;
+  const parts = [["mismatchJobs", "mismatch", summary.mismatchJobs], ["revokedJobs", "revoked", summary.revokedJobs ?? 0]] as const;
+  return <>{parts.filter(([, , n]) => n > 0).map(([key, reason, n]) => {
+    const jobs = (summary.stoppedJobs ?? []).filter((job) => job.reason === reason);
+    const named = jobs.length === n;
+    const text = named ? plural(k, `${key}On`, n, { days: summary.mismatchDays, hosts: jobs.map((job) => job.target).join(", ") })
+      : plural(k, key, n, { days: summary.mismatchDays });
+    return <span key={key} data-testid={`discovery-host-keys-${key}`}>{" - "}
+      <Link className="underline decoration-amber-500/60 underline-offset-2 hover:decoration-amber-500"
+        href={n === 1 && jobs.length === 1 ? jobHref(jobs[0].id) : stoppedHref(reason)}>
+        <StateText tone="warn">{text}</StateText></Link></span>;
+  })}</>;
 }
 
 export const HOST_KEYS_HREF = "/settings/discovery/host-keys";
