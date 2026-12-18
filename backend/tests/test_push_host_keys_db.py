@@ -118,6 +118,17 @@ class HostKeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (0, 1))
         # trusted and revoked apart: the revoked key is not a trusted one
         self.assertEqual((summary["trusted"], summary["revoked"], summary["total"]), (2, 1, 3))
+        # the revoked entry forgotten: the job is still one a revoked key stopped (its own stop reason), and a job
+        # stopped by another key is a mismatch
+        await push_host_keys.forget_host_keys(push_host_keys.HostKeyAction(keys=[revoked[0]["key"]]), self.pool, self.user)
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT host_key_stop FROM client_push_jobs WHERE id = $1", stopped), "revoked")
+            await self.pin(conn, "2001:db8::8", key_line(), "admin")
+            mismatched = await self.job(conn, "2001:db8::8", "2001:db8::8")
+        with mock.patch.object(client_push, "ssh_host_key", lambda *_: (ipv6, client_push.host_key_fingerprint(ipv6))):
+            await client_push.process_job(self.pool, mismatched)
+        summary = await push_host_keys.host_keys_summary(self.pool, self.user)
+        self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (1, 1))
 
     async def test_a_pin_from_before_last_push_was_recorded_gets_it_from_its_jobs(self):
         key, unused = key_line(), key_line()

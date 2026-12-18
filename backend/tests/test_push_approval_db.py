@@ -290,9 +290,9 @@ class Approval(unittest.IsolatedAsyncioTestCase):
             account = await conn.fetchval("""INSERT INTO discovery_credentials (name, kind, username, secret)
                                              VALUES ('Example', 'ssh', 'svc-octofleet', '\\x00') RETURNING id""")
             job = await conn.fetchval("""INSERT INTO client_push_jobs (host_id, credential_id, transport, server_url, status, step,
-                                         error, host_key, updated_at)
+                                         error, host_key, updated_at, host_key_stop)
                 VALUES ($1, $2, 'ssh', 'https://octofleet.example.com', 'failed', 'host_key_mismatch', 'refused', $3,
-                        now() - interval '1 minute') RETURNING id""", host, account, refused_key)
+                        now() - interval '1 minute', 'revoked') RETURNING id""", host, account, refused_key)
             await client_push.pin_host_key(conn, "192.0.2.61", refused_key, "admin", None, "client_push_job", "j")
 
         async def offered():
@@ -319,8 +319,9 @@ class Approval(unittest.IsolatedAsyncioTestCase):
         self.assertIn("still refused", refused.exception.detail)
         await act(push_host_keys.forget_host_keys, refused_key)  # the revoked entry forgotten: the refusal taken back
         self.assertIs(await offered(), True)
+        # ... but the job was stopped by a revoked key: it stays counted so, not as a key mismatch
         summary = await push_host_keys.host_keys_summary(self.pool, self.user)
-        self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (1, 0))
+        self.assertEqual((summary["mismatchJobs"], summary["revokedJobs"]), (0, 1))
         async with self.pool.acquire() as conn:  # trusted once more by hand, then revoked again
             await client_push.pin_host_key(conn, "192.0.2.61", refused_key, "admin", None, "client_push_job", "j")
         await act(push_host_keys.revoke_host_keys, refused_key)

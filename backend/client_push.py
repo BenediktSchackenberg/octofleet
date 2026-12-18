@@ -81,6 +81,12 @@ async def ensure_schema(pool):
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS enrollment_token_id uuid")
         # the node an installation ended in (Discovered: "agent removed ... (node deleted)" after it is gone)
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS node_id uuid")
+        # why a host key stopped the job (step host_key_mismatch): 'revoked' or 'mismatch' - its own reason, kept;
+        # the key's state today may differ (a revoked key forgotten since). Jobs from before: from their error text
+        await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS host_key_stop text")
+        await conn.execute("""UPDATE client_push_jobs SET host_key_stop = CASE WHEN error ILIKE '%revoked%' THEN 'revoked'
+                                                                            ELSE 'mismatch' END
+                               WHERE step = 'host_key_mismatch' AND host_key_stop IS NULL""")
         # installer time-outs of the job: the first gets one automatic retry, the second needs action
         await conn.execute("ALTER TABLE client_push_jobs ADD COLUMN IF NOT EXISTS install_timeouts integer NOT NULL DEFAULT 0")
     await push_log.ensure_schema(pool)  # the jobs' timeline (client_push_job_steps)
@@ -687,11 +693,15 @@ async def approve_known(db: asyncpg.Pool = Depends(get_db),
                                            f"approved via known_hosts ({fingerprint}) - queued again")
                 result["approved"] += 1
             elif verdict == "mismatch":
+                revoked = any(e["key_base64"] == job["host_key"].split(" ", 1)[1] for e in applicable["revoked"])
+                why = "the host key is revoked (Trusted host keys)" if revoked else \
+                    "the host key does not match the imported known_hosts entry"
                 await conn.execute("""
-                    UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', error = $2, updated_at = now()
+                    UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', error = $2, updated_at = now(),
+                        host_key_stop = $3
                      WHERE id = $1
-                """, job["id"], f"The SSH host key of {job['target']} was refused: the host key does not match the "
-                                "imported known_hosts entry. Check the host before you push to it")
+                """, job["id"], f"The SSH host key of {job['target']} was refused: {why}. Check the host before you push "
+                                "to it", "revoked" if revoked else "mismatch")
                 await log_audit(conn, user.id, "client_push.host_key_refused", "client_push_job", str(job["id"]),
                                 {"target": job["target"], "fingerprint": fingerprint, "reason": "known_hosts"})
                 await push_log.record_step(conn, job["id"], None, "host_key_decision", "failed",
@@ -1467,9 +1477,11 @@ async def run_job(pool, job_id: UUID):
                 # what pinning is for: stop, do not retry, do not ask for a click
                 await conn.execute("""
                     UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', host_key = $2,
-                        host_fingerprint = $3, error = $4, updated_at = now() WHERE id = $1 AND status <> 'cancelled'
+                        host_fingerprint = $3, error = $4, updated_at = now(), host_key_stop = $5
+                     WHERE id = $1 AND status <> 'cancelled'
                 """, job_id, key, host_key_fingerprint(key),
-                    f"The SSH host key of {job['target']} was refused: {via}. Check the host before you push to it")
+                    f"The SSH host key of {job['target']} was refused: {via}. Check the host before you push to it",
+                    "revoked" if "revoked" in via else "mismatch")
                 await log_audit(conn, None, "client_push.host_key_refused", "client_push_job", str(job_id),
                                 {"target": job["target"], "fingerprint": host_key_fingerprint(key), "reason": via})
                 await push_log.record_step(conn, job_id, attempt, "host_key_decision", "failed", f"refused: {via}", started)

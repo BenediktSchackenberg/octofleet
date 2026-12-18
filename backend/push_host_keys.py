@@ -435,13 +435,13 @@ async def host_keys_summary(db: asyncpg.Pool = Depends(get_db),
         counts = dict(await conn.fetch(
             "SELECT s, count(*) FROM client_push_host_key_groups g, unnest(g.sources) s GROUP BY s"))
         kinds = dict(await conn.fetch("SELECT kind = 'revoked', count(*) FROM client_push_host_key_groups GROUP BY 1"))
-        # a job a revoked key stopped is not a key mismatch: counted apart (the key it met is revoked now)
+        # a job a revoked key stopped is not a key mismatch: counted apart, by the job's own stop reason (a revoked
+        # key forgotten since does not turn it into a mismatch)
         stopped = await conn.fetchrow(f"""
-            SELECT count(*) FILTER (WHERE NOT revoked) AS mismatch, count(*) FILTER (WHERE revoked) AS revoked
-              FROM (SELECT EXISTS (SELECT 1 FROM client_push_known_hosts e WHERE e.kind = 'revoked'
-                                      AND e.key_base64 = split_part(j.host_key, ' ', 2)) AS revoked
-                      FROM client_push_jobs j
-                     WHERE j.step = 'host_key_mismatch' AND j.updated_at > now() - interval '{MISMATCH_DAYS} days') s""")
+            SELECT count(*) FILTER (WHERE j.host_key_stop IS DISTINCT FROM 'revoked') AS mismatch,
+                   count(*) FILTER (WHERE j.host_key_stop = 'revoked') AS revoked
+              FROM client_push_jobs j
+             WHERE j.step = 'host_key_mismatch' AND j.updated_at > now() - interval '{MISMATCH_DAYS} days'""")
     # trusted (host keys and host CAs) and revoked apart: one revoked key is not "1 trusted host key"
     trusted, revoked = kinds.get(False, 0), kinds.get(True, 0)
     return {"counts": {source: counts.get(source, 0) for source in SOURCES}, "trusted": trusted, "revoked": revoked,
