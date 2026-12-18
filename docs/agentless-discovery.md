@@ -951,11 +951,15 @@ the installer's line that says why.
 **Diagnostics.** **Download diagnostics** in the job's detail (`GET /api/v1/client-push/jobs/{id}/diagnostics`,
 `nodes:read`, audited as `client_push.diagnostics`) saves one JSON file: the job's facts (ids, target, transport,
 status, attempts, the account's name, kind, login type and scope - not its user name), the timeline, the installer
-output, the host key received, the pinned key (fingerprint, how it was approved) and every host key decision, the
+output, the host key received, the host key decision **at this job** (`hostKey.atThisJob`: from its timeline, else
+from the reason it was stopped with; "not recorded" for a job older than the timeline) apart from the trusted entry
+**now** (`hostKey.pinnedNow`: fingerprint, how it was approved, `changedAfterThisJob` - a key approved again after a
+revoked one stopped the job must not read as the job's decision), every host key decision, the
 server version (`OCTOFLEET_VERSION`, baked into the backend image at build - docs/UPGRADING.md), the Linux agent version this server offers and the paramiko version,
 and this backend process's log lines of the job (the last 5000 lines of all jobs since the backend started; older
 ones are in the container log - the file names the command: `docker logs <OCTOFLEET_CONTAINER_NAME>`, the container
-id, or the systemd unit, docs/CONFIGURATION.md). No password, key, token or enrollment token: the file is masked once more as a
+id, or the systemd unit, docs/CONFIGURATION.md). A finished job has no `next_attempt_at`; `fqdnNote` explains an
+empty `fqdn` (discovery knows no DNS name for the device). No password, key, token or enrollment token: the file is masked once more as a
 whole. `GET /api/v1/client-push/jobs/{id}` (`nodes:read`) answers the detail as JSON.
 
 **Log lines.** Each step is one line of the logger `client_push` - INFO, WARNING when the step failed:

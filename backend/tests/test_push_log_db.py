@@ -426,7 +426,10 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["installer"]["exitCode"], 1)
         self.assertIn("Installing agent to /opt/octofleet-agent...", data["installer"]["output"])
         self.assertEqual([d["detail"] for d in data["hostKey"]["decisions"]], ["via first use"])
-        self.assertEqual(data["hostKey"]["pinned"]["via"], "first use")
+        self.assertEqual(data["hostKey"]["pinnedNow"]["via"], "first use")
+        self.assertFalse(data["hostKey"]["pinnedNow"]["changedAfterThisJob"])
+        self.assertEqual((data["hostKey"]["atThisJob"]["from"], data["hostKey"]["atThisJob"]["detail"]), ("timeline", "via first use"))
+        self.assertEqual(data["job"]["fqdn"], "srv-11.example.com")
         self.assertEqual(data["timeline"][-1]["step"], "failed")
         self.assertIn("linuxAgentOffered", data["versions"])
         self.assertEqual(data["versions"]["server"], "v0.12.0-12-gabc1234")
@@ -438,3 +441,38 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((resource, details["target"]), (str(job), "srv-11.example.com"))
         detail = await client_push.job_detail(job, self.pool, self.user)
         self.assertNotIn(TOKEN, json.dumps(detail, default=str))
+
+    async def test_diagnostics_split_the_jobs_decision_from_the_pin_of_today(self):
+        # R6-12: a job stopped on the 17th by a REVOKED key; the host was approved again by hand today. The file said
+        # hostKey.pinned = today's approval, decisions [] and next_attempt_at on the failed job
+        job = await self.job(await self.account(name="push-r612"), "srv-12.example.com")
+        async with self.pool.acquire() as conn:
+            await conn.execute("DELETE FROM client_push_job_steps WHERE job_id = $1", job)  # older than the timeline
+            await conn.execute("""UPDATE client_push_jobs SET status = 'failed', step = 'host_key_mismatch', host_key_stop = 'revoked',
+                                         error = 'The host key of srv-12.example.com is revoked', host_fingerprint = 'SHA256:old',
+                                         next_attempt_at = now() - interval '1 day' + interval '1 hour',
+                                         created_at = now() - interval '1 day', updated_at = now() - interval '1 day'
+                                   WHERE id = $1""", job)
+            await conn.execute("""INSERT INTO client_push_host_keys (hostname, public_key, fingerprint, approved_by, approved_at)
+                                  VALUES ('srv-12.example.com', $1, 'SHA256:new', 'admin', now())""", key_line())
+        data = json.loads((await client_push.job_diagnostics(job, self.pool, self.user)).body)
+        at_job, now = data["hostKey"]["atThisJob"], data["hostKey"]["pinnedNow"]
+        self.assertEqual((at_job["known"], at_job["from"], at_job["stoppedBy"]), (True, "job record", "revoked"))
+        self.assertEqual(at_job["detail"], "refused: the key is revoked")
+        self.assertEqual((now["fingerprint"], now["via"], now["changedAfterThisJob"]), ("SHA256:new", "by hand", True))
+        self.assertIn("not the state this job saw", now["note"])
+        self.assertNotIn("pinned", data["hostKey"])  # no block that reads as the job's own
+        self.assertIsNone(data["job"]["next_attempt_at"])  # failed: no next attempt
+        detail = await client_push.job_detail(job, self.pool, self.user)
+        self.assertIsNone(detail["next_attempt_at"])
+
+        # nothing recorded at all: said so, not guessed; a name without a DNS name is explained
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE client_push_jobs SET host_key_stop = NULL, step = 'installed' WHERE id = $1", job)
+            await conn.execute("""UPDATE discovery_hosts SET fqdn = NULL, hostname = 'srv-12'
+                                   WHERE id = (SELECT host_id FROM client_push_jobs WHERE id = $1)""", job)
+        data = json.loads((await client_push.job_diagnostics(job, self.pool, self.user)).body)
+        self.assertEqual(data["hostKey"]["atThisJob"]["known"], False)
+        self.assertIn("older than the timeline", data["hostKey"]["atThisJob"]["note"])
+        self.assertIsNone(data["job"]["fqdn"])
+        self.assertIn("no DNS name known for this device (discovery has only its short name)", data["job"]["fqdnNote"])

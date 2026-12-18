@@ -429,13 +429,34 @@ async def diagnostics_of(conn, job_id: UUID) -> dict:
     import paramiko
     steps = facts.pop("steps")
     output, code = facts.pop("install_output"), facts.pop("install_exit_code")
+    stop = facts.pop("host_key_stop")
     facts["account"] = {**facts["account"], **(dict(account) if account else {})}
+    decisions = [s for s in steps if s["step"] == "host_key_decision"]
+    # the decision of THIS job: its own timeline, else its own record (the stop reason it was stopped with); the
+    # trust state of today is a separate block - a key approved again after the job must not look like its decision
+    if decisions:
+        at_job = {"known": True, "from": "timeline", "result": decisions[-1]["result"], "detail": decisions[-1]["detail"],
+                  "at": decisions[-1]["startedAt"]}
+    elif stop:
+        at_job = {"known": True, "from": "job record", "result": "failed",
+                  "detail": {"revoked": "refused: the key is revoked", "mismatch": "refused: the key does not match the trusted one"}
+                  .get(stop, f"refused: {stop}"), "at": facts.get("updated_at")}
+    else:
+        at_job = {"known": False, "note": "Not recorded: this job has no host key decision in its timeline"
+                  + (" (it is older than the timeline)" if not steps else "") + " and no host key stop reason."}
+    if stop:
+        at_job["stoppedBy"] = stop
+    pinned_now = None
+    if pinned:
+        pinned_now = {**dict(pinned), "changedAfterThisJob": bool(facts.get("updated_at") and pinned["approved_at"]
+                                                                  and pinned["approved_at"] > facts["updated_at"]),
+                      "note": "The trust entry as it is now, when this file was made - not the state this job saw."}
     return {
         "about": DIAGNOSTICS_ABOUT,
         "generatedAt": datetime.now(timezone.utc),
         "job": facts,
-        "hostKey": {"received": facts.get("host_fingerprint"), "pinned": dict(pinned) if pinned else None,
-                    "decisions": [s for s in steps if s["step"] == "host_key_decision"]},
+        "hostKey": {"received": facts.get("host_fingerprint"), "atThisJob": at_job, "pinnedNow": pinned_now,
+                    "trustChangedSinceThisJob": facts.get("trust_changed"), "decisions": decisions},
         "timeline": steps,
         "installer": {"exitCode": code, "output": output},
         "versions": {"server": os.environ.get("OCTOFLEET_VERSION")
@@ -453,7 +474,8 @@ async def job_facts(conn, job_id: UUID) -> dict:
         SELECT j.id, j.host_id, h.hostname, h.fqdn, h.ip, COALESCE(h.fqdn, h.ip, h.hostname) AS target, j.transport,
                j.status, j.step, j.attempt, j.next_attempt_at, j.deadline_at, j.error, j.host_fingerprint, j.created_at,
                j.updated_at, j.remote_installed_at, j.access_removal, j.access_error, j.node_id, j.credential_id,
-               j.install_output, j.install_exit_code, c.name AS account_name, {trust_changed_sql()} AS trust_changed
+               j.install_output, j.install_exit_code, j.host_key_stop, c.name AS account_name,
+               {trust_changed_sql()} AS trust_changed
           FROM client_push_jobs j JOIN discovery_hosts h ON h.id = j.host_id
           LEFT JOIN discovery_credentials c ON c.id = j.credential_id
          WHERE j.id = $1
@@ -464,6 +486,16 @@ async def job_facts(conn, job_id: UUID) -> dict:
     for key in ("id", "host_id", "node_id", "credential_id"):
         facts[key] = str(facts[key]) if facts[key] else None
     facts["account"] = {"id": facts.pop("credential_id"), "name": facts.pop("account_name")}
+    # a finished job has no next attempt (the column keeps the last planned one)
+    if facts["status"] not in push_log.OPEN_STATES:
+        facts["next_attempt_at"] = None
+    # fqdn is the device's DNS name as discovery knows it (AD dNSHostName, a reverse DNS answer); none known: the
+    # short name, if it is one, or the address was the target
+    if facts["fqdn"] is None and facts["hostname"] and "." in facts["hostname"]:
+        facts["fqdn"] = facts["hostname"]  # the name discovery has is a DNS name already
+    if facts["fqdn"] is None:
+        facts["fqdnNote"] = ("no DNS name known for this device (discovery has only its "
+                             + ("short name" if facts["hostname"] else "address") + f"); the job connected to {facts['target']}")
     facts["steps"] = await push_log.read_steps(conn, job_id)
     return facts
 
