@@ -8241,6 +8241,8 @@
         "nextAttempt": "Próximo intento",
         "deadline": "Plazo",
         "fingerprint": "Clave de host recibida",
+        "copyFingerprint": "Copiar la huella de la clave de host",
+        "copyError": "Copiar el error",
         "error": "Error",
         "timeline": "Cronología",
         "noSteps": "Sin pasos registrados (un trabajo de antes de la cronología).",

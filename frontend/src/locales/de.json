@@ -8241,6 +8241,8 @@
         "nextAttempt": "Nächster Versuch",
         "deadline": "Frist",
         "fingerprint": "Empfangener Host-Schlüssel",
+        "copyFingerprint": "Fingerabdruck des Host-Schlüssels kopieren",
+        "copyError": "Fehler kopieren",
         "error": "Fehler",
         "timeline": "Zeitleiste",
         "noSteps": "Keine Schritte aufgezeichnet (ein Auftrag von vor der Zeitleiste).",

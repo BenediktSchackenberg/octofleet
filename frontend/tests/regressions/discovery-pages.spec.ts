@@ -2314,9 +2314,9 @@ test('discovery settings: lost-agent detection after 3 days by default, can be s
   await page.route((url) => url.pathname.endsWith('/discovery/agent-presence'), async (route) => {
     if (route.request().method() === 'PUT') {
       saved = route.request().postDataJSON();
-      return json(route, { lostDays: null, defaultLostDays: 3, lost: 0 });
+      return json(route, { lostDays: null, notifyBell: true, defaultLostDays: 3, lost: 0 });
     }
-    return json(route, { lostDays: 3, defaultLostDays: 3, lost: 2 });
+    return json(route, { lostDays: 3, notifyBell: true, defaultLostDays: 3, lost: 2 });
   });
   await page.goto('/settings/discovery/push');
   const block = page.getByTestId('discovery-agent-presence');
@@ -2327,8 +2327,29 @@ test('discovery settings: lost-agent detection after 3 days by default, can be s
   await block.getByRole('checkbox', { name: 'Off' }).click();
   await expect(block.getByLabel('Days')).toBeDisabled();
   await block.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(() => saved).toEqual({ lostDays: null });
+  await expect.poll(() => saved).toEqual({ lostDays: null, notifyBell: true });
   await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 0');
+  // the bell notification (L1) is on by default and can be switched off with the days
+  await block.getByRole('checkbox', { name: 'Off' }).click();
+  await expect(block.getByTestId('discovery-agent-presence-bell')).toBeChecked();
+  await block.getByTestId('discovery-agent-presence-bell').click();
+  await block.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved).toEqual({ lostDays: 3, notifyBell: false });
+});
+
+test('a lost agent shows in the bell with its whole message and links its node (L1, no alert rule needed)', async ({ page }) => {
+  const node = '00000000-0000-0000-0000-0000000000c1';
+  const message = 'Agent lost: srv-05.example.com is on the network, its agent stopped reporting (last contact 2026-12-14 08:05 UTC)';
+  await page.route((url) => url.pathname.endsWith('/api/v1/alert-history'), (route) => json(route, [
+    { id: '00000000-0000-0000-0000-0000000000c2', rule_id: null, channel_id: null, event_type: 'agent_lost', status: 'sent',
+      event_data: { message, hostname: 'srv-05.example.com', node, bell: true }, created_at: new Date(Date.now() - 5 * 60000).toISOString() },
+  ]));
+  await page.goto('/settings/discovery');
+  await page.getByTestId('notifications-bell').click();
+  const item = page.getByTestId('notification-agent_lost');
+  await expect(item).toContainText(message);  // not "agent_lost", and not cut
+  await expect(item).toContainText('5 min');
+  await expect(item.getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
 });
 
 test('trust on first use is off by default, says its risk and asks before it goes on', async ({ page }) => {
@@ -2392,7 +2413,10 @@ test('waiting installations: the Discovered row follows its job to the approval,
 
 test('a push job opens its timeline from the job list and from the Discovered row; lists never read it', async ({ page }) => {
   const failed = { ...job, status: 'retry', step: 'retry', attempt: 1, error: 'SSH installation failed with exit code 1: sudo: a password is required' };
-  const detail = { ...failed, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
+  // R6-1: a long host key and a long error are shown in full (wrapped), never cut with "..."
+  const fingerprint = `SHA256:${'Zy9Xw8Vu7Ts6'.repeat(4)}Qr5Po4Nm3Lk2`;
+  const longError = `SSH installation failed with exit code 1: ${'the installer could not write /opt/octofleet-agent/state, '.repeat(4)}sudo: a password is required`;
+  const detail = { ...failed, error: longError, host_fingerprint: fingerprint, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
     account: { id: sshAccount.id, name: sshAccount.name },
     install_output: 'Installing agent to /opt/octofleet-agent...\nsudo: a password is required', install_exit_code: 1,
     steps: [
@@ -2426,6 +2450,25 @@ test('a push job opens its timeline from the job list and from the Discovered ro
   const sideways = await dialog.evaluate((el) => [el, ...el.querySelectorAll('[data-slot="table-container"]')]
     .filter((box) => box.scrollWidth > box.clientWidth + 1).length);
   expect(sideways).toBe(0);
+  // the fingerprint and the error: every character visible (no "...", no clipping), the dialog still not sideways
+  await expect(dialog.getByTestId('push-job-fingerprint')).toHaveText(fingerprint);
+  await expect(dialog.getByTestId('push-job-error')).toHaveText(longError);
+  for (const id of ['push-job-fingerprint', 'push-job-error']) {
+    const cut = await dialog.getByTestId(id).evaluate((el) => {
+      const cell = el.closest('dd')!;
+      return { clipped: cell.scrollWidth > cell.clientWidth + 1, ellipsis: getComputedStyle(cell).textOverflow === 'ellipsis',
+        nowrap: getComputedStyle(cell).whiteSpace === 'nowrap' };
+    });
+    expect(cut).toEqual({ clipped: false, ellipsis: false, nowrap: false });
+  }
+  // R6-11: Copy next to both, the same control as on Trusted host keys; the clipboard gets the whole text
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  for (const [id, text] of [['push-job-fingerprint', fingerprint], ['push-job-error', longError]]) {
+    await dialog.getByTestId(`${id}-copy`).click();
+    await expect(dialog.getByTestId(`${id}-copy`)).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  }
+  await expect(dialog.getByTestId('push-job-fingerprint-copy')).toHaveAttribute('aria-label', 'Copy the host key fingerprint');
   await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
   await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
   await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');
@@ -2752,4 +2795,19 @@ test('discovery schedule: when each method runs next, the neighbor report interv
   await add.getByRole('button', { name: 'Add recurring probe' }).click();
   await expect(schedule.getByTestId('discovery-schedule-probe-10.30.0.0/24')).toBeVisible();
   expect(puts[1]).toEqual({ path: 'probe-schedules', body: { cidr: '10.30.0.0/24', every: 'weekly', weekday: 3 } });
+});
+
+test('R6-9: the install form says Loading accounts until they arrive, then offers them', async ({ page }) => {
+  const second = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Linux install 2' };
+  const release = await holdBack(page, { '/discovery/credentials': { credentials: [sshAccount, second] } });
+  await page.goto('/settings/discovery/push');
+  const select = page.locator('#settings-push-jobs-account');
+  await expect(select).toBeVisible();
+  await expect(select).toBeDisabled();
+  await expect(select.locator('option')).toHaveText(['Loading accounts']);
+  release();
+  await expect(select).toBeEnabled();
+  await expect(select.locator('option')).toHaveText(['Select account', 'Linux install', 'Linux install 2']);
+  await select.selectOption({ label: 'Linux install 2' });
+  await expect(select).toHaveValue(second.id);
 });

@@ -278,9 +278,15 @@ async def get_settings(db: asyncpg.Pool = Depends(get_db), _user: CurrentUser = 
 @router.put("/discovery/agent-presence")
 async def put_settings(body: PresenceSettings, db: asyncpg.Pool = Depends(get_db),
                        user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
-    async with db.acquire() as conn:
-        await conn.execute("UPDATE agent_presence_settings SET lost_days = $1 WHERE id", body.lostDays)
-        await log_audit(conn, user.id, "discovery.agent_presence", "settings", None, {"lostDays": body.lostDays})
+    async with db.acquire() as conn, conn.transaction():
+        before = await conn.fetchrow("SELECT lost_days, notify_bell FROM agent_presence_settings WHERE id FOR UPDATE")
+        bell = before["notify_bell"] if body.notifyBell is None else body.notifyBell
+        await conn.execute("UPDATE agent_presence_settings SET lost_days = $1, notify_bell = $2 WHERE id", body.lostDays, bell)
+        await log_audit(conn, user.id, "discovery.agent_presence", "settings", None,
+                        {"lostDays": body.lostDays, "notifyBell": bell,
+                         "before": {"lostDays": before["lost_days"], "notifyBell": before["notify_bell"]}})
+    # at once, as the 10-minute check would: nodes.agent_lost_at (the node page, Reinstall) agrees with "Lost now"
+    await evaluate(db)
     return await get_settings(db, user)
 
 
