@@ -4,7 +4,8 @@
 // would send the admin to a 404 or to the top of a long page. This checks, against the files of this checkout:
 //   - every such link in frontend/src (also `${REPO_DOCS}/<path>` with REPO_DOCS the repository's blob/main URL):
 //     the file exists and, with a #fragment, the file has a heading with that anchor;
-//   - every relative link in docs/discovery/*.md and the old discovery pages that point there.
+//   - every relative link in docs/discovery/*.md and the old discovery pages that point there;
+//   - in every other Markdown file of the repository, the relative links into docs/discovery or to an old page.
 // Anchors follow GitHub's rule: the heading text in lower case, markup and punctuation out, spaces to "-", a repeated
 // heading gets "-1", "-2", ...
 // usage: node scripts/check-docs-links.mjs [repository root]   (default: the parent of frontend/)
@@ -77,7 +78,14 @@ const pages = existsSync(join(docs, "discovery")) ? walk(join(docs, "discovery")
 for (const old of ["agentless-discovery.md", "client-push-guide.md", "discovery-operations.md"]) {
   if (existsSync(join(docs, old))) pages.push(join(docs, old));
 }
-for (const file of pages) {
+// 3. every other Markdown file of the repository (README.md, linux-agent/README.md, docs/*.md ...): its relative links
+//    that point into docs/discovery or to an old discovery page (a moved heading is a dead anchor there too)
+const intoDiscovery = (path) =>
+  path.startsWith(join(docs, "discovery") + "/") ||
+  ["agentless-discovery.md", "client-push-guide.md", "discovery-operations.md"].some((o) => path === join(docs, o));
+const others = walk(root, (n) => n.endsWith(".md")).filter((f) => !pages.includes(f));
+for (const file of [...pages, ...others]) {
+  const own = pages.includes(file);
   let fence = false;
   readFileSync(file, "utf8").split("\n").forEach((line, i) => {
     if (line.startsWith("```")) fence = !fence;
@@ -86,6 +94,7 @@ for (const file of pages) {
       const target = m[1];
       if (/^[a-z]+:/.test(target)) continue;
       const [path, fragment] = target.split("#");
+      if (!own && (!path || !intoDiscovery(resolve(dirname(file), path)))) continue;
       check(path ? resolve(dirname(file), path) + (fragment ? `#${fragment}` : "") : `${file}#${fragment}`,
         `${relative(root, file)}:${i + 1}`);
     }
