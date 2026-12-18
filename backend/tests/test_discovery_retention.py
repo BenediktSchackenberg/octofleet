@@ -45,8 +45,12 @@ class DiscoveryRetention(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(managed[c] for c in ("discovered_devices", "pxe_systems", "agent_installations", "discovery_probe_runs")))
             old, fresh, installing = await self.host(conn, 200), await self.host(conn, 10), await self.host(conn, 10)
             jobs = {}
+            # every finished state goes after the period (also cancelled), no open one does
             for name, host, status, days in (("done", installing, "succeeded", 400), ("running", installing, "running", 400),
-                                             ("recent", installing, "failed", 30)):
+                                             ("recent", installing, "failed", 30), ("cancelled", installing, "cancelled", 400),
+                                             ("stopped", installing, "failed", 401), ("waiting", installing, "awaiting_host_key", 400),
+                                             ("retry", installing, "retry", 400), ("queued", installing, "queued", 400),
+                                             ("agent", installing, "waiting_for_agent", 400)):
                 jobs[name] = await conn.fetchval("""INSERT INTO client_push_jobs (host_id, transport, server_url, status, updated_at)
                                                     VALUES ($1, 'ssh', 'https://octofleet.example.com', $2,
                                                             now() - make_interval(days => $3)) RETURNING id""", host, status, days)
@@ -63,12 +67,13 @@ class DiscoveryRetention(unittest.IsolatedAsyncioTestCase):
 
         async with self.pool.acquire() as conn:
             self.assertEqual({r["id"] for r in await conn.fetch("SELECT id FROM discovery_hosts")}, {fresh, installing})
-            self.assertEqual({r["id"] for r in await conn.fetch("SELECT id FROM client_push_jobs")}, {jobs["running"], jobs["recent"]})
+            self.assertEqual({r["id"] for r in await conn.fetch("SELECT id FROM client_push_jobs")},
+                             {jobs[n] for n in ("running", "recent", "waiting", "retry", "queued", "agent")})
             self.assertEqual({r["id"] for r in await conn.fetch("SELECT id FROM discovery_probe_jobs")}, {probes["running"]})
             self.assertEqual([r["status"] for r in await conn.fetch("SELECT status FROM discovered_systems")], ["provisioning"])
             deleted = {r["category"]: r["last_purge_deleted"] for r in await conn.fetch("SELECT category, last_purge_deleted FROM retention_config")}
         self.assertEqual((deleted["discovered_devices"], deleted["agent_installations"], deleted["discovery_probe_runs"], deleted["pxe_systems"]),
-                         (1, 1, 1, 1))
+                         (1, 3, 1, 1))
 
 
 

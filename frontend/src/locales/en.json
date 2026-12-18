@@ -3236,7 +3236,7 @@
       },
       "agent_installations": {
         "title": "Agent installations",
-        "description": "Finished client push jobs (succeeded or failed) with their steps - Jobs"
+        "description": "Finished client push jobs (succeeded, failed, stopped by a host key or cancelled) with their steps - Jobs"
       },
       "discovery_probe_runs": {
         "title": "Subnet probe runs",

@@ -81,7 +81,8 @@ passwords), `discovery_source.*`, `discovery_probe.*` (queue, cancel, resume, se
 
 What is stored, what can be personal and how to keep it small: [Data protection](agentless-discovery.md#data-protection-gdpr).
 Settings → Retention deletes discovered devices and PXE systems not seen for 180 days and finished installations
-and probe runs after 365 days (activate them there after an upgrade). Back up the discovery key apart from the
+(succeeded, failed, stopped by a host key or cancelled - never an open one) and probe runs after 365 days
+(activate them there after an upgrade). Back up the discovery key apart from the
 database; rotate it as in [Rotating the key](agentless-discovery.md#rotating-the-key).
 
 ## Troubleshooting

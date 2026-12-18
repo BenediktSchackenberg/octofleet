@@ -3236,7 +3236,7 @@
       },
       "agent_installations": {
         "title": "Agent-Installationen",
-        "description": "Abgeschlossene Client-Push-Jobs (erfolgreich oder fehlgeschlagen) mit ihren Schritten - Jobs"
+        "description": "Abgeschlossene Client-Push-Jobs (erfolgreich, fehlgeschlagen, wegen eines Host-Schlüssels gestoppt oder abgebrochen) mit ihren Schritten - Jobs"
       },
       "discovery_probe_runs": {
         "title": "Subnetz-Probe-Läufe",

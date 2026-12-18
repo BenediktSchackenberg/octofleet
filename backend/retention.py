@@ -70,8 +70,11 @@ TARGETS: dict[str, RetentionTarget] = {t.category: t for t in (
     RetentionTarget("pxe_systems", "discovered_systems", "last_seen", 180, None, "", "", 0,
                     kind="rows", time_index="idx_discovered_systems_last_seen",
                     where="COALESCE(status, 'discovered') NOT IN ('pending', 'provisioning')"),
+    # every finished installation - succeeded, failed (also stopped by a host key, expired) and cancelled - never an
+    # open one (client_push / push_log.OPEN_STATES): a cancelled job was kept forever before
     RetentionTarget("agent_installations", "client_push_jobs", "updated_at", 365, None, "", "", 0,
-                    kind="rows", time_index="client_push_jobs_updated_idx", where="status IN ('succeeded', 'failed')"),
+                    kind="rows", time_index="client_push_jobs_updated_idx",
+                    where="status NOT IN ('queued', 'retry', 'running', 'awaiting_host_key', 'waiting_for_agent')"),
     RetentionTarget("discovery_probe_runs", "discovery_probe_jobs", "created_at", 365, None, "", "", 0,
                     kind="rows", time_index="discovery_probe_jobs_created_idx",
                     where="status IN ('completed', 'failed', 'cancelled', 'timed_out')"),

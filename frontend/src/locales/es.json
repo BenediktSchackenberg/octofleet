@@ -3236,7 +3236,7 @@
       },
       "agent_installations": {
         "title": "Instalaciones del agente",
-        "description": "Trabajos de instalación remota terminados (correctos o fallidos) con sus pasos - Trabajos"
+        "description": "Trabajos de instalación remota terminados (correctos, fallidos, detenidos por una clave de host o cancelados) con sus pasos - Trabajos"
       },
       "discovery_probe_runs": {
         "title": "Ejecuciones de sondeo de subred",
