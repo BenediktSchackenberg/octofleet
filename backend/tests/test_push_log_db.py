@@ -431,7 +431,9 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         self.assertIn("linuxAgentOffered", data["versions"])
         self.assertEqual(data["versions"]["server"], "v0.12.0-12-gabc1234")
         self.assertTrue(any(f"job={job}" in line and "step=installed result=failed" in line for line in data["logs"]["lines"]))
-        self.assertIn(f"grep 'job={job}'", data["logs"]["note"])
+        # R6-10: the real log command, never "<backend container>"
+        self.assertIn(f"2>&1 | grep job={job}", data["logs"]["note"])
+        self.assertNotRegex(data["logs"]["note"], r"<[^>]+>")
         [(resource, details)] = await self.audit("client_push.diagnostics")
         self.assertEqual((resource, details["target"]), (str(job), "srv-11.example.com"))
         detail = await client_push.job_detail(job, self.pool, self.user)

@@ -53,6 +53,8 @@ services:
     container_name: octofleet-inventory-api
     logging: *logging
     environment:
+      # the container's name, for the log command the backend shows (client push diagnostics): docker logs <name>
+      OCTOFLEET_CONTAINER_NAME: octofleet-inventory-api
       DATABASE_URL: postgresql://octofleet:${DB_PASSWORD:?DB_PASSWORD must be set}@db:5432/inventory
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

@@ -24,6 +24,7 @@ import agentless_discovery
 import discovered_merge
 import discovery_trust
 import enrollment_tokens
+import log_command
 import push_host_keys
 import push_keys
 import push_log
@@ -442,7 +443,7 @@ async def diagnostics_of(conn, job_id: UUID) -> dict:
                      "linuxAgentOffered": agent_releases.linux_agent_version(), "paramiko": paramiko.__version__},
         "logs": {"lines": push_log.recent.of(job_id),
                  "note": (f"This backend process's lines of the job (the last {push_log.RECENT_LINES} lines of all jobs, "
-                          f"since its start). All of them: docker logs <backend container> 2>&1 | grep 'job={job_id}'")},
+                          f"since its start). All of them: {log_command.logs_command(f'job={job_id}')}")},
     }
 
 
