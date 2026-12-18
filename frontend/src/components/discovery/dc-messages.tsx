@@ -10,11 +10,13 @@ export type SkippedDc = { dc: string; reason: string };
  * The DCs a scan or Preview skipped, each with its reason in words (amber: the scan still worked, another DC answered).
  * A DC without an LDAPS certificate gets the link to the docs section for a self-signed certificate.
  */
-export function SkippedDcs({ skipped, testId }: { skipped?: SkippedDc[]; testId: string }) {
+export function SkippedDcs({ skipped, testId, size = "text-xs" }: { skipped?: SkippedDc[]; testId: string;
+  /** the type size: small under a Preview, the table's size on a line of its own under a source's row */
+  size?: "text-xs" | "text-sm" }) {
   const { t } = useI18n();
   if (!skipped?.length) return null;
   return (
-    <ul className="mt-1 space-y-0.5 whitespace-normal font-sans text-xs" data-testid={testId}>
+    <ul className={`mt-1 space-y-0.5 whitespace-normal font-sans ${size}`} data-testid={testId}>
       {skipped.map((item) => (
         <li key={item.dc}><StateText tone="warn">{t("discovery.skippedDc", { dc: item.dc })}</StateText>{" "}
           <span className="text-muted-foreground">{item.reason}</span><NoCaDocsLink text={item.reason} /></li>

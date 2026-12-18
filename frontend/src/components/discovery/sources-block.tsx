@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
@@ -121,14 +121,14 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
           </TableRow></TableHeader>
           <TableBody>
             {items.map((source) => (
-              <TableRow key={source.id} data-testid={`discovery-source-${source.id}`}>
+              <Fragment key={source.id}>
+              <TableRow data-testid={`discovery-source-${source.id}`} className={source.last_skipped?.length ? "border-b-0" : undefined}>
                 <TableCell className="font-medium">{source.name}</TableCell>
                 <TableCell className="font-mono text-xs">
                   <div>{source.domain ?? source.host}</div>
                   {source.domain && source.host && <div className="text-muted-foreground">{d("pinnedDc", { dc: source.host })}</div>}
                   {source.last_dc && <div className="text-muted-foreground" data-testid="discovery-source-dc">
                     {d("answeredBy", { dc: source.last_dc })}</div>}
-                  <SkippedDcs skipped={source.last_skipped} testId={`discovery-source-skipped-${source.id}`} />
                 </TableCell>
                 <TableCell className="max-w-72 font-mono text-xs">
                   {source.base_dns.map((dn) => <div key={dn} className="truncate" title={dn}>{dn}</div>)}</TableCell>
@@ -167,6 +167,15 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
                   </div>}
                 </TableCell>
               </TableRow>
+              {/* the DCs the last scan skipped: a line of their own under the row, the full width, at the table's size
+                  (in the domain column they were squeezed into a narrow column in small type) */}
+              {!!source.last_skipped?.length && (
+                <TableRow data-testid={`discovery-source-skipped-row-${source.id}`}>
+                  <TableCell colSpan={6} className="whitespace-normal pt-0">
+                    <SkippedDcs skipped={source.last_skipped} testId={`discovery-source-skipped-${source.id}`} size="text-sm" />
+                  </TableCell>
+                </TableRow>)}
+              </Fragment>
             ))}
           </TableBody>
         </Table>

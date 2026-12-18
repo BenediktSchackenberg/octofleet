@@ -103,6 +103,15 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
   // a skipped DC is named with its reason; a DC without a certificate links the no-CA way (docs section (c))
   await expect(page.getByTestId(`discovery-source-skipped-${source.id}`)).toContainText('skipped: dc03.example.com');
+  // R6-5: on a line of its own under the row, the table's width, at the table's type size - not in the domain column
+  const skipped = await page.getByTestId(`discovery-source-skipped-${source.id}`).evaluate((list) => {
+    const row = list.closest('tr')!; const table = list.closest('table')!;
+    return { cells: row.querySelectorAll('td').length, size: getComputedStyle(list).fontSize,
+      wide: list.getBoundingClientRect().width / table.getBoundingClientRect().width,
+      own: (row.getAttribute('data-testid') ?? '').startsWith('discovery-source-skipped-row-') };
+  });
+  expect(skipped).toEqual({ cells: 1, size: '14px', wide: expect.any(Number), own: true });
+  expect(skipped.wide).toBeGreaterThan(0.9);
   await expect(page.getByTestId('discovery-source-error').getByTestId('discovery-no-ca-docs')).toHaveAttribute(
     'href', /agentless-discovery\.md#c-no-ca-a-self-signed-certificate-per-dc$/);
   await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
