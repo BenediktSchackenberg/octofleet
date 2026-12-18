@@ -64,7 +64,8 @@ public static class ClusterPretendExecutor
                 root.TryGetProperty("updates", out var updates) && updates.ValueKind == JsonValueKind.Array
                     ? updates.EnumerateArray().Where(u => u.ValueKind == JsonValueKind.String).Select(u => u.GetString()!.Trim())
                         .Where(u => u.Length is > 0 and <= 40).Distinct().Take(PretendRequest.MaxUpdates).ToList()
-                    : null);
+                    : null,
+                Str("next") is { Length: > 0 } next ? next.Trim() : null);
         }
         catch (JsonException ex)
         {
@@ -131,10 +132,18 @@ public static class ClusterPretendExecutor
         plan.Local = read.Snapshot.Local;
         plan.Log = report.Log;
         if (plan.Local is { } local)
-            Log("info", $"{tag}: node values - memory {local.FreeMb?.ToString() ?? "?"} of {local.TotalMb?.ToString() ?? "?"} MB free; " +
-                (local.Vms == null ? $"VMs not read: {local.VmsError}" : $"{local.Vms.Count} VM(s): " +
-                    string.Join(", ", local.Vms.Take(ClusterRunPlanner.MaxListed).Select(v => $"{v.Name} {v.StateName} needs {v.NeededMb?.ToString() ?? "?"} MB{(v.Estimated ? " (startup)" : "")}"))) +
-                $"; PowerShell: {local.Policy.Reason}");
+        {
+            static string YesNo(bool? value, string yes, string no) => value switch { true => yes, false => no, null => "not read" };
+            var vmText = local.Vms == null ? $"VMs not read: {local.VmsError}"
+                : $"{local.Vms.Count.ToString(CultureInfo.InvariantCulture)} VM(s): " + string.Join(", ", local.Vms.Take(ClusterRunPlanner.MaxListed).Select(v =>
+                    $"{v.Name} {v.StateName} needs {v.NeededMb?.ToString(CultureInfo.InvariantCulture) ?? "?"} MB{(v.Estimated ? " (startup)" : "")}, stop action {v.StopActionName ?? "unknown"}"));
+            var pending = YesNo(local.RestartPending, "yes (" + string.Join("; ", local.RestartReasons) + ")", "no");
+            Log("info", $"{tag}: node values - memory {local.FreeMb?.ToString(CultureInfo.InvariantCulture) ?? "?"} of " +
+                $"{local.TotalMb?.ToString(CultureInfo.InvariantCulture) ?? "?"} MB free; {vmText}; PowerShell: {local.Policy.Reason}; " +
+                $"Hyper-V {YesNo(local.HyperV, "yes", "no")}; build {local.Build ?? "not read"}; restart pending {pending}; " +
+                $"updates from {local.UpdateSource ?? "not read"}; {local.AutoUpdate ?? "Windows Update policy not read"}; " +
+                $"Exchange {YesNo(local.Exchange, "installed", "no")}; access point {local.AccessPoint?.ToString(CultureInfo.InvariantCulture) ?? "not read"}");
+        }
         foreach (var step in plan.Steps)
         {
             foreach (var check in step.Checks)

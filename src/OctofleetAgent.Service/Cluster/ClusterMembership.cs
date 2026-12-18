@@ -62,8 +62,10 @@ public sealed class ClusterReport
 public static class ClusterRunProtocol
 {
     /// <summary>1: pretend runs (cluster_pretend); 2: with the node's own values (memory, VMs, PowerShell lockdown), possible
-    /// owners and status codes</summary>
-    public const int Version = 2;
+    /// owners and status codes; 4: with Hyper-V, the VMs' stop action, build, pending restart, update source and policy,
+    /// Exchange, the access point, role kinds, the update check line and the next node (3 is a confirmed-run protocol of
+    /// an earlier build)</summary>
+    public const int Version = 4;
 }
 
 /// <summary>

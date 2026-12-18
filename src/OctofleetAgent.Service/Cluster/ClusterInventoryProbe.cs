@@ -166,7 +166,30 @@ public static class ClusterInventoryProbe
                     QueryTimeout, new[] { "InstanceID", "VirtualQuantity", "DynamicMemoryEnabled", "Limit", "Reservation" }),
                 Balancer = QueryOnce(cimv2, "SELECT Name, PhysicalMemory FROM Win32_PerfFormattedData_BalancerStats_HyperVDynamicMemoryVM",
                     QueryTimeout, new[] { "Name", "PhysicalMemory" }),
+                // what the host's restart does with a VM that is not a cluster role (turn off, save, shut down)
+                VmSettings = QueryOnce(virtualization, "SELECT InstanceID, AutomaticShutdownAction FROM Msvm_VirtualSystemSettingData " +
+                    "WHERE VirtualSystemType = 'Microsoft:Hyper-V:System:Realized'", QueryTimeout, new[] { "InstanceID", "AutomaticShutdownAction" }),
             };
+        input = input with { HyperV = hyperV };
+        // SELECT *: AdministrativeAccessPoint does not exist before Windows Server 2012 R2 (a query naming it would fail)
+        var cluster = QueryOnce(new ManagementScope(@"\\.\root\MSCluster", new ConnectionOptions
+            {
+                Timeout = QueryTimeout, Authentication = AuthenticationLevel.PacketPrivacy, Impersonation = ImpersonationLevel.Impersonate,
+            }), "SELECT * FROM MSCluster_Cluster", QueryTimeout, new[] { "AdministrativeAccessPoint" });
+        if (cluster.Ok && cluster.Rows!.FirstOrDefault()?.GetValueOrDefault("AdministrativeAccessPoint") is IConvertible aap)
+        {
+            try { input = input with { AccessPoint = aap.ToInt32(System.Globalization.CultureInfo.InvariantCulture) }; }
+            catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { }
+        }
+        try
+        {
+            input = input with { Registry = ReadRegistry() };
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException
+                                   or FormatException or InvalidCastException or OverflowException)
+        {
+            input = input with { RegistryError = $"{ex.GetType().Name}: {ex.Message}" };
+        }
         try
         {
             using var env = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
@@ -190,6 +213,35 @@ public static class ClusterInventoryProbe
             input = input with { PolicyRead = false, PolicyError = $"{ex.GetType().Name}: {ex.Message}" };
         }
         return NodeLocal.Build(input);
+    }
+
+    /// <summary>The registry values of NodeLocal: build, a pending restart, Windows Update's source and policy, Exchange
+    /// (values only - nothing is written)</summary>
+    private static NodeRegistry ReadRegistry()
+    {
+        var hklm = Registry.LocalMachine;
+        static int? Dword(RegistryKey? key, string name) => key?.GetValue(name) is int i ? i : null;
+        using var version = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        using var wuReboot = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
+        using var cbs = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
+        using var session = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager");
+        using var wu = hklm.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate");
+        using var au = hklm.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU");
+        using var ex15 = hklm.OpenSubKey(@"SOFTWARE\Microsoft\ExchangeServer\v15\Setup");
+        using var ex14 = hklm.OpenSubKey(@"SOFTWARE\Microsoft\ExchangeServer\v14\Setup");
+        return new NodeRegistry
+        {
+            CurrentBuildNumber = version?.GetValue("CurrentBuildNumber") as string,
+            Ubr = Dword(version, "UBR"),
+            WuRebootRequired = wuReboot != null,
+            CbsRebootPending = cbs != null,
+            PendingFileRename = session?.GetValue("PendingFileRenameOperations") is string[] { Length: > 0 },
+            WuServer = wu?.GetValue("WUServer") as string,
+            UseWuServer = Dword(au, "UseWUServer"),
+            NoAutoUpdate = Dword(au, "NoAutoUpdate"),
+            AuOptions = Dword(au, "AUOptions"),
+            Exchange = ex15 != null || ex14 != null,
+        };
     }
 
     /// <summary>HKLM\Cluster ClusterInstanceID: the cluster's unique Id when MSCluster_Cluster has no Id</summary>

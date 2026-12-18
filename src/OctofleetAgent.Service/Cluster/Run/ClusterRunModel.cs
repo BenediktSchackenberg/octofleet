@@ -16,12 +16,15 @@ public static class RunSteps
     public const string MaintenanceOff = "maintenance_off";
     public const string Resume = "resume";
     public const string WaitHealthy = "wait_healthy";
+    /// <summary>After the restart: a Windows Update scan and the checks that the updates are in (build, KBs, nothing
+    /// pending, no restart pending)</summary>
+    public const string UpdateCheck = "update_check";
     public const string Failback = "failback";
     public const string Rebalance = "rebalance";
 
     /// <summary>In the order a node goes through them</summary>
     public static readonly string[] All =
-        { Precheck, Drain, MaintenanceOn, Install, Restart, MaintenanceOff, Resume, WaitHealthy, Failback, Rebalance };
+        { Precheck, Drain, MaintenanceOn, Install, Restart, MaintenanceOff, Resume, WaitHealthy, UpdateCheck, Failback, Rebalance };
 
     /// <summary>The steps that only S2D clusters have</summary>
     public static bool StorageOnly(string step) => step is MaintenanceOn or MaintenanceOff;
@@ -82,8 +85,9 @@ public sealed class NodeRunReport
 
 /// <summary>A pretend job's payload (`cluster_pretend`): which run, which node, where it is in the order</summary>
 /// <param name="Updates">the KB IDs the server would hand the node (approved, pending on it); null: not sent</param>
+/// <param name="Next">the next node in the run's order (null: this is the last)</param>
 public sealed record PretendRequest(string RunId, string Node, string? ClusterId, int Position, int Count, bool Last,
-    int MaintenanceWaitSeconds, int HealthWaitMinutes, List<string>? Updates = null)
+    int MaintenanceWaitSeconds, int HealthWaitMinutes, List<string>? Updates = null, string? Next = null)
 {
     public const int MaxUpdates = 200;
     public const int DefaultMaintenanceWaitSeconds = 120;

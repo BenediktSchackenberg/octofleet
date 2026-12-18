@@ -21,13 +21,46 @@ public sealed class NodeLocalReport
     public List<VmItem>? Vms { get; set; }
     public string? VmsError { get; set; }
     public PowerShellPolicy Policy { get; set; } = new();
+    /// <summary>Hyper-V is installed (its management service exists); false: no Hyper-V (no VM, the capacity column is
+    /// not shown); null: not known</summary>
+    public bool? HyperV { get; set; }
+    /// <summary>Windows' build and update revision (CurrentBuildNumber.UBR, e.g. "20348.2849"); null: not read</summary>
+    public string? Build { get; set; }
+    public int? BuildNumber { get; set; }
+    public int? Ubr { get; set; }
+    /// <summary>A restart is pending: Windows Update (Auto Update\RebootRequired) or servicing (CBS RebootPending);
+    /// null: not read. PendingFileRenameOperations is listed in RestartReasons but does not count (many drivers and
+    /// virus scanners leave it set for good)</summary>
+    public bool? RestartPending { get; set; }
+    public List<string> RestartReasons { get; set; } = new();
+    /// <summary>Where Windows Update scans: "WSUS &lt;server&gt;" (UseWUServer 1 and WUServer set) or "Windows Update";
+    /// null: not read</summary>
+    public string? UpdateSource { get; set; }
+    /// <summary>Whether Windows Update may install (and then restart) by itself: true (automatic install: AUOptions 4, or
+    /// no policy - Windows' default), false (NoAutoUpdate 1, or AUOptions 2/3: notify / download only); null: not read.
+    /// AutoUpdate says which values were read.</summary>
+    public bool? AutoInstall { get; set; }
+    public string? AutoUpdate { get; set; }
+    /// <summary>Exchange Server is installed (HKLM\SOFTWARE\Microsoft\ExchangeServer\v14 or v15 \Setup): a DAG member;
+    /// null: not read</summary>
+    public bool? Exchange { get; set; }
+    /// <summary>The cluster's administrative access point (MSCluster_Cluster.AdministrativeAccessPoint: 0 none - as an
+    /// Exchange DAG since 2013 SP1, 1 Active Directory and DNS, 2 DNS only); null: not read or not on this version</summary>
+    public int? AccessPoint { get; set; }
 }
 
 /// <summary>A VM on this node. NeededMb: the memory a destination must have free to take it while it runs (the memory
 /// assigned now when known, else its static or startup memory; 0 when it does not run - an off or saved VM moves without
 /// memory). Estimated: the assigned memory of a dynamic-memory VM was not readable (startup memory counted).</summary>
 public sealed record VmItem(string Name, string Id, int? State, string StateName, bool Running, long? StartupMb, bool? Dynamic,
-    long? MaximumMb, long? AssignedMb, long? NeededMb, bool Estimated);
+    long? MaximumMb, long? AssignedMb, long? NeededMb, bool Estimated)
+{
+    /// <summary>What Hyper-V does with the VM when the host shuts down or restarts (Msvm_VirtualSystemSettingData.
+    /// AutomaticShutdownAction: 2 turn off, 3 save, 4 shut down); null: not read. A VM that is not a cluster role is never
+    /// moved by a drain: the restart stops it this way.</summary>
+    public int? StopAction { get; init; }
+    public string? StopActionName { get; init; }
+}
 
 /// <summary>Whether PowerShell runs the run's commands in full language mode. Locked true: it would not (the run refuses
 /// with the reason); null: not known (refused as well: unknown is never fine).</summary>
@@ -58,6 +91,32 @@ public sealed record NodeLocalInput
     /// <summary>Win32_DeviceGuard.UsermodeCodeIntegrityPolicyEnforcementStatus (0 off, 1 audit, 2 enforced); null: not read</summary>
     public int? UserModeCodeIntegrity { get; init; }
     public DateTimeOffset ReadAt { get; init; }
+    /// <summary>Msvm_VirtualSystemSettingData of the realized VMs (InstanceID "Microsoft:&lt;VM GUID&gt;",
+    /// AutomaticShutdownAction); optional - without it the VMs' stop action is unknown</summary>
+    public WmiRows? VmSettings { get; init; }
+    /// <summary>The Hyper-V management service exists (null: not known)</summary>
+    public bool? HyperV { get; init; }
+    /// <summary>The registry values read for the build, a pending restart, Windows Update's source and policy, Exchange
+    /// (null: not read, with RegistryError)</summary>
+    public NodeRegistry? Registry { get; init; }
+    public string? RegistryError { get; init; }
+    /// <summary>MSCluster_Cluster.AdministrativeAccessPoint (null: not read)</summary>
+    public int? AccessPoint { get; init; }
+}
+
+/// <summary>Registry values (HKLM), as read; null: absent</summary>
+public sealed record NodeRegistry
+{
+    public string? CurrentBuildNumber { get; init; }
+    public int? Ubr { get; init; }
+    public bool WuRebootRequired { get; init; }
+    public bool CbsRebootPending { get; init; }
+    public bool PendingFileRename { get; init; }
+    public string? WuServer { get; init; }
+    public int? UseWuServer { get; init; }
+    public int? NoAutoUpdate { get; init; }
+    public int? AuOptions { get; init; }
+    public bool Exchange { get; init; }
 }
 
 public static class NodeLocal
@@ -86,6 +145,32 @@ public static class NodeLocal
             report.MemoryError = input.Os.Error ?? "Win32_OperatingSystem gave no memory values";
         (report.Vms, report.VmsError) = Vms(input);
         report.Policy = Policy(input);
+        report.HyperV = input.HyperV;
+        report.AccessPoint = input.AccessPoint;
+        if (input.Registry is { } reg)
+        {
+            report.BuildNumber = int.TryParse(reg.CurrentBuildNumber, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : null;
+            report.Ubr = reg.Ubr;
+            report.Build = report.BuildNumber is { } bn ? (reg.Ubr is { } u ? string.Create(CultureInfo.InvariantCulture, $"{bn}.{u}") : bn.ToString(CultureInfo.InvariantCulture)) : null;
+            if (reg.WuRebootRequired)
+                report.RestartReasons.Add("Windows Update: RebootRequired");
+            if (reg.CbsRebootPending)
+                report.RestartReasons.Add("servicing (CBS): RebootPending");
+            report.RestartPending = reg.WuRebootRequired || reg.CbsRebootPending;
+            if (reg.PendingFileRename)
+                report.RestartReasons.Add("PendingFileRenameOperations set (not counted: drivers and virus scanners often leave it)");
+            report.UpdateSource = reg.UseWuServer == 1 && !string.IsNullOrWhiteSpace(reg.WuServer) ? $"WSUS {reg.WuServer.Trim()}" : "Windows Update";
+            (report.AutoInstall, report.AutoUpdate) = (reg.NoAutoUpdate, reg.AuOptions) switch
+            {
+                (1, _) => (false, "NoAutoUpdate 1: Windows Update installs nothing by itself"),
+                (_, 2) => (false, "AUOptions 2: notify before download"),
+                (_, 3) => (false, "AUOptions 3: download, notify before install"),
+                (_, 4) => (true, "AUOptions 4: installs automatically and may restart the node by itself"),
+                (_, { } o) => (true, string.Create(CultureInfo.InvariantCulture, $"AUOptions {o}: may install by itself")),
+                _ => (true, "no Windows Update policy: Windows' default may install and restart by itself"),
+            };
+            report.Exchange = reg.Exchange;
+        }
         return report;
     }
 
@@ -114,6 +199,18 @@ public static class NodeLocal
             foreach (var row in balancer.Rows!)
                 if (Text(row, "Name") is { } n && Long(row, "PhysicalMemory") is { } mb)
                     assigned[n] = mb;
+        // the realized VM's settings: InstanceID "Microsoft:<VM GUID>" (a checkpoint's settings have another form)
+        var stop = new Dictionary<string, int?>(StringComparer.OrdinalIgnoreCase);
+        if (input.VmSettings is { Ok: true } vss)
+            foreach (var row in vss.Rows!)
+            {
+                var id = Text(row, "InstanceID");
+                if (id == null || !id.StartsWith("Microsoft:", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var guid = id["Microsoft:".Length..];
+                if (Guid.TryParse(guid, out _))
+                    stop.TryAdd(guid, Int(row, "AutomaticShutdownAction"));
+            }
         var vms = new List<VmItem>();
         foreach (var row in input.Vms.Rows!)
         {
@@ -142,12 +239,26 @@ public static class NodeLocal
             else
                 needed = startup;
             vms.Add(new VmItem(Cut(name), id, state, state is { } st && VmStates.TryGetValue(st, out var sn) ? sn : $"Unknown ({state})",
-                running, startup, dynamic, dynamic == true ? Long(m, "Limit") : null, now, needed, estimated));
+                running, startup, dynamic, dynamic == true ? Long(m, "Limit") : null, now, needed, estimated)
+            {
+                StopAction = stop.TryGetValue(id, out var action) ? action : null,
+                StopActionName = stop.TryGetValue(id, out var a2) ? StopActionName(a2) : null,
+            });
             if (vms.Count >= MaxVms)
                 break;
         }
         return (vms.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(), null);
     }
+
+    /// <summary>Msvm_VirtualSystemSettingData.AutomaticShutdownAction as Hyper-V Manager names it</summary>
+    public static string StopActionName(int? action) => action switch
+    {
+        2 => "turn off",
+        3 => "save",
+        4 => "shut down",
+        null => "unknown",
+        _ => string.Create(CultureInfo.InvariantCulture, $"unknown ({action})"),
+    };
 
     /// <summary>Full language mode or not, from three values (never from a text PowerShell prints)</summary>
     public static PowerShellPolicy Policy(NodeLocalInput input)
