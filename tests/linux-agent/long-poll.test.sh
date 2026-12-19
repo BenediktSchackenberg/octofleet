@@ -94,8 +94,10 @@ check "wake-up: files for the job and terminal polls" grep -q '^active jobs term
 check "long-poll answered: active" [ -e "$DIR/active" ]
 check "logged once" [ "$(grep -c 'Long-poll active' "$WORK/log")" = 1 ]
 loop 3 '200 {"wake":[]}' '200 {"wake":[]}' '200 {"wake":[]}'
+# (the 1 s pause comes only when the answer came within the same second - SECONDS counts whole seconds, so a
+# request that crosses a second leaves it out: no other pause may come, how many 1 s pauses is not fixed)
 check "empty answers: asks again at once (only 1 s apart when the server answers at once)" \
-    [ "$(sort -u "$WORK/sleeps")" = 1 -a "$(wc -l < "$WORK/calls")" = 3 ]
+    [ -z "$(grep -vx 1 "$WORK/sleeps")" -a "$(wc -l < "$WORK/calls")" = 3 ]
 check "no wake-up files for empty answers" [ -z "$(tr -d ' \n' < "$WORK/seen" | sed 's/active//g')" ]
 
 loop 1 '404 {"detail":"Not Found"}'
@@ -109,7 +111,9 @@ rm -f "$WORK/sleeps"; long_poll_loop "$DIR" 2
 check "server downgraded: back to the usual polls" [ ! -e "$DIR/active" ]
 
 loop 4 '200 {"wake":[]}' '502 bad gateway' '502 bad gateway' '200 {"wake":["jobs"]}'
-s2=$(sed -n 2p "$WORK/sleeps"); s3=$(sed -n 3p "$WORK/sleeps")
+# the reconnect delays are the pauses that are not the 1 s pause after an answer (which a request crossing a second
+# leaves out: their place in the list is not fixed; a reconnect delay is never 1 s)
+s2=$(grep -vx 1 "$WORK/sleeps" | sed -n 1p); s3=$(grep -vx 1 "$WORK/sleeps" | sed -n 2p)
 check "error: reconnect after 7-22 s" in_range "${s2:-0}" 7 22
 check "second error: 15-45 s" in_range "${s3:-0}" 15 45
 check "while failing: not active, the usual polls run" grep -q '^$' "$WORK/seen"
