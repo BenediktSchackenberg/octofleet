@@ -40,7 +40,8 @@ import cluster_setting
 import patch_approval
 import run_text
 import update_settings
-from run_text import Tx, join, step as step_tx, stored, tx
+from run_text import Tx, join, stored, tx
+from run_text import step as step_tx
 
 log = logging.getLogger(__name__)
 

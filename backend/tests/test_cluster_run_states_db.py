@@ -19,9 +19,8 @@ import job_failures
 import job_types
 import update_settings
 from app.db import group_tree, group_usage
-from routers import inventory
+from routers import inventory, patches
 from routers import jobs as jobs_router
-from routers import patches
 
 
 def report(run_id: str, node: str, stop_step=None) -> str:

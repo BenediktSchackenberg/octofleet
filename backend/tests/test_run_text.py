@@ -19,7 +19,7 @@ import run_text
 ROOT = Path(__file__).resolve().parents[2]
 AGENT = ROOT / "src" / "OctofleetAgent.Service"
 LOCALES = ROOT / "frontend" / "src" / "locales"
-BACKEND = ROOT / "backend"
+BACKEND = Path(__file__).resolve().parents[1]  # backend/ itself: also when it is mounted alone (the quick check)
 STR = r'"((?:[^"\\]|\\.)*)"'
 PLACEHOLDER = re.compile(r"\{([A-Za-z][A-Za-z0-9]*)\}")
 
@@ -184,12 +184,15 @@ class PluralTests(unittest.TestCase):
         comment and a .replace() of what older agents wrote are no text of ours)"""
         literal = re.compile(r'"[^"\n]*[A-Za-z]\((?:s|es)\)[^"\n]*"')
         sources = sorted(BACKEND.glob("cluster_*.py")) + sorted(BACKEND.glob("routers/cluster_*.py"))
-        if AGENT.is_dir():
-            sources += sorted((AGENT / "Cluster").rglob("*.cs"))
+        self.assertGreater(len(sources), 5)
+        # the agent's code: in every checkout (CI); absent only where backend/ is mounted alone (the quick check)
+        if AGENT.is_dir() or LOCALES.is_dir():
+            agent = sorted((AGENT / "Cluster").rglob("*.cs"))
+            self.assertGreater(len(agent), 5)
+            sources += agent
         found = [f"{p.name}:{n}: {m.group(0)[:80]}" for p in sources
                  for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
                  if not line.lstrip().startswith(("#", "//", "///")) and ".replace(" not in line for m in literal.finditer(line)]
-        self.assertGreater(len(sources), 10)
         self.assertEqual(found, [])
 
     def test_plural_forms_by_count(self):
