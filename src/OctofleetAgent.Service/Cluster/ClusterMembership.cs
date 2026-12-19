@@ -211,7 +211,7 @@ public sealed record ClusterRestartPermit(string RunId, string Node, DateTimeOff
         if (!Paused)
             return "the node is not paused";
         if (RolesOwned != 0)
-            return $"the node owns {RolesOwned} role(s)";
+            return RolesOwned == 1 ? "the node owns 1 role" : $"the node owns {RolesOwned} roles";
         if (S2d is null)
             return "S2D state unknown";
         if (S2d == true && (Disks == 0 || DisksInMaintenance != Disks))

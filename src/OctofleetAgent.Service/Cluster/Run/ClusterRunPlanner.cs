@@ -68,8 +68,7 @@ public static class ClusterRunPlanner
             }
             if (report.StopStep != null)
             {
-                report.Steps.Add((step with { Decision = RunDecisions.NotReached })
-                    .WithReason(Tx.Of("plan.not_reached", "not reached: the run would stop at {step}", ("step", Tx.Step(report.StopStep)))));
+                report.Steps.Add((step with { Decision = RunDecisions.NotReached }).WithReason(NotReachedTx(report.StopStep)));
                 continue;
             }
             report.Steps.Add(step);
@@ -95,18 +94,15 @@ public static class ClusterRunPlanner
         };
         // Q1 (2026-12-19): before the drain the confirmed run reads the same cluster checks as the pretend run (Precheck) -
         // for every node, the untouched one too: a failing check stops the run in both modes alike
-        var untouchedReason = r.From == RunSteps.Drain ? Untouched(r.Updates, s.Local) : null;
+        var untouchedReason = r.From == RunSteps.Drain ? UntouchedTx(r.Updates, s.Local) : null;
         if (r.From == RunSteps.Drain)
         {
             var precheck = Bounded(Precheck(s, r, localName));
             if (untouchedReason != null)
-                precheck = precheck with { Action = ChecksOnlyAction(precheck.Action, r.Node) };
+                precheck = precheck.WithAction(ChecksOnlyActionTx(precheck.ActionText, r.Node));
             report.Steps.Add(precheck);
             if (precheck.Decision == RunDecisions.WouldStop)
-            {
-                report.StopStep = RunSteps.Precheck;
-                report.StopReason = precheck.Reason;
-            }
+                report.SetStop(RunSteps.Precheck, precheck.ReasonText);
         }
         // before the drain: a node with nothing to install and no restart pending is not touched - every step skipped (not
         // reached after a failed check, as in the pretend run)
@@ -115,14 +111,14 @@ public static class ClusterRunPlanner
             report.Untouched = true;
             foreach (var listed in all.Where(x => x.Step != RunSteps.Rebalance))
                 report.Steps.Add(report.StopStep != null
-                    ? Bounded(listed) with { Decision = RunDecisions.NotReached, Reason = $"not reached: the run would stop at {report.StopStep}" }
-                    : Bounded(listed) with { Action = NotTouchedAction, Decision = RunDecisions.Skip, Reason = untouchedReason, Command = null });
+                    ? Bounded(listed).WithReason(NotReachedTx(report.StopStep)) with { Decision = RunDecisions.NotReached }
+                    : Bounded(listed).WithAction(NotTouchedActionTx).WithReason(untouchedReason) with { Decision = RunDecisions.Skip, Command = null });
             return report;
         }
         var start = all.FindIndex(x => x.Step == r.From);
         if (start < 0)
         {
-            report.Error = $"unknown step {r.From}";
+            report.SetError(Tx.Of("report.unknown_step", "unknown step {step}", ("step", r.From)));
             return report;
         }
         for (var i = start; i < all.Count; i++)
@@ -131,39 +127,32 @@ public static class ClusterRunPlanner
             // before the drain: nothing to install and a pending restart not read - unknown is never "nothing to do"
             if (i == start && step.Step == RunSteps.Drain && r.Updates is { Count: 0 } && s.Local?.RestartPending == null)
             {
-                var unknown = new RunCheck("restart_pending", "Whether a restart is pending is known", "registry RebootRequired (Windows Update), RebootPending (CBS)",
-                    "not read", "read (unknown is never \"nothing to do\")", false);
-                step = step with
-                {
-                    Checks = step.Checks.Append(unknown).ToList(),
-                    Decision = RunDecisions.WouldStop,
-                    Reason = "nothing to install and whether a restart is pending was not read: the node is not drained",
-                };
+                var unknown = RunCheck.Of("restart_pending", Tx.Of("check.restart_pending.label", "Whether a restart is pending is known"),
+                    Tx.Of("check.restart_pending.reads", "registry RebootRequired (Windows Update), RebootPending (CBS)"),
+                    NotRead, Tx.Of("check.restart_pending.expected_known", "read (unknown is never \"nothing to do\")"), false);
+                step = step.WithReason(Tx.Of("drain.why_restart_unknown", "nothing to install and whether a restart is pending was not read: the node is not drained"))
+                    with { Checks = step.Checks.Append(unknown).ToList(), Decision = RunDecisions.WouldStop };
             }
             else if (i == start && step.Step != RunSteps.Install)
             {
                 var pre = ClusterStepRules.Preconditions(step.Step, s, r.Node, r.ClusterId, localName, r.Drained);
                 var command = ClusterStepRules.Command(step.Step, s, r.Node, out var skip, r.Drained);
                 var failed = pre.FirstOrDefault(c => c.Ok == false);
-                step = step with
+                step = step.WithReason(failed != null ? FailedCheck(failed) : skip ?? Tx.Of("check_step.all_passed", "every check passed")) with
                 {
                     Checks = pre.Concat(step.Checks.Where(c => pre.All(p => p.Id != c.Id))).ToList(),
                     Command = command ?? step.Command,
                     Decision = failed != null ? RunDecisions.WouldStop : skip != null && step.Step is not (RunSteps.Restart or RunSteps.WaitHealthy) ? RunDecisions.Skip : step.Decision == RunDecisions.Skip ? RunDecisions.WouldDo : step.Decision,
-                    Reason = failed != null ? $"{failed.Label}: {failed.Value} (expected {failed.Expected})" : skip ?? "every check passed",
                 };
             }
             if (report.StopStep != null)
             {
-                report.Steps.Add(step with { Decision = RunDecisions.NotReached, Reason = $"not reached: the run would stop at {report.StopStep}" });
+                report.Steps.Add(step.WithReason(NotReachedTx(report.StopStep)) with { Decision = RunDecisions.NotReached });
                 continue;
             }
             report.Steps.Add(step);
             if (step.Decision == RunDecisions.WouldStop)
-            {
-                report.StopStep = step.Step;
-                report.StopReason = step.Reason;
-            }
+                report.SetStop(step.Step, step.ReasonText);
         }
         return report;
     }
@@ -549,6 +538,9 @@ public static class ClusterRunPlanner
     /// <summary>The line of every step of a node that is not touched (its planned action would read as if it ran)</summary>
     public const string NotTouchedAction = "skipped - not touched";
 
+    /// <summary>"not reached: the run would stop at &lt;step&gt;"</summary>
+    public static Tx NotReachedTx(string? step) => Tx.Of("plan.not_reached", "not reached: the run would stop at {step}", ("step", Tx.Step(step ?? "-")));
+
     public static readonly Tx NotTouchedActionTx = Tx.Of("plan.not_touched_step", "skipped - not touched");
 
     /// <summary>The precheck line of a node that is not touched: its checks are read, nothing is done to it (a real run
@@ -726,20 +718,24 @@ public static class ClusterRunPlanner
     public static RunStepReport Failback(ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? drained = null, string? next = null)
     {
         var (roles, checks, moves) = FailbackPlan(s, node, drained);
-        var details = roles.Select(g => drained != null && Same(g.OwnerNode, node) ? $"{Kind(g)} {Display(g)} is on {node} already" : $"{Kind(g)} {Display(g)} would move back to {node}").ToList();
+        var details = roles.Select(g => drained != null && Same(g.OwnerNode, node)
+            ? Tx.Of("failback.detail_there", "{kind} {role} is on {node} already", ("kind", Kind(g)), ("role", Display(g)), ("node", node))
+            : Tx.Of("failback.detail", "{kind} {role} would move back to {node}", ("kind", Kind(g)), ("role", Display(g)), ("node", node))).ToList();
         var failed = checks.FirstOrDefault(c => c.Ok == false);
-        var none = drained != null ? "no role was drained from the node" : "the node owns no role now";
+        var none = drained != null ? Tx.Of("failback.why_none_drained", "no role was drained from the node")
+            : Tx.Of("failback.why_none", "the node owns no role now");
         // where the roles wait during the node's turn (the drain's destination): the next node too, then this clears it
         var moving = roles.Where(g => drained == null || !Same(g.OwnerNode, node)).ToList();
         var clears = next != null && moving.Any(g => Same(drained == null ? WaitsOn(s, g, node) : g.OwnerNode, next));
-        return new RunStepReport(RunSteps.Failback,
-            roles.Count == 0 ? $"move roles back: none to {node} ({none})"
-                : moving.Count == 0 ? $"move roles back: every role is on {node} already"
-                : MoveBackLine(moving.Select(Display).ToList(), node, clears ? next : null),
+        return RunStepReport.Of(RunSteps.Failback,
+            roles.Count == 0 ? Tx.Of("failback.line_none", "move roles back: none to {node} ({why})", ("node", node), ("why", none))
+                : moving.Count == 0 ? Tx.Of("failback.line_all_there", "move roles back: every role is on {node} already", ("node", node))
+                : MoveBackLineTx(moving.Select(Display).ToList(), node, clears ? next : null),
             moves.Count == 0 ? null : string.Join("\n", moves.Select(m => m.Command)), checks,
             failed != null ? RunDecisions.WouldStop : moves.Count == 0 ? RunDecisions.Skip : RunDecisions.WouldDo,
-            failed != null ? $"{failed.Label}: {failed.Value} (expected {failed.Expected})"
-                : roles.Count == 0 ? none : moves.Count == 0 ? "every role is on the node already" : "each role goes back to the node it was drained from", details);
+            failed != null ? FailedCheck(failed)
+                : roles.Count == 0 ? none : moves.Count == 0 ? Tx.Of("failback.why_all_there", "every role is on the node already")
+                : Tx.Of("failback.why", "each role goes back to the node it was drained from"), details);
     }
 
     /// <summary>Failback, the rule (shared with the agent's step, ClusterStepRules): every role the drain moved from the node
@@ -753,7 +749,9 @@ public static class ClusterRunPlanner
         var checks = new List<RunCheck>();
         if (!s.Roles.Ok)
         {
-            checks.Add(new RunCheck("roles_read", "The roles were read", "MSCluster_ResourceGroup", s.Roles.Error ?? "not read", "read", false));
+            checks.Add(RunCheck.Of("roles_read", Tx.Of("check.roles_read.label", "The roles were read"), "MSCluster_ResourceGroup",
+                s.Roles.Error is { } error ? Tx.Of("value.not_read_because", "not read: {error}", ("error", error)) : NotRead,
+                Tx.Of("check.roles_read.expected", "read"), false));
             return (new(), checks, new());
         }
         List<ClusterRoleItem> roles;
@@ -768,8 +766,10 @@ public static class ClusterRunPlanner
         {
             var byName = s.Roles.Items!.GroupBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             var missing = drained.Where(d => !byName.ContainsKey(d.Name)).Select(d => d.Name).ToList();
-            checks.Add(new RunCheck("drained_roles", "Every role the drain moved still exists", "MSCluster_ResourceGroup.Name",
-                missing.Count == 0 ? $"{drained.Count} role(s) found" : "not found: " + string.Join(", ", missing), "all found", missing.Count == 0));
+            checks.Add(RunCheck.Of("drained_roles", Tx.Of("check.drained_roles.label", "Every role the drain moved still exists"), "MSCluster_ResourceGroup.Name",
+                missing.Count == 0 ? Tx.Plural("check.drained_roles.found", drained.Count, "{count} role found", "{count} roles found")
+                    : Tx.Of("check.drained_roles.missing", "not found: {roles}", ("roles", string.Join(", ", missing))),
+                Tx.Of("check.drained_roles.expected", "all found"), missing.Count == 0));
             roles = drained.Where(d => byName.ContainsKey(d.Name)).Select(d => byName[d.Name]).ToList();
             before = drained.GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().State, StringComparer.OrdinalIgnoreCase);
         }

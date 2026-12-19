@@ -367,8 +367,9 @@ public class JobPoller : BackgroundService
             return;
         }
         // one at a time (the server never sends two): refused, nothing done
-        var refused = new Cluster.Run.StepResult { RunId = runId, Result = Cluster.Run.StepResults.Refused,
-            Reason = $"another cluster step runs in the background ({busy}); nothing was done" };
+        var refused = new Cluster.Run.StepResult { RunId = runId, Result = Cluster.Run.StepResults.Refused };
+        refused.SetReason(Cluster.Run.Tx.Of("exec.nothing_done", "{why}; nothing was done",
+            ("why", Cluster.Run.Tx.Of("exec.busy", "another cluster step runs in the background ({step})", ("step", busy)))));
         await ReportClusterResultAsync(baseUrl, new JobResult
         {
             InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow, ExitCode = 1, Success = false,

@@ -133,7 +133,11 @@ export interface NodeReport {
 }
 
 /** What a step of a confirmed run found and did (agent: cluster_step_result) */
-export interface StateSummary { nodes?: string; rolesOnTarget?: number | null; targetDisks?: string | null; storage?: string | null; readAt?: string }
+export interface StateSummary {
+  nodes?: string; rolesOnTarget?: string | number | null; targetDisks?: string | null; storage?: string | null; readAt?: string;
+  /** C7-1: the codes of nodes, rolesOnTarget, targetDisks, storage */
+  t?: RunTexts;
+}
 
 export interface StepDone {
   result?: string; reason?: string; command?: string | null; exitCode?: number | null; output?: string | null;
@@ -151,6 +155,8 @@ export interface StepDone {
   drained?: { name: string; type: number; core: boolean; state: number | null }[] | null;
   /** install: what it let through (KB IDs, else the job's name) */
   updates?: string[];
+  /** C7-1: the codes of reason, doneValue, reads, updateValues */
+  t?: RunTexts;
 }
 
 /** A guest cluster's nodes as its agents last reported them (its nodes are VMs on the run's cluster) */
@@ -162,7 +168,7 @@ export interface GuestNodes {
 /** A confirmed run's record per node: each click (kind confirm) and each step's result (kind step_result) */
 export interface RunResult {
   kind: "confirm" | "step_result" | "install" | "outage"; step: string; attempt?: number; at: string; result: string | null;
-  message: string | null; by: string | null; durationMs: number | null; detail?: StepDone;
+  message: string | null; by: string | null; durationMs: number | null; detail?: StepDone; t?: RunTexts;
 }
 
 export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[]; results?: RunResult[] }
@@ -192,7 +198,8 @@ export interface ClusterRun extends ClusterRunSummary {
   phase: "preview" | "confirm" | "execute" | "boot_wait" | null;
   confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
   /** R3-4: paused for the node's maintenance window - why (English, from the server) */
-  windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null } | null;
+  windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null;
+    t?: RunTexts } | null;
   guests?: GuestNodes[];
 }
 

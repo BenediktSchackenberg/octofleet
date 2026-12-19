@@ -154,6 +154,11 @@ TEXTS = run_text.register({
     "finish.stopped_before_because": "stopped by {by} before {node} was evaluated: {reason}",
     "finish.stopped_after": "stopped by {by} after {node}",
     "finish.stopped_after_because": "stopped by {by} after {node}: {reason}",
+    "finish.stopped_step": "stopped by {by} before {step} of {node}; the node is left as it is",
+    "finish.stopped_step_because": "stopped by {by} before {step} of {node}: {reason}; the node is left as it is",
+    "kill.stop": "kill switch",
+    "kill.stop_because": "kill switch: {reason}",
+    "event.server_away": "the server was away for {seconds} s: the step's deadline moved by {seconds} s",
     "finish.would_stop": "a real run would stop at {where}",
     "finish.would_stop_at": "{node} ({step})",
     "finish.would_complete": "a real run would go through every node and step",
@@ -288,6 +293,8 @@ CREATE INDEX IF NOT EXISTS idx_cluster_run_events_run ON cluster_run_events (run
 -- C7-1: the run's reason and each event's message as a code with its parameters (run_text; null: English only)
 ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS reason_t jsonb;
 ALTER TABLE cluster_run_events ADD COLUMN IF NOT EXISTS message_t jsonb;
+-- C7-1: a stop's reason as a code when the server wrote it (a kill switch); a user's own words have none
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS stop_reason_t jsonb;
 -- a pretend run never becomes a real one (and the other way round)
 CREATE OR REPLACE FUNCTION cluster_runs_mode_fixed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -1206,17 +1213,17 @@ async def set_kill(conn, cluster_id, on: bool, reason: Optional[str], username: 
     if on:
         for run in runs:
             answer = await request_stop(conn, run["id"], username, user_id, ip,
-                                        "kill switch" + (f": {reason}" if reason else ""), audit_it=False)
+                                        tx("kill.stop_because", reason=reason) if reason else tx("kill.stop"), audit_it=False)
             stopped.append({"id": str(run["id"]), "outcome": (answer or {}).get("outcome")})
     await conn.execute("""
         INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
         VALUES ($1, 'cluster_run.kill_switch', 'cluster_run_settings', $2, $3::jsonb, $4::inet)
     """, user_id, str(cluster_id) if cluster_id else "global",
         json.dumps({"by": username, "scope": "cluster" if cluster_id else "global", "on": on, "reason": reason,
-                    "runs": stopped, "outcome": f"{'on' if on else 'off'}; {len(stopped)} run(s) asked to stop"}), ip)
-    log.warning("Cluster run kill switch (%s) %s by %s%s; %d run(s) asked to stop",
+                    "runs": stopped, "outcome": f"{'on' if on else 'off'}; {_count(len(stopped), 'run', 'runs')} asked to stop"}), ip)
+    log.warning("Cluster run kill switch (%s) %s by %s%s; %s asked to stop",
                 "cluster " + str(cluster_id) if cluster_id else "global", "on" if on else "off", username,
-                f": {reason}" if reason else "", len(stopped))
+                f": {reason}" if reason else "", _count(len(stopped), "run", "runs"))
     return {"on": on, "runsStopped": stopped}
 
 
@@ -1736,7 +1743,7 @@ def stopped_tx(code: str, by, node, reason) -> Tx:
     return tx(code + "_because", by=by, node=node, reason=reason) if reason else tx(code, by=by, node=node)
 
 
-async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], reason: Optional[str],
+async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], reason,
                        audit_it: bool = True) -> Optional[dict]:
     """A stop asked for: honoured between nodes (pretend: a job not yet picked up is cancelled and the run ends now).
     None: no such run. Audited with its outcome."""
@@ -1748,10 +1755,12 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
     else:
         await conn.execute("""
             UPDATE cluster_runs SET stop_requested_at = COALESCE(stop_requested_at, NOW()),
-                   stop_requested_by = COALESCE(stop_requested_by, $2), stop_reason = COALESCE(stop_reason, $3),
-                   state = 'stopping', updated_at = NOW()
+                   stop_requested_by = COALESCE(stop_requested_by, $2),
+                   stop_reason_t = CASE WHEN stop_reason IS NULL THEN $4::jsonb ELSE stop_reason_t END,
+                   stop_reason = COALESCE(stop_reason, $3), state = 'stopping', updated_at = NOW()
              WHERE id = $1
-        """, run_id, username, reason)
+        """, run_id, username, run_text.en(reason) if reason else None,
+            json.dumps(run_text.as_tx(reason).node) if reason and run_text.as_tx(reason).node is not None else None)
         await event(conn, run_id, "stop_request", result="stopping", by_user=username,
                     message=tx("event.stop_asked_because", by=username, reason=reason) if reason
                     else tx("event.stop_asked", by=username))
@@ -1777,15 +1786,24 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
             if run["mode"] == "pretend":
                 await finish(conn, run, "stopped", "stopped", stopped_tx("finish.stopped_before", username, node, reason))
             else:
-                await finish(conn, run, "stopped", "stopped", f"stopped by {username} before {run['current_step']} of {node}"
-                             + (f": {reason}" if reason else "") + "; the node is left as it is")
+                # where it stopped (the manual commands of the node's last check are kept with it)
+                planned = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1]
+                await conn.execute("""
+                    UPDATE cluster_runs SET stop_detail = COALESCE(stop_detail, '{}'::jsonb) || $2::jsonb WHERE id = $1
+                """, run_id, json.dumps({"node": node, "nodeId": planned.get("nodeId"), "position": run["position"],
+                                         "step": run["current_step"]}))
+                step = run_text.step(run["current_step"] or "-")
+                await finish(conn, run, "stopped", "stopped",
+                             tx("finish.stopped_step_because", by=username, step=step, node=node, reason=reason) if reason
+                             else tx("finish.stopped_step", by=username, step=step, node=node))
             outcome = "stopped"
         else:
             outcome = "stopping after the current node" if run["mode"] == "pretend" else \
                 f"stopping after the current step ({run['current_step']} of {node})"
     if audit_it:
         await audit(conn, user_id, "cluster_run.stop", run_id,
-                    {"by": username, "cluster": run["cluster_name"], "mode": run["mode"], "reason": reason, "outcome": outcome}, ip)
+                    {"by": username, "cluster": run["cluster_name"], "mode": run["mode"], "reason": run_text.en(reason) if reason else None,
+                     "outcome": outcome}, ip)
     log.info("Cluster run %s: stop asked by %s - %s", run_id, username, outcome)
     return {"id": str(run_id), "outcome": outcome}
 
@@ -1827,9 +1845,9 @@ async def outage_shift(conn) -> Optional[float]:
             """, gap)
             for row in moved:
                 await event(conn, row["id"], "outage", position=row["position"], step=row["current_step"], result="deadline_moved",
-                            message=f"the server was away for {int(gap)} s: the step's deadline moved by {int(gap)} s")
+                            message=tx("event.server_away", seconds=int(gap)))
             if moved:
-                log.warning("cluster runs: the server was away for %d s; %d run deadline(s) moved", int(gap), len(moved))
+                log.warning("cluster runs: the server was away for %d s; %s moved", int(gap), _count(len(moved), "run deadline", "run deadlines"))
         await conn.execute("UPDATE system_settings SET value = $2, updated_at = NOW() WHERE key = $1", HEARTBEAT_KEY, now.isoformat())
     return gap
 
@@ -1925,7 +1943,8 @@ def run_row(row) -> dict:
             "currentStep": row["current_step"], "stepDeadline": _when(row["step_deadline"]),
             "stopRequestedAt": _when(row["stop_requested_at"]), "stopRequestedBy": row["stop_requested_by"],
             "stopReason": row["stop_reason"], "failedNodes": row["failed_nodes"],
-            "t": {"reason": _json(_col(row, "reason_t"))} if _col(row, "reason_t") else None,
+            "t": {k: v for k, v in (("reason", _json(_col(row, "reason_t"))), ("stopReason", _json(_col(row, "stop_reason_t")))) if v}
+            or None,
             "plan": _json(row["plan"]) or [], "settings": _json(row["settings"]) or {},
             "wouldStop": _json(row["would_stop"]) or [],
             "phase": row["phase"],
@@ -1952,6 +1971,7 @@ SELECT r.*, c.s2d,
                                        ELSE jsonb_build_object('kind', e.kind, 'at', e.at, 'nodeId', e.node_id, 'node', e.node,
                                                                'position', e.position, 'step', e.step, 'attempt', e.attempt,
                                                                'result', e.result, 'message', e.message, 'by', e.by_user,
+                                                               'messageT', e.message_t,
                                                                'durationMs', e.duration_ms, 'detail', e.detail - 'log') END
                                   ORDER BY e.id)
                    FROM cluster_run_events e WHERE e.run_id = r.id
@@ -2005,11 +2025,12 @@ def detail_view(row) -> dict:
             node["results"].append({"kind": e["kind"], "step": e.get("step"), "attempt": e.get("attempt"), "at": e.get("at"),
                                     "result": e.get("result"), "message": e.get("message"), "by": e.get("by"),
                                     "durationMs": e.get("durationMs"),
+                                    **({"t": {"message": e["messageT"]}} if e.get("messageT") else {}),
                                     **({"detail": e.get("detail")} if e["kind"] in ("step_result", "install") else {})})
         elif e["kind"] == "waiting" and e.get("result") == "window":
             # R3-4: paused for the node's maintenance window - why
             window_wait = {"position": e.get("position"), "node": e.get("node"), "step": e.get("step"), "at": e.get("at"),
-                           "message": e.get("message")}
+                           "message": e.get("message"), **({"t": {"message": e["messageT"]}} if e.get("messageT") else {})}
         elif e["kind"] == "waiting":
             waiting = {"position": e.get("position"), "node": e.get("node"), "step": e.get("step"), "at": e.get("at"),
                        "preview": (e.get("detail") or {}).get("step")}

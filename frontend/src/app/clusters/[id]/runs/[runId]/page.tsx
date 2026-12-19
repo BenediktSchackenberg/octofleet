@@ -14,9 +14,10 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { GuestClusterNodes, RelatedClusters, runStateText } from "@/components/cluster-runs";
-import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting, type StateSummary,
+import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
-import { runAsText } from "@/lib/run-copy-text";
+import { fieldText, listText, runText, type RunTextLocale, type RunTextNode } from "@/lib/run-text";
+import { resultText, runAsText, stateText } from "@/lib/run-copy-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 type L = RunTextLocale;
@@ -138,7 +139,7 @@ export default function ClusterRunPage() {
       <div className="space-y-14">
         {run.waiting && <WaitingPanel t={t} lang={locale} waiting={run.waiting} canConfirm={hasPermission("clusters:run") && !run.stopRequestedAt}
           busy={confirming} onConfirm={confirmStep} />}
-        {!active && run.stopDetail && <StoppedPanel t={t} reason={run.reason} detail={run.stopDetail} />}
+        {!active && run.stopDetail && <StoppedPanel t={t} reason={run.reason ? fieldText(locale, run, "reason") : null} detail={run.stopDetail} />}
         <Section title={t("clusterRuns.resultTitle")} icon={History} testId="cluster-run-result">
           <p className="text-sm" data-testid="cluster-run-reason">
             {active
@@ -152,12 +153,12 @@ export default function ClusterRunPage() {
           </p>
           {run.windowWait?.message && (
             // R3-4: paused until a maintenance window where the step (a node's whole turn) fits
-            <p className="mt-1 text-sm text-amber-700 dark:text-amber-400" data-testid="cluster-run-window-wait">{run.windowWait.message}</p>
+            <p className="mt-1 text-sm text-amber-700 dark:text-amber-400" data-testid="cluster-run-window-wait">{fieldText(locale, run.windowWait, "message")}</p>
           )}
           {run.stopRequestedAt && (
             <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">
               {t("clusterRuns.stopRequested", { by: run.stopRequestedBy ?? "-", time: formatDateTime(run.stopRequestedAt) })}
-              {run.stopReason ? `: ${run.stopReason}` : ""}
+              {run.stopReason ? `: ${fieldText(locale, run, "stopReason")}` : ""}
             </p>
           )}
           {run.wouldStop.length > 0 && (
@@ -196,7 +197,7 @@ export default function ClusterRunPage() {
 
         {run.mode === "pretend"
           ? run.nodes.filter((n) => n.report || n.steps.length > 0).map((n) => <NodeSteps key={n.position} t={t} lang={locale} node={n} count={run.plan.length} />)
-          : run.nodes.filter((n) => (n.results ?? []).length > 0).map((n) => <NodeDone key={n.position} t={t} node={n} count={run.plan.length} />)}
+          : run.nodes.filter((n) => (n.results ?? []).length > 0).map((n) => <NodeDone key={n.position} t={t} lang={locale} node={n} count={run.plan.length} />)}
 
         <Timeline t={t} lang={locale} runId={runId} total={run.eventCount} tick={tick} />
       </div>
@@ -221,8 +222,8 @@ function WaitingPanel({ t, lang, waiting, canConfirm, busy, onConfirm }: {
     <Section title={t("clusterRuns.waitingTitle", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })} icon={Hand} testId="cluster-run-waiting">
       <div className="space-y-3 text-sm">
         <p className="text-amber-700 dark:text-amber-400" role="status">{t("clusterRuns.waitingText", { time: formatDateTime(waiting.at) })}</p>
-        {p?.action && <p className="font-medium">{p.action}</p>}
-        {p?.reason && <p className="text-muted-foreground">{p.reason}</p>}
+        {p?.action && <p className="font-medium">{fieldText(lang, p, "action")}</p>}
+        {p?.reason && <p className="text-muted-foreground">{fieldText(lang, p, "reason")}</p>}
         {p?.command && <CommandBlock t={t} lines={p.command.split("\n")} testId="cluster-run-waiting-command" />}
         {(p?.checks ?? []).length > 0 && <ChecksTable t={t} lang={lang} checks={p?.checks ?? []} />}
         {canConfirm
@@ -275,14 +276,8 @@ function StoppedPanel({ t, reason, detail }: { t: T; reason: string | null; deta
   );
 }
 
-function stateText(t: T, s: StateSummary | null | undefined): string {
-  if (!s) return "-";
-  return [s.nodes, s.rolesOnTarget != null ? t("clusterRuns.rolesOnNode", { count: s.rolesOnTarget }) : null, s.targetDisks, s.storage]
-    .filter(Boolean).join(" · ") || "-";
-}
-
 /** What a confirmed run did on a node: each click (who, when) and each step's result with the state before and after */
-function NodeDone({ t, node, count }: { t: T; node: RunNode; count: number }) {
+function NodeDone({ t, lang, node, count }: { t: T; lang: L; node: RunNode; count: number }) {
   return (
     <Section title={t("clusterRuns.nodeTitle", { node: node.name, position: node.position, count })} icon={Server} testId={`cluster-run-node-${node.position}`}>
       <Table>
@@ -302,7 +297,7 @@ function NodeDone({ t, node, count }: { t: T; node: RunNode; count: number }) {
                 {r.kind === "confirm"
                   ? <span>{t("clusterRuns.confirmedBy", { by: r.by ?? "-" })}</span>
                   : <div className="space-y-1">
-                      <div>{r.detail?.reason ?? r.message}</div>
+                      <div>{resultText(lang, r)}</div>
                       {r.detail?.command && <pre className="whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs">{r.detail.command}</pre>}
                       {r.detail?.drained && (
                         <div className="text-xs" data-testid="cluster-run-drained">
@@ -322,18 +317,18 @@ function NodeDone({ t, node, count }: { t: T; node: RunNode; count: number }) {
                       {(r.detail?.reads ?? []).length > 0 && (
                         <details className="text-xs" data-testid="cluster-run-reads">
                           <summary className="cursor-pointer text-muted-foreground">{t("clusterRuns.reads", { count: r.detail?.reads?.length ?? 0 })}</summary>
-                          <ol className="mt-1 space-y-0.5 font-mono">{(r.detail?.reads ?? []).map((line, j) => <li key={j} className="break-words">{line}</li>)}</ol>
+                          <ol className="mt-1 space-y-0.5 font-mono">{listText(lang, r.detail?.reads, r.detail?.t?.reads).map((line, j) => <li key={j} className="break-words">{line}</li>)}</ol>
                         </details>
                       )}
                       {(r.detail?.updateValues ?? []).length > 0 && (
                         <ul className="space-y-0.5 font-mono text-xs" data-testid="cluster-run-update-values" aria-label={t("clusterRuns.updateValues")}>
-                          {(r.detail?.updateValues ?? []).map((line, j) => <li key={j} className="break-words">{line}</li>)}
+                          {listText(lang, r.detail?.updateValues, r.detail?.t?.updateValues).map((line, j) => <li key={j} className="break-words">{line}</li>)}
                         </ul>
                       )}
                       {(r.detail?.before || r.detail?.after) && (
                         <dl className="grid grid-cols-[6rem_1fr] gap-x-2 text-xs text-muted-foreground" data-testid="cluster-run-before-after">
-                          <dt>{t("clusterRuns.before")}</dt><dd>{stateText(t, r.detail?.before)}</dd>
-                          <dt>{t("clusterRuns.after")}</dt><dd>{stateText(t, r.detail?.after)}</dd>
+                          <dt>{t("clusterRuns.before")}</dt><dd>{stateText(t, lang, r.detail?.before)}</dd>
+                          <dt>{t("clusterRuns.after")}</dt><dd>{stateText(t, lang, r.detail?.after)}</dd>
                         </dl>
                       )}
                       {r.durationMs != null && <div className="text-xs text-muted-foreground">{t("clusterRuns.took", { ms: formatNumber(r.durationMs) })}</div>}

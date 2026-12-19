@@ -16,6 +16,21 @@ void Assert(bool condition, string description)
     if (!condition) failures++;
 }
 
+// C7-1: every step result of these tests, and the templates of every code they use (Tx.Observer: tests only)
+var seenResults = new List<StepResult>();
+StepResult Seen(StepResult r) { lock (seenResults) seenResults.Add(r); return r; }
+var stepTemplates = new Dictionary<string, (string One, string? Other)>(StringComparer.Ordinal);
+var stepTemplateConflicts = new List<string>();
+Tx.Observer = (code, one, other) =>
+{
+    lock (stepTemplates)
+    {
+        if (stepTemplates.TryGetValue(code, out var known) && known != (one, other))
+            stepTemplateConflicts.Add(code);
+        stepTemplates[code] = (one, other);
+    }
+};
+
 var clock = new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
 var sleeps = new List<TimeSpan>();
 var logs = new List<string>();
@@ -30,7 +45,7 @@ string Payload(string node, string step, string clusterId = FakeCluster.S2dId, i
 StepResult RunStep(FakeCluster c, string node, string step, int timeout = 600, string? clusterId = null, List<DrainedRole>? roles = null, object? healthWait = null)
 {
     c.Local = node;
-    return Executor(c).Run(Payload(node, step, clusterId ?? c.Id, timeout, roles: roles, healthWait: healthWait), "0.12.3.0", CancellationToken.None);
+    return Seen(Executor(c).Run(Payload(node, step, clusterId ?? c.Id, timeout, roles: roles, healthWait: healthWait), "0.12.3.0", CancellationToken.None));
 }
 
 // === a 3-node S2D cluster, node 2 through every step ===
@@ -108,7 +123,7 @@ cau.Roles.Add(new FakeCluster.R { Name = "CAUclu1", Owner = "S2N1", Type = 117 }
 Assert(RunStep(cau, "S2N2", RunSteps.Drain) is { Result: "refused" } r3 && r3.Reason.Contains("CAU"), "CAU configured: refused");
 var wrongNode = FakeCluster.ThreeNodeS2d();
 wrongNode.Local = "S2N1";
-Assert(Executor(wrongNode).Run(Payload("S2N2", RunSteps.Drain), null, CancellationToken.None).Result == StepResults.Refused && wrongNode.Commands.Count == 0,
+Assert(Seen(Executor(wrongNode).Run(Payload("S2N2", RunSteps.Drain), null, CancellationToken.None)).Result == StepResults.Refused && wrongNode.Commands.Count == 0,
     "a job for another node: refused");
 var wrongCluster = FakeCluster.ThreeNodeS2d();
 Assert(RunStep(wrongCluster, "S2N2", RunSteps.Drain, clusterId: FakeCluster.FsId).Result == StepResults.Refused && wrongCluster.Commands.Count == 0,
@@ -203,7 +218,7 @@ dip.OnRead = (n, c) =>
 var dipResult = Wait(dip, noMin);
 var dipReads = dipResult.Reads!;
 Assert(dipResult.Result == StepResults.Done && dipReads[0].Contains("healthy read 1 of 3") && dipReads[1].Contains("healthy read 2 of 3")
-    && dipReads[2].Contains("1 storage job(s) running") && dipReads[2].Contains("virtual disks Volume1 Warning") && dipReads[2].Contains("repair: Repair0 Running 20%")
+    && dipReads[2].Contains("1 storage job running") && dipReads[2].Contains("virtual disks Volume1 Warning") && dipReads[2].Contains("repair: Repair0 Running 20%")
     && dipReads[3].Contains("Running 40%"),
     "healthy -> degraded + repair job: the healthy reads start again, the repair's progress is shown");
 var afterRepair = dipReads.FindLastIndex(l => l.Contains("healthy read 1 of 3"));
@@ -358,9 +373,9 @@ foreach (var caller in Enum.GetValues<RestartCaller>().Where(c => c != RestartCa
 
 // === the payload ===
 var any = FakeCluster.ThreeNodeS2d();
-Assert(Executor(any).Run(Payload("S2N2", RunSteps.Drain, mode: "pretend"), null, CancellationToken.None).Result == StepResults.Refused, "a step job in pretend mode: refused");
-Assert(Executor(any).Run(Payload("S2N2", RunSteps.Install), null, CancellationToken.None).Result == StepResults.Refused, "install is not an agent step: refused");
-Assert(Executor(any).Run("{not json", null, CancellationToken.None).Result == StepResults.Refused && any.Commands.Count == 0, "an unreadable payload: refused");
+Assert(Seen(Executor(any).Run(Payload("S2N2", RunSteps.Drain, mode: "pretend"), null, CancellationToken.None)).Result == StepResults.Refused, "a step job in pretend mode: refused");
+Assert(Seen(Executor(any).Run(Payload("S2N2", RunSteps.Install), null, CancellationToken.None)).Result == StepResults.Refused, "install is not an agent step: refused");
+Assert(Seen(Executor(any).Run("{not json", null, CancellationToken.None)).Result == StepResults.Refused && any.Commands.Count == 0, "an unreadable payload: refused");
 var quoted = FakeCluster.ThreeNodeS2d();
 quoted.Nodes.Add(new FakeCluster.N { Name = "N'X" });
 Assert(ClusterStepRules.Command(RunSteps.Drain, quoted.Read().Snapshot!, "N'X", out _) == "Suspend-ClusterNode -Name 'N''X' -Drain -Wait -ErrorAction Stop | Out-Null",
@@ -488,20 +503,20 @@ uc.Local = "S2N2";
 upd.State = State("20348.2966", false, new[] { "KB5044281", "KB5044099" }, new string[0]);
 var withUpdates = new ClusterStepExecutor(uc, uc, _ => null, (p, _) => clock += p, () => clock, (l, line) => logs.Add($"[{l}] {line}")) { Updates = upd };
 var ucPayload = new { buildBefore = "20348.2849", installed = new[] { "KB5044281", "KB5044099" }, approved = new[] { "KB5044281" }, scanSeconds = 1800 };
-var ucDone = withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
+var ucDone = Seen(withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None));
 Assert(ucDone.Result == StepResults.Done && upd.LastLimit == TimeSpan.FromSeconds(1800) && uc.Commands.Count == 0
     && ucDone.UpdateValues![0] == "build: 20348.2849 -> 20348.2966" && ucDone.Checks.Any(c => c.Id == "others_up") && ucDone.Checks.Any(c => c.Id == "build_raised"),
     "update_check step: the scan within its limit, no command run, the values before -> after, done");
 upd.State = State("20348.2849", false, new[] { "KB5044281", "KB5044099" }, new string[0]);
-var ucFail = withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
+var ucFail = Seen(withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None));
 Assert(ucFail.Result == StepResults.Failed && ucFail.Reason.Contains("the roles are not moved back")
     && ucFail.ManualContinue.Any(l => l.Contains("CurrentBuildNumber, UBR")) && ucFail.ManualRollback.All(l => l.StartsWith("Get-")),
     "update_check: the build not raised fails the step - the roles stay, the manual commands to check and move them back");
-var noReader = Executor(uc).Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
-var noRequest = withUpdates.Run(CheckPayload(null), "0.12.3.0", CancellationToken.None);
+var noReader = Seen(Executor(uc).Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None));
+var noRequest = Seen(withUpdates.Run(CheckPayload(null), "0.12.3.0", CancellationToken.None));
 Assert(noReader.Result == StepResults.Refused && noRequest.Result == StepResults.Refused, "update_check without a reader or without the server's values: refused");
 uc.Node("S2N2").State = 2;
-var ucPaused = withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None);
+var ucPaused = Seen(withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None));
 Assert(ucPaused.Result == StepResults.Refused && upd.Scans == 2, "update_check: the node not Up -> refused before any scan");
 uc.Node("S2N2").State = 0;
 
@@ -575,7 +590,7 @@ Assert(ClusterBackgroundStep.RunsInBackground(waitPayload) && ClusterBackgroundS
     && !ClusterBackgroundStep.RunsInBackground(Payload("S2N2", RunSteps.Drain)) && !ClusterBackgroundStep.RunsInBackground("{broken"),
     "wait_healthy and update_check run in the background, the changing steps do not");
 var startedBg = bg.TryStart("run-7", "S2N2", RunSteps.WaitHealthy, "i-1", DateTimeOffset.UtcNow, CancellationToken.None,
-    token => { bgResult = realClock.Run(waitPayload, "0.12.3.0", token); return Task.CompletedTask; }, out _);
+    token => { bgResult = Seen(realClock.Run(waitPayload, "0.12.3.0", token)); return Task.CompletedTask; }, out _);
 Thread.Sleep(200);
 Assert(startedBg && bg.Busy!.StartsWith("run run-7: wait_healthy of S2N2 since ") && bg.Holds("powershell") && bg.Holds("patch_install") && bg.Holds("reboot")
     && bg.Holds(null) && !bg.Holds("inventory") && !bg.Holds("patch_scan") && !bg.Holds("cluster_pretend") && !bg.Holds(ClusterBackgroundStep.CancelCommandType),
@@ -601,7 +616,7 @@ try
     var fi = RunStep(fiCluster, "S2N2", RunSteps.Drain);
     Assert(fi.Log.Count > 0 && System.Text.RegularExpressions.Regex.IsMatch(fi.Log[0], @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z ")
         && System.Text.RegularExpressions.Regex.IsMatch(fi.After!.ReadAt, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-        && UpdateCheckRules.Values(req, State("20348.2966", false, new string[0], new string[0]))[3].EndsWith("42.5 s"),
+        && UpdateCheckRules.Values(req, State("20348.2966", false, new string[0], new string[0]))[3].En.EndsWith("42.5 s", StringComparison.Ordinal),
         "fi-FI: log times, read-at and the scan seconds in InvariantCulture");
 }
 finally
@@ -669,5 +684,150 @@ Assert(pollerSource.Contains("Cluster.SelfUpdateHold.Answer(result?.ClusterRun?.
     && System.Text.RegularExpressions.Regex.Matches(pollerSource, @"using var hold = Cluster\.SelfUpdateHold\.Step\(\);").Count == 2,
     "R3-2: the job poll records the server's answer; a check and a step hold the update while they run");
 
+// C7-1: the E2E spec's confirmed run in German (154) answers with what this agent makes, never by hand: node S2N2 of
+// the 3-node S2D cluster through its whole turn on one cluster that changes as the steps run - each fresh check before
+// a step (the planner from that step) and each step's result (the executor) - then S2N3's check before its drain. The
+// committed file must be what the agent makes now (CRUN_WRITE_E2E=1 writes it); only times read from the clock are fixed.
+var e2eCluster = FakeCluster.ThreeNodeS2d();
+var e2eOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true,
+    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+var e2eChecks = new System.Text.Json.Nodes.JsonObject { ["S2N2"] = new System.Text.Json.Nodes.JsonObject(), ["S2N3"] = new System.Text.Json.Nodes.JsonObject() };
+var e2eSteps = new System.Text.Json.Nodes.JsonObject();
+List<DrainedRole>? e2eDrained = null;
+System.Text.Json.Nodes.JsonObject E2eFixed(System.Text.Json.Nodes.JsonObject o)
+{
+    foreach (var key in new[] { "readAt", "bootedAt" })
+        if (o.ContainsKey(key)) o[key] = "2026-12-17T09:05:00.000Z";
+    foreach (var key in new[] { "readMs", "planMs", "cpuMs", "durationMs" })
+        if (o.ContainsKey(key)) o[key] = 300;
+    o.Remove("queryCpuMs");
+    if (o["log"] is System.Text.Json.Nodes.JsonArray log)
+        o["log"] = new System.Text.Json.Nodes.JsonArray(log.Select(l => (System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(
+            System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(l!.GetValue<string>(), @"^\d{4}-\d\d-\d\dT[\d:.]+Z ", "2026-12-17T09:05:00.000Z "),
+                @"\b(planned|done) in \d+ ms\b", "$1 in 1 ms"))).ToArray());   // the measured times of the planner and the step
+    foreach (var side in new[] { "before", "after" })
+        if (o[side] is System.Text.Json.Nodes.JsonObject state && state.ContainsKey("readAt"))
+            state["readAt"] = "2026-12-17T09:05:00.000Z";
+    return o;
+}
+void E2eCheck(string node, string from, bool pending, int position)
+{
+    e2eCluster.Local = node;
+    var read = e2eCluster.Read();
+    var payload = JsonSerializer.Serialize(new { runId = "RUN", mode = "pretend", node, clusterId = FakeCluster.S2dId, position, count = 3, last = false, from,
+        updates = Array.Empty<string>(), drained = from == RunSteps.Failback ? e2eDrained!.Select(r => new { name = r.Name, type = r.Type, core = r.Core, state = r.State }) : null });
+    var report = ClusterPretendExecutor.Run(payload, new FixedReader(read with { Snapshot = read.Snapshot! with { Local = Calm(pending) } }), (_, _) => { }, "0.12.3.0");
+    var step = report.Steps.Single(st => st.Step == from);
+    Assert(report.StopStep == null && step.Decision == (from == RunSteps.Install ? RunDecisions.Skip : RunDecisions.WouldDo),
+        $"C7-1 E2E: {node}'s check before {from} lets the run go on ({step.Decision}: {step.Reason})");
+    e2eChecks[node]![from] = E2eFixed(JsonSerializer.SerializeToNode(report, e2eOptions)!.AsObject());
+}
+void E2eStep(StepResult r)
+{
+    Assert(r.Result == StepResults.Done, $"C7-1 E2E: {r.Step} done ({r.Reason})");
+    e2eSteps[r.Step] = E2eFixed(JsonSerializer.SerializeToNode(r, e2eOptions)!.AsObject());
+}
+restartAnswer = null;
+E2eCheck("S2N2", RunSteps.Drain, true, 1);
+var e2eDrain = RunStep(e2eCluster, "S2N2", RunSteps.Drain);
+e2eDrained = e2eDrain.Drained;
+E2eStep(e2eDrain);
+E2eCheck("S2N2", RunSteps.MaintenanceOn, true, 1);
+E2eStep(RunStep(e2eCluster, "S2N2", RunSteps.MaintenanceOn));
+E2eCheck("S2N2", RunSteps.Install, true, 1);
+E2eCheck("S2N2", RunSteps.Restart, true, 1);
+E2eStep(RunStep(e2eCluster, "S2N2", RunSteps.Restart));
+E2eCheck("S2N2", RunSteps.MaintenanceOff, false, 1);
+E2eStep(RunStep(e2eCluster, "S2N2", RunSteps.MaintenanceOff));
+E2eCheck("S2N2", RunSteps.Resume, false, 1);
+E2eStep(RunStep(e2eCluster, "S2N2", RunSteps.Resume));
+E2eStep(RunStep(e2eCluster, "S2N2", RunSteps.WaitHealthy));
+var e2eUpdates = new FakeUpdates { State = State("20348.2849", false, Array.Empty<string>(), Array.Empty<string>()) };
+e2eCluster.Local = "S2N2";
+E2eStep(Seen(new ClusterStepExecutor(e2eCluster, e2eCluster, _ => null, (p, _) => clock += p, () => clock, (l, line) => logs.Add($"[{l}] {line}")) { Updates = e2eUpdates }
+    .Run(JsonSerializer.Serialize(new { runId = "run-7", node = "S2N2", clusterId = FakeCluster.S2dId, step = RunSteps.UpdateCheck, attempt = 1, timeoutSeconds = 1800,
+        pollSeconds = 15, mode = "confirm", updateCheck = new { buildBefore = "20348.2849", installed = Array.Empty<string>(), approved = Array.Empty<string>(),
+            cumulative = Array.Empty<string>(), scanSeconds = 1740, restartOnly = true } }), "0.12.3.0", CancellationToken.None)));
+E2eCheck("S2N2", RunSteps.Failback, false, 1);
+E2eStep(RunStep(e2eCluster, "S2N2", RunSteps.Failback, roles: e2eDrained));
+E2eCheck("S2N3", RunSteps.Drain, true, 2);
+var e2eStepPath = Path.Combine(repo, "tests/e2e/specs/fixtures/cluster-step-texts.json");
+var e2eStepJson = new System.Text.Json.Nodes.JsonObject { ["checks"] = e2eChecks, ["steps"] = e2eSteps }.ToJsonString(e2eOptions).Replace("\r\n", "\n") + "\n";
+if (Environment.GetEnvironmentVariable("CRUN_WRITE_E2E") == "1")
+    File.WriteAllText(e2eStepPath, e2eStepJson);
+Assert(File.Exists(e2eStepPath) && File.ReadAllText(e2eStepPath) == e2eStepJson,
+    "C7-1: tests/e2e/specs/fixtures/cluster-step-texts.json is what the agent makes now (rerun with CRUN_WRITE_E2E=1)");
+
+// C7-1: every text of every step result is coded and renders back to exactly its English (the run page shows it in the
+// reader's language only then); a text left uncoded is a name, a value or a command - no English words
+var englishWord = new System.Text.RegularExpressions.Regex(@"\b(would|the|and|not|every|before|after|with|from|until|which|this|that|its|their|none|been|has|have|were|nothing|only|other|others|should|could|when|where|while|without|because|than|then|these|those|into|about|already|still|of|to|is|are|be|by|for|or|at|it|as|if|on|no|yes|read|moves?|checks?|nodes?|roles?|runs?|stops?|waits?)\b");
+var stepTextErrors = new List<string>();
+var stepTexts = 0;
+void StepText(string where, string? en, System.Text.Json.Nodes.JsonNode? node, bool mustBeCoded)
+{
+    if (string.IsNullOrEmpty(en))
+        return;
+    if (node == null)
+    {
+        var words = System.Text.RegularExpressions.Regex.Replace(en, @"\b(MSCluster|MSFT|Msvm|Win32)_[A-Za-z_.]+|\bS2D on \w+", "");
+        if (mustBeCoded || englishWord.IsMatch(words))
+            stepTextErrors.Add($"{where} not coded: {en}");
+        return;
+    }
+    stepTexts++;
+    try
+    {
+        var got = RenderStepText(node, stepTemplates);
+        if (got != en)
+            stepTextErrors.Add($"{where}: \"{got}\" != \"{en}\"");
+    }
+    catch (Exception ex) { stepTextErrors.Add($"{where}: {ex.Message}"); }
+}
+foreach (var r in seenResults)
+{
+    var where = $"{r.Step} {r.Result}";
+    StepText($"{where} reason", r.Reason, r.T?["reason"], false);   // "Up": a value read from Windows
+    StepText($"{where} doneValue", r.DoneValue, r.T?["doneValue"], false);
+    for (var i = 0; i < (r.Reads?.Count ?? 0); i++)
+        StepText($"{where} reads[{i}]", r.Reads![i], r.T?["reads"]?[i], true);
+    for (var i = 0; i < (r.UpdateValues?.Count ?? 0); i++)
+        StepText($"{where} updateValues[{i}]", r.UpdateValues![i], r.T?["updateValues"]?[i], true);
+    foreach (var (side, state) in new[] { ("before", r.Before), ("after", r.After) })
+        if (state != null)
+            foreach (var (field, en) in new[] { ("nodes", state.Nodes), ("rolesOnTarget", state.RolesOnTarget), ("targetDisks", state.TargetDisks), ("storage", state.Storage) })
+                StepText($"{where} {side}.{field}", en, state.T?[field], false);
+    foreach (var c in r.Checks)
+        foreach (var field in new[] { "label", "reads", "value", "expected" })
+        {
+            var tx = c.Text(field);
+            StepText($"{where} check {c.Id}.{field}", tx.En, tx.Node, field == "label");
+        }
+}
+Assert(seenResults.Count > 40 && stepTexts > 500 && stepTextErrors.Count == 0,
+    $"C7-1: every text of {seenResults.Count} step results is coded and renders back ({stepTexts} texts): {string.Join("; ", stepTextErrors.Distinct().Take(8))}");
+Assert(stepTemplateConflicts.Count == 0, $"C7-1: a code has one template ({string.Join(", ", stepTemplateConflicts.Distinct())})");
+
 Console.WriteLine(failures == 0 ? "All cluster step tests passed." : $"{failures} cluster step test(s) FAILED.");
 return failures == 0 ? 0 : 1;
+
+static string RenderStepText(System.Text.Json.Nodes.JsonNode node, Dictionary<string, (string One, string? Other)> templates)
+{
+    if (node is System.Text.Json.Nodes.JsonValue v)
+        return v.GetValue<string>();
+    var o = node.AsObject();
+    if (o["j"] is { } sep)
+        return string.Join(sep.GetValue<string>(), o["i"]!.AsArray().Select(i => RenderStepText(i!, templates)));
+    var code = o["c"]!.GetValue<string>();
+    if (!templates.TryGetValue(code, out var t))
+        throw new InvalidOperationException($"unknown code {code}");
+    var args = o["a"]!.AsObject();
+    var template = t.Other == null ? t.One : args["count"] is System.Text.Json.Nodes.JsonValue c && c.GetValue<string>() == "1" ? t.One : t.Other;
+    return System.Text.RegularExpressions.Regex.Replace(template, @"\{([A-Za-z][A-Za-z0-9]*)\}", m => args[m.Groups[1].Value] is { } a
+        ? RenderStepText(a, templates) : throw new InvalidOperationException($"{code}: no {m.Groups[1].Value}"));
+}
+
+sealed class FixedReader(ClusterReadResult result) : IClusterReader
+{
+    public ClusterReadResult Read() => result;
+}

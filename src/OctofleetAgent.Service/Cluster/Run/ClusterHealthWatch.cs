@@ -32,12 +32,12 @@ public sealed class ClusterHealthWatch
 
     /// <summary>One read: Waiting (with the problems and the repair's progress), Healthy (the last of the reads in a row)
     /// or Failed (why the repair failed or is stuck)</summary>
-    public (HealthState State, string Value) Observe(ClusterSnapshot? s, DateTimeOffset now)
+    public (HealthState State, Tx Value) Observe(ClusterSnapshot? s, DateTimeOffset now)
     {
         if (s == null || !s.Nodes.Ok)
         {
             _inRow = 0;
-            return (HealthState.Waiting, "the cluster was not read (counts as not healthy)");
+            return (HealthState.Waiting, Tx.Of("health.not_read", "the cluster was not read (counts as not healthy)"));
         }
         var failure = Failure(s, now);
         if (failure != null)
@@ -49,22 +49,29 @@ public sealed class ClusterHealthWatch
         if (problems.Count > 0)
         {
             _inRow = 0;
-            return (HealthState.Waiting, string.Join("; ", problems) + (progress.Count > 0 ? " - repair: " + string.Join(", ", progress) : ""));
+            var listed = Tx.Join("; ", problems);
+            return (HealthState.Waiting, progress.Count > 0
+                ? Tx.Of("health.problems_repair", "{problems} - repair: {progress}", ("problems", listed), ("progress", string.Join(", ", progress)))
+                : listed);
         }
-        var healthy = "every node Up" + (s.S2d == true ? ", no storage job, every virtual disk Healthy/OK, no disk in maintenance" : "");
+        var healthy = s.S2d == true ? Tx.Of("health.healthy_s2d", "every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance")
+            : Tx.Of("rule.done.healthy", "every node Up");
         var waited = now - _start;
         if (waited < TimeSpan.FromSeconds(_settings.MinWaitSeconds))
         {
             _inRow = 0;
-            return (HealthState.Waiting, $"{healthy} - not counted: the minimum wait of {_settings.MinWaitSeconds} s is not over ({(int)waited.TotalSeconds} s)");
+            return (HealthState.Waiting, Tx.Of("health.min_wait", "{healthy} - not counted: the minimum wait of {seconds} s is not over ({waited} s)",
+                ("healthy", healthy), ("seconds", _settings.MinWaitSeconds), ("waited", (int)waited.TotalSeconds)));
         }
         _inRow++;
         return _inRow >= _settings.HealthyReads
-            ? (HealthState.Healthy, $"{healthy} - {_inRow} reads in a row, {_settings.ReadIntervalSeconds} s apart")
-            : (HealthState.Waiting, $"{healthy} - healthy read {_inRow} of {_settings.HealthyReads}");
+            ? (HealthState.Healthy, Tx.Of("health.healthy_reads", "{healthy} - {count} reads in a row, {seconds} s apart",
+                ("healthy", healthy), ("count", _inRow), ("seconds", _settings.ReadIntervalSeconds)))
+            : (HealthState.Waiting, Tx.Of("health.healthy_read", "{healthy} - healthy read {count} of {total}",
+                ("healthy", healthy), ("count", _inRow), ("total", _settings.HealthyReads)));
     }
 
-    private string? Failure(ClusterSnapshot s, DateTimeOffset now)
+    private Tx? Failure(ClusterSnapshot s, DateTimeOffset now)
     {
         if (s.S2d != true)
             return null;
@@ -73,11 +80,14 @@ public sealed class ClusterHealthWatch
             foreach (var job in s.Jobs.Items!)
             {
                 if (job.State is { } state && FailedJobStates.Contains(state))
-                    return $"the storage repair failed: job {job.Name} is {job.StateName} (JobState {state})";
+                    return Tx.Of("health.repair_failed", "the storage repair failed: job {job} is {state} (JobState {code})",
+                        ("job", job.Name), ("state", job.StateName), ("code", state));
                 if (!_jobs.TryGetValue(job.Name, out var seen) || seen.Percent != job.Percent || seen.Bytes != job.BytesProcessed)
                     _jobs[job.Name] = (job.Percent, job.BytesProcessed, now);
                 else if (now - seen.Since >= TimeSpan.FromMinutes(_settings.StuckMinutes))
-                    return $"the storage repair is stuck: job {job.Name} at {job.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}% has not moved for {(int)(now - seen.Since).TotalMinutes} min";
+                    return Tx.Of("health.repair_stuck", "the storage repair is stuck: job {job} at {percent}% has not moved for {minutes} min",
+                        ("job", job.Name), ("percent", job.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"),
+                        ("minutes", (int)(now - seen.Since).TotalMinutes));
             }
             foreach (var gone in _jobs.Keys.Where(k => s.Jobs.Items!.All(j => !string.Equals(j.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
                 _jobs.Remove(gone);
@@ -87,42 +97,49 @@ public sealed class ClusterHealthWatch
             {
                 var bad = group.Disks.FirstOrDefault(d => d.Health == 2 || d.StatusCodes?.Contains(StatusCode.LostCommunication) == true);
                 if (bad != null)
-                    return $"a disk failed: {bad.Name} of {group.Name ?? "an unknown node"} is " +
-                           (bad.Health == 2 ? "Unhealthy" : "Lost Communication") + (bad.Serial != null ? $" (serial {bad.Serial})" : "");
+                    return bad.Serial != null
+                        ? Tx.Of("health.disk_failed_serial", "a disk failed: {disk} of {node} is {state} (serial {serial})", ("disk", bad.Name),
+                            ("node", group.Name ?? (object)UnknownNode), ("state", bad.Health == 2 ? "Unhealthy" : "Lost Communication"), ("serial", bad.Serial))
+                        : Tx.Of("health.disk_failed", "a disk failed: {disk} of {node} is {state}", ("disk", bad.Name),
+                            ("node", group.Name ?? (object)UnknownNode), ("state", bad.Health == 2 ? "Unhealthy" : "Lost Communication"));
                 if (group.Disks.Count == 0 && group.Unhealthy > 0)
-                    return $"a disk failed: {group.Unhealthy} disk(s) of {group.Name ?? "an unknown node"} Unhealthy";
+                    return Tx.Plural("health.disks_failed", group.Unhealthy, "a disk failed: {count} disk of {node} Unhealthy",
+                        "a disk failed: {count} disks of {node} Unhealthy", ("node", group.Name ?? (object)UnknownNode));
             }
         if (s.VirtualDisks?.Ok == true)
         {
             var lost = s.VirtualDisks.Items!.FirstOrDefault(v => v.StatusCodes != null
                 && (v.StatusCodes.Contains(StatusCode.Detached) || v.StatusCodes.Contains(StatusCode.Incomplete)));
             if (lost != null)
-                return $"a virtual disk failed: {lost.Name} is {(lost.StatusCodes!.Contains(StatusCode.Detached) ? "Detached" : "Incomplete")}";
+                return Tx.Of("health.virtual_disk_failed", "a virtual disk failed: {disk} is {state}", ("disk", lost.Name),
+                    ("state", lost.StatusCodes!.Contains(StatusCode.Detached) ? "Detached" : "Incomplete"));
         }
         return null;
     }
 
-    private static List<string> Problems(ClusterSnapshot s, out List<string> progress)
+    private static readonly Tx UnknownNode = Tx.Of("health.unknown_node", "an unknown node");
+
+    private static List<Tx> Problems(ClusterSnapshot s, out List<string> progress)
     {
         progress = new();
-        var problems = s.Nodes.Items!.Where(n => n.State != ClusterRunPlanner.NodeUp).Select(n => $"{n.Name} {n.StateName}").ToList();
+        var problems = s.Nodes.Items!.Where(n => n.State != ClusterRunPlanner.NodeUp).Select(n => (Tx)$"{n.Name} {n.StateName}").ToList();
         if (s.S2d == true)
         {
             if (s.Jobs?.Ok != true || s.VirtualDisks?.Ok != true || s.Disks?.Ok != true)
-                problems.Add("storage not read");
+                problems.Add(Tx.Of("rule.done.storage_not_read", "storage not read"));
             else
             {
                 if (s.Jobs.Items!.Count > 0)
                 {
-                    problems.Add($"{s.Jobs.Items!.Count} storage job(s) running");
+                    problems.Add(Tx.Plural("health.jobs_running", s.Jobs.Items!.Count, "{count} storage job running", "{count} storage jobs running"));
                     progress.AddRange(s.Jobs.Items!.Select(j => $"{j.Name} {j.StateName} {j.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}%"));
                 }
                 var bad = s.VirtualDisks.Items!.Where(v => !v.Ok).Select(v => $"{v.Name} {v.HealthName}").ToList();
                 if (bad.Count > 0)
-                    problems.Add("virtual disks " + string.Join(", ", bad));
+                    problems.Add(Tx.Of("rule.done.virtual_disks", "virtual disks {disks}", ("disks", string.Join(", ", bad))));
                 var maintenance = s.Disks.Items!.Sum(g => g.Maintenance);
                 if (maintenance > 0)
-                    problems.Add($"{maintenance} disk(s) in maintenance");
+                    problems.Add(Tx.Plural("rule.done.disks_in_maintenance", maintenance, "{count} disk in maintenance", "{count} disks in maintenance"));
             }
         }
         return problems;

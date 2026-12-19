@@ -22,7 +22,7 @@ Octofleet never restarts a cluster node outside a run (see *Cluster nodes are ne
 
 - **Fleet -> Clusters -> a cluster -> Cluster runs**: the newest runs, **Pretend run** and **Confirmed run**, and the
   cluster's **kill switch**. Each button shows the plan first - the order of the nodes with the reason for each (*Why
-  here*), what the run does with each node (*N update(s) to install*, *restart only*, *not touched*) with its Windows
+  here*), what the run does with each node (*2 updates to install*, *restart only*, *not touched*) with its Windows
   build, *Fits on the others* (clusters with Hyper-V; a click shows where each VM would go) or the node's *Role types*
   (clusters without), the role types and how each moves, the VMs and roles that **need your OK**, the fixed node order,
   and anything that stands in the way - and *Start* starts it; a confirmed run's plan also asks for its retries per node
@@ -562,6 +562,12 @@ page renders the code in your language - but only when the code, rendered in Eng
 sentence; otherwise (a run from an agent before round 7, a code the page does not know) it shows the stored English.
 Names, IDs, values read from Windows (a pool's name, *Up*, *Not initiated*) and PowerShell commands are never
 translated. The agent's log, the server's log, the diagnostics download and `GET .../text` (for scripts) stay English.
+
+A confirmed run's page in particular: the step it waits for (the agent's fresh check), each step's result with the state
+before and after, the health wait's reads, the update check's values, the server's own lines (a skipped step, the
+window it waits for, the timeline) and the stop. A stop's reason in your own words is shown as you wrote it; the reason
+the server writes for a kill switch (*kill switch: ...*) is translated. The PowerShell commands to continue or roll
+back by hand, and their `#` comments, stay English (they are what you paste on the node).
 
 The run's own texts take about twice the room in a node's report (16 nodes with 500 VMs: 49.6 KB before, 92.7 KB now;
 the server takes up to 1 MB per report).

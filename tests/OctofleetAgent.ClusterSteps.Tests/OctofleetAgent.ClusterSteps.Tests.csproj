@@ -17,6 +17,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterSnapshot.cs" Link="Run/ClusterSnapshot.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterRunPlanner.cs" Link="Run/ClusterRunPlanner.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/RoleKinds.cs" Link="Run/RoleKinds.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/RunText.cs" Link="Run/RunText.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterStepRules.cs" Link="Run/ClusterStepRules.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/ClusterPretendExecutor.cs" Link="Run/ClusterPretendExecutor.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/CpuTime.cs" Link="CpuTime.cs" />

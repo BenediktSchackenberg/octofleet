@@ -1109,3 +1109,80 @@ def test_a_node_that_stays_untouched_needs_no_ok_for_its_vm(windows):
     drain = next(s for n in r["nodes"] if n["name"] == a for s in n["steps"] if s["step"] == "drain")
     assert next(c for c in drain["checks"] if c["id"] == "accepted_vms")["value"] == "VM-A (stop action: save) - accepted"
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
+
+
+def codes(node) -> set:
+    """Every code in a run text node (C7-1)"""
+    if isinstance(node, dict):
+        return ({node["c"]} if "c" in node else set()) | {c for v in (node.get("a") or {}).values() for c in codes(v)} \
+            | {c for v in node.get("i") or [] for c in codes(v)}
+    return set()
+
+
+def test_c7_1_a_confirmed_runs_texts_carry_their_codes_and_the_agents(cluster):
+    """C7-1 for confirmed runs: every event of the timeline comes with its code, the agent's own codes (a step's reason,
+    its reads and values, the state before and after) are kept next to its English, the run's stop reason is coded
+    (also a user's stop and a kill switch) - the run page shows them in the reader's language"""
+    cid, first, _, _ = cluster()
+    run_id = start(cid).json()["id"]
+    job = one(first, "cluster_pretend")
+    body = preview(job)
+    for step in body["steps"]:  # what an agent of protocol 6 sends: each text with its code
+        step["t"] = {"action": {"c": "plan.untouched", "a": {"n": {"c": "value.yes", "a": {}}}}}
+    body["steps"][1]["t"]["reason"] = {"c": "check_step.all_passed", "a": {}}
+    answer(job, body)
+    r = run(run_id)
+    assert r["waiting"]["preview"]["t"]["reason"]["c"] == "check_step.all_passed"  # the agent's code, kept
+    assert confirm(run_id, "drain", 1).status_code == 200
+    job = one(first, "cluster_step")
+    state = {"nodes": "all Up", "rolesOnTarget": "none", "targetDisks": None, "storage": "no S2D", "readAt": "2026-12-17T09:06:00Z",
+             "t": {"storage": {"c": "summary.no_s2d", "a": {}}}}
+    answer(job, step_result(job, reason="nothing to do", before=state, after=state, reads=["r1"],
+                            t={"reason": {"c": "exec.nothing_to_do", "a": {}}, "reads": [{"c": "health.state.healthy", "a": {}}]}))
+    r = run(run_id)
+    done = next(x for x in r["nodes"][0]["results"] if x["kind"] == "step_result" and x["step"] == "drain")
+    assert done["detail"]["t"]["reason"]["c"] == "exec.nothing_to_do" and done["detail"]["t"]["reads"][0]["c"] == "health.state.healthy"
+    assert done["detail"]["before"]["t"]["storage"]["c"] == "summary.no_s2d"
+    assert done["t"]["message"]["c"] == "steps.event.step_result" and "exec.nothing_to_do" in codes(done["t"]["message"])
+    confirmed = next(x for x in r["nodes"][0]["results"] if x["kind"] == "confirm")
+    assert confirmed["t"]["message"]["c"] == "steps.event.confirmed"
+    # a user's stop while the run waits for its next click
+    job = one(first, "cluster_pretend")
+    body = preview(job)
+    for step in body["steps"]:
+        step["t"] = {"action": {"c": "plan.untouched", "a": {}}}
+    answer(job, body)
+    s = requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10, json={"reason": "change freeze"})
+    assert s.status_code == 200, s.text
+    r = run(run_id)
+    assert r["state"] == "stopped" and r["t"]["reason"]["c"] == "finish.stopped_step_because", r.get("t")
+    assert r["reason"].endswith("change freeze; the node is left as it is"), r["reason"]
+    # where it stopped, with the manual commands of the node's last check (the stopped panel names node and step)
+    assert (r["stopDetail"]["node"], r["stopDetail"]["step"], r["stopDetail"]["position"]) == (first, "maintenance_on", 1), r["stopDetail"]
+    assert r["stopDetail"]["manualRollback"] == [f"# roll back {first}"]
+    events = timeline(run_id)
+    assert {e["t"]["message"]["c"] for e in events if e["kind"] == "step"} == {"plan.untouched"}  # the agent's own code
+    assert events and [e for e in events if not (e.get("t") or {}).get("message")] == [], \
+        [(e["kind"], e["message"]) for e in events if not (e.get("t") or {}).get("message")]
+
+
+def test_c7_1_a_kill_switch_stop_and_a_check_stop_are_coded(cluster):
+    cid, first, _, _ = cluster()
+    run_id = start(cid).json()["id"]
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job))
+    assert requests.put(f"{API_URL}/api/v1/clusters/{cid}/kill-switch", headers=HEADERS, json={"on": True, "reason": "alarm"},
+                        timeout=10).status_code == 200
+    try:
+        r = run(run_id)
+        # stopped at once (it waited for a click): the kill switch's stop reason is the server's own words - coded
+        assert r["state"] == "stopped" and codes(r["t"]["reason"]) >= {"finish.stopped_step_because", "kill.stop_because"}, r.get("t")
+        assert r["t"]["stopReason"]["c"] == "kill.stop_because" and r["stopReason"] == "kill switch: alarm"
+    finally:
+        assert requests.put(f"{API_URL}/api/v1/clusters/{cid}/kill-switch", headers=HEADERS, json={"on": False},
+                            timeout=10).status_code == 200
+    run_id = start(cid).json()["id"]
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job, "would_stop", "node X is Paused"))
+    r = run(run_id)
+    assert r["state"] == "failed" and r["t"]["reason"]["c"] == "steps.would_stop", r.get("t")

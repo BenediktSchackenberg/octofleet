@@ -71,9 +71,9 @@ public static class UpdateCheckRules
         var approved = r.Approved.Select(Kb).Where(k => k != null).Select(k => k!).Distinct().ToList();
         var checks = new List<RunCheck>
         {
-            new("scan", "The Windows Update scan finished", $"Windows Update API search ({now.Source ?? "source not read"})",
-                now.ScanError ?? string.Create(CultureInfo.InvariantCulture, $"finished in {now.ScanSeconds:0.0} s"),
-                "finished", now.ScanError == null),
+            RunCheck.Of("scan", Tx.Of("update_check.scan.label", "The Windows Update scan finished"), Source(now),
+                now.ScanError ?? Tx.Of("update_check.scan.value", "finished in {seconds} s", ("seconds", Seconds(now.ScanSeconds))),
+                Tx.Of("update_check.scan.expected", "finished"), now.ScanError == null),
         };
         // R3-1 (decided 2026-12-19): the build must rise only when an OS cumulative update was installed (a .NET, servicing
         // stack, Defender or driver update leaves it); every other update is confirmed per KB (Windows Update's result on
@@ -82,35 +82,61 @@ public static class UpdateCheckRules
             : r.Cumulative.Select(Kb).Where(k => k != null).Select(k => k!).Distinct().ToList();
         var compared = CompareBuild(now.Build, r.BuildBefore);
         checks.Add(cumulative.Count == 0
-            ? new RunCheck("build_raised", "Windows' build after the restart", "registry CurrentBuildNumber, UBR",
-                $"{r.BuildBefore ?? "not read"} -> {now.Build ?? "not read"}",
-                installed.Count == 0 ? "- (nothing was installed)" : "- (no OS cumulative update installed)", null)
-            : new RunCheck("build_raised", "Windows' build was raised by the cumulative update", "registry CurrentBuildNumber, UBR",
-                $"{r.BuildBefore ?? "not read"} -> {now.Build ?? "not read"} ({string.Join(", ", cumulative.Take(5))})", "higher than before", compared is > 0));
+            ? RunCheck.Of("build_raised", Tx.Of("update_check.build.label_info", "Windows' build after the restart"), "registry CurrentBuildNumber, UBR",
+                BuildChange(r, now),
+                installed.Count == 0 ? Tx.Of("update_check.build.nothing_installed", "- (nothing was installed)")
+                    : Tx.Of("update_check.build.no_cumulative", "- (no OS cumulative update installed)"), null)
+            : RunCheck.Of("build_raised", Tx.Of("update_check.build.label", "Windows' build was raised by the cumulative update"), "registry CurrentBuildNumber, UBR",
+                Tx.Of("update_check.build.value_kbs", "{change} ({kbs})", ("change", BuildChange(r, now)), ("kbs", string.Join(", ", cumulative.Take(5)))),
+                Tx.Of("update_check.build.expected", "higher than before"), compared is > 0));
         var missing = now.InstalledKbs == null ? installed : installed.Where(k => !now.InstalledKbs.Contains(k)).ToList();
-        checks.Add(new RunCheck("installed_present", "Every update the run installed is present", "Windows Update API (installed) and Win32_QuickFixEngineering",
-            installed.Count == 0 ? "nothing was installed"
-                : now.InstalledKbs == null ? "not read"
-                : missing.Count == 0 ? $"all {installed.Count} present: {string.Join(", ", installed.Take(10))}"
-                : "missing: " + string.Join(", ", missing.Take(20)),
-            "each present", installed.Count == 0 ? true : now.InstalledKbs != null && missing.Count == 0));
+        checks.Add(RunCheck.Of("installed_present", Tx.Of("update_check.installed.label", "Every update the run installed is present"),
+            Tx.Of("update_check.installed.reads", "Windows Update API (installed) and Win32_QuickFixEngineering"),
+            installed.Count == 0 ? Tx.Of("update_check.installed.nothing", "nothing was installed")
+                : now.InstalledKbs == null ? ClusterRunPlanner.NotRead
+                : missing.Count == 0 ? Tx.Plural("update_check.installed.all", installed.Count, "the {count} update present: {kbs}", "all {count} present: {kbs}",
+                    ("kbs", string.Join(", ", installed.Take(10))))
+                : Tx.Of("update_check.installed.missing", "missing: {kbs}", ("kbs", string.Join(", ", missing.Take(20)))),
+            Tx.Of("update_check.installed.expected", "each present"), installed.Count == 0 ? true : now.InstalledKbs != null && missing.Count == 0));
         var pending = now.PendingKbs == null ? null : approved.Where(k => now.PendingKbs.Contains(k)).ToList();
-        checks.Add(new RunCheck("nothing_pending", "No approved update is still pending", "Windows Update API (not installed)",
-            pending == null ? "not read (the scan did not finish)" : pending.Count == 0 ? $"none of {approved.Count} approved" : "still pending: " + string.Join(", ", pending.Take(20)),
-            "none", pending is { Count: 0 }));
-        checks.Add(new RunCheck("restart_pending_now", "No restart is pending", "registry RebootRequired (Windows Update), RebootPending (CBS)",
-            now.RestartPending switch { true => "yes - " + string.Join("; ", now.RestartReasons), false => "no", null => "not read" },
-            "no", now.RestartPending == false));
+        checks.Add(RunCheck.Of("nothing_pending", Tx.Of("update_check.pending.label", "No approved update is still pending"),
+            Tx.Of("update_check.pending.reads", "Windows Update API (not installed)"),
+            pending == null ? Tx.Of("update_check.pending.not_read", "not read (the scan did not finish)")
+                : pending.Count == 0 ? Tx.Of("update_check.pending.none", "none of {count} approved", ("count", approved.Count))
+                : Tx.Of("update_check.pending.still", "still pending: {kbs}", ("kbs", string.Join(", ", pending.Take(20)))),
+            ClusterRunPlanner.None, pending is { Count: 0 }));
+        checks.Add(RunCheck.Of("restart_pending_now", Tx.Of("update_check.restart.label", "No restart is pending"),
+            Tx.Of("check.restart_pending.reads", "registry RebootRequired (Windows Update), RebootPending (CBS)"),
+            now.RestartPending switch
+            {
+                true => Tx.Of("update_check.restart.yes", "yes - {reasons}", ("reasons", string.Join("; ", now.RestartReasons))),
+                false => No, null => ClusterRunPlanner.NotRead,
+            },
+            No, now.RestartPending == false));
         return checks;
     }
 
+    private static readonly Tx No = Tx.Of("value.no", "no");
+
+    private static string Seconds(double seconds) => seconds.ToString("0.0", CultureInfo.InvariantCulture);
+
+    private static Tx Source(UpdateState now) => Tx.Of("update_check.scan.reads", "Windows Update API search ({source})",
+        ("source", now.Source ?? (object)Tx.Of("update_check.scan_source_not_read", "source not read")));
+
+    private static Tx BuildChange(UpdateCheckRequest r, UpdateState now) => Tx.Of("update_check.build.change", "{before} -> {after}",
+        ("before", r.BuildBefore ?? (object)ClusterRunPlanner.NotRead), ("after", now.Build ?? (object)ClusterRunPlanner.NotRead));
+
     /// <summary>The values before -> after, one line each (the step result and Cluster.log)</summary>
-    public static List<string> Values(UpdateCheckRequest r, UpdateState now) => new()
+    public static List<Tx> Values(UpdateCheckRequest r, UpdateState now) => new()
     {
-        $"build: {r.BuildBefore ?? "not read"} -> {now.Build ?? "not read"}",
-        $"installed by the run: {(r.Installed.Count == 0 ? (r.RestartOnly ? "none (restart only)" : "none") : string.Join(", ", r.Installed.Take(20)))}",
-        $"restart pending: {now.RestartPending switch { true => "yes", false => "no", null => "not read" }}",
-        $"scan ({now.Source ?? "source not read"}): " + (now.ScanError ?? string.Create(CultureInfo.InvariantCulture,
-            $"{now.PendingKbs?.Count ?? 0} pending, {now.InstalledKbs?.Count ?? 0} installed, {now.ScanSeconds:0.0} s")),
+        Tx.Of("update_check.values.build", "build: {change}", ("change", BuildChange(r, now))),
+        Tx.Of("update_check.values.installed", "installed by the run: {kbs}", ("kbs", r.Installed.Count == 0
+            ? (r.RestartOnly ? Tx.Of("update_check.values.restart_only", "none (restart only)") : ClusterRunPlanner.None)
+            : (Tx)string.Join(", ", r.Installed.Take(20)))),
+        Tx.Of("update_check.values.restart", "restart pending: {value}", ("value", now.RestartPending switch
+            { true => Tx.Of("value.yes", "yes"), false => No, null => ClusterRunPlanner.NotRead })),
+        Tx.Of("update_check.values.scan", "scan ({source}): {result}", ("source", now.Source ?? (object)Tx.Of("update_check.scan_source_not_read", "source not read")),
+            ("result", now.ScanError ?? (object)Tx.Of("update_check.values.scan_counts", "{pending} pending, {installed} installed, {seconds} s",
+                ("pending", now.PendingKbs?.Count ?? 0), ("installed", now.InstalledKbs?.Count ?? 0), ("seconds", Seconds(now.ScanSeconds))))),
     };
 }

@@ -42,11 +42,11 @@ public static class ClusterStepRules
         var checks = new List<RunCheck>
         {
             // rebalance runs on the last node but moves roles cluster-wide: it still must run where it was sent
-            new("local_node", "The step runs on the node it is for", "the computer name of this machine", localName, node,
-                ClusterRunPlanner.Same(localName, node)),
+            RunCheck.Of("local_node", Tx.Of("rule.local_node.label", "The step runs on the node it is for"),
+                Tx.Of("check.local_node.reads", "the computer name of this machine"), localName, node, ClusterRunPlanner.Same(localName, node)),
         };
         if (clusterId != null)
-            checks.Add(new("cluster_id", "The node is in the cluster of the run", "MSCluster_Cluster.Id", s.Id ?? "-", clusterId,
+            checks.Add(RunCheck.Of("cluster_id", Tx.Of("check.cluster_id.label", "The node is in the cluster of the run"), "MSCluster_Cluster.Id", s.Id ?? "-", clusterId,
                 Guid.TryParse(s.Id?.Trim('{', '}'), out var a) && Guid.TryParse(clusterId.Trim('{', '}'), out var b) && a == b));
         var parts = new List<(string Name, bool Ok)> { ("nodes", s.Nodes.Ok), ("roles", s.Roles.Ok) };
         if (s.S2d == true && step != RunSteps.Restart)
@@ -54,92 +54,110 @@ public static class ClusterStepRules
         if (s.S2d == true && step == RunSteps.Restart)
             parts.Add(("disks", s.Disks?.Ok == true));
         var unread = parts.Where(p => !p.Ok).Select(p => p.Name).ToList();
-        checks.Add(new("parts_read", "Everything the checks need was read", "root/MSCluster and (S2D) root/Microsoft/Windows/Storage",
-            unread.Count == 0 ? "all read" : "not read: " + string.Join(", ", unread), "all read (unknown is never healthy)", unread.Count == 0));
+        checks.Add(RunCheck.Of("parts_read", Tx.Of("check.parts_read.label", "Everything the checks need was read"),
+            Tx.Of("check.parts_read.reads", "root/MSCluster and (S2D) root/Microsoft/Windows/Storage"),
+            unread.Count == 0 ? Tx.Of("rule.parts_read.all", "all read") : Tx.Of("value.not_read_because", "not read: {error}", ("error", string.Join(", ", unread))),
+            Tx.Of("check.parts_read.expected", "all read (unknown is never healthy)"), unread.Count == 0));
         if (s.S2d is null)
-            checks.Add(new("s2d_known", "Whether S2D is enabled is known", "MSCluster_Cluster.S2DEnabled", "unknown", "0 or 1", false));
+            checks.Add(RunCheck.Of("s2d_known", Tx.Of("rule.s2d_known.label", "Whether S2D is enabled is known"), "MSCluster_Cluster.S2DEnabled",
+                Tx.Of("value.unknown", "unknown"), Tx.Of("rule.s2d_known.expected", "0 or 1"), false));
         if (!s.Nodes.Ok)
             return checks;
 
         var nodes = s.Nodes.Items!;
         var target = nodes.FirstOrDefault(n => ClusterRunPlanner.Same(n.Name, node));
-        checks.Add(new("target_in_cluster", "The node is a node of this cluster", "MSCluster_Node.Name",
+        checks.Add(RunCheck.Of("target_in_cluster", Tx.Of("rule.target_in_cluster.label", "The node is a node of this cluster"), "MSCluster_Node.Name",
             string.Join(", ", nodes.Select(n => n.Name)), node, target != null));
         if (target == null)
             return checks;
         // one node offline at a time, always: every other node Up before any step
         var others = nodes.Where(n => !ClusterRunPlanner.Same(n.Name, node)).ToList();
-        checks.Add(new("others_up", "Every other node is Up (one node offline at a time)", "MSCluster_Node.State",
-            others.Count == 0 ? "no other node" : string.Join(", ", others.Select(n => $"{n.Name} {n.StateName}")), "every other node Up",
+        checks.Add(RunCheck.Of("others_up", Tx.Of("rule.others_up.label", "Every other node is Up (one node offline at a time)"), "MSCluster_Node.State",
+            others.Count == 0 ? Tx.Of("rule.others_up.none", "no other node") : string.Join(", ", others.Select(n => $"{n.Name} {n.StateName}")),
+            Tx.Of("rule.others_up.expected", "every other node Up"),
             others.Count > 0 && others.All(n => n.State == ClusterRunPlanner.NodeUp)));
         if (s.Roles.Ok)
         {
             var cau = s.Roles.Items!.Where(ClusterRunPlanner.IsCau).Select(g => g.Name).ToList();
-            checks.Add(new("cau", "Windows Cluster-Aware Updating is not configured", "MSCluster_ResourceGroup.GroupType 117",
-                cau.Count == 0 ? "no CAU role" : "CAU role: " + string.Join(", ", cau), "no CAU role", cau.Count == 0));
+            checks.Add(RunCheck.Of("cau", Tx.Of("rule.cau.label", "Windows Cluster-Aware Updating is not configured"), "MSCluster_ResourceGroup.GroupType 117",
+                cau.Count == 0 ? Tx.Of("check.cau.none", "no CAU role") : Tx.Of("check.cau.found", "CAU role: {roles}", ("roles", string.Join(", ", cau))),
+                Tx.Of("check.cau.none", "no CAU role"), cau.Count == 0));
         }
         var owned = s.Roles.Ok ? s.Roles.Items!.Where(g => !g.IsCore && ClusterRunPlanner.Same(g.OwnerNode, node)).ToList() : new();
         var own = s.Disks?.Ok == true ? s.Disks.Items!.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node)) : null;
-        RunCheck State(string expected, bool ok) => new("target_state", $"The state of {node}", "MSCluster_Node.State, NodeDrainStatus",
-            $"{target.StateName}, drain {target.DrainName ?? "-"}", expected, ok);
-        RunCheck NoRoles() => new("no_roles", $"{node} owns no role", "MSCluster_ResourceGroup.OwnerNode (not core)",
-            owned.Count == 0 ? "none" : string.Join(", ", owned.Select(g => g.Name)), "none", owned.Count == 0);
-        RunCheck OwnDisks(string expected, Func<StorageNodeDisks, bool> ok) => new("target_disks", $"The disks of scale unit {node}",
-            "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
-            own == null ? "unknown" : $"{own.InMaintenance} of {own.Total} In Maintenance Mode" + (own.Maintenance != own.InMaintenance ? $" ({own.Maintenance - own.InMaintenance} entering or leaving)" : ""),
+        RunCheck State(Tx expected, bool ok) => RunCheck.Of("target_state", Tx.Of("rule.target_state.label", "The state of {node}", ("node", node)),
+            "MSCluster_Node.State, NodeDrainStatus", Tx.Of("rule.target_state.value", "{state}, drain {drain}", ("state", target.StateName), ("drain", target.DrainName ?? "-")),
+            expected, ok);
+        RunCheck NoRoles() => RunCheck.Of("no_roles", Tx.Of("rule.no_roles.label", "{node} owns no role", ("node", node)),
+            Tx.Of("rule.no_roles.reads", "MSCluster_ResourceGroup.OwnerNode (not core)"),
+            owned.Count == 0 ? ClusterRunPlanner.None : string.Join(", ", owned.Select(g => g.Name)), ClusterRunPlanner.None, owned.Count == 0);
+        RunCheck OwnDisks(Tx expected, Func<StorageNodeDisks, bool> ok) => RunCheck.Of("target_disks",
+            Tx.Of("rule.target_disks.label", "The disks of scale unit {node}", ("node", node)), "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
+            own == null ? Tx.Of("value.unknown", "unknown")
+                : own.Maintenance != own.InMaintenance
+                    ? Tx.Of("rule.disks_in_maintenance_moving", "{count} of {total} In Maintenance Mode ({moving} entering or leaving)",
+                        ("count", own.InMaintenance), ("total", own.Total), ("moving", own.Maintenance - own.InMaintenance))
+                    : InMaintenance(own.InMaintenance, own.Total),
             expected, own != null && own.Total > 0 && ok(own));
 
         switch (step)
         {
             case RunSteps.Drain:
-                checks.Add(State("Up, no drain in progress", target.State == ClusterRunPlanner.NodeUp && target.Drain != 1));
+                checks.Add(State(Tx.Of("rule.state.up_no_drain", "Up, no drain in progress"), target.State == ClusterRunPlanner.NodeUp && target.Drain != 1));
                 if (s.S2d == true)
                     StorageHealthy(s, node, checks, ownDisksFree: true);
                 break;
             case RunSteps.MaintenanceOn:
-                checks.Add(State("Paused, drain completed", target.State == ClusterRunPlanner.NodePaused && target.Drain == DrainCompleted));
+                checks.Add(State(Tx.Of("rule.state.paused_drained", "Paused, drain completed"), target.State == ClusterRunPlanner.NodePaused && target.Drain == DrainCompleted));
                 checks.Add(NoRoles());
                 if (s.S2d == true)
                     StorageHealthy(s, node, checks, ownDisksFree: true);
                 break;
             case RunSteps.Restart:
-                checks.Add(State("Paused", target.State == ClusterRunPlanner.NodePaused));
+                checks.Add(State(Tx.Of("rule.state.paused", "Paused"), target.State == ClusterRunPlanner.NodePaused));
                 checks.Add(NoRoles());
                 if (s.S2d == true)
-                    checks.Add(OwnDisks("all In Maintenance Mode", d => d.InMaintenance == d.Total));
+                    checks.Add(OwnDisks(Tx.Of("rule.disks.all_in", "all In Maintenance Mode"), d => d.InMaintenance == d.Total));
                 break;
             case RunSteps.MaintenanceOff:
-                checks.Add(State("Paused (back after the restart)", target.State == ClusterRunPlanner.NodePaused));
+                checks.Add(State(Tx.Of("rule.state.paused_back", "Paused (back after the restart)"), target.State == ClusterRunPlanner.NodePaused));
                 break;
             case RunSteps.Resume:
-                checks.Add(State("Paused", target.State == ClusterRunPlanner.NodePaused));
+                checks.Add(State(Tx.Of("rule.state.paused", "Paused"), target.State == ClusterRunPlanner.NodePaused));
                 if (s.S2d == true)
-                    checks.Add(OwnDisks("none In Maintenance Mode", d => d.Maintenance == 0));
+                    checks.Add(OwnDisks(Tx.Of("rule.disks.none_in", "none In Maintenance Mode"), d => d.Maintenance == 0));
                 break;
             case RunSteps.WaitHealthy:
-                checks.Add(State("Up (resumed)", target.State == ClusterRunPlanner.NodeUp));
+                checks.Add(State(Tx.Of("rule.state.up_resumed", "Up (resumed)"), target.State == ClusterRunPlanner.NodeUp));
                 break;
             case RunSteps.UpdateCheck:
-                checks.Add(State("Up (resumed, the cluster healthy)", target.State == ClusterRunPlanner.NodeUp));
+                checks.Add(State(Tx.Of("rule.state.up_resumed_healthy", "Up (resumed, the cluster healthy)"), target.State == ClusterRunPlanner.NodeUp));
                 break;
             case RunSteps.Failback:
-                checks.Add(State("Up", target.State == ClusterRunPlanner.NodeUp));
+                checks.Add(State(Tx.Of("rule.state.up", "Up"), target.State == ClusterRunPlanner.NodeUp));
                 if (s.S2d == true)
                     StorageHealthy(s, node, checks, ownDisksFree: true, allDisksFree: true);
                 if (drained == null)
-                    checks.Add(new("drained_roles", "The roles the drain moved are known", "the drain's result, kept by the server",
-                        "not known", "the list from the drain", false));
+                    checks.Add(RunCheck.Of("drained_roles", Tx.Of("rule.drained_roles.label", "The roles the drain moved are known"),
+                        Tx.Of("rule.drained_roles.reads", "the drain's result, kept by the server"), Tx.Of("rule.drained_roles.not_known", "not known"),
+                        Tx.Of("rule.drained_roles.expected", "the list from the drain"), false));
                 else
                     checks.AddRange(ClusterRunPlanner.FailbackPlan(s, node, drained).Checks);
                 break;
             case RunSteps.Rebalance:
-                checks.Add(State("Up", target.State == ClusterRunPlanner.NodeUp));
+                checks.Add(State(Tx.Of("rule.state.up", "Up"), target.State == ClusterRunPlanner.NodeUp));
                 if (s.S2d == true)
                     StorageHealthy(s, node, checks, ownDisksFree: true, allDisksFree: true);
                 break;
         }
         return checks;
     }
+
+    private static readonly Tx DisksNotRead = Tx.Of("rule.done.disks_not_read", "disks not read");
+
+    /// <summary>"3 of 6 In Maintenance Mode"</summary>
+    public static Tx InMaintenance(int count, int total) =>
+        Tx.Of("rule.in_maintenance", "{count} of {total} In Maintenance Mode", ("count", count), ("total", total));
 
     /// <summary>The S2D health a step needs: virtual disks Healthy/OK, no unfinished storage job, no other scale unit in
     /// maintenance (and the node's own disks free / no disk in maintenance at all)</summary>
@@ -148,28 +166,34 @@ public static class ClusterStepRules
         if (s.VirtualDisks?.Ok == true)
         {
             var vds = s.VirtualDisks.Items!;
-            checks.Add(new("virtual_disks", "Every virtual disk is Healthy and OK", "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
-                $"{vds.Count(ClusterRunPlanner.VirtualDiskOk)} of {vds.Count} Healthy/OK", "all", vds.All(ClusterRunPlanner.VirtualDiskOk)));
+            checks.Add(RunCheck.Of("virtual_disks", Tx.Of("rule.virtual_disks.label", "Every virtual disk is Healthy and OK"), "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
+                Tx.Of("rule.virtual_disks.value", "{count} of {total} Healthy/OK", ("count", vds.Count(ClusterRunPlanner.VirtualDiskOk)), ("total", vds.Count)),
+                Tx.Of("rule.all", "all"), vds.All(ClusterRunPlanner.VirtualDiskOk)));
         }
         if (s.Jobs?.Ok == true)
-            checks.Add(new("storage_jobs", "No storage job is unfinished", "MSFT_StorageJob.JobState",
-                s.Jobs.Items!.Count == 0 ? "none" : string.Join(", ", s.Jobs.Items!.Select(j => $"{j.Name} {j.StateName}")), "none", s.Jobs.Items!.Count == 0));
+            checks.Add(RunCheck.Of("storage_jobs", Tx.Of("rule.storage_jobs.label", "No storage job is unfinished"), "MSFT_StorageJob.JobState",
+                s.Jobs.Items!.Count == 0 ? ClusterRunPlanner.None : string.Join(", ", s.Jobs.Items!.Select(j => $"{j.Name} {j.StateName}")),
+                ClusterRunPlanner.None, s.Jobs.Items!.Count == 0));
         if (s.Disks?.Ok == true)
         {
             var groups = s.Disks.Items!;
             var others = groups.Where(g => !ClusterRunPlanner.Same(g.Name, node) && g.Maintenance > 0).ToList();
-            checks.Add(new("other_scale_units", "No other scale unit is in storage maintenance", "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
-                others.Count == 0 ? "none" : string.Join(", ", others.Select(g => $"{g.Name ?? "node unknown"}: {g.Maintenance} of {g.Total}")), "none", others.Count == 0));
+            checks.Add(RunCheck.Of("other_scale_units", Tx.Of("rule.other_scale_units.label", "No other scale unit is in storage maintenance"),
+                "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
+                others.Count == 0 ? ClusterRunPlanner.None : Tx.Join(", ", others.Select(g => Tx.Of("rule.other_scale_units.item", "{node}: {count} of {total}",
+                    ("node", g.Name ?? (object)Tx.Of("value.node_unknown", "node unknown")), ("count", g.Maintenance), ("total", g.Total)))),
+                ClusterRunPlanner.None, others.Count == 0));
             var own = groups.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node));
             if (ownDisksFree || allDisksFree)
-                checks.Add(new("target_disks", $"The disks of scale unit {node} are known, none in maintenance", "MSFT_PhysicalDisk per MSFT_StorageNode",
-                    own == null ? "unknown" : $"{own.Maintenance} of {own.Total} In Maintenance Mode", "0 of N, N > 0",
+                checks.Add(RunCheck.Of("target_disks", Tx.Of("rule.target_disks_free.label", "The disks of scale unit {node} are known, none in maintenance", ("node", node)),
+                    "MSFT_PhysicalDisk per MSFT_StorageNode",
+                    own == null ? Tx.Of("value.unknown", "unknown") : InMaintenance(own.Maintenance, own.Total), Tx.Of("rule.target_disks_free.expected", "0 of N, N > 0"),
                     own != null && own.Total > 0 && own.Maintenance == 0));
         }
     }
 
     /// <summary>The step's command (what the agent runs, shown as is), null: nothing to do (reason in skip)</summary>
-    public static string? Command(string step, ClusterSnapshot s, string node, out string? skip, IReadOnlyList<DrainedRole>? drained = null)
+    public static string? Command(string step, ClusterSnapshot s, string node, out Tx? skip, IReadOnlyList<DrainedRole>? drained = null)
     {
         skip = null;
         var n = ClusterRunPlanner.Q(node);
@@ -181,7 +205,7 @@ public static class ClusterStepRules
             case RunSteps.MaintenanceOff:
                 if (s.S2d != true)
                 {
-                    skip = "the cluster has no S2D";
+                    skip = Tx.Of("maintenance.no_s2d", "the cluster has no S2D");
                     return null;
                 }
                 var verb = step == RunSteps.MaintenanceOn ? "Enable" : "Disable";
@@ -193,7 +217,9 @@ public static class ClusterStepRules
                 var back = drained == null ? new() : ClusterRunPlanner.FailbackPlan(s, node, drained).Moves;
                 if (back.Count == 0)
                 {
-                    skip = drained == null ? "the roles the drain moved are not known" : drained.Count == 0 ? "no role was drained from the node" : "every drained role is on the node already";
+                    skip = drained == null ? Tx.Of("rule.failback.unknown", "the roles the drain moved are not known")
+                        : drained.Count == 0 ? Tx.Of("failback.why_none_drained", "no role was drained from the node")
+                        : Tx.Of("rule.failback.all_there", "every drained role is on the node already");
                     return null;
                 }
                 return string.Join("\n", back.Select(m => m.Command + " -ErrorAction Stop | Out-Null"));
@@ -201,7 +227,7 @@ public static class ClusterStepRules
                 var moves = RebalanceMoves(s, node).Select(m => m.Command).ToList();
                 if (moves.Count == 0)
                 {
-                    skip = "every role is on its first preferred owner (or that owner is not Up)";
+                    skip = Tx.Of("rule.rebalance.none", "every role is on its first preferred owner (or that owner is not Up)");
                     return null;
                 }
                 return string.Join("\n", moves);
@@ -231,10 +257,10 @@ public static class ClusterStepRules
     }
 
     /// <summary>Whether the step reached its end state (polled after the command), with the value read</summary>
-    public static (bool Done, string Value) Done(string step, ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? moved = null)
+    public static (bool Done, Tx Value) Done(string step, ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? moved = null)
     {
         if (!s.Nodes.Ok)
-            return (false, "nodes not read");
+            return (false, Tx.Of("rule.done.nodes_not_read", "nodes not read"));
         var target = s.Nodes.Items!.FirstOrDefault(n => ClusterRunPlanner.Same(n.Name, node));
         var owned = s.Roles.Ok ? s.Roles.Items!.Where(g => !g.IsCore && ClusterRunPlanner.Same(g.OwnerNode, node)).Select(g => g.Name).ToList() : null;
         var own = s.Disks?.Ok == true ? s.Disks.Items!.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node)) : null;
@@ -242,45 +268,52 @@ public static class ClusterStepRules
         {
             case RunSteps.Drain:
                 var drained = target?.State == ClusterRunPlanner.NodePaused && target.Drain == DrainCompleted && owned is { Count: 0 };
-                return (drained, $"{target?.StateName ?? "unknown"}, drain {target?.DrainName ?? "-"}, roles on it: " +
-                                 (owned == null ? "not read" : owned.Count == 0 ? "none" : string.Join(", ", owned)));
+                return (drained, Tx.Of("rule.done.drain", "{state}, drain {drain}, roles on it: {roles}",
+                    ("state", target?.StateName ?? (object)Tx.Of("value.unknown", "unknown")), ("drain", target?.DrainName ?? "-"),
+                    ("roles", owned == null ? ClusterRunPlanner.NotRead : owned.Count == 0 ? ClusterRunPlanner.None : string.Join(", ", owned))));
             case RunSteps.MaintenanceOn:
-                return (own != null && own.Total > 0 && own.InMaintenance == own.Total, own == null ? "disks not read" : $"{own.InMaintenance} of {own.Total} In Maintenance Mode");
+                return (own != null && own.Total > 0 && own.InMaintenance == own.Total, own == null ? DisksNotRead : InMaintenance(own.InMaintenance, own.Total));
             case RunSteps.MaintenanceOff:
-                return (own != null && own.Maintenance == 0, own == null ? "disks not read" : $"{own.Maintenance} of {own.Total} In Maintenance Mode");
+                return (own != null && own.Maintenance == 0, own == null ? DisksNotRead : InMaintenance(own.Maintenance, own.Total));
             case RunSteps.Resume:
-                return (target?.State == ClusterRunPlanner.NodeUp, target?.StateName ?? "unknown");
+                return (target?.State == ClusterRunPlanner.NodeUp, target?.StateName ?? Tx.Of("value.unknown", "unknown"));
             case RunSteps.WaitHealthy:
-                var problems = new List<string>();
-                problems.AddRange(s.Nodes.Items!.Where(n => n.State != ClusterRunPlanner.NodeUp).Select(n => $"{n.Name} {n.StateName}"));
+                var problems = new List<Tx>();
+                problems.AddRange(s.Nodes.Items!.Where(n => n.State != ClusterRunPlanner.NodeUp).Select(n => (Tx)$"{n.Name} {n.StateName}"));
                 if (s.S2d == true)
                 {
                     if (s.Jobs?.Ok != true || s.VirtualDisks?.Ok != true || s.Disks?.Ok != true)
-                        problems.Add("storage not read");
+                        problems.Add(Tx.Of("rule.done.storage_not_read", "storage not read"));
                     else
                     {
                         if (s.Jobs.Items!.Count > 0)
-                            problems.Add($"{s.Jobs.Items!.Count} storage job(s): " + string.Join(", ", s.Jobs.Items!.Select(j => $"{j.Name} {j.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}%")));
+                            problems.Add(Tx.Plural("rule.done.jobs", s.Jobs.Items!.Count, "{count} storage job: {jobs}", "{count} storage jobs: {jobs}",
+                                ("jobs", string.Join(", ", s.Jobs.Items!.Select(j => $"{j.Name} {j.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}%")))));
                         var bad = s.VirtualDisks.Items!.Where(v => !ClusterRunPlanner.VirtualDiskOk(v)).Select(v => $"{v.Name} {v.HealthName}").ToList();
                         if (bad.Count > 0)
-                            problems.Add("virtual disks " + string.Join(", ", bad));
+                            problems.Add(Tx.Of("rule.done.virtual_disks", "virtual disks {disks}", ("disks", string.Join(", ", bad))));
                         var maintenance = s.Disks.Items!.Sum(g => g.Maintenance);
                         if (maintenance > 0)
-                            problems.Add($"{maintenance} disk(s) in maintenance");
+                            problems.Add(Tx.Plural("rule.done.disks_in_maintenance", maintenance, "{count} disk in maintenance", "{count} disks in maintenance"));
                     }
                 }
-                return (problems.Count == 0, problems.Count == 0 ? "every node Up" + (s.S2d == true ? ", no storage job, every virtual disk Healthy, no disk in maintenance" : "")
-                    : string.Join("; ", problems));
+                return (problems.Count == 0, problems.Count > 0 ? Tx.Join("; ", problems)
+                    : s.S2d == true ? Tx.Of("rule.done.healthy_s2d", "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance")
+                    : Tx.Of("rule.done.healthy", "every node Up"));
             case RunSteps.Failback:
                 if (!s.Roles.Ok || moved == null)
-                    return (false, "roles not read");
+                    return (false, Tx.Of("value.roles_not_read", "roles not read"));
                 var away = moved.Where(d => s.Roles.Items!.FirstOrDefault(g => string.Equals(g.Name, d.Name, StringComparison.OrdinalIgnoreCase)) is not { } g
                     || !ClusterRunPlanner.Same(g.OwnerNode, node)).Select(d => d.Name).ToList();
                 return (target?.State == ClusterRunPlanner.NodeUp && away.Count == 0,
-                    $"{target?.StateName ?? "unknown"}; " + (away.Count == 0 ? $"all {moved.Count} drained role(s) back on {node}" : "not back yet: " + string.Join(", ", away)));
+                    Tx.Of("rule.done.failback", "{state}; {roles}", ("state", target?.StateName ?? (object)Tx.Of("value.unknown", "unknown")),
+                        ("roles", away.Count == 0
+                            ? Tx.Plural("rule.done.failback_back", moved.Count, "the {count} drained role back on {node}", "all {count} drained roles back on {node}", ("node", node))
+                            : Tx.Of("rule.done.failback_away", "not back yet: {roles}", ("roles", string.Join(", ", away))))));
             case RunSteps.Rebalance:
-                var left = RebalanceMoves(s, node).Select(m => $"{m.Role} (to {m.Owner})").ToList();
-                return (left.Count == 0, left.Count == 0 ? "every role on its first preferred owner (where that owner is Up)" : "still to move: " + string.Join(", ", left));
+                var left = RebalanceMoves(s, node).Select(m => Tx.Of("rule.done.rebalance_item", "{role} (to {node})", ("role", m.Role), ("node", m.Owner))).ToList();
+                return (left.Count == 0, left.Count == 0 ? Tx.Of("rule.done.rebalanced", "every role on its first preferred owner (where that owner is Up)")
+                    : Tx.Of("rule.done.rebalance_left", "still to move: {roles}", ("roles", Tx.Join(", ", left))));
             default:
                 return (true, "-");
         }

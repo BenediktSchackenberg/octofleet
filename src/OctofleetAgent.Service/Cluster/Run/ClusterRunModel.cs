@@ -227,8 +227,13 @@ public sealed record DrainedRole(string Name, int Type, bool Core, int? State)
 /// ReadIntervalSeconds apart; a repair job whose progress does not change for StuckMinutes is stuck</summary>
 public sealed record HealthWaitSettings(int MinWaitSeconds = 60, int HealthyReads = 3, int ReadIntervalSeconds = 30, int StuckMinutes = 20);
 
-/// <summary>The state around a step, short: per node its state, the roles on the target, its disks, storage health</summary>
-public sealed record StateSummary(string Nodes, string RolesOnTarget, string TargetDisks, string Storage, string ReadAt);
+/// <summary>The state around a step, short: per node its state, the roles on the target, its disks, storage health;
+/// T (C7-1): the codes of nodes, rolesOnTarget, targetDisks and storage</summary>
+public sealed record StateSummary(string Nodes, string RolesOnTarget, string TargetDisks, string Storage, string ReadAt, JsonObject? T = null)
+{
+    public static StateSummary Of(Tx nodes, Tx roles, Tx disks, Tx storage, string readAt) =>
+        new(nodes.En, roles.En, disks.En, storage.En, readAt, Tx.Texts(("nodes", nodes), ("rolesOnTarget", roles), ("targetDisks", disks), ("storage", storage)));
+}
 
 /// <summary>A node's answer to a `cluster_step` job</summary>
 public sealed class StepResult
@@ -271,6 +276,32 @@ public sealed class StepResult
     public string? BootedAt { get; set; }
     public string? AgentVersion { get; set; }
     public List<string> Log { get; set; } = new();
+    /// <summary>C7-1: the codes of reason, doneValue, reads, updateValues (the English stays in the fields)</summary>
+    public JsonObject? T { get; set; }
+
+    public void SetReason(Tx reason) => Set("reason", () => Reason = reason.En, reason);
+    public void SetDoneValue(Tx value) => Set("doneValue", () => DoneValue = value.En, value);
+    public void SetReads(List<Tx> reads) => SetList("reads", () => Reads = reads.Select(r => r.En).ToList(), reads);
+    public void SetUpdateValues(List<Tx> values) => SetList("updateValues", () => UpdateValues = values.Select(v => v.En).ToList(), values);
+    public Tx ReasonText() => Tx.From(Reason, T?["reason"]);
+    public Tx DoneValueText() => Tx.From(DoneValue ?? "", T?["doneValue"]);
+
+    private void Set(string field, Action set, Tx text)
+    {
+        set();
+        if (text.Node != null)
+            (T ??= new JsonObject())[field] = text.Node.DeepClone();
+        else
+            T?.Remove(field);
+    }
+    private void SetList(string field, Action set, List<Tx> items)
+    {
+        set();
+        if (Tx.List(items) is { } list)
+            (T ??= new JsonObject())[field] = list;
+        else
+            T?.Remove(field);
+    }
 }
 
 public static class StepResults

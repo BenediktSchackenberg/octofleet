@@ -1329,7 +1329,9 @@
         "autoInstall": false,
         "autoUpdate": "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself",
         "exchange": false
-      }
+      },
+      "manualContinue": [],
+      "manualRollback": []
     },
     "S2N3": {
       "kind": "cluster_run_report",
@@ -2586,7 +2588,9 @@
         "autoInstall": false,
         "autoUpdate": "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself",
         "exchange": false
-      }
+      },
+      "manualContinue": [],
+      "manualRollback": []
     },
     "S2N1": {
       "kind": "cluster_run_report",
@@ -3969,7 +3973,9 @@
         "autoInstall": false,
         "autoUpdate": "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself",
         "exchange": false
-      }
+      },
+      "manualContinue": [],
+      "manualRollback": []
     }
   },
   "fs": {
@@ -4902,7 +4908,9 @@
         "autoInstall": false,
         "autoUpdate": "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself",
         "exchange": false
-      }
+      },
+      "manualContinue": [],
+      "manualRollback": []
     },
     "FSN1": {
       "kind": "cluster_run_report",
@@ -5837,7 +5845,9 @@
         "autoInstall": false,
         "autoUpdate": "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself",
         "exchange": false
-      }
+      },
+      "manualContinue": [],
+      "manualRollback": []
     }
   }
 }
