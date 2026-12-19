@@ -49,6 +49,8 @@ public sealed class ClusterReport
     /// <summary>The cluster run protocol this agent knows (1: pretend runs, job type cluster_pretend); missing: an older
     /// agent - the server starts no cluster run on a cluster where a node's agent does not know it</summary>
     public int RunVersion { get; set; } = ClusterRunProtocol.Version;
+    /// <summary>C8-18: the cluster logs job this agent knows (cluster_logs); missing: an older agent - the server sends it none</summary>
+    public int LogsVersion { get; set; } = ClusterLogProtocol.Version;
     /// <summary>The cluster's nodes, roles, CSVs and S2D health as this node reads them (ClusterInventory); members only,
     /// null when not read</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -56,6 +58,14 @@ public sealed class ClusterReport
     /// <summary>This node's own values for the run's checks (memory, VMs, PowerShell lockdown): stored per node</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NodeLocalReport? Local { get; set; }
+}
+
+/// <summary>The cluster logs job this agent knows, reported with its membership (`logsVersion`): the server sends the job
+/// only to an agent that reports it (an older agent would run an unknown job type as a script)</summary>
+public static class ClusterLogProtocol
+{
+    /// <summary>1: cluster_logs (C8-18) - the read-only collection after a confirmed run failed or stopped</summary>
+    public const int Version = 1;
 }
 
 /// <summary>The cluster run protocol of this agent, reported with the membership</summary>

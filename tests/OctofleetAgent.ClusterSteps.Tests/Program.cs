@@ -952,6 +952,9 @@ Assert(seenResults.Count > 40 && stepTexts > 500 && stepTextErrors.Count == 0,
     $"C7-1: every text of {seenResults.Count} step results is coded and renders back ({stepTexts} texts): {string.Join("; ", stepTextErrors.Distinct().Take(8))}");
 Assert(stepTemplateConflicts.Count == 0, $"C7-1: a code has one template ({string.Join(", ", stepTemplateConflicts.Distinct())})");
 
+// C8-18: the cluster logs collection (ClusterLogTests.cs)
+OctofleetAgent.ClusterSteps.Tests.ClusterLogTests.Run(Assert, repo);
+
 Console.WriteLine(failures == 0 ? "All cluster step tests passed." : $"{failures} cluster step test(s) FAILED.");
 return failures == 0 ? 0 : 1;
 

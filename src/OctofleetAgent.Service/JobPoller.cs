@@ -22,6 +22,8 @@ public class JobPoller : BackgroundService
     private readonly Cluster.Steps.ClusterBackgroundStep _background = new();
     // jobs that change the node, held while that step runs: they run after it ended (the server holds them too)
     private readonly Queue<PendingJob> _held = new();
+    private readonly Cluster.Logs.ClusterLogJobs _logs = new();
+    private HttpClient? _uploadClient;
     private readonly ServiceConfig _config;
     private readonly HttpClient _httpClient;
     private readonly ConnectionProblems _problems;
@@ -224,6 +226,12 @@ public class JobPoller : BackgroundService
             }
             return;
         }
+        // C8-18: the cluster logs after a run failed or stopped - read-only, in the background (the poller goes on at once)
+        if (job.CommandType == Cluster.Logs.ClusterLogCollector.CommandType)
+        {
+            await StartClusterLogsAsync(baseUrl, job, ct);
+            return;
+        }
         // the stop of a cluster run: cancels its step in the background at once
         if (job.CommandType == Cluster.Steps.ClusterBackgroundStep.CancelCommandType)
         {
@@ -344,6 +352,83 @@ public class JobPoller : BackgroundService
         _logger.LogInformation("Cluster run {RunId}: pretend job {InstanceId} for {Node} done ({Result})",
             report.RunId, job.InstanceId, report.Node, report.Error ?? (report.StopStep == null ? "would run every step" : $"would stop at {report.StopStep}"));
         await ReportClusterResultAsync(baseUrl, result, ct);
+    }
+
+    /// <summary>C8-18: starts the collection of the cluster logs in the background (one at a time) and returns at once</summary>
+    private async Task StartClusterLogsAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        if (_logs.TryStart($"job {job.InstanceId}", () => CollectClusterLogsAsync(baseUrl, job, ct), out var busy))
+        {
+            _logger.LogInformation("Cluster logs: job {InstanceId} collects in the background; the poller stays live", job.InstanceId);
+            return;
+        }
+        var why = $"another collection of cluster logs runs ({busy}); nothing was done";
+        await ReportClusterResultAsync(baseUrl, new JobResult
+        {
+            InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow, ExitCode = 1, Success = false,
+            Stdout = JsonSerializer.Serialize(new { kind = "cluster_logs_manifest", error = why }), Stderr = why,
+        }, ct);
+    }
+
+    private async Task CollectClusterLogsAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var result = new JobResult { InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow };
+        // the agent's own folder for this collection (Get-ClusterLog writes there); deleted after the zip
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Octofleet", "cluster-logs",
+            job.InstanceId);
+        try
+        {
+            var collector = new Cluster.Logs.ClusterLogCollector(new Cluster.Logs.PowerShellLogRunner(), () => DateTimeOffset.UtcNow,
+                (level, line) => _clusterRunLogger.Log(level == "warn" ? LogLevel.Warning : LogLevel.Information, "{Line}", line));
+            var outcome = collector.Collect(job.CommandPayload ?? "", folder, Environment.MachineName, AgentVersion.Running, ct);
+            result.Stdout = JsonSerializer.Serialize(outcome.Manifest, Cluster.Logs.ClusterLogCollector.Json);
+            result.Stderr = outcome.Manifest.Error ?? "";
+            result.Success = outcome.Zip != null;
+            result.ExitCode = outcome.Zip != null ? 0 : 1;
+            if (outcome.Zip != null)
+                result.Bundle = Cluster.Logs.ClusterLogBundle.Of(outcome.Zip);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // the agent stops: nothing is sent; the server fails the collection when no answer comes
+            _clusterRunLogger.LogWarning("Cluster logs: job {InstanceId} stopped with the agent", job.InstanceId);
+            return;
+        }
+        catch (Exception ex)
+        {
+            var why = $"{ex.GetType().Name}: {ex.Message}";
+            result.Stdout = JsonSerializer.Serialize(new { kind = "cluster_logs_manifest", error = why });
+            result.Stderr = why;
+            result.Success = false;
+            result.ExitCode = 1;
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(folder))
+                    Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _clusterRunLogger.LogWarning("Cluster logs: the folder {Folder} was not deleted: {Error}", folder, ex.Message);
+            }
+        }
+        result.CompletedAt = DateTime.UtcNow;
+        // up to 27 MB of JSON: its own client with a longer time limit
+        await Cluster.Run.ClusterResultRetry.SendAsync(() => SendJobResultAsync(baseUrl, result, CancellationToken.None, UploadClient()),
+            (pause, token) => Task.Delay(pause, token),
+            line => _clusterRunLogger.LogWarning("Job {InstanceId}: {Line}", result.InstanceId, line), ct);
+    }
+
+    private HttpClient UploadClient()
+    {
+        if (_uploadClient != null)
+            return _uploadClient;
+        var client = AgentHttp.Create(TimeSpan.FromMinutes(5));
+        if (!string.IsNullOrEmpty(_config.InventoryApiKey))
+            client.DefaultRequestHeaders.Add("X-API-Key", _config.InventoryApiKey);
+        return _uploadClient = client;
     }
 
     private async Task StartBackgroundClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct)
@@ -1054,7 +1139,7 @@ if ($svc) {{
             line => _clusterRunLogger.LogWarning("Job {InstanceId}: {Line}", result.InstanceId, line), ct);
 
     /// <summary>The HTTP status of the answer, null when there was none</summary>
-    private async Task<int?> SendJobResultAsync(string baseUrl, JobResult result, CancellationToken ct)
+    private async Task<int?> SendJobResultAsync(string baseUrl, JobResult result, CancellationToken ct, HttpClient? client = null)
     {
         var url = $"{baseUrl}/api/v1/jobs/instances/{result.InstanceId}/result";
         
@@ -1068,11 +1153,12 @@ if ($svc) {{
                 stderr = result.Stderr ?? "",
                 startedAt = result.StartedAt?.ToString("o"),
                 completedAt = result.CompletedAt?.ToString("o"),
+                bundle = result.Bundle,   // cluster_logs only: the zip (null - left out - for every other job)
                 // the job's cancel stopped it (InstallCancel); older servers ignore it
                 cancelled = result.Cancelled
             };
 
-            var response = await _httpClient.PostAsJsonAsync(url, payload, JsonOptions, ct);
+            var response = await (client ?? _httpClient).PostAsJsonAsync(url, payload, JsonOptions, ct);
             
             if (!response.IsSuccessStatusCode)
             {
@@ -1435,6 +1521,8 @@ public class JobResult
     public DateTime? CompletedAt { get; set; }
     /// <summary>The job's cancel stopped it before all its work was done (InstallCancel)</summary>
     public bool Cancelled { get; set; }
+    /// <summary>cluster_logs: the zip sent with the result</summary>
+    public Cluster.Logs.ClusterLogBundle? Bundle { get; set; }
 }
 
 public class CommandResult

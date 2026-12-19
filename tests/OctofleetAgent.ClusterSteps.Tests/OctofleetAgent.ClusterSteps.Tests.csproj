@@ -26,5 +26,6 @@
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/UpdateCheck.cs" Link="Steps/UpdateCheck.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/Steps/ClusterBackgroundStep.cs" Link="Steps/ClusterBackgroundStep.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/SelfUpdateHold.cs" Link="SelfUpdateHold.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Logs/ClusterLogCollector.cs" Link="Logs/ClusterLogCollector.cs" />
   </ItemGroup>
 </Project>
