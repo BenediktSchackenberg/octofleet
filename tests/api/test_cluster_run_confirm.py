@@ -1321,4 +1321,25 @@ def test_c8_10_plan_pretend_and_the_confirmed_run_install_the_same_from_one_sour
     job = one(first, "cluster_step")
     check = json.loads(job["commandPayload"])["updateCheck"]
     assert check["installed"] == chosen and sorted(check["approved"]) == chosen and check["restartOnly"] is False
+
+
+def test_c8_16_a_step_the_agent_runs_in_the_background_holds_no_read_only_job(cluster):
+    # C8-16: the agent's poller stays live during wait_healthy (ClusterBackgroundStep): a read-only job of the node is
+    # not shown as waiting behind it; a job that changes the node shows the run's hold, not "waits behind"
+    cid, first, _, ids = cluster()
+    run_id = start(cid).json()["id"]
+    wait = to_wait(run_id, first)
+    assert requests.post(f"{API_URL}/api/v1/jobs/instances/{wait['instanceId']}/start", headers=AGENT, timeout=10).status_code == 200
+    made = {}
+    for kind, data in (("inventory", {}), ("powershell", {"command": "Get-Date"})):
+        r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+            "name": f"c8-16 {kind}", "targetType": "device", "targetId": ids[first], "commandType": kind, "commandData": data})
+        assert r.status_code == 200, r.text
+        made[kind] = r.json()["id"]
+    inventory = job_detail(made["inventory"])["instances"][0]
+    assert inventory["status"] == "pending" and inventory["waits_behind"] is None
+    jobs(first)  # the poll: the inventory goes, the script is held by the run
+    script = job_detail(made["powershell"])["instances"][0]
+    assert script["waiting_detail"]["wait"] == "cluster_run_node" and script["waits_behind"] is None
+    assert job_detail(made["inventory"])["instances"][0]["waits_behind"] is None
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)

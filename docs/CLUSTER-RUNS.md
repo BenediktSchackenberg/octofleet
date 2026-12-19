@@ -387,7 +387,9 @@ while **any run of its cluster is active, on every node of the cluster** (decide
 held; pretend runs too - a pretend run reads the cluster exactly as a confirmed one does; *"Waiting: a cluster run of
 CLU-FS01 is active - this job changes the node and runs after the run ended"*, on the job), and on the agent while the
 step runs - and goes once the run ended. Installs follow the same rule (see PATCH-MANAGEMENT.md *During a cluster
-run*). A **stop** reaches the waiting step at the agent's next
+run*). These background steps do not count as the job a node's other jobs wait behind (*"Waits behind ..."*, see
+API-REFERENCE.md `GET /api/v1/jobs/{job_id}` `waits_behind`): the agent's poller stays live meanwhile. Every other
+job of a run (a pretend check, drain, install, restart, ...) does occupy the agent like any job. A **stop** reaches the waiting step at the agent's next
 poll: the server sends a `cluster_cancel` job, the agent ends the wait (result *cancelled*), and the run stops with the
 node left as it is. If the agent restarts during a wait (an update of the agent itself), the wait is gone: no answer
 comes and the run stops when the step's time is up - nothing is assumed.

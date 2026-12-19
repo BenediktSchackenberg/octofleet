@@ -17,6 +17,7 @@ import cluster_run
 import cluster_run_steps
 import cluster_window
 import job_failures
+import job_queue
 import job_results
 import job_types
 import job_upkeep
@@ -153,14 +154,16 @@ def _bind(sql: str, values: dict) -> tuple:
     return (_PARAM.sub(number, sql), *[values[n] for n in names])
 
 
-RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled", "waiting")
+# behind: waiting runs whose node's agent runs another job now (job_queue)
+RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled", "waiting", "behind")
 
 
 async def _run_counts(conn, job_ids: list) -> dict:
-    """The runs per state of these jobs (the jobs of one page): {job_id: row}"""
+    """The runs per state of these jobs (the jobs of one page): {job_id: row}, with `behind` (job_queue: runs that
+    wait behind another job of their node; read only for the jobs that have waiting runs)"""
     if not job_ids:
         return {}
-    return {r["job_id"]: r for r in await conn.fetch("""
+    counts = {r["job_id"]: dict(r) for r in await conn.fetch("""
         SELECT job_id, COUNT(*) AS total_instances,
                COUNT(*) FILTER (WHERE status = 'pending') AS pending,
                COUNT(*) FILTER (WHERE status = 'queued') AS queued,
@@ -171,6 +174,10 @@ async def _run_counts(conn, job_ids: list) -> dict:
                -- pending runs that wait for a cluster node's maintenance window (cluster_window)
                COUNT(*) FILTER (WHERE status = 'pending' AND waiting_reason IS NOT NULL) AS waiting
         FROM job_instances WHERE job_id = ANY($1::uuid[]) GROUP BY job_id""", job_ids)}
+    behind = await job_queue.behind_counts(conn, [k for k, c in counts.items() if c["pending"] + c["queued"] > 0])
+    for k, c in counts.items():
+        c["behind"] = behind.get(k, 0)
+    return counts
 
 
 def _job_row(r, runs: dict) -> dict:
@@ -322,13 +329,20 @@ async def _list_node_jobs(conn, node_row, limit: int, offset: int, status: Optio
         WHERE {where}
         ORDER BY {order} LIMIT @limit OFFSET @offset""", values))
     runs = await _run_counts(conn, [r["job_id"] for r in rows])
+    # the job this node's agent runs now, when one of the page's runs waits behind it (job_queue)
+    running = await job_queue.running_on(conn, (values["node_uuid"], values["node_key"])) \
+        if any(job_queue.waits(r["status"], r["waiting_reason"]) for r in rows) else {}
+    now = min(running.values(), key=lambda x: (x["started_at"] is None, x["started_at"])) if running else None
     jobs = []
     for r in rows:
+        behind = now if now is not None and job_queue.waits(r["status"], r["waiting_reason"]) \
+            and str(now["instance_id"]) != str(r["id"]) else None
         job = {**_job_row(r, runs),
                "node_result": {"instance_id": r["id"], "status": r["status"], "exit_code": r["exit_code"],
                                "started_at": r["started_at"], "finished_at": r["completed_at"], "error": r["error"],
                                "waiting_reason": r["waiting_reason"],
-                               "waiting_detail": decode_json(r["waiting_detail"])}}
+                               "waiting_detail": decode_json(r["waiting_detail"]),
+                               "waits_behind": job_queue.detail(behind) if behind is not None else None}}
         if failed_only:
             job.update(last_failed_at=r["finished"], last_error=r["error"])
         jobs.append(job)
@@ -410,6 +424,8 @@ async def get_job(job_id: str, instance_status: Optional[str] = None,
                 LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}""", *args, limit, offset)
         # an install that waits for a cluster node's maintenance window: waiting_reason, the detail as an object
         res["instances"] = [_instance(i) for i in instances]
+        # a run that waits behind the job its node's agent runs now: that job (job_queue)
+        await job_queue.attach(conn, res["instances"])
         res["instance_counts"]["waiting"] = sum(1 for i in res["instances"] if i.get("waiting_reason")) \
             if limit is None else await conn.fetchval(
                 "SELECT COUNT(*) FROM job_instances WHERE job_id = $1 AND status = 'pending' "
