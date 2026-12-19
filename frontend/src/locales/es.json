@@ -3600,7 +3600,8 @@
       "closed": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna está abierta ahora ({windows})",
       "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez",
       "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación",
-      "runNode": "En espera: una ejecución de clúster de {cluster} está activa - este trabajo cambia el nodo y se ejecuta cuando la ejecución haya terminado (se retiene todo el clúster)"
+      "runNode": "En espera: una ejecución de clúster de {cluster} está activa - este trabajo cambia el nodo y se ejecuta cuando la ejecución haya terminado (se retiene todo el clúster)",
+      "notHealthy": "En espera: el clúster {cluster} no está en buen estado - ningún nodo instala hasta que lo esté: {problems}"
     },
     "node": {
       "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
@@ -3632,6 +3633,35 @@
       "nothing": "Nada que iniciar en {node}: la instalación ya está en curso o terminada",
       "failed": "No se pudo iniciar la instalación",
       "started": "Iniciado fuera de una ventana de mantenimiento por {user}: {reason}"
+    },
+    "problem": {
+      "unknown": "su estado no se conoce ({part} no leído)",
+      "s2d_unknown": "no se sabe si usa Espacios de almacenamiento directo",
+      "node": "el nodo {node} está {state}",
+      "draining": "el nodo {node} se está vaciando",
+      "maintenance": {
+        "one": "{count} disco en mantenimiento de almacenamiento",
+        "other": "{count} discos en mantenimiento de almacenamiento"
+      },
+      "jobs": {
+        "one": "{count} trabajo de almacenamiento ({jobs})",
+        "other": "{count} trabajos de almacenamiento ({jobs})"
+      },
+      "virtual_disks": "discos virtuales no Healthy/OK: {disks}",
+      "run_left": "la última ejecución del clúster {run} en {step} y puede haber dejado {nodes} cambiado - hasta que una lectura del clúster posterior muestre todos los nodos Up y en buen estado, o un administrador lo libere",
+      "failed": "falló",
+      "stopped": "se detuvo"
+    },
+    "hold": {
+      "title": "Instalaciones retenidas en todos los nodos",
+      "run": "Mostrar la ejecución",
+      "clear": "Liberar la retención de la ejecución",
+      "clearPrompt": "¿Liberar la retención de la ejecución? Solo si {nodes} se comprobó a mano (Up, almacenamiento en buen estado). Motivo (auditado):",
+      "cleared": "La ejecución ya no retiene las instalaciones",
+      "clearFailed": "No se pudo liberar la retención",
+      "asOf": "Según la lectura del clúster de las {time}",
+      "notRead": "El clúster aún no se ha leído",
+      "hint": "las instalaciones (también las forzadas) continúan solas cuando una lectura muestra el clúster en buen estado"
     }
   },
   "fleetTree": {

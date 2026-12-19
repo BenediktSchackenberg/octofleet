@@ -19,11 +19,29 @@ def window(name="Night", days=(1, 2, 3, 4, 5, 6, 7), start=time(22, 0), end=time
             "timezone": "UTC", "local_now": now}
 
 
+def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jobs=(), vds=None, s2d=True):
+    """A 3-node S2D cluster's parts as last read (invented names): healthy unless told otherwise"""
+    nodes = nodes or [("LABN1", 0, 0), ("LABN2", 0, 0), ("LABN3", 0, 0)]
+    states = {0: "Up", 1: "Down", 2: "Paused"}
+    parts = {"nodes": {"ok": True, "at": at, "items": [{"name": n, "state": st, "stateName": states[st], "drain": d} for n, st, d in nodes]}}
+    if s2d:
+        parts["disks"] = {"ok": True, "at": at, "items": [{"name": n, "total": 4, "maintenance": m} for (n, _, _), m in zip(nodes, maintenance)]}
+        parts["jobs"] = {"ok": True, "at": at, "items": [{"name": j, "stateName": "Suspended", "running": False} for j in jobs]}
+        parts["virtualDisks"] = {"ok": True, "at": at, "items": vds if vds is not None else [
+            {"name": "ClusterPerformanceHistory", "health": 0, "healthName": "Healthy", "statusCodes": [2]},
+            {"name": "LabVol1", "health": 0, "healthName": "Healthy", "statusCodes": [2]}]}
+    return parts
+
+
+HEALTHY = {"id": "c8d10000-0000-4000-8000-000000000001", "s2d": True, "parts": _parts(), "last_run": None}
+
+
 class FakeConn:
-    def __init__(self, windows=(), busy=None, run=None):
+    def __init__(self, windows=(), busy=None, run=None, health=HEALTHY):
         self.windows = list(windows) if windows is not None else None
         self.busy = busy
         self.run = run
+        self.health = health
         self.locks = []
         self.busy_args = None
 
@@ -40,6 +58,9 @@ class FakeConn:
         if sql == cw.RUN_HOLD_SQL:
             assert args == (NODE,)
             return self.run
+        if sql == cw.HEALTH_SQL:
+            assert args == (NODE,)
+            return self.health
         assert sql == cw.BUSY_PEER_SQL
         self.busy_args = args
         return self.busy
@@ -336,3 +357,87 @@ def test_r3_4_windows_that_follow_each_other_count_as_one_stretch():
     assert cw.open_stretch([(None, time(8), time(9, 59), _at(9)), (None, time(10), time(11), _at(9))]) == timedelta(hours=2, seconds=1)
     assert cw.open_stretch([(None, time(8), time(10), _at(9)), (None, time(10, 5), time(11), _at(9))]) == timedelta(hours=1, seconds=1)
     assert cw.open_stretch([(None, time(8), time(10), _at(11))]) is None and cw.open_stretch([]) is None
+
+
+# === C8-14 (lab 2026-12-19): the gate holds every node's installs while the cluster is not healthy ===
+# Tonight: the run drained node 3, stopped at maintenance_on (21:22:52 CET), node 3 stayed Paused with its disks going
+# into maintenance; the inventory the server had was read at 21:16 (every node Up); at 21:23:09 the gate released
+# node 1's waiting install. With the hold it stays held, with the reason.
+RUN_LEFT = {"id": "72528602-0000-4000-8000-000000000000", "state": "failed", "outcome": "failed", "step": "maintenance_on",
+            "finished_at": "2026-12-19T20:22:52+00:00", "cleared_at": None, "nodes": ["LABN3"]}
+
+
+class HoldTests(unittest.TestCase):
+    def test_tonight_a_failed_run_after_its_drain_holds_node_1s_install(self):
+        conn = FakeConn([window()], health={**HEALTHY, "last_run": RUN_LEFT})
+        detail = gate(conn, S2D)
+        self.assertEqual(detail["wait"], cw.CLUSTER_NOT_HEALTHY)
+        self.assertEqual(detail["problems"], [{"c": "run_left", "run_id": RUN_LEFT["id"], "state": "failed", "step": "maintenance_on",
+                                               "nodes": "LABN3", "at": "2026-12-19T20:22:52+00:00"}])
+        self.assertEqual(detail["as_of"], "2026-12-19T20:16:00+00:00")
+        # held before any window or busy check: nothing is locked, a forced install neither goes
+        self.assertEqual(conn.locks, [])
+        forced = asyncio.run(cw.gate(FakeConn(None, health={**HEALTHY, "last_run": RUN_LEFT}), NODE, S2D, forced=True))
+        self.assertEqual((forced["wait"], forced["forced"]), (cw.CLUSTER_NOT_HEALTHY, True))
+
+    def test_a_read_after_the_run_decides(self):
+        later = "2026-12-19T20:40:00+00:00"
+        # node 3 still Paused, its disks in maintenance, the repair Suspended, a virtual disk Degraded: held for those
+        paused = _parts(at=later, nodes=[("LABN1", 0, 0), ("LABN2", 0, 0), ("LABN3", 2, 2)], maintenance=(0, 0, 4), jobs=("LabVol1-Repair",),
+                        vds=[{"name": "LabVol1", "health": 1, "healthName": "Warning", "statusCodes": [3]}])
+        problems, as_of = cw.health_problems(True, paused, RUN_LEFT)
+        self.assertEqual([p["c"] for p in problems], ["node", "maintenance", "jobs", "virtual_disks"])
+        self.assertEqual((problems[0]["node"], problems[0]["state"], problems[1]["count"]), ("LABN3", "Paused", 4))
+        self.assertEqual(as_of, later)
+        # back: every node Up, storage healthy, read after the run -> released
+        self.assertEqual(cw.health_problems(True, _parts(at=later), RUN_LEFT), ([], later))
+        # one part read after the run, another before: not known that the node is back
+        mixed = _parts(at=later)
+        mixed["jobs"]["at"] = "2026-12-19T20:10:00+00:00"
+        self.assertEqual([p["c"] for p in cw.health_problems(True, mixed, RUN_LEFT)[0]], ["run_left"])
+
+    def test_an_admin_clears_the_runs_hold_but_not_the_clusters_state(self):
+        cleared = {**RUN_LEFT, "cleared_at": "2026-12-19T20:30:00+00:00"}
+        self.assertEqual(cw.health_problems(True, _parts(), cleared), ([], "2026-12-19T20:16:00+00:00"))
+        paused = _parts(nodes=[("LABN1", 0, 0), ("LABN2", 0, 0), ("LABN3", 2, 2)])
+        self.assertEqual([p["c"] for p in cw.health_problems(True, paused, cleared)[0]], ["node"])
+
+    def test_a_run_that_touched_no_node_or_finished_holds_nothing(self):
+        self.assertEqual(cw.health_problems(True, _parts(), {**RUN_LEFT, "nodes": []})[0], [])
+        self.assertEqual(cw.health_problems(True, _parts(), {**RUN_LEFT, "state": "finished"})[0], [])
+        self.assertEqual(cw.health_problems(True, _parts(), {**RUN_LEFT, "state": "stopped"})[0][0]["c"], "run_left")
+
+    def test_each_unhealthy_state_holds(self):
+        cases = {
+            "node": _parts(nodes=[("LABN1", 0, 0), ("LABN2", 1, 0), ("LABN3", 0, 0)]),
+            "draining": _parts(nodes=[("LABN1", 0, 1), ("LABN2", 0, 0), ("LABN3", 0, 0)]),
+            "maintenance": _parts(maintenance=(0, 1, 0)),
+            "jobs": _parts(jobs=("Repair",)),
+            "virtual_disks": _parts(vds=[{"name": "V", "health": 0, "healthName": "Healthy", "statusCodes": [3]}]),
+        }
+        for code, parts in cases.items():
+            self.assertEqual([p["c"] for p in cw.health_problems(True, parts)[0]], [code], code)
+
+    def test_unknown_is_never_healthy(self):
+        no_jobs = _parts()
+        del no_jobs["jobs"]
+        self.assertEqual(cw.health_problems(True, no_jobs)[0], [{"c": "unknown", "part": "jobs"}])
+        failed = _parts()
+        failed["virtualDisks"] = {"ok": False, "error": "timed out"}
+        self.assertEqual(cw.health_problems(True, failed)[0], [{"c": "unknown", "part": "virtualDisks"}])
+        self.assertEqual(cw.health_problems(None, _parts(s2d=False))[0], [{"c": "s2d_unknown"}])
+        # a cluster without S2D: only its nodes are read
+        self.assertEqual(cw.health_problems(False, _parts(s2d=False))[0], [])
+        # no cluster inventory at all for the node: held
+        detail = gate(FakeConn([window()], health=None), S2D)
+        self.assertEqual((detail["wait"], detail["problems"]), (cw.CLUSTER_NOT_HEALTHY, [{"c": "unknown", "part": "inventory"}]))
+
+    def test_the_runs_own_install_step_is_not_held_by_the_drained_node(self):
+        # its node is drained and its storage in maintenance by design: the run's own install goes (window permitting)
+        installing = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute"}
+        sick = {**HEALTHY, "parts": _parts(nodes=[("LABN1", 0, 0), ("LABN2", 0, 0), ("LABN3", 2, 2)], maintenance=(0, 0, 4))}
+        self.assertIsNone(gate(FakeConn([window()], run=installing, health=sick), S2D))
+
+    def test_the_same_query_by_cluster_for_the_cluster_page(self):
+        self.assertIn("WHERE c.id = $1::uuid", cw.HEALTH_BY_CLUSTER_SQL)
+        self.assertNotIn("failover_cluster_nodes m", cw.HEALTH_BY_CLUSTER_SQL)

@@ -630,6 +630,16 @@ A step whose end state Windows reached already (maintenance on, maintenance off)
 same transition as a step that ran (`running` (`execute`) -> result *done*), so a resume after a crash never runs it
 twice either. Windows does not resume a node by itself: a node Up at the resume stops the run.
 
+**A failed or stopped run holds the cluster's installs (round 8).** A confirmed or automatic run that ended *failed* or
+*stopped* after it handed out a step job or an install may have left a node drained or its disks in maintenance - the
+run never undoes anything. Until a cluster read after the run's end shows every node Up and the storage healthy, no
+node of the cluster gets an install (a forced one neither), and the waiting runs and the cluster page say why
+(*the last cluster run failed at maintenance_on and may have left NODE3 changed*). Whoever has `clusters:run` can release
+it on the cluster page with a reason once the node is checked by hand (`POST /cluster-runs/{id}/clear-hold`, audited
+`cluster_run.clear_hold`); the cluster's own state keeps holding (a node Paused, a disk in maintenance, a storage job,
+a virtual disk not Healthy/OK, a read part missing - see *Only while the cluster is healthy* in
+[PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md#cluster-nodes-installs-only-in-a-maintenance-window-one-node-at-a-time)).
+
 **Never a job twice.** A node gets one job per step: the job upkeep never puts a cluster run's job back to *pending*
 (other jobs it does when their agent did not start them in time); a result moves the run only while the run waits for
 exactly that job, a click only while it waits for exactly that step of that node, and a step's job comes only from its

@@ -20,10 +20,26 @@ WINDOWS = {"name": "Microsoft Windows Server 2025 Datacenter"}
 REASON = "cluster_maintenance_window"
 
 
+def healthy_inventory(name, s2d=True, nodes=("NODE-A", "NODE-B")):
+    """C8-14: the cluster's inventory as its agents send it - every node Up and, with S2D, storage healthy (the gate holds
+    every install of a cluster whose state is not known or not healthy)"""
+    at = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+    parts = {"nodes": {"ok": True, "items": [{"name": n, "state": 0, "stateName": "Up", "drain": 0} for n in nodes]}}
+    if s2d:
+        parts.update({
+            "virtualDisks": {"ok": True, "items": [{"name": "Volume1", "health": 0, "healthName": "Healthy",
+                                                    "operationalStatus": ["OK"], "statusCodes": [2]}]},
+            "disks": {"ok": True, "items": [{"name": n, "total": 4, "healthy": 4, "warning": 0, "unhealthy": 0, "unknownHealth": 0,
+                                             "maintenance": 0, "disks": []} for n in nodes]},
+            "jobs": {"ok": True, "items": []}})
+    return {"name": name, "s2d": s2d, "readAt": at, "parts": parts}
+
+
 def cluster(name=None):
-    """A cluster of its own per test (one node at a time is per cluster)"""
+    """A cluster of its own per test (one node at a time is per cluster), healthy (C8-14)"""
     name = name or f"CLU-{uuid.uuid4().hex[:6].upper()}"
-    return {"member": True, "state": "member", "name": name, "nodes": ["NODE-A", "NODE-B"], "s2d": True, "error": None}
+    return {"member": True, "state": "member", "name": name, "nodes": ["NODE-A", "NODE-B"], "s2d": True, "error": None,
+            "inventory": healthy_inventory(name)}
 
 
 def node(system_cluster=None, prefix="cmw", os_name=WINDOWS):
@@ -190,9 +206,12 @@ def test_unknown_cluster_state_counts_as_a_cluster_node(windows):
     job_id = create_job(node_uuid, "patch_install", {"kb_ids": [approved_kb(hostname)], "reboot_policy": "no_reboot"})
     assert handed_out(hostname, job_id) == []
     detail = job(job_id)["instances"][0]["waiting_detail"]
-    assert detail["wait"] == "no_window" and detail["cluster_state"] == "unknown" and detail["cluster"] is None
+    # C8-14: the cluster's state is not known (no inventory: membership not readable) - never healthy: held even in a window
+    assert detail["wait"] == "cluster_not_healthy" and detail["cluster_state"] == "unknown" and detail["cluster"] is None
+    assert detail["problems"] == [{"c": "unknown", "part": "inventory"}]
     windows(node_uuid)
-    assert len(handed_out(hostname, job_id)) == 1
+    assert handed_out(hostname, job_id) == []
+    assert job(job_id)["instances"][0]["waiting_detail"]["wait"] == "cluster_not_healthy"
 
 
 def test_other_jobs_are_not_held():

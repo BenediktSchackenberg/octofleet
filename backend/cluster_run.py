@@ -318,6 +318,11 @@ ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS node_retries integer NOT NULL 
 ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS install_instances uuid[];
 ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS confirmed_by text;
 ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS stop_detail jsonb;
+-- C8-14: a failed or stopped run that may have left a node changed holds the cluster's installs until a cluster read
+-- after it shows every node Up and healthy, or an admin clears it (who, when, why - audited)
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS hold_cleared_at timestamptz;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS hold_cleared_by text;
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS hold_cleared_reason text;
 CREATE INDEX IF NOT EXISTS idx_cluster_runs_active_node ON cluster_runs (current_node_id)
     WHERE state IN ('running', 'waiting', 'stopping');
 -- per cluster: the kill switch (stops its runs between steps; no run starts while it is on)
@@ -1190,6 +1195,29 @@ async def kill_state(conn, cluster_id=None) -> dict:
         out["cluster"] = {"on": bool(row and row["kill"]), "reason": row["kill_reason"] if row else None,
                           "by": row["kill_by"] if row else None, "at": _when(row["kill_at"]) if row else None}
     return out
+
+
+async def clear_hold(conn, run_id, reason: str, username: str, user_id, ip) -> Optional[dict]:
+    """C8-14: an admin says the node a failed or stopped run left behind is back (checked by hand): the run no longer
+    holds its cluster's installs. The cluster's own state still does (a node Paused, storage not healthy). Audited
+    (cluster_run.clear_hold) with the reason. None: no such run; Refused: not a failed/stopped real run, or cleared."""
+    run = await conn.fetchrow("SELECT id, cluster_id, cluster_name, mode, state, hold_cleared_at, hold_cleared_by FROM cluster_runs "
+                              "WHERE id = $1 FOR UPDATE", run_id)
+    if run is None:
+        return None
+    if run["mode"] == "pretend" or run["state"] not in ("failed", "stopped"):
+        raise Refused([{"code": "not_held", "message": "only a confirmed or automatic run that failed or was stopped holds its cluster's installs"}])
+    if run["hold_cleared_at"] is not None:
+        raise Refused([{"code": "cleared", "message": f"cleared already by {run['hold_cleared_by']}"}])
+    await conn.execute("UPDATE cluster_runs SET hold_cleared_at = NOW(), hold_cleared_by = $2, hold_cleared_reason = $3, "
+                       "updated_at = NOW() WHERE id = $1", run_id, username, reason)
+    await conn.execute("""
+        INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+        VALUES ($1, 'cluster_run.clear_hold', 'cluster_run', $2, $3::jsonb, $4::inet)
+    """, user_id, str(run_id), json.dumps({"by": username, "cluster": run["cluster_name"], "state": run["state"], "reason": reason,
+                                           "outcome": "the run no longer holds the cluster's installs"}), ip)
+    log.warning("Cluster run %s (%s): its hold on the cluster's installs cleared by %s: %s", run_id, run["cluster_name"], username, reason)
+    return {"id": str(run_id), "holdClearedBy": username, "holdClearedReason": reason}
 
 
 async def set_kill(conn, cluster_id, on: bool, reason: Optional[str], username: str, user_id, ip: Optional[str]) -> dict:

@@ -59,6 +59,7 @@ NO_WINDOW = "no_window"          # no maintenance window applies to the node
 WINDOW_CLOSED = "window_closed"  # windows apply, none is open now
 NODE_BUSY = "cluster_busy"       # a window is open, another node of the cluster is installing
 CLUSTER_RUN = "cluster_run"      # a cluster run is active (any mode): only its node at its install step installs
+CLUSTER_NOT_HEALTHY = "cluster_not_healthy"   # C8-14: a node paused/down, storage not healthy, state unknown, or a run left it changed
 
 # A confirmed (or automatic) cluster run of the node's cluster that is active: while it runs, the cluster's installs wait
 # except the node the run is at, during its install step (drained, storage in maintenance). One indexed query.
@@ -277,6 +278,134 @@ def _detail(cluster: dict, wait: str, windows: list, busy_node: Optional[str] = 
             **({"busy_node": busy_node} if busy_node else {})}
 
 
+# C8-14 (lab 2026-12-19): the cluster's state and its last real run, for the hold below. One indexed query: the node's
+# cluster (membership), its parts as last read, and the newest confirmed/automatic run with the nodes it touched (a step
+# job handed out, or installs released) - a run that failed or stopped after touching a node may have left it changed.
+HEALTH_SQL = """
+SELECT c.id, c.name, c.s2d, c.parts,
+       (SELECT jsonb_build_object('id', r.id, 'state', r.state, 'outcome', r.outcome, 'finished_at', r.finished_at,
+               'step', r.current_step, 'cleared_at', r.hold_cleared_at,
+               'nodes', (SELECT COALESCE(jsonb_agg(DISTINCT e.node) FILTER (WHERE e.node IS NOT NULL), '[]'::jsonb)
+                           FROM cluster_run_events e
+                          WHERE e.run_id = r.id
+                            AND ((e.kind = 'dispatch' AND e.detail->'payload'->>'mode' IN ('confirm', 'auto'))
+                                 OR (e.kind = 'install' AND e.result = 'released'))))
+          FROM cluster_runs r
+         WHERE r.cluster_id = c.id AND r.mode <> 'pretend'
+         ORDER BY r.started_at DESC LIMIT 1) AS last_run
+  FROM failover_cluster_nodes m JOIN failover_clusters c ON c.id = m.cluster_id
+ WHERE m.node_id = $1::uuid
+ LIMIT 1
+"""
+HEALTH_BY_CLUSTER_SQL = HEALTH_SQL.replace(
+    "FROM failover_cluster_nodes m JOIN failover_clusters c ON c.id = m.cluster_id\n WHERE m.node_id = $1::uuid",
+    "FROM failover_clusters c\n WHERE c.id = $1::uuid")
+assert HEALTH_BY_CLUSTER_SQL != HEALTH_SQL
+
+
+async def cluster_hold(conn, cluster_id) -> dict:
+    """C8-14 for the cluster page: {held, problems, as_of, run} - the same decision the gate makes for its nodes"""
+    row = await conn.fetchrow(HEALTH_BY_CLUSTER_SQL, str(cluster_id))
+    if row is None:
+        return {"held": True, "problems": [{"c": "unknown", "part": "inventory"}], "as_of": None}
+    problems, as_of = health_problems(row["s2d"], row["parts"], row["last_run"])
+    return {"held": bool(problems), "problems": problems[:10], "as_of": as_of}
+
+
+# the parts the hold reads: every cluster its nodes; S2D also its storage
+HEALTH_PARTS = ("nodes",)
+HEALTH_S2D_PARTS = ("virtualDisks", "disks", "jobs")
+
+
+def _as_dict(value) -> dict:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _at(value) -> Optional[datetime.datetime]:
+    if isinstance(value, datetime.datetime):
+        return value if value.tzinfo else value.replace(tzinfo=datetime.timezone.utc)
+    try:
+        at = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)
+
+
+def health_problems(s2d, parts, last_run=None) -> tuple:
+    """C8-14: why the cluster's installs are held, from its parts as last read and its last real run - ([problem], as_of)
+    with problems as codes and values ({"c": code, ...}); [] when it is healthy. Unknown is never healthy: a part not
+    read, missing or failed holds. Decided by the states and codes the agent sent (node State/Drain, HealthStatus,
+    OperationalStatus codes, maintenance flags, unfinished storage jobs), never by names."""
+    parts = _as_dict(parts)
+    problems = []
+    names = HEALTH_PARTS + (HEALTH_S2D_PARTS if s2d is True else ())
+    ats = []
+    for name in names:
+        part = _as_dict(parts.get(name))
+        if not part.get("ok") or not isinstance(part.get("items"), list):
+            problems.append({"c": "unknown", "part": name})
+        else:
+            ats.append(_at(part.get("at")))
+    if s2d is None:
+        problems.append({"c": "s2d_unknown"})
+    as_of = min((a for a in ats if a), default=None)
+    nodes = _as_dict(parts.get("nodes"))
+    if nodes.get("ok") and isinstance(nodes.get("items"), list):
+        for n in nodes["items"]:
+            if not isinstance(n, dict):
+                continue
+            if n.get("state") != 0:
+                problems.append({"c": "node", "node": n.get("name"), "state": n.get("stateName") or str(n.get("state"))})
+            elif n.get("drain") == 1:
+                problems.append({"c": "draining", "node": n.get("name")})
+    if s2d is True:
+        disks = _as_dict(parts.get("disks"))
+        if disks.get("ok") and isinstance(disks.get("items"), list):
+            count = sum((g.get("maintenance") or 0) for g in disks["items"] if isinstance(g, dict))
+            if count:
+                problems.append({"c": "maintenance", "count": count})
+        jobs = _as_dict(parts.get("jobs"))
+        if jobs.get("ok") and isinstance(jobs.get("items"), list) and jobs["items"]:
+            problems.append({"c": "jobs", "count": len(jobs["items"]),
+                             "jobs": ", ".join(f"{j.get('name')} {j.get('stateName')}" for j in jobs["items"][:5] if isinstance(j, dict))})
+        vds = _as_dict(parts.get("virtualDisks"))
+        if vds.get("ok") and isinstance(vds.get("items"), list):
+            bad = [v for v in vds["items"] if isinstance(v, dict) and not (
+                v.get("health") == 0 and (v.get("statusCodes") == [2] if v.get("statusCodes") else v.get("operationalStatus") == ["OK"]))]
+            if bad:
+                problems.append({"c": "virtual_disks", "disks": ", ".join(f"{v.get('name')} {v.get('healthName')}" for v in bad[:5])})
+    run = _as_dict(last_run)
+    if run.get("state") in ("failed", "stopped") and run.get("nodes") and not run.get("cleared_at"):
+        ended = _at(run.get("finished_at"))
+        # only a read of every part after the run's end tells that the node is back
+        if ended is None or as_of is None or len(ats) < len(names) or as_of <= ended:
+            problems.append({"c": "run_left", "run_id": str(run.get("id")), "state": run["state"], "step": run.get("step"),
+                             "nodes": ", ".join(str(n) for n in run["nodes"]),
+                             "at": ended.isoformat() if ended else None})
+    return problems, (as_of.isoformat() if as_of else None)
+
+
+async def health_hold(conn, node_uuid, cluster: dict) -> Optional[dict]:
+    """C8-14: the cluster's installs wait while it is not healthy (a node Paused, Down or draining, a disk in maintenance,
+    a storage job, a virtual disk not Healthy/OK, its state not known) or its last real run failed or stopped after
+    touching a node, until a read after the run shows it healthy or an admin clears it. None: healthy."""
+    row = await conn.fetchrow(HEALTH_SQL, str(node_uuid))
+    if row is None:
+        problems, as_of, cluster_id = [{"c": "unknown", "part": "inventory"}], None, None
+    else:
+        problems, as_of = health_problems(row["s2d"], row["parts"], row["last_run"])
+        cluster_id = str(row["id"])
+    if not problems:
+        return None
+    return {**_detail(cluster, CLUSTER_NOT_HEALTHY, []), "problems": problems[:10], "as_of": as_of,
+            **({"cluster_id": cluster_id} if cluster_id else {})}
+
+
 async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]:
     """None: the node may get an installation now. Else why it waits: {reason, wait, cluster, cluster_state, windows,
     busy_node}. Not a cluster node -> None. Call it inside a transaction: for a named cluster it takes the cluster's
@@ -289,6 +418,12 @@ async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]
     if run is not None and not (str(run["current_node_id"]) == str(node_uuid) and run["current_step"] in ("install", "stage_install")
                                 and run["phase"] == "execute"):
         return {**_detail(cluster, CLUSTER_RUN, []), "run_id": str(run["id"])}
+    # C8-14: outside a run's own install step (its node is drained, its storage in maintenance - by design), a cluster
+    # that is not healthy gets no install on any node, a forced one neither
+    if run is None:
+        held = await health_hold(conn, node_uuid, cluster)
+        if held is not None:
+            return {**held, **({"forced": True} if forced else {})}
     if forced:
         open_windows = []
     else:

@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 import client_ip
 import cluster_run
 import cluster_run_steps
+import cluster_window
 import node_ref
 from auth import require_user_permission
 from dependencies import get_db, not_found
@@ -200,6 +201,28 @@ async def stop_run(run_id: str, data: Optional[dict] = None, db: asyncpg.Pool = 
     return answer
 
 
+@router.post("/api/v1/cluster-runs/{run_id}/clear-hold")
+async def clear_hold(run_id: str, data: Optional[dict] = None, db: asyncpg.Pool = Depends(get_db),
+                     user=Depends(require_user_permission("clusters:run"))):
+    """C8-14: `{"reason": "..."}` (required): a failed or stopped run no longer holds its cluster's installs - an admin
+    checked the node it left behind. The cluster's own state still holds them. Audited (cluster_run.clear_hold)."""
+    key = _uuid(run_id, "Cluster run")
+    reason = data.get("reason") if isinstance(data, dict) and isinstance(data.get("reason"), str) else ""
+    reason = reason.strip()[:500]
+    if not reason:
+        return JSONResponse(status_code=422, content={"detail": "reason is needed"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            try:
+                answer = await cluster_run.clear_hold(conn, key, reason, getattr(user, "username", None) or "system",
+                                                      _user_id(user), client_ip.current())
+            except cluster_run.Refused as refused:
+                return JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
+    if answer is None:
+        raise not_found("Cluster run", run_id)
+    return answer
+
+
 @router.post("/api/v1/cluster-runs/{run_id}/confirm")
 async def confirm_step(run_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
                        user=Depends(require_user_permission("clusters:run"))):
@@ -239,6 +262,18 @@ async def get_run_settings(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
         if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
             raise not_found("Cluster", cluster_id)
         return await cluster_run.kill_state(conn, key)
+
+
+@router.get("/api/v1/clusters/{cluster_id}/install-hold", dependencies=_read)
+async def get_install_hold(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """C8-14: whether the cluster's installs are held and why (the gate's own decision): a node Paused, Down or
+    draining, a disk in maintenance, a storage job, a virtual disk not Healthy/OK, a part not known, or the last run
+    failed/stopped after touching a node (until a read after it is healthy, or POST .../clear-hold)"""
+    key = _uuid(cluster_id, "Cluster")
+    async with db.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+            raise not_found("Cluster", cluster_id)
+        return await cluster_window.cluster_hold(conn, key)
 
 
 @router.put("/api/v1/clusters/{cluster_id}/kill-switch")

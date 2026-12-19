@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { useLiveReload } from "@/hooks/useLiveReload";
 import { Section, StateText } from "@/components/ui/facts";
+import { clusterHoldText, type ClusterHoldProblem } from "@/components/cluster-install-wait";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type GuestNodes, type KillState, type NodeCapacity,
@@ -185,6 +186,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
         : undefined}>
       <p className="mb-3 text-sm text-muted-foreground">{t("clusterRuns.intro")}</p>
       {kill && <KillSwitchLine t={t} scope="cluster" state={kill.cluster} global={kill.global} canEdit={canRun} onSet={setClusterKill} />}
+      <ClusterInstallHoldLine t={t} clusterId={clusterId} canClear={canRun} reload={reload} />
       {planMode && <PlanPanel t={t} mode={planMode} plan={plan} starting={starting} options={options} onOptions={setOptions}
         onStart={start} onClose={() => setPlanMode(null)} accept={accept} onAccept={setAccept} canOrder={canOrder}
         clusterId={clusterId} onReload={() => loadPlan(planMode)} />}
@@ -228,6 +230,48 @@ export function RunsTable({ t, clusterId, runs }: { t: T; clusterId: string; run
 
 /** A kill switch: its state, who switched it and why; On asks for a reason, Off needs one click. `global` is shown
  *  with the cluster's (the global one stops every cluster's runs; it is switched in Settings -> Failover clusters). */
+/** C8-14: whether the cluster's installs are held and why (the gate's own decision), as of the last cluster read; a
+ *  failed or stopped run's hold can be cleared by an admin with a reason (audited), the cluster's own state not */
+export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: T; clusterId: string; canClear: boolean; reload: unknown }) {
+  const [hold, setHold] = useState<{ held: boolean; problems: ClusterHoldProblem[]; as_of: string | null } | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    apiClient.request<{ held: boolean; problems: ClusterHoldProblem[]; as_of: string | null }>(`/clusters/${clusterId}/install-hold`,
+      { showErrorToast: false }).then((res) => { if (!cancelled && res.ok && res.data) setHold(res.data); });
+    return () => { cancelled = true; };
+  }, [clusterId, reload, tick]);
+  if (!hold?.held) return null;
+  const left = hold.problems.find((p) => p.c === "run_left");
+  const clear = async () => {
+    if (!left?.run_id) return;
+    const reason = window.prompt(t("clusterWindow.hold.clearPrompt", { nodes: left.nodes ?? "" }));
+    if (reason === null || !reason.trim()) return;
+    const res = await apiClient.request(`/cluster-runs/${left.run_id}/clear-hold`, {
+      method: "POST", body: JSON.stringify({ reason: reason.trim() }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    if (res.ok) { toast.success(t("clusterWindow.hold.cleared")); setTick((n) => n + 1); }
+    else toast.error(t("clusterWindow.hold.clearFailed"), { description: res.error ?? undefined });
+  };
+  return (
+    <div className="mb-3 space-y-1 text-sm" role="status" data-testid="cluster-install-hold">
+      <div className="flex flex-wrap items-center gap-2">
+        <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+        <span className="font-medium">{t("clusterWindow.hold.title")}:</span>
+        <StateText tone="warn">{clusterHoldText(t, hold.problems)}</StateText>
+        {left?.run_id && <Link href={`/clusters/${clusterId}/runs/${left.run_id}`} className="text-primary hover:underline">{t("clusterWindow.hold.run")}</Link>}
+        {canClear && left?.run_id && (
+          <Button size="sm" variant="outline" onClick={clear} data-testid="cluster-install-hold-clear">{t("clusterWindow.hold.clear")}</Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {hold.as_of ? t("clusterWindow.hold.asOf", { time: formatDateTime(hold.as_of) }) : t("clusterWindow.hold.notRead")}
+        {" - "}{t("clusterWindow.hold.hint")}
+      </p>
+    </div>
+  );
+}
+
 export function KillSwitchLine({ t, scope, state, global, canEdit, onSet }: {
   t: T; scope: "cluster" | "global"; state: KillState; global?: KillState; canEdit: boolean;
   onSet: (on: boolean, reason: string | null) => void;

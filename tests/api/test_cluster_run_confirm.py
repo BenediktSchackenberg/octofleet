@@ -1189,3 +1189,58 @@ def test_c7_1_a_kill_switch_stop_and_a_check_stop_are_coded(cluster):
     answer(job, preview(job, "would_stop", "node X is Paused"))
     r = run(run_id)
     assert r["state"] == "failed" and r["t"]["reason"]["c"] == "steps.would_stop", r.get("t")
+
+
+def test_c8_14_a_run_that_failed_after_its_drain_holds_every_install_of_its_cluster(cluster):
+    """C8-14 (lab 2026-12-19): the run drained node A, stopped at the next check (A left Paused); right after, the gate
+    released node B's waiting install. Now B's install stays held - with the reason on the job and the cluster page -
+    until a read after the run shows the cluster healthy, or an admin clears the run's hold (audited)."""
+    from test_cluster_runs import viewer
+    cid, first, second, ids = cluster()
+    run_id = start(cid).json()["id"]
+    job_id = install_job(ids[second])
+    assert jobs(second, job_id) == []  # the run holds the cluster
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job))
+    assert confirm(run_id, "drain", 1).status_code == 200
+    job = one(first, "cluster_step")
+    answer(job, step_result(job, drained=[{"name": "FS-DATA", "type": 100, "core": False, "state": 0}]))
+    # the check before the next step stops the run: the node is left as it is (Paused, drained)
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job, "would_stop", "Every virtual disk is Healthy and OK: 1 of 2 Healthy/OK (expected all)"))
+    assert run(run_id)["state"] == "failed"
+    # the run's end does not release B's install: the cluster was not read since
+    assert jobs(second, job_id) == []
+    detail = job_detail(job_id)["instances"][0]["waiting_detail"]
+    assert detail["wait"] == "cluster_not_healthy", detail
+    assert [p["c"] for p in detail["problems"]] == ["run_left"] and detail["problems"][0]["nodes"] == first
+    assert detail["problems"][0]["run_id"] == run_id and detail["problems"][0]["state"] == "failed"
+    hold = requests.get(f"{API_URL}/api/v1/clusters/{cid}/install-hold", headers=HEADERS, timeout=10).json()
+    assert hold["held"] is True and hold["problems"][0]["c"] == "run_left"
+    # a fresh read with A still Paused: held for that too (and still for the run until a read shows every node Up)
+    parts_paused = {"nodes": {"ok": True, "items": [{"name": first, "state": 2, "stateName": "Paused", "drain": 2},
+                                                    {"name": second, "state": 0, "stateName": "Up", "drain": 0}]}}
+    push(first, cid, f"FSCLU-{first[3:]}", parts_paused)
+    # clearing needs clusters:run (a viewer: 403 before anything else), a reason, a failed/stopped run
+    _, as_viewer = viewer()
+    assert requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/clear-hold", headers=as_viewer, timeout=10,
+                         json={"reason": "x"}).status_code == 403
+    assert requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/clear-hold", headers=HEADERS, timeout=10,
+                         json={}).status_code == 422
+    cleared = requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/clear-hold", headers=HEADERS, timeout=10,
+                            json={"reason": "node A resumed by hand, disks checked"})
+    assert cleared.status_code == 200, cleared.text
+    assert requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/clear-hold", headers=HEADERS, timeout=10,
+                         json={"reason": "again"}).status_code == 409
+    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.clear_hold", "limit": 50}, timeout=10)
+    entry = next(e for e in audit.json()["entries"] if e.get("resource_id") == run_id)
+    assert entry["details"]["reason"] == "node A resumed by hand, disks checked" and entry["details"]["state"] == "failed"
+    # cleared, but the cluster's own state still holds: A is Paused in the last read
+    assert jobs(second, job_id) == []
+    problems = job_detail(job_id)["instances"][0]["waiting_detail"]["problems"]
+    assert [(p["c"], p.get("node")) for p in problems] == [("node", first)], problems
+    # A back Up in a read: B's install goes
+    parts_up = {"nodes": {"ok": True, "items": [{"name": n, "state": 0, "stateName": "Up", "drain": 0} for n in (first, second)]}}
+    push(first, cid, f"FSCLU-{first[3:]}", parts_up)
+    assert len(wait_for(lambda: jobs(second, job_id), 90)) == 1
+    assert requests.get(f"{API_URL}/api/v1/clusters/{cid}/install-hold", headers=HEADERS, timeout=10).json()["held"] is False

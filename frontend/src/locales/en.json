@@ -3600,7 +3600,8 @@
       "closed": "Waiting: cluster node - installs only in a maintenance window, none is open now ({windows})",
       "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time",
       "run": "Waiting: a cluster run of {cluster} is active - only the node at its install step installs",
-      "runNode": "Waiting: a cluster run of {cluster} is active - this job changes the node and runs after the run ended (the whole cluster is held)"
+      "runNode": "Waiting: a cluster run of {cluster} is active - this job changes the node and runs after the run ended (the whole cluster is held)",
+      "notHealthy": "Waiting: cluster {cluster} is not healthy - no node installs until it is: {problems}"
     },
     "node": {
       "none": "Cluster node - installs only in a maintenance window, none applies to this node",
@@ -3632,6 +3633,35 @@
       "nothing": "Nothing to start on {node}: the install already runs or is done",
       "failed": "Could not start the install",
       "started": "Started outside a maintenance window by {user}: {reason}"
+    },
+    "problem": {
+      "unknown": "its state is not known ({part} not read)",
+      "s2d_unknown": "not known whether it uses Storage Spaces Direct",
+      "node": "node {node} is {state}",
+      "draining": "node {node} is draining",
+      "maintenance": {
+        "one": "{count} disk in storage maintenance",
+        "other": "{count} disks in storage maintenance"
+      },
+      "jobs": {
+        "one": "{count} storage job ({jobs})",
+        "other": "{count} storage jobs ({jobs})"
+      },
+      "virtual_disks": "virtual disks not Healthy/OK: {disks}",
+      "run_left": "the last cluster run {run} at {step} and may have left {nodes} changed - until a cluster read after it shows every node Up and healthy, or an admin clears it",
+      "failed": "failed",
+      "stopped": "was stopped"
+    },
+    "hold": {
+      "title": "Installs held on every node",
+      "run": "Show the run",
+      "clear": "Release the run's hold",
+      "clearPrompt": "Release the hold of the run? Only once {nodes} is checked by hand (Up, storage healthy). Reason (audited):",
+      "cleared": "The run no longer holds the installs",
+      "clearFailed": "Could not release the hold",
+      "asOf": "As of the cluster read at {time}",
+      "notRead": "The cluster was not read yet",
+      "hint": "installs (a forced one too) go on by themselves once a read shows the cluster healthy"
     }
   },
   "fleetTree": {

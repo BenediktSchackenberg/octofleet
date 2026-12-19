@@ -3600,7 +3600,8 @@
       "closed": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, gerade ist keins offen ({windows})",
       "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters",
       "run": "Wartet: ein Clusterlauf von {cluster} ist aktiv - nur der Knoten in seinem Installationsschritt installiert",
-      "runNode": "Wartet: ein Clusterlauf von {cluster} ist aktiv - dieser Auftrag ändert den Knoten und läuft nach dem Ende des Laufs (der ganze Cluster wird gehalten)"
+      "runNode": "Wartet: ein Clusterlauf von {cluster} ist aktiv - dieser Auftrag ändert den Knoten und läuft nach dem Ende des Laufs (der ganze Cluster wird gehalten)",
+      "notHealthy": "Wartet: Cluster {cluster} ist nicht fehlerfrei - kein Knoten installiert, bis er es ist: {problems}"
     },
     "node": {
       "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
@@ -3632,6 +3633,35 @@
       "nothing": "Nichts zu starten auf {node}: die Installation läuft bereits oder ist fertig",
       "failed": "Die Installation konnte nicht gestartet werden",
       "started": "Außerhalb eines Wartungsfensters gestartet von {user}: {reason}"
+    },
+    "problem": {
+      "unknown": "sein Zustand ist nicht bekannt ({part} nicht gelesen)",
+      "s2d_unknown": "nicht bekannt, ob er Direkte Speicherplätze nutzt",
+      "node": "Knoten {node} ist {state}",
+      "draining": "Knoten {node} wird geleert",
+      "maintenance": {
+        "one": "{count} Datenträger im Speicherwartungsmodus",
+        "other": "{count} Datenträger im Speicherwartungsmodus"
+      },
+      "jobs": {
+        "one": "{count} Speicherauftrag ({jobs})",
+        "other": "{count} Speicheraufträge ({jobs})"
+      },
+      "virtual_disks": "virtuelle Datenträger nicht Healthy/OK: {disks}",
+      "run_left": "der letzte Clusterlauf {run} bei {step} und hat {nodes} womöglich verändert hinterlassen - bis ein Lesen des Clusters danach jeden Knoten Up und fehlerfrei zeigt oder ein Admin es freigibt",
+      "failed": "ist fehlgeschlagen",
+      "stopped": "wurde angehalten"
+    },
+    "hold": {
+      "title": "Installationen auf allen Knoten angehalten",
+      "run": "Lauf anzeigen",
+      "clear": "Sperre des Laufs freigeben",
+      "clearPrompt": "Sperre des Laufs freigeben? Nur wenn {nodes} von Hand geprüft ist (Up, Speicher fehlerfrei). Grund (protokolliert):",
+      "cleared": "Der Lauf hält die Installationen nicht mehr an",
+      "clearFailed": "Sperre konnte nicht freigegeben werden",
+      "asOf": "Stand: Lesen des Clusters um {time}",
+      "notRead": "Der Cluster wurde noch nicht gelesen",
+      "hint": "Installationen (auch erzwungene) laufen von selbst weiter, sobald ein Lesen den Cluster fehlerfrei zeigt"
     }
   },
   "fleetTree": {
