@@ -112,6 +112,34 @@ Deployments support:
 - **Ring-based progression** - Deploy to Canary first, observe, then advance
 - **Status tracking** - Per-node installation status
 
+#### Cancelling a deployment or one run
+
+*Cancel* on a deployment (`POST /patches/deployments/{id}/cancel`, `packages:deploy`) closes every open installation
+run of it, and *Cancel* on one run in the job page (Deploy -> Jobs -> the job, *Runs*; `POST
+/jobs/{job}/instances/{run}/cancel`, `jobs:cancel`) does the same for that run. Both ask first and take an optional
+reason; both are audited (`patch.deployment_cancelled`, `job.instance_cancelled`: who, which run, its state before, the
+reason). What happens depends on where the run is:
+
+| The run | After the cancel |
+|---|---|
+| `pending` - not fetched yet, also while it waits for a cluster node's maintenance window, for another node of its cluster or for a cluster run | `cancelled`; never handed out afterwards (the poll hands out a run only while it is still pending, also when the cancel comes between the poll's read and its hand-out) |
+| `queued` - the agent fetched it, has not started it | `cancelled`; the agent asks the server before it starts a run and skips a cancelled one |
+| `running` - an installation | **cancel requested**: the run stays `running` (and keeps counting as an installation for the cluster's *one node at a time*) and shows *Cancel requested by ...*. The agent finishes the Windows Update step it is in - **Windows Update, msiexec and the servicing stack are never interrupted or killed** -, installs no further update of this job and reports the run `cancelled` with what it installed; the updates it did not install have the outcome *Not installed: the job was cancelled*. A cancelled job does not restart the node (*restart needed - not done: the installation was cancelled*) |
+| `success`, `failed` | unchanged (the per-run cancel answers 409); a second cancel of a cancelled run changes nothing |
+
+*Before its next update* means: the agent asks before the download, before each Windows Update installation call and
+before the Microsoft Update pass of a job with both lists. The updates of one installation call install together
+(SQL Server updates go in a call of their own first, the rest in one call), so a cancel that comes during a call stops
+the job after that call. **An agent without this feature** (the capability `install_cancel`, older releases) finishes
+the whole installation and reports it as usual; the cancel answer and the toast say how many such agents there are,
+and the run's history says *the agent finished the run*. When the agent cannot reach the server for its question it
+goes on (as before). The deployment's results of runs cancelled at once become `excluded`; a running one keeps its
+results until the agent reports (installed updates *installed*, the others *excluded*).
+
+An installation a **cluster run** let through and that is then cancelled stops that run (CLUSTER-RUNS.md, *Install*):
+the run never retries it and never restarts the node; a running one is waited for until the agent reports or the
+install step's time limit ends the run.
+
 ### Agent-Side Scanner
 
 The Windows agent includes `PatchScanner.cs`, which:

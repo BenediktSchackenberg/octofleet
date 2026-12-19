@@ -386,9 +386,11 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 | `/api/v1/jobs/instances/{instance_id}/result` | POST: agent `jobs:poll` |
 | `/api/v1/jobs/instances/{instance_id}/retry` | POST: user `jobs:execute` |
 | `/api/v1/jobs/instances/{instance_id}/start` | POST: agent `jobs:poll` |
+| `/api/v1/jobs/instances/{instance_id}/state` | GET: agent `jobs:poll` |
 | `/api/v1/jobs/pending/{node_id}` | GET: agent `jobs:poll` |
 | `/api/v1/jobs/result` | POST: agent `jobs:poll` |
 | `/api/v1/jobs/{job_id}` | DELETE: user `jobs:cancel`<br>GET: user `jobs:read` |
+| `/api/v1/jobs/{job_id}/instances/{instance_id}/cancel` | POST: user `jobs:cancel` |
 | `/api/v1/jobs/{job_id}/parse-eventlog` | POST: user `jobs:create` |
 | `/api/v1/jobs/{job_id}/retry-failed` | POST: user `jobs:execute` |
 

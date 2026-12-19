@@ -320,6 +320,14 @@ the list of OS cumulative updates for the update check, no agent self-update dur
      *replaced*, *not offered*, *postponed*, *not started*, *failed* or no result at all is **not confirmed**: the
      install of that node failed (*"not confirmed by Windows Update: KB5044281 (replaced)"*), with `maxRetriesPerNode`
      and `maxFailedNodes` as for a failed job. Other installations (packages) count by their job's result.
+     **An installation the run let through that is cancelled** (a deployment's cancel, *Cancel* on the run in the
+     job page, an approval withdrawn - PATCH-MANAGEMENT.md *Cancelling a deployment or one run*) **stops the run**
+     (`stopped`, *"an installation of NODE1 that the run let through was cancelled (cancelled by alice: wrong ring);
+     the run stops, the node is left as it is"*, with the commands to continue or roll back) - it is never tried
+     again (a retry would hand the cancelled installation out again) and the run never goes on to the restart. A
+     running one is waited for: its cancel is requested, the agent finishes the Windows Update step it is in and
+     reports (cancelled, or an older agent its finished installation - that stops the run too); no answer within the
+     install step's time limit fails the run as any install does - the run never waits forever.
    - **Restart:** the agent restarts only with a **permit** from this run, which the restart guard checks once more right
      before the call (the node is paused, owns no role, with S2D all its disks in maintenance; read at most 120 s ago).
      The next check is handed out 90 s later and must come from a node that **booted after the restart** - else the run
@@ -635,6 +643,7 @@ it there too.
 | `running` (`execute`) | stop, the step runs | `stopping`: the step finishes, then `stopped` before the next one |
 | `running` (`execute`: the health wait, the update check) | stop | `stopping`; a `cluster_cancel` job ends the wait at the agent's next poll, then `stopped` (the reason with the stop's own) |
 | `running` (`execute`: install) | every installation it let through ended, each update confirmed | the next step; failed: tried again, counted as a failed node or `failed` (the settings) |
+| `running` (`execute`: install) | an installation it let through was cancelled (at once, or its cancel requested and the agent then reported) | `stopped` with who cancelled it and why; never retried, no restart |
 | `running` (`execute`: install) | not ended within 180 minutes | `failed`; its installations not started are cancelled |
 | `running` (`execute`: install) | stop | `stopping` until the installations ended, then `stopped` |
 | `running` (`boot_wait`) | 90 s after the restart | the check before the next step - it must come from a node that booted after the restart |
