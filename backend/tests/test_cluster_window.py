@@ -1,6 +1,7 @@
 """Installs on a failover cluster node only in a maintenance window, one node of a cluster at a time (cluster_window):
 the window's schedule, the decision and its reason, the lock per cluster, what the console gets."""
 import asyncio
+import inspect
 import json
 import unittest
 from datetime import datetime, time
@@ -501,6 +502,14 @@ class RefreshTests(unittest.TestCase):
         self.assertIsNone(asyncio.run(steps.queue_refresh(none, RUN, "resume")))
         self.assertEqual(none.sql, [])
         self.assertIsNone(asyncio.run(steps.queue_refresh(_RefreshConn(fail=True), RUN, "the run's end")))
+
+    def test_the_read_after_a_step_avoids_the_node_the_run_goes_to_next(self):
+        import cluster_run_steps as steps
+        plan = json.dumps([{"nodeId": "n1"}, {"nodeId": "n2"}, {"nodeId": "n3"}])
+        self.assertEqual(steps.next_node_id({"plan": plan, "position": 1}), "n2")
+        self.assertIsNone(steps.next_node_id({"plan": plan, "position": 3}))
+        src = inspect.getsource(steps.on_step_result)
+        self.assertIn('avoid=[node["nodeId"], next_node_id(run)]', src)
 
     def test_every_changing_step_counts_as_a_change(self):
         import cluster_run_steps as steps

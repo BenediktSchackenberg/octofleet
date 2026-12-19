@@ -681,8 +681,9 @@ so the cluster page could show a read from before the run's drain. After each ch
 storage maintenance on/off, resume, roles back; not the restart - the node is down) and at a confirmed or automatic
 run's end, the server asks **another** node of the cluster whose agent was seen in the last 10 minutes for a fresh
 read: a read-only *inventory* job (*Cluster read (<cluster>) after drain*, created by `cluster-run`), at most one open
-per cluster, never on the node the run works on (an agent runs one job at a time: the run's next step must not wait
-behind it). No node qualifies: nothing is asked, the scheduled push stays. The step results themselves are not written
+per cluster, never on the node the run works on nor on the next one in its order (an agent runs one job at a time:
+the run's next check or step must not wait behind the read - on a cluster of 2 nodes the read therefore comes at the
+run's end). No node qualifies: nothing is asked, the scheduled push stays. The step results themselves are not written
 into the inventory: they hold the agent's summary of a few values, not a read of every part. The cluster page says how
 old the read is - *Cluster read as of 21:16 (11 min ago) - a cluster run changed the cluster since (Drain of NODE3,
 21:22)* - until a newer read came. The read after a failed or stopped run is also what ends its hold on installs

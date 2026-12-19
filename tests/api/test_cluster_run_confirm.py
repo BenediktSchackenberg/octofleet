@@ -1347,8 +1347,10 @@ def test_c8_16_a_step_the_agent_runs_in_the_background_holds_no_read_only_job(cl
 
 def test_c8_15_after_a_change_another_node_reads_the_cluster_and_the_page_says_the_read_is_older(cluster):
     """C8-15 (lab 2026-12-19): the cluster page showed the read of 21:16 after the run's drain of 21:22. After each
-    changing step the server asks another node for a fresh read (a read-only inventory job, one at a time), and the
-    page says the read is older than the run's change until a newer read came."""
+    changing step the server asks a node that is neither the run's current nor its next one for a fresh read (a
+    read-only inventory job, one at a time) - here, with 2 nodes, none during the run: the other node is the next one,
+    and its agent runs one job at a time. At the run's end the other node reads. Until a newer read came, the page says
+    the read is older than the run's change."""
     cid, first, second, ids = cluster()
     run_id = start(cid).json()["id"]
     job = one(first, "cluster_pretend")
@@ -1356,16 +1358,16 @@ def test_c8_15_after_a_change_another_node_reads_the_cluster_and_the_page_says_t
     assert confirm(run_id, "drain", 1).status_code == 200
     job = one(first, "cluster_step")
     answer(job, step_result(job))
-    # the other node gets the read; the drained node's queue stays free for the run
-    reads = [j for j in jobs(second) if j["commandType"] == "inventory"]
-    assert len(reads) == 1 and [j for j in jobs(first) if j["commandType"] == "inventory"] == []
+    # neither the drained node nor the next one gets a read: the run's next check must not wait behind it
+    assert [j for j in jobs(second) if j["commandType"] == "inventory"] == []
+    assert [j for j in jobs(first) if j["commandType"] == "inventory"] == []
     hold = requests.get(f"{API_URL}/api/v1/clusters/{cid}/install-hold", headers=HEADERS, timeout=10).json()
     assert hold["changedSince"]["step"] == "drain" and hold["changedSince"]["node"] == first and hold["changedSince"]["runId"] == run_id
-    # one open read at a time (that one is with the agent now): the run's stop asks for no second one, and nothing goes
-    # to the node the run stopped at
+    # the run's end: the other node reads; nothing goes to the node the run stopped at
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
     assert run(run_id)["state"] in ("stopped", "stopping")
-    assert [j for j in jobs(second) if j["commandType"] == "inventory"] == [] and jobs(first) == []
+    reads = [j for j in jobs(second) if j["commandType"] == "inventory"]
+    assert len(reads) == 1 and jobs(first) == []
     # the read comes (the agent pushes its inventory): no change since
     parts = {"nodes": {"ok": True, "items": [{"name": first, "state": 2, "stateName": "Paused", "drain": 2},
                                              {"name": second, "state": 0, "stateName": "Up", "drain": 0}]}}

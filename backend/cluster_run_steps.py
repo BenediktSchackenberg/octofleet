@@ -587,6 +587,13 @@ REFRESH_SEEN_MINUTES = 10
 REFRESH_TIMEOUT_SECONDS = 300
 
 
+def next_node_id(run) -> Optional[str]:
+    """The node after the run's current one in its fixed order (None after the last)"""
+    plan = cr._json(run["plan"]) or []
+    position = run["position"] or 0
+    return plan[position].get("nodeId") if 0 <= position < len(plan) else None
+
+
 async def queue_refresh(conn, run, why: str, avoid=()) -> Optional[str]:
     """C8-15: a fresh cluster read by a node of the run's cluster that is not in `avoid` (node UUIDs) and whose agent
     was seen in the last 10 minutes; None when one is open already or no node qualifies. Never fails the caller."""
@@ -921,8 +928,10 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
     cr.step_line(run["id"], run["cluster_name"], node["name"], step, run["mode"], 1, result.get("durationMs"), kind,
                  result.get("reason"), warn=kind not in ("done", "skipped"))
     if step in CHANGING and kind == "done" and step != "restart":
-        # C8-15: the cluster changed - a fresh read by another node (after the restart: once the node is back)
-        await queue_refresh(conn, run, step, avoid=[node["nodeId"]])
+        # C8-15: the cluster changed - a fresh read by another node (after the restart: once the node is back); never the
+        # node the run works on nor the next one (its agent runs one job at a time: the run's next check would wait
+        # behind the read)
+        await queue_refresh(conn, run, step, avoid=[node["nodeId"], next_node_id(run)])
     if kind not in ("done", "skipped"):
         # cancelled: the run's stop ended a step that waited in the background - a stop, not a failure
         stopped = kind == "cancelled" and run["stop_requested_at"] is not None
