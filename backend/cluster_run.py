@@ -1789,6 +1789,10 @@ async def finish(conn, run, state: str, outcome: str, reason) -> None:
     await event(conn, run["id"], "finish", result=outcome, message=text)
     step_line(run["id"], run["cluster_name"], None, "finish", run["mode"], 1, None, f"{state}/{outcome}", text.en,
               warn=state in ("failed", "stopped"))
+    # C8-18: a confirmed or automatic run that failed or stopped - its cluster logs are collected in the background (after
+    # the end is written; its own savepoint: never changes or delays the end)
+    import cluster_run_logs
+    await cluster_run_logs.queue(conn, run, state)
 
 
 def stopped_tx(code: str, by, node, reason) -> Tx:
@@ -1912,6 +1916,12 @@ async def upkeep_once(pool) -> int:
     async with pool.acquire() as conn:
         # first: the server's own outage moves the deadlines (before any of them is looked at)
         await outage_shift(conn)
+        # C8-18: a collection of cluster logs without an answer in time fails with its reason (never touches a run)
+        try:
+            import cluster_run_logs
+            await cluster_run_logs.upkeep(conn)
+        except Exception:  # pragma: no cover - logged, tried again next round
+            log.exception("Cluster logs upkeep failed")
         # installs of a confirmed run: moved on as soon as they ended (also when routers/jobs missed it)
         for row in await conn.fetch("""
             SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND current_step = 'install' AND phase = 'execute'

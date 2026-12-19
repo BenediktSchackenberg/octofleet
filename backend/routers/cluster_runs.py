@@ -3,7 +3,8 @@ page, its timeline, the text to compare with one's own scripts, the diagnostics 
 the stop and the kill switches.
 
 Permissions: reading needs `inventory:read` (who may see the cluster page); starting, confirming and stopping a run and
-the cluster's kill switch need `clusters:run`, the global kill switch `settings:write` - checked before anything else:
+the cluster's kill switch need `clusters:run`, the global kill switch `settings:write`, the download of a run's cluster
+logs `clusters:run` - checked before anything else:
 a user without it gets 403, never a 409 that tells them about the cluster.
 """
 import json
@@ -13,10 +14,11 @@ from typing import Optional
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 import client_ip
 import cluster_run
+import cluster_run_logs
 import cluster_run_steps
 import cluster_window
 import node_ref
@@ -184,6 +186,41 @@ async def get_diagnostics(run_id: str, db: asyncpg.Pool = Depends(get_db)):
     name = f"cluster-run-{run_id}.json"
     return JSONResponse(content=json.loads(json.dumps(body, default=str)),
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/api/v1/cluster-runs/{run_id}/logs", dependencies=_read)
+async def get_logs(run_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """C8-18: the run's cluster logs - their state (none, collecting, ready, failed, skipped), the reason, the node that
+    collected them, the size and what the manifest says per part. Not the file (that is `.../logs/download`)."""
+    row = await db.fetchrow(cluster_run_logs.VIEW_SQL, _uuid(run_id, "Cluster run"))
+    if row is None:
+        raise not_found("Cluster run", run_id)
+    return cluster_run_logs.view(row)
+
+
+@router.get("/api/v1/cluster-runs/{run_id}/logs/download")
+async def download_logs(run_id: str, db: asyncpg.Pool = Depends(get_db),
+                        user=Depends(require_user_permission("clusters:run"))):
+    """C8-18: the run's cluster logs as one zip (`clusters:run`: they hold host and account names and event texts).
+    404 for an unknown run, 409 while there is no file (collecting, failed, not collected). Every download is audited
+    (cluster_run.logs_download: who, the run, the file)."""
+    key = _uuid(run_id, "Cluster run")
+    async with db.acquire() as conn:
+        row = await conn.fetchrow("""
+            SELECT r.cluster_name, l.state, l.file_name, l.size_bytes, l.sha256, l.content FROM cluster_runs r
+              LEFT JOIN cluster_run_logs l ON l.run_id = r.id WHERE r.id = $1
+        """, key)
+        if row is None:
+            raise not_found("Cluster run", run_id)
+        if row["state"] != "ready" or row["content"] is None:
+            return JSONResponse(status_code=409, content={"detail": "no cluster logs to download", "state": row["state"] or "none"})
+        username = getattr(user, "username", None) or "system"
+        await cluster_run.audit(conn, _user_id(user), "cluster_run.logs_download", key,
+                                {"by": username, "cluster": row["cluster_name"], "file": row["file_name"],
+                                 "sizeBytes": row["size_bytes"], "sha256": row["sha256"]}, client_ip.current())
+    cluster_run.log.info("Cluster run %s: cluster logs %s downloaded by %s", run_id, row["file_name"], username)
+    return Response(content=bytes(row["content"]), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{row["file_name"]}"'})
 
 
 @router.post("/api/v1/cluster-runs/{run_id}/stop")

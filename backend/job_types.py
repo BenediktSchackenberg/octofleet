@@ -28,6 +28,9 @@ SERVER_ONLY_TYPES = (
     "cluster_step",
     # the stop of a confirmed or automatic run: ends the node's step that waits in the background (the agent)
     "cluster_cancel",
+    # C8-18: the read-only collection of a failed or stopped run's cluster logs (cluster_run_logs.py); only to agents whose
+    # cluster report has logsVersion (an older agent would run an unknown type as a script)
+    "cluster_logs",
 )
 
 

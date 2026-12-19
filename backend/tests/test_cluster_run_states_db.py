@@ -339,7 +339,9 @@ def step_result(run_id: str, step: str, result: str = "done") -> str:
 SKIPPED = {"maintenance_on": "skip", "maintenance_off": "skip", "install": "skip"}
 
 
-class ConfirmedRunStates(RunDb):
+class ConfirmedRunDb(RunDb):
+    """A confirmed run's helpers (no tests: test_cluster_run_logs_db uses them too)"""
+
     def setUp(self):
         self.skipped = dict(SKIPPED)  # a test with an installation: the check before the install says what it lets through
         # the restart's wait (90 s) over at the next upkeep round
@@ -430,6 +432,8 @@ class ConfirmedRunStates(RunDb):
             seen = [(j["position"], j["step"]) for j in jobs if j["type"] == job_type]
             self.assertEqual(len(seen), len(set(seen)), [j for j in jobs if j["type"] == job_type])
 
+
+class ConfirmedRunStates(ConfirmedRunDb):
     async def test_running_and_waiting_step_by_step_to_the_end_each_step_once(self):
         run_id, plan = await self.confirmed_run(2)
         run = await self.drive(run_id, plan)

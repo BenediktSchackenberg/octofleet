@@ -14,6 +14,7 @@ import agent_capabilities
 import agent_wait
 import alert_notify
 import cluster_run
+import cluster_run_logs
 import cluster_run_steps
 import cluster_window
 import job_cancel
@@ -910,6 +911,14 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
         job = await conn.fetchrow("SELECT name, command_type, command_data FROM jobs WHERE id = $1", row["job_id"])
         # a cluster run's job: the node's report advances the run (cluster_run); read from the uncut output (a large
         # cluster's report is longer than the stored 50,000 characters)
+        # C8-18: a run's cluster logs - the zip comes with the result (`bundle`, read from the request, never stored as output)
+        if job and job["command_type"] == cluster_run_logs.JOB_TYPE:
+            try:
+                async with conn.transaction():
+                    await cluster_run_logs.on_result(conn, instance_id, success, data, error_message)
+            except Exception:  # the result itself is stored; the upkeep fails the collection when it gets no answer
+                logger.exception("Cluster logs: processing the result of job instance %s failed", instance_id)
+            return {"status": status, "instanceId": instance_id}
         if job and job["command_type"] in cluster_run.JOB_TYPES:
             try:
                 async with conn.transaction():

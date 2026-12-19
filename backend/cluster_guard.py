@@ -69,6 +69,8 @@ def normalize(value) -> Optional[dict]:
         "source": "agent",
         # the cluster run protocol the agent knows (cluster_run: a run starts only when every node's agent knows it)
         "runVersion": run if isinstance(run := value.get("runVersion"), int) and not isinstance(run, bool) and 0 <= run < 1000 else None,
+        # C8-18: the agent knows the cluster logs job (cluster_run_logs: never sent to an agent without it)
+        "logsVersion": logs if isinstance(logs := value.get("logsVersion"), int) and not isinstance(logs, bool) and 0 <= logs < 1000 else None,
     }
 
 
