@@ -14,6 +14,7 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { GuestClusterNodes, RelatedClusters, runStateText } from "@/components/cluster-runs";
+import { ClusterRunLogsSection } from "@/components/cluster-run-logs";
 import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
 import { fieldText, listText, runText, type RunTextLocale, type RunTextNode } from "@/lib/run-text";
@@ -140,6 +141,8 @@ export default function ClusterRunPage() {
         {run.waiting && <WaitingPanel t={t} lang={locale} waiting={run.waiting} canConfirm={hasPermission("clusters:run") && !run.stopRequestedAt}
           busy={confirming} onConfirm={confirmStep} />}
         {!active && run.stopDetail && <StoppedPanel t={t} reason={run.reason ? fieldText(locale, run, "reason") : null} detail={run.stopDetail} />}
+        {/* C8-18: a confirmed or automatic run that failed or stopped - its cluster logs */}
+        {run.mode !== "pretend" && <ClusterRunLogsSection t={t} runId={runId} runActive={active} />}
         <Section title={t("clusterRuns.resultTitle")} icon={History} testId="cluster-run-result">
           <p className="text-sm" data-testid="cluster-run-reason">
             {active

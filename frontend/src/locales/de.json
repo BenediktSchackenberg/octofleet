@@ -8851,5 +8851,38 @@
     "wait_healthy.what": "jeder Knoten Up (kein Speicher: der Cluster hat kein S2D)",
     "wait_healthy.what_s2d": "jeder Knoten Up, die Speicherreparatur beendet (kein Speicherauftrag), jeder virtuelle Datenträger Healthy/OK, kein Datenträger in Wartung",
     "wait_healthy.why": "ein echter Lauf prüft das immer wieder mit einer Pause dazwischen und hält an, wenn die Zeit um ist"
+  },
+  "clusterRunLogs": {
+    "title": "Cluster-Logs",
+    "none": "Nicht gesammelt: Cluster-Logs werden gesammelt, wenn ein bestätigter oder automatischer Lauf fehlschlägt oder gestoppt wird.",
+    "noneWanted": "Für diesen Lauf nicht gesammelt.",
+    "collecting": "Wird seit {time} gesammelt (höchstens 10 Min.; das Ende des Laufs hat nicht darauf gewartet)",
+    "on": "auf",
+    "forNode": "(für {node})",
+    "ready": "Bereit: {size}, gesammelt {time}",
+    "mb": "{value} MB",
+    "failed": "Sammeln fehlgeschlagen",
+    "skipped": "Nicht gesammelt: kein Knoten des Clusters konnte sie sammeln",
+    "why": {
+      "no_agent": "kein Octofleet-Agent",
+      "agent_too_old": "sein Agent kennt Cluster-Logs nicht - aktualisieren",
+      "not_seen": "sein Agent wurde seit {minutes} Min. nicht gesehen",
+      "never_seen": "sein Agent wurde nie gesehen",
+      "not_up": "im Cluster nicht Up ({state})"
+    },
+    "reason": {
+      "no_file": "der Agent hat keine Datei gesendet",
+      "checksum": "die Datei wurde unterwegs beschädigt (Prüfsumme)",
+      "unreadable": "die gesendete Datei ist nicht lesbar",
+      "too_big": "die Datei ist größer als 20 MB",
+      "no_answer": "keine Antwort des Knotens in der Zeit",
+      "cancelled": "sein Job wurde abgebrochen",
+      "job_gone": "sein Job wurde gelöscht"
+    },
+    "truncated": "Auf die Grenzen gekürzt: {note}",
+    "partsFailed": "Teile mit Fehlern (siehe manifest.json): {parts}",
+    "needsPermission": "Zum Herunterladen ist die Berechtigung clusters:run nötig.",
+    "download": "Cluster-Logs herunterladen",
+    "downloadFailed": "Die Cluster-Logs konnten nicht heruntergeladen werden."
   }
 }

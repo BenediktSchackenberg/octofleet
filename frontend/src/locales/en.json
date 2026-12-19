@@ -8851,5 +8851,38 @@
     "wait_healthy.what": "every node Up (no storage: the cluster has no S2D)",
     "wait_healthy.what_s2d": "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance",
     "wait_healthy.why": "a real run checks these again and again with a pause between, and stops when the time is up"
+  },
+  "clusterRunLogs": {
+    "title": "Cluster logs",
+    "none": "Not collected: cluster logs are collected when a confirmed or automatic run fails or stops.",
+    "noneWanted": "Not collected for this run.",
+    "collecting": "Collecting since {time} (at most 10 min; the run's end did not wait for it)",
+    "on": "on",
+    "forNode": "(for {node})",
+    "ready": "Ready: {size}, collected {time}",
+    "mb": "{value} MB",
+    "failed": "Collection failed",
+    "skipped": "Not collected: no node of the cluster could collect them",
+    "why": {
+      "no_agent": "no Octofleet agent",
+      "agent_too_old": "its agent does not know cluster logs - update it",
+      "not_seen": "its agent was not seen for {minutes} min",
+      "never_seen": "its agent was never seen",
+      "not_up": "not Up in the cluster ({state})"
+    },
+    "reason": {
+      "no_file": "the agent sent no file",
+      "checksum": "the file was damaged on the way (checksum)",
+      "unreadable": "the file sent is not readable",
+      "too_big": "the file is larger than 20 MB",
+      "no_answer": "no answer from the node in time",
+      "cancelled": "its job was cancelled",
+      "job_gone": "its job was deleted"
+    },
+    "truncated": "Cut to the limits: {note}",
+    "partsFailed": "Parts with errors (see manifest.json): {parts}",
+    "needsPermission": "Downloading needs the permission clusters:run.",
+    "download": "Download cluster logs",
+    "downloadFailed": "The cluster logs could not be downloaded."
   }
 }

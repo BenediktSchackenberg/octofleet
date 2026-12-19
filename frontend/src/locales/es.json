@@ -8851,5 +8851,38 @@
     "wait_healthy.what": "cada nodo Up (sin almacenamiento: el clúster no tiene S2D)",
     "wait_healthy.what_s2d": "cada nodo Up, la reparación del almacenamiento terminada (ningún trabajo de almacenamiento), cada disco virtual Healthy/OK, ningún disco en mantenimiento",
     "wait_healthy.why": "una ejecución real lo comprueba una y otra vez con una pausa entre medias, y se detiene cuando se acaba el tiempo"
+  },
+  "clusterRunLogs": {
+    "title": "Registros del clúster",
+    "none": "No recopilados: los registros del clúster se recopilan cuando una ejecución confirmada o automática falla o se detiene.",
+    "noneWanted": "No recopilados para esta ejecución.",
+    "collecting": "Recopilando desde {time} (como máximo 10 min; el final de la ejecución no lo esperó)",
+    "on": "en",
+    "forNode": "(para {node})",
+    "ready": "Listos: {size}, recopilados {time}",
+    "mb": "{value} MB",
+    "failed": "La recopilación falló",
+    "skipped": "No recopilados: ningún nodo del clúster pudo recopilarlos",
+    "why": {
+      "no_agent": "sin agente de Octofleet",
+      "agent_too_old": "su agente no conoce los registros del clúster - actualícelo",
+      "not_seen": "su agente no se ha visto desde hace {minutes} min",
+      "never_seen": "su agente nunca se ha visto",
+      "not_up": "no está Up en el clúster ({state})"
+    },
+    "reason": {
+      "no_file": "el agente no envió ningún archivo",
+      "checksum": "el archivo se dañó por el camino (suma de comprobación)",
+      "unreadable": "el archivo enviado no es legible",
+      "too_big": "el archivo es mayor de 20 MB",
+      "no_answer": "el nodo no respondió a tiempo",
+      "cancelled": "su trabajo se canceló",
+      "job_gone": "su trabajo se eliminó"
+    },
+    "truncated": "Recortados a los límites: {note}",
+    "partsFailed": "Partes con errores (ver manifest.json): {parts}",
+    "needsPermission": "Para descargar se necesita el permiso clusters:run.",
+    "download": "Descargar registros del clúster",
+    "downloadFailed": "No se pudieron descargar los registros del clúster."
   }
 }

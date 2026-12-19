@@ -603,6 +603,8 @@ refuses a second active run of a cluster; a run's mode never changes.
 | `stopping` | a stop was asked for; the run ends at the next point where it may |
 | `finished`, `stopped`, `failed` | the end: nothing moves the run any more - a result that comes later is kept on its job only |
 
+A confirmed or automatic run that ends `stopped` or `failed` gets one more job after its end: the read-only collection of its [cluster logs](#cluster-logs) - queued after the end is written, in its own savepoint; it never moves the run.
+
 **A pretend run** (one read-only job per node, `evaluate`):
 
 | State, at node N | Event | Next |
@@ -727,10 +729,87 @@ the server takes up to 1 MB per report).
   and the user names of who started or stopped it - no other personal data.
 - **Audit log:** `cluster_run.start` (cluster, mode, plan, note, what was accepted), `cluster_run.confirm` (every click:
   node, step, outcome - also a refused one), `cluster_run.stop` (reason, outcome), `cluster_run.kill_switch` (scope,
-  on/off, reason, the runs it stopped) and `cluster_run.order` (the fixed order before and after).
+  on/off, reason, the runs it stopped), `cluster_run.order` (the fixed order before and after) and
+  `cluster_run.logs_download` (who downloaded which run's cluster logs: the file, its size and SHA-256).
 - **Agent, confirmed steps:** the same `Cluster.log` - per step the preconditions with their values, the command, its
   exit code, output and error output (each cut at 4,000 characters), the end-state polls, each read of the health wait
   and the restart permit.
+
+## Cluster logs
+
+When a **confirmed or automatic run fails or stops** - a stop, a kill switch, a time limit, a check that would stop, a
+failed step - Octofleet collects the cluster's own logs of that moment, so the cause can be looked into later (Windows
+keeps the cluster log only for a while and overwrites it). Nothing is collected for pretend runs (they change nothing)
+and for runs that finished.
+
+**The run never waits for it.** The run's end is written first; then one collection is queued (a `cluster_logs` job).
+It cannot change or delay the end: it is queued in its own database savepoint, and an error there is only logged
+(the run page then says *not collected*).
+
+**Where.** On the node the run was at (the affected node) when its agent reported in the last 10 minutes; else on
+another node of the cluster that is **Up** and whose agent is current - the core group's owner first, then the others
+by name (`Get-ClusterLog -Node` collects the affected node's log from there). An agent that does not know the job
+(before this version: its cluster report has no `logsVersion`) is never sent one - an older agent would run an unknown
+job type as a script. When no node can collect, the run page says **not collected** and why, per node (no agent, its
+agent too old, not seen for N minutes, not Up).
+
+**What** (read-only: Get-* cmdlets only; Get-ClusterLog writes into the agent's own folder
+`C:\ProgramData\Octofleet\cluster-logs\<job>`, which is deleted after the upload):
+
+| File in the zip | Command |
+|---|---|
+| `<node>_cluster.log` (the affected node and the core group's owner) | `Get-ClusterLog -Node <node> -Destination <folder> -TimeSpan <minutes since the step began + 5> -UseLocalTime` |
+| `events_FailoverClustering_<node>.json`, `events_Health_<node>.json`, `events_StorageSpaces-Driver_<node>.json` (this node and the affected node) | `Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-FailoverClustering/Operational'; StartTime = <run start - 5 min> } -MaxEvents 20000` (likewise `Microsoft-Windows-Health/Operational`, `Microsoft-Windows-StorageSpaces-Driver/Operational`) |
+| `storage_jobs.json` | `Get-StorageJob` |
+| `virtual_disks.json` | `Get-VirtualDisk` (health, OperationalStatus, resiliency) |
+| `physical_disks.json` | `Get-StorageNode` + `Get-PhysicalDisk -StorageNode <node> -PhysicallyConnected` (node, health, OperationalStatus, usage) |
+| `storage_scale_units.json` | `Get-StorageFaultDomain -Type StorageScaleUnit` (which node's disks are in maintenance) |
+| `cluster_state.json` | `Get-ClusterNode`, `Get-ClusterGroup`, `Get-ClusterResource` (state, owner) |
+| `manifest.json` | per part: the command, exit code, duration, bytes, what was cut or left out and why |
+
+PowerShell runs as for the steps (`-NoProfile -NonInteractive`, stops in Constrained Language Mode). Node names from the
+server are checked (cluster node name characters) and quoted, never run.
+
+**Limits.** The collection has its own time limit of **10 minutes** (a cluster log 5 minutes, every other part 2
+minutes, 30 s kept for the zip); a part that no longer fits is left out and named in the manifest. The zip is at most
+**20 MB**: while it is larger, the biggest part is cut - keeping its end, the newest lines - and the manifest says what
+was cut (*"cluster_log:NODE1: cut for the 20.0 MB cap, kept its last 8.4 MB of 61.2 MB"*); as the last resort every part
+is left out and only the manifest stays. No answer from the agent within 25 minutes: *failed* (its job is cancelled).
+
+**The run page** shows a *Cluster logs* block once the run ended: *collecting* (since when, on which node), *ready*
+(size, when, on which node; what was cut), *failed* (why) or *not collected* (why). **Download** needs the permission
+`clusters:run`; every download is audited (`cluster_run.logs_download`: who, the run, the file). API:
+`GET /api/v1/cluster-runs/{id}/logs` (the state), `GET /api/v1/cluster-runs/{id}/logs/download` (the zip).
+
+**Kept** with the run: deleted when the run is deleted (retention data type *Cluster runs*, 90 days after the run
+ended). Job output itself has no retention; the logs follow the run, not the job.
+
+**Data protection.** The bundle holds host names, cluster, role, disk and volume names, the event texts of the three
+logs (they can name user and service accounts, IP addresses and paths) and the cluster log (resource and network
+names, account names of the cluster service). It holds no passwords or keys that Octofleet adds - but treat it like any
+Windows log: download it only to look into the failure, and share it only with whom you would show the cluster's event
+log.
+
+**By hand** (the same commands, on any node of the cluster, in an elevated Windows PowerShell):
+
+```powershell
+$dir = 'C:\Temp\cluster-logs'; New-Item -ItemType Directory -Path $dir -Force | Out-Null
+Get-ClusterLog -Node NODE1, NODE2 -Destination $dir -TimeSpan 60 -UseLocalTime
+$since = (Get-Date).AddHours(-2)
+foreach ($log in 'Microsoft-Windows-FailoverClustering/Operational', 'Microsoft-Windows-Health/Operational',
+                 'Microsoft-Windows-StorageSpaces-Driver/Operational') {
+    Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $since } -MaxEvents 20000 -ErrorAction SilentlyContinue |
+        Select-Object TimeCreated, Id, LevelDisplayName, ProviderName, MachineName, Message |
+        Export-Csv -Path (Join-Path $dir (($log -replace '[/ ]', '_') + '.csv')) -NoTypeInformation
+}
+Get-StorageJob; Get-VirtualDisk; Get-StorageFaultDomain -Type StorageScaleUnit
+Get-StorageNode | ForEach-Object { $node = $_.Name; Get-PhysicalDisk -StorageNode $_ -PhysicallyConnected |
+    Select-Object @{n='Node';e={$node}}, FriendlyName, HealthStatus, OperationalStatus, Usage }
+Get-ClusterNode; Get-ClusterGroup; Get-ClusterResource
+```
+
+(By hand you create the folder and write CSV files yourself; the agent writes nothing but Get-ClusterLog's files in its
+own folder.)
 
 ## Test plan on a real cluster
 
