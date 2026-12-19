@@ -131,7 +131,7 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
       // run protocol 6, a restart pending (each node has something to do), only VMs that are cluster roles
       const local = JSON.parse(rename(JSON.stringify(FIXTURES.s2d[fixtureName].local)));
       local.vms = (local.vms as { name: string }[]).filter((vm) => roleNames.has(vm.name));
-      const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: true, error: null, runVersion: 6,
+      const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: true, error: null, runVersion: 7,
                         local: { ...local, readAt: new Date().toISOString(), restartPending: true },
                         inventory: { id: clusterId, idSource: 'wmi', name: clusterName, s2d: true, readAt: new Date().toISOString(), parts } };
       expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {

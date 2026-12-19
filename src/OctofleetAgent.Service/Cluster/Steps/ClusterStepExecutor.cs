@@ -252,14 +252,33 @@ public sealed class ClusterStepExecutor
             UpdateCheck(r, result, tag, ct);
             return;
         }
+        // C8-13: a step whose end state Windows reached by itself is not run again; one Windows is on its way to is
+        // waited for without its command (no race with Windows)
+        var already = ClusterStepRules.AlreadyThere(r.Step, s, r.Node);
+        if (already != null)
+        {
+            result.Result = StepResults.Done;
+            result.SetReason(already);
+            result.SetDoneValue(already);
+            result.After = result.Before;
+            Log("info", $"{tag}: {already.En}");
+            return;
+        }
         var command = ClusterStepRules.Command(r.Step, s, r.Node, out var skip, r.Roles);
-        if (command == null)
+        if (command != null && ClusterStepRules.WindowsMoving(r.Step, s, r.Node))
+        {
+            Log("info", $"{tag}: Windows is changing the disks of {r.Node} by itself - the command is not run, the end state is waited for");
+            command = null;
+            skip = null;
+        }
+        else if (command == null)
         {
             result.Result = StepResults.Skipped;
             result.SetReason(skip ?? Tx.Of("exec.nothing_to_do", "nothing to do"));
             result.After = result.Before;
             return;
         }
+        if (command != null)
         {
             result.Command = command;
             Log("info", $"{tag}: run [{command.Replace("\n", "; ")}]");
@@ -273,7 +292,13 @@ public sealed class ClusterStepExecutor
                 (result.Output != null ? $"; output: {result.Output.Replace("\n", " ")}" : "") +
                 (action.Error != null ? $"; error output: {action.Error.Replace("\n", " ")}" : ""));
             // decided by the exit code and the time-limit flag, never by the (localized) error text
-            if (action.TimedOut || action.ExitCode != 0)
+            // C8-13: a failed command while Windows itself moved the disks the same way (a race with Windows' own
+            // maintenance on pause/resume) is not a failure: the end state decides - waited for below
+            if (!action.TimedOut && action.ExitCode != 0 && action.ExitCode != ClusterActions.LanguageModeExit
+                && (r.Step is RunSteps.MaintenanceOn or RunSteps.MaintenanceOff) && Read() is { Snapshot: { } again }
+                && (ClusterStepRules.AlreadyThere(r.Step, again, r.Node) != null || ClusterStepRules.WindowsMoving(r.Step, again, r.Node)))
+                Log("warn", $"{tag}: the command failed (exit {action.ExitCode}), but Windows is moving the disks of {r.Node} the same way by itself - the end state decides");
+            else if (action.TimedOut || action.ExitCode != 0)
             {
                 var why = action.TimedOut ? Tx.Of("exec.command_timeout", "the command did not finish within its time limit ({seconds} s) and was stopped",
                         ("seconds", (int)remaining.TotalSeconds))

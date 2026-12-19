@@ -701,7 +701,7 @@
         },
         {
           "step": "maintenance_on",
-          "action": "would enable storage maintenance on scale unit S2N2: 6 disks, then wait up to 120 s until all are In Maintenance Mode",
+          "action": "would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s",
           "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode",
           "checks": [
             {
@@ -754,6 +754,30 @@
                 },
                 "expected": {
                   "c": "check.maintenance_wait.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
+              "id": "expected_after_drain",
+              "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
+              "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
+              "value": "5 checks would pass",
+              "expected": "every check passes",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "check.expected_after_drain.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "check.expected_after_drain.value",
+                  "a": {
+                    "count": "5"
+                  }
+                },
+                "expected": {
+                  "c": "check.expected_after_drain.expected",
                   "a": {}
                 }
               }
@@ -1257,7 +1281,8 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: decision would_do - would drain S2N2: VM1, 8 GB -> S2N3 (preferred owners: S2N2, S2N3); not moved (no cluster role), go down with the restart: LOCAL01 (stop action: unknown) [Suspend-ClusterNode -Name 'S2N2' -Drain -Wait]; reason: the node would be paused and its roles moved",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would enable storage maintenance on scale unit S2N2: 6 disks, then wait up to 120 s until all are In Maintenance Mode [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: KB5070001",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision would_do - would install 1 approved update on S2N2: KB5070001 (the installation itself never restarts); reason: approved and pending on the node",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
@@ -1972,7 +1997,7 @@
         },
         {
           "step": "maintenance_on",
-          "action": "would enable storage maintenance on scale unit S2N3: 6 disks, then wait up to 120 s until all are In Maintenance Mode",
+          "action": "would make sure all 6 disks of scale unit S2N3 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s",
           "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode",
           "checks": [
             {
@@ -2025,6 +2050,30 @@
                 },
                 "expected": {
                   "c": "check.maintenance_wait.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
+              "id": "expected_after_drain",
+              "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
+              "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
+              "value": "5 checks would pass",
+              "expected": "every check passes",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "check.expected_after_drain.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "check.expected_after_drain.value",
+                  "a": {
+                    "count": "5"
+                  }
+                },
+                "expected": {
+                  "c": "check.expected_after_drain.expected",
                   "a": {}
                 }
               }
@@ -2527,7 +2576,8 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: decision would_do - would drain S2N3: VM3, 4 GB -> S2N1 (preferred owners: S2N1, S2N3) [Suspend-ClusterNode -Name 'S2N3' -Drain -Wait]; reason: the node would be paused and its roles moved",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: decision would_do - would enable storage maintenance on scale unit S2N3: 6 disks, then wait up to 120 s until all are In Maintenance Mode [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N3 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) install: KB5070001",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) install: decision would_do - would install 1 approved update on S2N3: KB5070001 (the installation itself never restarts); reason: approved and pending on the node",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) restart: check restart_preconditions = checked before the restart (expected S2N3 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
@@ -3295,7 +3345,7 @@
         },
         {
           "step": "maintenance_on",
-          "action": "would enable storage maintenance on scale unit S2N1: 6 disks, then wait up to 120 s until all are In Maintenance Mode",
+          "action": "would make sure all 6 disks of scale unit S2N1 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s",
           "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N1' | Enable-StorageMaintenanceMode",
           "checks": [
             {
@@ -3348,6 +3398,30 @@
                 },
                 "expected": {
                   "c": "check.maintenance_wait.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
+              "id": "expected_after_drain",
+              "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
+              "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
+              "value": "5 checks would pass",
+              "expected": "every check passes",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "check.expected_after_drain.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "check.expected_after_drain.value",
+                  "a": {
+                    "count": "5"
+                  }
+                },
+                "expected": {
+                  "c": "check.expected_after_drain.expected",
                   "a": {}
                 }
               }
@@ -3909,7 +3983,8 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) drain: decision would_do - would drain S2N1: Cluster Group -> the cluster picks between S2N2 and S2N3 (preferred owners unknown); VM2, 8 GB -> S2N2 (preferred owners: S2N1, S2N2) [Suspend-ClusterNode -Name 'S2N1' -Drain -Wait]; reason: the node would be paused and its roles moved",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: decision would_do - would enable storage maintenance on scale unit S2N1: 6 disks, then wait up to 120 s until all are In Maintenance Mode [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N1' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N1 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N1' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) install: KB5070001",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) install: decision would_do - would install 1 approved update on S2N1: KB5070001 (the installation itself never restarts); reason: approved and pending on the node",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) restart: check restart_preconditions = checked before the restart (expected S2N1 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",

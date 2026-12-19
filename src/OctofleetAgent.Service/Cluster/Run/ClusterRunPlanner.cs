@@ -140,7 +140,7 @@ public static class ClusterRunPlanner
                 var failed = pre.FirstOrDefault(c => c.Ok == false);
                 step = step.WithReason(failed != null ? FailedCheck(failed) : skip ?? Tx.Of("check_step.all_passed", "every check passed")) with
                 {
-                    Checks = pre.Concat(step.Checks.Where(c => pre.All(p => p.Id != c.Id))).ToList(),
+                    Checks = pre.Concat(step.Checks.Where(c => c.Id != ExpectedAfterDrain && pre.All(p => p.Id != c.Id))).ToList(),
                     Command = command ?? step.Command,
                     Decision = failed != null ? RunDecisions.WouldStop : skip != null && step.Step is not (RunSteps.Restart or RunSteps.WaitHealthy) ? RunDecisions.Skip : step.Decision == RunDecisions.Skip ? RunDecisions.WouldDo : step.Decision,
                 };
@@ -517,16 +517,40 @@ public static class ClusterRunPlanner
                 Tx.Of("check.maintenance_wait.expected", "all in maintenance; else stop"), null),
         };
         var ok = own is { Total: > 0 };
+        // C8-13: the checks the real run makes right after the drain, on the state the drain is expected to leave
+        // (Windows Server 2019+: the node's disks In Maintenance Mode, virtual disks Degraded, a repair Suspended) -
+        // the pretend run never says "would go through" where the real run could not
+        if (ok && s.Nodes.Ok)
+        {
+            var model = new List<RunCheck>();
+            ClusterStepRules.AfterDrain(ClusterStepRules.ModelAfterDrain(s, node), node, model);
+            var failedModel = model.FirstOrDefault(c => c.Ok == false);
+            checks.Add(RunCheck.Of(ExpectedAfterDrain,
+                Tx.Of("check.expected_after_drain.label", "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)"),
+                "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
+                failedModel == null ? Tx.Plural("check.expected_after_drain.value", model.Count, "{count} check would pass", "{count} checks would pass")
+                    : FailedCheck(failedModel),
+                Tx.Of("check.expected_after_drain.expected", "every check passes"), failedModel == null));
+            if (failedModel != null)
+                return RunStepReport.Of(RunSteps.MaintenanceOn,
+                    Tx.Of("maintenance_on.line", "would make sure all {count} disks of scale unit {node} are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to {seconds} s",
+                        ("node", node), ("count", own!.Total), ("seconds", r.MaintenanceWaitSeconds)),
+                    $"Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq {Q(node)} | Enable-StorageMaintenanceMode",
+                    checks, RunDecisions.WouldStop, Tx.Of("maintenance_on.why_after_drain", "after the drain: {check}", ("check", FailedCheck(failedModel))));
+        }
         return RunStepReport.Of(RunSteps.MaintenanceOn,
             own == null
                 ? Tx.Of("maintenance_on.line_unknown", "would enable storage maintenance on scale unit {node}: unknown number of disks, then wait up to {seconds} s until all are In Maintenance Mode",
                     ("node", node), ("seconds", r.MaintenanceWaitSeconds))
-                : Tx.Of("maintenance_on.line", "would enable storage maintenance on scale unit {node}: {count} disks, then wait up to {seconds} s until all are In Maintenance Mode",
+                : Tx.Of("maintenance_on.line", "would make sure all {count} disks of scale unit {node} are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to {seconds} s",
                     ("node", node), ("count", own.Total), ("seconds", r.MaintenanceWaitSeconds)),
             $"Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq {Q(node)} | Enable-StorageMaintenanceMode",
             checks, ok ? RunDecisions.WouldDo : RunDecisions.WouldStop,
             ok ? Tx.Of("maintenance_on.why_ok", "the node's disks are known") : Tx.Of("maintenance_on.why_unknown", "the node's pool disks are unknown"));
     }
+
+    /// <summary>The pretend run's modeled after-drain check (C8-13); left out where the real check is made</summary>
+    public const string ExpectedAfterDrain = "expected_after_drain";
 
     private static readonly Tx NoStorageMaintenance = Tx.Of("maintenance.none", "no storage maintenance");
 

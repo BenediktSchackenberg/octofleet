@@ -229,8 +229,9 @@ HEALTH_WAIT_MINUTES = 60
 RUN_PROTOCOL = 4
 # the agent's run protocol a mode needs (ClusterRunProtocol.Version: 4 pretend, 6 confirmed steps of round 7 - the cluster
 # checks before every node's drain (Q1), the cumulative-update list of the update check (R3-1), no agent self-update
-# during a run (R3-2))
-MODE_PROTOCOL = {"pretend": 4, "confirm": 6, "auto": 6}
+# during a run (R3-2)); 7 round 8 (C8-13: the storage state after the drain as Windows Server 2019+ leaves it - a round 7
+# agent refuses maintenance_on after every drain there, and stops wait_healthy on the Suspended repair)
+MODE_PROTOCOL = {"pretend": 4, "confirm": 7, "auto": 7}
 VM_GROUP_TYPE = 111
 # Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
 CAPACITY_RESERVE_MB = 4096

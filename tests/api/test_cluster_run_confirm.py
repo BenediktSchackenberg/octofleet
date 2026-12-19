@@ -34,7 +34,7 @@ def local():
             "restartReasons": ["Windows Update: RebootRequired"], "build": BUILD}
 
 
-def push(hostname, cid, name, parts, run_version=6, **extra):
+def push(hostname, cid, name, parts, run_version=7, **extra):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": False, "error": None, "runVersion": run_version,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": False, "readAt": "2026-12-17T09:00:00Z", "parts": parts},
                "local": {**local(), **extra}}
@@ -65,9 +65,9 @@ def windows():
 
 @pytest.fixture
 def cluster(windows):
-    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 6, a window open now
+    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 7, a window open now
     for both nodes. Returns (cid, first, second, ids): the run takes `first` (no role) first."""
-    def make(run_version=6, open_now=True, window=True, **extra):
+    def make(run_version=7, open_now=True, window=True, **extra):
         tag = uuid.uuid4().hex[:6]
         cid = str(uuid.uuid4())
         n1, n2 = f"cfa{tag}", f"cfb{tag}"
@@ -369,6 +369,9 @@ def test_no_confirmed_run_outside_a_maintenance_window_nor_with_old_agents(clust
     # protocol 4: pretend runs only (a confirmed run needs 6: round 7 - the cluster checks before every drain, the
     # cumulative-update list, no agent self-update during a run); protocol 5 (round 6 agents) is too old as well
     cid, _, _, _ = cluster(run_version=5)
+    assert {x["code"] for x in start(cid).json()["refusals"]} == {"agent_too_old"}
+    # round 8 (C8-13): protocol 6 (round 7 agents) refuses maintenance_on after every drain on Windows Server 2019+
+    cid, _, _, _ = cluster(run_version=6)
     assert {x["code"] for x in start(cid).json()["refusals"]} == {"agent_too_old"}
     cid, _, _, _ = cluster(run_version=4)
     r = start(cid)
@@ -1127,7 +1130,7 @@ def test_c7_1_a_confirmed_runs_texts_carry_their_codes_and_the_agents(cluster):
     run_id = start(cid).json()["id"]
     job = one(first, "cluster_pretend")
     body = preview(job)
-    for step in body["steps"]:  # what an agent of protocol 6 sends: each text with its code
+    for step in body["steps"]:  # what an agent of protocol 7 sends: each text with its code
         step["t"] = {"action": {"c": "plan.untouched", "a": {"n": {"c": "value.yes", "a": {}}}}}
     body["steps"][1]["t"]["reason"] = {"c": "check_step.all_passed", "a": {}}
     answer(job, body)

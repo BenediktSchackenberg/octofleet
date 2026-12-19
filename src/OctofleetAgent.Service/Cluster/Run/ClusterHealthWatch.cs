@@ -7,7 +7,9 @@ public enum HealthState { Waiting, Healthy, Failed }
 /// one read after another. Healthy: every node Up and, with S2D, no storage job, every virtual disk Healthy/OK, no disk in
 /// maintenance - for HealthyReads reads in a row, none before MinWaitSeconds. A repair that runs (a job whose percent or
 /// bytes go up) is waited for, with its progress; a repair that failed or is stuck stops at once:
-/// - a storage job Suspended (5), Terminated (8), Killed (9) or Exception (10) (MSFT_StorageJob.JobState),
+/// - a storage job Terminated (8), Killed (9) or Exception (10) (MSFT_StorageJob.JobState),
+/// - a storage job Suspended (5) for SuspendedGraceMinutes (at most StuckMinutes) after no disk is in maintenance any more
+///   (C8-13: a repair waits Suspended while a node's disks are in maintenance and resumes after; tonight's lab showed it),
 /// - a job whose percent and bytes did not change for StuckMinutes,
 /// - a physical disk Unhealthy (HealthStatus 2) or Lost Communication (OperationalStatus 13),
 /// - a virtual disk Detached (0xD002) or Incomplete (0xD003).
@@ -16,7 +18,9 @@ public enum HealthState { Waiting, Healthy, Failed }
 /// </summary>
 public sealed class ClusterHealthWatch
 {
-    private static readonly int[] FailedJobStates = { 5, 8, 9, 10 };
+    private static readonly int[] FailedJobStates = { 8, 9, 10 };
+    public const int SuspendedGraceMinutes = 5;
+    private readonly Dictionary<string, DateTimeOffset> _suspended = new(StringComparer.OrdinalIgnoreCase);
     private readonly HealthWaitSettings _settings;
     private readonly DateTimeOffset _start;
     private readonly Dictionary<string, (int? Percent, long? Bytes, DateTimeOffset Since)> _jobs = new(StringComparer.OrdinalIgnoreCase);
@@ -77,11 +81,23 @@ public sealed class ClusterHealthWatch
             return null;
         if (s.Jobs?.Ok == true)
         {
+            var inMaintenance = s.Disks?.Ok != true || s.Disks.Items!.Any(g => g.Maintenance > 0);
             foreach (var job in s.Jobs.Items!)
             {
                 if (job.State is { } state && FailedJobStates.Contains(state))
                     return Tx.Of("health.repair_failed", "the storage repair failed: job {job} is {state} (JobState {code})",
                         ("job", job.Name), ("state", job.StateName), ("code", state));
+                if (job.State == ClusterStepRules.JobSuspended && !inMaintenance)
+                {
+                    if (!_suspended.TryGetValue(job.Name, out var since))
+                        _suspended[job.Name] = since = now;
+                    var grace = Math.Min(SuspendedGraceMinutes, _settings.StuckMinutes);
+                    if (now - since >= TimeSpan.FromMinutes(grace))
+                        return Tx.Of("health.repair_suspended", "the storage repair does not go on: job {job} is still Suspended {minutes} min after no disk is in maintenance any more",
+                            ("job", job.Name), ("minutes", (int)(now - since).TotalMinutes));
+                }
+                else
+                    _suspended.Remove(job.Name);
                 if (!_jobs.TryGetValue(job.Name, out var seen) || seen.Percent != job.Percent || seen.Bytes != job.BytesProcessed)
                     _jobs[job.Name] = (job.Percent, job.BytesProcessed, now);
                 else if (now - seen.Since >= TimeSpan.FromMinutes(_settings.StuckMinutes))
@@ -91,6 +107,8 @@ public sealed class ClusterHealthWatch
             }
             foreach (var gone in _jobs.Keys.Where(k => s.Jobs.Items!.All(j => !string.Equals(j.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
                 _jobs.Remove(gone);
+            foreach (var gone in _suspended.Keys.Where(k => s.Jobs.Items!.All(j => !string.Equals(j.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
+                _suspended.Remove(gone);
         }
         if (s.Disks?.Ok == true)
             foreach (var group in s.Disks.Items!)

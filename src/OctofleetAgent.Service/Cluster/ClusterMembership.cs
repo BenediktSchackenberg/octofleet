@@ -66,8 +66,10 @@ public static class ClusterRunProtocol
     /// Hyper-V, the VMs' stop action, build, pending restart, update source and policy, Exchange, the access point, role
     /// kinds, the update check line and the next node; 5: confirmed runs of round 3 (the update check step, the background
     /// wait, the cancel); 6: round 7 (the cluster checks before every node's drain, the update check knows which updates
-    /// are OS cumulative updates, no self-update while a run of the cluster is active)</summary>
-    public const int Version = 6;
+    /// are OS cumulative updates, no self-update while a run of the cluster is active); 7: round 8 (the storage state
+    /// after the drain as Windows Server 2019+ leaves it - the node's disks in maintenance, virtual disks Degraded, a
+    /// repair Suspended - and storage maintenance on/off run only when Windows has not done it already)</summary>
+    public const int Version = 7;
 }
 
 /// <summary>

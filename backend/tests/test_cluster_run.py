@@ -150,14 +150,15 @@ class RefusalTests(unittest.TestCase):
         cluster_setting.apply("off")
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]))[0], ["setting_off"])
         cluster_setting.apply("auto")
-        # confirmed runs need agents with run protocol 6; automatic runs are not available yet
+        # confirmed runs need agents with run protocol 7 (round 8, C8-13); automatic runs are not available yet
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="confirm")[0], ["agent_too_old"] * 3)
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 5), mode="confirm")[0], ["agent_too_old"] * 3)
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 6), mode="confirm")[0], [])
-        self.assertIn("mode_not_available", self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 6), mode="auto")[0])
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 6), mode="confirm")[0], ["agent_too_old"] * 3)
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 7), mode="confirm")[0], [])
+        self.assertIn("mode_not_available", self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 7), mode="auto")[0])
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode"])
         # whether Exchange is installed: a pretend run reports the agent's "not read", a confirmed run refuses
-        unknown = members(["S2N1", "S2N2", "S2N3"], 6)
+        unknown = members(["S2N1", "S2N2", "S2N3"], 7)
         unknown[1]["local"] = {}
         self.assertEqual(self.codes(S2D_PARTS, unknown)[0], [])
         self.assertEqual(self.codes(S2D_PARTS, unknown, mode="confirm")[0], ["exchange_unknown"])

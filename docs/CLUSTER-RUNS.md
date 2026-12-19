@@ -240,8 +240,9 @@ away](#when-the-octofleet-server-is-away).
 The same plan and refusals as a pretend run, and in addition it refuses to start when a **kill switch** is on (the
 cluster's or the global one), when **no maintenance window is open now** for every node (cluster nodes install only in
 a window; a run is not started outside one), while an **installation runs** on a node of the cluster, or when an agent
-is older than run protocol 6 (round 7: the cluster checks before every node's drain, the list of OS cumulative updates
-for the update check, no agent self-update during a run - a round-6 agent with protocol 5 is refused). Then, **one node at a time, one step at a time**:
+is older than run protocol 7 (round 8: the storage state after the drain as Windows Server 2019+ leaves it, storage
+maintenance on/off only when Windows has not done it; round 7, protocol 6: the cluster checks before every node's drain,
+the list of OS cumulative updates for the update check, no agent self-update during a run - older agents are refused). Then, **one node at a time, one step at a time**:
 
 0. **The window** (decided 2026-12-19). **A node's turn starts only if all of it fits** into its maintenance window
    that is open now: before the node's drain (and again after the click on it) the time its windows stay open without
@@ -326,7 +327,8 @@ node left as it is (an alert in automatic runs):
 
 | Stops at once | Read (codes, never names) |
 |---|---|
-| a storage job Suspended, Terminated, Killed or Exception | `MSFT_StorageJob.JobState` 5, 8, 9, 10 |
+| a storage job Terminated, Killed or Exception | `MSFT_StorageJob.JobState` 8, 9, 10 |
+| a storage job still Suspended 5 minutes after no disk is in maintenance any more (a repair waits Suspended while a node's disks are in maintenance) | `MSFT_StorageJob.JobState` 5 |
 | a storage job whose progress has not moved for 20 minutes | `PercentComplete` and `BytesProcessed` unchanged |
 | a physical disk Unhealthy or with Lost Communication | `MSFT_PhysicalDisk.HealthStatus` 2, `OperationalStatus` 13 |
 | a virtual disk Detached or Incomplete | `MSFT_VirtualDisk.OperationalStatus` 0xD002, 0xD003 |
@@ -463,9 +465,9 @@ preconditions:
 |---|---|
 | every step | `local_node`, `cluster_id`, `parts_read`, `s2d_known`, `target_in_cluster`, `others_up` (every other node Up), `cau` (no Windows CAU role) |
 | Drain | `target_state` Up and no drain in progress; S2D: `virtual_disks` Healthy and OK, `storage_jobs` none, `other_scale_units` no other node's disks in maintenance, `target_disks` none in maintenance |
-| Storage maintenance on | `target_state` Paused, drain completed; `no_roles` the node owns no role; S2D storage as for Drain |
-| Restart | `target_state` Paused; `no_roles`; S2D: `target_disks` all In Maintenance Mode |
-| Storage maintenance off | `target_state` Paused (back after the restart) |
+| Storage maintenance on | `target_state` Paused, drain completed; `no_roles` the node owns no role; S2D: [the storage state after the drain](#s2d-the-storage-state-after-the-drain) (`after_drain_*`) |
+| Restart | `target_state` Paused; `no_roles`; S2D: `target_disks` all In Maintenance Mode, and the storage state after the drain (every other node's copies there) |
+| Storage maintenance off | `target_state` Paused (back after the restart); nothing is run when no disk of the node is in maintenance any more |
 | Resume | `target_state` Paused; S2D: `target_disks` none In Maintenance Mode |
 | Wait until the cluster is healthy | `target_state` Up |
 | Check the updates | `target_state` Up |
@@ -476,15 +478,52 @@ preconditions:
 |---|---|---|
 | Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). `roles_online` says *"all online; Available Storage offline - holds no disk, normal"* when the only role offline is an empty *Available Storage*. `exchange` - Exchange Server not installed (registry); `access_point` - the cluster has an administrative access point (an Exchange DAG has none); `wu_auto_install` - Windows Update's policy on the node (information only; see *Windows Update's policy* below) and its source (WSUS server or Windows Update). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (registry `__PSLockdownPolicy`, `SrpV2\Script` `EnforcementMode`, `Win32_DeviceGuard`): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read (a node without Hyper-V: *"no Hyper-V: memory not needed for moves"*, ok) |
 | Drain | `Suspend-ClusterNode -Name '<node>' -Drain -Wait` - it moves **every** role of the node, the cluster's own groups (*Cluster Group*, *Available Storage*) too, and the ownership of the CSVs the node owns | `roles_on_node` - `MSCluster_ResourceGroup.OwnerNode`; the line names each role with its memory and where it would go - its next preferred owner that is Up, else *"the cluster picks between NODE1 and NODE3"*: *"would drain NODE2: VM1, 8 GB -> NODE3 (preferred owners: NODE2, NODE3); CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between NODE1 and NODE3"*; `csv_owner` - `MSCluster_ClusterSharedVolume` owned by the node (information); `drain_destination` - another node Up; `non_clustered_vms` - running VMs that are no cluster role: *"VM X (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)"*; `capacity` - [the VMs fit](#capacity) (server); `accepted_vms`, `accepted_roles` - [your OK](#needs-your-ok) (server); `after_drain` - a real run checks afterwards that the node owns no role. Each role's detail names its [kind](#role-types) |
-| Storage maintenance on (S2D) | `Get-StorageFaultDomain -Type StorageScaleUnit \| Where-Object FriendlyName -eq '<node>' \| Enable-StorageMaintenanceMode`, then wait up to 120 s until all its pool disks are In Maintenance Mode | the node's disks (`MSFT_PhysicalDisk` by storage node): *"would enable storage maintenance on scale unit NODE1: 6 disks"* |
+| Storage maintenance on (S2D) | make sure all the node's pool disks are In Maintenance Mode within 120 s: nothing is run when Windows put them there already (Windows Server 2019 and later do it on the drain), the end state is only waited for while Windows is moving them, else `Get-StorageFaultDomain -Type StorageScaleUnit \| Where-Object FriendlyName -eq '<node>' \| Enable-StorageMaintenanceMode` | the node's disks (`MSFT_PhysicalDisk` by storage node): *"would make sure all 6 disks of scale unit NODE1 are In Maintenance Mode ..."*; `expected_after_drain` - the checks of the real run after the drain, made on the state the drain is expected to leave (below): a virtual disk without redundancy (*Simple*) would be Incomplete - the pretend run stops here as the real run would |
 | Install | the approved updates pending on the node (what *Install updates* would hand it; no Defender signature update): *"would install 2 approved updates on NODE2: KB5050001, KB5050002"*; none but a restart pending: restart only; none and no restart pending: the node is [not touched](#nothing-to-do-not-touched); the installation itself never restarts | `restart_pending` (when nothing is to install and it was not read: stop) |
 | Restart | the node restarts once - only inside a run | `restart_preconditions` (checked again on the node right before): paused, owns no role, with S2D all its disks In Maintenance Mode |
-| Storage maintenance off (S2D) | `... \| Disable-StorageMaintenanceMode` | - |
+| Storage maintenance off (S2D) | `... \| Disable-StorageMaintenanceMode`; nothing is run when no disk of the node is in maintenance any more | - |
 | Resume | `Resume-ClusterNode -Name '<node>' -Failback NoFailBack` | - |
 | Wait until the cluster is healthy | wait up to 60 min until every node is Up and, with S2D, the storage repair finished (no storage job), every virtual disk is Healthy/OK and no disk is in maintenance; without S2D only every node Up (there is no repair) | `now_nodes_up`, `now_storage_jobs`, `now_virtual_disks`, `now_disks_maintenance` - the values **now** (a pretend run cannot wait for a restart that did not happen) |
 | Check the updates | after the restart: a Windows Update scan (from the source the node is configured for: WSUS or Windows Update) and the checks: the build (`CurrentBuildNumber`.`UBR`) was raised, every update the run installed is present, no approved update is still pending, no restart is pending. Each value *before -> after* in the log. A failed check stops the run before the next node: the roles are **not** moved back, the run shows the manual commands. A pretend run shows today's build and pending restart | `build_now` - the build now; `restart_pending_now`; `update_source` |
 | Move roles back (failback) | *"would move Available Storage, Cluster Group back to NODE2, where they ran before the run (also clears NODE3 for its turn)"*: every role the run drained from the node goes back to it - the cluster's own groups too, no role type left out (what `Resume-ClusterNode -Failback Immediate` does); a role that was not on the node is never moved. One command per role: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<node>' -MigrationType Live`, else `Move-ClusterGroup -Name '<role>' -Node '<node>'`. The *User Manager Group* is not listed by `Get-ClusterGroup` (Windows Server 2025), so it is moved by its Id with WMI: `MSCluster_ResourceGroup.MoveToNewNode(NodeName, TimeOut)` (`Invoke-CimMethod`, at most 120 s) | per role `role_state:<role>` - not Failed or Pending, and Online or in the state it had before the drain; `role_owner:<role>` - the node is a possible owner of every resource of the role (`MSCluster_ResourceToPossibleOwner`; unknown stops). A pretend run lists the roles the node owns now |
 | Roles to their first preferred owner | per role not on its first preferred owner, when that owner is Up: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<owner>' -MigrationType Live` (virtual machines), else `Move-ClusterGroup -Name '<role>' -Node '<owner>'` | cluster-wide, like a rebalance script; the last node's report is the one that counts |
+
+### S2D: the storage state after the drain
+
+Found on a lab cluster (2026-12-19): **Windows Server 2019 and later put a paused node's disks into storage maintenance
+by themselves** on `Suspend-ClusterNode -Drain`. One second after the drain the node's disks still read OK, a virtual
+disk is already *Warning/Degraded* and its repair job *Suspended*; seconds later the disks read *In Maintenance Mode*
+(Failover Cluster Manager: *In Maintenance*, Warning). On `Resume-ClusterNode` Windows takes them out of maintenance
+again. A check that wants every virtual disk Healthy right after the drain therefore stops every run.
+
+Rule (agent `ClusterStepRules.AfterDrain`, the same in the pretend run, the check before the click and the step): after
+**this run's own drain** of node N the storage may be degraded - **only because of N's disks**:
+
+| Check | Expected | Stops on |
+|---|---|---|
+| `after_drain_other_disks` | every disk of every other node Healthy/OK, none in maintenance, every other node's disks seen | another node's disk in maintenance, not Healthy, not OK (e.g. Lost Communication), a node without disks |
+| `after_drain_own_disks` | N's disks known, each OK, *Starting* or *In Maintenance Mode* (Healthy or Warning) | a disk of N Unhealthy, lost or in any other state |
+| `after_drain_virtual_disks` | each Healthy/OK, or Warning with *Degraded* / *In Service* (codes 3, 11) | Unhealthy, Incomplete, Detached, any other code, no codes |
+| `after_drain_pool` | Healthy or Warning, writable (the pool must be read) | Unhealthy, read-only, not read |
+| `after_drain_storage_jobs` | none, or *Suspended* (JobState 5: a repair waiting for N) | any running, failed or other job |
+
+*Storage maintenance on* then **makes sure** (idempotent): nothing is run when all N's disks are In Maintenance Mode
+already; while Windows is moving them (some *Starting Maintenance Mode*) the command is not run (no race) and the end
+state is waited for; else the command runs. A command that fails while Windows moves the disks the same way is not a
+failure - the end state decides (all N's disks In Maintenance Mode within the time limit, else the run stops). The
+restart checks the same rule (with all N's disks In Maintenance Mode). *Storage maintenance off* is idempotent the same
+way. The resume is not: Windows never resumes a paused node by itself, so a node found Up there was resumed by
+someone else - the run stops.
+
+After the restart the rule is strict again where it matters: *Wait until the cluster is healthy* needs every virtual disk
+Healthy/OK, no storage job and no disk in maintenance (the repair must finish). A repair *Suspended* is expected while a
+disk is still in maintenance and for **5 minutes** after (at most the stuck limit) - it then runs; still Suspended after
+that stops the run.
+
+The pretend run models this: for *Storage maintenance on* it checks the same rule on the cluster as the drain is expected
+to leave it (N Paused and drained, its roles elsewhere, all its disks In Maintenance Mode, every Healthy virtual disk
+Warning/Degraded - one without redundancy Incomplete -, the pool Warning, a repair Suspended) and says *would stop* where
+the real run could not go on.
 
 **S2D: when the repair runs.** *Storage maintenance on* puts the node's disks In Maintenance Mode: no repair starts while
 the node is away; the pool tracks what is written meanwhile. The repair (resync) starts with *Storage maintenance off*
@@ -583,6 +622,13 @@ result never comes, the run fails when the step's time is up, the node is left a
 commands of its last check - the step is not handed out again; a wait in the background is gone with it. *The server*:
 the deadlines of active runs move by the time it was away; an agent of run protocol 6 sends a result again while the
 server does not answer ([When the Octofleet server is away](#when-the-octofleet-server-is-away)) - taken up once.
+
+**What Windows does by itself (S2D, round 8).** The drain is the one event in a node's turn after which the storage is
+expected to be degraded (Windows Server 2019+ puts the paused node's disks into maintenance by itself): the checks of
+*storage maintenance on* and of the restart accept exactly that state and nothing else ([the rule](#s2d-the-storage-state-after-the-drain)).
+A step whose end state Windows reached already (maintenance on, maintenance off) is *done* without its command - the
+same transition as a step that ran (`running` (`execute`) -> result *done*), so a resume after a crash never runs it
+twice either. Windows does not resume a node by itself: a node Up at the resume stops the run.
 
 **Never a job twice.** A node gets one job per step: the job upkeep never puts a cluster run's job back to *pending*
 (other jobs it does when their agent did not start them in time); a result moves the run only while the run waits for

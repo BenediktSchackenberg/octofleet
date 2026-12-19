@@ -871,7 +871,7 @@
           },
           {
             "step": "maintenance_on",
-            "action": "would enable storage maintenance on scale unit S2N2: 6 disks, then wait up to 120 s until all are In Maintenance Mode",
+            "action": "would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s",
             "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode",
             "checks": [
               {
@@ -924,6 +924,30 @@
                   },
                   "expected": {
                     "c": "check.maintenance_wait.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "expected_after_drain",
+                "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
+                "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
+                "value": "5 checks would pass",
+                "expected": "every check passes",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.expected_after_drain.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "check.expected_after_drain.value",
+                    "a": {
+                      "count": "5"
+                    }
+                  },
+                  "expected": {
+                    "c": "check.expected_after_drain.expected",
                     "a": {}
                   }
                 }
@@ -1421,7 +1445,8 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: decision would_do - would drain S2N2: VM1 -> S2N3 (preferred owners: S2N2, S2N3) [Suspend-ClusterNode -Name 'S2N2' -Drain -Wait -ErrorAction Stop | Out-Null]; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would enable storage maintenance on scale unit S2N2: 6 disks, then wait up to 120 s until all are In Maintenance Mode [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision skip - would install no update on S2N2: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: decision would_do - would restart S2N2 - only inside a cluster run; the restart guard refuses every other restart; reason: the node would restart once",
@@ -1496,7 +1521,7 @@
         "steps": [
           {
             "step": "maintenance_on",
-            "action": "would enable storage maintenance on scale unit S2N2: 6 disks, then wait up to 120 s until all are In Maintenance Mode",
+            "action": "would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s",
             "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode -ErrorAction Stop",
             "checks": [
               {
@@ -1667,97 +1692,115 @@
                 }
               },
               {
-                "id": "virtual_disks",
-                "label": "Every virtual disk is Healthy and OK",
-                "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
-                "value": "1 of 1 Healthy/OK",
-                "expected": "all",
+                "id": "after_drain_other_disks",
+                "label": "Every disk of the other nodes is Healthy and OK, none in maintenance",
+                "reads": "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+                "value": "12 disks Healthy/OK",
+                "expected": "all Healthy/OK, none in maintenance",
                 "ok": true,
                 "t": {
                   "label": {
-                    "c": "rule.virtual_disks.label",
+                    "c": "rule.after_drain.other_disks.label",
                     "a": {}
                   },
                   "value": {
-                    "c": "rule.virtual_disks.value",
+                    "c": "rule.after_drain.other_disks.value",
                     "a": {
-                      "count": "1",
-                      "total": "1"
+                      "count": "12"
                     }
                   },
                   "expected": {
-                    "c": "rule.all",
+                    "c": "rule.after_drain.other_disks.expected",
                     "a": {}
                   }
                 }
               },
               {
-                "id": "storage_jobs",
-                "label": "No storage job is unfinished",
-                "reads": "MSFT_StorageJob.JobState",
-                "value": "none",
-                "expected": "none",
+                "id": "after_drain_own_disks",
+                "label": "The disks of S2N2 are OK or (going) In Maintenance Mode - nothing else",
+                "reads": "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+                "value": "0 of 6 In Maintenance Mode, 0 entering",
+                "expected": "known, no disk Unhealthy or lost",
                 "ok": true,
                 "t": {
                   "label": {
-                    "c": "rule.storage_jobs.label",
-                    "a": {}
-                  },
-                  "value": {
-                    "c": "value.none",
-                    "a": {}
-                  },
-                  "expected": {
-                    "c": "value.none",
-                    "a": {}
-                  }
-                }
-              },
-              {
-                "id": "other_scale_units",
-                "label": "No other scale unit is in storage maintenance",
-                "reads": "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
-                "value": "none",
-                "expected": "none",
-                "ok": true,
-                "t": {
-                  "label": {
-                    "c": "rule.other_scale_units.label",
-                    "a": {}
-                  },
-                  "value": {
-                    "c": "value.none",
-                    "a": {}
-                  },
-                  "expected": {
-                    "c": "value.none",
-                    "a": {}
-                  }
-                }
-              },
-              {
-                "id": "target_disks",
-                "label": "The disks of scale unit S2N2 are known, none in maintenance",
-                "reads": "MSFT_PhysicalDisk per MSFT_StorageNode",
-                "value": "0 of 6 In Maintenance Mode",
-                "expected": "0 of N, N > 0",
-                "ok": true,
-                "t": {
-                  "label": {
-                    "c": "rule.target_disks_free.label",
+                    "c": "rule.after_drain.own_disks.label",
                     "a": {
                       "node": "S2N2"
                     }
                   },
                   "value": {
-                    "c": "rule.in_maintenance",
+                    "c": "rule.after_drain.own_disks.value",
                     "a": {
                       "count": "0",
-                      "total": "6"
+                      "total": "6",
+                      "moving": "0"
                     }
                   },
                   "expected": {
-                    "c": "rule.target_disks_free.expected",
+                    "c": "rule.after_drain.own_disks.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "after_drain_virtual_disks",
+                "label": "Every virtual disk is Healthy/OK, or Degraded only because the node's disks are away",
+                "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
+                "value": "Volume1 Healthy/OK",
+                "expected": "Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.after_drain.virtual_disks.label",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.after_drain.virtual_disks.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "after_drain_pool",
+                "label": "The storage pool is not Unhealthy and not read-only",
+                "reads": "MSFT_StoragePool.HealthStatus (not primordial)",
+                "value": "pool Healthy",
+                "expected": "Healthy or Warning, writable",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.after_drain.pool.label",
+                    "a": {}
+                  },
+                  "reads": {
+                    "c": "check.pool.reads",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.after_drain.pool.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "after_drain_storage_jobs",
+                "label": "No storage job, or only repairs Suspended while the node's disks are away",
+                "reads": "MSFT_StorageJob.JobState",
+                "value": "none",
+                "expected": "none or Suspended (JobState 5)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.after_drain.storage_jobs.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "value.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.after_drain.storage_jobs.expected",
                     "a": {}
                   }
                 }
@@ -2229,13 +2272,14 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check target_state = Paused, drain Completed (expected Paused, drain completed; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check target_disks = 0 of 6 In Maintenance Mode (expected 0 of N, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_own_disks = 0 of 6 In Maintenance Mode, 0 entering (expected known, no disk Unhealthy or lost; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_pool = pool Healthy (expected Healthy or Warning, writable; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_storage_jobs = none (expected none or Suspended (JobState 5); reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would enable storage maintenance on scale unit S2N2: 6 disks, then wait up to 120 s until all are In Maintenance Mode [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode -ErrorAction Stop]; reason: every check passed",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode -ErrorAction Stop]; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision skip - would install no update on S2N2: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: decision would_do - would restart S2N2 - only inside a cluster run; the restart guard refuses every other restart; reason: the node would restart once",
@@ -2965,6 +3009,92 @@
                 }
               },
               {
+                "id": "after_drain_other_disks",
+                "label": "Every disk of the other nodes is Healthy and OK, none in maintenance",
+                "reads": "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+                "value": "12 disks Healthy/OK",
+                "expected": "all Healthy/OK, none in maintenance",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.after_drain.other_disks.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.after_drain.other_disks.value",
+                    "a": {
+                      "count": "12"
+                    }
+                  },
+                  "expected": {
+                    "c": "rule.after_drain.other_disks.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "after_drain_virtual_disks",
+                "label": "Every virtual disk is Healthy/OK, or Degraded only because the node's disks are away",
+                "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
+                "value": "Volume1 Healthy/OK",
+                "expected": "Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.after_drain.virtual_disks.label",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.after_drain.virtual_disks.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "after_drain_pool",
+                "label": "The storage pool is not Unhealthy and not read-only",
+                "reads": "MSFT_StoragePool.HealthStatus (not primordial)",
+                "value": "pool Healthy",
+                "expected": "Healthy or Warning, writable",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.after_drain.pool.label",
+                    "a": {}
+                  },
+                  "reads": {
+                    "c": "check.pool.reads",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.after_drain.pool.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "after_drain_storage_jobs",
+                "label": "No storage job, or only repairs Suspended while the node's disks are away",
+                "reads": "MSFT_StorageJob.JobState",
+                "value": "none",
+                "expected": "none or Suspended (JobState 5)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.after_drain.storage_jobs.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "value.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.after_drain.storage_jobs.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
                 "id": "restart_preconditions",
                 "label": "Checked again on the node right before the restart",
                 "reads": "MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus",
@@ -3336,6 +3466,10 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check target_state = Paused, drain Completed (expected Paused; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check target_disks = 6 of 6 In Maintenance Mode (expected all In Maintenance Mode; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_pool = pool Healthy (expected Healthy or Warning, writable; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_storage_jobs = none (expected none or Suspended (JobState 5); reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: decision would_do - would restart S2N2 - only inside a cluster run; the restart guard refuses every other restart; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision would_do - would disable storage maintenance on scale unit S2N2 [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode]; reason: after the node is back",
@@ -5823,7 +5957,7 @@
           },
           {
             "step": "maintenance_on",
-            "action": "would enable storage maintenance on scale unit S2N3: 6 disks, then wait up to 120 s until all are In Maintenance Mode",
+            "action": "would make sure all 6 disks of scale unit S2N3 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s",
             "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode",
             "checks": [
               {
@@ -5876,6 +6010,30 @@
                   },
                   "expected": {
                     "c": "check.maintenance_wait.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "expected_after_drain",
+                "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
+                "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
+                "value": "5 checks would pass",
+                "expected": "every check passes",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.expected_after_drain.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "check.expected_after_drain.value",
+                    "a": {
+                      "count": "5"
+                    }
+                  },
+                  "expected": {
+                    "c": "check.expected_after_drain.expected",
                     "a": {}
                   }
                 }
@@ -6373,7 +6531,8 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: decision would_do - would drain S2N3: VM3 -> S2N1 (preferred owners: S2N1, S2N3) [Suspend-ClusterNode -Name 'S2N3' -Drain -Wait -ErrorAction Stop | Out-Null]; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: decision would_do - would enable storage maintenance on scale unit S2N3: 6 disks, then wait up to 120 s until all are In Maintenance Mode [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N3 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) install: decision skip - would install no update on S2N3: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) restart: check restart_preconditions = checked before the restart (expected S2N3 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) restart: decision would_do - would restart S2N3 - only inside a cluster run; the restart guard refuses every other restart; reason: the node would restart once",
@@ -6991,97 +7150,115 @@
           }
         },
         {
-          "id": "virtual_disks",
-          "label": "Every virtual disk is Healthy and OK",
-          "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
-          "value": "1 of 1 Healthy/OK",
-          "expected": "all",
+          "id": "after_drain_other_disks",
+          "label": "Every disk of the other nodes is Healthy and OK, none in maintenance",
+          "reads": "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+          "value": "12 disks Healthy/OK",
+          "expected": "all Healthy/OK, none in maintenance",
           "ok": true,
           "t": {
             "label": {
-              "c": "rule.virtual_disks.label",
+              "c": "rule.after_drain.other_disks.label",
               "a": {}
             },
             "value": {
-              "c": "rule.virtual_disks.value",
+              "c": "rule.after_drain.other_disks.value",
               "a": {
-                "count": "1",
-                "total": "1"
+                "count": "12"
               }
             },
             "expected": {
-              "c": "rule.all",
+              "c": "rule.after_drain.other_disks.expected",
               "a": {}
             }
           }
         },
         {
-          "id": "storage_jobs",
-          "label": "No storage job is unfinished",
-          "reads": "MSFT_StorageJob.JobState",
-          "value": "none",
-          "expected": "none",
+          "id": "after_drain_own_disks",
+          "label": "The disks of S2N2 are OK or (going) In Maintenance Mode - nothing else",
+          "reads": "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+          "value": "0 of 6 In Maintenance Mode, 0 entering",
+          "expected": "known, no disk Unhealthy or lost",
           "ok": true,
           "t": {
             "label": {
-              "c": "rule.storage_jobs.label",
-              "a": {}
-            },
-            "value": {
-              "c": "value.none",
-              "a": {}
-            },
-            "expected": {
-              "c": "value.none",
-              "a": {}
-            }
-          }
-        },
-        {
-          "id": "other_scale_units",
-          "label": "No other scale unit is in storage maintenance",
-          "reads": "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
-          "value": "none",
-          "expected": "none",
-          "ok": true,
-          "t": {
-            "label": {
-              "c": "rule.other_scale_units.label",
-              "a": {}
-            },
-            "value": {
-              "c": "value.none",
-              "a": {}
-            },
-            "expected": {
-              "c": "value.none",
-              "a": {}
-            }
-          }
-        },
-        {
-          "id": "target_disks",
-          "label": "The disks of scale unit S2N2 are known, none in maintenance",
-          "reads": "MSFT_PhysicalDisk per MSFT_StorageNode",
-          "value": "0 of 6 In Maintenance Mode",
-          "expected": "0 of N, N > 0",
-          "ok": true,
-          "t": {
-            "label": {
-              "c": "rule.target_disks_free.label",
+              "c": "rule.after_drain.own_disks.label",
               "a": {
                 "node": "S2N2"
               }
             },
             "value": {
-              "c": "rule.in_maintenance",
+              "c": "rule.after_drain.own_disks.value",
               "a": {
                 "count": "0",
-                "total": "6"
+                "total": "6",
+                "moving": "0"
               }
             },
             "expected": {
-              "c": "rule.target_disks_free.expected",
+              "c": "rule.after_drain.own_disks.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "after_drain_virtual_disks",
+          "label": "Every virtual disk is Healthy/OK, or Degraded only because the node's disks are away",
+          "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
+          "value": "Volume1 Healthy/OK",
+          "expected": "Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.after_drain.virtual_disks.label",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.after_drain.virtual_disks.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "after_drain_pool",
+          "label": "The storage pool is not Unhealthy and not read-only",
+          "reads": "MSFT_StoragePool.HealthStatus (not primordial)",
+          "value": "pool Healthy",
+          "expected": "Healthy or Warning, writable",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.after_drain.pool.label",
+              "a": {}
+            },
+            "reads": {
+              "c": "check.pool.reads",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.after_drain.pool.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "after_drain_storage_jobs",
+          "label": "No storage job, or only repairs Suspended while the node's disks are away",
+          "reads": "MSFT_StorageJob.JobState",
+          "value": "none",
+          "expected": "none or Suspended (JobState 5)",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.after_drain.storage_jobs.label",
+              "a": {}
+            },
+            "value": {
+              "c": "value.none",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.after_drain.storage_jobs.expected",
               "a": {}
             }
           }
@@ -7174,10 +7351,11 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check target_state = Paused, drain Completed (expected Paused, drain completed; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check target_disks = 0 of 6 In Maintenance Mode (expected 0 of N, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_own_disks = 0 of 6 In Maintenance Mode, 0 entering (expected known, no disk Unhealthy or lost; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_pool = pool Healthy (expected Healthy or Warning, writable; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_storage_jobs = none (expected none or Suspended (JobState 5); reads MSFT_StorageJob.JobState) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): run [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode -ErrorAction Stop]",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): exit 0 in 50 ms",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): end state not yet: 0 of 6 In Maintenance Mode",
@@ -7406,6 +7584,92 @@
               "a": {}
             }
           }
+        },
+        {
+          "id": "after_drain_other_disks",
+          "label": "Every disk of the other nodes is Healthy and OK, none in maintenance",
+          "reads": "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+          "value": "12 disks Healthy/OK",
+          "expected": "all Healthy/OK, none in maintenance",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.after_drain.other_disks.label",
+              "a": {}
+            },
+            "value": {
+              "c": "rule.after_drain.other_disks.value",
+              "a": {
+                "count": "12"
+              }
+            },
+            "expected": {
+              "c": "rule.after_drain.other_disks.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "after_drain_virtual_disks",
+          "label": "Every virtual disk is Healthy/OK, or Degraded only because the node's disks are away",
+          "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
+          "value": "Volume1 Healthy/OK",
+          "expected": "Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.after_drain.virtual_disks.label",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.after_drain.virtual_disks.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "after_drain_pool",
+          "label": "The storage pool is not Unhealthy and not read-only",
+          "reads": "MSFT_StoragePool.HealthStatus (not primordial)",
+          "value": "pool Healthy",
+          "expected": "Healthy or Warning, writable",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.after_drain.pool.label",
+              "a": {}
+            },
+            "reads": {
+              "c": "check.pool.reads",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.after_drain.pool.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "after_drain_storage_jobs",
+          "label": "No storage job, or only repairs Suspended while the node's disks are away",
+          "reads": "MSFT_StorageJob.JobState",
+          "value": "none",
+          "expected": "none or Suspended (JobState 5)",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.after_drain.storage_jobs.label",
+              "a": {}
+            },
+            "value": {
+              "c": "value.none",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.after_drain.storage_jobs.expected",
+              "a": {}
+            }
+          }
         }
       ],
       "before": {
@@ -7495,6 +7759,10 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check target_state = Paused, drain Completed (expected Paused; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check target_disks = 6 of 6 In Maintenance Mode (expected all In Maintenance Mode; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check after_drain_pool = pool Healthy (expected Healthy or Warning, writable; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check after_drain_storage_jobs = none (expected none or Suspended (JobState 5); reads MSFT_StorageJob.JobState) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): restart with permit (paused True, roles 0, disks in maintenance 6 of 6)",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): done in 1 ms - restart initiated (in 30 s); the server waits for the node to come back"
       ],
@@ -8192,11 +8460,11 @@
         }
       ],
       "reads": [
-        "10:02:15 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - not counted: the minimum wait of 60 s is not over (0 s)",
-        "10:02:45 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - not counted: the minimum wait of 60 s is not over (30 s)",
-        "10:03:15 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - healthy read 1 of 3",
-        "10:03:45 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - healthy read 2 of 3",
-        "10:04:15 healthy: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - 3 reads in a row, 30 s apart"
+        "10:01:45 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - not counted: the minimum wait of 60 s is not over (0 s)",
+        "10:02:15 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - not counted: the minimum wait of 60 s is not over (30 s)",
+        "10:02:45 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - healthy read 1 of 3",
+        "10:03:15 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - healthy read 2 of 3",
+        "10:03:45 healthy: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - 3 reads in a row, 30 s apart"
       ],
       "doneValue": "every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - 3 reads in a row, 30 s apart",
       "before": {
@@ -8291,7 +8559,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:02:15",
+              "time": "10:01:45",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -8312,7 +8580,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:02:45",
+              "time": "10:02:15",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -8333,7 +8601,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:03:15",
+              "time": "10:02:45",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -8354,7 +8622,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:03:45",
+              "time": "10:03:15",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -8375,7 +8643,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:04:15",
+              "time": "10:03:45",
               "state": {
                 "c": "health.state.healthy",
                 "a": {}

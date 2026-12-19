@@ -94,8 +94,18 @@ Assert(pre.Action == $"would check the cluster before touching S2N2: {pre.Checks
     $"C2: the precheck line counts the checks ({pre.Action})");
 Assert(pre.Checks.All(c => c.Value.Length > 0 && c.Expected.Length > 0 && c.Reads.Length > 0), "C2: every check has its value, expectation and source");
 var mOn = Step(healthy, RunSteps.MaintenanceOn);
-Assert(mOn.Decision == RunDecisions.WouldDo && mOn.Action.Contains("scale unit S2N2: 6 disks") && mOn.Action.Contains("120 s"),
+Assert(mOn.Decision == RunDecisions.WouldDo && mOn.Action.Contains("all 6 disks of scale unit S2N2 are In Maintenance Mode") && mOn.Action.Contains("120 s"),
     "maintenance on: scale unit, 6 disks, the 120 s wait");
+// C8-13: the pretend run checks the state the drain is expected to leave with the real run's rules (AfterDrain)
+Assert(mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain) is { Ok: true } model && model.Value == "5 checks would pass",
+    $"C8-13: pretend - the checks after the drain pass on the modeled state (disks In Maintenance, virtual disks Degraded, repair Suspended): {mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain).Value}");
+var simple = ClusterRunPlanner.Evaluate(S2d(s => s with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1"), Vd("Scratch") with { Resiliency = "Simple" }) }), Req("S2N2"), "S2N2");
+Assert(simple.StopStep == RunSteps.MaintenanceOn && Step(simple, RunSteps.Precheck).Decision == RunDecisions.WouldDo
+    && simple.StopReason!.StartsWith("after the drain: Every virtual disk is Healthy/OK, or Degraded only because the node's disks are away")
+    && simple.StopReason.Contains("Scratch Unhealthy/Incomplete"),
+    $"C8-13: a virtual disk without redundancy (Simple): the pretend run stops at maintenance_on - a real drain would leave it Incomplete ({simple.StopReason})");
+var otherMaint = ClusterRunPlanner.Evaluate(S2d(s => s with { Pools = SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("S2D on S2DCLU", 0, "Healthy", new() { "OK" }, true, null, null)) }), Req("S2N2"), "S2N2");
+Assert(otherMaint.StopStep is RunSteps.Precheck or RunSteps.MaintenanceOn, $"C8-13: a read-only pool stops the pretend run ({otherMaint.StopStep})");
 Assert(mOn.Command!.Contains("Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode"), "maintenance on: the command");
 Assert(Step(healthy, RunSteps.MaintenanceOff).Command!.EndsWith("Disable-StorageMaintenanceMode"), "maintenance off: the command");
 Assert(Step(healthy, RunSteps.Resume).Command == "Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack", "resume without failback");

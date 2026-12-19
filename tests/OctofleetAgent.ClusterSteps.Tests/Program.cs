@@ -248,7 +248,7 @@ still.StartRepair(1000);
 var stillResult = Wait(still, wait3);
 Assert(stillResult.Result == StepResults.Failed && stillResult.Reason.StartsWith("the storage repair is stuck: job Repair0 at 40% has not moved for 20 min")
     && stillResult.Reads!.Count == 41, $"a repair at the same percent for 20 min: stuck, stops ({stillResult.Reads!.Count} reads)");
-foreach (var (state, name) in new[] { (5, "Suspended"), (8, "Terminated"), (9, "Killed"), (10, "Exception") })
+foreach (var (state, name) in new[] { (8, "Terminated"), (9, "Killed"), (10, "Exception") })
 {
     var bad = FakeCluster.ThreeNodeS2d();
     bad.StartRepair(10);
@@ -758,6 +758,150 @@ if (Environment.GetEnvironmentVariable("CRUN_WRITE_E2E") == "1")
     File.WriteAllText(e2eStepPath, e2eStepJson);
 Assert(File.Exists(e2eStepPath) && File.ReadAllText(e2eStepPath) == e2eStepJson,
     "C7-1: tests/e2e/specs/fixtures/cluster-step-texts.json is what the agent makes now (rerun with CRUN_WRITE_E2E=1)");
+
+// === C8-13 (lab 2026-12-19): Windows Server 2019+ puts a drained node's disks into storage maintenance by itself ===
+// Tonight's state, read 1 s after the drain of node 3 (invented names): node 3 Paused / drain Completed, its 4 disks still
+// OK (0 of 4 in maintenance), 1 of 2 virtual disks Warning/Degraded, the repair job Suspended, the pool Healthy; a few
+// seconds later Failover Cluster Manager showed its 4 disks In Maintenance (Warning).
+ClusterSnapshot Lab(int ownIn = 0, int ownEntering = 0, Action<List<StorageNodeDisks>>? disks = null, List<VirtualDiskItem>? vds = null,
+    List<StoragePoolItem>? pools = null, List<StorageJobItem>? jobs = null, bool poolsRead = true)
+{
+    PhysicalDiskItem D(string n, int i, int health, int code) => new($"{n}-Disk{i}", $"SN-{n}-{i}", health, health switch { 0 => "Healthy", 1 => "Warning", _ => "Unhealthy" },
+        new() { code switch { 2 => "OK", 0xD011 => "Starting Maintenance Mode", 0xD012 => "In Maintenance Mode", 13 => "Lost Communication", _ => code.ToString(System.Globalization.CultureInfo.InvariantCulture) } },
+        "Auto-Select", "SSD", code is 0xD011 or 0xD012 or 0xD013, StatusCodes: new() { code }, InMaintenance: code == 0xD012);
+    StorageNodeDisks G(string n, List<PhysicalDiskItem> list) => new(n, list.Count, list.Count(d => d.Health == 0), list.Count(d => d.Health == 1),
+        list.Count(d => d.Health == 2), 0, list.Count(d => d.Maintenance), list, list.Count(d => d.InMaintenance));
+    var own = Enumerable.Range(1, 4).Select(i => i <= ownIn ? D("LABN3", i, 1, 0xD012) : i <= ownIn + ownEntering ? D("LABN3", i, 1, 0xD011) : D("LABN3", i, 0, 2)).ToList();
+    var groups = new List<StorageNodeDisks>
+    {
+        G("LABN1", Enumerable.Range(1, 4).Select(i => D("LABN1", i, 0, 2)).ToList()),
+        G("LABN2", Enumerable.Range(1, 4).Select(i => D("LABN2", i, 0, 2)).ToList()),
+        G("LABN3", own),
+    };
+    disks?.Invoke(groups);
+    var states = new Dictionary<int, string> { [0] = "Up", [2] = "Paused" };
+    return new ClusterSnapshot(FakeCluster.S2dId, "LABCLU", true,
+        SnapshotPart<ClusterNodeItem>.Of(new ClusterNodeItem("LABN1", null, 0, "Up", 0, "Not initiated", null), new ClusterNodeItem("LABN2", null, 0, "Up", 0, "Not initiated", null),
+            new ClusterNodeItem("LABN3", null, 2, "Paused", 2, "Completed", null)),
+        SnapshotPart<ClusterRoleItem>.Of(
+            new ClusterRoleItem("Cluster Group", null, 1, "Cluster", true, 0, "Online", "LABN1", null, true, null, null, 2000, new(), new()),
+            new ClusterRoleItem("Available Storage", null, 2, "Available Storage", true, 1, "Offline", "LABN2", null, true, null, null, 2000, new(), new()),
+            new ClusterRoleItem("lab-vm-03", null, 111, "Virtual machine", false, 0, "Online", "LABN1", null, true, null, null, 2000, new(), new())),
+        SnapshotPart<VirtualDiskItem>.Of((vds ?? new()
+        {
+            new VirtualDiskItem("ClusterPerformanceHistory", 0, "Healthy", new() { "OK" }, "Mirror", null, null, new() { 2 }),
+            new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Degraded" }, "Mirror", null, null, new() { 3 }),
+        }).ToArray()),
+        poolsRead ? SnapshotPart<StoragePoolItem>.Of((pools ?? new() { new StoragePoolItem("Lab S2D", 0, "Healthy", new() { "OK" }, false, null, null) }).ToArray())
+            : SnapshotPart<StoragePoolItem>.Failed("timed out"),
+        SnapshotPart<StorageNodeDisks>.Of(groups.ToArray()),
+        SnapshotPart<StorageJobItem>.Of((jobs ?? new() { new StorageJobItem("LabVol1-Repair", 5, "Suspended", false, 0, null, null) }).ToArray()));
+}
+List<RunCheck> LabPre(ClusterSnapshot snap, string step = RunSteps.MaintenanceOn) => ClusterStepRules.Preconditions(step, snap, "LABN3", FakeCluster.S2dId, "LABN3");
+string LabFailed(List<RunCheck> checks) => string.Join(", ", checks.Where(c => c.Ok == false).Select(c => c.Id));
+var labNow = LabPre(Lab());
+Assert(LabFailed(labNow) == "" && labNow.Any(c => c.Id == "after_drain_virtual_disks" && c.Ok == true) && labNow.All(c => c.Id != "virtual_disks"),
+    $"C8-13: tonight's state 1 s after the drain (0 of 4 in maintenance, 1 of 2 virtual disks Degraded, repair Suspended): maintenance_on goes on ({LabFailed(labNow)})");
+var labFcm = Lab(ownIn: 4);
+Assert(LabFailed(LabPre(labFcm)) == "" && ClusterStepRules.AlreadyThere(RunSteps.MaintenanceOn, labFcm, "LABN3")?.En
+        == "all 4 disks of LABN3 are In Maintenance Mode already (Windows does it when a node is paused): nothing to run",
+    "C8-13: tonight's state seconds later (4 of 4 In Maintenance, Warning): maintenance_on goes on, nothing to run (Windows did it)");
+var labMoving = Lab(ownEntering: 4);
+Assert(LabFailed(LabPre(labMoving)) == "" && ClusterStepRules.WindowsMoving(RunSteps.MaintenanceOn, labMoving, "LABN3")
+        && ClusterStepRules.AlreadyThere(RunSteps.MaintenanceOn, labMoving, "LABN3") == null,
+    "C8-13: Windows on its way (4 disks Starting Maintenance Mode): goes on, the command is not raced, the end state is waited for");
+Assert(LabFailed(LabPre(Lab(ownIn: 4), RunSteps.Restart)) == "", "C8-13: the restart's checks pass on tonight's state with all 4 disks In Maintenance");
+// a second cause: stop
+foreach (var (what, snap, id) in new (string, ClusterSnapshot, string)[]
+{
+    ("a disk of another node in maintenance", Lab(disks: g => g[0] = g[0] with { Maintenance = 1, InMaintenanceCount = 1,
+        Disks = g[0].Disks.Select((d, i) => i == 0 ? d with { StatusCodes = new() { 0xD012 }, Maintenance = true, InMaintenance = true, Health = 1 } : d).ToList(), Healthy = 3, Warning = 1 }), "after_drain_other_disks"),
+    ("a disk of another node Lost Communication", Lab(disks: g => g[1] = g[1] with { Disks = g[1].Disks.Select((d, i) => i == 2 ? d with { StatusCodes = new() { 13 }, OperationalStatus = new() { "Lost Communication" } } : d).ToList() }), "after_drain_other_disks"),
+    ("a disk of another node Unhealthy", Lab(disks: g => g[1] = g[1] with { Healthy = 3, Unhealthy = 1, Disks = g[1].Disks.Select((d, i) => i == 2 ? d with { Health = 2, HealthName = "Unhealthy" } : d).ToList() }), "after_drain_other_disks"),
+    ("another node's disks missing", Lab(disks: g => g.RemoveAt(0)), "after_drain_other_disks"),
+    ("a disk of the node itself Lost Communication", Lab(disks: g => g[2] = g[2] with { Disks = g[2].Disks.Select((d, i) => i == 0 ? d with { StatusCodes = new() { 13 } } : d).ToList() }), "after_drain_own_disks"),
+    ("a virtual disk Incomplete", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Incomplete" }, "Mirror", null, null, new() { StatusCode.Incomplete }) }), "after_drain_virtual_disks"),
+    ("a virtual disk Unhealthy", Lab(vds: new() { new VirtualDiskItem("LabVol1", 2, "Unhealthy", new() { "Degraded" }, "Mirror", null, null, new() { 3 }) }), "after_drain_virtual_disks"),
+    ("a virtual disk Detached", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Detached" }, "Mirror", null, null, new() { StatusCode.Detached }) }), "after_drain_virtual_disks"),
+    ("a virtual disk without codes and not OK", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Degraded" }, "Mirror", null, null, null) }), "after_drain_virtual_disks"),
+    ("the pool Unhealthy", Lab(pools: new() { new StoragePoolItem("Lab S2D", 2, "Unhealthy", new() { "Degraded" }, false, null, null) }), "after_drain_pool"),
+    ("the pool read-only", Lab(pools: new() { new StoragePoolItem("Lab S2D", 1, "Warning", new() { "Degraded" }, true, null, null) }), "after_drain_pool"),
+    ("the pool not read", Lab(poolsRead: false), "parts_read"),
+    ("a repair Running right after the drain", Lab(jobs: new() { new StorageJobItem("LabVol1-Repair", 4, "Running", true, 10, null, null) }), "after_drain_storage_jobs"),
+    ("a storage job Exception", Lab(jobs: new() { new StorageJobItem("LabVol1-Repair", 10, "Exception", false, 10, null, null) }), "after_drain_storage_jobs"),
+})
+{
+    var checks = LabPre(snap);
+    Assert(checks.FirstOrDefault(c => c.Ok == false)?.Id == id, $"C8-13: {what} after the drain: maintenance_on refused at {id} ({LabFailed(checks)})");
+    if (id != "after_drain_own_disks")
+        Assert(LabPre(snap with { Disks = SnapshotPart<StorageNodeDisks>.Of(snap.Disks!.Items!.Select(g => g.Name == "LABN3"
+            ? g with { Maintenance = 4, InMaintenanceCount = 4, Disks = g.Disks.Select(d => d with { StatusCodes = new() { 0xD012 }, Maintenance = true, InMaintenance = true, Health = 1 }).ToList() }
+            : g).ToArray()) }, RunSteps.Restart).Any(c => c.Ok == false), $"C8-13: {what}: the restart is refused too");
+}
+// the same snapshot decides the same in the fresh pretend before the click and in the agent's step (parity)
+foreach (var snap in new[] { Lab(), Lab(jobs: new() { new StorageJobItem("LabVol1-Repair", 4, "Running", true, 10, null, null) }) })
+{
+    var freshLab = ClusterRunPlanner.Evaluate(snap, new PretendRequest("run-8", "LABN3", FakeCluster.S2dId, 1, 3, false, 120, 60, RunSteps.MaintenanceOn), "LABN3");
+    var labClock = clock;
+    var agent = Seen(new ClusterStepExecutor(new FixedReader(new ClusterReadResult(snap, "LABN3", null, 1, 1)), new FakeCluster(), _ => null,
+            (pause, _) => labClock += pause, () => labClock, (_, _) => { })
+        .Run(Payload("LABN3", RunSteps.MaintenanceOn, timeout: 120), "0.12.3.0", CancellationToken.None));
+    Assert((freshLab.StopStep == RunSteps.MaintenanceOn) == (agent.Result == StepResults.Refused) && freshLab.Steps[0].Checks.All(c => c.Id != ClusterRunPlanner.ExpectedAfterDrain),
+        $"C8-13: pretend before the click and the agent decide alike ({freshLab.StopStep ?? "goes on"} / {agent.Result})");
+}
+
+// the whole node turn on a Windows Server 2019+ fake: the drain puts the disks into maintenance by itself
+foreach (var (reads, failsWhileMoving) in new[] { (4, false), (4, true), (2, false) })
+{
+    var win = FakeCluster.ThreeNodeS2d();
+    win.PauseMaintenance = true;
+    win.MaintenanceReads = reads;
+    win.EnableFailsWhileMoving = failsWhileMoving;
+    win.JobsFinishAfterReads = 3;
+    var label = $"C8-13 (Windows 2019+, disks in maintenance after {reads} reads{(failsWhileMoving ? ", Enable fails while Windows moves them" : "")})";
+    var wd = RunStep(win, "S2N2", RunSteps.Drain);
+    var wm = RunStep(win, "S2N2", RunSteps.MaintenanceOn);
+    var enableRuns = win.Commands.Count(c => c.Contains("Enable-StorageMaintenanceMode"));
+    Assert(wd.Result == StepResults.Done && wm.Result == StepResults.Done && (wm.DoneValue!.Contains("6 of 6") || wm.Reason.StartsWith("all 6 disks of S2N2 are In Maintenance Mode already")),
+        $"{label}: maintenance_on done ({wm.Result}: {wm.Reason})");
+    Assert(reads == 2 ? enableRuns == 0 && wm.Command == null : enableRuns == 1,
+        $"{label}: Enable-StorageMaintenanceMode run {enableRuns} time(s) - only when Windows had not done it");
+    if (failsWhileMoving)
+        Assert(logs.Any(l => l.Contains("the command failed (exit 1), but Windows is moving the disks of S2N2 the same way by itself")),
+            $"{label}: a failed Enable while Windows moves the disks: the end state decides, logged");
+    var wr = RunStep(win, "S2N2", RunSteps.Restart);
+    var wo = RunStep(win, "S2N2", RunSteps.MaintenanceOff);
+    var wu = RunStep(win, "S2N2", RunSteps.Resume);
+    var wh = RunStep(win, "S2N2", RunSteps.WaitHealthy, healthWait: noMin);
+    var wf = RunStep(win, "S2N2", RunSteps.Failback, roles: wd.Drained);
+    Assert(new[] { wr, wo, wu, wh, wf }.All(x => x.Result == StepResults.Done), $"{label}: restart, maintenance off, resume, wait, failback all done " +
+        string.Join(", ", new[] { wr, wo, wu, wh, wf }.Select(x => $"{x.Step} {x.Result} {x.Reason}")));
+}
+// idempotent: maintenance off with no disk in maintenance any more - nothing to run; a node Up at resume - refused
+var idem = FakeCluster.ThreeNodeS2d();
+idem.Node("S2N2").State = 2;
+var idemOff = RunStep(idem, "S2N2", RunSteps.MaintenanceOff);
+Assert(idemOff.Result == StepResults.Done && idemOff.Command == null && idem.Commands.Count == 0 && idemOff.Reason == "no disk of S2N2 is in maintenance any more: nothing to run",
+    "C8-13: maintenance off when Windows left maintenance already: done, nothing run");
+idem.Node("S2N2").State = 0;
+var idemResume = RunStep(idem, "S2N2", RunSteps.Resume);
+Assert(idemResume.Result == StepResults.Refused && idem.Commands.Count == 0,
+    "C8-13: resume of a node that is Up already: refused (Windows never resumes by itself - someone else did), nothing run");
+// wait_healthy: a repair Suspended while the node's disks are in maintenance, then running - waited for, never a failure
+var susp = FakeCluster.ThreeNodeS2d();
+susp.StartRepair(8);
+susp.JobState = 5;
+susp.Node("S2N2").Maintenance = 6;
+susp.OnRead = (n, c) => { if (n == 3) c.Node("S2N2").Maintenance = 0; if (n == 5) c.JobState = 4; };
+var suspResult = Wait(susp, noMin);
+Assert(suspResult.Result == StepResults.Done && suspResult.Reads!.Any(l => l.Contains("Repair0 Suspended")),
+    $"C8-13: a repair Suspended (disks in maintenance, then for 2 reads after) then running: waited for, done ({suspResult.Result}: {suspResult.Reason})");
+var suspStuck = FakeCluster.ThreeNodeS2d();
+suspStuck.StartRepair(1000);
+suspStuck.JobState = 5;
+var suspStuckResult = Wait(suspStuck, noMin);
+Assert(suspStuckResult.Result == StepResults.Failed && suspStuckResult.Reason.StartsWith("the storage repair does not go on: job Repair0 is still Suspended 5 min after no disk is in maintenance any more")
+    && suspStuckResult.Reads!.Count == 11, $"C8-13: a repair still Suspended 5 min after maintenance ended: stops ({suspStuckResult.Reads!.Count} reads, {suspStuckResult.Reason})");
 
 // C7-1: every text of every step result is coded and renders back to exactly its English (the run page shows it in the
 // reader's language only then); a text left uncoded is a name, a value or a command - no English words

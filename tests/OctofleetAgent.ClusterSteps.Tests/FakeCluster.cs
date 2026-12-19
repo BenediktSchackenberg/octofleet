@@ -12,7 +12,7 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     public const string S2dId = "6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f";
     public const string FsId = "7a2d3b20-2222-4c3c-8d4e-1b2c3d4e5f60";
 
-    public sealed class N { public string Name = ""; public int State; public int Drain; public int Disks = 6; public int Maintenance; }
+    public sealed class N { public string Name = ""; public int State; public int Drain; public int Disks = 6; public int Maintenance; public int Entering; }
     public sealed class R
     {
         public string Name = ""; public string Owner = ""; public List<string>? Preferred; public int Type = 111; public bool Core; public bool Stuck;
@@ -40,6 +40,14 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     public int FailedDiskCode = 2;
     public List<int>? VirtualDiskCodes;
     public Action<int, FakeCluster>? OnRead;   // a sequence: what changes at the n-th read
+    // C8-13, Windows Server 2019+: a drain (Suspend-ClusterNode) puts the node's disks into storage maintenance by itself
+    // (after MaintenanceReads reads; DegradedAtOnce: the virtual disk Degraded and a repair Suspended at once), and
+    // maintenance off lets the Suspended repair run again
+    public bool PauseMaintenance;
+    public bool VirtualDiskDegraded;  // Volume1 Warning/Degraded without a job
+    public int PoolHealth;            // 0 Healthy, 1 Warning, 2 Unhealthy
+    public bool EnableFailsWhileMoving;   // Enable-StorageMaintenanceMode fails when Windows is moving the disks itself
+    public List<(string Name, int Health, int Code)>? VirtualDisks2;   // a second virtual disk
     public string Local = "S2N2";
     public bool ReadFails;
     public readonly List<string> Commands = new();
@@ -92,7 +100,10 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
         {
             var n = Node(_maintenanceNode);
             n.Maintenance = MaintenanceStuck ? n.Disks - 1 : n.Disks;
+            n.Entering = 0;
         }
+        else if (_pendingMaintenanceOn == 1 && _maintenanceNode != null)
+            Node(_maintenanceNode).Entering = Node(_maintenanceNode).Disks;   // the read before: every disk Starting Maintenance Mode
         if (_jobsLeft > 0 && --_jobsLeft == 0)
             StorageJobs = 0;
         var states = new Dictionary<int, string> { [0] = "Up", [1] = "Down", [2] = "Paused", [3] = "Joining" };
@@ -103,12 +114,16 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
                 r.Core, r.State, ClusterInventory.GroupStates.GetValueOrDefault(r.State, "Unknown"), r.Owner, r.Preferred?.ToList(), true, null, null, 2000, new(),
                 new() { new ClusterResourceItem($"{r.Name} resource", r.Type == 111 ? "Virtual Machine" : "Generic", 2, "Online")
                     { PossibleOwners = r.PossibleOwners ?? Nodes.Select(n => n.Name).ToList() } })).ToArray()),
-            S2d == true ? SnapshotPart<VirtualDiskItem>.Of(new VirtualDiskItem("Volume1", StorageJobs > 0 ? 1 : 0, StorageJobs > 0 ? "Warning" : "Healthy",
-                new() { StorageJobs > 0 ? "Degraded" : "OK" }, "Mirror", null, null, VirtualDiskCodes ?? new() { StorageJobs > 0 ? 3 : StatusCode.Ok })) : null,
-            S2d == true ? SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("pool", 0, "Healthy", new() { "OK" }, false, null, null)) : null,
-            S2d == true ? SnapshotPart<StorageNodeDisks>.Of(Nodes.Select(n => new StorageNodeDisks(n.Name, n.Disks, n.Disks - n.Maintenance, n.Maintenance, 0, 0, n.Maintenance,
+            S2d == true ? SnapshotPart<VirtualDiskItem>.Of(new[] { new VirtualDiskItem("Volume1", StorageJobs > 0 || VirtualDiskDegraded ? 1 : 0, StorageJobs > 0 || VirtualDiskDegraded ? "Warning" : "Healthy",
+                new() { StorageJobs > 0 || VirtualDiskDegraded ? "Degraded" : "OK" }, "Mirror", null, null, VirtualDiskCodes ?? new() { StorageJobs > 0 || VirtualDiskDegraded ? 3 : StatusCode.Ok }) }
+                .Concat((VirtualDisks2 ?? new()).Select(v => new VirtualDiskItem(v.Name, v.Health, v.Health switch { 0 => "Healthy", 1 => "Warning", _ => "Unhealthy" },
+                    new() { v.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) }, "Mirror", null, null, new() { v.Code }))).ToArray()) : null,
+            S2d == true ? SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("pool", PoolHealth, PoolHealth switch { 0 => "Healthy", 1 => "Warning", _ => "Unhealthy" },
+                new() { "OK" }, false, null, null)) : null,
+            S2d == true ? SnapshotPart<StorageNodeDisks>.Of(Nodes.Select(n => new StorageNodeDisks(n.Name, n.Disks, n.Disks - Math.Max(n.Maintenance, n.Entering),
+                Math.Max(n.Maintenance, n.Entering), 0, 0, Math.Max(n.Maintenance, n.Entering),
                 n.Name == FailedDiskNode ? new() { new PhysicalDiskItem($"{n.Name}-Disk3", "SN-0003", FailedDiskHealth, FailedDiskHealth == 2 ? "Unhealthy" : "Healthy",
-                    new() { "-" }, "Auto-Select", "SSD", false, StatusCodes: new() { FailedDiskCode }) } : new())).ToArray()) : null,
+                    new() { "-" }, "Auto-Select", "SSD", false, StatusCodes: new() { FailedDiskCode }) } : new(), n.Maintenance)).ToArray()) : null,
             S2d == true ? SnapshotPart<StorageJobItem>.Of(Enumerable.Range(0, StorageJobs).Select(i => new StorageJobItem($"Repair{i}", JobState,
                 ClusterInventory.JobStates.GetValueOrDefault(JobState, "?"), JobState is 3 or 4, JobPercent?.Invoke(Reads) ?? 40, null, null)).ToArray()) : null);
         return new ClusterReadResult(snapshot, Local, null, 640, 20, "2026-12-17T08:00:00Z");
@@ -133,15 +148,33 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
                              ?? Nodes.First(n => n.Name != node.Name && n.State == 0).Name;
             if (Roles.Any(r => r.Owner == node.Name && r.Stuck && !r.Core))
                 node.Drain = 3;
+            if (PauseMaintenance && S2d == true)
+            {
+                // Windows Server 2019+: the paused node's disks go into maintenance by themselves, the virtual disk is
+                // Degraded at once and its repair waits Suspended
+                _maintenanceNode = node.Name;
+                _pendingMaintenanceOn = MaintenanceReads;
+                VirtualDiskDegraded = true;
+                StorageJobs = 1;
+                JobState = 5;
+            }
         }
         else if (command.Contains("Enable-StorageMaintenanceMode"))
         {
+            if (EnableFailsWhileMoving && _pendingMaintenanceOn > 0)
+                return new ActionResult(1, "", "Enable-StorageMaintenanceMode : The operation is not possible in the current state", 30);
             _maintenanceNode = command.Split("-eq '")[1].Split('\'')[0];
             _pendingMaintenanceOn = MaintenanceReads;
         }
         else if (command.Contains("Disable-StorageMaintenanceMode"))
         {
             Node(command.Split("-eq '")[1].Split('\'')[0]).Maintenance = 0;
+            if (PauseMaintenance)
+            {
+                // the Suspended repair runs again; the virtual disk stays Degraded while it runs
+                VirtualDiskDegraded = false;
+                JobState = 4;
+            }
             if (JobsFinishAfterReads > 0)
             {
                 StorageJobs = 1;

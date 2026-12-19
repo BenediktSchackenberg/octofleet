@@ -49,10 +49,11 @@ public static class ClusterStepRules
             checks.Add(RunCheck.Of("cluster_id", Tx.Of("check.cluster_id.label", "The node is in the cluster of the run"), "MSCluster_Cluster.Id", s.Id ?? "-", clusterId,
                 Guid.TryParse(s.Id?.Trim('{', '}'), out var a) && Guid.TryParse(clusterId.Trim('{', '}'), out var b) && a == b));
         var parts = new List<(string Name, bool Ok)> { ("nodes", s.Nodes.Ok), ("roles", s.Roles.Ok) };
-        if (s.S2d == true && step != RunSteps.Restart)
+        if (s.S2d == true)
             parts.AddRange(new[] { ("virtualDisks", s.VirtualDisks?.Ok == true), ("disks", s.Disks?.Ok == true), ("jobs", s.Jobs?.Ok == true) });
-        if (s.S2d == true && step == RunSteps.Restart)
-            parts.Add(("disks", s.Disks?.Ok == true));
+        // C8-13: after the drain the pool may read Warning (its disks in maintenance) - never Unhealthy, never unknown
+        if (s.S2d == true && step is RunSteps.MaintenanceOn or RunSteps.Restart)
+            parts.Add(("pools", s.Pools?.Ok == true));
         var unread = parts.Where(p => !p.Ok).Select(p => p.Name).ToList();
         checks.Add(RunCheck.Of("parts_read", Tx.Of("check.parts_read.label", "Everything the checks need was read"),
             Tx.Of("check.parts_read.reads", "root/MSCluster and (S2D) root/Microsoft/Windows/Storage"),
@@ -110,14 +111,20 @@ public static class ClusterStepRules
             case RunSteps.MaintenanceOn:
                 checks.Add(State(Tx.Of("rule.state.paused_drained", "Paused, drain completed"), target.State == ClusterRunPlanner.NodePaused && target.Drain == DrainCompleted));
                 checks.Add(NoRoles());
+                // C8-13: right after this run's drain - Windows Server 2019+ puts a paused node's disks into storage
+                // maintenance by itself, so its virtual disks are degraded now: expected, but only for that reason
                 if (s.S2d == true)
-                    StorageHealthy(s, node, checks, ownDisksFree: true);
+                    AfterDrain(s, node, checks);
                 break;
             case RunSteps.Restart:
                 checks.Add(State(Tx.Of("rule.state.paused", "Paused"), target.State == ClusterRunPlanner.NodePaused));
                 checks.Add(NoRoles());
                 if (s.S2d == true)
+                {
                     checks.Add(OwnDisks(Tx.Of("rule.disks.all_in", "all In Maintenance Mode"), d => d.InMaintenance == d.Total));
+                    // the node's copies are away: every other copy must be there before it goes down
+                    AfterDrain(s, node, checks, ownDisks: false);
+                }
                 break;
             case RunSteps.MaintenanceOff:
                 checks.Add(State(Tx.Of("rule.state.paused_back", "Paused (back after the restart)"), target.State == ClusterRunPlanner.NodePaused));
@@ -158,6 +165,181 @@ public static class ClusterStepRules
     /// <summary>"3 of 6 In Maintenance Mode"</summary>
     public static Tx InMaintenance(int count, int total) =>
         Tx.Of("rule.in_maintenance", "{count} of {total} In Maintenance Mode", ("count", count), ("total", total));
+
+    /// <summary>The OperationalStatus codes a virtual disk may have while one node's disks are in maintenance: OK,
+    /// Degraded (3) and In Service (11, repairing) - never Incomplete or Detached (data not available) or anything else</summary>
+    private static readonly int[] DegradedCodes = { StatusCode.Ok, 3, 11 };
+    /// <summary>The codes a disk of the drained node may have: OK, Starting Maintenance Mode, In Maintenance Mode</summary>
+    private static readonly int[] OwnDiskCodes = { StatusCode.Ok, StatusCode.StartingMaintenance, StatusCode.InMaintenance };
+    /// <summary>MSFT_StorageJob.JobState Suspended: a repair that waits while a node's disks are in maintenance</summary>
+    public const int JobSuspended = 5;
+
+    /// <summary>
+    /// C8-13 - the storage state right after this run drained the node (and while it is down): Windows Server 2019 and
+    /// later put a paused node's disks into storage maintenance on Suspend-ClusterNode -Drain by themselves, so a virtual
+    /// disk is Degraded and its repair job Suspended right after every drain. Expected - but only because of this node's
+    /// disks: every other node's disk Healthy/OK and not in maintenance, the node's own disks OK or (going) In
+    /// Maintenance Mode and nothing else, every virtual disk Healthy/OK or Degraded/In Service (never Unhealthy,
+    /// Incomplete, Detached), the pool not Unhealthy and not read-only, no storage job other than a Suspended one.
+    /// Anything else is a second cause: the step is refused. Decided by codes, never by names.
+    /// </summary>
+    public static void AfterDrain(ClusterSnapshot s, string node, List<RunCheck> checks, bool ownDisks = true)
+    {
+        if (s.Disks?.Ok == true)
+        {
+            var groups = s.Disks.Items!;
+            var others = groups.Where(g => !ClusterRunPlanner.Same(g.Name, node)).ToList();
+            var bad = new List<Tx>();
+            foreach (var g in others)
+            {
+                var name = g.Name != null ? (Tx)g.Name : Tx.Of("value.node_unknown", "node unknown");
+                if (g.Maintenance > 0)
+                    bad.Add(Tx.Of("rule.after_drain.other_in_maintenance", "{node}: {count} of {total} in maintenance", ("node", name), ("count", g.Maintenance), ("total", g.Total)));
+                var listed = g.Disks.Where(d => !d.Ok && !d.Maintenance).Select(d => $"{d.Name} {d.HealthName}/{string.Join("+", d.OperationalStatus)}").ToList();
+                if (listed.Count > 0)
+                    bad.Add(Tx.Of("rule.after_drain.other_not_ok", "{node}: {disks}", ("node", name), ("disks", string.Join(", ", listed))));
+                else if (g.Healthy + g.Maintenance < g.Total || g.Unhealthy > 0 || g.UnknownHealth > 0)
+                    bad.Add(Tx.Of("rule.after_drain.other_not_healthy", "{node}: {count} of {total} not Healthy", ("node", name),
+                        ("count", g.Total - g.Healthy), ("total", g.Total)));
+            }
+            // a node whose disks are not seen at all is a second cause too (its disks lost, or not read)
+            if (s.Nodes.Ok)
+                foreach (var n in s.Nodes.Items!.Where(n => !ClusterRunPlanner.Same(n.Name, node)
+                             && !others.Any(g => ClusterRunPlanner.Same(g.Name, n.Name) && g.Total > 0)))
+                    bad.Add(Tx.Of("rule.after_drain.other_missing", "{node}: no disk seen", ("node", n.Name)));
+            var disks = others.Sum(g => g.Total);
+            checks.Add(RunCheck.Of("after_drain_other_disks",
+                Tx.Of("rule.after_drain.other_disks.label", "Every disk of the other nodes is Healthy and OK, none in maintenance"),
+                "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+                bad.Count > 0 ? Tx.Join("; ", bad) : Tx.Plural("rule.after_drain.other_disks.value", disks, "{count} disk Healthy/OK", "{count} disks Healthy/OK"),
+                Tx.Of("rule.after_drain.other_disks.expected", "all Healthy/OK, none in maintenance"),
+                bad.Count == 0 && disks > 0));
+            if (ownDisks)
+            {
+                var own = groups.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node));
+                var wrong = own?.Disks.Where(d => !(d.Health is 0 or 1) || !(d.StatusCodes != null
+                        ? d.StatusCodes.Count > 0 && d.StatusCodes.All(c => OwnDiskCodes.Contains(c))
+                        : d.Ok || d.InMaintenance))
+                    .Select(d => $"{d.Name} {d.HealthName}/{string.Join("+", d.OperationalStatus)}").ToList() ?? new();
+                checks.Add(RunCheck.Of("after_drain_own_disks",
+                    Tx.Of("rule.after_drain.own_disks.label", "The disks of {node} are OK or (going) In Maintenance Mode - nothing else", ("node", node)),
+                    "MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode",
+                    own == null ? Tx.Of("value.unknown", "unknown")
+                        : wrong.Count > 0 ? (Tx)string.Join(", ", wrong)
+                        : Tx.Of("rule.after_drain.own_disks.value", "{count} of {total} In Maintenance Mode, {moving} entering",
+                            ("count", own.InMaintenance), ("total", own.Total), ("moving", own.Maintenance - own.InMaintenance)),
+                    Tx.Of("rule.after_drain.own_disks.expected", "known, no disk Unhealthy or lost"),
+                    own != null && own.Total > 0 && wrong.Count == 0 && own.Unhealthy == 0 && own.UnknownHealth == 0));
+            }
+        }
+        if (s.VirtualDisks?.Ok == true)
+        {
+            var vds = s.VirtualDisks.Items!;
+            bool Fine(VirtualDiskItem v) => v.Ok || (v.Health is 0 or 1 && v.StatusCodes is { Count: > 0 } codes && codes.All(c => DegradedCodes.Contains(c)));
+            checks.Add(RunCheck.Of("after_drain_virtual_disks",
+                Tx.Of("rule.after_drain.virtual_disks.label", "Every virtual disk is Healthy/OK, or Degraded only because the node's disks are away"),
+                "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
+                vds.Count == 0 ? Tx.Of("check.virtual_disks.none", "no virtual disk")
+                    : string.Join(", ", vds.Select(v => $"{v.Name} {v.HealthName}/{string.Join("+", v.OperationalStatus)}")),
+                Tx.Of("rule.after_drain.virtual_disks.expected", "Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached"),
+                vds.All(Fine)));
+        }
+        if (s.Pools?.Ok == true)
+        {
+            var pools = s.Pools.Items!;
+            checks.Add(RunCheck.Of("after_drain_pool", Tx.Of("rule.after_drain.pool.label", "The storage pool is not Unhealthy and not read-only"),
+                Tx.Of("check.pool.reads", "MSFT_StoragePool.HealthStatus (not primordial)"),
+                pools.Count == 0 ? Tx.Of("check.pool.none", "no pool")
+                    : string.Join(", ", pools.Select(p => $"{p.Name} {p.HealthName}" + (p.ReadOnly == true ? " read-only" : ""))),
+                Tx.Of("rule.after_drain.pool.expected", "Healthy or Warning, writable"),
+                pools.Count > 0 && pools.All(p => p.Health is 0 or 1 && p.ReadOnly != true)));
+        }
+        if (s.Jobs?.Ok == true)
+        {
+            var jobs = s.Jobs.Items!;
+            checks.Add(RunCheck.Of("after_drain_storage_jobs",
+                Tx.Of("rule.after_drain.storage_jobs.label", "No storage job, or only repairs Suspended while the node's disks are away"),
+                "MSFT_StorageJob.JobState",
+                jobs.Count == 0 ? ClusterRunPlanner.None : string.Join(", ", jobs.Select(j => $"{j.Name} {j.StateName}")),
+                Tx.Of("rule.after_drain.storage_jobs.expected", "none or Suspended (JobState 5)"),
+                jobs.All(j => j.State == JobSuspended)));
+        }
+    }
+
+    /// <summary>C8-10/C8-13 for the pretend run: the cluster as the drain of the node is expected to leave it on Windows
+    /// Server 2019+ (the worst expected case) - the node Paused and drained, its roles on other nodes, all its disks In
+    /// Maintenance Mode, every Healthy virtual disk Warning/Degraded (one without redundancy - Simple - Incomplete:
+    /// its data is on the node too), the pool Warning, a repair job Suspended. The pretend run checks this model with the
+    /// same rules (AfterDrain) as the real run checks the real state after the drain.</summary>
+    public static ClusterSnapshot ModelAfterDrain(ClusterSnapshot s, string node)
+    {
+        var nodes = s.Nodes.Ok ? s.Nodes.Items! : new();
+        var away = nodes.FirstOrDefault(n => !ClusterRunPlanner.Same(n.Name, node) && n.State == ClusterRunPlanner.NodeUp)?.Name ?? "-";
+        return s with
+        {
+            Nodes = s.Nodes.Ok
+                ? new SnapshotPart<ClusterNodeItem>(nodes.Select(n => ClusterRunPlanner.Same(n.Name, node)
+                    ? n with { State = ClusterRunPlanner.NodePaused, StateName = "Paused", Drain = DrainCompleted, DrainName = "Completed" } : n).ToList(), null)
+                : s.Nodes,
+            Roles = s.Roles.Ok
+                ? new SnapshotPart<ClusterRoleItem>(s.Roles.Items!.Select(g => ClusterRunPlanner.Same(g.OwnerNode, node) ? g with { OwnerNode = away } : g).ToList(), null)
+                : s.Roles,
+            Disks = s.Disks?.Ok == true
+                ? new SnapshotPart<StorageNodeDisks>(s.Disks.Items!.Select(g => ClusterRunPlanner.Same(g.Name, node)
+                    ? g with
+                    {
+                        Maintenance = g.Total, InMaintenanceCount = g.Total, Healthy = 0, Warning = g.Total,
+                        Disks = g.Disks.Select(d => d with { Health = 1, HealthName = "Warning", OperationalStatus = new() { "In Maintenance Mode" },
+                            StatusCodes = new() { StatusCode.InMaintenance }, Maintenance = true, InMaintenance = true }).ToList(),
+                    }
+                    : g).ToList(), null)
+                : s.Disks,
+            VirtualDisks = s.VirtualDisks?.Ok == true
+                ? new SnapshotPart<VirtualDiskItem>(s.VirtualDisks.Items!.Select(v => !v.Ok ? v
+                    : string.Equals(v.Resiliency, "Simple", StringComparison.OrdinalIgnoreCase)
+                        ? v with { Health = 2, HealthName = "Unhealthy", OperationalStatus = new() { "Incomplete" }, StatusCodes = new() { StatusCode.Incomplete } }
+                        : v with { Health = 1, HealthName = "Warning", OperationalStatus = new() { "Degraded" }, StatusCodes = new() { 3 } }).ToList(), null)
+                : s.VirtualDisks,
+            Pools = s.Pools?.Ok == true
+                ? new SnapshotPart<StoragePoolItem>(s.Pools.Items!.Select(p => p.Health == 0 ? p with { Health = 1, HealthName = "Warning" } : p).ToList(), null)
+                : s.Pools,
+            Jobs = s.Jobs?.Ok == true
+                ? new SnapshotPart<StorageJobItem>(s.Jobs.Items!.Append(new StorageJobItem("Repair", JobSuspended, "Suspended", false, 0, null, null)).ToList(), null)
+                : s.Jobs,
+        };
+    }
+
+    /// <summary>C8-13 - a step whose end state Windows reached by itself is not run again (idempotent): storage
+    /// maintenance on when all the node's disks are In Maintenance Mode already (Windows Server 2019+ does it on the
+    /// drain), off when none is in maintenance any more (Windows leaves it on resume). Not the resume: Windows never
+    /// resumes a paused node by itself - a node found Up there was resumed by someone else, and the step is refused.
+    /// Null: the step's command runs.</summary>
+    public static Tx? AlreadyThere(string step, ClusterSnapshot s, string node)
+    {
+        var own = s.Disks?.Ok == true ? s.Disks.Items!.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node)) : null;
+        return step switch
+        {
+            RunSteps.MaintenanceOn when s.S2d == true && own is { Total: > 0 } && own.InMaintenance == own.Total =>
+                Tx.Of("rule.already.maintenance_on", "all {total} disks of {node} are In Maintenance Mode already (Windows does it when a node is paused): nothing to run",
+                    ("total", own.Total), ("node", node)),
+            RunSteps.MaintenanceOff when s.S2d == true && own is { Total: > 0 } && own.Maintenance == 0 =>
+                Tx.Of("rule.already.maintenance_off", "no disk of {node} is in maintenance any more: nothing to run", ("node", node)),
+            _ => null,
+        };
+    }
+
+    /// <summary>Windows is on its way to the step's end state by itself (some of the node's disks entering maintenance,
+    /// or leaving it): the command is not run while that lasts (a race with Windows), the end state is waited for</summary>
+    public static bool WindowsMoving(string step, ClusterSnapshot s, string node)
+    {
+        var own = s.S2d == true && s.Disks?.Ok == true ? s.Disks.Items!.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node)) : null;
+        return step switch
+        {
+            RunSteps.MaintenanceOn => own is { Total: > 0 } && own.Maintenance > 0,
+            RunSteps.MaintenanceOff => own is { Total: > 0 } && own.Maintenance > own.InMaintenance,
+            _ => false,
+        };
+    }
 
     /// <summary>The S2D health a step needs: virtual disks Healthy/OK, no unfinished storage job, no other scale unit in
     /// maintenance (and the node's own disks free / no disk in maintenance at all)</summary>
