@@ -71,7 +71,12 @@ async function check(request: APIRequestContext, hostname: string, decision: 'wo
     local: { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
              policy: { locked: false, reason: 'full language mode' }, build: '20348.2849', restartPending: false },
     manualContinue: [`Resume-ClusterNode -Name '${hostname}' -Failback NoFailBack`], manualRollback: [`# nothing to roll back on ${hostname}`],
-    steps: [{ step: p.from, action: decision === 'skip' ? `nothing to do for ${p.from}` : `would ${p.from} ${hostname}`,
+    // Q1: before the drain the cluster checks of the pretend run come first
+    steps: [...(p.from === 'drain' ? [{ step: 'precheck', action: `would check the cluster before touching ${hostname}: 16 checks ok`,
+              command: null, decision: 'would_do', reason: 'every check passed', details: null,
+              checks: [{ id: 'nodes_up', label: 'Every node is Up', reads: 'MSCluster_Node.State', value: '2 of 2 Up',
+                         expected: 'every node Up', ok: true }] }] : []),
+            { step: p.from, action: decision === 'skip' ? `nothing to do for ${p.from}` : `would ${p.from} ${hostname}`,
               command: p.from === 'drain' ? `Suspend-ClusterNode -Name '${hostname}' -Drain -Wait -ErrorAction Stop | Out-Null` : null,
               decision, reason: decision === 'skip' ? 'not S2D: no storage maintenance' : 'every check passed', details: null,
               checks: [{ id: 'others_up', label: 'Every other node is Up', reads: 'MSCluster_Node.State', value: '1 of 1 Up',

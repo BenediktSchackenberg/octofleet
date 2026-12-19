@@ -339,7 +339,19 @@ async def on_preview(conn, run, report: Optional[dict], success: bool, error: Op
                        f"was initiated at {run['restart_at'].isoformat()}); the node is left as it is",
                        detail=_manual_from(report))
             return
-    first = next((s for s in report.get("steps") or [] if isinstance(s, dict) and s.get("step") == step), None)
+    listed = [s for s in report.get("steps") or [] if isinstance(s, dict)]
+    # Q1 (decided 2026-12-19): before the drain the agent reads the same cluster checks as in a pretend run, for every
+    # node - the untouched one too. A failing check stops the run before anything else is looked at (a stop is never read
+    # as "not touched"); no checks at all (an agent before run protocol 6) stops it too - unknown is never healthy.
+    if report.get("stopStep") == "precheck":
+        await stop(conn, run, f"{node['name']}, the cluster checks before the drain: {report.get('stopReason')}; nothing was "
+                   "done, the node is left as it is", detail=_manual_from(report))
+        return
+    if step == "drain" and not any(s.get("step") == "precheck" for s in listed):
+        await stop(conn, run, f"the checks before the drain of {node['name']} did not include the cluster checks (an agent "
+                   "before run protocol 6); nothing was done, the node is left as it is", detail=_manual_from(report))
+        return
+    first = next((s for s in listed if s.get("step") == step), None)
     if first is None:
         await stop(conn, run, f"the checks before {step} of {node['name']} did not cover the step", detail=_manual_from(report))
         return

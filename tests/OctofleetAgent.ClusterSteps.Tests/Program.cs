@@ -486,20 +486,60 @@ var ucPaused = withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", Cancellation
 Assert(ucPaused.Result == StepResults.Refused && upd.Scans == 2, "update_check: the node not Up -> refused before any scan");
 uc.Node("S2N2").State = 0;
 
-// the confirmed run's check before the drain: nothing to install and no restart pending -> not touched; unknown -> stop
-var calmSnap = uc.Read().Snapshot! with { Local = new NodeLocalReport { RestartPending = false } };
+// the confirmed run's check before the drain: nothing to install and no restart pending -> not touched; unknown -> stop.
+// The node's own values as the pretend run needs them for its cluster checks (Q1: the same checks before the drain)
+NodeLocalReport Calm(bool? restartPending) => new()
+{
+    ReadAt = "2026-12-19T09:00:00.000Z", TotalMb = 262144, FreeMb = 131072, Vms = new(), HyperV = true, Exchange = false,
+    Policy = new PowerShellPolicy { Locked = false, Reason = "full language mode" }, RestartPending = restartPending,
+    Build = "20348.2849", BuildNumber = 20348, Ubr = 2849, UpdateSource = "Windows Update", AutoInstall = false, AutoUpdate = "AUOptions 3",
+};
+var calmSnap = uc.Read().Snapshot! with { Local = Calm(false) };
 var untouchedReport = ClusterRunPlanner.Evaluate(calmSnap, new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
-Assert(untouchedReport.Untouched == true && untouchedReport.StopStep == null && untouchedReport.Steps.All(s => s.Decision == RunDecisions.Skip)
-    && untouchedReport.Steps[0].Reason.StartsWith("nothing to install and no restart pending"), "before the drain: nothing to do -> every step skipped, not touched");
-Assert(untouchedReport.Steps.All(s => s.Action == "skipped - not touched" && s.Command == null),
+var untouchedSteps = untouchedReport.Steps.Skip(1).ToList();
+Assert(untouchedReport.Untouched == true && untouchedReport.StopStep == null && untouchedSteps.All(s => s.Decision == RunDecisions.Skip)
+    && untouchedSteps[0].Step == RunSteps.Drain && untouchedSteps[0].Reason.StartsWith("nothing to install and no restart pending"),
+    "before the drain: nothing to do -> every step skipped, not touched");
+Assert(untouchedReport.Steps[0] is { Step: RunSteps.Precheck, Decision: RunDecisions.WouldDo } pc && pc.Checks.Count(c => c.Ok == true) >= 10 && pc.Action.StartsWith("checks only - the node is not touched", StringComparison.Ordinal)
+    , "Q1: before the drain the untouched node's cluster checks are read first (as in the pretend run): " + untouchedReport.Steps[0].Action + " / " + string.Join(",", untouchedReport.Steps[0].Checks.Where(c => c.Ok != true).Select(c => c.Id)));
+Assert(untouchedSteps.All(s => s.Action == "skipped - not touched" && s.Command == null),
     "C4-2: before the drain, a node not touched: every step reads \"skipped - not touched\", never what it would have done");
-var unknownPending = ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = new NodeLocalReport() },
+var unknownPending = ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = Calm(null) },
     new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
-Assert(unknownPending.StopStep == RunSteps.Drain && unknownPending.Untouched == null && unknownPending.Steps[0].Checks.Any(c => c.Id == "restart_pending" && c.Ok == false),
+Assert(unknownPending.StopStep == RunSteps.Drain && unknownPending.Untouched == null
+    && unknownPending.Steps.Single(s => s.Step == RunSteps.Drain).Checks.Any(c => c.Id == "restart_pending" && c.Ok == false),
     "before the drain: nothing to install and a pending restart not read -> the drain would stop");
-var restartOnlyPlan = ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = new NodeLocalReport { RestartPending = true } },
+var restartOnlyPlan = ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = Calm(true) },
     new PretendRequest("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new()), "S2N2");
-Assert(restartOnlyPlan.Untouched == null && restartOnlyPlan.Steps[0].Decision == RunDecisions.WouldDo, "before the drain: a restart pending -> the node goes through (restart only)");
+Assert(restartOnlyPlan.Untouched == null && restartOnlyPlan.Steps.Single(s => s.Step == RunSteps.Drain).Decision == RunDecisions.WouldDo, "before the drain: a restart pending -> the node goes through (restart only)");
+
+// Q1 (2026-12-19): an untouched node with a failing cluster check STOPS - in the pretend run and before the confirmed
+// drain alike, with the same check; a touched node too. Parity: the same snapshot gives the same stop in both modes.
+PretendRequest Confirmed() => new("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, RunSteps.Drain, new());
+PretendRequest Pretended() => new("run-7", "S2N2", FakeCluster.S2dId, 2, 3, false, 120, 60, null, new());
+uc.Node("S2N3").State = 1;   // another node Down
+foreach (var (pending, what) in new[] { (false, "untouched"), (true, "touched (restart pending)") })
+{
+    var snap = uc.Read().Snapshot! with { Local = Calm(pending) };
+    var real = ClusterRunPlanner.Evaluate(snap, Confirmed(), "S2N2");
+    var pretend = ClusterRunPlanner.Evaluate(snap, Pretended(), "S2N2");
+    string Failed(NodeRunReport r) => string.Join(",", r.Steps.Single(x => x.Step == RunSteps.Precheck).Checks.Where(c => c.Ok == false).Select(c => c.Id));
+    Assert(real.StopStep == RunSteps.Precheck && pretend.StopStep == RunSteps.Precheck && Failed(real) == Failed(pretend) && Failed(real).Contains("nodes_up")
+        && real.Untouched == (pending ? null : true) && pretend.Untouched == (pending ? null : true)
+        && real.Steps.Where(x => x.Step != RunSteps.Precheck).All(x => x.Decision == RunDecisions.NotReached && x.Reason == "not reached: the run would stop at precheck"),
+        $"Q1: {what} node, another node Down: stops at the check in the confirmed run as in the pretend run ({Failed(real)} / {Failed(pretend)})");
+}
+uc.Node("S2N3").State = 0;
+// a check only the pretend run's precheck had (Exchange installed): the confirmed run stops on it too now
+var exchangeSnap = uc.Read().Snapshot! with { Local = Calm(true) };
+exchangeSnap.Local!.Exchange = true;
+var exReal = ClusterRunPlanner.Evaluate(exchangeSnap, Confirmed(), "S2N2");
+var exPretend = ClusterRunPlanner.Evaluate(exchangeSnap, Pretended(), "S2N2");
+Assert(exReal.StopStep == RunSteps.Precheck && exPretend.StopStep == RunSteps.Precheck
+    && exReal.Steps[0].Checks.Single(c => c.Id == "exchange").Ok == false, "Q1: Exchange installed: both modes stop at the same check");
+// a later step's preview (from maintenance_on on) reads only that step's own checks, as before
+Assert(ClusterRunPlanner.Evaluate(uc.Read().Snapshot! with { Local = Calm(true) }, Confirmed() with { From = RunSteps.MaintenanceOn }, "S2N2").Steps
+    .All(x => x.Step != RunSteps.Precheck), "Q1: the cluster checks are read before the drain only, not before every step");
 Assert(ClusterStepRules.AgentSteps.Contains(RunSteps.UpdateCheck) && !ClusterStepRules.Changing.Contains(RunSteps.UpdateCheck),
     "update_check is the agent's, and needs no click (it changes nothing)");
 

@@ -239,7 +239,11 @@ is older than run protocol 5. Then, **one node at a time, one step at a time**:
    off, resume, failback, the rebalance) the server hands the node a fresh `cluster_pretend` job for exactly that step.
    The agent reads the cluster now and evaluates the step's **preconditions** - the same function it runs again right
    before it acts (`ClusterStepRules.Preconditions`). A failed one stops the run; a step with nothing to do is skipped
-   (storage steps without S2D, nothing to fail back).
+   (storage steps without S2D, nothing to fail back). **Before the drain** the agent first reads the same cluster checks
+   as the pretend run (*Check the cluster*: every node Up, storage healthy, no CAU, Exchange, PowerShell language mode,
+   the node's memory, ...) - for every node, the one with nothing to do too: a failing check stops the confirmed run
+   exactly as it stops the pretend run, and a stop is never read as *not touched* (decided 2026-12-19). A report before
+   the drain without these checks (an agent before run protocol 6) stops the run too.
 2. **Click.** The run waits (state *waiting*) for a user with `clusters:run`; the page shows what the agent found and
    the command it would run. *Confirm* sends the step and the node - a click from an old page for another step is
    refused. Every click is audited. Without a click within 240 minutes the run stops (the node is left as it is).

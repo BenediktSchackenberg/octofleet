@@ -107,18 +107,32 @@ def answer(job, body, success=True):
     assert r.status_code == 200, r.text
 
 
-def preview(job, decision="would_do", reason="every check passed", booted=BOOTED_LONG_AGO, pending=False, untouched=None):
+def preview(job, decision="would_do", reason="every check passed", booted=BOOTED_LONG_AGO, pending=False, untouched=None,
+            precheck="would_do"):
     """The agent's fresh check before a step: the step from `from` with its preconditions, the node's own values (build,
-    a pending restart: none by default), for the drain whether the node is not touched at all"""
+    a pending restart: none by default), for the drain whether the node is not touched at all - and before the drain the
+    cluster checks of the pretend run first (Q1; `precheck` "would_stop": one fails, the rest is not reached; None: an
+    agent that sent none)"""
     p = json.loads(job["commandPayload"])
     step = p["from"]
     checks = [{"id": "others_up", "label": "Every other node is Up", "reads": "MSCluster_Node.State", "value": "all Up",
                "expected": "every other node Up", "ok": decision != "would_stop"}]
+    steps = [{"step": step, "action": f"would {step} {p['node']}", "command": f"{step}-command '{p['node']}'",
+              "checks": checks, "decision": decision, "reason": reason, "details": None}]
+    stop_step, stop_reason = (step, reason) if decision == "would_stop" else (None, None)
+    if step == "drain" and precheck is not None:
+        failed = precheck == "would_stop"
+        why = "nodes_up: NODE-X Down (expected every node Up)" if failed else "every check passed"
+        steps.insert(0, {"step": "precheck", "action": f"would check the cluster before touching {p['node']}: 16 checks ok",
+                         "command": None, "decision": precheck, "reason": why, "details": None,
+                         "checks": [{"id": "nodes_up", "label": "Every node is Up", "reads": "MSCluster_Node.State",
+                                     "value": "NODE-X Down" if failed else "all Up", "expected": "every node Up", "ok": not failed}]})
+        if failed:
+            stop_step, stop_reason = "precheck", why
+            steps[1] = {**steps[1], "decision": "not_reached", "reason": "not reached: the run would stop at precheck"}
     return {"kind": "cluster_run_report", "version": 2, "runId": p["runId"], "mode": "pretend", "node": p["node"], "from": step,
-            "readAt": "2026-12-17T09:05:00.000Z", "bootedAt": booted,
-            "stopStep": step if decision == "would_stop" else None, "stopReason": reason if decision == "would_stop" else None,
-            "steps": [{"step": step, "action": f"would {step} {p['node']}", "command": f"{step}-command '{p['node']}'",
-                       "checks": checks, "decision": decision, "reason": reason, "details": None}],
+            "readAt": "2026-12-17T09:05:00.000Z", "bootedAt": booted, "stopStep": stop_step, "stopReason": stop_reason,
+            "steps": steps,
             "manualContinue": [f"# continue {step} on {p['node']}"], "manualRollback": [f"# roll back {p['node']}"],
             "readMs": 300, "planMs": 1, "cpuMs": 10, "agentVersion": "0.12.2.0", "log": [], "error": None,
             "local": {**local(), "restartPending": pending}, "untouched": untouched}
@@ -651,6 +665,30 @@ def test_a_node_with_nothing_to_do_is_not_touched_and_a_run_where_none_has_says_
     assert not [e for e in audit.json()["entries"] if e.get("resource_id") == run_id]  # no click was needed
 
 
+def test_q1_an_untouched_node_whose_cluster_check_fails_stops_the_confirmed_run(cluster):
+    # Q1 (2026-12-19): as in the pretend run - a failing check before the drain stops the run, the untouched node too
+    cid, first, second, _ = cluster()
+    run_id = start(cid).json()["id"]
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job, "skip", "nothing to install and no restart pending: not touched (no drain, no restart)", untouched=True,
+                        precheck="would_stop"))
+    r = run(run_id)
+    assert (r["state"], r["outcome"]) == ("failed", "failed") and "the cluster checks before the drain: nodes_up: NODE-X Down" in r["reason"], r
+    assert r["stopDetail"]["manualRollback"] == [f"# roll back {first}"]
+    assert jobs(first) == [] and jobs(second) == []  # nothing else is sent, no node is touched
+    assert r["settings"].get("untouched", {}).get(first) is not True
+
+
+def test_q1_a_drain_preview_without_the_cluster_checks_stops(cluster):
+    cid, first, _, _ = cluster()
+    run_id = start(cid).json()["id"]
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job, precheck=None))
+    r = run(run_id)
+    assert (r["state"], r["outcome"]) == ("failed", "failed") and "did not include the cluster checks" in r["reason"], r
+    assert jobs(first) == []
+
+
 def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_updates(cluster):
     cid, _, _, _ = cluster()  # the Windows Update policy not read
     r = start(cid, staged=True)
@@ -812,7 +850,7 @@ def test_a_node_that_stays_untouched_needs_no_ok_for_its_vm(windows):
     job = one(b, "cluster_pretend")
     body = preview(job, "skip", "nothing to install and no restart pending: not touched (no drain, no restart)", untouched=True)
     # what its drain would move (as the agent plans it) - C6-3: in a real run too, never shown as what happens
-    body["steps"][0]["details"] = ["VM VM-B (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)",
+    next(s for s in body["steps"] if s["step"] == "drain")["details"] = ["VM VM-B (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)",
                                    f"role FS-DATA -> {a}"]
     answer(job, body)
     assert jobs(b) == []

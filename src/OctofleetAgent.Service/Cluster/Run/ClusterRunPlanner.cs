@@ -93,12 +93,30 @@ public static class ClusterRunPlanner
             Resume(r.Node), WaitHealthy(s, r), UpdateCheck(r.Node, r.Updates, s.Local), Failback(s, r.Node, r.Drained, r.Next),
             Rebalance(s, r.Node, r.Last),
         };
-        // before the drain: a node with nothing to install and no restart pending is not touched - every step skipped
-        if (r.From == RunSteps.Drain && Untouched(r.Updates, s.Local) is { } untouched)
+        // Q1 (2026-12-19): before the drain the confirmed run reads the same cluster checks as the pretend run (Precheck) -
+        // for every node, the untouched one too: a failing check stops the run in both modes alike
+        var untouchedReason = r.From == RunSteps.Drain ? Untouched(r.Updates, s.Local) : null;
+        if (r.From == RunSteps.Drain)
+        {
+            var precheck = Bounded(Precheck(s, r, localName));
+            if (untouchedReason != null)
+                precheck = precheck with { Action = ChecksOnlyAction(precheck.Action, r.Node) };
+            report.Steps.Add(precheck);
+            if (precheck.Decision == RunDecisions.WouldStop)
+            {
+                report.StopStep = RunSteps.Precheck;
+                report.StopReason = precheck.Reason;
+            }
+        }
+        // before the drain: a node with nothing to install and no restart pending is not touched - every step skipped (not
+        // reached after a failed check, as in the pretend run)
+        if (untouchedReason != null)
         {
             report.Untouched = true;
             foreach (var listed in all.Where(x => x.Step != RunSteps.Rebalance))
-                report.Steps.Add(Bounded(listed) with { Action = NotTouchedAction, Decision = RunDecisions.Skip, Reason = untouched, Command = null });
+                report.Steps.Add(report.StopStep != null
+                    ? Bounded(listed) with { Decision = RunDecisions.NotReached, Reason = $"not reached: the run would stop at {report.StopStep}" }
+                    : Bounded(listed) with { Action = NotTouchedAction, Decision = RunDecisions.Skip, Reason = untouchedReason, Command = null });
             return report;
         }
         var start = all.FindIndex(x => x.Step == r.From);
