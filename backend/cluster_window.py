@@ -303,13 +303,35 @@ HEALTH_BY_CLUSTER_SQL = HEALTH_SQL.replace(
 assert HEALTH_BY_CLUSTER_SQL != HEALTH_SQL
 
 
+# C8-15: the newest change a real run made to the cluster after a read - a changing step done, installs let through
+CHANGED_SINCE_SQL = """
+SELECT e.run_id, e.at, e.step, e.node FROM cluster_run_events e JOIN cluster_runs r ON r.id = e.run_id
+ WHERE r.cluster_id = $1::uuid AND r.mode <> 'pretend' AND e.at > $2
+   AND ((e.kind = 'step_result' AND e.result = 'done' AND e.step = ANY($3::text[])) OR (e.kind = 'install' AND e.result = 'released'))
+ ORDER BY e.at DESC LIMIT 1
+"""
+
+
+def changing_steps() -> list:
+    """The run's steps that change a node (cluster_run_steps.CHANGING, scripts included where a version has them) and
+    the staged install - one list, never a copy that a new step misses"""
+    import cluster_run_steps  # imports this module
+    return list(dict.fromkeys([*cluster_run_steps.CHANGING, "stage_install"]))
+
+
 async def cluster_hold(conn, cluster_id) -> dict:
-    """C8-14 for the cluster page: {held, problems, as_of, run} - the same decision the gate makes for its nodes"""
+    """C8-14 for the cluster page: {held, problems, as_of, changedSince} - the same decision the gate makes for its
+    nodes; C8-15: as_of is the oldest part of the last read, changedSince a run's change after it (else null)"""
     row = await conn.fetchrow(HEALTH_BY_CLUSTER_SQL, str(cluster_id))
     if row is None:
-        return {"held": True, "problems": [{"c": "unknown", "part": "inventory"}], "as_of": None}
+        return {"held": True, "problems": [{"c": "unknown", "part": "inventory"}], "as_of": None, "changedSince": None}
     problems, as_of = health_problems(row["s2d"], row["parts"], row["last_run"])
-    return {"held": bool(problems), "problems": problems[:10], "as_of": as_of}
+    nodes_at = _at(_as_dict(_as_dict(row["parts"]).get("nodes")).get("at"))
+    since = await conn.fetchrow(CHANGED_SINCE_SQL, str(cluster_id), _at(as_of) or nodes_at
+                                or datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc), changing_steps())
+    changed = {"runId": str(since["run_id"]), "at": since["at"].isoformat(), "step": since["step"], "node": since["node"]} \
+        if since else None
+    return {"held": bool(problems), "problems": problems[:10], "as_of": as_of, "changedSince": changed}
 
 
 # the parts the hold reads: every cluster its nodes; S2D also its storage

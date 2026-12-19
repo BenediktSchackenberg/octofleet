@@ -566,6 +566,57 @@ async def _job(conn, run, node: dict, command_type: str, payload: dict, minutes:
     return instance_id
 
 
+# C8-15 (lab 2026-12-19): the cluster page showed the read of 21:16 while the run had drained a node at 21:22 - the
+# inventory comes with each node's scheduled push. After each changing step and at a real run's end the server asks
+# one node of the cluster for a fresh read: a read-only `inventory` job (the full push, the cluster's parts with it),
+# never on the node the run works on (its agent runs one job at a time: the run's next step must not wait behind it),
+# at most one open at a time per cluster. The read after a failed or stopped run is also what ends its hold (C8-14).
+REFRESH_BY = "cluster-run"
+REFRESH_OPEN_SQL = """
+SELECT EXISTS (
+  SELECT 1 FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+   WHERE j.command_type = 'inventory' AND j.created_by = $2 AND ji.status IN ('pending', 'queued', 'running')
+     AND ji.node_id IN (SELECT m.node_id::text FROM failover_cluster_nodes m WHERE m.cluster_id = $1))
+"""
+REFRESH_NODE_SQL = """
+SELECT n.id, n.hostname FROM failover_cluster_nodes m JOIN nodes n ON n.id = m.node_id
+ WHERE m.cluster_id = $1 AND NOT (n.id = ANY($2::uuid[])) AND n.last_seen > NOW() - make_interval(mins => $3)
+ ORDER BY n.last_seen DESC, LOWER(n.hostname) LIMIT 1
+"""
+REFRESH_SEEN_MINUTES = 10
+REFRESH_TIMEOUT_SECONDS = 300
+
+
+async def queue_refresh(conn, run, why: str, avoid=()) -> Optional[str]:
+    """C8-15: a fresh cluster read by a node of the run's cluster that is not in `avoid` (node UUIDs) and whose agent
+    was seen in the last 10 minutes; None when one is open already or no node qualifies. Never fails the caller."""
+    try:
+        async with conn.transaction():
+            if await conn.fetchval(REFRESH_OPEN_SQL, run["cluster_id"], REFRESH_BY):
+                return None
+            row = await conn.fetchrow(REFRESH_NODE_SQL, run["cluster_id"], [uuid.UUID(str(a)) for a in avoid if a],
+                                      REFRESH_SEEN_MINUTES)
+            if row is None:
+                return None
+            job_id, instance_id = uuid.uuid4(), uuid.uuid4()
+            await conn.execute("""
+                INSERT INTO jobs (id, name, description, target_type, target_id, command_type, command_data, created_by, timeout_seconds)
+                VALUES ($1, $2, $3, 'device', $4::uuid, 'inventory', '{}'::jsonb, $5, $6)
+            """, job_id, f"Cluster read ({run['cluster_name'] or ''}) after {why}"[:200],
+                f"Cluster run {run['id']}: a fresh inventory of the cluster after {why} (read-only)", row["id"], REFRESH_BY,
+                REFRESH_TIMEOUT_SECONDS)
+            await conn.execute("""
+                INSERT INTO job_instances (id, job_id, node_id, status, queued_at, max_attempts)
+                VALUES ($1, $2, $3, 'pending', NOW(), 1)
+            """, instance_id, job_id, str(row["id"]))
+        agent_wait.notify(str(row["id"]), "jobs")
+        log.info("Cluster run %s: a fresh cluster read after %s asked of %s", run["id"], why, row["hostname"])
+        return str(instance_id)
+    except Exception:  # a read not asked for only leaves the scheduled push
+        log.exception("Cluster run %s: the fresh cluster read after %s could not be asked for", run["id"], why)
+        return None
+
+
 async def on_preview(conn, run, report: Optional[dict], success: bool, error: Optional[str], duration, instance_id) -> None:
     node = await _node(run)
     step = run["current_step"]
@@ -869,6 +920,9 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
                    instance_id=instance_id)
     cr.step_line(run["id"], run["cluster_name"], node["name"], step, run["mode"], 1, result.get("durationMs"), kind,
                  result.get("reason"), warn=kind not in ("done", "skipped"))
+    if step in CHANGING and kind == "done" and step != "restart":
+        # C8-15: the cluster changed - a fresh read by another node (after the restart: once the node is back)
+        await queue_refresh(conn, run, step, avoid=[node["nodeId"]])
     if kind not in ("done", "skipped"):
         # cancelled: the run's stop ended a step that waited in the background - a stop, not a failure
         stopped = kind == "cancelled" and run["stop_requested_at"] is not None

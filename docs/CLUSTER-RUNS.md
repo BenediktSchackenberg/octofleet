@@ -676,6 +676,18 @@ it on the cluster page with a reason once the node is checked by hand (`POST /cl
 a virtual disk not Healthy/OK, a read part missing - see *Only while the cluster is healthy* in
 [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md#cluster-nodes-installs-only-in-a-maintenance-window-one-node-at-a-time)).
 
+**A fresh cluster read after each change (round 8).** The cluster's inventory comes with each node's scheduled push,
+so the cluster page could show a read from before the run's drain. After each changing step that is *done* (drain,
+storage maintenance on/off, resume, roles back; not the restart - the node is down) and at a confirmed or automatic
+run's end, the server asks **another** node of the cluster whose agent was seen in the last 10 minutes for a fresh
+read: a read-only *inventory* job (*Cluster read (<cluster>) after drain*, created by `cluster-run`), at most one open
+per cluster, never on the node the run works on (an agent runs one job at a time: the run's next step must not wait
+behind it). No node qualifies: nothing is asked, the scheduled push stays. The step results themselves are not written
+into the inventory: they hold the agent's summary of a few values, not a read of every part. The cluster page says how
+old the read is - *Cluster read as of 21:16 (11 min ago) - a cluster run changed the cluster since (Drain of NODE3,
+21:22)* - until a newer read came. The read after a failed or stopped run is also what ends its hold on installs
+once it shows the cluster healthy.
+
 **Never a job twice.** A node gets one job per step: the job upkeep never puts a cluster run's job back to *pending*
 (other jobs it does when their agent did not start them in time); a result moves the run only while the run waits for
 exactly that job, a click only while it waits for exactly that step of that node, and a step's job comes only from its

@@ -3679,9 +3679,12 @@
       "clearPrompt": "Sperre des Laufs freigeben? Nur wenn {nodes} von Hand geprüft ist (Up, Speicher fehlerfrei). Grund (protokolliert):",
       "cleared": "Der Lauf hält die Installationen nicht mehr an",
       "clearFailed": "Sperre konnte nicht freigegeben werden",
-      "asOf": "Stand: Lesen des Clusters um {time}",
       "notRead": "Der Cluster wurde noch nicht gelesen",
       "hint": "Installationen (auch erzwungene) laufen von selbst weiter, sobald ein Lesen den Cluster fehlerfrei zeigt"
+    },
+    "read": {
+      "asOf": "Cluster gelesen um {time} (vor {minutes} min)",
+      "changedSince": "ein Clusterlauf hat den Cluster seitdem verändert ({step} von {node}, {time}) - ein neues Lesen ist angefordert"
     }
   },
   "fleetTree": {

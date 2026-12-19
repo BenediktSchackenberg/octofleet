@@ -441,3 +441,94 @@ class HoldTests(unittest.TestCase):
     def test_the_same_query_by_cluster_for_the_cluster_page(self):
         self.assertIn("WHERE c.id = $1::uuid", cw.HEALTH_BY_CLUSTER_SQL)
         self.assertNotIn("failover_cluster_nodes m", cw.HEALTH_BY_CLUSTER_SQL)
+
+
+# === C8-15: a fresh cluster read after a run's changes; how old the read is ===
+class _RefreshConn:
+    def __init__(self, open_=False, node=None, fail=False):
+        self.open, self.node, self.fail, self.sql, self.args = open_, node, fail, [], []
+
+    def transaction(self):
+        conn = self
+
+        class _Tx:
+            async def __aenter__(self):
+                return conn
+
+            async def __aexit__(self, *exc):
+                return False
+        return _Tx()
+
+    async def fetchval(self, sql, *args):
+        import cluster_run_steps as steps
+        assert sql == steps.REFRESH_OPEN_SQL and args[1] == "cluster-run"
+        if self.fail:
+            raise RuntimeError("db gone")
+        return self.open
+
+    async def fetchrow(self, sql, *args):
+        import cluster_run_steps as steps
+        assert sql == steps.REFRESH_NODE_SQL
+        self.args.append(args)
+        return self.node
+
+    async def execute(self, sql, *args):
+        self.sql.append((sql, args))
+
+
+RUN = {"id": "r1", "cluster_id": "c1", "cluster_name": "LABCLU"}
+
+
+class RefreshTests(unittest.TestCase):
+    def test_another_node_reads_the_cluster_after_a_change(self):
+        import cluster_run_steps as steps
+        conn = _RefreshConn(node={"id": "11111111-1111-4111-8111-111111111111", "hostname": "LABN1"})
+        avoid = "33333333-3333-4333-8333-333333333333"
+        self.assertIsNotNone(asyncio.run(steps.queue_refresh(conn, RUN, "drain", avoid=[avoid])))
+        # never the node the run works on (its agent runs one job at a time), only agents seen lately
+        self.assertEqual([str(a) for a in conn.args[0][1]], [avoid])
+        self.assertEqual(conn.args[0][2], steps.REFRESH_SEEN_MINUTES)
+        job_sql, job_args = conn.sql[0]
+        self.assertIn("'inventory'", job_sql)
+        self.assertEqual((job_args[3], job_args[4], job_args[1]), ("11111111-1111-4111-8111-111111111111", "cluster-run",
+                                                                   "Cluster read (LABCLU) after drain"))
+        self.assertEqual(conn.sql[1][1][2], "11111111-1111-4111-8111-111111111111")
+
+    def test_one_open_read_at_a_time_none_without_a_node_and_never_a_failure(self):
+        import cluster_run_steps as steps
+        self.assertIsNone(asyncio.run(steps.queue_refresh(_RefreshConn(open_=True), RUN, "resume")))
+        none = _RefreshConn(node=None)
+        self.assertIsNone(asyncio.run(steps.queue_refresh(none, RUN, "resume")))
+        self.assertEqual(none.sql, [])
+        self.assertIsNone(asyncio.run(steps.queue_refresh(_RefreshConn(fail=True), RUN, "the run's end")))
+
+    def test_every_changing_step_counts_as_a_change(self):
+        import cluster_run_steps as steps
+        self.assertEqual(cw.changing_steps(), [*steps.CHANGING, "stage_install"])
+        self.assertIn("e.kind = 'install' AND e.result = 'released'", cw.CHANGED_SINCE_SQL)
+        self.assertIn("r.mode <> 'pretend'", cw.CHANGED_SINCE_SQL)
+
+
+class _HoldPageConn:
+    def __init__(self, row, since):
+        self.row, self.since, self.args = row, since, None
+
+    async def fetchrow(self, sql, *args):
+        if sql == cw.HEALTH_BY_CLUSTER_SQL:
+            return self.row
+        assert sql == cw.CHANGED_SINCE_SQL
+        self.args = args
+        return self.since
+
+
+def test_c8_15_the_cluster_page_says_how_old_the_read_is_and_that_a_run_changed_it_since():
+    from datetime import timezone
+    since = {"run_id": "72528602-0000-4000-8000-000000000000", "at": datetime(2026, 12, 19, 20, 22, 51, tzinfo=timezone.utc),
+             "step": "drain", "node": "LABN3"}
+    page = asyncio.run(cw.cluster_hold(_HoldPageConn({**HEALTHY, "last_run": None}, since), "c1"))
+    assert page["as_of"] == "2026-12-19T20:16:00+00:00" and page["held"] is False
+    assert page["changedSince"] == {"runId": since["run_id"], "at": "2026-12-19T20:22:51+00:00", "step": "drain", "node": "LABN3"}
+    conn = _HoldPageConn({**HEALTHY, "last_run": None}, None)
+    assert asyncio.run(cw.cluster_hold(conn, "c1"))["changedSince"] is None
+    # changes are looked for after the read the decision is made on
+    assert conn.args[1] == datetime(2026, 12, 19, 20, 16, tzinfo=timezone.utc)

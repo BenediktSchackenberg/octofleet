@@ -3679,9 +3679,12 @@
       "clearPrompt": "¿Liberar la retención de la ejecución? Solo si {nodes} se comprobó a mano (Up, almacenamiento en buen estado). Motivo (auditado):",
       "cleared": "La ejecución ya no retiene las instalaciones",
       "clearFailed": "No se pudo liberar la retención",
-      "asOf": "Según la lectura del clúster de las {time}",
       "notRead": "El clúster aún no se ha leído",
       "hint": "las instalaciones (también las forzadas) continúan solas cuando una lectura muestra el clúster en buen estado"
+    },
+    "read": {
+      "asOf": "Clúster leído a las {time} (hace {minutes} min)",
+      "changedSince": "una ejecución del clúster lo cambió desde entonces ({step} de {node}, {time}) - se ha pedido una lectura nueva"
     }
   },
   "fleetTree": {

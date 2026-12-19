@@ -233,15 +233,16 @@ export function RunsTable({ t, clusterId, runs }: { t: T; clusterId: string; run
 /** C8-14: whether the cluster's installs are held and why (the gate's own decision), as of the last cluster read; a
  *  failed or stopped run's hold can be cleared by an admin with a reason (audited), the cluster's own state not */
 export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: T; clusterId: string; canClear: boolean; reload: unknown }) {
-  const [hold, setHold] = useState<{ held: boolean; problems: ClusterHoldProblem[]; as_of: string | null } | null>(null);
+  const [hold, setHold] = useState<ClusterHold | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    apiClient.request<{ held: boolean; problems: ClusterHoldProblem[]; as_of: string | null }>(`/clusters/${clusterId}/install-hold`,
+    apiClient.request<ClusterHold>(`/clusters/${clusterId}/install-hold`,
       { showErrorToast: false }).then((res) => { if (!cancelled && res.ok && res.data) setHold(res.data); });
     return () => { cancelled = true; };
   }, [clusterId, reload, tick]);
-  if (!hold?.held) return null;
+  if (!hold) return null;
+  if (!hold.held) return <ClusterReadAge t={t} clusterId={clusterId} hold={hold} />;
   const left = hold.problems.find((p) => p.c === "run_left");
   const clear = async () => {
     if (!left?.run_id) return;
@@ -264,11 +265,31 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
           <Button size="sm" variant="outline" onClick={clear} data-testid="cluster-install-hold-clear">{t("clusterWindow.hold.clear")}</Button>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">
-        {hold.as_of ? t("clusterWindow.hold.asOf", { time: formatDateTime(hold.as_of) }) : t("clusterWindow.hold.notRead")}
-        {" - "}{t("clusterWindow.hold.hint")}
-      </p>
+      <ClusterReadAge t={t} clusterId={clusterId} hold={hold} />
+      <p className="text-xs text-muted-foreground">{t("clusterWindow.hold.hint")}</p>
     </div>
+  );
+}
+
+interface ClusterHold {
+  held: boolean; problems: ClusterHoldProblem[]; as_of: string | null;
+  /** C8-15: a real run changed the cluster after its last read */
+  changedSince: { runId: string; at: string; step: string; node: string | null } | null;
+}
+
+/** C8-15: "Cluster read as of 21:16 (11 min ago) - a run changed the cluster since (drain of NODE3, 21:22)" */
+export function ClusterReadAge({ t, clusterId, hold }: { t: T; clusterId: string; hold: ClusterHold }) {
+  const minutes = hold.as_of ? Math.max(0, Math.round((Date.now() - new Date(hold.as_of).getTime()) / 60000)) : null;
+  const c = hold.changedSince;
+  return (
+    <p className="mb-3 text-xs text-muted-foreground" data-testid="cluster-read-age" data-changed={c ? "true" : "false"}>
+      {hold.as_of ? t("clusterWindow.read.asOf", { time: formatDateTime(hold.as_of), minutes: minutes ?? 0 }) : t("clusterWindow.hold.notRead")}
+      {c && (
+        <>{" - "}<StateText tone="warn">{t("clusterWindow.read.changedSince", {
+          step: t(`clusterRuns.step.${c.step}`), node: c.node ?? "-", time: formatDateTime(c.at) })}</StateText>
+        {" "}<Link href={`/clusters/${clusterId}/runs/${c.runId}`} className="text-primary hover:underline">{t("clusterWindow.hold.run")}</Link></>
+      )}
+    </p>
   );
 }
 

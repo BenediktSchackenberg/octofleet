@@ -3679,9 +3679,12 @@
       "clearPrompt": "Release the hold of the run? Only once {nodes} is checked by hand (Up, storage healthy). Reason (audited):",
       "cleared": "The run no longer holds the installs",
       "clearFailed": "Could not release the hold",
-      "asOf": "As of the cluster read at {time}",
       "notRead": "The cluster was not read yet",
       "hint": "installs (a forced one too) go on by themselves once a read shows the cluster healthy"
+    },
+    "read": {
+      "asOf": "Cluster read as of {time} ({minutes} min ago)",
+      "changedSince": "a cluster run changed the cluster since ({step} of {node}, {time}) - a fresh read is asked for"
     }
   },
   "fleetTree": {

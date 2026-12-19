@@ -1793,6 +1793,22 @@ async def finish(conn, run, state: str, outcome: str, reason) -> None:
     # the end is written; its own savepoint: never changes or delays the end)
     import cluster_run_logs
     await cluster_run_logs.queue(conn, run, state)
+    if run["mode"] != "pretend" and await conn.fetchval(TOUCHED_SQL, run["id"]):
+        # C8-15: a fresh cluster read after a real run that handed out a step that changes a node or let installs through (its own savepoint, never fails the end): the page shows the
+        # cluster as the run left it, and a failed or stopped run's hold ends with a healthy read (C8-14)
+        # never on the node the run was at: after a stop nothing more goes to it (another node reads the cluster)
+        import cluster_run_steps
+        plan = _json(run["plan"]) or []
+        at = plan[run["position"] - 1].get("nodeId") if run["position"] and 0 < run["position"] <= len(plan) else None
+        await cluster_run_steps.queue_refresh(conn, run, "the run's end", avoid=[_col(run, "current_node_id"), at])
+
+
+# a real run handed out a step that changes a node, or let installations through (the same as the C8-14 hold reads)
+TOUCHED_SQL = """
+SELECT EXISTS (SELECT 1 FROM cluster_run_events e WHERE e.run_id = $1
+                  AND ((e.kind = 'dispatch' AND e.detail->'payload'->>'mode' IN ('confirm', 'auto'))
+                       OR (e.kind = 'install' AND e.result = 'released')))
+"""
 
 
 def stopped_tx(code: str, by, node, reason) -> Tx:
