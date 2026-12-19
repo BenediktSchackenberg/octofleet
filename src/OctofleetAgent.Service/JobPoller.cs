@@ -267,9 +267,11 @@ public class JobPoller : BackgroundService
 
             // Execute main command
             stdout.AppendLine("=== MAIN COMMAND ===");
-            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct, job.JobId);
+            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct, job.JobId, job.InstanceId);
             
             result.ExitCode = commandResult.ExitCode;
+            // a patch installation stopped by the job's cancel (InstallCancel): reported as cancelled
+            result.Cancelled = commandResult.Cancelled;
             stdout.AppendLine(commandResult.Stdout);
             stderr.AppendLine(commandResult.Stderr);
             result.Success = commandResult.ExitCode == 0 || commandResult.ExitCode == 3010; // 3010 = reboot required
@@ -487,7 +489,8 @@ public class JobPoller : BackgroundService
         return null;
     }
 
-    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct, string? jobId = null)
+    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct, string? jobId = null,
+        string? instanceId = null)
     {
         var result = new CommandResult();
         
@@ -526,7 +529,7 @@ public class JobPoller : BackgroundService
                 return await ExecuteServiceReconcileAsync(baseUrl, payload, timeoutSeconds, ct);
 
             case "patch_install":
-                return await ExecutePatchInstallAsync(payload, jobId, ct);
+                return await ExecutePatchInstallAsync(payload, jobId, ct, CancelOf(baseUrl, instanceId));
 
             case "patch_scan":
                 return await ExecutePatchScanAsync(payload, ct);
@@ -1064,7 +1067,9 @@ if ($svc) {{
                 stdout = result.Stdout ?? "",
                 stderr = result.Stderr ?? "",
                 startedAt = result.StartedAt?.ToString("o"),
-                completedAt = result.CompletedAt?.ToString("o")
+                completedAt = result.CompletedAt?.ToString("o"),
+                // the job's cancel stopped it (InstallCancel); older servers ignore it
+                cancelled = result.Cancelled
             };
 
             var response = await _httpClient.PostAsJsonAsync(url, payload, JsonOptions, ct);
@@ -1147,8 +1152,29 @@ if ($svc) {{
         return null;
     }
 
-    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, string? jobId, CancellationToken ct)
+    /// <summary>The cancel of a patch_install run: asks the server for the run's state (15 s at most; no answer goes on)</summary>
+    private InstallCancel CancelOf(string baseUrl, string? instanceId)
     {
+        if (string.IsNullOrEmpty(instanceId)) return InstallCancel.Never();
+        return new InstallCancel(() =>
+        {
+            try
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var response = _httpClient.GetAsync($"{baseUrl}/api/v1/jobs/instances/{instanceId}/state", limit.Token).GetAwaiter().GetResult();
+                if (!response.IsSuccessStatusCode) return null;
+                return InstallCancel.ParseAnswer(response.Content.ReadAsStringAsync(limit.Token).GetAwaiter().GetResult());
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+            {
+                return null;
+            }
+        }, m => _patchInstallLogger.LogInformation("PatchInstaller: {Message} (job {InstanceId})", m, instanceId));
+    }
+
+    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, string? jobId, CancellationToken ct, InstallCancel? cancel = null)
+    {
+        cancel ??= InstallCancel.Never();
         // the server's device notification policy (restart toast, postpones, deadline); null from an older server
         var notifications = Notifications.NotificationPolicy.FromPayload(payload);
         var kbIds = new List<string>();
@@ -1245,16 +1271,20 @@ if ($svc) {{
                         pass => PatchInstaller.InstallPatchesAsync(pass.KbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
                             CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
-                            pass.IgnoreAccessPolicy, deferReboot: true),
-                        needed => restartNote = PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
-                        m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
+                            pass.IgnoreAccessPolicy, deferReboot: true, cancel: cancel),
+                        // a cancelled job does not restart the node (the note says a restart is needed)
+                        needed => restartNote = cancel.Requested ? (needed ? InstallCancel.RestartNotDone : null)
+                            : PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
+                        m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m), cancel);
                 }
                 else
                 {
                     // the reboot decision here (not in the installer): with the job's notification policy
                     r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy, deferReboot: true);
-                    restartNote = PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
+                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy, deferReboot: true, cancel: cancel);
+                    // a cancelled job does not restart the node (the note says a restart is needed)
+                    restartNote = r.Cancelled ? (r.RebootRequired ? InstallCancel.RestartNotDone : null)
+                        : PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
                 }
                 r.RestartNote = restartNote;
                 // "Updates installed" for the signed-on user when no restart follows (the restart toast says it otherwise)
@@ -1319,7 +1349,8 @@ if ($svc) {{
             {
                 ExitCode = result.Success ? 0 : 1,
                 Stdout = result.ToJson(),
-                Stderr = result.ErrorMessage ?? ""
+                Stderr = result.ErrorMessage ?? "",
+                Cancelled = result.Cancelled
             };
         }
         catch (Exception ex)
@@ -1402,6 +1433,8 @@ public class JobResult
     public string? Stderr { get; set; }
     public DateTime? StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    /// <summary>The job's cancel stopped it before all its work was done (InstallCancel)</summary>
+    public bool Cancelled { get; set; }
 }
 
 public class CommandResult
@@ -1409,6 +1442,8 @@ public class CommandResult
     public int ExitCode { get; set; }
     public string Stdout { get; set; } = "";
     public string Stderr { get; set; } = "";
+    /// <summary>A patch installation the job's cancel stopped (InstallCancel)</summary>
+    public bool Cancelled { get; set; }
 }
 
 #endregion

@@ -16,9 +16,11 @@ public static class PatchInstaller
     public static async Task<PatchInstallResult> InstallPatchesAsync(
         List<string> kbIds, string rebootPolicy, string? rebootScheduleTime,
         ILogger logger, CancellationToken ct, IReadOnlyDictionary<string, string>? updateIds = null, bool includeDrivers = false,
-        string? source = null, bool ignoreAccessPolicy = false, bool deferReboot = false)
+        string? source = null, bool ignoreAccessPolicy = false, bool deferReboot = false, InstallCancel? cancel = null)
     {
         updateIds ??= new Dictionary<string, string>();
+        // the job's cancel (InstallCancel): asked before the download and before each installation call
+        cancel ??= InstallCancel.Never();
         // "Install from Microsoft Update": updates picked from the Microsoft Update search, by update ID
         // (MicrosoftUpdateInstall). ignoreAccessPolicy: a manual installation that ignores "Turn off access to all
         // Windows Update features" (as the search it was picked from could)
@@ -225,6 +227,14 @@ public static class PatchInstaller
                     return;
                 }
 
+                // the job's cancel was requested: nothing is downloaded or installed
+                if (cancel.StopBefore("the download"))
+                {
+                    InstallCancel.MarkCancelled(result, installKeys);
+                    PatchInstallCheck.FillOutcomes(result);
+                    return;
+                }
+
                 // --- Download ---
                 logger.LogInformation("PatchInstaller: Downloading {Count} updates...", (int)toDownload.Count);
                 dynamic downloader = session.CreateUpdateDownloader();
@@ -256,7 +266,10 @@ public static class PatchInstaller
                 var installStart = DateTime.UtcNow;
                 bool installationSays = false;
                 var installedSay = new List<bool>();
-                foreach (var batch in new[] { order.First, order.Others }.Where(b => b.Count > 0))
+                // one installation call per batch; before each the job's cancel is asked - a call that started always
+                // finishes (Windows Update is never interrupted), the batches after a cancel do not start
+                var batches = new[] { order.First, order.Others }.Where(b => b.Count > 0).Select(b => (IReadOnlyList<int>)b).ToList();
+                var notRun = cancel.RunBatches(batches, batch =>
                 {
                     dynamic part = Activator.CreateInstance(updateCollType!)!;
                     foreach (int i in batch) part.Add(toInstall.Item(i));
@@ -293,7 +306,8 @@ public static class PatchInstaller
                         }
                     }
                     foreach (var kb in notStarted) result.Reasons[kb] = PatchInstallCheck.NotStartedReason(stoppedAt);
-                }
+                }, batch => $"installing {string.Join(", ", batch.Select(i => installKeys[i]))}");
+                InstallCancel.MarkCancelled(result, notRun.Select(i => installKeys[i]));
                 result.RebootRequired = PatchInstallCheck.RebootNeeded(installationSays, installedSay,
                     result.InstalledKBs.Count > 0, result.InstalledKBs.Count > 0 && PatchScanner.RebootPending() == true);
 

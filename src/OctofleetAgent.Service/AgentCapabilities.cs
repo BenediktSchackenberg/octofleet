@@ -18,6 +18,10 @@ public static class AgentCapabilities
     /// all Windows Update features", as a search can (older agents honored it only for Microsoft Update installations).</summary>
     public const string InstallIgnorePolicy = "install_ignore_policy";
 
+    /// <summary>A running patch_install whose cancel the server requested stops before its next Windows Update step and
+    /// is reported cancelled (InstallCancel); older agents finish the installation.</summary>
+    public const string InstallCancel = "install_cancel";
+
     /// <summary>The list as reported (lower case; letters, digits, "_").</summary>
-    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy };
+    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy, InstallCancel };
 }
