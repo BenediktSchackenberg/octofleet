@@ -396,6 +396,37 @@ class RoundThreeTests(unittest.TestCase):
         self.assertEqual(accepted, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"]})
         self.assertEqual(cluster_run.acceptance_refusals(parts, ms, accepted), [])
 
+    def test_q2_roles_that_need_an_ok_are_always_asked_and_say_what_can_happen(self):
+        """Q2: an SQL availability group or a role of unknown type is asked for whatever its node does - and the plan says
+        per role what this run can do to it (drained with its node / moved by the last step / no step moves it)"""
+        ag = [{"type": "SQL Server Availability Group"}]
+        parts = {**S2D_VM_PARTS, "roles": part(S2D_VM_PARTS["roles"]["items"] + [
+            role("AG1", "S2N1", None, 9999, resources=ag),                 # S2N1 installs: drained
+            role("AG2", "S2N3", ["S2N2", "S2N3"], 9999, resources=ag),     # S2N3 untouched, first preferred S2N2: rebalance
+            role("X1", "S2N3", ["S2N3"], 130)])}                           # S2N3 untouched, on its first preferred: stays
+        values = {**local(64), "restartPending": False}
+        ms = with_local(["S2N1", "S2N2", "S2N3"], [local(64), local(64), values])
+        touches = {"s2n1": "install", "s2n2": "install", "s2n3": "untouched"}
+        fates = {f["role"]: (f["fate"], f["owner"], f["first"]) for f in cluster_run.role_fates(parts, ms, touches, NOW)}
+        self.assertEqual(fates, {"AG1": ("drained", "S2N1", None), "AG2": ("rebalance", "S2N3", "S2N2"), "X1": ("stays", "S2N3", None)})
+        refused = {r["role"]: r for r in cluster_run.acceptance_refusals(parts, ms, cluster_run.clean_accept(None), touches, NOW)
+                   if r["code"] == "role_needs_ok"}
+        self.assertEqual(sorted(refused), ["AG1", "AG2", "X1"])  # always asked, also on the node that is not touched
+        self.assertIn("on S2N1, which this run may drain: it moves off with the drain and back with Move roles back", refused["AG1"]["message"])
+        self.assertIn("would move it to S2N2", refused["AG2"]["message"])
+        self.assertIn("no step of this run moves it as planned", refused["X1"]["message"])
+        self.assertEqual((refused["AG2"]["fate"], refused["AG2"]["first"]), ("rebalance", "S2N2"))
+        # its first preferred owner not Up: no step moves it
+        down = {**parts, "nodes": part([node("S2N1"), node("S2N2", 2), node("S2N3")])}
+        self.assertEqual({f["role"]: f["fate"] for f in cluster_run.role_fates(down, ms, touches, NOW)}["AG2"], "stays")
+        # the node's values stale or unknown: treated as drained (fail safe)
+        stale = with_local(["S2N1", "S2N2", "S2N3"], [local(64), local(64), {**values, "readAt": None}])
+        self.assertEqual({f["role"]: f["fate"] for f in cluster_run.role_fates(parts, stale, touches, NOW)}["X1"], "drained")
+        self.assertEqual({f["role"]: f["fate"] for f in cluster_run.role_fates(parts, ms, None, NOW)}["X1"], "drained")
+        # accepted: not refused, still listed in the plan
+        ok = cluster_run.clean_accept({"roles": ["ag1", "AG2", "x1"]})
+        self.assertEqual([r for r in cluster_run.acceptance_refusals(parts, ms, ok, touches, NOW) if r["code"] == "role_needs_ok"], [])
+
     def test_a_vm_without_role_needs_an_ok_only_where_the_node_may_restart(self):
         # C5-3: four VMs without a role on S2N3; the OK is asked only when S2N3 may restart
         vms = [{**vm(n, 4), "stopActionName": "save"} for n in ("wks-alpha-001", "srv-beta-001", "srv-gamma-001", "srv-delta-001")]

@@ -7834,6 +7834,11 @@
     "notDrained": "sin drenaje: el nodo no se toca",
     "touchNotFresh": "valores de más de 3 h o incompletos: se trata como un reinicio - sus VM sin rol necesitan su aprobación",
     "roleNeedsOk": "Rol {role} ({kind}): {how}",
+    "roleFate": {
+      "drained": "- en {owner}, que esta ejecución puede vaciar: se va con el vaciado y vuelve con «Devolver los roles».",
+      "rebalance": "- en {owner}, que no se toca: el último paso (roles a su primer propietario preferido) lo movería a {first}.",
+      "stays": "- en {owner}, que no se toca: ningún paso de esta ejecución lo mueve según el plan (se pregunta igualmente: la comprobación antes de cada vaciado decide de nuevo)."
+    },
     "accepted": "Aceptado al empezar: {items}",
     "fixedOrderNone": "Orden según la regla: primero el nodo con menos que mover, el propietario del grupo central del clúster (Cluster Group) al final, empates por nombre.",
     "fixedOrderSet": "Orden fijo para este clúster: {order} (prevalece sobre la regla).",

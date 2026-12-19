@@ -405,6 +405,49 @@ def local_vms(parts: dict, members: list, touches: Optional[dict] = None, now: O
     return sorted(out, key=lambda v: (short(v["node"]), _vm_key(v["vm"])))
 
 
+def role_fates(parts: dict, members: list, touches: Optional[dict] = None, now: Optional[datetime] = None) -> list:
+    """Q2 (decided 2026-12-19): the roles that need an admin's OK (SQL availability group, unknown type) are always asked -
+    and for each the plan says what this run can do to it: `fate` drained - its owner may be drained (restarts(): unknown
+    counts as drained), it fails over with that drain and back with "Move roles back"; rebalance - its owner is not
+    touched, but the last step ("Roles to their first preferred owner") would move it to `first`; stays - its owner is not
+    touched and no step moves it as planned (asked anyway: the check before each drain decides again with fresh values).
+    [{role, kind, how, owner, fate, first}]"""
+    now = now or datetime.now(timezone.utc)
+    locals_ = {short(m.get("hostname")): m.get("local") for m in members}
+    up = {short(n.get("name")) for n in _items(parts, "nodes") or [] if isinstance(n, dict) and n.get("state") == 0}
+    out = []
+    for role in _items(parts, "roles") or []:
+        if not isinstance(role, dict) or not role.get("name"):
+            continue
+        kind = role_kind(role)
+        if not kind["needsOk"]:
+            continue
+        owner = role.get("ownerNode")
+        drained = True if touches is None else restarts(touches.get(short(owner)), locals_.get(short(owner)), now)
+        first = (role.get("preferredOwners") or [None])[0]
+        if drained:
+            fate = "drained"
+        elif first and short(first) != short(owner) and short(first) in up:
+            fate = "rebalance"
+        else:
+            fate = "stays"
+        out.append({"role": role["name"], "kind": kind["label"], "how": kind["how"], "owner": owner or "-", "fate": fate,
+                    "first": first if fate == "rebalance" else None, "accept": role["name"].strip().lower()})
+    return sorted(out, key=lambda r: r["role"].lower())
+
+
+ROLE_FATE_TEXT = {
+    "drained": "on {owner}, which this run may drain: it moves off with the drain and back with Move roles back",
+    "rebalance": "on {owner}, which is not touched: the last step (roles to their first preferred owner) would move it to {first}",
+    "stays": "on {owner}, which is not touched: no step of this run moves it as planned (asked anyway: the check before "
+             "each drain decides again)",
+}
+
+
+def role_fate_text(fate: dict) -> str:
+    return ROLE_FATE_TEXT[fate["fate"]].format(owner=fate["owner"], first=fate.get("first") or "-")
+
+
 def acceptance_refusals(parts: dict, members: list, accept: dict, touches: Optional[dict] = None,
                         now: Optional[datetime] = None) -> list:
     """What a confirmed or automatic run needs an admin's OK for, not given: each running VM that is no cluster role on a
@@ -418,13 +461,11 @@ def acceptance_refusals(parts: dict, members: list, accept: dict, touches: Optio
                         f"move it, the restart stops it (stop action: {vm['stopActionName']}) - accept it, make it highly "
                         "available or move it first", "node": vm["node"], "vm": vm["vm"], "stopAction": vm["stopActionName"],
                         "accept": accept_key(vm["node"], vm["vm"])})
-    for role in _items(parts, "roles") or []:
-        if not isinstance(role, dict) or not role.get("name"):
-            continue
-        kind = role_kind(role)
-        if kind["needsOk"] and role["name"].strip().lower() not in accept["roles"]:
-            out.append({"code": "role_needs_ok", "message": f"role {role['name']} ({kind['label']}): {kind['how']}",
-                        "role": role["name"], "kind": kind["label"], "accept": role["name"].strip().lower()})
+    for fate in role_fates(parts, members, touches, now):
+        if fate["accept"] not in accept["roles"]:
+            out.append({"code": "role_needs_ok", "message": f"role {fate['role']} ({fate['kind']}): {fate['how']}; "
+                        + role_fate_text(fate), "role": fate["role"], "kind": fate["kind"], "accept": fate["accept"],
+                        "owner": fate["owner"], "fate": fate["fate"], "first": fate["first"]})
     return out
 
 
@@ -820,7 +861,8 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
             # the capacity column where VMs may run (Hyper-V on a node, a VM role, or not known); else the role types
-            "hyperV": hyper_v is not False, "hyperVState": {True: "yes", False: "no"}.get(hyper_v, "unknown"), "roleTypes": role_types(parts), "localVms": local_vms(parts, members, touches), "accept": accept,
+            "hyperV": hyper_v is not False, "hyperVState": {True: "yes", False: "no"}.get(hyper_v, "unknown"), "roleTypes": role_types(parts), "localVms": local_vms(parts, members, touches),
+            "roleOks": role_fates(parts, members, touches), "accept": accept,
             "fixedOrder": fixed or None,
             "nothingToDo": bool(order) and all(n["touch"] == "untouched" for n in order),
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),

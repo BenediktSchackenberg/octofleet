@@ -285,7 +285,14 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                   </label>
                 );
               })}
-              {needsOk.flatMap((k) => k.roles.map((r) => {
+              {plan?.roleOks ? plan.roleOks.map((r) => (
+                // Q2: always asked; per role what this run can do to it (drained with its node, moved by the last step, none)
+                <label key={r.accept} className="flex items-start gap-2" data-testid="cluster-run-role-ok">
+                  <input type="checkbox" className="mt-1" checked={accept.roles.includes(r.accept)} onChange={(e) => toggle("roles", r.accept, e.target.checked)} />
+                  <span>{t("clusterRuns.roleNeedsOk", { role: r.role, kind: r.kind, how: r.how })}{" "}
+                    <span className="text-muted-foreground">{t(`clusterRuns.roleFate.${r.fate}`, { owner: r.owner, first: r.first ?? "-" })}</span></span>
+                </label>
+              )) : needsOk.flatMap((k) => k.roles.map((r) => {
                 const key = r.trim().toLowerCase();
                 return (
                   <label key={key} className="flex items-start gap-2">

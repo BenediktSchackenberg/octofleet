@@ -120,7 +120,11 @@ for a planned manual failover without data loss.
   down with the node's restart**, by its *automatic stop action* (`Msvm_VirtualSystemSettingData.AutomaticShutdownAction`:
   *save*, *shut down* or *turn off*). It needs no room on the other nodes and is not counted there. The plan lists each
   with its stop action.
-- **A role that needs an OK**: an availability group or an unknown type.
+- **A role that needs an OK**: an availability group or an unknown type. It is **always asked**, whatever its node
+  does, and the plan says per role what this run can do to it: on a node the run may drain it *"moves off with the drain
+  and back with Move roles back"*; on a node that is not touched *"the last step (roles to their first preferred owner)
+  would move it to NODE2"* when it is not on its first preferred owner (and that node is Up), else *"no step of this run
+  moves it as planned"* - asked anyway, because the check before each drain decides again with fresh values.
 
 Tick them in the plan to accept them: the OK is sent with the start, kept with the run (its page: *Accepted at the
 start*, the text, the audit entry `cluster_run.start`). Not ticked: a pretend run stops at that node's drain (*"VM X is

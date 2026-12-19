@@ -7834,6 +7834,11 @@
     "notDrained": "not drained: the node is not touched",
     "touchNotFresh": "values older than 3 h or incomplete: treated as restarting - its VMs without a role need your OK",
     "roleNeedsOk": "Role {role} ({kind}): {how}",
+    "roleFate": {
+      "drained": "- on {owner}, which this run may drain: it moves off with the drain and back with Move roles back.",
+      "rebalance": "- on {owner}, which is not touched: the last step (roles to their first preferred owner) would move it to {first}.",
+      "stays": "- on {owner}, which is not touched: no step of this run moves it as planned (asked anyway: the check before each drain decides again)."
+    },
     "accepted": "Accepted at the start: {items}",
     "fixedOrderNone": "Order by the rule: the node with the least to move first, the owner of the cluster's core group (Cluster Group) last, ties by name.",
     "fixedOrderSet": "Fixed order for this cluster: {order} (wins over the rule).",

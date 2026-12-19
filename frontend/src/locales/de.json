@@ -7834,6 +7834,11 @@
     "notDrained": "kein Drain: der Knoten wird nicht angefasst",
     "touchNotFresh": "Werte älter als 3 h oder unvollständig: wie ein Neustart behandelt - seine VMs ohne Rolle brauchen Ihre Bestätigung",
     "roleNeedsOk": "Rolle {role} ({kind}): {how}",
+    "roleFate": {
+      "drained": "- auf {owner}, den dieser Lauf ausgleichen (Drain) kann: sie zieht mit dem Ausgleichen weg und mit „Rollen zurückverschieben“ zurück.",
+      "rebalance": "- auf {owner}, der nicht angefasst wird: der letzte Schritt (Rollen zu ihrem ersten bevorzugten Besitzer) würde sie nach {first} verschieben.",
+      "stays": "- auf {owner}, der nicht angefasst wird: kein Schritt dieses Laufs verschiebt sie nach Plan (trotzdem gefragt: die Prüfung vor jedem Ausgleichen entscheidet neu)."
+    },
     "accepted": "Beim Start bestätigt: {items}",
     "fixedOrderNone": "Reihenfolge nach der Regel: der Knoten mit dem wenigsten zu verschieben zuerst, der Besitzer der Kerngruppe des Clusters (Cluster Group) zuletzt, Gleichstand nach Name.",
     "fixedOrderSet": "Feste Reihenfolge für diesen Cluster: {order} (geht vor der Regel).",
