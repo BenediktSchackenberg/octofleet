@@ -527,6 +527,7 @@ refuses a second active run of a cluster; a run's mode never changes.
 | State | Meaning |
 |---|---|
 | `running` | a node's job is out (or the server is about to hand it out) |
+| `waiting` | a confirmed run waits for a click (`confirm`) or for a maintenance window (`window`) |
 | `stopping` | a stop was asked for; the run ends at the next point where it may |
 | `finished`, `stopped`, `failed` | the end: nothing moves the run any more - a result that comes later is kept on its job only |
 
@@ -548,10 +549,54 @@ while it takes a result up undoes that transaction: the run is where it was, the
 sent again then moves the run once - one that is not sent again leaves the run to fail at the time limit (fail safe).
 A result sent again after the run moved on finds no run waiting for that job and changes nothing.
 
+**A confirmed run** (per node and step: the check, the click, the step; the phase in brackets). A **kill switch** does
+in every row what a stop does (with its reason); one that is on when the run gets to its next step or to a click stops
+it there too.
+
+| State (phase) | Event | Next |
+|---|---|---|
+| `running` (`preview`: the check before a step) | the check: the step would run | `waiting` for the click (an automatic run: the step at once) |
+| `running` (`preview`) | the check: nothing to do | the step is skipped; the next step's check |
+| `running` (`preview`) | a failed check, no check, an error, a node that did not restart | `failed` (the node as it is; the commands to go on or roll back by hand) |
+| `running` (`preview`) | no answer within 15 minutes (after the restart: within the restart's 30) | `failed` |
+| `running` (`preview`) | stop | `stopped` at once; the check's job is cancelled, also when it runs (it only reads) |
+| `waiting` (`confirm`) | the click for this step of this node | the step's job (`running`, `execute`); a click for another step or node, or a second click, is refused |
+| `waiting` (`confirm`) | the click, but the node's window closed meanwhile | `waiting` (`window`) |
+| `waiting` (`confirm`) | no click within 240 minutes | `stopped` |
+| `waiting` (`confirm`) | stop | `stopped` at once |
+| `running` (`execute`: a step that changes) | the result: done or skipped | the next step's check; after the restart `running` (`boot_wait`) |
+| `running` (`execute`) | failed or refused | `failed` |
+| `running` (`execute`) | no answer within the step's limit + 5 minutes | `failed` (a job not started is cancelled) |
+| `running` (`execute`) | stop, the job not picked up yet | `stopped` at once; the job is cancelled |
+| `running` (`execute`) | stop, the step runs | `stopping`: the step finishes, then `stopped` before the next one |
+| `running` (`execute`: the health wait, the update check) | stop | `stopping`; a `cluster_cancel` job ends the wait at the agent's next poll, then `stopped` (the reason with the stop's own) |
+| `running` (`execute`: install) | every installation it let through ended, each update confirmed | the next step; failed: tried again, counted as a failed node or `failed` (the settings) |
+| `running` (`execute`: install) | not ended within 180 minutes | `failed`; its installations not started are cancelled |
+| `running` (`execute`: install) | stop | `stopping` until the installations ended, then `stopped` |
+| `running` (`boot_wait`) | 90 s after the restart | the check before the next step - it must come from a node that booted after the restart |
+| `running` (`boot_wait`) | stop | `stopped` at once |
+| `waiting` (`window`) | a window opens where the step (before a node's turn: all of it) fits - looked at every minute | the step's check |
+| `waiting` (`window`) | stop | `stopped` at once |
+
+**A crash in a confirmed run.** *The agent* restarts during a check or a step (an update of Windows, a crash): its
+result never comes, the run fails when the step's time is up, the node is left as it is and the run page shows the
+commands of its last check - the step is not handed out again; a wait in the background is gone with it. *The server*:
+the deadlines of active runs move by the time it was away; an agent of run protocol 6 sends a result again while the
+server does not answer ([When the Octofleet server is away](#when-the-octofleet-server-is-away)) - taken up once.
+
 **Never a job twice.** A node gets one job per step: the job upkeep never puts a cluster run's job back to *pending*
-(other jobs it does when their agent did not start them in time), and a result moves the run only while the run waits
-for exactly that job. Tested on a real database for every row of the table above
+(other jobs it does when their agent did not start them in time); a result moves the run only while the run waits for
+exactly that job, a click only while it waits for exactly that step of that node, and a step's job comes only from its
+click. At the run's end its jobs not picked up yet are cancelled (a stop's `cluster_cancel` that came too late) - the
+agent skips a cancelled job. Tested on a real database for every row of the tables above, each walk counting the jobs
 (`backend/tests/test_cluster_run_states_db.py`).
+
+**Clocks.** The run compares the time of the restart with the time of the node's checks in the database's clock (found
+in round 7: the server's own clock was used for the restart - one running ahead made the first check after the restart
+look older than the restart, and a node that did not restart went on). Whether a node booted after the restart compares
+the node's clock with the database's (5 s of tolerance: a node clock behind stops the run - fail safe). A step's
+deadline is set with the server's clock and compared with the database's: a difference between the two moves the
+deadline by it.
 
 ## Languages
 

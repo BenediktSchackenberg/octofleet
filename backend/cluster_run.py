@@ -206,6 +206,8 @@ PRETEND_JOB = "cluster_pretend"
 STEP_JOB = "cluster_step"
 # Job types only this module creates (POST /jobs refuses them: job_types.SERVER_ONLY)
 JOB_TYPES = (PRETEND_JOB, STEP_JOB)
+# every job a run hands out (marked with its runId): cancelled at the run's end when not picked up yet
+RUN_JOB_TYPES = (PRETEND_JOB, STEP_JOB, "cluster_cancel")
 # The modes this version starts (auto: cluster_run_auto, a later step)
 AVAILABLE_MODES = ("pretend", "confirm")
 # Settings -> Failover clusters: the global kill switch (system_settings)
@@ -1733,6 +1735,15 @@ async def finish(conn, run, state: str, outcome: str, reason) -> None:
                current_instance = NULL, current_step = NULL, step_deadline = NULL, updated_at = NOW()
          WHERE id = $1
     """, run["id"], state, outcome, text.en, None if text.node is None else json.dumps(text.node))
+    # nothing is handed out after the end: the run's own jobs not picked up yet are cancelled (a stop's cluster_cancel
+    # when the waiting step answered before the agent fetched it; the agent skips a cancelled job)
+    await conn.execute("""
+        UPDATE job_instances ji SET status = 'cancelled', completed_at = NOW(), updated_at = NOW(),
+               error_message = 'Cancelled: the cluster run ended'
+          FROM jobs j
+         WHERE ji.status IN ('pending', 'queued') AND j.id = ji.job_id AND j.command_type = ANY($2::text[])
+           AND j.command_data->>'runId' = $1
+    """, str(run["id"]), list(RUN_JOB_TYPES))
     await event(conn, run["id"], "finish", result=outcome, message=text)
     step_line(run["id"], run["cluster_name"], None, "finish", run["mode"], 1, None, f"{state}/{outcome}", text.en,
               warn=state in ("failed", "stopped"))

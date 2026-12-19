@@ -109,6 +109,7 @@ TEXTS = run_text.register({
     "steps.event.step_result": "{step} of {node}: {result} - {reason}",
     "steps.step_failed": "{node}, {step}: {result} - {reason}",
     "steps.step_cancelled": "{node}, {step}: {result} - {reason} (stopped by {by})",
+    "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (stopped by {by}: {why})",
     "steps.restarted_after_staged": "{node} booted at {booted}, after the run started: it restarted by itself after its staged installation; the node is left as it is",
     "steps.event.boot_wait": "{node} restarts; its checks before {step} are handed out in {seconds} s (it must answer within {minutes} min, booted after the restart)",
     "steps.done": "every node and step done",
@@ -865,8 +866,12 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
     if kind not in ("done", "skipped"):
         # cancelled: the run's stop ended a step that waited in the background - a stop, not a failure
         stopped = kind == "cancelled" and run["stop_requested_at"] is not None
-        await stop(conn, run, tx("steps.step_cancelled", node=node["name"], step=step_tx(step), result=result_tx(kind), reason=reason,
-                                 by=run["stop_requested_by"]) if stopped
+        # the reason the stop was asked for (a user's own words, a kill switch's text) stays with it
+        why = stored(run["stop_reason"], cr._json(cr._col(run, "stop_reason_t"))) if run["stop_reason"] else None
+        await stop(conn, run, (tx("steps.step_cancelled_because", node=node["name"], step=step_tx(step), result=result_tx(kind),
+                                  reason=reason, by=run["stop_requested_by"], why=why) if why
+                               else tx("steps.step_cancelled", node=node["name"], step=step_tx(step), result=result_tx(kind),
+                                       reason=reason, by=run["stop_requested_by"])) if stopped
                    else tx("steps.step_failed", node=node["name"], step=step_tx(step), result=result_tx(kind), reason=reason),
                    outcome="stopped" if stopped else "failed",
                    detail={"manualContinue": result.get("manualContinue") or [], "manualRollback": result.get("manualRollback") or []})
@@ -886,8 +891,10 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
     if step == "restart" and kind == "done":
         position, following = next_step(run)
         limits = timeouts(cr._json(run["settings"]) or {})
-        await _set(conn, run["id"], restart_at=datetime.now(timezone.utc), current_step=following, phase="boot_wait",
-                   current_instance=None, step_deadline=_in(limits["restart"]))
+        # the database's clock, as every event's time: the first check after the restart is found by comparing the two
+        # (the server's own clock may run ahead - then that check would look older than the restart and be missed)
+        await _set(conn, run["id"], restart_at=await conn.fetchval("SELECT clock_timestamp()"), current_step=following,
+                   phase="boot_wait", current_instance=None, step_deadline=_in(limits["restart"]))
         await cr.event(conn, run["id"], "boot_wait", node_id=node["nodeId"], node=node["name"], position=run["position"],
                        step=following, result="waiting",
                        message=tx("steps.event.boot_wait", node=node["name"], step=step_tx(following), seconds=BOOT_WAIT_SECONDS,

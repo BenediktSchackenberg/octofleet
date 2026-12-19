@@ -1,7 +1,8 @@
 """The run's state machine (docs/CLUSTER-RUNS.md, "Run states") on a real TimescaleDB (TEST_DATABASE_URL must permit
-CREATE DATABASE): every state and transition of a pretend run with what ends it - the node's answer, a stop, the time
-limit, a result sent twice or late, the server's crash while it took a result up. Each walk counts the
-jobs a node got: a node is never handed a job twice, and nothing is handed out after a run ended.
+CREATE DATABASE): every state and transition of a pretend and of a confirmed run with what ends it - the node's
+answer, a click, a stop, a kill switch, the time limit, a result or a click sent twice or late, the server's crash
+while it took a result up, the server away. Each walk counts the jobs a node got: a step is never handed out twice,
+and nothing is handed out after a run ended.
 
 Agents simulated: the job result goes through the route the agent calls (routers/jobs.submit_job_result); the agent's
 "start" is the endpoint's own UPDATE (main.start_job_instance)."""
@@ -9,11 +10,14 @@ import json
 import os
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 import asyncpg
 
 import cluster_run as cr
+import cluster_run_steps as steps
 import cluster_window
 import job_failures
 import job_types
@@ -109,12 +113,19 @@ class RunDb(unittest.IsolatedAsyncioTestCase):
                 SELECT ji.id, ji.status, j.command_type, j.command_data FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
                  WHERE j.command_data->>'runId' = $1 OR j.command_data->>'clusterRunId' = $1 ORDER BY ji.queued_at, j.created_at
             """, str(run_id))
+            plan = cr._json(await conn.fetchval("SELECT plan FROM cluster_runs WHERE id = $1", run_id)) or []
+        where = {n["nodeId"]: n["position"] for n in plan}
         out = []
         for r in rows:
             data = cr._json(r["command_data"]) or {}
-            out.append({"id": str(r["id"]), "status": r["status"], "type": r["command_type"], "position": data.get("position"),
+            node_id = await self.node_of(r["id"])
+            out.append({"id": str(r["id"]), "status": r["status"], "type": r["command_type"], "position": where.get(node_id),
                         "node": data.get("node"), "step": data.get("step") or data.get("from") or data.get("clusterRunStep")})
         return out
+
+    async def node_of(self, instance_id) -> str:
+        async with self.pool.acquire() as conn:
+            return await conn.fetchval("SELECT node_id FROM job_instances WHERE id = $1", instance_id)
 
     async def pending(self, run_id) -> dict:
         found = [j for j in await self.jobs(run_id) if j["status"] in ("pending", "queued", "running")]
@@ -304,6 +315,404 @@ class PretendRunStates(RunDb):
                 """, run["cluster_id"])
             with self.assertRaises(asyncpg.RaiseError):
                 await conn.execute("UPDATE cluster_runs SET mode = 'confirm' WHERE id = $1", run_id)
+
+
+def preview(run_id: str, node: str, step: str, decision: str = "would_do", booted: str = "2026-12-01T00:00:00Z") -> str:
+    """The agent's fresh check before a step of a confirmed run (before the drain: the cluster checks too)"""
+    steps_ = [{"step": "precheck", "decision": "would_do", "action": "would check the cluster", "checks": []}] if step == "drain" else []
+    steps_.append({"step": step, "decision": decision, "action": f"would {step} {node}", "reason": "test", "checks": []})
+    body = {"kind": "cluster_run_report", "runId": run_id, "node": node, "readAt": "2026-12-19T09:00:00Z", "readMs": 40,
+            "bootedAt": booted, "local": {"hyperV": False, "restartPending": True, "build": "26100.1000"}, "steps": steps_}
+    return "=== CLUSTER ===\n" + json.dumps(body)
+
+
+def step_result(run_id: str, step: str, result: str = "done") -> str:
+    """The agent's result of a step (the drain's: the roles it moved - none here)"""
+    body = {"kind": "cluster_step_result", "runId": run_id, "step": step, "result": result, "reason": f"{step}: {result}",
+            "manualContinue": [f"# continue {step}"], "manualRollback": [f"# roll back {step}"]}
+    if step == "drain":
+        body["drained"] = []
+    return json.dumps(body)
+
+
+# the steps a confirmed run of a file server cluster (no S2D) takes per node and what the agent's check says before them
+SKIPPED = {"maintenance_on": "skip", "maintenance_off": "skip", "install": "skip"}
+
+
+class ConfirmedRunStates(RunDb):
+    def setUp(self):
+        self.skipped = dict(SKIPPED)  # a test with an installation: the check before the install says what it lets through
+        # the restart's wait (90 s) over at the next upkeep round
+        self.boot_wait = mock.patch.object(steps, "BOOT_WAIT_SECONDS", 0)
+        self.boot_wait.start()
+        self.addCleanup(self.boot_wait.stop)
+
+    async def confirmed_run(self, nodes: int = 2, window: bool = True, settings: dict = None):
+        """A confirmed run as start() leaves it: running, node 1's drain, its check handed out (begin)"""
+        cid, plan = await self.cluster(nodes)
+        if window:
+            for node in plan:
+                await self.window(node["nodeId"])
+        run_id = uuid.uuid4()
+        kept = {**steps.run_settings({}, {}, nodes), **(settings or {})}
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("""
+                    INSERT INTO cluster_runs (id, cluster_id, cluster_name, mode, state, started_by, plan, settings, position,
+                                              current_step)
+                    VALUES ($1, $2, 'CLU', 'confirm', 'running', 'admin', $3::jsonb, $4::jsonb, 1, 'drain')
+                """, run_id, cid, json.dumps(plan), json.dumps(kept))
+                await steps.begin(conn, await self.row(run_id, conn))
+        return run_id, plan
+
+    async def window(self, node_id: str, open_now: bool = True) -> None:
+        """A window open all day every day (one stretch: a node's whole turn fits), or one that is closed now"""
+        async with self.pool.acquire() as conn:
+            if open_now:
+                await conn.execute("""
+                    INSERT INTO maintenance_windows (name, start_time, end_time, days_of_week, timezone, target_type, target_id)
+                    VALUES ('all day', '00:00', '23:59:59', '{1,2,3,4,5,6,7}', 'UTC', 'node', $1::uuid)
+                """, node_id)
+            else:
+                await conn.execute("DELETE FROM maintenance_windows WHERE target_id = $1::uuid", node_id)
+
+    async def click(self, run_id, step=None, position=None) -> dict:
+        run = await self.row(run_id)
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                return await steps.confirm(conn, run_id, step or run["current_step"], position or run["position"], "admin", None, None)
+
+    async def kill(self, cluster_id, on: bool = True) -> None:
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await cr.set_kill(conn, cluster_id, on, "alarm" if on else None, "admin", None, None)
+
+    async def answer_next(self, run_id, plan, booted: str = None) -> dict:
+        """The node answers its one open job as a healthy file server node would; returns the job"""
+        job = await self.pending(run_id)
+        self.assertEqual(await self.picked_up(job["id"]), "running")
+        node = plan[job["position"] - 1]["name"]
+        if job["type"] == cr.PRETEND_JOB:
+            await self.answer(job["id"], preview(str(run_id), node, job["step"], self.skipped.get(job["step"], "would_do"),
+                                                 booted or "2026-12-01T00:00:00Z"))
+        else:
+            await self.answer(job["id"], step_result(str(run_id), job["step"]))
+        return job
+
+    async def drive(self, run_id, plan, until=None):
+        """Every check answered, every step clicked and done, the restart's wait over at once - until the end or until(run)"""
+        booted = None
+        for _ in range(300):
+            run = await self.row(run_id)
+            if run["state"] not in cr.ACTIVE_STATES or (until and until(run)):
+                return run
+            if run["phase"] == "boot_wait":
+                booted = "2099-01-01T00:00:00Z"  # booted after the restart
+                await cr.upkeep_once(self.pool)
+            elif run["state"] == "waiting" and run["phase"] == "confirm":
+                await self.click(run_id)
+            else:
+                job = await self.answer_next(run_id, plan, booted)
+                if job["type"] == cr.PRETEND_JOB and job["step"] != "restart":
+                    booted = None
+        self.fail("the run did not end")
+
+    async def at(self, run_id, plan, phase: str, step: str, position: int = 1, picked: bool = False):
+        """Driven to (phase, step) of a node; picked: its job is picked up by the agent"""
+        run = await self.drive(run_id, plan, lambda r: (r["phase"], r["current_step"], r["position"]) == (phase, step, position))
+        self.assertEqual((run["phase"], run["current_step"], run["position"]), (phase, step, position), dict(run))
+        if picked:
+            self.assertEqual(await self.picked_up((await self.pending(run_id))["id"]), "running")
+        return await self.row(run_id)
+
+    def every_step_once(self, jobs: list) -> None:
+        for job_type in (cr.PRETEND_JOB, steps.STEP_JOB):
+            seen = [(j["position"], j["step"]) for j in jobs if j["type"] == job_type]
+            self.assertEqual(len(seen), len(set(seen)), [j for j in jobs if j["type"] == job_type])
+
+    async def test_running_and_waiting_step_by_step_to_the_end_each_step_once(self):
+        run_id, plan = await self.confirmed_run(2)
+        run = await self.drive(run_id, plan)
+        self.assertEqual((run["state"], run["outcome"]), ("finished", "completed"), run["reason"])
+        jobs = await self.jobs(run_id)
+        self.every_step_once(jobs)
+        done = [(j["position"], j["step"]) for j in jobs if j["type"] == steps.STEP_JOB]
+        self.assertEqual(done, [(p, s) for p in (1, 2) for s in ("drain", "restart", "resume", "wait_healthy", "update_check",
+                                                                  "failback")] + [(2, "rebalance")])
+        # every changing step had its check first and its click
+        clicks = [k for k in await self.kinds(run_id) if k == ("confirm", "confirmed")]
+        self.assertEqual(len(clicks), 9)
+
+    async def test_a_stop_in_each_phase(self):
+        """preview, confirm, window and the restart's wait: stopped at once; a changing step that runs: after it, nothing
+        after it; a waiting step: the agent's next poll ends it; the install: when it ended"""
+        cases = [("preview", "drain", False, "stopped"), ("preview", "drain", True, "stopped"), ("confirm", "drain", False, "stopped"),
+                 ("execute", "drain", False, "stopped"), ("execute", "drain", True, "stopping"),
+                 ("execute", "wait_healthy", True, "stopping"), ("boot_wait", "maintenance_off", False, "stopped")]
+        for phase, step, picked, right_after in cases:
+            with self.subTest(phase=phase, step=step, picked=picked):
+                run_id, plan = await self.confirmed_run(2)
+                await self.at(run_id, plan, phase, step, picked=picked)
+                before = len(await self.jobs(run_id))
+                await self.stop(run_id, "window ends")
+                run = await self.row(run_id)
+                self.assertEqual(run["state"], right_after)
+                if right_after == "stopping":
+                    if step == "wait_healthy":
+                        # the stop reaches the waiting step at the agent's next poll: a cluster_cancel job
+                        cancel = [j for j in await self.jobs(run_id) if j["type"] == steps.CANCEL_JOB]
+                        self.assertEqual(len(cancel), 1, await self.jobs(run_id))
+                        job = next(j for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB and j["status"] == "running")
+                        await self.answer(job["id"], step_result(str(run_id), step, "cancelled"), False)
+                        # the step answered before the agent fetched the stop: that job is cancelled with the run's end
+                        # (found in round 7: it stayed pending and was handed out after the end)
+                        self.assertIn(steps.CANCEL_JOB, cr.RUN_JOB_TYPES)
+                        self.assertEqual(await self.picked_up(cancel[0]["id"]), "cancelled")
+                    else:
+                        job = await self.pending(run_id)
+                        await self.answer(job["id"], step_result(str(run_id), step))
+                    run = await self.row(run_id)
+                self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"), run["reason"])
+                # the reason the user gave stays with the stop (found in round 7: lost when it ended a waiting step)
+                self.assertIn("window ends", run["reason"])
+                detail = cr._json(run["stop_detail"])
+                self.assertEqual((detail["node"], detail["position"]), (plan[0]["name"], 1), detail)
+                # nothing handed out after the stop (apart from the stop of a waiting step), no open job left
+                after = [j for j in (await self.jobs(run_id))[before:] if j["type"] != steps.CANCEL_JOB]
+                self.assertEqual(after, [])
+                self.assertEqual([j for j in await self.jobs(run_id) if j["status"] in ("pending", "queued")], [])
+                self.every_step_once(await self.jobs(run_id))
+
+    async def test_a_stop_while_paused_for_the_window_and_during_the_install(self):
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "confirm", "drain")
+        await self.window(plan[0]["nodeId"], open_now=False)
+        with self.assertRaises(cr.Refused):  # a click for a step the run does not wait for
+            await self.click(run_id, "install")
+        await self.click(run_id)  # the window closed since the check: the drain pauses
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"]), ("waiting", "window"))
+        await cr.upkeep_once(self.pool)  # still closed: still paused, nothing handed out
+        self.assertEqual(((await self.row(run_id))["phase"], len(await self.jobs(run_id))), ("window", 1))
+        # the window opens: the run resumes with a fresh check of the drain - once, however many upkeep rounds - and
+        # the drain itself only after a new click
+        await self.window(plan[0]["nodeId"])
+        await cr.upkeep_once(self.pool)
+        await cr.upkeep_once(self.pool)
+        jobs = await self.jobs(run_id)
+        self.assertEqual([(j["type"], j["step"]) for j in jobs], [(cr.PRETEND_JOB, "drain"), (cr.PRETEND_JOB, "drain")])
+        self.assertEqual(((await self.row(run_id))["state"], (await self.row(run_id))["phase"]), ("running", "preview"))
+        await self.answer_next(run_id, plan)
+        self.assertEqual(((await self.row(run_id))["state"], (await self.row(run_id))["phase"]), ("waiting", "confirm"))
+        self.assertEqual([j for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB], [])
+        await self.window(plan[0]["nodeId"], open_now=False)
+        await self.click(run_id)  # paused again
+        await self.stop(run_id)
+        self.assertEqual((await self.row(run_id))["state"], "stopped")
+        self.assertEqual([j for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB], [])
+
+        # the install: the node's waiting installation is let through; the stop waits for its end
+        self.skipped.pop("install")
+        run_id, plan = await self.confirmed_run(2)
+        install = await self.install_job(plan[0]["nodeId"])
+        await self.at(run_id, plan, "confirm", "install")
+        await self.click(run_id)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"], [str(i) for i in run["install_instances"]]), ("running", "execute", [install]))
+        self.assertEqual((await self.stop(run_id))["outcome"], f"stopping after the current step (install of {plan[0]['name']})")
+        await cr.upkeep_once(self.pool)  # still installing: still stopping
+        self.assertEqual((await self.row(run_id))["state"], "stopping")
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE job_instances SET status = 'success', completed_at = NOW() WHERE id = $1::uuid", install)
+        await cr.upkeep_once(self.pool)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"), run["reason"])
+        self.assertNotIn("restart", [j["step"] for j in await self.jobs(run_id)])
+
+    async def install_job(self, node_id: str) -> str:
+        """A package installation waiting for the node (counted by its job's status)"""
+        async with self.pool.acquire() as conn:
+            job_id = await conn.fetchval("""
+                INSERT INTO jobs (name, target_type, target_id, command_type, command_data, created_by)
+                VALUES ('Install 7-Zip', 'device', $1::uuid, 'install_package', '{"package": "7zip"}'::jsonb, 'admin') RETURNING id
+            """, node_id)
+            return str(await conn.fetchval("""
+                INSERT INTO job_instances (job_id, node_id, status, queued_at) VALUES ($1, $2, 'pending', NOW()) RETURNING id
+            """, job_id, node_id))
+
+    async def test_the_kill_switch_in_each_phase(self):
+        for phase, step, picked, right_after in (("preview", "drain", True, "stopped"), ("confirm", "drain", False, "stopped"),
+                                                 ("execute", "drain", True, "stopping"), ("boot_wait", "maintenance_off", False, "stopped")):
+            with self.subTest(phase=phase, step=step):
+                run_id, plan = await self.confirmed_run(2)
+                run = await self.at(run_id, plan, phase, step, picked=picked)
+                await self.kill(run["cluster_id"])
+                run = await self.row(run_id)
+                self.assertEqual(run["state"], right_after)
+                if right_after == "stopping":
+                    job = await self.pending(run_id)
+                    await self.answer(job["id"], step_result(str(run_id), step))
+                    run = await self.row(run_id)
+                self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"))
+                self.assertIn("alarm", run["reason"])
+                await self.kill(run["cluster_id"], False)
+        # a kill switch that is on when the run gets to its next step or to the click (also one set without the stop)
+        run_id, plan = await self.confirmed_run(2)
+        run = await self.at(run_id, plan, "confirm", "drain")
+        async with self.pool.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO cluster_run_settings (cluster_id, kill, kill_reason, kill_by) VALUES ($1, true, 'alarm', 'admin')
+                ON CONFLICT (cluster_id) DO UPDATE SET kill = true
+            """, run["cluster_id"])
+        answer = await self.click(run_id)
+        self.assertEqual(answer["outcome"], "stopped")
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"))
+        self.assertEqual([j for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB], [])
+
+    async def test_no_answer_or_no_click_in_time(self):
+        """the check or a step without an answer: failed (the node as it is, the manual commands kept); no click: stopped"""
+        for phase, step, picked, outcome in (("preview", "drain", False, "failed"), ("preview", "drain", True, "failed"),
+                                             ("confirm", "drain", False, "stopped"), ("execute", "drain", True, "failed"),
+                                             ("execute", "wait_healthy", True, "failed")):
+            with self.subTest(phase=phase, step=step, picked=picked):
+                run_id, plan = await self.confirmed_run(2)
+                await self.at(run_id, plan, phase, step, picked=picked)
+                await self.expire(run_id)
+                await cr.upkeep_once(self.pool)
+                run = await self.row(run_id)
+                self.assertEqual((run["state"], run["outcome"]), (outcome if outcome == "failed" else "stopped", outcome),
+                                 run["reason"])
+                self.assertEqual([j for j in await self.jobs(run_id) if j["status"] in ("pending", "queued")], [])
+                # an answer that comes now changes nothing
+                late = [j for j in await self.jobs(run_id) if j["status"] == "running"]
+                for job in late:
+                    await self.answer(job["id"], step_result(str(run_id), step))
+                self.assertEqual((await self.row(run_id))["state"], run["state"])
+                self.every_step_once(await self.jobs(run_id))
+        # the install: not ended within its time limit - its pending installation is cancelled, the run fails
+        self.skipped.pop("install")
+        run_id, plan = await self.confirmed_run(2)
+        install = await self.install_job(plan[0]["nodeId"])
+        await self.at(run_id, plan, "confirm", "install")
+        await self.click(run_id)
+        await self.expire(run_id)
+        await cr.upkeep_once(self.pool)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["outcome"]), ("failed", "failed"), run["reason"])
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT status FROM job_instances WHERE id = $1::uuid", install), "cancelled")
+
+    async def test_a_result_or_a_click_twice_moves_the_run_once(self):
+        run_id, plan = await self.confirmed_run(2)
+        # the check before the drain, sent twice
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
+        await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "drain"))
+        await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "drain"))
+        self.assertEqual(((await self.row(run_id))["phase"], len(await self.jobs(run_id))), ("confirm", 1))
+        # the click twice, and one for another step or node: refused, audited
+        await self.click(run_id)
+        for step, position in (("drain", 1), ("restart", 1), ("drain", 2)):
+            with self.assertRaises(cr.Refused):
+                await self.click(run_id, step, position)
+        drain = await self.pending(run_id)
+        self.assertEqual((drain["type"], drain["step"]), (steps.STEP_JOB, "drain"))
+        # the drain's result twice
+        await self.picked_up(drain["id"])
+        await self.answer(drain["id"], step_result(str(run_id), "drain"))
+        await self.answer(drain["id"], step_result(str(run_id), "drain"))
+        jobs = await self.jobs(run_id)
+        self.assertEqual([(j["type"], j["step"]) for j in jobs], [(cr.PRETEND_JOB, "drain"), (steps.STEP_JOB, "drain"),
+                                                                 (cr.PRETEND_JOB, "maintenance_on")])
+        # a result for the run that does not match its step (another run, another step): the run stops, nothing runs twice
+        self.every_step_once(jobs)
+
+    async def test_the_servers_crash_while_it_took_a_step_result_up(self):
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "execute", "drain", picked=True)
+        job = await self.pending(run_id)
+        before = dict(await self.row(run_id))
+
+        class Crash(Exception):
+            pass
+
+        with self.assertRaises(Crash):
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    await cr.on_job_result(conn, job["id"], True, step_result(str(run_id), "drain"), None)
+                    raise Crash()
+        after = dict(await self.row(run_id))
+        self.assertEqual({k: after[k] for k in ("state", "phase", "current_step", "current_instance", "settings")},
+                         {k: before[k] for k in ("state", "phase", "current_step", "current_instance", "settings")})
+        await self.answer(job["id"], step_result(str(run_id), "drain"))  # the agent's next try
+        run = await self.row(run_id)
+        self.assertEqual((run["current_step"], run["phase"]), ("maintenance_on", "preview"))
+        self.every_step_once(await self.jobs(run_id))
+
+    async def test_the_agent_restarts_during_a_step(self):
+        """its result never comes: the run fails when the step's time is up, the node as it is, the commands of its
+        last check kept - the step is not handed out again"""
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "execute", "drain", picked=True)
+        await self.expire(run_id)
+        await cr.upkeep_once(self.pool)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["outcome"]), ("failed", "failed"))
+        detail = cr._json(run["stop_detail"])
+        self.assertEqual((detail["node"], detail["step"]), (plan[0]["name"], "drain"))
+        self.assertEqual([j["step"] for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB], ["drain"])
+
+    async def test_the_restart_must_have_happened(self):
+        """after the restart's wait the node's check must come from a node that booted after it - else stopped"""
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "boot_wait", "maintenance_off")
+        await cr.upkeep_once(self.pool)
+        job = await self.pending(run_id)
+        self.assertEqual((job["type"], job["step"]), (cr.PRETEND_JOB, "maintenance_off"))
+        await self.picked_up(job["id"])
+        await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "maintenance_off", "skip", booted="2026-12-01T00:00:00Z"))
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
+        self.assertIn("did not restart", run["reason"])
+
+    async def test_the_restart_check_does_not_depend_on_the_servers_clock(self):
+        """Found in round 7: the time of the restart came from the server's clock, the reports' times from the
+        database's - a server clock 10 minutes ahead made the first check after the restart look older than the restart,
+        and a node that did not restart went on. The restart's time is the database's now."""
+        ahead = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+        class Ahead(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return ahead if tz is not None else ahead.replace(tzinfo=None)
+
+        run_id, plan = await self.confirmed_run(2)
+        with mock.patch.object(steps, "datetime", Ahead):
+            await self.at(run_id, plan, "boot_wait", "maintenance_off")
+        await cr.upkeep_once(self.pool)
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
+        # booted a minute before the restart: it did not restart
+        booted = (datetime.now(timezone.utc) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "maintenance_off", "skip", booted=booted))
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", (run["reason"], await self.kinds(run_id)))
+        self.assertIn("did not restart", run["reason"])
+
+    async def test_the_server_away_moves_the_deadline_and_fails_nothing(self):
+        run_id, _ = await self.pretend_run(2)
+        before = (await self.row(run_id))["step_deadline"]
+        async with self.pool.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO system_settings (key, value) VALUES ($1, to_char((NOW() - interval '10 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || '+00:00')
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+            """, cr.HEARTBEAT_KEY)
+        await cr.upkeep_once(self.pool)
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "running")
+        self.assertGreaterEqual((run["step_deadline"] - before).total_seconds(), 590)
+        self.assertIn(("outage", "deadline_moved"), await self.kinds(run_id))
 
 
 if __name__ == "__main__":

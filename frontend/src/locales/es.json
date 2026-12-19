@@ -8651,6 +8651,7 @@
     "steps.staged.too_long": "una ejecución escalonada dura como máximo {hours} horas (instalaciones y reinicios en la misma ventana)",
     "steps.staged.window_closed": "la ventana de mantenimiento de {node} que estaba abierta al inicio está cerrada (escalonado: instalaciones y reinicios en la misma ventana)",
     "steps.step_cancelled": "{node}, {step}: {result} - {reason} (detenido por {by})",
+    "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (detenido por {by}: {why})",
     "steps.step_error": "{step} de {node}: {why}; el nodo se deja como está (compruébelo a mano)",
     "steps.step_failed": "{node}, {step}: {result} - {reason}",
     "steps.stopped_before": "detenido antes de {step} de {node}: {why}",

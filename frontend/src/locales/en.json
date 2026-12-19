@@ -8651,6 +8651,7 @@
     "steps.staged.too_long": "a staged run takes at most {hours} hours (installs and restarts in the same window)",
     "steps.staged.window_closed": "the maintenance window of {node} that was open at the start is closed (staged: installs and restarts in the same window)",
     "steps.step_cancelled": "{node}, {step}: {result} - {reason} (stopped by {by})",
+    "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (stopped by {by}: {why})",
     "steps.step_error": "{step} of {node}: {why}; the node is left as it is (check it by hand)",
     "steps.step_failed": "{node}, {step}: {result} - {reason}",
     "steps.stopped_before": "stopped before {step} of {node}: {why}",

@@ -8651,6 +8651,7 @@
     "steps.staged.too_long": "ein gestaffelter Lauf dauert höchstens {hours} Stunden (Installationen und Neustarts im selben Fenster)",
     "steps.staged.window_closed": "das beim Start offene Wartungsfenster von {node} ist geschlossen (gestaffelt: Installationen und Neustarts im selben Fenster)",
     "steps.step_cancelled": "{node}, {step}: {result} - {reason} (angehalten von {by})",
+    "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (angehalten von {by}: {why})",
     "steps.step_error": "{step} von {node}: {why}; der Knoten bleibt, wie er ist (von Hand prüfen)",
     "steps.step_failed": "{node}, {step}: {result} - {reason}",
     "steps.stopped_before": "angehalten vor {step} von {node}: {why}",
