@@ -5,7 +5,7 @@
   clusters, default 3). A stopped or failed automatic run switches them off again (by the system, with the reason).
 - **When:** the upkeep starts one when the cluster's nodes have installations waiting for their maintenance window, every
   node's window is open, no run is active, no kill switch is on, and the last automatic start is at least
-  AUTO_MIN_GAP_HOURS ago - or a user starts it (*Automatic run*). Every other rule of a confirmed run applies: the
+  AUTO_MIN_GAP_HOURS ago - or a user starts it (*Automatic run*). Drivers and firmware are refused (R3-3). Every other rule of a confirmed run applies: the
   plan's refusals, one node at a time, every check before every step (a failed one stops the run; the node is left as
   it is), the restart only with the run's permit, the time limits per step (admin-settable here). A node with nothing
   to install is not touched.

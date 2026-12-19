@@ -1166,7 +1166,12 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
             if not found:
                 continue
             driver_oks.append({"node": node["name"], "accept": short(node["name"]), "updates": found})
-            if short(node["name"]) not in accept["drivers"]:
+            if mode == "auto":
+                # R3-3: drivers and firmware only in a confirmed run, with an OK per node - an automatic run never
+                refused.append({"code": "driver_in_auto", "node": node["name"], "updates": found,
+                                "message": f"{node['name']}: {cluster_run_steps.ok_update_text(found)} - drivers, firmware "
+                                           "and unknown-kind updates install only in a confirmed run, with your OK for the node"})
+            elif short(node["name"]) not in accept["drivers"]:
                 refused.append({"code": "driver_needs_ok", "node": node["name"], "updates": found,
                                 "message": f"{node['name']}: {cluster_run_steps.ok_update_text(found)} - a driver, firmware or "
                                            "unknown-kind update installs only with your OK for this node"})

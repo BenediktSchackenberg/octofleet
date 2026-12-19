@@ -7800,6 +7800,7 @@
     },
     "refusal": {
       "driver_needs_ok": "{node}: Ein Treiber-, Firmware- oder Update unbekannter Art wird nur mit Ihrem OK für diesen Knoten installiert (Braucht Ihr OK)",
+      "driver_in_auto": "{node}: Treiber, Firmware und Updates unbekannter Art werden nur in einem bestätigten Lauf mit Ihrem OK für den Knoten installiert - nie in einem automatischen Lauf",
       "mode": "Unbekannte Art von Lauf.",
       "mode_not_available": "Automatische Läufe gibt es in dieser Version noch nicht.",
       "setting_off": "Einstellungen -> Failovercluster ist Aus: Die Agents lesen den Cluster nicht.",

@@ -7800,6 +7800,7 @@
     },
     "refusal": {
       "driver_needs_ok": "{node}: una actualización de controlador, firmware o de tipo desconocido solo se instala con su OK para este nodo (Necesita su OK)",
+      "driver_in_auto": "{node}: los controladores, el firmware y las actualizaciones de tipo desconocido solo se instalan en una ejecución confirmada, con su OK para el nodo - nunca en una ejecución automática",
       "mode": "Tipo de ejecución desconocido.",
       "mode_not_available": "Las ejecuciones automáticas aún no están disponibles en esta versión.",
       "setting_off": "Configuración -> Clústeres de conmutación por error está desactivado: los agentes no leen el clúster.",

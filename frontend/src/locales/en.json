@@ -7800,6 +7800,7 @@
     },
     "refusal": {
       "driver_needs_ok": "{node}: a driver, firmware or unknown-kind update installs only with your OK for this node (Needs your OK)",
+      "driver_in_auto": "{node}: drivers, firmware and unknown-kind updates install only in a confirmed run, with your OK for the node - never in an automatic run",
       "mode": "Unknown kind of run.",
       "mode_not_available": "Automatic runs are not available in this version.",
       "setting_off": "Settings -> Failover clusters is Off: the agents do not read the cluster.",

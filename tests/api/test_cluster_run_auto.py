@@ -13,6 +13,7 @@ from test_cluster_run_confirm import (  # noqa: F401 - fixtures
     API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, install_job, jobs, one, preview, repush, run, start, step_result,
     through, wait_for, windows,
 )
+from test_cluster_run_confirm import approved_kbs, update_job
 from test_cluster_runs import viewer
 
 SETTINGS = f"{API_URL}/api/v1/settings/cluster-runs"
@@ -333,3 +334,20 @@ def test_staged_is_for_confirmed_runs_only(cluster):
         assert r.status_code == 409 and [x["code"] for x in r.json()["refusals"]] == ["staged_auto"], r.text
     finally:
         restore()
+
+
+def test_r3_3_an_automatic_run_never_installs_drivers_or_firmware(cluster):
+    # R3-3 (2026-12-19): drivers and firmware only in a confirmed run, with an OK per node - never automatic
+    cid, first, _, ids = cluster()
+    driver, = approved_kbs(first, [(None, "driver", "Contoso - Storage - 1.2.3")])
+    update_job(ids[first], [driver])
+    for accept in (None, {"drivers": [first]}):  # the OK does not count for an automatic run
+        body = {"mode": "auto", **({"accept": accept} if accept else {})}
+        r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json=body, timeout=10)
+        assert r.status_code == 409, r.text
+        refused = [x for x in r.json()["refusals"] if x["code"] == "driver_in_auto"]
+        assert [(x["node"], [u["kb"] for u in x["updates"]]) for x in refused] == [(first, [driver])], r.text
+        assert "only in a confirmed run" in refused[0]["message"]
+    plan = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "auto"}, timeout=10).json()
+    assert "driver_in_auto" in [x["code"] for x in plan["refusals"]] and "driver_needs_ok" not in [x["code"] for x in plan["refusals"]]
+

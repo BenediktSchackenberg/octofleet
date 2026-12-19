@@ -511,8 +511,10 @@ A confirmed run without the clicks - **off by default**, per cluster:
   inventory; when that says a restart is pending or does not say, the check before the drain decides with a fresh read)
   is recorded as *not touched*, before its pre script; a node with nothing to install but a restart pending gets the
   restart only. The upkeep starts automatic runs only for waiting installations. Before a node's first step its window
-  must still be open, else the run stops there (nothing on that node changed). *Staged* is for confirmed runs only (an
-  automatic run with it is refused).
+  must still be open, else the run stops there (nothing on that node changed). **Drivers and firmware** (and updates of
+  a kind not known) never install in an automatic run: it is refused (`driver_in_auto`, an OK does not count; decided
+  2026-12-19) - they need a confirmed run with the OK for their node. *Staged* is for confirmed runs only (an automatic
+  run with it is refused).
 - **When it stops** (a failed check, step or script, a time limit, a stop, a kill switch), the cluster's automatic runs
   are **switched off** by Octofleet with the reason (shown on the cluster page, audited) - an admin looks at it and
   switches them on again.
