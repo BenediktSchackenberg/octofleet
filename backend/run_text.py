@@ -113,6 +113,12 @@ def en(value) -> Optional[str]:
     return None if value is None else as_tx(value).en
 
 
+def gb(mb) -> Tx:
+    """C8-2: MB as GB with one decimal - "72.0 GB" in English ("1,024.0 GB"), coded num.gb with the plain number so the
+    UI writes it in the reader's number format ("72,0 GB"); every renderer knows num.gb (no template)"""
+    return Tx(f"{mb / 1024:,.1f} GB", {"c": "num.gb", "a": {"value": f"{mb / 1024:.1f}"}})
+
+
 def render(node, templates: Optional[dict] = None) -> str:
     """A node rendered with the English templates (the UI's renderer, for tests and checks)"""
     templates = CATALOG if templates is None else templates
@@ -120,8 +126,10 @@ def render(node, templates: Optional[dict] = None) -> str:
         return node
     if "j" in node:
         return node["j"].join(render(i, templates) for i in node["i"])
-    template = templates[node["c"]] if not node["c"].startswith("step.") else node["c"][len("step."):]
     args = node.get("a") or {}
+    if node["c"] == "num.gb":
+        return f"{float(args['value']):,.1f} GB"
+    template = templates[node["c"]] if not node["c"].startswith("step.") else node["c"][len("step."):]
     if isinstance(template, tuple):
         template = template[0] if args.get("count") == "1" else template[1]
     return _PLACEHOLDER.sub(lambda m: render(args[m.group(1)], templates), template)

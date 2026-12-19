@@ -122,6 +122,17 @@ class CodesTests(unittest.TestCase):
         coded step.<something> would never render (the reader would get the English)"""
         self.assertEqual(sorted(c for c in self.codes if c.startswith("step.")), [])
 
+    def test_c8_2_sizes_are_numbers_the_page_formats(self):
+        """num.gb: no template - the page writes the number in the reader's format; English as the server wrote it"""
+        self.assertEqual(sorted(c for c in self.codes if c.startswith("num.")), [])
+        for mb, text in ((72 * 1024, "72.0 GB"), (1536, "1.5 GB"), (2048 * 1024, "2,048.0 GB")):
+            value = run_text.gb(mb)
+            self.assertEqual((value.en, value.node["a"]["value"]), (text, text.replace(" GB", "").replace(",", "")))
+            self.assertTrue(run_text.renders_back(value.en, value.node))
+        page = (ROOT / "frontend/src/lib/run-text.ts").read_text(encoding="utf-8")
+        self.assertIn('node.c === "num.gb"', page)
+        self.assertIn('de: "de-DE"', page)
+
     def test_en_is_exactly_the_codes_templates(self):
         en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))["runText"]
         self.assertEqual(sorted(set(self.codes) - set(en)), [], "codes without a locale text")

@@ -357,9 +357,13 @@ class _KindConn:
         self.listed, self.waiting = listed, waiting
 
     async def fetch(self, sql, *args):
+        import update_settings
+        if sql == update_settings.INSTALL_KBS_SQL:  # the hand-out's left-out read (C8-10): nothing left out
+            return [{"kb_id": k, "driver": False, "superseded": False, "patch_id": None} for k in args[1]]
         if "node_available_updates" in sql:
             return [{"kb": kb, "title": t, "category": c} for kb, (t, c) in self.listed.items() if kb in args[1]]
-        return [{"command_type": "patch_install", "name": "x", "command_data": json.dumps({"kb_ids": list(self.waiting)})}]
+        return [{"id": uuid.uuid4(), "status": "pending", "command_type": "patch_install", "name": "x", "patch_kbs": None,
+                 "command_data": json.dumps({"kb_ids": list(self.waiting)})}]
 
 
 def test_r3_3_what_needs_the_ok_of_a_node():
@@ -399,3 +403,94 @@ def test_r3_4_the_measured_turn_comes_as_a_decimal_from_the_database():
     est = asyncio.run(steps.turn_estimate(Conn(), "c1", {}, True))
     # 1200.5 s + 25 % (300.1 s, more than 5 min) = 1500 s; the rebalance not measured: its limit (60 min)
     assert est["source"] == "measured" and est["turns"] == 2 and est["seconds"] == 1500 + 3600, est
+
+
+# --- C8-10 (lab 2026-12-19): one source for plan, pretend, confirmed and automatic runs ---
+def _deployment_row(patch_kbs=("KB5044281", "KB5044099"), left_out=None, **extra):
+    """A patch deployment's job run as INSTALLS_SELECT reads it: catalog IDs in command_data, their KBs in patch_kbs"""
+    row = {**_row(kbs=()), "command_data": {"deployment_id": "d1", "patches": ["c1", "c2"], "reboot_policy": "no_reboot"},
+           "patch_kbs": list(patch_kbs), "name": "Lab: 2026-12 CU + .NET", "job_id": "j1", "deployment_id": "d1",
+           "deployment_name": "Lab: 2026-12 CU + .NET", "status": "pending", **extra}
+    if left_out is not None:
+        row["left_out"] = left_out
+    return row
+
+
+def test_c8_10_a_deployments_updates_are_its_catalog_kbs_everywhere():
+    row = _deployment_row()
+    assert steps.row_kbs(row) == ["KB5044281", "KB5044099"]
+    assert steps._updates([row]) == ["KB5044281", "KB5044099"]
+    assert steps.hand_out_payload(row)["kb_ids"] == ["KB5044281", "KB5044099"]
+    item = steps.install_items([row])[0]
+    assert (item["deployment"], item["updates"], item["leftOut"]) == ({"id": "d1", "name": "Lab: 2026-12 CU + .NET"},
+                                                                      ["KB5044281", "KB5044099"], [])
+    # R3-1: confirmed by Windows Update's outcomes - before, the deployment's job named "no KB" and the node failed
+    done = {**row, "status": "success"}
+    outcomes = [{"instance_id": row["id"], "kb": k, "outcome": "installed"} for k in ("KB5044281", "KB5044099")]
+    assert steps.unconfirmed_installs([done], outcomes, _now()) == ([], False)
+    failed, _ = steps.unconfirmed_installs([done], outcomes[:1], _now())
+    assert failed[0]["error_message"] == "not confirmed by Windows Update: KB5044099 (no result)"
+
+
+def test_c8_10_what_the_hand_out_leaves_out_is_neither_planned_nor_expected():
+    row = _deployment_row(left_out={"KB5044099": "superseded"})
+    assert steps.row_kbs(row) == ["KB5044281"] and steps._updates([row]) == ["KB5044281"]
+    assert steps.install_items([row])[0]["leftOut"] == ["KB5044099"]
+    done = {**row, "status": "success"}
+    # never sent: no outcome expected for it
+    assert steps.unconfirmed_installs([done], [{"instance_id": row["id"], "kb": "KB5044281", "outcome": "installed"}],
+                                      _now()) == ([], False)
+    # sent after all (an outcome for it): judged by that outcome
+    failed, _ = steps.unconfirmed_installs([done], [{"instance_id": row["id"], "kb": "KB5044281", "outcome": "installed"},
+                                                    {"instance_id": row["id"], "kb": "KB5044099", "outcome": "failed"}], _now())
+    assert "KB5044099 (failed)" in failed[0]["error_message"]
+    # everything left out: nothing was installed, nothing to confirm - no "names no KB" failure
+    all_out = {**_deployment_row(left_out={"KB5044281": "driver", "KB5044099": "superseded"}), "status": "success"}
+    assert steps._updates([all_out]) == [] and steps.unconfirmed_installs([all_out], [], _now()) == ([], False)
+
+
+class _InstallsConn:
+    """Answers the one source's query with the fixture rows and the hand-out's driver/superseded read"""
+    def __init__(self, rows, superseded=()):
+        self.rows, self.superseded, self.sql = rows, set(superseded), []
+
+    async def fetch(self, sql, *args):
+        self.sql.append(sql)
+        if sql == steps.NODE_INSTALLS_SQL:
+            assert args[1] == list(steps.cluster_window.INSTALL_TYPES)
+            return self.rows
+        import update_settings
+        assert sql == update_settings.INSTALL_KBS_SQL
+        return [{"kb_id": k, "driver": False, "superseded": k in self.superseded, "patch_id": None} for k in args[1]]
+
+
+def test_c8_10_one_fixture_one_decision_for_plan_pretend_confirmed_and_auto(monkeypatch):
+    """The plan, the pretend run's job, the check before each step (confirmed and automatic runs) and the install step
+    all read cluster_run_steps.node_installs: the same rows give the same updates and the same instances"""
+    rows = [_deployment_row(), {**_row(kbs=("KB5050001",)), "name": "Install updates", "job_id": "j2", "deployment_id": None,
+                                "deployment_name": None, "patch_kbs": None, "status": "pending"}]
+    import update_settings
+
+    async def effective(conn, node_id):
+        return {"include_drivers": False}
+    monkeypatch.setattr(update_settings, "effective", effective)
+    conn = _InstallsConn(rows, superseded={"KB5044099"})
+    got = asyncio.run(steps.node_installs(conn, "n1"))
+    waiting = asyncio.run(steps.waiting_updates(_InstallsConn(rows, superseded={"KB5044099"}), "n1"))
+    assert steps._updates(got) == waiting == ["KB5044281", "KB5050001"]
+    assert [r["id"] for r in got] == [r["id"] for r in rows]  # the install step releases exactly these
+    assert [i["leftOut"] for i in steps.install_items(got)] == [["KB5044099"], []]
+    kinds = asyncio.run(steps.waiting_kbs(_InstallsConn(rows, superseded={"KB5044099"}), "n1"))
+    assert kinds == ["KB5044281", "KB5050001"]  # the driver/firmware OKs (R3-3) see the deployment's updates too
+
+
+def test_c8_10_every_mode_reads_the_one_source():
+    import inspect
+    src = inspect.getsource(cluster_run)
+    # the plan and the pretend run's job: the waiting installations, never the approved list as what is installed
+    assert "node[\"updates\"] = cluster_run_steps._updates(rows)" in src
+    assert "\"updates\": await cluster_run_steps.waiting_updates(conn, node[\"nodeId\"])" in src
+    step_src = inspect.getsource(steps)
+    assert "\"updates\": await waiting_updates(conn, node[\"nodeId\"])" in step_src  # the check before each step
+    assert "ids = [r[\"id\"] for r in await node_installs(conn, node[\"nodeId\"])]" in step_src  # the install step
+    assert "\"approved\": list(dict.fromkeys(installed))" in step_src  # the update check: what this run installed

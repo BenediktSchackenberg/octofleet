@@ -8,7 +8,7 @@ import { AlertTriangle, FlaskConical, Link2, ListChecks, ListOrdered, OctagonX, 
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLiveReload } from "@/hooks/useLiveReload";
 import { Section, StateText } from "@/components/ui/facts";
 import { clusterHoldText, type ClusterHoldProblem } from "@/components/cluster-install-wait";
@@ -312,6 +312,35 @@ function minutesText(seconds: number): string {
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
 }
 
+/** C8-10: what the run would install on the node and where it comes from (the same source as the install step):
+ *  "Deployment <name>: KB1, KB2", "Job <name>: ..."; approved updates nothing waits for: "nothing waits - create a
+ *  deployment first" */
+export function PlannedInstalls({ t, node }: { t: T; node: PlannedNode }) {
+  const installs = node.installs ?? [];
+  const approved = node.approvedNotWaiting ?? [];
+  if (!installs.length && !approved.length) return null;
+  return (
+    <span className="block" data-testid="cluster-run-installs">
+      {installs.map((i) => (
+        <span key={i.instance} className="block text-muted-foreground" data-testid="cluster-run-install">
+          {i.deployment
+            ? t("clusterRuns.installs.deployment", { name: i.deployment.name, updates: i.updates.join(", ") || "-" })
+            : t("clusterRuns.installs.job", { name: i.job, updates: i.updates.join(", ") || "-" })}
+          {i.leftOut.length > 0 && <> {t("clusterRuns.installs.leftOut", { updates: i.leftOut.join(", ") })}</>}
+        </span>
+      ))}
+      {approved.length > 0 && (
+        <span className="block" data-testid="cluster-run-approved-not-waiting">
+          <StateText tone="warn">
+            {t(installs.length ? "clusterRuns.installs.approvedAlso" : "clusterRuns.installs.nothingWaits",
+              { count: approved.length, updates: approved.slice(0, 10).join(", ") + (approved.length > 10 ? ", ..." : "") })}
+          </StateText>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function touchText(t: T, n: PlannedNode): string {
   if (n.touch === "install") return t("clusterRuns.touch.install", { count: n.updates?.length ?? 0 });
   return n.touch ? t(`clusterRuns.touch.${n.touch}`) : "-";
@@ -321,7 +350,8 @@ export function touchText(t: T, n: PlannedNode): string {
 const PLAN_HEAD = "whitespace-normal align-bottom";
 const PLAN_CELL = "whitespace-normal align-top [overflow-wrap:anywhere]";
 
-const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
+/** C8-2: in the reader's number format ("72,0 GB" in German) */
+const gb = (mb: number) => `${formatNumber(mb / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
 
 /** The capacity of a node: the line (fits on the others, what each keeps free), a click shows where each VM would go */
 function CapacityCell({ t, lang, name, fit }: { t: T; lang: RunTextLocale; name: string; fit: NodeCapacity | undefined }) {
@@ -400,6 +430,7 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
                       {n.touch === "untouched" && n.restarts === true && (
                         <span className="block"><StateText tone="warn">{t(plan.hyperVState === "no" ? "clusterRuns.touchNotFreshNoHyperV" : "clusterRuns.touchNotFresh")}</StateText></span>
                       )}
+                      <PlannedInstalls t={t} node={n} />
                       {n.build && <span className="block text-muted-foreground">{t("clusterRuns.build", { build: n.build })}</span>}
                       {n.turn && (
                         // R3-4: the node's turn starts only when all of it fits into its open window

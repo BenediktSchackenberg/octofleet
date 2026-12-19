@@ -8068,6 +8068,19 @@
         "one": "nichts wird verschoben: der Knoten wird nicht angefasst ({count} Zeile dazu, was er täte, wenn er angefasst würde: auf der Laufseite eingeklappt)",
         "other": "nichts wird verschoben: der Knoten wird nicht angefasst ({count} Zeilen dazu, was er täte, wenn er angefasst würde: auf der Laufseite eingeklappt)"
       }
+    },
+    "installs": {
+      "deployment": "Bereitstellung {name}: {updates}",
+      "job": "Auftrag {name}: {updates}",
+      "leftOut": "(auf diesem Knoten ausgelassen: {updates})",
+      "nothingWaits": {
+        "one": "{count} freigegebenes Update ({updates}), aber nichts wartet - zuerst eine Bereitstellung anlegen",
+        "other": "{count} freigegebene Updates ({updates}), aber nichts wartet - zuerst eine Bereitstellung anlegen"
+      },
+      "approvedAlso": {
+        "one": "außerdem freigegeben, wartet nicht - dieser Lauf installiert es nicht: {updates}",
+        "other": "außerdem freigegeben, warten nicht ({count}) - dieser Lauf installiert sie nicht: {updates}"
+      }
     }
   },
   "runText": {
@@ -8076,14 +8089,14 @@
     "cap.down": "; nicht verschoben (keine Clusterrolle), gehen mit dem Neustart herunter: {vms}",
     "cap.down_vm": "{vm} (Stoppaktion: {action})",
     "cap.fits": {
-      "one": "passt auf die anderen - {after}, nachdem sie diese VMs aufgenommen haben ({count} laufende VM-Rolle, {need}; {counted}){tail}",
-      "other": "passt auf die anderen - {after}, nachdem sie diese VMs aufgenommen haben ({count} laufende VM-Rollen, {need}; {counted}){tail}"
+      "one": "passt auf die anderen - sobald diese VMs verschoben sind: {after} ({count} laufende VM-Rolle, {need}; {counted}){tail}",
+      "other": "passt auf die anderen - sobald diese VMs verschoben sind: {after} ({count} laufende VM-Rollen, {need}; {counted}){tail}"
     },
     "cap.keeps": "{node} behält {free} frei",
     "cap.memory_unknown": "der Arbeitsspeicher von {vms} ist unbekannt",
     "cap.misfit": {
-      "one": "{count} laufende VM-Rolle, {need}; {vm} ({size}) passt nicht auf die anderen - nach Aufnahme der übrigen: {after} ({reserve} je Knoten freigehalten; {counted}){tail}",
-      "other": "{count} laufende VM-Rollen, {need}; {vm} ({size}) passt nicht auf die anderen - nach Aufnahme der übrigen: {after} ({reserve} je Knoten freigehalten; {counted}){tail}"
+      "one": "{count} laufende VM-Rolle, {need}; {vm} ({size}) passt auf keinen anderen Knoten, sobald die übrigen VMs verschoben sind: {after} ({reserve} je Knoten freigehalten; {counted}){tail}",
+      "other": "{count} laufende VM-Rollen, {need}; {vm} ({size}) passt auf keinen anderen Knoten, sobald die übrigen VMs verschoben sind: {after} ({reserve} je Knoten freigehalten; {counted}){tail}"
     },
     "cap.no_node_up": "kein anderer Knoten ist Up",
     "cap.node": "{node}: {text}",
@@ -8488,6 +8501,12 @@
     "mode.auto": "automatisch",
     "mode.confirm": "mit Bestätigung",
     "mode.pretend": "Probelauf",
+    "part.disks": "physische Datenträger",
+    "part.jobs": "Speicheraufträge",
+    "part.nodes": "Knoten",
+    "part.pools": "Speicherpools",
+    "part.roles": "Rollen",
+    "part.virtual_disks": "virtuelle Datenträger",
     "plan.and_more": "... und {count} weitere",
     "plan.checks_only": "nur Prüfungen - der Knoten wird nicht angefasst",
     "plan.hv_unknown": "keine laufende VM-Rolle (Hyper-V auf den Knoten nicht gemeldet){others}",

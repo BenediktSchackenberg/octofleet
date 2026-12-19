@@ -1244,3 +1244,81 @@ def test_c8_14_a_run_that_failed_after_its_drain_holds_every_install_of_its_clus
     push(first, cid, f"FSCLU-{first[3:]}", parts_up)
     assert len(wait_for(lambda: jobs(second, job_id), 90)) == 1
     assert requests.get(f"{API_URL}/api/v1/clusters/{cid}/install-hold", headers=HEADERS, timeout=10).json()["held"] is False
+
+
+def run_plan(cid, mode):
+    r = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": mode}, timeout=15)
+    assert r.status_code == 200, r.text
+    return {n["name"]: n for n in r.json()["order"]}
+
+
+def test_c8_10_plan_pretend_and_the_confirmed_run_install_the_same_from_one_source(cluster):
+    """C8-10 (lab 2026-12-19): the plan named the node's approved updates, the run installed only what waited - and a
+    patch deployment's job (catalog IDs, no kb_ids) was never confirmed by R3-1. One fixture: three approved updates,
+    a patch deployment of two of them for the node. Plan (confirm and pretend), the check before the install, the
+    released installation, the job the agent gets, R3-1 and the update check all name exactly those two."""
+    cid, first, _, ids = cluster()
+    kbs = approved_kbs(first, [(None, "security", "2026-12 Cumulative Update")] * 3)
+    # approved, nothing waits: the plan says so - the run installs nothing on the node
+    for mode in ("confirm", "pretend"):
+        node = run_plan(cid, mode)[first]
+        assert node["updates"] == [] and node["installs"] == [] and sorted(node["approvedNotWaiting"]) == sorted(kbs), node
+        assert node["touch"] != "install"
+    catalog = {}
+    for kb in kbs:
+        r = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10)
+        catalog[kb] = next(e for e in r.json()["items"] if e["kb_id"] == kb)["id"]
+    chosen = sorted(kbs[:2])
+    name = f"crun-dep-{uuid.uuid4().hex[:6]}"
+    r = requests.post(f"{API_URL}/api/v1/patches/deployments", headers=HEADERS, timeout=15,
+                      json={"name": name, "patches": [catalog[k] for k in chosen], "node_ids": [ids[first]]})
+    assert r.status_code == 200, r.text
+    for mode in ("confirm", "pretend"):
+        node = run_plan(cid, mode)[first]
+        assert node["updates"] == chosen and node["touch"] == "install", node
+        assert [(i["deployment"]["name"], i["updates"]) for i in node["installs"]] == [(name, chosen)]
+        assert node["approvedNotWaiting"] == [kbs[2]]
+    run_id = start(cid).json()["id"]
+    job = one(first, "cluster_pretend")
+    assert json.loads(job["commandPayload"])["updates"] == chosen
+    answer(job, preview(job))
+    assert confirm(run_id, "drain", 1).status_code == 200
+    job = one(first, "cluster_step")
+    answer(job, step_result(job))
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job, "skip", "not S2D"))
+    job = one(first, "cluster_pretend")
+    assert json.loads(job["commandPayload"])["updates"] == chosen
+    answer(job, preview(job))
+    assert confirm(run_id, "install", 1).status_code == 200
+    released = [x for x in run(run_id)["nodes"][0]["results"] if x["kind"] == "install"][-1]
+    assert released["detail"]["updates"] == chosen
+    # the agent gets the deployment's job with exactly those KB IDs; Windows Update confirms both
+    inst = wait_for(lambda: [j for j in jobs(first) if j["commandType"] == "patch_install"])[0]
+    assert sorted(json.loads(inst["commandPayload"])["kb_ids"]) == chosen
+    wu_result(inst)
+    # R3-1 confirmed the deployment's updates: the run goes on to the restart (before: "no KB" - the node failed)
+    job = wait_for(lambda: jobs(first, "cluster_pretend"), 90)[0]
+    assert json.loads(job["commandPayload"])["from"] == "restart", run(run_id)
+    r = run(run_id)
+    assert r["state"] == "running" and r["settings"]["installed"][first] == chosen, r
+    # the update check after the restart judges only what this run installed (not the third approved update)
+    answer(job, preview(job))
+    assert confirm(run_id, "restart", 1).status_code == 200
+    job = one(first, "cluster_step")
+    answer(job, step_result(job))
+    job = wait_for(lambda: jobs(first, "cluster_pretend"), 30)[0]
+    booted = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1)).isoformat()
+    answer(job, preview(job, "skip", "not S2D", booted=booted))
+    job = one(first, "cluster_pretend")
+    answer(job, preview(job))
+    assert confirm(run_id, "resume", 1).status_code == 200
+    job = one(first, "cluster_step")
+    answer(job, step_result(job))
+    job = one(first, "cluster_step")
+    assert json.loads(job["commandPayload"])["step"] == "wait_healthy"
+    answer(job, step_result(job))
+    job = one(first, "cluster_step")
+    check = json.loads(job["commandPayload"])["updateCheck"]
+    assert check["installed"] == chosen and sorted(check["approved"]) == chosen and check["restartOnly"] is False
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)

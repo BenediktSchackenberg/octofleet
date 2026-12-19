@@ -154,6 +154,21 @@ SELECT k.kb_id,
 """
 
 
+async def left_out(conn, node_id, payload: dict) -> dict:
+    """Read-only: the KBs of a Windows patch_install payload the hand-out leaves out on this node (node_install_payload),
+    {kb: "superseded" | "driver"}; {} when it hands the payload out as it is. The cluster run's plan and its install
+    check use it so they name exactly what the node gets (C8-10)."""
+    kb_ids = payload.get("kb_ids")
+    if not isinstance(kb_ids, list) or not kb_ids or payload.get("include_drivers") is True \
+            or payload.get("source") == "microsoft_update":
+        return {}
+    rows = await conn.fetch(INSTALL_KBS_SQL, str(node_id), [kb for kb in kb_ids if isinstance(kb, str)])
+    if not any(r["driver"] or r["superseded"] for r in rows):
+        return {}
+    include = (await effective(conn, node_id))["include_drivers"]
+    return {r["kb_id"]: "superseded" if r["superseded"] else "driver" for r in rows if r["superseded"] or (r["driver"] and not include)}
+
+
 async def node_install_payload(conn, node_id, payload: dict) -> dict:
     """A Windows patch_install payload as this node may run it, when the agent polls the job: a job for a
     group, a ring or the fleet names the same KBs for every node, so drivers (the node's "Include driver

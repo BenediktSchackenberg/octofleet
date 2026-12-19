@@ -107,12 +107,12 @@ TEXTS = run_text.register({
     "cap.down": "; not moved (no cluster role), down with the restart: {vms}",
     "cap.down_vm": "{vm} (stop action: {action})",
     "cap.counted": "memory counted per VM: the larger of assigned now and startup memory",
-    "cap.misfit": ("{count} running VM role, {need}; {vm} ({size}) does not fit on the others - after taking the rest: "
-                   "{after} ({reserve} kept per node; {counted}){tail}",
-                   "{count} running VM roles, {need}; {vm} ({size}) does not fit on the others - after taking the rest: "
-                   "{after} ({reserve} kept per node; {counted}){tail}"),
-    "cap.fits": ("fits on the others - {after} after taking these VMs ({count} running VM role, {need}; {counted}){tail}",
-                 "fits on the others - {after} after taking these VMs ({count} running VM roles, {need}; {counted}){tail}"),
+    "cap.misfit": ("{count} running VM role, {need}; {vm} ({size}) fits on no other node once the other VMs have "
+                   "moved: {after} ({reserve} kept free per node; {counted}){tail}",
+                   "{count} running VM roles, {need}; {vm} ({size}) fits on no other node once the other VMs have "
+                   "moved: {after} ({reserve} kept free per node; {counted}){tail}"),
+    "cap.fits": ("fits on the others - once these VMs have moved: {after} ({count} running VM role, {need}; {counted}){tail}",
+                 "fits on the others - once these VMs have moved: {after} ({count} running VM roles, {need}; {counted}){tail}"),
     "cap.none": "no running VM role to move{tail}",
     "check.capacity.label_no_hyperv": "Fits on the others (checked by the server)",
     "check.capacity.reads_no_hyperv": "each node's Hyper-V (its management service, as its agent reported it)",
@@ -450,7 +450,7 @@ def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list
                            if r.get("name") and not r.get("isCore") and (r.get("preferredOwners") or [None])[0] is not None
                            and short(r["preferredOwners"][0]) == short(name))
         known = any(_vm_key(r["name"]) in vm_mb for r in vms)
-        what = (tx("plan.vms", count=len(vms), memory=f" ({_gb(mb)})" if known else "", others=other_roles_tx(others)) if vms
+        what = (tx("plan.vms", count=len(vms), memory=join("", [" (", _gb(mb), ")"]) if known else "", others=other_roles_tx(others)) if vms
                 else roles_tx(others) if hyper_v is False
                 else tx("plan.no_vm", others=other_roles_tx(others)) if hyper_v is True
                 else tx("plan.hv_unknown", others=other_roles_tx(others)))
@@ -792,8 +792,8 @@ def local_problem(local, now: datetime, need_vms: bool = True) -> Optional[str]:
     return run_text.en(local_problem_tx(local, now, need_vms))
 
 
-def _gb(mb: int) -> str:
-    return f"{mb / 1024:.1f} GB"
+def _gb(mb: int) -> Tx:
+    return run_text.gb(mb)
 
 
 def vm_roles(parts: dict) -> dict:
@@ -1082,8 +1082,19 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
     if (problem := fixed_order_problem(fixed, order)) is not None:
         refused.append({"code": "fixed_order", "message": problem, "order": fixed})
     # what the run does with each node: install, restart only, untouched (nothing to install, no restart pending)
+    import cluster_run_steps
     for node in order:
-        node["updates"] = await approved_updates(conn, node["nodeId"]) if node.get("nodeId") else None
+        # C8-10: what the run would install is what waits for the node (cluster_run_steps.node_installs - the one source
+        # of the plan, the pretend run, the checks before each step and the install step); approved updates without a
+        # waiting installation are named apart: no run installs them ("nothing waits - create a deployment first")
+        node["updates"], node["installs"], node["approvedNotWaiting"] = None, None, None
+        if node.get("nodeId"):
+            rows = await cluster_run_steps.node_installs(conn, node["nodeId"])
+            node["updates"] = cluster_run_steps._updates(rows)
+            node["installs"] = cluster_run_steps.install_items(rows)
+            waiting = {k for r in rows for k in cluster_run_steps.row_kbs(r, keep_left_out=True)}
+            node["approvedNotWaiting"] = [k for k in await approved_updates(conn, node["nodeId"])
+                                          if cluster_run_steps.norm_kb(k) not in waiting][:200]
         node["restartPending"] = (locals_.get(short(node["name"])) or {}).get("restartPending")
         node["build"] = (locals_.get(short(node["name"])) or {}).get("build")
         node["touch"] = node_touch(node["updates"], locals_.get(short(node["name"])))
@@ -1355,6 +1366,7 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
 
 async def dispatch(conn, run) -> None:
     """Hands the run's current node its job (pretend: the whole node's evaluation in one read-only job)"""
+    import cluster_run_steps
     plan = _json(run["plan"]) or []
     position = run["position"]
     node = plan[position - 1]
@@ -1363,7 +1375,8 @@ async def dispatch(conn, run) -> None:
                "position": position, "count": len(plan), "last": position == len(plan),
                "maintenanceWaitSeconds": settings.get("maintenanceWaitSeconds", MAINTENANCE_WAIT_SECONDS),
                "healthWaitMinutes": settings.get("healthWaitMinutes", HEALTH_WAIT_MINUTES),
-               "updates": await approved_updates(conn, node["nodeId"]),
+               # C8-10: what the install step would let through - the node's waiting installations (the one source)
+               "updates": await cluster_run_steps.waiting_updates(conn, node["nodeId"]),
                # the next node: roles that wait on it during this node's turn are cleared from it when they move back
                "next": plan[position]["name"] if position < len(plan) else None}
     job_id, instance_id = uuid.uuid4(), uuid.uuid4()

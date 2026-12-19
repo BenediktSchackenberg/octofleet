@@ -298,7 +298,7 @@ test('cluster run: a VM without role needs an OK, the capacity with its placemen
   await expect(order.nth(1)).toContainText(n2);
   await expect(order.nth(2)).toContainText("owns the cluster's core group (Cluster Group): last");
   const capacity = order.nth(1).getByTestId('cluster-run-capacity');
-  await expect(capacity).toContainText(`fits on the others - ${n1} keeps 56.0 GB free after taking these VMs`);
+  await expect(capacity).toContainText(`fits on the others - once these VMs have moved: ${n1} keeps 56.0 GB free`);
   await expect(capacity).toContainText('the larger of assigned now and startup memory');
   await expect(capacity).toContainText('down with the restart: vm-lab-02 (stop action: turn off)');
   await capacity.locator('summary').click();

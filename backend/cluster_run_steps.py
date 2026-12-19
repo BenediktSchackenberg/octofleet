@@ -58,6 +58,7 @@ import agent_wait
 import cluster_run as cr
 import cluster_window
 import run_text
+import update_settings
 from run_text import Tx, join, stored, tx
 from run_text import step as step_tx
 
@@ -790,7 +791,8 @@ async def dispatch_step(conn, run) -> None:
     if agent_step == "wait_healthy":
         payload["healthWait"] = health_wait(settings)
     if step == "update_check":
-        # what to check: the build before the run, what the run installed (KB IDs), what is approved for the node now
+        # what to check: the build before the run, what the run installed (KB IDs) - C8-10: only those may be "still
+        # pending"; an update approved but not installed by this run is no failure of it
         installed = (settings.get("installed") or {}).get(node["name"]) or []
         cumulative = (settings.get("cumulative") or {}).get(node["name"])
         payload["updateCheck"] = {
@@ -798,8 +800,7 @@ async def dispatch_step(conn, run) -> None:
             "installed": installed,
             # R3-1: the build must rise only for these (OS cumulative updates); not known: every installed KB counts
             "cumulative": cumulative if isinstance(cumulative, list) else installed,
-            "approved": list(dict.fromkeys(installed + [k for k in await cr.approved_updates(conn, node["nodeId"])
-                                                        if isinstance(k, str) and KB_RE.match(k.strip())]))[:200],
+            "approved": list(dict.fromkeys(installed))[:200],
             "scanSeconds": max(30, int(seconds) - 60),
             "restartOnly": not installed,
         }
@@ -945,18 +946,75 @@ async def _nothing_installed(conn, run, node: dict) -> None:
     await _set(conn, run["id"], settings=json.dumps(settings))
 
 
-WAITING_UPDATES_SQL = """
-SELECT j.command_type, j.name, j.command_data FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+# C8-10 (lab 2026-12-19): ONE source for what a run installs on a node - the plan, the pretend run, the check before
+# each step, the install step, the staged checks, the driver OKs and the automatic run all read the node's waiting
+# installations from here: its job runs pending, queued or running of the install types (cluster_window.INSTALL_TYPES),
+# each with its job, its patch deployment and its KB IDs - a deployment's catalog IDs (`patches`) resolved to KB IDs the
+# way the hand-out does (main.get_pending_jobs). Approved updates without a waiting installation are not installed by
+# any run: the plan names them ("nothing waits - create a deployment first").
+INSTALLS_SELECT = """
+SELECT ji.id, ji.status, ji.queued_at, j.id AS job_id, j.command_type, j.name, j.command_data,
+       pd.id AS deployment_id, pd.name AS deployment_name,
+       CASE WHEN j.command_type = 'patch_install' AND jsonb_typeof(j.command_data->'patches') = 'array' THEN
+           (SELECT COALESCE(array_agg(pc.kb_id ORDER BY pc.kb_id) FILTER (WHERE pc.kb_id IS NOT NULL), '{}'::text[])
+              FROM patch_catalog pc
+             WHERE pc.id::text IN (SELECT jsonb_array_elements_text(j.command_data->'patches')))
+       END AS patch_kbs
+  FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+  LEFT JOIN patch_deployments pd ON pd.id::text = j.command_data->>'deployment_id'
+"""
+NODE_INSTALLS_SQL = INSTALLS_SELECT + """
  WHERE ji.node_id = $1::text AND ji.status IN ('pending', 'queued', 'running') AND j.command_type = ANY($2::text[])
  ORDER BY ji.queued_at, ji.id
 """
-RELEASED_UPDATES_SQL = """
-SELECT j.command_type, j.name, j.command_data FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+RELEASED_UPDATES_SQL = INSTALLS_SELECT + """
  WHERE ji.id = ANY($1::uuid[]) ORDER BY ji.queued_at, ji.id
 """
 
 
+def _get(row, key):
+    return row.get(key) if hasattr(row, "get") else None
+
+
+def _left(row) -> set:
+    return {norm_kb(k) for k in (_get(row, "left_out") or {})}
+
+
+def row_kbs(row, keep_left_out: bool = False) -> list:
+    """The KB IDs of one installation row: its kb_ids, its Microsoft Update part's and its deployment's catalog IDs
+    resolved (patch_kbs), normalized, without those the hand-out leaves out on the node (left_out: superseded, a driver
+    with "Include driver updates" off); [] for an installation that is no Windows update"""
+    if row["command_type"] != "patch_install":
+        return []
+    patch = _get(row, "patch_kbs")
+    kbs = list(dict.fromkeys(job_kbs(row["command_data"]) + [k for k in (norm_kb(v) for v in (patch or [])) if k]))
+    return kbs if keep_left_out else [k for k in kbs if k not in _left(row)]
+
+
+def hand_out_payload(row) -> dict:
+    """The patch_install payload the hand-out builds from the job (main.get_pending_jobs): a deployment's catalog IDs as
+    kb_ids"""
+    data = cr._json(row["command_data"]) if isinstance(row["command_data"], str) else row["command_data"]
+    data = data if isinstance(data, dict) else {}
+    patch = _get(row, "patch_kbs")
+    return {**data, "kb_ids": [k for k in patch if k]} if patch is not None and data.get("patches") else data
+
+
+async def with_left_out(conn, node_id, rows) -> list:
+    """The rows as dicts, each patch_install with `left_out` (update_settings.left_out: what its hand-out leaves out on
+    this node) - read-only"""
+    out = []
+    for row in rows:
+        row = dict(row)
+        if row["command_type"] == "patch_install":
+            row["left_out"] = await update_settings.left_out(conn, node_id, hand_out_payload(row))
+        out.append(row)
+    return out
+
+
 def _updates(rows) -> list:
+    """For the plan's and the run's lines: the KB IDs of update installs, the name of any other installation (at most
+    200 entries, each at most 40 characters)"""
     out = []
     for row in rows:
         data = cr._json(row["command_data"]) or {}
@@ -965,28 +1023,41 @@ def _updates(rows) -> list:
             kbs = data.get("kb_ids")
             if kbs is None and isinstance(data.get("microsoft_update"), dict):
                 kbs = data["microsoft_update"].get("kb_ids")
-        if row["command_type"] == "patch_install" and isinstance(kbs, list):
-            out += [k.strip()[:40] for k in kbs if isinstance(k, str) and k.strip()]
+        patch = _get(row, "patch_kbs")
+        if row["command_type"] == "patch_install" and (isinstance(kbs, list) or patch is not None):
+            left = _left(row)
+            out += [k.strip()[:40] for k in (kbs if isinstance(kbs, list) else []) if isinstance(k, str) and k.strip()
+                    and norm_kb(k) not in left]
+            out += [k for k in (norm_kb(v) for v in (patch or [])) if k and k not in left]
         else:
             out.append((row["name"] or row["command_type"]).strip()[:40])
     return list(dict.fromkeys(out))[:200]
 
 
+def install_items(rows) -> list:
+    """The waiting installations as the plan and the run page show them: where each comes from (its job, its patch
+    deployment) and what it installs"""
+    return [{"instance": str(r["id"]), "status": r["status"], "kind": r["command_type"], "job": (r["name"] or "")[:120],
+             "jobId": str(r["job_id"]),
+             "deployment": {"id": str(r["deployment_id"]), "name": (r["deployment_name"] or "")[:120]} if r["deployment_id"] else None,
+             "updates": _updates([r]),
+             "leftOut": sorted(_get(r, "left_out") or {})} for r in rows[:100]]
+
+
+async def node_installs(conn, node_id) -> list:
+    """The node's waiting installations (rows of NODE_INSTALLS_SQL, with left_out): the one source (see above)"""
+    return await with_left_out(conn, node_id, await conn.fetch(NODE_INSTALLS_SQL, str(node_id), list(cluster_window.INSTALL_TYPES)))
+
+
 async def waiting_updates(conn, node_id) -> list:
     """What the install step would let through, for the plan's line: the KB IDs of the node's waiting update installs,
     the name of any other waiting installation (at most 200 entries, each at most 40 characters)"""
-    return _updates(await conn.fetch(WAITING_UPDATES_SQL, str(node_id), list(cluster_window.INSTALL_TYPES)))
-
-
-INSTALL_PENDING_SQL = """
-SELECT ji.id FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
- WHERE ji.node_id = $1::text AND ji.status IN ('pending', 'queued', 'running') AND j.command_type = ANY($2::text[])
-"""
+    return _updates(await node_installs(conn, node_id))
 
 
 async def start_install(conn, run) -> None:
     node = await _node(run)
-    ids = [r["id"] for r in await conn.fetch(INSTALL_PENDING_SQL, str(node["nodeId"]), list(cluster_window.INSTALL_TYPES))]
+    ids = [r["id"] for r in await node_installs(conn, node["nodeId"])]
     # R3-3: a driver, firmware or unknown-kind update the admin did not OK for this node at the start (added since):
     # nothing is let through, the run stops (the node is drained: the manual commands say how to go on)
     oked = {k.upper() for k in ((cr._json(run["settings"]) or {}).get("driverOks") or {}).get(node["name"]) or []}
@@ -1005,7 +1076,7 @@ async def start_install(conn, run) -> None:
     await _set(conn, run["id"], phase="execute", state="running" if run["state"] != "stopping" else "stopping", current_instance=None,
                install_instances=ids, current_node_id=uuid.UUID(str(node["nodeId"])), step_deadline=_in(minutes),
                step_started_at=datetime.now(timezone.utc))
-    updates = _updates(await conn.fetch(RELEASED_UPDATES_SQL, ids))
+    updates = _updates(await with_left_out(conn, node["nodeId"], await conn.fetch(RELEASED_UPDATES_SQL, ids)))
     await cr.event(conn, run["id"], "install", node_id=node["nodeId"], node=node["name"], position=run["position"], step="install",
                    result="released", message=tx("steps.event.released", count=len(ids), node=node["name"], minutes=minutes,
                                                  updates=", ".join(updates) or "-"),
@@ -1020,7 +1091,12 @@ KB_CONFIRMED = ("installed", "already_installed")
 OUTCOME_GRACE_SECONDS = 60
 _KB_ANY = re.compile(r"^\s*(?:KB)?(\d{4,10})\s*$", re.IGNORECASE)
 INSTALL_ROWS_SQL = """
-SELECT ji.id, ji.status, ji.error_message, ji.completed_at, j.command_type, j.command_data
+SELECT ji.id, ji.status, ji.error_message, ji.completed_at, j.command_type, j.command_data,
+       CASE WHEN j.command_type = 'patch_install' AND jsonb_typeof(j.command_data->'patches') = 'array' THEN
+           (SELECT COALESCE(array_agg(pc.kb_id ORDER BY pc.kb_id) FILTER (WHERE pc.kb_id IS NOT NULL), '{}'::text[])
+              FROM patch_catalog pc
+             WHERE pc.id::text IN (SELECT jsonb_array_elements_text(j.command_data->'patches')))
+       END AS patch_kbs
   FROM job_instances ji JOIN jobs j ON j.id = ji.job_id WHERE ji.id = ANY($1::uuid[])
 """
 OUTCOMES_SQL = """
@@ -1059,14 +1135,19 @@ def unconfirmed_installs(rows, outcomes, now: datetime) -> tuple:
     for r in rows:
         if r["status"] not in INSTALL_DONE or r["command_type"] != "patch_install":
             continue
-        kbs = job_kbs(r["command_data"])
+        # C8-10: a patch deployment's KBs come from its catalog IDs (patch_kbs) - before, none were found and the
+        # deployment's install was never confirmed
+        kbs = row_kbs(r, keep_left_out=True)
         got = by_instance.get(str(r["id"]), {})
+        # a KB the hand-out left out on this node (superseded, a driver it does not take) was never sent: no outcome
+        # is expected for it; one it was sent and has an outcome for is judged by that outcome
+        kbs = [kb for kb in kbs if kb in got or kb not in _left(r)]
         if not got and r["completed_at"] is not None and (now - r["completed_at"]).total_seconds() < OUTCOME_GRACE_SECONDS:
             wait = True
             continue
         missing = [tx("steps.install.kb", kb=kb, outcome=got[kb].replace("_", " ") if kb in got else tx("steps.install.no_result"))
                    for kb in kbs if got.get(kb) not in KB_CONFIRMED]
-        if not kbs:
+        if not kbs and not _left(r):
             missing = [tx("steps.install.no_kb")]
         if missing:
             failed.append({"id": r["id"], "status": "unconfirmed",
@@ -1081,7 +1162,7 @@ async def check_install(conn, run) -> bool:
     """The install step of a run: finished when every released installation ended and Windows Update confirmed each of
     its updates (R3-1). True when the run moved on."""
     ids = list(run["install_instances"] or [])
-    rows = await conn.fetch(INSTALL_ROWS_SQL, ids)
+    rows = await with_left_out(conn, (await _node(run))["nodeId"], await conn.fetch(INSTALL_ROWS_SQL, ids))
     if any(r["status"] in ("pending", "queued", "running") for r in rows):
         # the next released installation of the node is due at its next poll (not only at the gate's next recheck)
         pending = [r["id"] for r in rows if r["status"] == "pending"]
@@ -1097,7 +1178,7 @@ async def check_install(conn, run) -> bool:
     failed = [r for r in rows if r["status"] not in INSTALL_DONE] + unconfirmed
     settings = cr._json(run["settings"]) or {}
     if not failed:
-        updates = _updates(await conn.fetch(RELEASED_UPDATES_SQL, ids))
+        updates = _updates(await with_left_out(conn, node["nodeId"], await conn.fetch(RELEASED_UPDATES_SQL, ids)))
         reason = tx("steps.install.done", count=len(rows), updates=", ".join(updates) or "-")
         # the KB IDs the update check after the restart looks for (staged: installed in the first phase)
         settings.setdefault("installed", {})[node["name"]] = [u.upper() for u in updates if KB_RE.match(u)]
@@ -1196,10 +1277,6 @@ async def staged_window_problem(conn, run, node: dict) -> Optional[Tx]:
     return None
 
 
-STAGED_WAITING_SQL = """
-SELECT j.command_type, j.name, j.command_data FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
- WHERE ji.node_id = $1::text AND ji.status IN ('pending', 'queued', 'running') AND j.command_type = ANY($2::text[])
-"""
 UPDATE_KINDS_SQL = """
 SELECT UPPER(kb_id) AS kb, title, category FROM node_available_updates WHERE node_id = $1::uuid AND UPPER(kb_id) = ANY($2::text[])
 """
@@ -1226,8 +1303,8 @@ def update_kind(rows) -> Optional[str]:
 async def waiting_kbs(conn, node_id) -> list:
     """The KB IDs of the node's waiting patch_install jobs (their Microsoft Update part included)"""
     out = []
-    for row in await conn.fetch(STAGED_WAITING_SQL, str(node_id), ["patch_install"]):
-        out += job_kbs(row["command_data"])
+    for row in await node_installs(conn, node_id):
+        out += row_kbs(row)
     return list(dict.fromkeys(out))
 
 
@@ -1281,15 +1358,14 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
                                    else "whether Windows Update installs by itself is not known") + f" ({value})"
                                    + " - staged installs need a node that never installs or restarts on its own"})
     for node in order:
-        waits = await conn.fetch(STAGED_WAITING_SQL, str(node["nodeId"]), list(cluster_window.INSTALL_TYPES))
+        waits = await node_installs(conn, node["nodeId"])
         kbs = []
         for row in waits:
-            data = cr._json(row["command_data"]) or {}
             if row["command_type"] != "patch_install":
                 out.append({"code": "staged_not_an_update", "node": node["name"],
                             "message": f"{node['name']}: {row['name'] or row['command_type']} is no Windows update - staged runs install updates only"})
                 continue
-            kbs += job_kbs(data)
+            kbs += row_kbs(row)
         # R3-3: a driver, firmware or servicing stack update - or one whose kind is not known - only on a drained node
         for u in await update_kinds(conn, node["nodeId"], kbs):
             what = ("an update whose kind is not known (not on the node's update list) - it may be a driver or firmware"

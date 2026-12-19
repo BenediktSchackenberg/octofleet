@@ -8068,6 +8068,19 @@
         "one": "nada se mueve: el nodo no se toca ({count} línea de lo que haría si se tocara: contraída en la página de la ejecución)",
         "other": "nada se mueve: el nodo no se toca ({count} líneas de lo que haría si se tocara: contraídas en la página de la ejecución)"
       }
+    },
+    "installs": {
+      "deployment": "Implementación {name}: {updates}",
+      "job": "Trabajo {name}: {updates}",
+      "leftOut": "(omitidas en este nodo: {updates})",
+      "nothingWaits": {
+        "one": "{count} actualización aprobada ({updates}), pero nada espera - cree primero una implementación",
+        "other": "{count} actualizaciones aprobadas ({updates}), pero nada espera - cree primero una implementación"
+      },
+      "approvedAlso": {
+        "one": "también aprobada, no espera - esta ejecución no la instala: {updates}",
+        "other": "también aprobadas, no esperan ({count}) - esta ejecución no las instala: {updates}"
+      }
     }
   },
   "runText": {
@@ -8076,14 +8089,14 @@
     "cap.down": "; no se mueven (no son rol del clúster), se apagan con el reinicio: {vms}",
     "cap.down_vm": "{vm} (acción de parada: {action})",
     "cap.fits": {
-      "one": "cabe en los demás - {after} tras acoger estas VM ({count} rol de VM en ejecución, {need}; {counted}){tail}",
-      "other": "cabe en los demás - {after} tras acoger estas VM ({count} roles de VM en ejecución, {need}; {counted}){tail}"
+      "one": "cabe en los demás - una vez movidas estas VM: {after} ({count} rol de VM en ejecución, {need}; {counted}){tail}",
+      "other": "cabe en los demás - una vez movidas estas VM: {after} ({count} roles de VM en ejecución, {need}; {counted}){tail}"
     },
     "cap.keeps": "{node} conserva {free} libres",
     "cap.memory_unknown": "la memoria de {vms} es desconocida",
     "cap.misfit": {
-      "one": "{count} rol de VM en ejecución, {need}; {vm} ({size}) no cabe en los demás - tras acoger el resto: {after} ({reserve} reservados por nodo; {counted}){tail}",
-      "other": "{count} roles de VM en ejecución, {need}; {vm} ({size}) no cabe en los demás - tras acoger el resto: {after} ({reserve} reservados por nodo; {counted}){tail}"
+      "one": "{count} rol de VM en ejecución, {need}; {vm} ({size}) no cabe en ningún otro nodo una vez movidas las demás VM: {after} ({reserve} reservados por nodo; {counted}){tail}",
+      "other": "{count} roles de VM en ejecución, {need}; {vm} ({size}) no cabe en ningún otro nodo una vez movidas las demás VM: {after} ({reserve} reservados por nodo; {counted}){tail}"
     },
     "cap.no_node_up": "ningún otro nodo está Up",
     "cap.node": "{node}: {text}",
@@ -8488,6 +8501,12 @@
     "mode.auto": "automática",
     "mode.confirm": "con confirmación",
     "mode.pretend": "de prueba",
+    "part.disks": "discos físicos",
+    "part.jobs": "trabajos de almacenamiento",
+    "part.nodes": "nodos",
+    "part.pools": "grupos de almacenamiento",
+    "part.roles": "roles",
+    "part.virtual_disks": "discos virtuales",
     "plan.and_more": "... y {count} más",
     "plan.checks_only": "solo comprobaciones - el nodo no se toca",
     "plan.hv_unknown": "ningún rol de VM en ejecución (Hyper-V en los nodos no informado){others}",

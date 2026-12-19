@@ -243,9 +243,9 @@ function englishIn(text: string, names: Record<string, string>, clusterName: str
   return text.split('\n').filter(keep).map((line) => {
     let l = line;
     for (const n of [...Object.values(names), clusterName]) l = l.split(n).join('');
-    // values read from Windows, WMI names and the agent's part IDs (nodes, roles, ...) are no sentence of ours
+    // values read from Windows and WMI names are no sentence of ours (C8-3: the parts read are words in German now)
     l = l.replace(/\b(MSCluster|MSFT|Msvm|Win32)_[A-Za-z_.]+/g, '').replace(/HKLM\\[^\s;)]+/g, '').replace(/https?:\/\/\S+/g, '')
-      .replace(/AUOptions \d/g, '').replace(/\b(nodes|roles|virtualDisks|pools|disks|jobs|csvs)(?=,| \d+ ms| gelesen)/g, '').replace(/\bS2D on\b/g, '').replace(/\bNot initiated\b/g, '');
+      .replace(/AUOptions \d/g, '').replace(/\bS2D on\b/g, '').replace(/\bNot initiated\b/g, '');
     return l.match(ENGLISH) ? `${line.trim()}  <<${[...new Set(l.match(ENGLISH))].join(', ')}>>` : '';
   }).filter((l) => l !== '');
 }

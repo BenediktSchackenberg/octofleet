@@ -336,7 +336,7 @@ def test_capacity_n_minus_one_and_the_drain_stop():
     p = plan(cid).json()
     fits = {f["node"]: f for f in p["capacity"]}
     assert fits[a]["ok"] is True and fits[c]["ok"] is True, fits
-    assert fits[b]["ok"] is False and "VMBIG (48.0 GB) does not fit" in fits[b]["value"], fits[b]
+    assert fits[b]["ok"] is False and "VMBIG (48.0 GB) fits on no other node" in fits[b]["value"], fits[b]
     # a pretend run starts and reports it; a changing run is refused (with the capacity among the reasons)
     assert p["canStart"] is True
     refusals = plan_mode(cid, "confirm")["refusals"]
@@ -359,8 +359,8 @@ def test_capacity_n_minus_one_and_the_drain_stop():
     assert {f["node"]: f["ok"] for f in plan(cid).json()["capacity"]}[b] is False
     push(a, cid, "x", "2026-12-17T09:10:00Z", parts, local_values=local(96))
     fits = {f["node"]: f for f in plan(cid).json()["capacity"]}
-    assert fits[b]["ok"] is True and fits[b]["value"].startswith(f"{b}: fits on the others - {a} keeps 48.0 GB free, {c} keeps "
-                                                                 "20.0 GB free after taking these VMs (1 running VM role, 48.0 GB"), fits[b]
+    assert fits[b]["ok"] is True and fits[b]["value"].startswith(f"{b}: fits on the others - once these VMs have moved: {a} keeps 48.0 GB free, "
+                                                                 f"{c} keeps 20.0 GB free (1 running VM role, 48.0 GB"), fits[b]
     assert fits[b]["moves"] == [{"vm": "VMBIG", "mb": 48 * 1024, "to": a, "clustered": True, "estimated": False}]
 
 
@@ -423,7 +423,9 @@ def test_related_clusters_one_run_at_a_time_and_the_plan_says_so():
     requests.post(f"{API_URL}/api/v1/cluster-runs/{d['id']}/stop", headers=ADMIN, json={}, timeout=10)
 
 
-def test_the_install_line_gets_the_approved_updates():
+def test_the_install_line_gets_the_waiting_installations_not_the_approved_list():
+    """C8-10: the pretend run's install line is what the install step would let through - the node's waiting
+    installations; an approved update nothing waits for is named apart in the plan and installed by no run"""
     cid, n1, n2, ids = file_server_cluster()
     kb = f"KB58{random.randint(10000, 99999)}"
     r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=HEADERS, timeout=10, json={
@@ -438,12 +440,29 @@ def test_the_install_line_gets_the_approved_updates():
     entry = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10).json()
     patch_id = next(p["id"] for p in entry["items"] if p["kb_id"] == kb)
     assert requests.patch(f"{API_URL}/api/v1/patches/catalog/{patch_id}/approve", headers=HEADERS, timeout=10).status_code == 200
+    # approved, but nothing waits for n2: not installed by a run - the plan says so
+    node = {n["name"]: n for n in plan(cid).json()["order"]}[n2]
+    assert node["updates"] == [] and node["approvedNotWaiting"] == [kb] and node["installs"] == []
     second = start(cid, ADMIN)
     assert second.status_code == 200, second.text
     job = pending(n2)[0]
-    assert json.loads(job["commandPayload"])["updates"] == [kb]
+    assert json.loads(job["commandPayload"])["updates"] == []
     answer(job, report(job))
     assert finish_run(second.json()["id"], [n1])["state"] == "finished"
+    # an installation waits for n2 (Install updates): now it is on the line, from its job
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=ADMIN, timeout=10, json={
+        "name": "Install updates", "targetType": "device", "targetId": ids[n2], "commandType": "patch_install",
+        "commandData": {"kb_ids": [kb]}})
+    assert r.status_code == 200, r.text
+    node = {n["name"]: n for n in plan(cid).json()["order"]}[n2]
+    assert node["updates"] == [kb] and node["approvedNotWaiting"] == []
+    assert [(i["job"], i["deployment"], i["updates"]) for i in node["installs"]] == [("Install updates", None, [kb])]
+    third = start(cid, ADMIN)
+    assert third.status_code == 200, third.text
+    job = next(j for j in pending(n2) if j["commandType"] == "cluster_pretend")
+    assert json.loads(job["commandPayload"])["updates"] == [kb]
+    answer(job, report(job))
+    assert finish_run(third.json()["id"], [n1])["state"] == "finished"
 
 
 def test_a_vm_without_role_goes_down_with_the_restart_and_needs_an_ok():

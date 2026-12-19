@@ -154,8 +154,12 @@ Assert(Stops(warnDisk, "pool_disks") && Check(warnDisk, RunSteps.Precheck, "pool
 Assert(Step(warnDisk, RunSteps.Precheck).Action.StartsWith("would check the cluster before touching S2N2: 1 of ")
     && Step(warnDisk, RunSteps.Precheck).Action.Contains("checks failed - Every pool disk is Healthy and OK: 18 disks, 1 not Healthy"), "C2: the line names the failing check");
 var unread = ClusterRunPlanner.Evaluate(S2d(s => s with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Failed("timed out after 20 s") }), Req("S2N2"), "S2N2");
-Assert(Stops(unread, "parts_read") && Check(unread, RunSteps.Precheck, "parts_read").Value.Contains("virtualDisks: timed out after 20 s"),
+Assert(Stops(unread, "parts_read") && Check(unread, RunSteps.Precheck, "parts_read").Value.Contains("virtual disks: timed out after 20 s"),
     "a part not read: stop, never healthy");
+// C8-3: the parts read are words, each coded (the run page shows them in the reader's language), never the part's ID
+var allRead = Check(ClusterRunPlanner.Evaluate(S2d(s => s), Req("S2N2"), "S2N2"), RunSteps.Precheck, "parts_read").Value;
+Assert(allRead == "nodes, roles, virtual disks, storage pools, physical disks, storage jobs read"
+    && ClusterRunPlanner.PartName("virtualDisks").Node!.ToJsonString().Contains("\"part.virtual_disks\""), "C8-3: the parts read in words, coded: " + allRead);
 var cau = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Append(Role("S2DCLU-CAU", "S2N3", null, 117)).ToArray()) }), Req("S2N2"), "S2N2");
 Assert(Stops(cau, "cau") && Check(cau, RunSteps.Precheck, "cau").Value == "CAU role: S2DCLU-CAU", "Windows CAU configured (group type): stop");
 var cauRes = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Append(Role("Updating", "S2N3", null, 9999,

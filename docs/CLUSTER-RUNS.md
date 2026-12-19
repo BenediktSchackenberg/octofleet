@@ -162,9 +162,32 @@ stops confirmed and automatic runs; a pretend run reports *"not read"* in its ch
 Exchange's scripts) and ConfigMgr-like orchestration groups (a group of nodes, one or a percentage at a time, with
 pre/post scripts) may come later.
 
+## What a run installs: one source (round 8)
+
+A run installs on a node exactly the node's **waiting installations**: its Octofleet job runs that wait (pending,
+queued or running) of the install types - an update installation (*Install updates*, a **patch deployment**, a ring),
+a package install, update or uninstall, an install script. Nothing else: an update that is approved but has no
+waiting installation is installed by no run. The plan, the pretend run, the check before each step of a confirmed or
+automatic run, the install step and the update check after the restart all read that one list
+(`cluster_run_steps.node_installs`), so they decide the same:
+
+- **The plan** (confirmed and pretend) names per node each waiting installation and where it comes from:
+  *Deployment 2026-12 CU: KB5050001, KB5050002* or *Job Install updates: ...*. Approved updates nothing waits for are
+  named apart: *3 approved updates (...), but nothing waits - create a deployment first* (no installation waiting at
+  all) or *also approved, not waiting - not installed by this run*.
+- **A patch deployment's** job names catalog IDs; its KB IDs are read from the catalog exactly as the hand-out to the
+  agent does. Updates the hand-out leaves out on this node (superseded, a driver while *Include driver updates* is
+  off) are neither planned nor expected from Windows Update: the plan shows them as *left out on this node*.
+- **The install step** lets through exactly these job runs; Windows Update must confirm each of their KB IDs (R3-1).
+- **The update check** after the restart judges what this run installed and a pending restart - not updates that
+  were approved but not installed by the run.
+
+Software deployments (*Deployments*, a package for a node, not a job) are no job run: a run does not install them; the
+gate holds them while a run is active and lets them through in a maintenance window afterwards.
+
 ## Nothing to do: not touched
 
-A node with **no approved update pending and no restart pending** is not touched: no drain, no maintenance, no restart -
+A node with **no installation waiting and no restart pending** is not touched: no drain, no maintenance, no restart -
 the node's report says once *"Not touched: nothing to install, no restart pending"* (timeline, run page, diagnostics
 text; the node's result is *not_touched*), and every step but the checks and *Roles to their first preferred owner* is
 shown greyed as *"skipped - not touched"* - never with what it would have done: what its drain and *Move roles back*
@@ -210,8 +233,8 @@ node whose agent reported no Hyper-V. The one VM text that stays is the host clu
 cluster's nodes (...) are VMs on it"*).
 
 - Values older than 180 minutes, not read, or a VM whose memory is unknown: **unknown**, and unknown is never fine.
-- The plan shows per node *"Fits on the others: NODE1 keeps 240.7 GB free, NODE3 240.3 GB free after taking these VMs
-  (3 running VM roles, 40.0 GB; memory counted per VM: the larger of assigned now and startup memory)"* or which VM
+- The plan shows per node *"Fits on the others - once these VMs have moved: NODE1 keeps 240.7 GB free, NODE3 keeps 240.3 GB
+  free (3 running VM roles, 40.0 GB; memory counted per VM: the larger of assigned now and startup memory)"* or which VM
   does not fit; a click shows where each VM would go (*"VM1 (8.0 GB) to NODE3"*). In a pretend run the check is part of the node's drain step (*checked by the server*, with
   the node's values fresh from its report); a failed or unknown one stops there - before anything is touched.
 
@@ -347,7 +370,7 @@ default), and checks:
 | `scan` | Windows Update API search | it did not finish in time, failed or is blocked by policy |
 | `build_raised` | registry `CurrentBuildNumber`, `UBR` | the run installed an **OS cumulative update** and the build is not higher than before the run (the check before the drain read it). Only a cumulative update raises the build: an update whose title (the node's update list or the catalog) says *Cumulative Update* and not *.NET* counts as one, and so does an update whose title is not known (fail safe). Any other update (.NET, servicing stack, Defender, a driver) leaves the build - then, and after a restart only, it is information; those updates are confirmed by Windows Update's result per KB, `installed_present` and `restart_pending_now` |
 | `installed_present` | the scan's installed updates and `Win32_QuickFixEngineering` | an update the run installed (KB ID) is missing, or neither was read |
-| `nothing_pending` | the scan's updates not installed | an approved update for the node is still pending, or the scan did not finish |
+| `nothing_pending` | the scan's updates not installed | an update **this run installed** is still pending, or the scan did not finish (round 8: an update approved but not installed by this run is no failure of it) |
 | `restart_pending_now` | registry `RebootRequired`, CBS `RebootPending` | a restart is still pending, or it was not read |
 
 Each value is logged and shown as *before -> after* (*"build: 20348.2849 -> 20348.2966"*). A failed check stops the run
@@ -479,7 +502,7 @@ preconditions:
 | Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). `roles_online` says *"all online; Available Storage offline - holds no disk, normal"* when the only role offline is an empty *Available Storage*. `exchange` - Exchange Server not installed (registry); `access_point` - the cluster has an administrative access point (an Exchange DAG has none); `wu_auto_install` - Windows Update's policy on the node (information only; see *Windows Update's policy* below) and its source (WSUS server or Windows Update). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (registry `__PSLockdownPolicy`, `SrpV2\Script` `EnforcementMode`, `Win32_DeviceGuard`): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read (a node without Hyper-V: *"no Hyper-V: memory not needed for moves"*, ok) |
 | Drain | `Suspend-ClusterNode -Name '<node>' -Drain -Wait` - it moves **every** role of the node, the cluster's own groups (*Cluster Group*, *Available Storage*) too, and the ownership of the CSVs the node owns | `roles_on_node` - `MSCluster_ResourceGroup.OwnerNode`; the line names each role with its memory and where it would go - its next preferred owner that is Up, else *"the cluster picks between NODE1 and NODE3"*: *"would drain NODE2: VM1, 8 GB -> NODE3 (preferred owners: NODE2, NODE3); CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between NODE1 and NODE3"*; `csv_owner` - `MSCluster_ClusterSharedVolume` owned by the node (information); `drain_destination` - another node Up; `non_clustered_vms` - running VMs that are no cluster role: *"VM X (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)"*; `capacity` - [the VMs fit](#capacity) (server); `accepted_vms`, `accepted_roles` - [your OK](#needs-your-ok) (server); `after_drain` - a real run checks afterwards that the node owns no role. Each role's detail names its [kind](#role-types) |
 | Storage maintenance on (S2D) | make sure all the node's pool disks are In Maintenance Mode within 120 s: nothing is run when Windows put them there already (Windows Server 2019 and later do it on the drain), the end state is only waited for while Windows is moving them, else `Get-StorageFaultDomain -Type StorageScaleUnit \| Where-Object FriendlyName -eq '<node>' \| Enable-StorageMaintenanceMode` | the node's disks (`MSFT_PhysicalDisk` by storage node): *"would make sure all 6 disks of scale unit NODE1 are In Maintenance Mode ..."*; `expected_after_drain` - the checks of the real run after the drain, made on the state the drain is expected to leave (below): a virtual disk without redundancy (*Simple*) would be Incomplete - the pretend run stops here as the real run would |
-| Install | the approved updates pending on the node (what *Install updates* would hand it; no Defender signature update): *"would install 2 approved updates on NODE2: KB5050001, KB5050002"*; none but a restart pending: restart only; none and no restart pending: the node is [not touched](#nothing-to-do-not-touched); the installation itself never restarts | `restart_pending` (when nothing is to install and it was not read: stop) |
+| Install | the node's **waiting installations** - the same the install step lets through (see *What a run installs*): *"would install 2 updates on NODE2: KB5050001, KB5050002"*; none but a restart pending: restart only; none and no restart pending: the node is [not touched](#nothing-to-do-not-touched); the installation itself never restarts | `restart_pending` (when nothing is to install and it was not read: stop) |
 | Restart | the node restarts once - only inside a run | `restart_preconditions` (checked again on the node right before): paused, owns no role, with S2D all its disks In Maintenance Mode |
 | Storage maintenance off (S2D) | `... \| Disable-StorageMaintenanceMode`; nothing is run when no disk of the node is in maintenance any more | - |
 | Resume | `Resume-ClusterNode -Name '<node>' -Failback NoFailBack` | - |

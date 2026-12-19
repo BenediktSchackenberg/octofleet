@@ -26,10 +26,21 @@ export interface PlannedNode {
   /** whether the run may restart the node: false only when known not to (not touched, values fresh) */
   restarts?: boolean;
   updates?: string[] | null;
+  /** C8-10: the node's waiting installations the run would let through, where each comes from (its job, its patch
+   *  deployment), what it installs and what its hand-out leaves out on the node */
+  installs?: PlannedInstall[] | null;
+  /** C8-10: approved updates no installation waits for - no run installs them */
+  approvedNotWaiting?: string[] | null;
   restartPending?: boolean | null;
   build?: string | null;
   /** R3-4 (confirmed plans): how long the node's turn takes at most and how long its windows stay open from now */
   turn?: PlannedTurn;
+}
+
+/** C8-10: one waiting installation of a node */
+export interface PlannedInstall {
+  instance: string; status: string; kind: string; job: string; jobId: string;
+  deployment: { id: string; name: string } | null; updates: string[]; leftOut: string[];
 }
 
 /** R3-4: the estimate of a node's turn - measured (longest turn on this cluster + max(25 %, 5 min)) or limits (none

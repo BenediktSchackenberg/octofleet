@@ -285,8 +285,8 @@ class CapacityTests(unittest.TestCase):
         self.assertTrue(all(f["ok"] is True for f in fits.values()), fits)
         moves = {m["vm"]: m["to"] for m in fits["S2N2"]["moves"]}
         self.assertEqual(moves, {"VM1": "S2N3", "VM2": "S2N1"})  # each to its next preferred owner
-        self.assertEqual(fits["S2N2"]["value"], "S2N2: fits on the others - S2N1 keeps 56.0 GB free, S2N3 keeps 16.0 GB free after "
-                         "taking these VMs (2 running VM roles, 24.0 GB; memory counted per VM: the larger of assigned now and "
+        self.assertEqual(fits["S2N2"]["value"], "S2N2: fits on the others - once these VMs have moved: S2N1 keeps 56.0 GB free, "
+                         "S2N3 keeps 16.0 GB free (2 running VM roles, 24.0 GB; memory counted per VM: the larger of assigned now and "
                          "startup memory)")
         self.assertEqual(fits["S2N2"]["keeps"], [{"node": "S2N1", "freeMb": 56 * GB}, {"node": "S2N3", "freeMb": 16 * GB}])
 
@@ -294,8 +294,8 @@ class CapacityTests(unittest.TestCase):
         # S2N2's 48 GB VM: S2N1 has 40 - 4 GB, S2N3 20 - 4 GB
         fits = self.fits([local(40), local(64, [vm("VM1", 48)]), local(20)])
         self.assertIs(fits["S2N2"]["ok"], False)
-        self.assertIn("VM1 (48.0 GB) does not fit", fits["S2N2"]["value"])
-        self.assertIn("does not fit on the others - after taking the rest: S2N1 keeps 40.0 GB free, S2N3 keeps 20.0 GB free",
+        self.assertIn("VM1 (48.0 GB) fits on no other node", fits["S2N2"]["value"])
+        self.assertIn("fits on no other node once the other VMs have moved: S2N1 keeps 40.0 GB free, S2N3 keeps 20.0 GB free",
                       fits["S2N2"]["value"])
 
     def test_the_vms_fit_one_by_one_not_only_in_sum(self):

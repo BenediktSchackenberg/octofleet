@@ -8068,6 +8068,19 @@
         "one": "nothing moves: the node is not touched ({count} line of what it would do if it were touched: collapsed on the run page)",
         "other": "nothing moves: the node is not touched ({count} lines of what it would do if it were touched: collapsed on the run page)"
       }
+    },
+    "installs": {
+      "deployment": "Deployment {name}: {updates}",
+      "job": "Job {name}: {updates}",
+      "leftOut": "(left out on this node: {updates})",
+      "nothingWaits": {
+        "one": "{count} approved update ({updates}), but nothing waits - create a deployment first",
+        "other": "{count} approved updates ({updates}), but nothing waits - create a deployment first"
+      },
+      "approvedAlso": {
+        "one": "also approved, not waiting - not installed by this run: {updates}",
+        "other": "also approved, not waiting ({count}) - not installed by this run: {updates}"
+      }
     }
   },
   "runText": {
@@ -8076,14 +8089,14 @@
     "cap.down": "; not moved (no cluster role), down with the restart: {vms}",
     "cap.down_vm": "{vm} (stop action: {action})",
     "cap.fits": {
-      "one": "fits on the others - {after} after taking these VMs ({count} running VM role, {need}; {counted}){tail}",
-      "other": "fits on the others - {after} after taking these VMs ({count} running VM roles, {need}; {counted}){tail}"
+      "one": "fits on the others - once these VMs have moved: {after} ({count} running VM role, {need}; {counted}){tail}",
+      "other": "fits on the others - once these VMs have moved: {after} ({count} running VM roles, {need}; {counted}){tail}"
     },
     "cap.keeps": "{node} keeps {free} free",
     "cap.memory_unknown": "the memory of {vms} is unknown",
     "cap.misfit": {
-      "one": "{count} running VM role, {need}; {vm} ({size}) does not fit on the others - after taking the rest: {after} ({reserve} kept per node; {counted}){tail}",
-      "other": "{count} running VM roles, {need}; {vm} ({size}) does not fit on the others - after taking the rest: {after} ({reserve} kept per node; {counted}){tail}"
+      "one": "{count} running VM role, {need}; {vm} ({size}) fits on no other node once the other VMs have moved: {after} ({reserve} kept free per node; {counted}){tail}",
+      "other": "{count} running VM roles, {need}; {vm} ({size}) fits on no other node once the other VMs have moved: {after} ({reserve} kept free per node; {counted}){tail}"
     },
     "cap.no_node_up": "no other node is Up",
     "cap.node": "{node}: {text}",
@@ -8488,6 +8501,12 @@
     "mode.auto": "auto",
     "mode.confirm": "confirm",
     "mode.pretend": "pretend",
+    "part.disks": "physical disks",
+    "part.jobs": "storage jobs",
+    "part.nodes": "nodes",
+    "part.pools": "storage pools",
+    "part.roles": "roles",
+    "part.virtual_disks": "virtual disks",
     "plan.and_more": "... and {count} more",
     "plan.checks_only": "checks only - the node is not touched",
     "plan.hv_unknown": "no running VM role (Hyper-V on the nodes not reported){others}",

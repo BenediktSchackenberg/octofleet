@@ -178,11 +178,11 @@ public static class ClusterRunPlanner
             needed.Add(("disks", s.Disks?.Ok == true, s.Disks?.Error ?? "not read"));
             needed.Add(("jobs", s.Jobs?.Ok == true, s.Jobs?.Error ?? "not read"));
         }
-        var unread = needed.Where(p => !p.Ok).Select(p => Tx.Of("check.parts_read.part", "{part}: {error}", ("part", p.Name),
+        var unread = needed.Where(p => !p.Ok).Select(p => Tx.Of("check.parts_read.part", "{part}: {error}", ("part", PartName(p.Name)),
             ("error", p.Error == null ? "" : p.Error == "not read" ? NotRead : p.Error))).ToList();
         checks.Add(RunCheck.Of("parts_read", Tx.Of("check.parts_read.label", "Everything the checks need was read"),
             Tx.Of("check.parts_read.reads", "root/MSCluster and (S2D) root/Microsoft/Windows/Storage"),
-            unread.Count == 0 ? Tx.Of("check.parts_read.all", "{parts} read", ("parts", string.Join(", ", needed.Select(p => p.Name))))
+            unread.Count == 0 ? Tx.Of("check.parts_read.all", "{parts} read", ("parts", Tx.Join(", ", needed.Select(p => PartName(p.Name)))))
                 : Tx.Of("check.parts_read.missing", "not read - {parts}", ("parts", Tx.Join("; ", unread))),
             Tx.Of("check.parts_read.expected", "all read (unknown is never healthy)"), unread.Count == 0));
         if (s.S2d is null)
@@ -949,6 +949,19 @@ public static class ClusterRunPlanner
             };
         return Tx.Of("vm.stop_action", "stop action: {action}", ("action", name));
     }
+
+    /// <summary>C8-3: what the cluster read is made of, in words (and in the reader's language on the run page) - never
+    /// the part's ID ("virtualDisks")</summary>
+    public static Tx PartName(string id) => id switch
+    {
+        "nodes" => Tx.Of("part.nodes", "nodes"),
+        "roles" => Tx.Of("part.roles", "roles"),
+        "virtualDisks" => Tx.Of("part.virtual_disks", "virtual disks"),
+        "pools" => Tx.Of("part.pools", "storage pools"),
+        "disks" => Tx.Of("part.disks", "physical disks"),
+        "jobs" => Tx.Of("part.jobs", "storage jobs"),
+        _ => id,
+    };
 
     /// <summary>MB as GB with one decimal, always with a point (never the node's own culture: "11.5 GB", not "11,5 GB")</summary>
     public static string Gb(long mb) => (mb / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " GB";
