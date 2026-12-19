@@ -111,7 +111,7 @@ test(`cluster run: a German run page has no English sentence (${kind === 's2d' ?
 type StepFixture = { checks: Record<string, Record<string, Report>>; steps: Record<string, Record<string, unknown>> };
 const STEPS = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'cluster-step-texts.json'), 'utf8')) as StepFixture;
 
-test('cluster run: a German confirmed run page has no English sentence (the agent\'s own checks and results)', async ({ page, request, context }) => {
+test('cluster run: a German confirmed run page has no English sentence (the agent\'s own checks and results, the cluster\'s scripts)', async ({ page, request, context }) => {
   test.setTimeout(180_000);
   const tag = `cf${Date.now().toString(36)}`;
   const names = Object.fromEntries(Object.keys(FIXTURES.s2d).map((n) => [n, `e2e-${n.toLowerCase()}-${tag}`]));
@@ -149,6 +149,10 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
     await page.addInitScript(() => localStorage.setItem('locale', 'de'));
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 
+    // the cluster's own pre and post scripts: each node's turn starts and ends with one (shown, clicked, run as a job)
+    const scripts = await request.put(`${API_URL}/api/v1/clusters/${clusterId}/scripts`, { headers, data: {
+      pre: "Write-Output 'bereit'", post: "Write-Output 'fertig'" } });
+    expect(scripts.ok(), await scripts.text()).toBeTruthy();
     // the order the agent's answers were made in: S2N2 first, then S2N3 (the cluster's fixed order)
     const order = await request.put(`${API_URL}/api/v1/clusters/${clusterId}/run-order`, { headers, data: { order: [names.S2N2, names.S2N3, names.S2N1] } });
     expect(order.ok(), await order.text()).toBeTruthy();
@@ -166,6 +170,9 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
           await page.goto(runPage, { waitUntil: 'domcontentloaded' });
           await expect(page.getByTestId('cluster-run-waiting')).toBeVisible({ timeout: 15_000 });
           await expectGerman(page.getByTestId('cluster-run-waiting'), 'step it waits for', names, clusterName);
+          // the first: the pre script (its text the admin's own, shown as it is)
+          await expect(page.getByTestId('cluster-run-waiting')).toContainText(`würde das Vorher-Skript des Clusters auf ${names.S2N2} ausführen`);
+          await expect(page.getByTestId('cluster-run-waiting')).toContainText("Write-Output 'bereit'");
           waitingSeen = true;
         }
         if (run.waiting.node === names.S2N3) {
@@ -185,12 +192,12 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
     expect(run.t?.reason?.c).toBe('finish.stopped_step_because');
     const done = (run.nodes[0].results as { kind: string; step: string; result: string }[]).filter((r) => r.kind === 'step_result');
     // C9-10: the fixture node is Windows Server 2022 (build 20348) - Windows ends the storage maintenance on the resume
-    expect(done.map((r) => `${r.step} ${r.result}`)).toEqual(['drain done', 'maintenance_on done', 'install skipped', 'restart done',
-      'maintenance_off skipped', 'resume done', 'wait_healthy done', 'update_check done', 'failback done']);
+    expect(done.map((r) => `${r.step} ${r.result}`)).toEqual(['pre_script done', 'drain done', 'maintenance_on done', 'install skipped',
+      'restart done', 'maintenance_off skipped', 'resume done', 'wait_healthy done', 'update_check done', 'failback done', 'post_script done']);
 
     await page.goto(runPage, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('cluster-run-node-1')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('cluster-run-stopped')).toContainText(`Angehalten bei ${names.S2N3}, Schritt Ausgleichen (Drain)`);
+    await expect(page.getByTestId('cluster-run-stopped')).toContainText(`Angehalten bei ${names.S2N3}, Schritt Vorher-Skript`);
     await page.locator('details:not([open])').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
     await expectGerman(page.getByTestId('cluster-run-page'), 'confirmed run page', names, clusterName);
     await page.screenshot({ path: 'screenshots/cluster-run-german-confirm.png', fullPage: true });
@@ -208,6 +215,7 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
     expect(copied).not.toMatch(/\b(clusterRuns|runText)\.[A-Za-z]/);
   } finally {
     for (const id of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${id}`, { headers });
+    await request.put(`${API_URL}/api/v1/clusters/${clusterId}/scripts`, { headers, data: { pre: null, post: null } });
   }
 });
 
@@ -217,10 +225,17 @@ async function answerStep(request: APIRequestContext, names: Record<string, stri
   for (const [fixtureName, hostname] of Object.entries(names)) {
     const res = await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers });
     const job = ((await res.json()).jobs as { commandType: string; instanceId: string; commandPayload: string }[])
-      .find((j) => j.commandType === 'cluster_pretend' || j.commandType === 'cluster_step');
+      .find((j) => ['cluster_pretend', 'cluster_step', 'powershell'].includes(j.commandType));
     if (!job) continue;
     const p = JSON.parse(job.commandPayload);
     let body: Record<string, unknown>;
+    if (job.commandType === 'powershell') {
+      // the cluster's script: its own output (the admin's words), exit code 0
+      expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/start`, { headers })).ok()).toBeTruthy();
+      expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
+        success: true, exitCode: 0, stdout: p.script.includes('bereit') ? 'bereit' : 'fertig', stderr: '' } })).ok()).toBeTruthy();
+      return true;
+    }
     if (job.commandType === 'cluster_pretend') {
       const check = STEPS.checks[fixtureName]?.[p.from];
       expect(check, `the agent's check of ${fixtureName} before ${p.from}`).toBeTruthy();

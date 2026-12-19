@@ -199,7 +199,7 @@ export interface ScriptDigest { length: number; sha256: string }
 /** GET /clusters/{id}/run-settings: kill switches, automatic runs and the scripts */
 export interface ClusterRunSettings {
   global: KillState; cluster: KillState;
-  auto: { on: boolean; by: string | null; at: string | null; offReason: string | null };
+  auto: { on: boolean; by: string | null; at: string | null; offReason: string | null; t?: RunTexts };
   confirmedRuns: number; confirmedRunsRequired: number;
   scripts: { pre: ScriptDigest | null; post: ScriptDigest | null; by: string | null; at: string | null };
 }

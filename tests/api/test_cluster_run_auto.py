@@ -13,7 +13,7 @@ from test_cluster_run_confirm import (  # noqa: F401 - fixtures
     API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, install_job, jobs, one, preview, repush, run, start, step_result,
     through, wait_for, windows,
 )
-from test_cluster_run_confirm import approved_kbs, short_window, update_job
+from test_cluster_run_confirm import approved_kbs, codes, short_window, timeline, update_job
 from test_cluster_runs import viewer
 
 SETTINGS = f"{API_URL}/api/v1/settings/cluster-runs"
@@ -109,6 +109,10 @@ def test_an_automatic_run_needs_no_click_runs_the_scripts_and_skips_nodes_withou
         repush(cid, first, restartPending=False)  # the first node: nothing to install, no restart pending
         mine = install_job(ids[second])  # only the second node has something to install: the upkeep starts the run
         run_id = automatic_run(cid)
+        # C7-1: the server's own note of an automatic start, coded (the run page shows it in the reader's language)
+        r = run(run_id)
+        assert (r["reason"], r["t"]["reason"]["c"]) == ("started automatically: installations wait for the maintenance window",
+                                                        "auto.started"), r["reason"]
         # the first node: nothing to do - not touched (no job at all)
         assert jobs(first) == []
         # the second node: pre script, then every step without a click
@@ -162,6 +166,19 @@ def test_an_automatic_run_needs_no_click_runs_the_scripts_and_skips_nodes_withou
         assert r["settings"]["scripts"]["pre"]["length"] == len("Write-Output 'pre check'")
         assert "Write-Output 'pre check'" not in json.dumps(r["settings"])
         assert state(cid)["auto"]["on"] is True
+        # C7-1: the scripts' events and results and the untouched node are coded; no event of the run is plain English
+        assert pre["detail"]["t"]["reason"]["c"] == "steps.script.ok"
+        # (a "step" event is the agent's own line: this fake agent sends it without its code - test_cluster_run_confirm's
+        # C7-1 test has the agent's codes)
+        events = [e for e in timeline(run_id) if e["kind"] != "step"]
+        assert [e for e in events if not (e.get("t") or {}).get("message")] == [], \
+            [(e["kind"], e["result"], e["message"]) for e in events if not (e.get("t") or {}).get("message")]
+        used = {c for e in events for c in codes(e["t"]["message"])}
+        assert {"steps.event.script_out", "steps.event.step_result", "steps.script.ok", "steps.event.not_touched",
+                "steps.untouched_auto"} <= used, used
+        out = next(e for e in events if e["t"]["message"]["c"] == "steps.event.script_out")
+        script = "Write-Output 'pre check'"
+        assert out["message"] == f"pre_script of {second} handed out ({len(script)} characters, at most 15 min)", out
     finally:
         restore()
 
@@ -175,12 +192,44 @@ def test_a_failing_pre_script_stops_before_anything_changes_and_switches_automat
         script_result(wait_for(lambda: jobs(first, "powershell"))[0], success=False, output="checking\nnot ready")
         r = run(run_id)
         assert r["state"] == "failed" and "pre script failed" in r["reason"] and "nothing on the node was changed" in r["reason"]
+        # C7-1: the stop and why the automatic runs went off, coded (the script's own error text a value, as it is)
+        assert r["t"]["reason"]["c"] == "steps.script.stop_pre" and "steps.script.failed" in codes(r["t"]["reason"]), r["t"]
         # no drain, no other step (the node's installation goes its normal way again: the run no longer holds it)
         assert [j for j in jobs(first) if j["commandType"].startswith("cluster_")] == []
         s = state(cid)
         assert s["auto"]["on"] is False and run_id in s["auto"]["offReason"]
+        assert s["auto"]["offReason"] == f"run {run_id} failed: {r['reason']}"
+        assert s["auto"]["t"]["offReason"]["c"] == "auto.off_failed" and "steps.script.stop_pre" in codes(s["auto"]["t"]["offReason"])
+        # switched on again: no reason, no code left
+        assert put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": True}).status_code == 200
+        s = state(cid)
+        assert s["auto"]["offReason"] is None and "t" not in s["auto"], s["auto"]
     finally:
         restore()
+
+
+def test_a_confirmed_run_shows_the_pre_script_and_waits_for_its_click(cluster):
+    """A confirmed run of a cluster with a pre script: the script is shown (the admin's own text) with a coded action and
+    reason, and runs only after the click; its result is coded like every step's"""
+    cid, first, second, ids = cluster()
+    try:
+        assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "Write-Output 'ready'"}).status_code == 200
+        run_id = start(cid).json()["id"]
+        r = run(run_id)
+        assert (r["state"], r["currentStep"], r["waiting"]["step"]) == ("waiting", "pre_script", "pre_script"), r
+        shown = r["waiting"]["preview"]
+        assert shown["command"] == "Write-Output 'ready'" and shown["action"] == f"would run the cluster's pre script on {first}"
+        assert (shown["t"]["action"]["c"], shown["t"]["reason"]["c"]) == ("steps.script.action_pre", "steps.script.reason")
+        assert jobs(first, "powershell") == []  # nothing before the click
+        waiting = [e for e in timeline(run_id) if e["kind"] == "waiting"]
+        assert waiting[-1]["t"]["message"]["c"] == "steps.event.waiting"
+        assert confirm(run_id, "pre_script", 1).status_code == 200
+        script_result(one(first, "powershell"), success=False, output="not ready")
+        r = run(run_id)
+        assert r["state"] == "failed" and r["t"]["reason"]["c"] == "steps.script.stop_pre", r
+        assert r["stopDetail"]["step"] == "pre_script" and r["stopDetail"]["node"] == first
+    finally:
+        put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": None, "post": None})
 
 
 def test_a_user_started_automatic_run_touches_only_nodes_with_something_to_do(cluster):

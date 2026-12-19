@@ -100,7 +100,7 @@ export function GuestClusterNodes({ t, guests }: { t: T; guests: GuestNodes[] | 
  *  confirmed run (every changing step waits for a click) - the plan (order and why) and what stands in the way are
  *  shown before either starts - and the cluster's kill switch. */
 export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { hasPermission } = useAuth();
   const router = useRouter();
   const reload = useLiveReload();
@@ -195,7 +195,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
       {kill && <KillSwitchLine t={t} scope="cluster" state={kill.cluster} global={kill.global} canEdit={canRun} onSet={setClusterKill} />}
       <ClusterInstallHoldLine t={t} clusterId={clusterId} canClear={canRun} reload={reload} />
       <RunsOnlyLine t={t} clusterId={clusterId} canEdit={canRun} reload={reload} />
-      {kill && <AutoRunsBlock t={t} clusterId={clusterId} state={kill} canRun={canRun} canScripts={hasPermission("settings:write")}
+      {kill && <AutoRunsBlock t={t} locale={locale} clusterId={clusterId} state={kill} canRun={canRun} canScripts={hasPermission("settings:write")}
         onChanged={() => setKillTick((n) => n + 1)} />}
       {planMode && <PlanPanel t={t} mode={planMode} plan={plan} starting={starting} options={options} onOptions={setOptions}
         onStart={start} onClose={() => setPlanMode(null)} accept={accept} onAccept={setAccept} canOrder={canOrder}
@@ -384,8 +384,8 @@ export function KillSwitchLine({ t, scope, state, global, canEdit, onSet }: {
 
 /** Automatic runs of the cluster: on or off (switched on only after N successful confirmed runs), and the cluster's
  *  pre/post scripts (their text and the editor only for settings:write; others see whether they are set) */
-function AutoRunsBlock({ t, clusterId, state, canRun, canScripts, onChanged }: {
-  t: T; clusterId: string; state: ClusterRunSettings; canRun: boolean; canScripts: boolean; onChanged: () => void;
+function AutoRunsBlock({ t, locale, clusterId, state, canRun, canScripts, onChanged }: {
+  t: T; locale: RunTextLocale; clusterId: string; state: ClusterRunSettings; canRun: boolean; canScripts: boolean; onChanged: () => void;
 }) {
   const [scripts, setScripts] = useState<{ pre: string; post: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -431,7 +431,7 @@ function AutoRunsBlock({ t, clusterId, state, canRun, canScripts, onChanged }: {
               title={enough ? undefined : t("clusterRuns.autoNeedsRuns", { required: state.confirmedRunsRequired })}>{t("clusterRuns.killSwitchOn")}</Button>)}
       </div>
       {!state.auto.on && state.auto.offReason && (
-        <p className="text-amber-700 dark:text-amber-400" data-testid="cluster-run-auto-off-reason">{t("clusterRuns.autoOffReason", { reason: state.auto.offReason })}</p>
+        <p className="text-amber-700 dark:text-amber-400" data-testid="cluster-run-auto-off-reason">{t("clusterRuns.autoOffReason", { reason: fieldText(locale, state.auto, "offReason") })}</p>
       )}
       {!state.auto.on && !enough && <p className="text-xs text-muted-foreground">{t("clusterRuns.autoNeedsRuns", { required: state.confirmedRunsRequired })}</p>}
       <p className="text-xs text-muted-foreground">{t("clusterRuns.autoHint")}</p>

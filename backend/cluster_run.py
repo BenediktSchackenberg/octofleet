@@ -1332,7 +1332,7 @@ async def audit(conn, user_id, action: str, run_id, details: dict, ip: Optional[
     """, user_id, action, str(run_id), json.dumps(details), ip)
 
 
-async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optional[str], note: Optional[str] = None,
+async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optional[str], note=None,
                 options: Optional[dict] = None, accept: Optional[dict] = None) -> dict:
     """Starts a run (in the caller's transaction) and hands the first node its job; Refused with the reasons otherwise.
     The plan is fixed at the start and kept with the run."""
@@ -1394,9 +1394,12 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
         async with conn.transaction():
             await conn.execute("""
                 INSERT INTO cluster_runs (id, cluster_id, cluster_name, mode, state, started_by, started_by_id, plan, settings,
-                                          position, reason, current_step, scripts)
-                VALUES ($1, $2, $3, $4, 'running', $5, $6, $7::jsonb, $8::jsonb, 1, $9, $10, $11::jsonb)
-            """, run_id, cluster_id, plan["cluster"], mode, username, user_id, json.dumps(order), json.dumps(settings), note,
+                                          position, reason, reason_t, current_step, scripts)
+                VALUES ($1, $2, $3, $4, 'running', $5, $6, $7::jsonb, $8::jsonb, 1, $9, $10::jsonb, $11, $12::jsonb)
+            """, run_id, cluster_id, plan["cluster"], mode, username, user_id, json.dumps(order), json.dumps(settings),
+                # the note: a user's own words as written; the server's own (an automatic start) with its code
+                None if note is None else str(note),
+                json.dumps(note.node) if isinstance(note, Tx) and note.node is not None else None,
                 first_step, json.dumps(scripts) if scripts is not None else None)
     except Exception as exc:
         if isinstance(exc, asyncpg.UniqueViolationError):
@@ -1405,11 +1408,11 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     await event(conn, run_id, "start", result="running", by_user=username,
                 message=tx("event.start", mode=tx(f"mode.{mode}") if mode in MODES else mode, by=username, count=len(order),
                            order=", ".join(n["name"] for n in order)),
-                detail={"plan": order, "settings": settings, "inventoryAt": plan["inventoryAt"], "note": note,
+                detail={"plan": order, "settings": settings, "inventoryAt": plan["inventoryAt"], "note": None if note is None else str(note),
                         "capacity": plan["capacity"]})
     await audit(conn, user_id, "cluster_run.start", run_id,
                 {"by": username, "cluster": plan["cluster"], "clusterId": str(cluster_id), "mode": mode,
-                 "order": [n["name"] for n in order], "note": note, "accepted": plan["accept"], "outcome": "started"}, ip)
+                 "order": [n["name"] for n in order], "note": None if note is None else str(note), "accepted": plan["accept"], "outcome": "started"}, ip)
     step_line(run_id, plan["cluster"], None, "start", mode, 1, None, "running",
               f"started by {username}; order {', '.join(n['name'] for n in order)}")
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run_id)
@@ -1899,7 +1902,7 @@ async def finish(conn, run, state: str, outcome: str, reason) -> None:
         node=node, step=run["current_step"] if state != "finished" else None,
         message=f"Cluster run of {run['cluster_name'] or '-'} ({run['mode']}) {state}: {text.en[:500]}")
     if run["mode"] == "auto" and state in ("stopped", "failed"):
-        await cluster_run_auto.switch_off(conn, run, f"{state}: {text.en[:500]}")
+        await cluster_run_auto.switch_off(conn, run, state, text)
     step_line(run["id"], run["cluster_name"], None, "finish", run["mode"], 1, None, f"{state}/{outcome}", text.en,
               warn=state in ("failed", "stopped"))
     # C8-18: a confirmed or automatic run that failed or stopped - its cluster logs are collected in the background (after

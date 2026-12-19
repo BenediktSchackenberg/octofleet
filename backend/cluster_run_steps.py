@@ -83,6 +83,19 @@ TEXTS = run_text.register({
     "steps.stopped_before": "stopped before {step} of {node}: {why}",
     "steps.left_as_it_is": "{why}; the node is left as it is",
     "steps.staged.skip_failed": "its staged installation failed: not restarted (stagedOnFail skip_node)",
+    # the cluster's own pre/post scripts (cluster_run_auto) and automatic runs
+    "steps.untouched_auto": "nothing to install and no restart pending: the node is not touched",
+    "steps.script.action_pre": "would run the cluster's pre script on {node}",
+    "steps.script.action_post": "would run the cluster's post script on {node}",
+    "steps.script.reason": "the cluster's own script (Settings of the cluster's runs), run by the agent as a PowerShell job",
+    "steps.script.none": "no script",
+    "steps.event.script_out": ("{step} of {node} handed out ({count} character, at most {minutes} min)",
+                               "{step} of {node} handed out ({count} characters, at most {minutes} min)"),
+    "steps.script.ok": "the script ended with exit code 0",
+    "steps.script.failed": "the script failed (exit code {code}): {error}",
+    "steps.script.stop_pre": "the pre script failed on {node} ({why}); nothing on the node was changed",
+    "steps.script.stop_post": "the post script failed on {node} ({why}); the node is back in the cluster; the run stops here",
+    "steps.stop.window_closed": "no maintenance window of {node} is open any more: nothing is installed; the node is left as it is",
     "steps.staged.release": "would let the waiting installations of {node} through - staged: it stays in the cluster, nothing restarts now",
     "steps.restart.not_needed": "nothing was installed and no restart is pending: no restart needed",
     "steps.restart.unknown": "nothing was installed on {node} and whether a restart is pending was not read: the run stops before the restart; the node is left as it is",
@@ -527,7 +540,7 @@ async def begin(conn, run) -> None:
                 and await _restart_pending(conn, node) is False:
             # an automatic run touches only nodes with something to do (like Windows CAU): nothing to install and no
             # restart pending (the node's last inventory; unknown or pending: on - the check before the drain decides)
-            await untouched_node(conn, run, node, "nothing to install and no restart pending: the node is not touched")
+            await untouched_node(conn, run, node, tx("steps.untouched_auto"))
             return
         # R3-4: its window - an automatic run pauses like a confirmed one (below), it does not stop
     if step == "restart" and settings.get("installedNothing", {}).get(node["name"]):
@@ -599,9 +612,9 @@ async def wait_for_script(conn, run) -> None:
     node = await _node(run)
     script = await _script(conn, run) or ""
     kind = "pre" if run["current_step"] == "pre_script" else "post"
-    preview = {"step": run["current_step"], "action": f"would run the cluster's {kind} script on {node['name']}",
-               "command": script[:4000], "checks": [], "decision": "would_do",
-               "reason": "the cluster's own script (Settings of the cluster's runs), run by the agent as a PowerShell job"}
+    preview = {"step": run["current_step"], "command": script[:4000], "checks": [], "decision": "would_do"}
+    action = tx("steps.script.action_pre", node=node["name"]) if kind == "pre" else tx("steps.script.action_post", node=node["name"])
+    _detail(preview, action=action, reason=tx("steps.script.reason"))
     await _wait(conn, run, node, preview)
 
 
@@ -613,7 +626,8 @@ async def _wait(conn, run, node: dict, preview: dict, duration=None) -> None:
                current_instance=None, step_deadline=_in(minutes))
     await cr.event(conn, run["id"], "waiting", node_id=node["nodeId"], node=node["name"], position=run["position"], step=step,
                    result="waiting_for_confirmation",
-                   message=f"waiting for a confirmation of {step} on {node['name']} (at most {minutes} min): {preview.get('action')}",
+                   message=tx("steps.event.waiting", step=step_tx(step), node=node["name"], minutes=minutes,
+                              action=agent_text(preview, "action")),
                    detail={"step": preview})
     cr.step_line(run["id"], run["cluster_name"], node["name"], step, run["mode"], 1, duration, "waiting_for_confirmation",
                  preview.get("action"))
@@ -629,7 +643,7 @@ async def dispatch_script(conn, run) -> None:
     step = run["current_step"]
     script = await _script(conn, run)
     if not script:  # removed between the plan and now cannot happen (the run keeps its own copy); be safe
-        await record_skip(conn, run, node, "no script")
+        await record_skip(conn, run, node, tx("steps.script.none"))
         await go_next(conn, run)
         return
     minutes = timeouts(cr._json(run["settings"]) or {})[step]
@@ -643,7 +657,7 @@ async def dispatch_script(conn, run) -> None:
                step_started_at=datetime.now(timezone.utc))
     await cr.event(conn, run["id"], "dispatch", node_id=node["nodeId"], node=node["name"], position=run["position"], step=step,
                    result="handed_out", instance_id=instance_id,
-                   message=f"{step.replace('_', ' ')} of {node['name']} handed out ({len(script)} characters, at most {minutes} min)")
+                   message=tx("steps.event.script_out", step=step_tx(step), node=node["name"], count=len(script), minutes=minutes))
 
 
 async def on_script_result(conn, run, success: bool, stdout: Optional[str], error: Optional[str], duration, instance_id) -> None:
@@ -653,14 +667,16 @@ async def on_script_result(conn, run, success: bool, stdout: Optional[str], erro
     output = (stdout or "")[:cluster_run_auto.MAX_SCRIPT_OUTPUT]
     exit_code = await conn.fetchval("SELECT exit_code FROM job_instances WHERE id = $1::uuid", instance_id)
     kind = "done" if success else "failed"
-    reason = "the script ended with exit code 0" if success else f"the script failed (exit code {exit_code}): {error or '-'}"
+    # the script's own error text is the admin's (a value, shown as it is); it is cut to keep the reason short
+    reason = tx("steps.script.ok") if success else tx("steps.script.failed", code=exit_code, error=(error or "-")[:300])
     await cr.event(conn, run["id"], "step_result", node_id=node["nodeId"], node=node["name"], position=run["position"], step=step,
-                   result=kind, message=f"{step.replace('_', ' ')} of {node['name']}: {kind} - {reason}", duration_ms=duration,
-                   detail={"result": kind, "reason": reason, "exitCode": exit_code, "output": output}, instance_id=instance_id)
-    cr.step_line(run["id"], run["cluster_name"], node["name"], step, run["mode"], 1, duration, kind, reason, warn=not success)
+                   result=kind, message=tx("steps.event.step_result", step=step_tx(step), node=node["name"], result=result_tx(kind),
+                                           reason=reason), duration_ms=duration,
+                   detail=_detail({"result": kind, "exitCode": exit_code, "output": output}, reason=reason), instance_id=instance_id)
+    cr.step_line(run["id"], run["cluster_name"], node["name"], step, run["mode"], 1, duration, kind, reason.en, warn=not success)
     if not success:
-        what = "nothing on the node was changed" if step == "pre_script" else "the node is back in the cluster; the run stops here"
-        await stop(conn, run, f"the {step.replace('_', ' ')} failed on {node['name']} ({reason[:300]}); {what}", detail={})
+        await stop(conn, run, tx("steps.script.stop_pre" if step == "pre_script" else "steps.script.stop_post", node=node["name"],
+                                 why=reason), detail={})
         return
     await go_next(conn, run)
 
@@ -1377,8 +1393,8 @@ async def start_install(conn, run) -> None:
                                                    why=staged_refused_tx(refusals))), detail=await last_manual(conn, run))
             return
     if not any(w["open"] for w in await cluster_window.windows_of(conn, node["nodeId"])):
-        await stop(conn, run, f"no maintenance window of {node['name']} is open any more: nothing is installed; the node is "
-                   "left as it is", outcome="stopped", detail=await last_manual(conn, run))
+        await stop(conn, run, tx("steps.stop.window_closed", node=node["name"]), outcome="stopped",
+                   detail=await last_manual(conn, run))
         return
     ids = [r["id"] for r in await node_installs(conn, node["nodeId"])]
     # R3-3: a driver, firmware or unknown-kind update the admin did not OK for this node at the start (added since):

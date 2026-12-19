@@ -887,6 +887,11 @@ window it waits for, the timeline) and the stop. A stop's reason in your own wor
 the server writes for a kill switch (*kill switch: ...*) is translated. The PowerShell commands to continue or roll
 back by hand, and their `#` comments, stay English (they are what you paste on the node).
 
+Automatic runs and the cluster's scripts too: the note of an automatic start (*started automatically: ...*), the pre
+and post script steps (what the run would run, the script's result, a failed script's stop) and why Octofleet switched
+the cluster's automatic runs off (*run ... failed: ...*, on the cluster page). The scripts' own text, their output and
+the error a script wrote are yours and shown as they are. The run alerts (mail, webhook) stay English.
+
 The run's own texts take about twice the room in a node's report (16 nodes with 500 VMs: 49.6 KB before, 92.7 KB now;
 the server takes up to 1 MB per report).
 

@@ -26,8 +26,18 @@ from typing import Optional
 
 import alert_notify
 import cluster_run as cr
+import run_text
+from run_text import tx
 
 log = logging.getLogger("cluster_run")
+
+# C7-1: the texts of automatic runs a reader sees (the run's note, why the cluster's automatic runs went off); the alerts
+# and the log stay English (the alert system's texts, the diagnostics)
+TEXTS = run_text.register({
+    "auto.started": "started automatically: installations wait for the maintenance window",
+    "auto.off_stopped": "run {run} stopped: {reason}",
+    "auto.off_failed": "run {run} failed: {reason}",
+})
 
 SETTINGS_KEY = "cluster_runs_settings"
 DEFAULT_REQUIRED = 3
@@ -44,6 +54,7 @@ ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_enabled boolean N
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_by text;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_at timestamptz;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_off_reason text;
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_off_reason_t jsonb;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS pre_script text;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS post_script text;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS scripts_by text;
@@ -167,8 +178,10 @@ async def cluster_state(conn, cluster_id) -> dict:
     row = await conn.fetchrow(STATE_SQL, cluster_id)
     required = (await load_settings(conn))["confirmedRunsRequired"]
     has = row is not None and row["cluster_id"] is not None
+    off_t = cr._json(row["auto_off_reason_t"]) if has else None
     return {"auto": {"on": bool(has and row["auto_enabled"]), "by": row["auto_by"] if has else None,
-                     "at": cr._when(row["auto_at"]) if has else None, "offReason": row["auto_off_reason"] if has else None},
+                     "at": cr._when(row["auto_at"]) if has else None, "offReason": row["auto_off_reason"] if has else None,
+                     **({"t": {"offReason": off_t}} if off_t is not None else {})},
             "confirmedRuns": row["confirmed"] if row else 0, "confirmedRunsRequired": required,
             "scripts": {"pre": _digest(row["pre_script"]) if has else None, "post": _digest(row["post_script"]) if has else None,
                         "by": row["scripts_by"] if has else None, "at": cr._when(row["scripts_at"]) if has else None}}
@@ -186,10 +199,10 @@ async def set_auto(conn, cluster_id, on: bool, username: str, user_id, ip: Optio
                                       f"cluster; it has {state['confirmedRuns']}",
                            "count": state["confirmedRuns"], "required": state["confirmedRunsRequired"]}])
     await conn.execute("""
-        INSERT INTO cluster_run_settings (cluster_id, auto_enabled, auto_by, auto_at, auto_off_reason, updated_at)
-        VALUES ($1, $2, $3, NOW(), NULL, NOW())
+        INSERT INTO cluster_run_settings (cluster_id, auto_enabled, auto_by, auto_at, auto_off_reason, auto_off_reason_t, updated_at)
+        VALUES ($1, $2, $3, NOW(), NULL, NULL, NOW())
         ON CONFLICT (cluster_id) DO UPDATE SET auto_enabled = EXCLUDED.auto_enabled, auto_by = EXCLUDED.auto_by,
-               auto_at = NOW(), auto_off_reason = NULL, updated_at = NOW()
+               auto_at = NOW(), auto_off_reason = NULL, auto_off_reason_t = NULL, updated_at = NOW()
     """, cluster_id, on, username)
     await _audit(conn, user_id, "cluster_run.auto", str(cluster_id),
                  {"by": username, "on": on, "outcome": "on" if on else "off", "confirmedRuns": state["confirmedRuns"],
@@ -199,16 +212,21 @@ async def set_auto(conn, cluster_id, on: bool, username: str, user_id, ip: Optio
     return await cluster_state(conn, cluster_id)
 
 
-async def switch_off(conn, run, reason: str) -> None:
-    """A stopped or failed automatic run: the cluster's automatic runs go off until an admin switches them on again"""
+async def switch_off(conn, run, state: str, reason) -> None:
+    """A stopped or failed automatic run: the cluster's automatic runs go off until an admin switches them on again.
+    `reason` the run's (a run text: its code kept; cut, it is plain English)"""
+    reason = run_text.as_tx(reason)
+    if len(reason.en) > 500:
+        reason = run_text.Tx(reason.en[:500])
+    text = tx("auto.off_stopped" if state == "stopped" else "auto.off_failed", run=str(run["id"]), reason=reason)
     await conn.execute("""
         UPDATE cluster_run_settings SET auto_enabled = false, auto_by = 'system', auto_at = NOW(), auto_off_reason = $2,
-               updated_at = NOW()
+               auto_off_reason_t = $3::jsonb, updated_at = NOW()
          WHERE cluster_id = $1 AND auto_enabled
-    """, run["cluster_id"], f"run {run['id']} {reason}"[:1000])
+    """, run["cluster_id"], text.en, json.dumps(text.node))
     await _audit(conn, None, "cluster_run.auto", str(run["cluster_id"]),
-                 {"by": "system", "on": False, "outcome": "off", "run": str(run["id"]), "reason": reason[:500]}, None)
-    log.warning("Cluster run %s cluster=%s: automatic runs switched off - %s", run["id"], run["cluster_name"], reason)
+                 {"by": "system", "on": False, "outcome": "off", "run": str(run["id"]), "reason": f"{state}: {reason.en}"}, None)
+    log.warning("Cluster run %s cluster=%s: automatic runs switched off - %s: %s", run["id"], run["cluster_name"], state, reason.en)
 
 
 async def get_scripts(conn, cluster_id) -> dict:
@@ -324,8 +342,7 @@ async def auto_start_once(pool) -> int:
                 continue
             try:
                 async with conn.transaction():
-                    await cr.start(conn, row["cluster_id"], "auto", "automatic", None, None,
-                                   "started automatically: installations wait for the maintenance window")
+                    await cr.start(conn, row["cluster_id"], "auto", "automatic", None, None, tx("auto.started"))
                 started += 1
             except cr.Refused as refused:
                 log.debug("Automatic cluster run of %s not started: %s", row["cluster_id"], refused)

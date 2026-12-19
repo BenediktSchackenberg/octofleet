@@ -426,6 +426,7 @@ def test_r3_4_the_measured_turn_comes_as_a_decimal_from_the_database():
     assert with_scripts["seconds"] == 1500 + 30 * 60 and with_scripts["scripts"] == 30 * 60
     assert steps.estimate_text(with_scripts) == \
         "55 min (longest turn measured on this cluster 20 min + 5 min + pre/post scripts 30 min)"
+    assert steps.estimate_text(with_scripts).node["c"] == "steps.estimate.measured_scripts"  # C7-1: in the reader's language
 
 
 

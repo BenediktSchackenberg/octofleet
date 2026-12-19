@@ -8228,6 +8228,9 @@
     }
   },
   "runText": {
+    "auto.off_failed": "la ejecución {run} falló: {reason}",
+    "auto.off_stopped": "la ejecución {run} se detuvo: {reason}",
+    "auto.started": "iniciada automáticamente: las instalaciones esperan a la ventana de mantenimiento",
     "cap.and_more": " y {count} más",
     "cap.counted": "memoria contada por VM: el mayor valor entre la asignada ahora y la de inicio",
     "cap.down": "; no se mueven (no son rol del clúster), se apagan con el reinicio: {vms}",
@@ -8800,6 +8803,7 @@
     "steps.duration.minutes": "{minutes} min",
     "steps.estimate.limits": "{duration} (aún no se ha medido ningún turno: la suma de los límites de tiempo de los pasos)",
     "steps.estimate.measured": "{duration} (turno más largo medido en este clúster {measured} + {margin})",
+    "steps.estimate.measured_scripts": "{duration} (turno más largo medido en este clúster {measured} + {margin} + scripts previo/posterior {scripts})",
     "steps.event.boot_wait": "{node} se reinicia; sus comprobaciones antes de {step} se entregan en {seconds} s (debe responder en {minutes} min, arrancado después del reinicio)",
     "steps.event.storage_wait": "{node}, {step}: Windows sigue trabajando en el almacenamiento ({what}); se comprueba de nuevo en {seconds} s (como máximo hasta {until})",
     "steps.event.not_back_yet": "{node} aún no ha vuelto tras su reinicio ({why}); sus comprobaciones antes de {step} se envían de nuevo en {seconds} s (como máximo hasta {until})",
@@ -8819,6 +8823,10 @@
     "steps.event.released": {
       "one": "{count} instalación de {node} pasó por la puerta de la ventana de mantenimiento (como máximo {minutes} min): {updates}",
       "other": "{count} instalaciones de {node} pasaron por la puerta de la ventana de mantenimiento (como máximo {minutes} min): {updates}"
+    },
+    "steps.event.script_out": {
+      "one": "{step} de {node} entregado ({count} carácter, como máximo {minutes} min)",
+      "other": "{step} de {node} entregado ({count} caracteres, como máximo {minutes} min)"
     },
     "steps.event.skipped": "{step} omitido: {reason}",
     "steps.event.step_error": "{step} de {node}: {why}",
@@ -8874,6 +8882,14 @@
     "steps.result.failed": "fallido",
     "steps.result.refused": "rechazado",
     "steps.result.skipped": "omitido",
+    "steps.script.action_post": "ejecutaría el script posterior del clúster en {node}",
+    "steps.script.action_pre": "ejecutaría el script previo del clúster en {node}",
+    "steps.script.failed": "el script falló (código de salida {code}): {error}",
+    "steps.script.none": "ningún script",
+    "steps.script.ok": "el script terminó con el código de salida 0",
+    "steps.script.reason": "el script propio del clúster (configuración de las ejecuciones del clúster), ejecutado por el agente como trabajo de PowerShell",
+    "steps.script.stop_post": "el script posterior falló en {node} ({why}); el nodo ha vuelto al clúster; la ejecución se detiene aquí",
+    "steps.script.stop_pre": "el script previo falló en {node} ({why}); no se cambió nada en el nodo",
     "steps.staged.before_drain": "antes del primer drenaje: {problem}; no se drenó ningún nodo, las instalaciones esperan sus reinicios",
     "steps.staged.install_failed": "la instalación escalonada en {node} falló ({why}); stagedOnFail es stop: ningún nodo se reinicia, el nodo se deja como está",
     "steps.staged.checked": "escalonado: el nodo sigue en el clúster - comprobado de nuevo justo antes: la directiva de Windows Update de cada nodo y las actualizaciones en espera de {node}",
@@ -8897,10 +8913,12 @@
     "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (detenido por {by}: {why})",
     "steps.step_error": "{step} de {node}: {why}; el nodo se deja como está (compruébelo a mano)",
     "steps.step_failed": "{node}, {step}: {result} - {reason}",
+    "steps.stop.window_closed": "ya no hay ninguna ventana de mantenimiento de {node} abierta: no se instala nada; el nodo se deja como está",
     "steps.stopped_before": "detenido antes de {step} de {node}: {why}",
     "steps.stopped_by": "detenido por {by} antes de {step} de {node}",
     "steps.stopped_by_because": "detenido por {by} antes de {step} de {node}: {reason}",
     "steps.untouched": "nada que instalar y ningún reinicio pendiente: no se toca",
+    "steps.untouched_auto": "nada que instalar y ningún reinicio pendiente: el nodo no se toca",
     "steps.update.plain": "{kb} ({kind})",
     "steps.update.titled": "{kb} ({kind}: {title})",
     "steps.update_kind.driver": "controlador",

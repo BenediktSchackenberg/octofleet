@@ -8228,6 +8228,9 @@
     }
   },
   "runText": {
+    "auto.off_failed": "Lauf {run} fehlgeschlagen: {reason}",
+    "auto.off_stopped": "Lauf {run} angehalten: {reason}",
+    "auto.started": "automatisch gestartet: Installationen warten auf das Wartungsfenster",
     "cap.and_more": " und {count} weitere",
     "cap.counted": "Arbeitsspeicher je VM gezählt: der größere Wert aus jetzt zugewiesenem und Startspeicher",
     "cap.down": "; nicht verschoben (keine Clusterrolle), gehen mit dem Neustart herunter: {vms}",
@@ -8800,6 +8803,7 @@
     "steps.duration.minutes": "{minutes} min",
     "steps.estimate.limits": "{duration} (noch kein Durchgang gemessen: die Summe der Zeitlimits der Schritte)",
     "steps.estimate.measured": "{duration} (längster gemessener Durchgang auf diesem Cluster {measured} + {margin})",
+    "steps.estimate.measured_scripts": "{duration} (längster gemessener Durchgang auf diesem Cluster {measured} + {margin} + Vorher-/Nachher-Skripte {scripts})",
     "steps.event.boot_wait": "{node} startet neu; seine Prüfungen vor {step} werden in {seconds} s ausgegeben (er muss innerhalb von {minutes} min antworten, nach dem Neustart gebootet)",
     "steps.event.storage_wait": "{node}, {step}: Windows arbeitet noch am Speicher ({what}); erneute Prüfung in {seconds} s (höchstens bis {until})",
     "steps.event.not_back_yet": "{node} ist nach dem Neustart noch nicht zurück ({why}); die Prüfungen vor {step} gehen in {seconds} s erneut raus (höchstens bis {until})",
@@ -8819,6 +8823,10 @@
     "steps.event.released": {
       "one": "{count} Installation von {node} durch das Wartungsfenster-Tor gelassen (höchstens {minutes} min): {updates}",
       "other": "{count} Installationen von {node} durch das Wartungsfenster-Tor gelassen (höchstens {minutes} min): {updates}"
+    },
+    "steps.event.script_out": {
+      "one": "{step} von {node} ausgegeben ({count} Zeichen, höchstens {minutes} min)",
+      "other": "{step} von {node} ausgegeben ({count} Zeichen, höchstens {minutes} min)"
     },
     "steps.event.skipped": "{step} übersprungen: {reason}",
     "steps.event.step_error": "{step} von {node}: {why}",
@@ -8874,6 +8882,14 @@
     "steps.result.failed": "fehlgeschlagen",
     "steps.result.refused": "abgelehnt",
     "steps.result.skipped": "übersprungen",
+    "steps.script.action_post": "würde das Nachher-Skript des Clusters auf {node} ausführen",
+    "steps.script.action_pre": "würde das Vorher-Skript des Clusters auf {node} ausführen",
+    "steps.script.failed": "das Skript ist fehlgeschlagen (Exit-Code {code}): {error}",
+    "steps.script.none": "kein Skript",
+    "steps.script.ok": "das Skript endete mit Exit-Code 0",
+    "steps.script.reason": "das eigene Skript des Clusters (Einstellungen der Clusterläufe), vom Agent als PowerShell-Auftrag ausgeführt",
+    "steps.script.stop_post": "das Nachher-Skript ist auf {node} fehlgeschlagen ({why}); der Knoten ist zurück im Cluster; der Lauf hält hier an",
+    "steps.script.stop_pre": "das Vorher-Skript ist auf {node} fehlgeschlagen ({why}); am Knoten wurde nichts geändert",
     "steps.staged.before_drain": "vor dem ersten Drain: {problem}; kein Knoten wurde geleert, die Installationen warten auf ihre Neustarts",
     "steps.staged.install_failed": "die gestaffelte Installation auf {node} ist fehlgeschlagen ({why}); stagedOnFail ist stop: kein Knoten startet neu, der Knoten bleibt, wie er ist",
     "steps.staged.checked": "gestaffelt: der Knoten bleibt im Cluster - direkt davor erneut geprüft: die Windows-Update-Richtlinie jedes Knotens und die wartenden Updates von {node}",
@@ -8897,10 +8913,12 @@
     "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (angehalten von {by}: {why})",
     "steps.step_error": "{step} von {node}: {why}; der Knoten bleibt, wie er ist (von Hand prüfen)",
     "steps.step_failed": "{node}, {step}: {result} - {reason}",
+    "steps.stop.window_closed": "kein Wartungsfenster von {node} ist mehr offen: nichts wird installiert; der Knoten bleibt, wie er ist",
     "steps.stopped_before": "angehalten vor {step} von {node}: {why}",
     "steps.stopped_by": "angehalten von {by} vor {step} von {node}",
     "steps.stopped_by_because": "angehalten von {by} vor {step} von {node}: {reason}",
     "steps.untouched": "nichts zu installieren und kein Neustart ausstehend: nicht angefasst",
+    "steps.untouched_auto": "nichts zu installieren und kein Neustart ausstehend: der Knoten wird nicht angefasst",
     "steps.update.plain": "{kb} ({kind})",
     "steps.update.titled": "{kb} ({kind}: {title})",
     "steps.update_kind.driver": "Treiber",
