@@ -21,12 +21,12 @@ async function cluster(request: APIRequestContext, tag: string) {
   };
   const windows: string[] = [];
   for (const hostname of [n1, n2]) {
-    // run protocol 5; the node's own values (read now, memory free, no VM: the capacity check passes; no Exchange, a
+    // run protocol 6; the node's own values (read now, memory free, no VM: the capacity check passes; no Exchange, a
     // normal access point; a restart pending: the node has something to do)
     const local = { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
                     policy: { locked: false, reason: 'full language mode' }, hyperV: false, exchange: false, accessPoint: 1,
                     restartPending: true, restartReasons: ['Windows Update: RebootRequired'], build: '20348.2849' };
-    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 5, local,
+    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 6, local,
                 inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster: c } } })).ok()).toBeTruthy();

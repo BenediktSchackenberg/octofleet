@@ -65,8 +65,9 @@ public static class ClusterRunProtocol
     /// owners and status codes; 3: confirmed runs (cluster_step, the restart permit, pretend from a step); 4: pretend with
     /// Hyper-V, the VMs' stop action, build, pending restart, update source and policy, Exchange, the access point, role
     /// kinds, the update check line and the next node; 5: confirmed runs of round 3 (the update check step, the background
-    /// wait, the cancel)</summary>
-    public const int Version = 5;
+    /// wait, the cancel); 6: round 7 (the cluster checks before every node's drain, the update check knows which updates
+    /// are OS cumulative updates, no self-update while a run of the cluster is active)</summary>
+    public const int Version = 6;
 }
 
 /// <summary>

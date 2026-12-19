@@ -240,7 +240,8 @@ away](#when-the-octofleet-server-is-away).
 The same plan and refusals as a pretend run, and in addition it refuses to start when a **kill switch** is on (the
 cluster's or the global one), when **no maintenance window is open now** for every node (cluster nodes install only in
 a window; a run is not started outside one), while an **installation runs** on a node of the cluster, or when an agent
-is older than run protocol 5. Then, **one node at a time, one step at a time**:
+is older than run protocol 6 (round 7: the cluster checks before every node's drain, the list of OS cumulative updates
+for the update check, no agent self-update during a run - a round-6 agent with protocol 5 is refused). Then, **one node at a time, one step at a time**:
 
 0. **The window** (decided 2026-12-19). **A node's turn starts only if all of it fits** into its maintenance window
    that is open now: before the node's drain (and again after the click on it) the time its windows stay open without

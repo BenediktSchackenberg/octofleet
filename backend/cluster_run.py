@@ -220,8 +220,10 @@ HEALTH_WAIT_MINUTES = 60
 # 2: the agent reports its node's own values (memory, VMs, PowerShell lockdown), possible owners and status codes; 4: also
 # Hyper-V, the VMs' stop action, build, pending restart, update source and policy, Exchange, the access point, role kinds
 RUN_PROTOCOL = 4
-# the agent's run protocol a mode needs (ClusterRunProtocol.Version: 4 pretend, 5 confirmed steps of round 3)
-MODE_PROTOCOL = {"pretend": 4, "confirm": 5, "auto": 5}
+# the agent's run protocol a mode needs (ClusterRunProtocol.Version: 4 pretend, 6 confirmed steps of round 7 - the cluster
+# checks before every node's drain (Q1), the cumulative-update list of the update check (R3-1), no agent self-update
+# during a run (R3-2))
+MODE_PROTOCOL = {"pretend": 4, "confirm": 6, "auto": 6}
 VM_GROUP_TYPE = 111
 # Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
 CAPACITY_RESERVE_MB = 4096

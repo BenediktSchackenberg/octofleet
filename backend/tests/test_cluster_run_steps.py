@@ -134,20 +134,25 @@ def test_cluster_jobs_are_server_only_and_never_handed_out_twice():
 
 def test_the_modes_this_version_starts_and_the_agent_protocol_they_need():
     assert cluster_run.AVAILABLE_MODES == ("pretend", "confirm")
-    assert cluster_run.MODE_PROTOCOL["confirm"] == 5 and cluster_run.MODE_PROTOCOL["pretend"] == 4
+    assert cluster_run.MODE_PROTOCOL["confirm"] == 6 and cluster_run.MODE_PROTOCOL["pretend"] == 4
 
 
-def test_auto_is_refused_and_confirm_needs_protocol_5(monkeypatch):
+def test_auto_is_refused_and_confirm_needs_protocol_6(monkeypatch):
     monkeypatch.setattr(cluster_run.cluster_setting, "detail", lambda: True)
     parts = {"nodes": {"ok": True, "items": [{"name": "A", "state": 0}, {"name": "B", "state": 0}]},
              "roles": {"ok": True, "items": []}}
     order = [{"name": "A"}, {"name": "B"}]
     known = {"exchange": False, "accessPoint": 1}
     members = [{"hostname": "a", "nodeId": "1", "cluster": {"runVersion": 4}, "local": known},
-               {"hostname": "b", "nodeId": "2", "cluster": {"runVersion": 5}, "local": known}]
+               {"hostname": "b", "nodeId": "2", "cluster": {"runVersion": 6}, "local": known}]
     codes = lambda mode: [r["code"] for r in cluster_run.refusals({"s2d": False}, parts, members, [dict(n) for n in order], mode)]  # noqa: E731
     assert codes("pretend") == []
     assert codes("confirm") == ["agent_too_old"]
+    # round 7: a protocol 5 agent (no cluster checks before every drain, no cumulative list) is too old for a confirmed run
+    members[0]["cluster"] = {"runVersion": 5}
+    assert codes("confirm") == ["agent_too_old"]
+    members[0]["cluster"] = {"runVersion": 6}
+    assert codes("confirm") == []
     assert "mode_not_available" in codes("auto")
 
 

@@ -34,7 +34,7 @@ def local():
             "restartReasons": ["Windows Update: RebootRequired"], "build": BUILD}
 
 
-def push(hostname, cid, name, parts, run_version=5, **extra):
+def push(hostname, cid, name, parts, run_version=6, **extra):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": False, "error": None, "runVersion": run_version,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": False, "readAt": "2026-12-17T09:00:00Z", "parts": parts},
                "local": {**local(), **extra}}
@@ -65,9 +65,9 @@ def windows():
 
 @pytest.fixture
 def cluster(windows):
-    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 5, a window open now
+    """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 6, a window open now
     for both nodes. Returns (cid, first, second, ids): the run takes `first` (no role) first."""
-    def make(run_version=5, open_now=True, window=True, **extra):
+    def make(run_version=6, open_now=True, window=True, **extra):
         tag = uuid.uuid4().hex[:6]
         cid = str(uuid.uuid4())
         n1, n2 = f"cfa{tag}", f"cfb{tag}"
@@ -366,7 +366,10 @@ def test_no_confirmed_run_outside_a_maintenance_window_nor_with_old_agents(clust
     assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"window_closed"}
     cid, _, _, _ = cluster(window=False)
     assert {x["code"] for x in start(cid).json()["refusals"]} == {"no_window"}
-    # protocol 4: pretend runs only (a confirmed run needs 5: the update check, the background wait, the stop)
+    # protocol 4: pretend runs only (a confirmed run needs 6: round 7 - the cluster checks before every drain, the
+    # cumulative-update list, no agent self-update during a run); protocol 5 (round 6 agents) is too old as well
+    cid, _, _, _ = cluster(run_version=5)
+    assert {x["code"] for x in start(cid).json()["refusals"]} == {"agent_too_old"}
     cid, _, _, _ = cluster(run_version=4)
     r = start(cid)
     assert {x["code"] for x in r.json()["refusals"]} == {"agent_too_old"}
