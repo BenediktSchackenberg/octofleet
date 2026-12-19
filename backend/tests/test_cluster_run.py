@@ -588,6 +588,24 @@ class RoundFourTests(unittest.TestCase):
         self.assertFalse(cluster_run.is_untouched(report))
         self.assertFalse(cluster_run.is_untouched({"steps": []}))
 
+    def test_q1_an_untouched_node_whose_check_fails_stops_the_run(self):
+        """Q1: nothing to install and no restart pending, but a cluster check fails on the node: the run stops there (would
+        stop), it is not reported as "not touched" and none of its steps reads "skipped - not touched" """
+        report = self.untouched_report(True)
+        report["steps"][0] = {**report["steps"][0], "decision": "would_stop", "reason": "Every node is Up: S2N1 Paused (expected every node Up)",
+                              "action": "checks only - the node is not touched: 1 of 16 checks failed - Every node is Up: S2N1 Paused"}
+        for s in report["steps"][1:]:
+            s["decision"], s["reason"] = "not_reached", "not reached: the run would stop at precheck"
+        report["stopStep"], report["stopReason"] = "precheck", report["steps"][0]["reason"]
+        self.assertFalse(cluster_run.is_untouched(report))
+        events = self.record(report)
+        self.assertEqual(events[0]["result"], "would_stop")
+        self.assertIn("a real run would stop at precheck", events[0]["message"])
+        self.assertNotIn("untouched", events[0]["detail"])
+        for e in events[1:]:
+            self.assertNotEqual(e["message"], "skipped - not touched", e["step"])
+            self.assertNotIn("ifTouched", {k: v for k, v in e["detail"].items() if v})
+
     def test_the_diagnostics_text_says_not_touched(self):
         row = ViewTests().row()
         events = json.loads(row["events"])

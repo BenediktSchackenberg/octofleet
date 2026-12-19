@@ -1176,11 +1176,13 @@ def _no_vm_line(line):
 
 def is_untouched(report: dict) -> bool:
     """The node is not touched (nothing to install, no restart pending): the agent says so (`untouched`), or - an agent
-    before round 4 - every step but the checks and the cluster-wide rebalance is skipped with its untouched reason"""
-    if report.get("untouched") is True:
-        return True
+    before round 4 - every step but the checks and the cluster-wide rebalance is skipped with its untouched reason.
+    Q1 (decided 2026-12-19): a node whose checks fail is never "not touched" - a failing check on any node means the
+    cluster is not healthy and the run stops there, in a pretend run and a confirmed run alike."""
     if report.get("stopStep"):
         return False
+    if report.get("untouched") is True:
+        return True
     steps = [s for s in report.get("steps") or [] if isinstance(s, dict) and s.get("step") not in ("precheck", "rebalance")]
     return bool(steps) and all(s.get("decision") == "skip" and s.get("reason") == AGENT_UNTOUCHED_REASON for s in steps)
 

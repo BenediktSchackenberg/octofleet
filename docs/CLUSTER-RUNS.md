@@ -156,7 +156,7 @@ shown greyed as *"skipped - not touched"* - never with what it would have done: 
 would move is only under a closed *"If this node were touched (not in this run)"* on the run page, and *Copy as text*
 says *"nothing moves: the node is not touched"* instead of listing it (pretend and confirmed runs alike). Its checks are still read, and their line
 says so: *"checks only - the node is not touched: 16 checks ok"* (never *"before touching"*); a confirmed run reads the
-same checks before the node's drain and then skips it. A node with nothing to install but a **restart pending** (Windows Update
+same checks before the node's drain and then skips it. **A failing check on a node that is not touched stops the run** (*would stop* in a pretend run, a stop in a confirmed or automatic run): a failing check on any node means the cluster is not healthy, and no node is drained then; such a node is never reported as *not touched*. A node with nothing to install but a **restart pending** (Windows Update
 `RebootRequired` or CBS `RebootPending`; `PendingFileRenameOperations` alone does not count, it is listed) gets the
 restart only. When it is not known whether a restart is pending, nothing is assumed: the install step would stop.
 When no node has anything to do, the plan says so, a confirmed or automatic run does not start, and a pretend run ends
