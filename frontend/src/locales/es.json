@@ -7830,7 +7830,8 @@
       "confirm": "Confirmación",
       "step_result": "Resultado del paso",
       "install": "Instalaciones liberadas",
-      "boot_wait": "Reinicio"
+      "boot_wait": "Reinicio",
+      "outage": "Servidor no disponible"
     },
     "allRuns": {
       "one": "La {count} ejecución",
@@ -7891,7 +7892,8 @@
       "retry": "reintentado",
       "confirmed": "confirmado",
       "released": "liberado",
-      "deadline_moved": "plazo movido"
+      "deadline_moved": "plazo movido",
+      "cancelled": "cancelado"
     },
     "waitingTitle": "Esperándole: {step} en {node}",
     "waitingText": "El agente volvió a comprobar a las {time}: esto es lo que encontró y lo que ejecutaría. No pasa nada hasta que confirme.",

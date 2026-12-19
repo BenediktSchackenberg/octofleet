@@ -7830,7 +7830,8 @@
       "confirm": "Confirmation",
       "step_result": "Step result",
       "install": "Installs released",
-      "boot_wait": "Restart"
+      "boot_wait": "Restart",
+      "outage": "Server away"
     },
     "allRuns": {
       "one": "The {count} run",
@@ -7891,7 +7892,8 @@
       "retry": "retried",
       "confirmed": "confirmed",
       "released": "released",
-      "deadline_moved": "deadline moved"
+      "deadline_moved": "deadline moved",
+      "cancelled": "cancelled"
     },
     "waitingTitle": "Waiting for you: {step} on {node}",
     "waitingText": "The agent checked again at {time}: this is what it found and what it would run. Nothing happens until you confirm.",

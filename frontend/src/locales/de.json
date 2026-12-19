@@ -7830,7 +7830,8 @@
       "confirm": "Bestätigung",
       "step_result": "Ergebnis des Schritts",
       "install": "Installationen freigegeben",
-      "boot_wait": "Neustart"
+      "boot_wait": "Neustart",
+      "outage": "Server nicht erreichbar"
     },
     "allRuns": {
       "one": "Der {count} Lauf",
@@ -7891,7 +7892,8 @@
       "retry": "wiederholt",
       "confirmed": "bestätigt",
       "released": "freigegeben",
-      "deadline_moved": "Frist verschoben"
+      "deadline_moved": "Frist verschoben",
+      "cancelled": "abgebrochen"
     },
     "waitingTitle": "Wartet auf Sie: {step} auf {node}",
     "waitingText": "Der Agent hat um {time} noch einmal geprüft: das hat er vorgefunden und das würde er ausführen. Nichts passiert, bevor Sie bestätigen.",
