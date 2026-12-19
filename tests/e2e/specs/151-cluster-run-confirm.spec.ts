@@ -266,3 +266,42 @@ test('cluster run: kill switches of the cluster and of all clusters', async ({ p
     for (const w of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${w}`, { headers });
   }
 });
+
+// C8-14 / C8-15 (lab 2026-12-19): after the run's drain the cluster page says its read is older than the run's change;
+// the run stopped after its drain holds every install of the cluster, the page says why, and whoever may run clusters
+// releases the hold with a reason
+test('cluster run: the cluster page says the read is older than the drain, the stopped run holds the installs', async ({ page, request }) => {
+  const { headers, clusterId, first, windows } = await cluster(request, `hold-${Date.now()}`);
+  try {
+    await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+    const started = await request.post(`${API_URL}/api/v1/clusters/${clusterId}/runs`, { headers, data: { mode: 'confirm' } });
+    expect(started.ok()).toBeTruthy();
+    const runId = (await started.json()).id as string;
+    expect(await check(request, first)).toBe('drain');
+    expect((await request.post(`${API_URL}/api/v1/cluster-runs/${runId}/confirm`, { headers, data: { step: 'drain', position: 1 } })).ok()).toBeTruthy();
+    expect(await act(request, first)).toBe('drain');
+
+    await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
+    const age = page.getByTestId('cluster-read-age');
+    await expect(age).toHaveAttribute('data-changed', 'true');
+    await expect(age).toContainText(/Cluster read as of .+ \(\d+ min ago\)/);
+    await expect(age).toContainText(`a cluster run changed the cluster since (Drain of ${first}`);
+    await expect(age.getByRole('link')).toHaveAttribute('href', `/clusters/${clusterId}/runs/${runId}`);
+
+    // the run stops after its drain: every install of the cluster is held until a read shows it healthy
+    expect((await request.post(`${API_URL}/api/v1/cluster-runs/${runId}/stop`, { headers })).ok()).toBeTruthy();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const hold = page.getByTestId('cluster-install-hold');
+    await expect(hold).toContainText('Installs held on every node');
+    await expect(hold).toContainText(`may have left ${first} changed`);
+    await expect(hold.getByTestId('cluster-read-age')).toHaveAttribute('data-changed', 'true');
+    page.once('dialog', (d) => d.accept('NODE checked by hand: Up, storage healthy (e2e)'));
+    await hold.getByTestId('cluster-install-hold-clear').click();
+    await expect(page.getByText('The run no longer holds the installs')).toBeVisible();
+    await expect(page.getByTestId('cluster-install-hold')).toHaveCount(0);
+    // the read is still older than the drain: the page keeps saying so
+    await expect(page.getByTestId('cluster-read-age')).toHaveAttribute('data-changed', 'true');
+  } finally {
+    for (const w of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${w}`, { headers });
+  }
+});
