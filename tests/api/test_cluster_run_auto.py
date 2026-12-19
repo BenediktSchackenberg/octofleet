@@ -40,6 +40,10 @@ def confirmed_run(cid, first, second):
     job = one(second, "cluster_step")
     answer(job, step_result(job))
     assert run(run_id)["outcome"] == "completed"
+    # C8-15: the cluster read the run asked for (of the first node, during the second one's turn) - its agent runs it
+    reads = [j for host in (first, second) for j in jobs(host) if j["commandType"] == "inventory"]
+    assert len(reads) == 1, reads
+    answer(reads[0], {})
     return run_id
 
 
