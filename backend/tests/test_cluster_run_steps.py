@@ -349,3 +349,33 @@ def test_r3_3_what_needs_the_ok_of_a_node():
     # the approved driver and the waiting update that is not on the list; the servicing stack update needs no OK
     assert [(u["kb"], u["kind"]) for u in found] == [("KB1000002", "driver"), ("KB1000004", "unknown")]
     assert steps.ok_update_text(found) == "KB1000002 (driver: Contoso - NIC - 4.5), KB1000004 (unknown)"
+
+
+# --- R3-4 (decided 2026-12-19): a node's turn must fit into its window ---
+
+def test_r3_4_the_estimate_of_a_turn():
+    limits = steps.timeouts({})
+    none = steps.estimate_from(None, limits, steps.PASS_LIMIT_STEPS)
+    # no turn measured yet: the sum of the steps' time limits (drain 30 + maintenance on 5 + install 180 + restart 30 +
+    # maintenance off 10 + resume 10 + wait 60 + update check 30 + failback 30 = 385 min)
+    assert none == {"seconds": 385 * 60, "source": "limits", "measured": None, "margin": 0, "limits": 385 * 60}
+    assert steps.estimate_text(none) == "6 h 25 min (no turn measured yet: the sum of the steps' time limits)"
+    long = steps.estimate_from(3600, limits, steps.PASS_LIMIT_STEPS)
+    assert (long["seconds"], long["margin"], long["source"]) == (4500, 900, "measured")  # + 25 %
+    short = steps.estimate_from(600, limits, steps.PASS_LIMIT_STEPS)
+    assert (short["seconds"], short["margin"]) == (900, 300)  # + at least 5 min
+    assert steps.estimate_text(long) == "1 h 15 min (longest turn measured on this cluster 1 h 0 min + 15 min)"
+    # every changing step is gated; the waits that only read are not
+    assert set(steps.CHANGING) == {"drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "failback", "rebalance"}
+
+
+def test_r3_4_the_measured_turn_comes_as_a_decimal_from_the_database():
+    from decimal import Decimal
+
+    class Conn:
+        async def fetchrow(self, sql, *args):
+            return {"seconds": Decimal("1200.5"), "turns": 2} if args[1] == "drain" else {"seconds": None, "turns": 0}
+
+    est = asyncio.run(steps.turn_estimate(Conn(), "c1", {}, True))
+    # 1200.5 s + 25 % (300.1 s, more than 5 min) = 1500 s; the rebalance not measured: its limit (60 min)
+    assert est["source"] == "measured" and est["turns"] == 2 and est["seconds"] == 1500 + 3600, est

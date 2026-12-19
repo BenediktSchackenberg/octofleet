@@ -7832,7 +7832,8 @@
       "step_result": "Step result",
       "install": "Installs released",
       "boot_wait": "Restart",
-      "outage": "Server away"
+      "outage": "Server away",
+      "resume": "Window open again"
     },
     "allRuns": {
       "one": "The {count} run",
@@ -7882,7 +7883,8 @@
       "preview": "{node} ({position} of {count}): checking before {step}.",
       "confirm": "{node} ({position} of {count}): waiting for the confirmation of {step}.",
       "execute": "{node} ({position} of {count}): {step} runs.",
-      "boot_wait": "{node} ({position} of {count}): restarting; next {step}."
+      "boot_wait": "{node} ({position} of {count}): restarting; next {step}.",
+      "window": "{node} ({position} of {count}): paused before {step} until a maintenance window where it fits."
     },
     "notReached": "not reached",
     "resultName": {
@@ -7954,6 +7956,11 @@
       "rebalance": "- on {owner}, which is not touched: the last step (roles to their first preferred owner) would move it to {first}.",
       "stays": "- on {owner}, which is not touched: no step of this run moves it as planned (asked anyway: the check before each drain decides again)."
     },
+    "turnLimits": "Turn: up to {duration} (no turn measured yet: the sum of the steps' time limits).",
+    "turnMeasured": "Turn: up to {duration} (longest measured {measured} + {margin}).",
+    "windowNone": "No window open now: it waits for one.",
+    "windowFits": "Window open for {left}: fits.",
+    "windowShort": "Window open for {left} only: the run waits for a window where all of it fits.",
     "driverOk": "Drivers and firmware on {node}: {updates} - installed only with your OK (drained, one node at a time, with the restart). Not shown on the update list: treated as a possible driver.",
     "driverKind": {
       "driver": "driver",

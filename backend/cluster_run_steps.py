@@ -211,6 +211,104 @@ async def stop(conn, run, reason: str, *, outcome: str = "failed", detail: Optio
     await cr.finish(conn, run, "stopped" if outcome == "stopped" else "failed", outcome, reason)
 
 
+# --- R3-4 (decided 2026-12-19): the maintenance window ---
+# A node's turn starts only if all of it fits into its open window; a started step always finishes, and before each next
+# step that changes something the window must be open - else the run pauses (state waiting, phase window) until it is.
+# The estimate of a node's turn: the longest turn measured on this cluster (from the first event of its drain to its
+# failback's result, the time waiting for clicks left out) plus a margin of max(25 %, 5 min); with no turn measured yet,
+# the sum of the steps' time limits (the longest the run allows before it fails) - shown in the plan.
+WINDOW_MARGIN_SHARE = 0.25
+WINDOW_MARGIN_SECONDS = 300
+PASS_LIMIT_STEPS = ("drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy", "update_check",
+                    "failback")
+MEASURED_SQL = """
+WITH ev AS (
+    SELECT e.* FROM cluster_run_events e JOIN cluster_runs r ON r.id = e.run_id
+     WHERE r.cluster_id = $1 AND r.mode <> 'pretend' AND e.position IS NOT NULL),
+spans AS (
+    SELECT run_id, position, MIN(at) FILTER (WHERE step = $2) AS started,
+           MAX(at) FILTER (WHERE kind = 'step_result' AND step = $3 AND result IN ('done', 'skipped')) AS ended
+      FROM ev GROUP BY run_id, position),
+clicks AS (
+    SELECT w.run_id, w.position, SUM(EXTRACT(EPOCH FROM c.at - w.at)) AS waited
+      FROM ev w JOIN LATERAL (
+           SELECT at FROM ev c WHERE c.run_id = w.run_id AND c.position = w.position AND c.step = w.step
+              AND c.kind = 'confirm' AND c.at >= w.at ORDER BY c.at LIMIT 1) c ON TRUE
+     WHERE w.kind = 'waiting' AND w.step = ANY($4::text[])
+     GROUP BY w.run_id, w.position)
+SELECT MAX(EXTRACT(EPOCH FROM s.ended - s.started) - COALESCE(k.waited, 0)) AS seconds, COUNT(*) AS turns
+  FROM spans s LEFT JOIN clicks k ON k.run_id = s.run_id AND k.position = s.position
+ WHERE s.started IS NOT NULL AND s.ended IS NOT NULL AND s.ended > s.started
+"""
+
+
+def estimate_from(measured: Optional[float], limits: dict, steps: tuple) -> dict:
+    """R3-4: {seconds, source measured|limits, measured, margin, limits}. Pure."""
+    limit_seconds = sum(int(limits.get(step, 0)) for step in steps) * 60
+    if measured is not None and measured > 0:
+        margin = max(WINDOW_MARGIN_SHARE * measured, WINDOW_MARGIN_SECONDS)
+        return {"seconds": int(measured + margin), "source": "measured", "measured": int(measured), "margin": int(margin),
+                "limits": limit_seconds}
+    return {"seconds": limit_seconds, "source": "limits", "measured": None, "margin": 0, "limits": limit_seconds}
+
+
+async def turn_estimate(conn, cluster_id, settings: dict, last: bool) -> dict:
+    """R3-4: how long a node's turn takes at most (with the rebalance after the last node)"""
+    limits = timeouts(settings)
+    row = await conn.fetchrow(MEASURED_SQL, cluster_id, "drain", "failback", list(CHANGING))
+    # EXTRACT gives a numeric (Decimal): as float
+    out = estimate_from(float(row["seconds"]) if row and row["seconds"] is not None else None, limits, PASS_LIMIT_STEPS)
+    out["turns"] = int(row["turns"]) if row and row["turns"] else 0
+    if last:
+        reb = await conn.fetchrow(MEASURED_SQL, cluster_id, FINAL_STEP, FINAL_STEP, [FINAL_STEP])
+        extra = estimate_from(float(reb["seconds"]) if reb and reb["seconds"] is not None else None, limits, (FINAL_STEP,))
+        out["seconds"] += extra["seconds"]
+        out["rebalance"] = extra
+    return out
+
+
+def duration_text(seconds: Optional[float]) -> str:
+    if seconds is None:
+        return "-"
+    minutes = int(round(seconds / 60))
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
+def estimate_text(est: dict) -> str:
+    if est["source"] == "measured":
+        return (f"{duration_text(est['seconds'])} (longest turn measured on this cluster {duration_text(est['measured'])} "
+                f"+ {duration_text(est['margin'])})")
+    return f"{duration_text(est['seconds'])} (no turn measured yet: the sum of the steps' time limits)"
+
+
+async def window_wait(conn, run, node: dict, step: str) -> Optional[str]:
+    """R3-4: why the step may not start now (None: it may). A node's drain: its whole turn must fit into the open window;
+    every other step that changes something: a window must be open."""
+    stretch = await cluster_window.stretch_of(conn, node["nodeId"])
+    if step == "drain":
+        plan = cr._json(run["plan"]) or []
+        est = await turn_estimate(conn, run["cluster_id"], cr._json(run["settings"]) or {}, run["position"] >= len(plan))
+        if stretch is None:
+            return f"no maintenance window of {node['name']} is open; its turn needs {estimate_text(est)}"
+        if stretch.total_seconds() < est["seconds"]:
+            return (f"the open window of {node['name']} has {duration_text(stretch.total_seconds())} left, its turn needs "
+                    f"{estimate_text(est)}: it starts in a window where all of it fits")
+        return None
+    if step in CHANGING and stretch is None:
+        return f"no maintenance window of {node['name']} is open: {step} waits for the next one (the step before it finished)"
+    return None
+
+
+async def pause_for_window(conn, run, node: dict, why: str) -> None:
+    """R3-4: the run waits for a window (upkeep looks again every round; a stop or a kill switch still ends it at once)"""
+    first = run["phase"] != "window"
+    await _set(conn, run["id"], state="waiting", phase="window", current_instance=None, step_deadline=None)
+    if first:
+        await cr.event(conn, run["id"], "waiting", node_id=node["nodeId"], node=node["name"], position=run["position"],
+                       step=run["current_step"], result="window", message=f"paused before {run['current_step']}: {why}")
+        cr.step_line(run["id"], run["cluster_name"], node["name"], run["current_step"], run["mode"], 1, None, "window", why)
+
+
 async def begin(conn, run) -> None:
     """The run's current (position, step): the stop, the kill switch, then the preview (or for wait_healthy the step)"""
     node = await _node(run)
@@ -248,6 +346,18 @@ async def begin(conn, run) -> None:
             await stop(conn, run, f"nothing was installed on {node['name']} and whether a restart is pending was not read: "
                        "the run stops before the restart; the node is left as it is", detail=await last_manual(conn, run))
             return
+    if step in CHANGING:
+        if (why := await window_wait(conn, run, node, step)) is not None:
+            if settings.get("staged"):
+                # staged: its installs wait for their restarts - it never pauses; it stops (its own window rule)
+                await stop(conn, run, f"stopped before {step} of {node['name']}: {why}; the node is left as it is",
+                           detail=await last_manual(conn, run))
+            else:
+                await pause_for_window(conn, run, node, why)
+            return
+        if run["phase"] == "window":
+            await cr.event(conn, run["id"], "resume", node_id=node["nodeId"], node=node["name"], position=run["position"],
+                           step=step, result="window_open", message=f"a maintenance window of {node['name']} is open: the run goes on with {step}")
     if step in BACKGROUND:
         await dispatch_step(conn, run)
         return
@@ -502,6 +612,16 @@ async def confirm(conn, run_id, step: str, position: int, username: str, user_id
 
 
 async def execute(conn, run, username: Optional[str]) -> None:
+    # R3-4: once more after the click (time passed while the run waited for it); not for the staged install phase
+    if run["current_step"] in CHANGING:
+        node = await _node(run)
+        if (why := await window_wait(conn, run, node, run["current_step"])) is not None:
+            if is_staged(run):
+                await stop(conn, run, f"stopped before {run['current_step']} of {node['name']}: {why}; the node is left as it is",
+                           detail=await last_manual(conn, run))
+            else:
+                await pause_for_window(conn, run, node, why)
+            return
     if run["current_step"] in INSTALL_STEPS:
         await start_install(conn, run)
     else:

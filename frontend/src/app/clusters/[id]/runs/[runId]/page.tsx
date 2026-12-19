@@ -150,6 +150,10 @@ export default function ClusterRunPage() {
                 : t("clusterRuns.state.running"))
               : run.wouldStop.length > 0 ? null : <StateText tone={outcomeTone(run.outcome)}>{run.reason ? fieldText(locale, run, "reason") : "-"}</StateText>}
           </p>
+          {run.windowWait?.message && (
+            // R3-4: paused until a maintenance window where the step (a node's whole turn) fits
+            <p className="mt-1 text-sm text-amber-700 dark:text-amber-400" data-testid="cluster-run-window-wait">{run.windowWait.message}</p>
+          )}
           {run.stopRequestedAt && (
             <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">
               {t("clusterRuns.stopRequested", { by: run.stopRequestedBy ?? "-", time: formatDateTime(run.stopRequestedAt) })}

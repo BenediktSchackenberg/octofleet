@@ -242,6 +242,26 @@ cluster's or the global one), when **no maintenance window is open now** for eve
 a window; a run is not started outside one), while an **installation runs** on a node of the cluster, or when an agent
 is older than run protocol 5. Then, **one node at a time, one step at a time**:
 
+0. **The window** (decided 2026-12-19). **A node's turn starts only if all of it fits** into its maintenance window
+   that is open now: before the node's drain (and again after the click on it) the time its windows stay open without
+   a break must be at least the **turn estimate**. Windows that follow each other (a gap of at most 60 s, such as
+   *Mon 20:00-23:59:59* and *Tue 00:00-04:00*) count as one stretch; the stretch is read in each window's own time zone
+   and does not follow a daylight saving change inside it. **The estimate:** the longest node turn measured on this
+   cluster in an earlier confirmed or automatic run (from the first event of its drain to its failback's result, the
+   time the run waited for clicks left out) **plus a margin of 25 %, at least 5 minutes**; after the last node the
+   rebalance's own estimate is added. **With no turn measured yet** (the first run on a cluster) the estimate is the
+   **sum of the steps' time limits**: drain 30 + storage maintenance on 5 + install 180 + restart 30 + maintenance
+   off 10 + resume 10 + wait until healthy 60 + check the updates 30 + failback 30 = **6 h 25 min** (+ rebalance 60
+   after the last node) - the longest the run allows before it fails, so a turn never runs out of its window; the
+   first run therefore needs a long window (or a window open all day). The plan shows the estimate per node with its
+   source (*"Turn: up to 6 h 25 min (no turn measured yet: the sum of the steps' time limits)"*, or *"... (longest
+   measured 42 min + 11 min)"*) and how long the window is open now. **A started step always finishes** (a drain is
+   never stopped in the middle); before every further step that changes something (maintenance on, install, restart,
+   maintenance off, resume, failback, rebalance) a window must be open. If it does not fit or no window is open, the
+   run **pauses** (state *waiting*, phase `window`, the reason on the run page) and goes on by itself when a window
+   opens where it fits (the server looks every minute); *Stop* and the kill switch end a paused run at once, nothing
+   runs on the node. A staged run does not pause: it stops (see *Staged*).
+
 1. **Check.** Before every step that changes something (drain, storage maintenance on, install, restart, maintenance
    off, resume, failback, the rebalance) the server hands the node a fresh `cluster_pretend` job for exactly that step.
    The agent reads the cluster now and evaluates the step's **preconditions** - the same function it runs again right

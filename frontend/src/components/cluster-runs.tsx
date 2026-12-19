@@ -262,6 +262,12 @@ export function KillSwitchLine({ t, scope, state, global, canEdit, onSet }: {
 type RunOptions = { maxRetriesPerNode: number; maxFailedNodes: number; staged: boolean; stagedOnFail: "stop" | "skip_node" };
 
 /** What a run does with a node: install N updates, restart only, not touched, or unknown */
+/** R3-4: a duration as "6 h 25 min" / "45 min" (the units are the same in en, de and es) */
+function minutesText(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+}
+
 export function touchText(t: T, n: PlannedNode): string {
   if (n.touch === "install") return t("clusterRuns.touch.install", { count: n.updates?.length ?? 0 });
   return n.touch ? t(`clusterRuns.touch.${n.touch}`) : "-";
@@ -351,6 +357,16 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
                         <span className="block"><StateText tone="warn">{t(plan.hyperVState === "no" ? "clusterRuns.touchNotFreshNoHyperV" : "clusterRuns.touchNotFresh")}</StateText></span>
                       )}
                       {n.build && <span className="block text-muted-foreground">{t("clusterRuns.build", { build: n.build })}</span>}
+                      {n.turn && (
+                        // R3-4: the node's turn starts only when all of it fits into its open window
+                        <span className="block" data-testid="cluster-run-turn">
+                          <StateText tone={n.turn.fitsNow ? undefined : "warn"}>
+                            {t(n.turn.source === "measured" ? "clusterRuns.turnMeasured" : "clusterRuns.turnLimits", {
+                              duration: minutesText(n.turn.seconds), measured: minutesText(n.turn.measured ?? 0), margin: minutesText(n.turn.margin) })}
+                            {" "}{n.turn.windowLeft === null ? t("clusterRuns.windowNone") : t(n.turn.fitsNow ? "clusterRuns.windowFits" : "clusterRuns.windowShort", { left: minutesText(n.turn.windowLeft) })}
+                          </StateText>
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className={`${PLAN_CELL} text-xs`} data-testid={plan.hyperV ? "cluster-run-capacity" : "cluster-run-kinds"}>
                       {/* a node known not to be touched is not drained: nothing has to fit on the others (its role types stay) */}

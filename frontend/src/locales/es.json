@@ -7832,7 +7832,8 @@
       "step_result": "Resultado del paso",
       "install": "Instalaciones liberadas",
       "boot_wait": "Reinicio",
-      "outage": "Servidor no disponible"
+      "outage": "Servidor no disponible",
+      "resume": "Ventana abierta de nuevo"
     },
     "allRuns": {
       "one": "La {count} ejecución",
@@ -7882,7 +7883,8 @@
       "preview": "{node} ({position} de {count}): comprobando antes de {step}.",
       "confirm": "{node} ({position} de {count}): esperando la confirmación de {step}.",
       "execute": "{node} ({position} de {count}): {step} en curso.",
-      "boot_wait": "{node} ({position} de {count}): reiniciando; después {step}."
+      "boot_wait": "{node} ({position} de {count}): reiniciando; después {step}.",
+      "window": "{node} ({position} de {count}): en pausa antes de {step} hasta una ventana de mantenimiento en la que quepa."
     },
     "notReached": "no alcanzado",
     "resultName": {
@@ -7954,6 +7956,11 @@
       "rebalance": "- en {owner}, que no se toca: el último paso (roles a su primer propietario preferido) lo movería a {first}.",
       "stays": "- en {owner}, que no se toca: ningún paso de esta ejecución lo mueve según el plan (se pregunta igualmente: la comprobación antes de cada vaciado decide de nuevo)."
     },
+    "turnLimits": "Turno: hasta {duration} (aún no se midió ningún turno: la suma de los límites de tiempo de los pasos).",
+    "turnMeasured": "Turno: hasta {duration} (el más largo medido {measured} + {margin}).",
+    "windowNone": "Ninguna ventana abierta ahora: espera a una.",
+    "windowFits": "Ventana abierta {left} más: cabe.",
+    "windowShort": "Ventana abierta solo {left} más: la ejecución espera una ventana en la que quepa todo.",
     "driverOk": "Controladores y firmware en {node}: {updates} - solo se instalan con su OK (tras el vaciado, un nodo a la vez, con el reinicio). Si no está en la lista de actualizaciones: se trata como posible controlador.",
     "driverKind": {
       "driver": "controlador",

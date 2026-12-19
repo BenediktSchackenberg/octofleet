@@ -7832,7 +7832,8 @@
       "step_result": "Ergebnis des Schritts",
       "install": "Installationen freigegeben",
       "boot_wait": "Neustart",
-      "outage": "Server nicht erreichbar"
+      "outage": "Server nicht erreichbar",
+      "resume": "Fenster wieder offen"
     },
     "allRuns": {
       "one": "Der {count} Lauf",
@@ -7882,7 +7883,8 @@
       "preview": "{node} ({position} von {count}): Prüfung vor {step}.",
       "confirm": "{node} ({position} von {count}): wartet auf die Bestätigung von {step}.",
       "execute": "{node} ({position} von {count}): {step} läuft.",
-      "boot_wait": "{node} ({position} von {count}): startet neu; danach {step}."
+      "boot_wait": "{node} ({position} von {count}): startet neu; danach {step}.",
+      "window": "{node} ({position} von {count}): pausiert vor {step} bis zu einem Wartungsfenster, in das es passt."
     },
     "notReached": "nicht erreicht",
     "resultName": {
@@ -7954,6 +7956,11 @@
       "rebalance": "- auf {owner}, der nicht angefasst wird: der letzte Schritt (Rollen zu ihrem ersten bevorzugten Besitzer) würde sie nach {first} verschieben.",
       "stays": "- auf {owner}, der nicht angefasst wird: kein Schritt dieses Laufs verschiebt sie nach Plan (trotzdem gefragt: die Prüfung vor jedem Ausgleichen entscheidet neu)."
     },
+    "turnLimits": "Durchgang: bis zu {duration} (noch kein Durchgang gemessen: die Summe der Zeitlimits der Schritte).",
+    "turnMeasured": "Durchgang: bis zu {duration} (längster gemessener {measured} + {margin}).",
+    "windowNone": "Kein Fenster jetzt offen: der Lauf wartet auf eines.",
+    "windowFits": "Fenster noch {left} offen: passt.",
+    "windowShort": "Fenster nur noch {left} offen: der Lauf wartet auf ein Fenster, in das alles passt.",
     "driverOk": "Treiber und Firmware auf {node}: {updates} - nur mit Ihrem OK installiert (nach dem Ausgleichen (Drain), ein Knoten nach dem anderen, mit dem Neustart). Nicht in der Updateliste: als möglicher Treiber behandelt.",
     "driverKind": {
       "driver": "Treiber",

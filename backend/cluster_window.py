@@ -183,6 +183,48 @@ def is_open(days, start: datetime.time, end: datetime.time, local_now: datetime.
     return days is None or day in days
 
 
+def left_at(days, start: datetime.time, end: datetime.time, local: datetime.datetime) -> Optional[datetime.timedelta]:
+    """How long the window stays open from `local` (its own time zone; the end second counts), None when closed then"""
+    if not is_open(days, start, end, local):
+        return None
+    day = local.date()
+    if start > end and local.time() >= start:
+        day += datetime.timedelta(days=1)   # past midnight: it ends tomorrow
+    closes = datetime.datetime.combine(day, end, tzinfo=local.tzinfo) + datetime.timedelta(seconds=1)
+    return max(datetime.timedelta(0), closes - local)
+
+
+# R3-4: windows that follow each other (a window ending 23:59:59 and the next day's from 00:00, or a gap of at most this
+# much) count as one stretch; it is looked at for at most WINDOW_HORIZON
+WINDOW_GAP = datetime.timedelta(seconds=60)
+WINDOW_HORIZON = datetime.timedelta(days=7)
+
+
+def open_stretch(windows: list) -> Optional[datetime.timedelta]:
+    """R3-4: how long the node's windows stay open without a break from now - windows [(days, start, end, local_now)],
+    each local_now in its own time zone (DST changes inside the stretch are not followed); None when none is open now"""
+    offset = datetime.timedelta(0)
+    while offset < WINDOW_HORIZON:
+        lefts = [x for x in (left_at(d, s, e, n + offset) for d, s, e, n in windows) if x is not None and x > datetime.timedelta(0)]
+        if not lefts:
+            if offset == datetime.timedelta(0):
+                return None
+            # a short gap to the next window is no break
+            later = [x for x in (left_at(d, s, e, n + offset + WINDOW_GAP) for d, s, e, n in windows) if x is not None]
+            if not later:
+                return offset
+            offset += WINDOW_GAP
+            continue
+        offset += max(lefts)
+    return min(offset, WINDOW_HORIZON)
+
+
+async def stretch_of(conn, node_uuid) -> Optional[datetime.timedelta]:
+    """R3-4: how long the node's maintenance windows stay open from now without a break (None: none open now)"""
+    rows = await conn.fetch(NODE_WINDOWS_SQL, str(node_uuid))
+    return open_stretch([(w["days_of_week"], w["start_time"], w["end_time"], w["local_now"]) for w in rows])
+
+
 # Another node of the same cluster with an installation under way: a job handed out (queued) or running, an Auto-Fix
 # job running, a deployment handed out and not yet reported, downloading or installing. $1 the node, $2 the cluster's
 # name (lower case), $3 the install job types.

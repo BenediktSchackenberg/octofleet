@@ -308,3 +308,30 @@ def test_r3_2_the_agent_is_told_about_any_active_run_of_its_cluster():
     # not read: never "no run"
     assert asyncio.run(cw.agent_run_state(_RunConn(error=RuntimeError("db gone")), "n1")) == \
         {"active": None, "error": "not read"}
+
+
+# --- R3-4 (decided 2026-12-19): how long the node's windows stay open from now ---
+
+def _at(h, m=0, s=0, day=17):
+    return datetime(2026, 12, day, h, m, s)  # Thursday 17 December 2026
+
+
+def test_r3_4_time_left_in_one_window():
+    from datetime import timedelta
+    assert cw.left_at(None, time(8), time(12), _at(10)) == timedelta(hours=2, seconds=1)
+    assert cw.left_at(None, time(22), time(6), _at(23)) == timedelta(hours=7, seconds=1)  # past midnight
+    assert cw.left_at(None, time(22), time(6), _at(5)) == timedelta(hours=1, seconds=1)
+    assert cw.left_at(None, time(8), time(12), _at(13)) is None
+    assert cw.left_at([1, 2, 3], time(8), time(12), _at(10)) is None  # Thursday is not one of its days
+
+
+def test_r3_4_windows_that_follow_each_other_count_as_one_stretch():
+    from datetime import timedelta
+    all_day = (None, time(0), time(23, 59, 59), _at(20))
+    assert cw.open_stretch([all_day]) == cw.WINDOW_HORIZON
+    evening, night = (None, time(20), time(23, 59, 59), _at(21)), (None, time(0), time(2), _at(21))
+    assert cw.open_stretch([evening, night]) == timedelta(hours=5, seconds=1)
+    # a gap of a minute is no break, five minutes is
+    assert cw.open_stretch([(None, time(8), time(9, 59), _at(9)), (None, time(10), time(11), _at(9))]) == timedelta(hours=2, seconds=1)
+    assert cw.open_stretch([(None, time(8), time(10), _at(9)), (None, time(10, 5), time(11), _at(9))]) == timedelta(hours=1, seconds=1)
+    assert cw.open_stretch([(None, time(8), time(10), _at(11))]) is None and cw.open_stretch([]) is None

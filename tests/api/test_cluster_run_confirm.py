@@ -251,6 +251,11 @@ def test_a_confirmed_run_step_by_step_with_a_click_before_each_change(cluster):
     assert sorted((c["node"], c["step"]) for c in clicks) == sorted(
         [(n, s) for n in (first, second) for s in ("drain", "install", "resume", "failback")] + [(second, "rebalance")])
     assert {c["outcome"] for c in clicks} == {"confirmed"}
+    # R3-4: the turns of this run are measured now - the next plan estimates from them (+ 5 min at least), not the limits
+    turn = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "confirm"},
+                        timeout=10).json()["order"][0]["turn"]
+    assert turn["source"] == "measured" and turn["margin"] == 300 and turn["seconds"] < 10 * 60, turn
+    assert "longest turn measured on this cluster" in turn["text"]
 
 
 def test_a_failing_check_stops_before_anything_changes_and_leaves_the_manual_commands(cluster):
@@ -834,6 +839,58 @@ def test_r3_3_a_driver_update_added_after_the_start_stops_the_run_before_anythin
     assert f"{nic} (driver: Contoso - NIC - 4.5" in r["reason"] and cu not in r["reason"]
     assert not [x for x in r["nodes"][0]["results"] if x["kind"] == "install"]  # nothing was let through
     assert late
+
+
+def short_window(node_uuid, minutes_left):
+    """A window open now that closes in `minutes_left` (UTC, today's weekday and the next)"""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start, end = now - datetime.timedelta(minutes=30), now + datetime.timedelta(minutes=minutes_left)
+    r = requests.post(f"{API_URL}/api/v1/maintenance-windows", headers=HEADERS, timeout=10, json={
+        "name": f"crun-short-{uuid.uuid4().hex[:6]}", "startTime": start.strftime("%H:%M"), "endTime": end.strftime("%H:%M"),
+        "daysOfWeek": [start.isoweekday()], "timezone": "UTC", "targetType": "node", "targetId": node_uuid})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_r3_4_a_node_starts_only_when_its_whole_turn_fits_and_the_run_waits_for_such_a_window(cluster, windows):
+    # R3-4 (2026-12-19): with no turn measured, a turn needs the sum of the time limits (6 h 25 min); a window with
+    # 60 minutes left is too short - the run pauses before the drain, nothing is sent to the node
+    cid, first, second, ids = cluster(window=False)
+    short = [short_window(node_uuid, 60) for node_uuid in ids.values()]
+    try:
+        plan = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "confirm"}, timeout=10).json()
+        turn = plan["order"][0]["turn"]
+        assert turn["source"] == "limits" and turn["seconds"] == 385 * 60 and turn["fitsNow"] is False, turn
+        assert turn["text"] == "6 h 25 min (no turn measured yet: the sum of the steps' time limits)"
+        assert 55 * 60 <= turn["windowLeft"] <= 61 * 60
+        r = start(cid)
+        assert r.status_code == 200, r.text
+        run_id = r.json()["id"]
+        r = run(run_id)
+        assert (r["state"], r["phase"], r["currentStep"]) == ("waiting", "window", "drain"), r
+        assert "its turn needs 6 h 25 min" in r["windowWait"]["message"] and jobs(first) == []
+        # a stop ends it at once (no step runs)
+        requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+        assert run(run_id)["state"] == "stopped"
+        # a window where all of it fits: the next upkeep round goes on with the drain's check
+        run_id = start(cid).json()["id"]
+        assert run(run_id)["phase"] == "window"
+        for node_uuid in ids.values():
+            windows(node_uuid)  # every day, all day
+        job = wait_for(lambda: jobs(first, "cluster_pretend"), 90)[0]
+        assert json.loads(job["commandPayload"])["from"] == "drain"
+        assert any(e["kind"] == "resume" for e in timeline(run_id))
+        requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+    finally:
+        for w in short:
+            requests.delete(f"{API_URL}/api/v1/maintenance-windows/{w}", headers=HEADERS, timeout=10)
+
+
+def timeline(run_id):
+    r = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/timeline", headers=HEADERS, params={"limit": 500}, timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    return body["events"]
 
 
 def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_updates(cluster):

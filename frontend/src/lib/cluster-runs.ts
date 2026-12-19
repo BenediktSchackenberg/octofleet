@@ -28,6 +28,15 @@ export interface PlannedNode {
   updates?: string[] | null;
   restartPending?: boolean | null;
   build?: string | null;
+  /** R3-4 (confirmed plans): how long the node's turn takes at most and how long its windows stay open from now */
+  turn?: PlannedTurn;
+}
+
+/** R3-4: the estimate of a node's turn - measured (longest turn on this cluster + max(25 %, 5 min)) or limits (none
+ *  measured yet: the sum of the steps' time limits); windowLeft: seconds its windows stay open from now (null: closed) */
+export interface PlannedTurn {
+  seconds: number; source: "measured" | "limits"; measured: number | null; margin: number; limits: number; text: string;
+  windowLeft: number | null; fitsNow: boolean;
 }
 
 /** Why a run may not start: code (texts in the locales: clusterRuns.refusal.<code>), message (English, from the server) */
@@ -182,6 +191,8 @@ export interface ClusterRun extends ClusterRunSummary {
   settings: Record<string, unknown> & { related?: RelatedCluster[]; accept?: RunAccept };
   phase: "preview" | "confirm" | "execute" | "boot_wait" | null;
   confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
+  /** R3-4: paused for the node's maintenance window - why (English, from the server) */
+  windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null } | null;
   guests?: GuestNodes[];
 }
 

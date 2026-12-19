@@ -1099,6 +1099,19 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
                                 **({"t": {"value": fit["t"]["value"]}} if (fit.get("t") or {}).get("value") else {})})
     if mode in AVAILABLE_MODES and mode != "pretend":
         refused.extend(await change_refusals(conn, row["id"], order))
+    # R3-4: how long a node's turn takes at most, and how long its maintenance windows stay open from now (a pretend
+    # plan shows it too: the same numbers a confirmed run decides by)
+    import cluster_run_steps
+    import cluster_window
+    turn = await cluster_run_steps.turn_estimate(conn, row["id"], {}, False)
+    last_turn = await cluster_run_steps.turn_estimate(conn, row["id"], {}, True)
+    for i, node in enumerate(order):
+        est = last_turn if i == len(order) - 1 else turn
+        stretch = await cluster_window.stretch_of(conn, node["nodeId"]) if node.get("nodeId") else None
+        node["turn"] = {"seconds": est["seconds"], "source": est["source"], "measured": est["measured"], "margin": est["margin"],
+                        "limits": est["limits"], "text": cluster_run_steps.estimate_text(est),
+                        "windowLeft": int(stretch.total_seconds()) if stretch is not None else None,
+                        "fitsNow": stretch is not None and stretch.total_seconds() >= est["seconds"]}
     # R3-3: drivers and firmware (and updates of a kind not known) only with the admin's OK per node
     driver_oks = []
     if mode != "pretend":
@@ -1847,6 +1860,14 @@ async def upkeep_once(pool) -> int:
                 if run is not None:
                     await cluster_run_steps.after_boot_wait(conn, run)
                     count += 1
+        # R3-4: a run paused for its maintenance window looks again (a window opened, a stop, a kill switch)
+        for row in await conn.fetch("SELECT id FROM cluster_runs WHERE state IN ('waiting', 'stopping') AND phase = 'window'"):
+            async with conn.transaction():
+                run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 AND phase = 'window' "
+                                          "AND state IN ('waiting', 'stopping') FOR UPDATE SKIP LOCKED", row["id"])
+                if run is not None:
+                    await cluster_run_steps.begin(conn, run)
+                    count += 1
         rows = await conn.fetch("""
             SELECT r.id FROM cluster_runs r
              WHERE r.state IN ('running', 'waiting', 'stopping') AND r.step_deadline IS NOT NULL AND r.step_deadline < NOW()
@@ -1960,7 +1981,7 @@ def detail_view(row) -> dict:
     run["eventCount"] = row["event_count"]
     run["guests"] = _json(row.get("guests")) or []
     nodes = {n["position"]: {**n, "report": None, "steps": [], "results": []} for n in run["plan"]}
-    waiting = None
+    waiting = window_wait = None
     for e in _json(row["events"]) or []:
         node = nodes.get(e.get("position"))
         if node is None:
@@ -1983,11 +2004,16 @@ def detail_view(row) -> dict:
                                     "result": e.get("result"), "message": e.get("message"), "by": e.get("by"),
                                     "durationMs": e.get("durationMs"),
                                     **({"detail": e.get("detail")} if e["kind"] in ("step_result", "install") else {})})
+        elif e["kind"] == "waiting" and e.get("result") == "window":
+            # R3-4: paused for the node's maintenance window - why
+            window_wait = {"position": e.get("position"), "node": e.get("node"), "step": e.get("step"), "at": e.get("at"),
+                           "message": e.get("message")}
         elif e["kind"] == "waiting":
             waiting = {"position": e.get("position"), "node": e.get("node"), "step": e.get("step"), "at": e.get("at"),
                        "preview": (e.get("detail") or {}).get("step")}
     run["nodes"] = [nodes[p] for p in sorted(nodes)]
     run["waiting"] = waiting if row["state"] == "waiting" and row["phase"] == "confirm" else None
+    run["windowWait"] = window_wait if row["phase"] == "window" else None
     return run
 
 
