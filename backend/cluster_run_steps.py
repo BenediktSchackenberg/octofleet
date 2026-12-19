@@ -524,9 +524,12 @@ async def dispatch_step(conn, run) -> None:
     if step == "update_check":
         # what to check: the build before the run, what the run installed (KB IDs), what is approved for the node now
         installed = (settings.get("installed") or {}).get(node["name"]) or []
+        cumulative = (settings.get("cumulative") or {}).get(node["name"])
         payload["updateCheck"] = {
             "buildBefore": (settings.get("buildBefore") or {}).get(node["name"]),
             "installed": installed,
+            # R3-1: the build must rise only for these (OS cumulative updates); not known: every installed KB counts
+            "cumulative": cumulative if isinstance(cumulative, list) else installed,
             "approved": list(dict.fromkeys(installed + [k for k in await cr.approved_updates(conn, node["nodeId"])
                                                         if isinstance(k, str) and KB_RE.match(k.strip())]))[:200],
             "scanSeconds": max(30, int(seconds) - 60),
@@ -726,10 +729,74 @@ async def start_install(conn, run) -> None:
     agent_wait.notify(str(node["nodeId"]), "jobs")
 
 
+# R3-1 (decided 2026-12-19): an update the run installed counts only when Windows Update's own result for it says so
+KB_CONFIRMED = ("installed", "already_installed")
+# the job's status is stored before its per-KB outcomes (POST /jobs/instances/{id}/result): a check this soon after the
+# end waits for them instead of calling the updates unconfirmed
+OUTCOME_GRACE_SECONDS = 60
+_KB_ANY = re.compile(r"^\s*(?:KB)?(\d{4,10})\s*$", re.IGNORECASE)
+INSTALL_ROWS_SQL = """
+SELECT ji.id, ji.status, ji.error_message, ji.completed_at, j.command_type, j.command_data
+  FROM job_instances ji JOIN jobs j ON j.id = ji.job_id WHERE ji.id = ANY($1::uuid[])
+"""
+OUTCOMES_SQL = """
+SELECT DISTINCT ON (instance_id, UPPER(kb_id)) instance_id, UPPER(kb_id) AS kb, outcome
+  FROM patch_install_outcomes WHERE instance_id = ANY($1::uuid[]) ORDER BY instance_id, UPPER(kb_id), id DESC
+"""
+
+
+def norm_kb(value) -> Optional[str]:
+    """"KB5044281" from "kb5044281", "5044281" or " KB5044281 "; None for anything else"""
+    m = _KB_ANY.match(value) if isinstance(value, str) else None
+    return f"KB{m.group(1)}" if m else None
+
+
+def job_kbs(command_data) -> list:
+    """The KB IDs a patch_install job installs (its kb_ids and its Microsoft Update part's), normalized"""
+    data = cr._json(command_data) if isinstance(command_data, str) else command_data
+    if not isinstance(data, dict):
+        return []
+    kbs = list(data.get("kb_ids") or []) if isinstance(data.get("kb_ids"), list) else []
+    part = data.get("microsoft_update")
+    if isinstance(part, dict) and isinstance(part.get("kb_ids"), list):
+        kbs += part["kb_ids"]
+    return list(dict.fromkeys(k for k in (norm_kb(v) for v in kbs) if k))
+
+
+def unconfirmed_installs(rows, outcomes, now: datetime) -> tuple:
+    """R3-1: (the released installations that did not confirm every KB - each as a failed row with the KBs and what
+    Windows Update said -, whether to wait for outcomes not stored yet). Pure. Only patch_install jobs carry KBs; a KB is
+    confirmed by the outcome installed or already_installed of that very job - replaced, not offered, postponed, not
+    started, failed or no result at all is not (unknown is never "installed")."""
+    by_instance: dict = {}
+    for o in outcomes:
+        by_instance.setdefault(str(o["instance_id"]), {})[o["kb"]] = o["outcome"]
+    failed, wait = [], False
+    for r in rows:
+        if r["status"] not in INSTALL_DONE or r["command_type"] != "patch_install":
+            continue
+        kbs = job_kbs(r["command_data"])
+        got = by_instance.get(str(r["id"]), {})
+        if not got and r["completed_at"] is not None and (now - r["completed_at"]).total_seconds() < OUTCOME_GRACE_SECONDS:
+            wait = True
+            continue
+        missing = [f"{kb} ({got[kb].replace('_', ' ') if kb in got else 'no result'})" for kb in kbs if got.get(kb) not in KB_CONFIRMED]
+        if not kbs:
+            missing = ["the job names no KB - nothing to confirm"]
+        if missing:
+            failed.append({"id": r["id"], "status": "unconfirmed",
+                           "error_message": "not confirmed by Windows Update: " + ", ".join(missing[:20])})
+    return failed, wait
+
+
+INSTALL_DONE = ("completed", "success", "succeeded")
+
+
 async def check_install(conn, run) -> bool:
-    """The install step of a run: finished when every released installation ended. True when the run moved on."""
+    """The install step of a run: finished when every released installation ended and Windows Update confirmed each of
+    its updates (R3-1). True when the run moved on."""
     ids = list(run["install_instances"] or [])
-    rows = await conn.fetch("SELECT id, status, error_message FROM job_instances WHERE id = ANY($1::uuid[])", ids)
+    rows = await conn.fetch(INSTALL_ROWS_SQL, ids)
     if any(r["status"] in ("pending", "queued", "running") for r in rows):
         # the next released installation of the node is due at its next poll (not only at the gate's next recheck)
         pending = [r["id"] for r in rows if r["status"] == "pending"]
@@ -738,14 +805,20 @@ async def check_install(conn, run) -> bool:
                                pending)
             agent_wait.notify(str((await _node(run))["nodeId"]), "jobs")
         return False
+    unconfirmed, wait = unconfirmed_installs(rows, await conn.fetch(OUTCOMES_SQL, ids), datetime.now(timezone.utc))
+    if wait:
+        return False
     node = await _node(run)
-    failed = [r for r in rows if r["status"] not in ("completed", "success", "succeeded")]
+    failed = [r for r in rows if r["status"] not in INSTALL_DONE] + unconfirmed
     settings = cr._json(run["settings"]) or {}
     if not failed:
         updates = _updates(await conn.fetch(RELEASED_UPDATES_SQL, ids))
-        reason = f"{len(rows)} installation(s) finished: {', '.join(updates) or '-'}"
+        reason = f"{len(rows)} installation(s) finished, every update confirmed by Windows Update: {', '.join(updates) or '-'}"
         # the KB IDs the update check after the restart looks for (staged: installed in the first phase)
         settings.setdefault("installed", {})[node["name"]] = [u.upper() for u in updates if KB_RE.match(u)]
+        # R3-1: which of them are OS cumulative updates - only those must raise Windows' build
+        settings.setdefault("cumulative", {})[node["name"]] = await cumulative_kbs(
+            conn, node["nodeId"], settings["installed"][node["name"]])
         await _set(conn, run["id"], settings=json.dumps(settings))
         run = await _reload(conn, run["id"])
         await cr.event(conn, run["id"], "step_result", node_id=node["nodeId"], node=node["name"], position=run["position"],
@@ -785,6 +858,32 @@ async def check_install(conn, run) -> bool:
         await _set(conn, run["id"], settings=json.dumps(settings))
     await go_next(conn, await _reload(conn, run["id"]))
     return True
+
+
+CATALOG_TITLES_SQL = """
+SELECT UPPER(kb_id) AS kb, title FROM node_available_updates WHERE node_id = $1::uuid AND UPPER(kb_id) = ANY($2::text[])
+UNION ALL
+SELECT UPPER(kb_id), title FROM patch_catalog WHERE UPPER(kb_id) = ANY($2::text[])
+"""
+
+
+def is_os_cumulative(titles: list) -> bool:
+    """R3-1: an OS cumulative update raises Windows' build (UBR): a title with "cumulative update" that is not for .NET.
+    No title known: counted as one (fail safe - the build must then rise)."""
+    known = [t.lower() for t in titles if isinstance(t, str) and t.strip()]
+    if not known:
+        return True
+    return any("cumulative update" in t and ".net" not in t for t in known)
+
+
+async def cumulative_kbs(conn, node_id, kbs: list) -> list:
+    """The KBs among `kbs` that are OS cumulative updates (titles from the node's update list and the catalog)"""
+    if not kbs:
+        return []
+    titles: dict = {}
+    for row in await conn.fetch(CATALOG_TITLES_SQL, str(node_id), [k.upper() for k in kbs]):
+        titles.setdefault(row["kb"], []).append(row["title"])
+    return [k for k in kbs if is_os_cumulative(titles.get(k.upper(), []))]
 
 
 def staged_pending_problem(settings: dict) -> Optional[str]:

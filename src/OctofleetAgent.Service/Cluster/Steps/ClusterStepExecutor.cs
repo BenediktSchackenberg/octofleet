@@ -94,7 +94,8 @@ public sealed class ClusterStepExecutor
                     uc.TryGetProperty("buildBefore", out var bb) && bb.ValueKind == JsonValueKind.String ? bb.GetString() : null,
                     Kbs("installed"), Kbs("approved"),
                     uc.TryGetProperty("scanSeconds", out var ss) && ss.ValueKind == JsonValueKind.Number && ss.TryGetInt32(out var sec) ? Math.Clamp(sec, 30, 6 * 3600) : 1800,
-                    uc.TryGetProperty("restartOnly", out var ro) && ro.ValueKind == JsonValueKind.True);
+                    uc.TryGetProperty("restartOnly", out var ro) && ro.ValueKind == JsonValueKind.True,
+                    uc.TryGetProperty("cumulative", out var cu) && cu.ValueKind == JsonValueKind.Array ? Kbs("cumulative") : null);
             }
             return new StepRequest(runId, node.Trim(), Str("clusterId"), step, Int("attempt", 1, 1, 10),
                 Int("timeoutSeconds", 600, 10, 24 * 3600), Int("pollSeconds", 15, 1, 300), mode, roles, wait, check);

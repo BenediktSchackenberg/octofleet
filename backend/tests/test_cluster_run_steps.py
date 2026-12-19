@@ -2,6 +2,7 @@
 the time limits, that a cluster job is never handed out twice, and the refusals that only a run that changes needs."""
 import asyncio
 import json
+import uuid
 
 import pytest
 
@@ -249,3 +250,70 @@ def test_before_the_first_drain_every_node_that_installed_has_its_restart_pendin
     failed = {"installed": {"N1": ["KB5044281"]}, "stagedPending": {}, "stagedFailed": {"N1": True}}
     assert steps.staged_pending_problem(failed) is None
 
+
+
+# --- R3-1 (decided 2026-12-19): every update confirmed from Windows Update's own result; the build only for OS CUs ---
+
+def _row(status="success", kbs=("KB5044281",), command_type="patch_install", ended_ago=600):
+    from datetime import datetime, timedelta, timezone
+    return {"id": uuid.uuid4(), "status": status, "error_message": None, "command_type": command_type,
+            "command_data": json.dumps({"kb_ids": list(kbs)}),
+            "completed_at": datetime.now(timezone.utc) - timedelta(seconds=ended_ago)}
+
+
+def _now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
+def test_r3_1_an_update_counts_only_when_windows_update_says_installed():
+    for outcome, confirmed in (("installed", True), ("already_installed", True), ("replaced", False), ("not_offered", False),
+                               ("postponed", False), ("not_started", False), ("failed", False)):
+        row = _row(kbs=("kb5044281", "5044099"))
+        outcomes = [{"instance_id": row["id"], "kb": "KB5044281", "outcome": outcome},
+                    {"instance_id": row["id"], "kb": "KB5044099", "outcome": "installed"}]
+        failed, wait = steps.unconfirmed_installs([row], outcomes, _now())
+        assert not wait
+        if confirmed:
+            assert failed == [], outcome
+        else:
+            assert len(failed) == 1 and failed[0]["status"] == "unconfirmed" and failed[0]["id"] == row["id"]
+            assert failed[0]["error_message"] == f"not confirmed by Windows Update: KB5044281 ({outcome.replace('_', ' ')})"
+
+
+def test_r3_1_no_result_is_never_installed_but_a_fresh_end_waits_for_the_outcomes():
+    row = _row(kbs=("KB5044281", "KB5044500"))
+    outcomes = [{"instance_id": row["id"], "kb": "KB5044281", "outcome": "installed"}]
+    failed, _ = steps.unconfirmed_installs([row], outcomes, _now())
+    assert failed[0]["error_message"] == "not confirmed by Windows Update: KB5044500 (no result)"
+    fresh = _row(ended_ago=5)
+    assert steps.unconfirmed_installs([fresh], [], _now()) == ([], True)  # stored right after the status
+    old = _row(ended_ago=steps.OUTCOME_GRACE_SECONDS + 1)
+    failed, wait = steps.unconfirmed_installs([old], [], _now())
+    assert not wait and failed[0]["error_message"] == "not confirmed by Windows Update: KB5044281 (no result)"
+    # a patch_install naming no KB has nothing Windows Update could confirm
+    empty = _row(kbs=())
+    assert steps.unconfirmed_installs([empty], [{"instance_id": empty["id"], "kb": "KB1234", "outcome": "installed"}],
+                                                  _now())[0][0]["error_message"].endswith("the job names no KB - nothing to confirm")
+
+
+def test_r3_1_other_installations_and_failed_jobs_are_left_to_their_status():
+    package = _row(command_type="install_package")
+    failed_job = _row(status="failed")
+    assert steps.unconfirmed_installs([package, failed_job], [], _now()) == ([], False)
+
+
+def test_r3_1_the_kbs_of_a_job_with_a_microsoft_update_part():
+    assert steps.job_kbs({"kb_ids": ["kb5044281", "x"], "microsoft_update": {"kb_ids": ["5044099", "KB5044281"]}}) == \
+        ["KB5044281", "KB5044099"]
+    assert steps.job_kbs("not json") == [] and steps.norm_kb(" KB123 ") is None
+
+
+def test_r3_1_only_an_os_cumulative_update_must_raise_the_build():
+    cu = steps.is_os_cumulative
+    assert cu(["2026-12 Cumulative Update for Microsoft server operating system version 21H2 for x64-based Systems (KB5044281)"])
+    assert not cu(["2026-12 Cumulative Update for .NET Framework 3.5 and 4.8.1 for Microsoft server operating system (KB5044099)"])
+    assert not cu(["2026-12 Servicing Stack Update for Windows Server 2022 (KB5044500)"])
+    assert not cu(["Security Intelligence Update for Microsoft Defender Antivirus - KB2267602"])
+    assert not cu(["Cumulative Security Update for Internet Explorer 11"])
+    assert cu([]) and cu([None, " "])  # no title known: counted as one (fail safe - the build must rise)

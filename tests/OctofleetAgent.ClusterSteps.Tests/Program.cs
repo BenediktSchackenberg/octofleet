@@ -438,7 +438,7 @@ UpdateState State(string? build, bool? pending, string[]? installed, string[]? p
 var req = new UpdateCheckRequest("20348.2849", new() { "KB5044281", "kb5044099" }, new() { "KB5044281", "KB5044099", "KB5044500" }, 1800);
 bool? Ok(List<RunCheck> checks, string id) => checks.Single(c => c.Id == id).Ok;
 var good = UpdateCheckRules.Checks(req, State("20348.2966", false, new[] { "KB5044281", "KB5044099" }, new string[0]));
-Assert(good.All(c => c.Ok != false) && good.Single(c => c.Id == "build_raised").Value == "20348.2849 -> 20348.2966",
+Assert(good.All(c => c.Ok != false) && good.Single(c => c.Id == "build_raised").Value == "20348.2849 -> 20348.2966 (KB5044281, KB5044099)",
     "update check: raised build, every KB present, nothing pending, no restart pending - all ok; the build before -> after");
 Assert(Ok(UpdateCheckRules.Checks(req, State("20348.2849", false, new[] { "KB5044281", "KB5044099" }, new string[0])), "build_raised") == false,
     "update check: the build not raised -> failed");
@@ -458,6 +458,25 @@ var scanError = UpdateCheckRules.Checks(req, State("20348.2966", false, new[] { 
 Assert(Ok(scanError, "scan") == false && Ok(scanError, "nothing_pending") == false, "update check: a scan error (time limit) -> failed");
 var restartOnly = UpdateCheckRules.Checks(new UpdateCheckRequest("20348.2849", new(), new(), 600, true), State("20348.2849", false, new string[0], new string[0]));
 Assert(Ok(restartOnly, "build_raised") == null && restartOnly.All(c => c.Ok != false), "update check, restart only: the build is information, the rest ok");
+// R3-1 (2026-12-19): the build must rise only for an OS cumulative update; any other update is confirmed per KB and by no
+// restart pending - an unchanged build is then information, never a failure, and never a pass for a missing KB
+var dotnetOnly = new UpdateCheckRequest("20348.2849", new() { "KB5044099" }, new() { "KB5044099" }, 1800, Cumulative: new());
+var dn = UpdateCheckRules.Checks(dotnetOnly, State("20348.2849", false, new[] { "KB5044099" }, new string[0]));
+Assert(Ok(dn, "build_raised") == null && dn.Single(c => c.Id == "build_raised").Expected == "- (no OS cumulative update installed)" && dn.All(c => c.Ok != false),
+    "R3-1: only a .NET update installed: the build is information, the KB present and no restart pending decide");
+Assert(Ok(UpdateCheckRules.Checks(dotnetOnly, State("20348.2849", false, new string[0], new string[0])), "installed_present") == false
+    && Ok(UpdateCheckRules.Checks(dotnetOnly, State("20348.2849", true, new[] { "KB5044099" }, new string[0])), "restart_pending_now") == false,
+    "R3-1: no build check, but the KB missing or a restart still pending -> failed");
+var withCu = new UpdateCheckRequest("20348.2849", new() { "KB5044281", "KB5044099" }, new() { "KB5044281" }, 1800, Cumulative: new() { "kb5044281" });
+Assert(Ok(UpdateCheckRules.Checks(withCu, State("20348.2849", false, new[] { "KB5044281", "KB5044099" }, new string[0])), "build_raised") == false
+    && Ok(UpdateCheckRules.Checks(withCu, State("20348.2966", false, new[] { "KB5044281", "KB5044099" }, new string[0])), "build_raised") == true,
+    "R3-1: a cumulative update among them: the build must rise");
+Assert(Ok(UpdateCheckRules.Checks(req, State("20348.2849", false, new[] { "KB5044281", "KB5044099" }, new string[0])), "build_raised") == false,
+    "R3-1: the server did not say which are cumulative: every installed KB counts (fail safe)");
+var cuPayload = $"{{\"runId\":\"run-7\",\"mode\":\"confirm\",\"node\":\"S2N2\",\"clusterId\":\"{FakeCluster.S2dId}\",\"step\":\"update_check\",\"updateCheck\":{{\"buildBefore\":\"20348.2849\",\"installed\":[\"KB5044099\"],\"approved\":[],\"cumulative\":[]}}}}";
+Assert(ClusterStepExecutor.Parse(cuPayload, out _) is { UpdateCheck.Cumulative.Count: 0 }
+    && ClusterStepExecutor.Parse(cuPayload.Replace(",\"cumulative\":[]", ""), out _) is { UpdateCheck.Cumulative: null },
+    "R3-1: the payload's cumulative list is read (empty: none; absent: not known)");
 Assert(UpdateCheckRules.CompareBuild("20348.10", "20348.9") > 0 && UpdateCheckRules.CompareBuild("26100.1", "20348.9999") > 0
     && UpdateCheckRules.CompareBuild("x", "20348.1") == null && UpdateCheckRules.Kb(" kb5044281 ") == "KB5044281" && UpdateCheckRules.Kb("5044281") == "KB5044281"
     && UpdateCheckRules.Kb("KB50x") == null, "builds compared as numbers (2849 < 10000), KB IDs normalised");

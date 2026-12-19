@@ -262,7 +262,12 @@ is older than run protocol 5. Then, **one node at a time, one step at a time**:
      when no restart is pending (the check before the drain read it) - a pending restart still restarts the node, and
      when it was not read the run stops before the restart. A node with nothing to install and no restart pending is
      [not touched](#nothing-to-do-not-touched): the check before its drain says so and every step of it is skipped;
-     when that is so for every node the run ends with *nothing to do*.
+     when that is so for every node the run ends with *nothing to do*. **Every update is confirmed** (decided
+     2026-12-19): a Windows update counts as installed only when Windows Update's own result for that job says
+     *installed* or *already installed* for its KB (the agent's per-KB outcome, as on the node's Updates tab) -
+     *replaced*, *not offered*, *postponed*, *not started*, *failed* or no result at all is **not confirmed**: the
+     install of that node failed (*"not confirmed by Windows Update: KB5044281 (replaced)"*), with `maxRetriesPerNode`
+     and `maxFailedNodes` as for a failed job. Other installations (packages) count by their job's result.
    - **Restart:** the agent restarts only with a **permit** from this run, which the restart guard checks once more right
      before the call (the node is paused, owns no role, with S2D all its disks in maintenance; read at most 120 s ago).
      The next check is handed out 90 s later and must come from a node that **booted after the restart** - else the run
@@ -310,7 +315,7 @@ default), and checks:
 | Check | Read | Fails when |
 |---|---|---|
 | `scan` | Windows Update API search | it did not finish in time, failed or is blocked by policy |
-| `build_raised` | registry `CurrentBuildNumber`, `UBR` | the run installed something and the build is not higher than before the run (the check before the drain read it); after a restart only it is information |
+| `build_raised` | registry `CurrentBuildNumber`, `UBR` | the run installed an **OS cumulative update** and the build is not higher than before the run (the check before the drain read it). Only a cumulative update raises the build: an update whose title (the node's update list or the catalog) says *Cumulative Update* and not *.NET* counts as one, and so does an update whose title is not known (fail safe). Any other update (.NET, servicing stack, Defender, a driver) leaves the build - then, and after a restart only, it is information; those updates are confirmed by Windows Update's result per KB, `installed_present` and `restart_pending_now` |
 | `installed_present` | the scan's installed updates and `Win32_QuickFixEngineering` | an update the run installed (KB ID) is missing, or neither was read |
 | `nothing_pending` | the scan's updates not installed | an approved update for the node is still pending, or the scan did not finish |
 | `restart_pending_now` | registry `RebootRequired`, CBS `RebootPending` | a restart is still pending, or it was not read |

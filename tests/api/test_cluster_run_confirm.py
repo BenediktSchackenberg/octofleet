@@ -403,6 +403,18 @@ def update_job(node_uuid, kbs):
     return r.json()["id"]
 
 
+def wu_result(job, outcome="installed", success=True):
+    """The agent's patch_install result: Windows Update's own outcome per KB (R3-1: only installed or already_installed
+    confirms an update)"""
+    kbs = json.loads(job["commandPayload"]).get("kb_ids") or []
+    body = {"installed": kbs if outcome in ("installed", "already_installed") else [], "failed": [],
+            "outcomes": {kb: {"outcome": outcome} for kb in kbs}}
+    iid = job["instanceId"]
+    r = requests.post(f"{API_URL}/api/v1/jobs/instances/{iid}/result", headers=AGENT, timeout=10,
+                      json={"success": success, "exitCode": 0, "stdout": "=== MAIN COMMAND ===\n" + json.dumps(body)})
+    assert r.status_code == 200, r.text
+
+
 def job_detail(job_id):
     r = requests.get(f"{API_URL}/api/v1/jobs/{job_id}", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
@@ -452,7 +464,7 @@ def test_installs_only_for_the_node_at_its_install_step_then_restart_and_boot(cl
     assert job_detail(other)["instances"][0]["waiting_detail"]["wait"] == "cluster_run"
     # the node's other installation ends; a failed install is tried again once all ended (maxRetriesPerNode 1)
     answer(inst, {"kind": "x"}, success=False)
-    answer(upd or wait_for(lambda: jobs(first, updates))[0], {"kind": "x"})
+    wu_result(upd or wait_for(lambda: jobs(first, updates))[0])
     inst = wait_for(lambda: jobs(first, mine))[0]
     answer(inst, {"kind": "x"})
     # installed: the restart is checked and clicked
@@ -489,6 +501,52 @@ def test_a_restart_followed_by_a_boot_goes_on_and_a_failed_install_beyond_max_fa
     answer(inst, {"kind": "x"}, success=False)
     r = wait_for(lambda: (lambda x: x if x["state"] != "running" else None)(run(run_id)))
     assert r["state"] == "failed" and "at most 0 allowed" in r["reason"], r
+
+
+def to_install(run_id, host):
+    for step, how in (("drain", "confirm"), ("maintenance_on", "skip"), ("install", "confirm")):
+        job = one(host, "cluster_pretend")
+        answer(job, preview(job, "skip", "not S2D") if how == "skip" else preview(job))
+        if how == "confirm":
+            assert confirm(run_id, step, 1).status_code == 200
+            if step == "drain":
+                job = one(host, "cluster_step")
+                answer(job, step_result(job))
+
+
+@pytest.mark.parametrize("outcome", ["replaced", "not_offered", "postponed", None])
+def test_r3_1_an_update_windows_update_did_not_confirm_fails_the_node(cluster, outcome):
+    # R3-1 (2026-12-19): the job succeeded, but Windows Update's own result does not say "installed" for the KB (or says
+    # nothing): the node failed - with maxFailedNodes 0 the run stops, the node left as it is
+    cid, first, _, ids = cluster()
+    kb = approved_kb(first)
+    updates = update_job(ids[first], [kb])
+    run_id = start(cid).json()["id"]
+    to_install(run_id, first)
+    job = one(first, updates)
+    if outcome is None:
+        answer(job, {"kind": "x"})  # a successful job without any per-KB result
+    else:
+        wu_result(job, outcome)
+    r = wait_for(lambda: (lambda x: x if x["state"] not in ("running", "waiting") else None)(run(run_id)), 90)
+    said = outcome.replace("_", " ") if outcome else "no result"
+    assert r["state"] == "failed" and f"not confirmed by Windows Update: {kb} ({said})" in r["reason"], r
+
+
+def test_r3_1_only_os_cumulative_updates_must_raise_the_build(cluster):
+    cid, first, _, ids = cluster()
+    cu = approved_kb(first)
+    dotnet = approved_kb(first, title="2026-12 Cumulative Update for .NET Framework 3.5 and 4.8.1")
+    updates = update_job(ids[first], [cu, dotnet])
+    run_id = start(cid).json()["id"]
+    to_install(run_id, first)
+    wu_result(one(first, updates), "already_installed")
+    job = wait_for(lambda: jobs(first, "cluster_pretend"))[0]
+    assert json.loads(job["commandPayload"])["from"] == "restart"
+    r = run(run_id)
+    assert r["settings"]["installed"][first] == sorted([cu, dotnet]) or set(r["settings"]["installed"][first]) == {cu, dotnet}
+    assert r["settings"]["cumulative"][first] == [cu], r["settings"]
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
 
 
 def test_the_restart_check_passes_when_the_node_booted_after_it(cluster):
@@ -715,7 +773,7 @@ def stage(run_id, host, position, kbs_job=None, pending=True, booted=BOOTED_LONG
     assert jobs(host, "cluster_pretend") == []  # nothing on the node before the click
     assert confirm(run_id, "stage_install", position).status_code == 200
     if kbs_job:
-        answer(one(host, kbs_job), {"kind": "x"})
+        wu_result(one(host, kbs_job))
     job = wait_for(lambda: jobs(host, "cluster_step"))[0]
     payload = json.loads(job["commandPayload"])
     assert payload["step"] == "wait_healthy" and "healthWait" in payload

@@ -194,8 +194,10 @@ public sealed record StepRequest(string RunId, string Node, string? ClusterId, s
 /// <summary>update_check: what the server knows about the node's turn - its build before the run (the drain's check),
 /// the KB IDs the install step installed, the KB IDs approved for it (none may still be pending), the scan's time limit;
 /// RestartOnly: nothing was installed, the node restarted because a restart was pending</summary>
+/// <summary>Cumulative (R3-1): the installed KBs that are OS cumulative updates - only they must raise Windows' build;
+/// null (a server that does not send it): every installed KB counts (fail safe)</summary>
 public sealed record UpdateCheckRequest(string? BuildBefore, List<string> Installed, List<string> Approved, int ScanSeconds,
-    bool RestartOnly = false)
+    bool RestartOnly = false, List<string>? Cumulative = null)
 {
     public const int MaxKbs = 200;
 }

@@ -75,13 +75,18 @@ public static class UpdateCheckRules
                 now.ScanError ?? string.Create(CultureInfo.InvariantCulture, $"finished in {now.ScanSeconds:0.0} s"),
                 "finished", now.ScanError == null),
         };
-        // the build: raised when the run installed something (a restart-only turn changes nothing)
+        // R3-1 (decided 2026-12-19): the build must rise only when an OS cumulative update was installed (a .NET, servicing
+        // stack, Defender or driver update leaves it); every other update is confirmed per KB (Windows Update's result on
+        // the server, present here) and by no restart pending. Not sent: every installed KB counts (fail safe).
+        var cumulative = r.Cumulative == null ? installed
+            : r.Cumulative.Select(Kb).Where(k => k != null).Select(k => k!).Distinct().ToList();
         var compared = CompareBuild(now.Build, r.BuildBefore);
-        checks.Add(installed.Count == 0
+        checks.Add(cumulative.Count == 0
             ? new RunCheck("build_raised", "Windows' build after the restart", "registry CurrentBuildNumber, UBR",
-                $"{r.BuildBefore ?? "not read"} -> {now.Build ?? "not read"}", "- (nothing was installed)", null)
-            : new RunCheck("build_raised", "Windows' build was raised by the installation", "registry CurrentBuildNumber, UBR",
-                $"{r.BuildBefore ?? "not read"} -> {now.Build ?? "not read"}", "higher than before", compared is > 0));
+                $"{r.BuildBefore ?? "not read"} -> {now.Build ?? "not read"}",
+                installed.Count == 0 ? "- (nothing was installed)" : "- (no OS cumulative update installed)", null)
+            : new RunCheck("build_raised", "Windows' build was raised by the cumulative update", "registry CurrentBuildNumber, UBR",
+                $"{r.BuildBefore ?? "not read"} -> {now.Build ?? "not read"} ({string.Join(", ", cumulative.Take(5))})", "higher than before", compared is > 0));
         var missing = now.InstalledKbs == null ? installed : installed.Where(k => !now.InstalledKbs.Contains(k)).ToList();
         checks.Add(new RunCheck("installed_present", "Every update the run installed is present", "Windows Update API (installed) and Win32_QuickFixEngineering",
             installed.Count == 0 ? "nothing was installed"
