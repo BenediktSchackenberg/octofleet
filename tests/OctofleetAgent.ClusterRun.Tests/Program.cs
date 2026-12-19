@@ -846,7 +846,8 @@ JsonObject E2eReport(ClusterSnapshot snapshot, string node, int position, int co
         if (o.ContainsKey(key)) o[key] = value.DeepClone();
     o.Remove("queryCpuMs");
     if (o["log"] is JsonArray log)   // the log lines' own time stamps
-        o["log"] = new JsonArray(log.Select(l => (JsonNode?)JsonValue.Create(Regex.Replace(l!.GetValue<string>(), @"^\d{4}-\d\d-\d\dT[\d:.]+Z ", "2026-12-17T09:05:00.000Z ")))
+        o["log"] = new JsonArray(log.Select(l => (JsonNode?)JsonValue.Create(Regex.Replace(Regex.Replace(l!.GetValue<string>(), @"^\d{4}-\d\d-\d\dT[\d:.]+Z ", "2026-12-17T09:05:00.000Z "),
+            @"\bplanned in \d+ ms\b", "planned in 1 ms")))   // the planner's measured time: 0 ms in one run, 1 ms in the next
             .ToArray());
     return o;
 }

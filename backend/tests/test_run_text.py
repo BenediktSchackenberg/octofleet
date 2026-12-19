@@ -179,6 +179,19 @@ class PluralTests(unittest.TestCase):
                     found.append(f"{lang} {path}: {value}")
         self.assertEqual(found, [])
 
+    def test_no_string_in_the_cluster_run_code_says_s_in_brackets(self):
+        """The server's own English (a reason, an audit outcome, a log line) and the agent's: real plurals there too (a
+        comment and a .replace() of what older agents wrote are no text of ours)"""
+        literal = re.compile(r'"[^"\n]*[A-Za-z]\((?:s|es)\)[^"\n]*"')
+        sources = sorted(BACKEND.glob("cluster_*.py")) + sorted(BACKEND.glob("routers/cluster_*.py"))
+        if AGENT.is_dir():
+            sources += sorted((AGENT / "Cluster").rglob("*.cs"))
+        found = [f"{p.name}:{n}: {m.group(0)[:80]}" for p in sources
+                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if not line.lstrip().startswith(("#", "//", "///")) and ".replace(" not in line for m in literal.finditer(line)]
+        self.assertGreater(len(sources), 10)
+        self.assertEqual(found, [])
+
     def test_plural_forms_by_count(self):
         for count, text in ((0, "0 running VMs"), (1, "1 running VM"), (2, "2 running VMs")):
             got = run_text.tx("plan.vms", count=count, memory="", others=run_text.tx("plan.others_none"))

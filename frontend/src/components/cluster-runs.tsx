@@ -28,10 +28,12 @@ export function runStateText(t: T, run: { mode: string; state: string; outcome: 
   return parts.join(" · ");
 }
 
-/** A refusal in the reader's language (the server's English message as its hover text) */
-export function refusalText(t: T, r: Refusal): string {
+/** A refusal in the reader's language (the server's English message as its hover text); a value the server wrote
+ *  (a capacity) comes with its code in r.t */
+export function refusalText(t: T, lang: RunTextLocale, r: Refusal): string {
   const values: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(r)) if (typeof v === "string" || typeof v === "number") values[k] = v;
+  for (const field of Object.keys(r.t ?? {})) if (typeof r[field] === "string") values[field] = fieldText(lang, r, field);
   if (Array.isArray(r.roles)) values.roles = (r.roles as string[]).join(", ");
   const key = `clusterRuns.refusal.${r.code}`;
   const text = t(key, values);
@@ -319,7 +321,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
             <ul className="space-y-1 text-sm text-amber-700 dark:text-amber-400" role="status" data-testid="cluster-run-refusals">
               {plan.refusals.map((r, i) => (
                 <li key={`${r.code}-${i}`} className="flex items-start gap-1.5" title={r.message}>
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{refusalText(t, r)}
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{refusalText(t, locale, r)}
                   {r.code === "run_active" && r.runId && plan.activeRun && (
                     <Link href={`/clusters/${plan.clusterId}/runs/${r.runId}`} className="ml-1 underline">{t("clusterRuns.openRun")}</Link>
                   )}

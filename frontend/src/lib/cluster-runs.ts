@@ -31,7 +31,7 @@ export interface PlannedNode {
 }
 
 /** Why a run may not start: code (texts in the locales: clusterRuns.refusal.<code>), message (English, from the server) */
-export interface Refusal { code: string; message: string; node?: string; runId?: string; [key: string]: unknown }
+export interface Refusal { code: string; message: string; node?: string; runId?: string; t?: RunTexts; [key: string]: unknown }
 
 /** A cluster that runs on this one (guest: its nodes are VMs here) or this one on it (host) */
 export interface RelatedCluster {

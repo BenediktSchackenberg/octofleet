@@ -339,8 +339,12 @@ def test_capacity_n_minus_one_and_the_drain_stop():
     assert fits[b]["ok"] is False and "VMBIG (48.0 GB) does not fit" in fits[b]["value"], fits[b]
     # a pretend run starts and reports it; a changing run is refused (with the capacity among the reasons)
     assert p["canStart"] is True
-    codes = [x["code"] for x in plan_mode(cid, "confirm")["refusals"]]
+    refusals = plan_mode(cid, "confirm")["refusals"]
+    codes = [x["code"] for x in refusals]
     assert "capacity" in codes, codes
+    # C7-1: the capacity's value is the server's own text: it comes with its code (the plan shows it translated)
+    capacity = next(x for x in refusals if x["code"] == "capacity")
+    assert capacity["t"]["value"]["c"] == "cap.node" and capacity["value"] == fits[b]["value"], capacity
     run_id = start(cid, ADMIN).json()["id"]
     d = finish_run(run_id, [n["name"] for n in run(run_id)["plan"]])
     assert (d["state"], d["outcome"]) == ("finished", "would_stop")

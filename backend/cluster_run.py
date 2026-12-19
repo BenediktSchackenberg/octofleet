@@ -1066,7 +1066,8 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
     if mode != "pretend":
         for fit in fits:
             if fit["ok"] is not True:
-                refused.append({"code": "capacity", "message": "capacity: " + fit["value"], "node": fit["node"], "value": fit["value"]})
+                refused.append({"code": "capacity", "message": "capacity: " + fit["value"], "node": fit["node"], "value": fit["value"],
+                                **({"t": {"value": fit["t"]["value"]}} if (fit.get("t") or {}).get("value") else {})})
     nodes_part = parts.get("nodes") if isinstance(parts.get("nodes"), dict) else {}
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
@@ -1742,7 +1743,7 @@ MARK = {True: "ok   ", False: "FAIL ", None: "info "}
 
 
 def _count(count: int, one: str, other: str) -> str:
-    """ "1 update", "2 updates" (C7-2: never "update(s)")"""
+    """ "1 update", "2 updates" (C7-2: a real singular and plural, never one form with an s in brackets)"""
     return f"{count} {one if count == 1 else other}"
 
 

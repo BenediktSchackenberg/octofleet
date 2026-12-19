@@ -1279,7 +1279,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: decision would_do - would move VM1 back to S2N2, where they ran before the run [Move-ClusterVirtualMachineRole -Name 'VM1' -Node 'S2N2' -MigrationType Live]; reason: each role goes back to the node it was drained from",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) rebalance: VM VM3 would move from S2N3 to its first preferred owner S2N1",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) rebalance: decision would_do - would move 1 role to its first preferred owner [Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live]; reason: values as read now; the roles of nodes not yet updated may move again later",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3): done - a real run would go through every step (planned in 0 ms)"
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3): done - a real run would go through every step (planned in 1 ms)"
       ],
       "local": {
         "t": {
@@ -2547,7 +2547,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) failback: decision would_do - would move VM3 back to S2N3, where they ran before the run [Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N3' -MigrationType Live]; reason: each role goes back to the node it was drained from",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) rebalance: VM VM3 would move from S2N3 to its first preferred owner S2N1",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) rebalance: decision would_do - would move 1 role to its first preferred owner [Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live]; reason: values as read now; the roles of nodes not yet updated may move again later",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3): done - a real run would go through every step (planned in 0 ms)"
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3): done - a real run would go through every step (planned in 1 ms)"
       ],
       "local": {
         "t": {
@@ -3930,7 +3930,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) failback: decision would_do - would move Cluster Group, VM2 back to S2N1, where they ran before the run [Move-ClusterGroup -Name 'Cluster Group' -Node 'S2N1'; Move-ClusterVirtualMachineRole -Name 'VM2' -Node 'S2N1' -MigrationType Live]; reason: each role goes back to the node it was drained from",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) rebalance: VM VM3 would move from S2N3 to its first preferred owner S2N1",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) rebalance: decision would_do - would move 1 role to its first preferred owner [Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live]; reason: the last node of the run: values as read now",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3): done - a real run would go through every step (planned in 0 ms)"
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3): done - a real run would go through every step (planned in 1 ms)"
       ],
       "local": {
         "t": {
@@ -4875,7 +4875,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node FSN2 (pretend, 1/2) failback: core group Cluster Group would move back to FSN2",
         "2026-12-17T09:05:00.000Z [info] Run RUN node FSN2 (pretend, 1/2) failback: decision would_do - would move Cluster Group back to FSN2, where they ran before the run [Move-ClusterGroup -Name 'Cluster Group' -Node 'FSN2']; reason: each role goes back to the node it was drained from",
         "2026-12-17T09:05:00.000Z [info] Run RUN node FSN2 (pretend, 1/2) rebalance: decision skip - no role to move to its first preferred owner; reason: values as read now; the roles of nodes not yet updated may move again later",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node FSN2 (pretend, 1/2): done - a real run would go through every step (planned in 0 ms)"
+        "2026-12-17T09:05:00.000Z [info] Run RUN node FSN2 (pretend, 1/2): done - a real run would go through every step (planned in 1 ms)"
       ],
       "local": {
         "t": {
@@ -5810,7 +5810,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node FSN1 (pretend, 2/2) failback: role FS-DATA would move back to FSN1",
         "2026-12-17T09:05:00.000Z [info] Run RUN node FSN1 (pretend, 2/2) failback: decision would_do - would move FS-DATA back to FSN1, where they ran before the run [Move-ClusterGroup -Name 'FS-DATA' -Node 'FSN1']; reason: each role goes back to the node it was drained from",
         "2026-12-17T09:05:00.000Z [info] Run RUN node FSN1 (pretend, 2/2) rebalance: decision skip - no role to move to its first preferred owner; reason: the last node of the run: values as read now",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node FSN1 (pretend, 2/2): done - a real run would go through every step (planned in 0 ms)"
+        "2026-12-17T09:05:00.000Z [info] Run RUN node FSN1 (pretend, 2/2): done - a real run would go through every step (planned in 1 ms)"
       ],
       "local": {
         "t": {
