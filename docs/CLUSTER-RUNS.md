@@ -274,6 +274,43 @@ before download, 3 notify before install, 4 scheduled install) - **information o
 the policy above decides; without one the answer stays *not known* (and the staged mode is refused), whatever
 `NotificationLevel` says.
 
+## Run states
+
+A run is one row of the database: its **state**, the node it is at (`position`), its current step, the job it waits
+for and that job's **deadline**. Everything that moves a run - a job's result, a stop, the server's upkeep round
+(every minute) - locks that row, checks that the run still waits for exactly this (this job, this node), and changes
+the run in **one transaction**. So a crash of the server at any point leaves the run as it was before; the database
+refuses a second active run of a cluster; a run's mode never changes.
+
+| State | Meaning |
+|---|---|
+| `running` | a node's job is out (or the server is about to hand it out) |
+| `stopping` | a stop was asked for; the run ends at the next point where it may |
+| `finished`, `stopped`, `failed` | the end: nothing moves the run any more - a result that comes later is kept on its job only |
+
+**A pretend run** (one read-only job per node, `evaluate`):
+
+| State, at node N | Event | Next |
+|---|---|---|
+| `running` | the node's report | node N+1 gets its job; after the last node `finished` (*would complete*, *would stop*, *nothing to do*) |
+| `running` | no report, a failed job, the agent's error | `failed` |
+| `running` | no answer within the node's time limit (15 minutes) | `failed`; a job not started yet is cancelled |
+| `running` | stop, the job not picked up yet | `stopped` at once; the job is cancelled (the agent skips it) |
+| `running` | stop, the node is being read | `stopping` (a second stop changes nothing: the first one's user and reason stay) |
+| `stopping` | the node's report | `stopped` after the node - the next node gets no job |
+| `stopping` | no answer in time | `failed` |
+
+**A crash.** *The agent* (it restarts while it reads the node): no report comes; the run fails at the time limit - a
+pretend job changes nothing, so nothing is left to undo. *The server*: the run's state is in the database. A crash
+while it takes a result up undoes that transaction: the run is where it was, the result stays on its job; a result
+sent again then moves the run once - one that is not sent again leaves the run to fail at the time limit (fail safe).
+A result sent again after the run moved on finds no run waiting for that job and changes nothing.
+
+**Never a job twice.** A node gets one job per step: the job upkeep never puts a cluster run's job back to *pending*
+(other jobs it does when their agent did not start them in time), and a result moves the run only while the run waits
+for exactly that job. Tested on a real database for every row of the table above
+(`backend/tests/test_cluster_run_states_db.py`).
+
 ## Languages
 
 The run page, the plan and *Copy as text* are in the language you read Octofleet in (English, German, Spanish). The
