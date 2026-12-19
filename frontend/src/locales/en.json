@@ -1408,8 +1408,6 @@
       "issue": "Note"
     },
     "copy": {
-      "done": "done:",
-      "stopped": "Stopped at {node}, step {step} - the node is left as it is.",
       "copied": "Copied!",
       "title": "Copy to clipboard",
       "copy": "Copy"
@@ -8041,6 +8039,8 @@
     },
     "copy": {
       "head": "Octofleet cluster run {id} - {mode}",
+      "done": "done:",
+      "stopped": "Stopped at {node}, step {step} - the node is left as it is.",
       "readOnly": " (read-only: nothing on the cluster was changed)",
       "cluster": "Cluster: {cluster}",
       "s2d": " (S2D)",

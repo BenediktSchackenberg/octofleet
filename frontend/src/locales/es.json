@@ -1408,8 +1408,6 @@
       "issue": "Aviso"
     },
     "copy": {
-      "done": "hecho:",
-      "stopped": "Detenido en {node}, paso {step} - el nodo se deja como está.",
       "copied": "¡Copiado!",
       "title": "Copiar al portapapeles",
       "copy": "Copiar"
@@ -8041,6 +8039,8 @@
     },
     "copy": {
       "head": "Ejecución de clúster de Octofleet {id} - {mode}",
+      "done": "hecho:",
+      "stopped": "Detenido en {node}, paso {step} - el nodo se deja como está.",
       "readOnly": " (solo lectura: no se cambió nada en el clúster)",
       "cluster": "Clúster: {cluster}",
       "s2d": " (S2D)",

@@ -98,6 +98,8 @@ test(`cluster run: a German run page has no English sentence (${kind === 's2d' ?
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain(`Octofleet-Clusterlauf ${runId}`);
   expect(englishIn(copied, names, clusterName)).toEqual([]);
+  // dep240: no key without its text (round 7 had clusterRuns.copy.done/.stopped under nodeDetail.copy)
+  expect(copied).not.toMatch(/\b(clusterRuns|runText)\.[A-Za-z]/);
 });
 }
 
@@ -201,6 +203,8 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain(`Octofleet-Clusterlauf ${runId}`);
     expect(englishIn(copied, names, clusterName)).toEqual([]);
+    // dep240: no key without its text (round 7 had clusterRuns.copy.done/.stopped under nodeDetail.copy)
+    expect(copied).not.toMatch(/\b(clusterRuns|runText)\.[A-Za-z]/);
   } finally {
     for (const id of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${id}`, { headers });
   }

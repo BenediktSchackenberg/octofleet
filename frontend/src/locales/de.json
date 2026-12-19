@@ -1408,8 +1408,6 @@
       "issue": "Hinweis"
     },
     "copy": {
-      "done": "erledigt:",
-      "stopped": "Angehalten bei {node}, Schritt {step} - der Knoten bleibt, wie er ist.",
       "copied": "Kopiert!",
       "title": "In die Zwischenablage kopieren",
       "copy": "Kopieren"
@@ -8041,6 +8039,8 @@
     },
     "copy": {
       "head": "Octofleet-Clusterlauf {id} - {mode}",
+      "done": "erledigt:",
+      "stopped": "Angehalten bei {node}, Schritt {step} - der Knoten bleibt, wie er ist.",
       "readOnly": " (nur lesend: am Cluster wurde nichts geändert)",
       "cluster": "Cluster: {cluster}",
       "s2d": " (S2D)",
