@@ -36,6 +36,9 @@ FINISHED = "COALESCE(ji.completed_at, ji.updated_at)"
 async def ensure_schema(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         await conn.execute("ALTER TABLE job_instances ADD COLUMN IF NOT EXISTS run_kind text")
+        # who asked to cancel a run, when, why (job_cancel; nullable, no rewrite)
+        for column in ("cancel_requested_at timestamptz", "cancel_requested_by text", "cancel_reason text"):
+            await conn.execute(f"ALTER TABLE job_instances ADD COLUMN IF NOT EXISTS {column}")
         await conn.execute(f"""
             CREATE OR REPLACE FUNCTION job_instances_set_run_kind() RETURNS trigger AS $$
             BEGIN

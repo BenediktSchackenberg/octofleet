@@ -8689,6 +8689,9 @@
     "steps.install.no_kb": "the job names no KB - nothing to confirm",
     "steps.install.no_result": "no result",
     "steps.install.unconfirmed": "not confirmed by Windows Update: {kbs}",
+    "steps.install.cancel_by": "cancelled by {by}",
+    "steps.install.cancel_by_because": "cancelled by {by}: {reason}",
+    "steps.install_cancelled": "an installation of {node} that the run let through was cancelled ({why}); the run stops, the node is left as it is",
     "steps.install_failed": {
       "one": "install of {node} failed ({why}); {count} failed node, at most {allowed} allowed; the node is left as it is",
       "other": "install of {node} failed ({why}); {count} failed nodes, at most {allowed} allowed; the node is left as it is"

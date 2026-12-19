@@ -728,6 +728,15 @@ PACKAGE_JOB_REFUSED_SQL = """
     INSERT INTO job_logs (instance_id, level, message) SELECT id, 'error', $2 FROM failed"""
 
 
+# Hands one run out: queued only while it is still pending - a run cancelled after the poll read it (job_cancel locks
+# it first) is not handed out. Returns its id, NULL when it is no longer pending.
+HAND_OUT_SQL = """
+    UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
+           waiting_detail = NULL, waiting_checked_at = NULL
+    WHERE id = $1 AND status = 'pending'
+    RETURNING id"""
+
+
 @app.get("/api/v1/jobs/pending/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])
 async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Agent endpoint: Get pending jobs for a specific node.
@@ -840,20 +849,17 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                             extra={"job_id": str(row["job_id"]), "command_type": command_type,
                                    "created_by": row["created_by"]})
                     else:
-                        await conn.execute("""
-                            UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
-                                   waiting_detail = NULL, waiting_checked_at = NULL
-                            WHERE id = $1
-                        """, row["id"])
+                        handed = await conn.fetchval(HAND_OUT_SQL, row["id"])
                 if install_wait:
                     continue
             else:
                 # (a job held while its node was in a cluster run loses its waiting note when it goes)
-                await conn.execute("""
-                    UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
-                           waiting_detail = NULL, waiting_checked_at = NULL
-                    WHERE id = $1
-                """, row["id"])
+                handed = await conn.fetchval(HAND_OUT_SQL, row["id"])
+            if not handed:
+                # cancelled (job_cancel) after this poll read it: never handed out
+                jobs_log.info("Job instance %s (job %s) not sent to %s: it is no longer pending (cancelled)",
+                              row["id"], row["job_id"], node_id)
+                continue
             
             # A software library install on Windows: a run command with a PowerShell script
             # (repository package jobs go to the Linux agent unchanged)

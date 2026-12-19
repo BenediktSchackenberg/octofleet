@@ -8689,6 +8689,9 @@
     "steps.install.no_kb": "der Auftrag nennt keine KB - nichts zu bestätigen",
     "steps.install.no_result": "kein Ergebnis",
     "steps.install.unconfirmed": "nicht von Windows Update bestätigt: {kbs}",
+    "steps.install.cancel_by": "abgebrochen von {by}",
+    "steps.install.cancel_by_because": "abgebrochen von {by}: {reason}",
+    "steps.install_cancelled": "eine Installation auf {node}, die der Lauf durchgelassen hat, wurde abgebrochen ({why}); der Lauf hält an, der Knoten bleibt, wie er ist",
     "steps.install_failed": {
       "one": "Installation auf {node} fehlgeschlagen ({why}); {count} fehlgeschlagener Knoten, höchstens {allowed} erlaubt; der Knoten bleibt, wie er ist",
       "other": "Installation auf {node} fehlgeschlagen ({why}); {count} fehlgeschlagene Knoten, höchstens {allowed} erlaubt; der Knoten bleibt, wie er ist"

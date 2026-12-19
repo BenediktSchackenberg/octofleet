@@ -137,6 +137,10 @@ TEXTS = run_text.register({
     "steps.staged.too_long": "a staged run takes at most {hours} hours (installs and restarts in the same window)",
     "steps.staged.window_closed": "the maintenance window of {node} that was open at the start is closed (staged: installs and restarts in the same window)",
     "steps.install_timeout": "install of {node} did not finish within {minutes} min; the node is left as it is",
+    # C8-17: an installation the run let through was cancelled (a deployment's cancel, the run's cancel button)
+    "steps.install_cancelled": "an installation of {node} that the run let through was cancelled ({why}); the run stops, the node is left as it is",
+    "steps.install.cancel_by": "cancelled by {by}",
+    "steps.install.cancel_by_because": "cancelled by {by}: {reason}",
     "steps.event.not_confirmed": "{step} of {node} was not confirmed within {minutes} min",
     "steps.not_confirmed": "{step} of {node} was not confirmed within {minutes} min; the node is left as it is",
     "steps.checks_before": "the checks before {step}",
@@ -1091,7 +1095,8 @@ KB_CONFIRMED = ("installed", "already_installed")
 OUTCOME_GRACE_SECONDS = 60
 _KB_ANY = re.compile(r"^\s*(?:KB)?(\d{4,10})\s*$", re.IGNORECASE)
 INSTALL_ROWS_SQL = """
-SELECT ji.id, ji.status, ji.error_message, ji.completed_at, j.command_type, j.command_data,
+SELECT ji.id, ji.status, ji.error_message, ji.completed_at, ji.cancel_requested_at, ji.cancel_requested_by, ji.cancel_reason,
+       j.command_type, j.command_data,
        CASE WHEN j.command_type = 'patch_install' AND jsonb_typeof(j.command_data->'patches') = 'array' THEN
            (SELECT COALESCE(array_agg(pc.kb_id ORDER BY pc.kb_id) FILTER (WHERE pc.kb_id IS NOT NULL), '{}'::text[])
               FROM patch_catalog pc
@@ -1158,11 +1163,19 @@ def unconfirmed_installs(rows, outcomes, now: datetime) -> tuple:
 INSTALL_DONE = ("completed", "success", "succeeded")
 
 
+def cancel_why(row) -> Tx:
+    """Who cancelled a released installation and why (job_cancel), else the run's own note"""
+    if row["cancel_requested_by"]:
+        return (tx("steps.install.cancel_by_because", by=row["cancel_requested_by"], reason=row["cancel_reason"])
+                if row["cancel_reason"] else tx("steps.install.cancel_by", by=row["cancel_requested_by"]))
+    return tx("steps.install.item", status=JOB_TX["cancelled"], error=row["error_message"] or "-")
+
+
 async def check_install(conn, run) -> bool:
     """The install step of a run: finished when every released installation ended and Windows Update confirmed each of
     its updates (R3-1). True when the run moved on."""
     ids = list(run["install_instances"] or [])
-    rows = await with_left_out(conn, (await _node(run))["nodeId"], await conn.fetch(INSTALL_ROWS_SQL, ids))
+    rows = await conn.fetch(INSTALL_ROWS_SQL, ids)
     if any(r["status"] in ("pending", "queued", "running") for r in rows):
         # the next released installation of the node is due at its next poll (not only at the gate's next recheck)
         pending = [r["id"] for r in rows if r["status"] == "pending"]
@@ -1171,10 +1184,20 @@ async def check_install(conn, run) -> bool:
                                pending)
             agent_wait.notify(str((await _node(run))["nodeId"]), "jobs")
         return False
+    node = await _node(run)
+    # C8-10: what the hand-out left out on the node is not expected from Windows Update (read once all ended)
+    rows = await with_left_out(conn, node["nodeId"], rows)
+    # C8-17: an installation the run let through was cancelled (at once, or a cancel the agent honoured or - an older
+    # agent - finished anyway): the run stops - never a retry, which would hand the cancelled installation out again
+    cancelled = [r for r in rows if r["status"] == "cancelled" or r["cancel_requested_at"] is not None]
+    if cancelled:
+        why = join("; ", [cancel_why(r) for r in cancelled])
+        await stop(conn, run, tx("steps.install_cancelled", node=node["name"], why=why), outcome="stopped",
+                   detail=await last_manual(conn, run))
+        return True
     unconfirmed, wait = unconfirmed_installs(rows, await conn.fetch(OUTCOMES_SQL, ids), datetime.now(timezone.utc))
     if wait:
         return False
-    node = await _node(run)
     failed = [r for r in rows if r["status"] not in INSTALL_DONE] + unconfirmed
     settings = cr._json(run["settings"]) or {}
     if not failed:
@@ -1195,7 +1218,7 @@ async def check_install(conn, run) -> bool:
     if run["node_retries"] < settings.get("maxRetriesPerNode", 0):
         await conn.execute("""
             UPDATE job_instances SET status = 'pending', error_message = NULL, completed_at = NULL, updated_at = NOW()
-             WHERE id = ANY($1::uuid[])
+             WHERE id = ANY($1::uuid[]) AND status <> 'cancelled' AND cancel_requested_at IS NULL
         """, [r["id"] for r in failed])
         await _set(conn, run["id"], node_retries=run["node_retries"] + 1, step_deadline=_in(timeouts(settings)["install"]))
         await cr.event(conn, run["id"], "step_result", node_id=node["nodeId"], node=node["name"], position=run["position"],
