@@ -36,7 +36,7 @@ public static class ClusterInventoryProbe
         var cpu = Process.GetCurrentProcess().TotalProcessorTime;
         WmiRows Query(ManagementScope scope, string query, params string[] properties) =>
             watch.Elapsed >= Budget
-                ? WmiRows.Failed($"not read: the cluster inventory's time budget ({Budget.TotalSeconds:0} s) was used up")
+                ? WmiRows.Failed($"not read: the cluster inventory's time budget ({CpuTime.Seconds(Budget)}) was used up after {CpuTime.Seconds(watch.Elapsed)}")
                 : QueryOnce(scope, query, Min(QueryTimeout, Budget - watch.Elapsed), properties);
         var cluster = new ManagementScope(@"\\.\root\MSCluster", new ConnectionOptions
         {
@@ -305,7 +305,7 @@ public static class ClusterInventoryProbe
             if (!task.Wait(limit))
             {
                 _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                result = WmiRows.Failed($"timed out after {limit.TotalSeconds:0} s", watch.ElapsedMilliseconds);
+                result = WmiRows.Failed($"timed out after {CpuTime.Seconds(watch.Elapsed)} (time limit {CpuTime.Seconds(limit)})", watch.ElapsedMilliseconds);
             }
             else
                 result = new WmiRows(task.Result, null, watch.ElapsedMilliseconds);
@@ -314,7 +314,7 @@ public static class ClusterInventoryProbe
         {
             var inner = ex.InnerException ?? ex;
             var error = inner is ManagementException { ErrorCode: ManagementStatus.Timedout }
-                ? $"timed out after {limit.TotalSeconds:0} s" : $"{inner.GetType().Name}: {inner.Message}";
+                ? $"timed out after {CpuTime.Seconds(watch.Elapsed)} (time limit {CpuTime.Seconds(limit)})" : $"{inner.GetType().Name}: {inner.Message}";
             result = WmiRows.Failed(error, watch.ElapsedMilliseconds);
         }
         // a query still running (timed out) has no CPU time yet: not measured

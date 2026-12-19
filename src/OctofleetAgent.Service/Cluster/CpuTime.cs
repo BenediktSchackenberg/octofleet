@@ -11,6 +11,11 @@ public static class CpuTime
 
     public static string Text(double ms) =>
         ms < TickMs ? "<16 ms" : string.Create(CultureInfo.InvariantCulture, $"{ms:0} ms");
+
+    /// <summary>R3-6: a duration as said in a read's error, with one decimal ("0.3 s", "20.0 s") - never "0 s" for a short
+    /// time limit or a query that took a moment (the format "0" rounded 0.3 s to "0 s"); always with a point</summary>
+    public static string Seconds(TimeSpan duration) =>
+        string.Create(CultureInfo.InvariantCulture, $"{Math.Max(0, duration.TotalSeconds):0.0} s");
 }
 
 /// <summary>The cost of one WMI query of a cluster read: the class read (never a value), the rows it gave, its wall time,

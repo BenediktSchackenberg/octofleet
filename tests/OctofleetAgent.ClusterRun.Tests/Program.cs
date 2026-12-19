@@ -645,6 +645,18 @@ Assert(t4c.Contains("(unknown day 8, unknown time 24)"), "C4-1: an unknown day a
 var (_, t7) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 7, NoAutoRebootWithLoggedOnUsers = 1, ScheduledInstallDay = 1 });
 Assert(!t7.Contains("NoAutoReboot") && !t7.Contains("Sunday"), "C4-1: the restart switches and the schedule only with AUOptions 4");
 
+// R3-6: a read's time limit and duration with one decimal, invariant - "0.3 s", never "0 s" (also under de-DE)
+var cultureBefore = CultureInfo.CurrentCulture;
+CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+Assert(CpuTime.Seconds(TimeSpan.FromMilliseconds(300)) == "0.3 s" && CpuTime.Seconds(TimeSpan.FromSeconds(20)) == "20.0 s"
+    && CpuTime.Seconds(TimeSpan.FromMilliseconds(90412)) == "90.4 s" && CpuTime.Seconds(TimeSpan.FromMilliseconds(-5)) == "0.0 s",
+    "R3-6: durations: 0.3 s, 20.0 s, 90.4 s (de-DE: still a point)");
+CultureInfo.CurrentCulture = cultureBefore;
+var probeText = File.ReadAllText(Path.Combine(FindRepo(), "src/OctofleetAgent.Service/Cluster/ClusterInventoryProbe.cs"));
+Assert(!probeText.Contains("TotalSeconds:0}") && Regex.Matches(probeText, @"timed out after \{CpuTime\.Seconds\(watch\.Elapsed\)\}").Count == 2
+    && probeText.Contains("was used up after {CpuTime.Seconds(watch.Elapsed)}"),
+    "R3-6: the probe's three time texts say the real duration (and the limit), no {TotalSeconds:0}");
+
 // Q4: Windows Update's own setting (WUA NotificationLevel) is shown as information only - it never makes a node "safe"
 foreach (var (level, error, want) in new (int?, string?, string)[]
 {
