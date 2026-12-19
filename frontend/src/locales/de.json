@@ -3598,7 +3598,7 @@
       "closed": "Wartet: Clusterknoten - Installationen nur in einem Wartungsfenster, gerade ist keins offen ({windows})",
       "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters",
       "run": "Wartet: ein Clusterlauf von {cluster} ist aktiv - nur der Knoten in seinem Installationsschritt installiert",
-      "runNode": "Wartet: der Knoten ist in einem Clusterlauf von {cluster} - dieser Auftrag ändert den Knoten und läuft, wenn der Lauf ihn verlassen hat"
+      "runNode": "Wartet: ein Clusterlauf von {cluster} ist aktiv - dieser Auftrag ändert den Knoten und läuft nach dem Ende des Laufs (der ganze Cluster wird gehalten)"
     },
     "node": {
       "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",

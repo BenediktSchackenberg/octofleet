@@ -58,7 +58,7 @@ DISPATCH_HOLD_MINUTES = 30
 NO_WINDOW = "no_window"          # no maintenance window applies to the node
 WINDOW_CLOSED = "window_closed"  # windows apply, none is open now
 NODE_BUSY = "cluster_busy"       # a window is open, another node of the cluster is installing
-CLUSTER_RUN = "cluster_run"      # a confirmed cluster run is active: only its node at its install step installs
+CLUSTER_RUN = "cluster_run"      # a cluster run is active (any mode): only its node at its install step installs
 
 # A confirmed (or automatic) cluster run of the node's cluster that is active: while it runs, the cluster's installs wait
 # except the node the run is at, during its install step (drained, storage in maintenance). One indexed query.
@@ -67,22 +67,28 @@ CLUSTER_RUN = "cluster_run"      # a confirmed cluster run is active: only its n
 # too while a step waits in the background). Read-only jobs (inventory, update scans, the run's own checks) are not held.
 NODE_CHANGING_TYPES = ("run", "script", "powershell", "restart-agent", "uninstall-agent", "service_reconcile", "reboot")
 CLUSTER_RUN_NODE = "cluster_run_node"
+# R3-5 (decided 2026-12-19): the whole cluster is held - while a run of a cluster is active (any mode: a pretend run reads
+# the cluster as a confirmed one would and must not read it while a script restarts a service; waiting phases too), no
+# job that changes a node goes to any node of that cluster, not only to the node the run is at
 RUN_NODE_SQL = """
-SELECT r.id, r.cluster_name, r.current_step FROM cluster_runs r
- WHERE r.current_node_id = $1::uuid AND r.mode <> 'pretend' AND r.state IN ('running', 'waiting', 'stopping')
- LIMIT 1
+SELECT r.id, r.cluster_name, r.current_step, r.current_node_id FROM cluster_runs r
+  JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
+ WHERE m.node_id = $1::uuid AND r.state IN ('running', 'waiting', 'stopping')
+ ORDER BY r.started_at DESC LIMIT 1
 """
 
 
 async def run_node_hold(conn, node_uuid, command_type: Optional[str]) -> Optional[dict]:
-    """Why a job that changes the node waits (the node is in a cluster run), None when it may go"""
+    """Why a job that changes the node waits (a run of its cluster is active), None when it may go"""
     if (command_type or "run") not in NODE_CHANGING_TYPES:
         return None
     run = await conn.fetchrow(RUN_NODE_SQL, str(node_uuid))
     if run is None:
         return None
+    at_node = str(run["current_node_id"]) == str(node_uuid)
     return {"reason": REASON, "wait": CLUSTER_RUN_NODE, "cluster": run["cluster_name"], "run_id": str(run["id"]),
-            "step": run["current_step"], "message": "node is in a cluster run"}
+            "step": run["current_step"], "atNode": at_node,
+            "message": "node is in a cluster run" if at_node else "a cluster run of its cluster is active"}
 
 
 # R3-2 (decided 2026-12-19): every job poll tells the agent whether a cluster run of its cluster is active (any mode,
@@ -110,8 +116,8 @@ async def agent_run_state(conn, node_uuid) -> dict:
 RUN_HOLD_SQL = """
 SELECT r.id, r.current_node_id, r.current_step, r.phase FROM cluster_runs r
   JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
- WHERE m.node_id = $1::uuid AND r.mode <> 'pretend' AND r.state IN ('running', 'waiting', 'stopping')
- LIMIT 1
+ WHERE m.node_id = $1::uuid AND r.state IN ('running', 'waiting', 'stopping')
+ ORDER BY r.started_at DESC LIMIT 1
 """
 
 # the waiting columns, for each place work waits in

@@ -61,9 +61,10 @@ def test_a_job_that_changes_the_node_waits_while_the_node_is_in_a_run():
 
 async def _hold_case():
     import cluster_window
-    busy = _Conn({"id": "11111111-1111-1111-1111-111111111111", "cluster_name": "CLU-S2D", "current_step": "wait_healthy"})
+    busy = _Conn({"id": "11111111-1111-1111-1111-111111111111", "cluster_name": "CLU-S2D", "current_step": "wait_healthy",
+                   "current_node_id": "44444444-4444-4444-4444-444444444444"})
     hold = await cluster_window.run_node_hold(busy, "22222222-2222-2222-2222-222222222222", "powershell")
-    assert hold["wait"] == "cluster_run_node" and hold["message"] == "node is in a cluster run" and hold["step"] == "wait_healthy"
+    assert hold["wait"] == "cluster_run_node" and hold["message"] == "a cluster run of its cluster is active" and hold["step"] == "wait_healthy"
     for kind in ("run", "script", None, "restart-agent", "service_reconcile"):
         assert (await cluster_window.run_node_hold(busy, "2", kind)) is not None
     # read-only jobs and the run's own jobs are never held (no query either)
@@ -72,6 +73,15 @@ async def _hold_case():
         assert (await cluster_window.run_node_hold(busy, "2", kind)) is None
     assert busy.calls == calls
     assert (await cluster_window.run_node_hold(_Conn(None), "2", "powershell")) is None
+    # R3-5: any node of the cluster, any mode - the query joins the cluster's members and does not filter the mode
+    assert "failover_cluster_nodes" in cluster_window.RUN_NODE_SQL and "pretend" not in cluster_window.RUN_NODE_SQL
+    assert "pretend" not in cluster_window.RUN_HOLD_SQL
+    at = await cluster_window.run_node_hold(_Conn({**busy.row, "current_node_id": "22222222-2222-2222-2222-222222222222"}),
+                                            "22222222-2222-2222-2222-222222222222", "run")
+    assert at["atNode"] is True and at["message"] == "node is in a cluster run"
+    other = await cluster_window.run_node_hold(_Conn({**busy.row, "current_node_id": "33333333-3333-3333-3333-333333333333"}),
+                                               "22222222-2222-2222-2222-222222222222", "run")
+    assert other["atNode"] is False and other["message"] == "a cluster run of its cluster is active"
 
 
 def test_the_settings_a_run_keeps_and_their_limits():

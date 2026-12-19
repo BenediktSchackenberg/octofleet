@@ -717,16 +717,43 @@ def test_a_job_that_changes_the_node_waits_while_the_node_is_in_the_run(cluster)
     waiting = job_detail(script)["instances"][0]
     assert waiting["status"] == "pending" and waiting["waiting_detail"]["wait"] == "cluster_run_node"
     assert waiting["waiting_detail"]["message"] == "node is in a cluster run" and waiting["waiting_detail"]["run_id"] == run_id
-    # the other node is not in the run's step: its jobs go
+    # R3-5 (2026-12-19): the whole cluster is held - the other node's script waits too (and a read-only job goes)
     r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
         "name": "crun script 2", "targetType": "device", "targetId": ids[second], "commandType": "run",
         "commandData": {"command": "hostname"}})
-    assert [str(j["jobId"]) for j in jobs(second)] == [str(r.json()["id"])]
-    # the run ends: the script goes, without its waiting note
+    script2 = r.json()["id"]
+    assert jobs(second) == []
+    other = job_detail(script2)["instances"][0]["waiting_detail"]
+    assert other["wait"] == "cluster_run_node" and other["message"] == "a cluster run of its cluster is active"
+    assert other["run_id"] == run_id and other["atNode"] is False
+    # the run ends: both scripts go, without their waiting note
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
     assert run(run_id)["state"] == "stopped"
     assert [str(j["jobId"]) for j in jobs(first)] == [str(script)]
+    assert [str(j["jobId"]) for j in jobs(second)] == [str(script2)]
     assert job_detail(script)["instances"][0]["waiting_detail"] is None
+
+
+def test_r3_5_a_pretend_run_holds_the_whole_cluster_too(cluster):
+    # R3-5: a pretend run reads the cluster as a confirmed run does - no node-changing job runs on any node meanwhile
+    cid, first, second, ids = cluster()
+    r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, timeout=15, json={"mode": "pretend"})
+    assert r.status_code == 200, r.text
+    run_id = r.json()["id"]
+    made = {}
+    for name in (first, second):
+        r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
+            "name": f"crun script {name}", "targetType": "device", "targetId": ids[name], "commandType": "powershell",
+            "commandData": {"command": "Get-Date"}})
+        made[name] = r.json()["id"]
+    handed = jobs(first)
+    assert [j["commandType"] for j in handed] == ["cluster_pretend"] and jobs(second) == []
+    for name in (first, second):
+        assert job_detail(made[name])["instances"][0]["waiting_detail"]["wait"] == "cluster_run_node"
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+    answer(handed[0], {"kind": "x"}, success=False)  # a pretend run ends after the node it evaluates (here: failed)
+    assert run(run_id)["state"] in ("stopped", "failed")
+    assert [str(j["jobId"]) for j in jobs(second)] == [str(made[second])]
 
 
 def test_a_node_with_nothing_to_do_is_not_touched_and_a_run_where_none_has_says_so(cluster):

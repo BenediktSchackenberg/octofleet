@@ -3598,7 +3598,7 @@
       "closed": "En espera: nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna está abierta ahora ({windows})",
       "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez",
       "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación",
-      "runNode": "En espera: el nodo está en una ejecución de clúster de {cluster} - este trabajo cambia el nodo y se ejecuta cuando la ejecución lo haya dejado"
+      "runNode": "En espera: una ejecución de clúster de {cluster} está activa - este trabajo cambia el nodo y se ejecuta cuando la ejecución haya terminado (se retiene todo el clúster)"
     },
     "node": {
       "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",

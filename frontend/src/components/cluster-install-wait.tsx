@@ -21,9 +21,10 @@ import { useI18n } from "@/lib/i18n-context";
 export interface ClusterInstallWait {
   reason?: "cluster_maintenance_window";
   /** no_window: none applies to the node; window_closed: windows apply, none is open; cluster_busy: another node of
-   *  the cluster installs; cluster_run: a confirmed cluster run is active - only its node at its install step installs */
+   *  the cluster installs; cluster_run: a cluster run is active (any mode) - only its node at its install step installs;
+   *  cluster_run_node: a job that changes a node waits while a run of its cluster is active (R3-5: the whole cluster) */
   wait: "no_window" | "window_closed" | "cluster_busy" | "cluster_run" | "cluster_run_node";
-  /** cluster_run_node: the run's step the node is at */
+  /** cluster_run_node: the run's current step */
   step?: string;
   cluster?: string | null;
   cluster_state?: "member" | "unknown";

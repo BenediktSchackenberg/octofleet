@@ -3598,7 +3598,7 @@
       "closed": "Waiting: cluster node - installs only in a maintenance window, none is open now ({windows})",
       "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time",
       "run": "Waiting: a cluster run of {cluster} is active - only the node at its install step installs",
-      "runNode": "Waiting: the node is in a cluster run of {cluster} - this job changes the node and runs after the run left it"
+      "runNode": "Waiting: a cluster run of {cluster} is active - this job changes the node and runs after the run ended (the whole cluster is held)"
     },
     "node": {
       "none": "Cluster node - installs only in a maintenance window, none applies to this node",

@@ -356,9 +356,12 @@ then to move the roles back. The run compares with the agent's own reads, not wi
 
 *Wait until the cluster is healthy* and *Check the updates* run in the **background** on the agent: they take minutes,
 and meanwhile the agent keeps polling. Read-only jobs (inventory, update scans, diagnostics) run as usual. A job that
-**changes the node** (a script, PowerShell, the agent's restart or removal, a service reconcile) waits - on the server
-while the node is the run's current node (*"Waiting: the node is in a cluster run"*, on the job), and on the agent
-while the step runs - and goes once the run left the node. A **stop** reaches the waiting step at the agent's next
+**changes a node** (a script, PowerShell, the agent's restart or removal, a service reconcile) waits - on the server
+while **any run of its cluster is active, on every node of the cluster** (decided 2026-12-19: the whole cluster is
+held; pretend runs too - a pretend run reads the cluster exactly as a confirmed one does; *"Waiting: a cluster run of
+CLU-FS01 is active - this job changes the node and runs after the run ended"*, on the job), and on the agent while the
+step runs - and goes once the run ended. Installs follow the same rule (see PATCH-MANAGEMENT.md *During a cluster
+run*). A **stop** reaches the waiting step at the agent's next
 poll: the server sends a `cluster_cancel` job, the agent ends the wait (result *cancelled*), and the run stops with the
 node left as it is. If the agent restarts during a wait (an update of the agent itself), the wait is gone: no answer
 comes and the run stops when the step's time is up - nothing is assumed.
