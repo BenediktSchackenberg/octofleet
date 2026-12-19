@@ -351,6 +351,7 @@
         "postponed": "{list} postponed until after the restart",
         "notStarted": "{list} not started (Windows stopped the installation before them; install again)",
         "notStartedAfter": "{list} not started (Windows stopped the installation after {kb} failed; install again)",
+        "cancelledList": "{list} not installed: the job was cancelled before them",
         "failedReason": "{kb} failed: {hint}",
         "code": {
           "cancelled": "the installation was cancelled (an installer refused to run, e.g. SQL Server setup while a restart is pending)",
@@ -2963,6 +2964,27 @@
       "scanned": "States, not tasks: they clear when the nodes are fixed. Vulnerabilities from the scan of {time}."
     }
   },
+  "cancelRun": {
+    "deploymentConfirm": "Cancel this deployment? Installations not started are cancelled and never handed out; running installations stop before their next update (Windows Update is never interrupted; an older agent finishes its installation).",
+    "deploymentDone": "Deployment cancelled: {cancelled} runs cancelled, {requested} running installations - cancel requested",
+    "deploymentOlder": "{count} of the running installations are on agents without this feature: they finish their installation.",
+    "button": "Cancel",
+    "title": "Cancel the run on {node}?",
+    "bodyNotStarted": "The run has not started on the node: it is cancelled and never handed out afterwards.",
+    "bodyRunning": "The installation runs on the node. Its cancel is requested: the agent finishes the Windows Update step it is in (Windows Update is never interrupted), installs no further update of this job and reports the run cancelled with what it installed.",
+    "bodyRunningScript": "The script already runs on the node. The server cannot stop it: the run is marked cancelled; a result the agent still sends replaces that.",
+    "olderAgent": "An agent without this feature (before this release) finishes the whole installation and reports it.",
+    "agentStops": "The agent stops before its next update and reports the run cancelled.",
+    "reason": "Reason (optional, in the audit log)",
+    "reasonPlaceholder": "e.g. wrong deployment ring",
+    "confirm": "Cancel run",
+    "cancelled": "{node}: run cancelled",
+    "requested": "{node}: cancel requested",
+    "failed": "{node}: the run was not cancelled",
+    "requestedBy": "Cancel requested by {by} ({time}) - the agent stops before its next update",
+    "requestedByBecause": "Cancel requested by {by} ({time}): {reason} - the agent stops before its next update",
+    "jobRequested": "Running installations - cancel requested: {count}"
+  },
   "jobDetail": {
     "showRaw": "Show raw",
     "hideRaw": "Hide raw",
@@ -4741,7 +4763,8 @@
       "replaced": "Replaced by a newer update",
       "not_offered": "No longer offered by Windows Update",
       "postponed": "Postponed until after the restart",
-      "not_started": "Not started"
+      "not_started": "Not started",
+      "cancelled": "Not installed: the job was cancelled"
     }
   },
   "updateClient": {

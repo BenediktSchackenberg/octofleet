@@ -351,6 +351,7 @@
         "postponed": "{list} auf nach dem Neustart verschoben",
         "notStarted": "{list} nicht gestartet (Windows hat die Installation davor abgebrochen; erneut installieren)",
         "notStartedAfter": "{list} nicht gestartet (Windows hat die Installation nach dem Fehler von {kb} abgebrochen; erneut installieren)",
+        "cancelledList": "{list} nicht installiert: der Auftrag wurde vor ihnen abgebrochen",
         "failedReason": "{kb} fehlgeschlagen: {hint}",
         "code": {
           "cancelled": "die Installation wurde abgebrochen (ein Installer lief nicht, z. B. SQL-Server-Setup bei ausstehendem Neustart)",
@@ -2963,6 +2964,27 @@
       "scanned": "Zustände, keine Aufgaben: Sie verschwinden, wenn die Nodes behoben sind. Schwachstellen aus dem Scan vom {time}."
     }
   },
+  "cancelRun": {
+    "deploymentConfirm": "Diese Bereitstellung abbrechen? Nicht begonnene Installationen werden abgebrochen und nie mehr ausgegeben; laufende Installationen halten vor ihrem nächsten Update an (Windows Update wird nie unterbrochen; ein älterer Agent beendet seine Installation).",
+    "deploymentDone": "Bereitstellung abgebrochen: {cancelled} Läufe abgebrochen, {requested} laufende Installationen - Abbruch angefordert",
+    "deploymentOlder": "{count} der laufenden Installationen laufen auf Agents ohne diese Funktion: Sie beenden ihre Installation.",
+    "button": "Abbrechen",
+    "title": "Lauf auf {node} abbrechen?",
+    "bodyNotStarted": "Der Lauf hat auf dem Knoten noch nicht begonnen: Er wird abgebrochen und danach nie mehr ausgegeben.",
+    "bodyRunning": "Die Installation läuft auf dem Knoten. Ihr Abbruch wird angefordert: Der Agent beendet den Windows-Update-Schritt, in dem er ist (Windows Update wird nie unterbrochen), installiert kein weiteres Update dieses Auftrags und meldet den Lauf als abgebrochen, mit dem, was er installiert hat.",
+    "bodyRunningScript": "Das Skript läuft bereits auf dem Knoten. Der Server kann es nicht stoppen: Der Lauf wird als abgebrochen markiert; ein Ergebnis, das der Agent noch sendet, ersetzt das.",
+    "olderAgent": "Ein Agent ohne diese Funktion (vor diesem Release) beendet die ganze Installation und meldet sie.",
+    "agentStops": "Der Agent hält vor seinem nächsten Update an und meldet den Lauf als abgebrochen.",
+    "reason": "Grund (optional, im Audit-Log)",
+    "reasonPlaceholder": "z. B. falscher Bereitstellungsring",
+    "confirm": "Lauf abbrechen",
+    "cancelled": "{node}: Lauf abgebrochen",
+    "requested": "{node}: Abbruch angefordert",
+    "failed": "{node}: Der Lauf wurde nicht abgebrochen",
+    "requestedBy": "Abbruch angefordert von {by} ({time}) - der Agent hält vor seinem nächsten Update an",
+    "requestedByBecause": "Abbruch angefordert von {by} ({time}): {reason} - der Agent hält vor seinem nächsten Update an",
+    "jobRequested": "Laufende Installationen - Abbruch angefordert: {count}"
+  },
   "jobDetail": {
     "showRaw": "Rohdaten anzeigen",
     "hideRaw": "Rohdaten ausblenden",
@@ -4741,7 +4763,8 @@
       "replaced": "Durch ein neueres Update ersetzt",
       "not_offered": "Von Windows Update nicht mehr angeboten",
       "postponed": "Auf nach dem Neustart verschoben",
-      "not_started": "Nicht gestartet"
+      "not_started": "Nicht gestartet",
+      "cancelled": "Nicht installiert: der Auftrag wurde abgebrochen"
     }
   },
   "updateClient": {

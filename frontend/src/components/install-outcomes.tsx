@@ -13,7 +13,7 @@ import { UPDATE_COLS, historyUpdateType, isKblessKey } from "@/lib/update-tables
 export interface InstallOutcome {
   kb_id: string;
   /** postponed: the Microsoft Update part of a job with both lists waited for a restart */
-  outcome: "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed" | "not_started";
+  outcome: "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed" | "not_started" | "cancelled";
   replaced_by: string | null;
   installed_at: string | null;
   hresult: string | null;
@@ -104,7 +104,7 @@ export function InstallOutcomes({ nodeId, refreshKey = 0 }: { nodeId: string; re
                     {code.code}
                   </span>
                 )}
-                {(o.outcome === "failed" || o.outcome === "not_started" || o.outcome === "postponed") && reason && (
+                {(o.outcome === "failed" || o.outcome === "not_started" || o.outcome === "postponed" || o.outcome === "cancelled") && reason && (
                   <span className="block truncate text-xs text-muted-foreground" data-testid="outcome-hint">{reason}</span>
                 )}
                 {o.source === "microsoft_update" && (

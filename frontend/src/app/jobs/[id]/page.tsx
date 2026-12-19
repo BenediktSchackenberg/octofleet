@@ -24,6 +24,7 @@ import {
 } from "@/components/cluster-install-wait";
 import { JobStateText, JobTarget, formatDuration, useJobTypeLabel } from "@/components/job-ui";
 import { WaitsBehindLine, type WaitsBehind } from "@/components/job-waits-behind";
+import { CancelRunButton } from "@/components/cancel-run";
 
 /** A job's page (docs/UI-STYLE.md; the node page is the reference): the job's name, state and facts in
  *  the header with its actions; *Details* with the command; *Runs* - one row per node, by state, one page
@@ -51,7 +52,14 @@ interface Run {
   forced: InstallForced | null;
   /** not started: the job its node's agent runs now (the agent runs one job at a time) */
   waitsBehind: WaitsBehind | null;
+  /** who asked to cancel it, when, why (a running installation: the agent stops before its next update) */
+  cancelRequestedAt: string | null;
+  cancelRequestedBy: string | null;
+  cancelReason: string | null;
 }
+
+/** Job types that install: a running run's cancel is requested, the agent stops between Windows Update steps */
+const INSTALL_TYPES = ["patch_install", "install_package", "uninstall_package", "update_package"];
 
 type RunCounts = Record<"total" | "failed" | "running" | "pending" | "success" | "cancelled", number>;
 
@@ -132,6 +140,9 @@ function toJob(data: Record<string, any>): JobDetail {
     waiting: i.status === "pending" && i.waiting_reason === CLUSTER_WAIT_REASON ? i.waiting_detail ?? null : null,
     forced: forcedOf(i),
     waitsBehind: i.waits_behind ?? null,
+    cancelRequestedAt: i.cancel_requested_at ?? null,
+    cancelRequestedBy: i.cancel_requested_by ?? null,
+    cancelReason: i.cancel_reason ?? null,
   }));
   return {
     id: String(data.id),
@@ -335,8 +346,13 @@ export default function JobDetailPage() {
     if (!confirm(cancel ? t("jobsPage.detail.confirmCancel") : t("jobsPage.detail.confirmDelete"))) return;
     setBusy("delete");
     try {
-      const result = await apiClient.delete<{ status: string; instancesCancelled?: number; cancelledAtAgent?: number }>(`/jobs/${jobId}`);
-      if (result?.status === "cancelled") {
+      const result = await apiClient.delete<{ status: string; instancesCancelled?: number; cancelledAtAgent?: number;
+        cancelRequested?: number }>(`/jobs/${jobId}`);
+      // running installations: their cancel is requested - the agent stops before its next update
+      if ((result?.cancelRequested ?? 0) > 0) {
+        toast.info(t("cancelRun.jobRequested", { count: result?.cancelRequested ?? 0 }), { description: t("cancelRun.olderAgent"), duration: 10000 });
+      }
+      if (result?.status === "cancelled" && (result.instancesCancelled ?? 0) > 0) {
         const count = result.instancesCancelled ?? 0;
         const agent = result.cancelledAtAgent ?? 0;
         // a run the agent already has (fetched or started) is only marked: it may still run, and its result then
@@ -500,6 +516,12 @@ export default function JobDetailPage() {
                               {!run.waiting && run.waitsBehind && (
                                 <div className="mt-0.5 pl-5"><WaitsBehindLine behind={run.waitsBehind} node={run.hostname || run.nodeId} /></div>
                               )}
+                              {run.status === "running" && run.cancelRequestedAt && (
+                                <p className="mt-0.5 pl-5 text-xs text-amber-600 dark:text-amber-400" data-testid="run-cancel-requested">
+                                  {t(run.cancelReason ? "cancelRun.requestedByBecause" : "cancelRun.requestedBy",
+                                    { by: run.cancelRequestedBy ?? "-", reason: run.cancelReason ?? "", time: formatDateTime(run.cancelRequestedAt) })}
+                                </p>
+                              )}
                             </TableCell>
                             <TableCell><JobStateText state={run.status} /></TableCell>
                             <TableCell className={run.exitCode === null ? "text-muted-foreground" : run.exitCode === 0 ? "" : "text-red-500"}
@@ -515,6 +537,10 @@ export default function JobDetailPage() {
                                   onClick={(e) => { e.stopPropagation(); retryRun(run.id); }}>
                                   <RotateCcw aria-hidden="true" />{t("jobsPage.detail.retry")}
                                 </Button>
+                              )}
+                              {canCancel && ["pending", "queued", "running"].includes(run.status) && !run.cancelRequestedAt && (
+                                <CancelRunButton jobId={job.id} runId={run.id} node={run.hostname || run.nodeId} status={run.status}
+                                  installs={INSTALL_TYPES.includes(job.commandType)} onDone={fetchJob} />
                               )}
                             </TableCell>
                           </TableRow>

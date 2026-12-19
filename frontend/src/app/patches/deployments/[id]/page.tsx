@@ -1,4 +1,5 @@
 'use client';
+import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect } from 'react';
@@ -44,8 +45,15 @@ export default function DeploymentDetailPage() {
   useEffect(() => { fetchData(); const iv = setInterval(fetchData, 10000); return () => clearInterval(iv); }, [id]);
 
   const doAction = async (action: string) => {
-    const token = getToken();
-    await apiClient.post(`/patches/deployments/${id}/${action}`, {}, { showErrorToast: false });
+    // cancel: runs not started are cancelled, running installations stop before their next update (C8-17)
+    if (action === 'cancel' && !confirm(t("cancelRun.deploymentConfirm"))) return;
+    const res = await apiClient.post<{ instancesCancelled?: number; cancelRequested?: number; agentsWithoutCancel?: number }>(
+      `/patches/deployments/${id}/${action}`, {}, { showErrorToast: false });
+    if (action === 'cancel' && res) {
+      toast.success(t("cancelRun.deploymentDone", { cancelled: res.instancesCancelled ?? 0, requested: res.cancelRequested ?? 0 }),
+        { description: (res.agentsWithoutCancel ?? 0) > 0 ? t("cancelRun.deploymentOlder", { count: res.agentsWithoutCancel ?? 0 }) : undefined,
+          duration: 10000 });
+    }
     fetchData();
   };
 

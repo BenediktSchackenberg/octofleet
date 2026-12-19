@@ -351,6 +351,7 @@
         "postponed": "{list} pospuesta(s) hasta después del reinicio",
         "notStarted": "{list} no iniciadas (Windows detuvo la instalación antes; instale de nuevo)",
         "notStartedAfter": "{list} no iniciadas (Windows detuvo la instalación tras el fallo de {kb}; instale de nuevo)",
+        "cancelledList": "{list} no instaladas: el trabajo se canceló antes",
         "failedReason": "{kb} falló: {hint}",
         "code": {
           "cancelled": "la instalación se canceló (un instalador no se ejecutó, p. ej. SQL Server con un reinicio pendiente)",
@@ -2963,6 +2964,27 @@
       "scanned": "Estados, no tareas: desaparecen cuando se corrigen los nodos. Vulnerabilidades del análisis del {time}."
     }
   },
+  "cancelRun": {
+    "deploymentConfirm": "¿Cancelar esta implementación? Las instalaciones no iniciadas se cancelan y nunca se entregan; las instalaciones en curso se detienen antes de su siguiente actualización (Windows Update nunca se interrumpe; un agente anterior termina su instalación).",
+    "deploymentDone": "Implementación cancelada: {cancelled} ejecuciones canceladas, {requested} instalaciones en curso - cancelación solicitada",
+    "deploymentOlder": "{count} de las instalaciones en curso están en agentes sin esta función: terminan su instalación.",
+    "button": "Cancelar",
+    "title": "¿Cancelar la ejecución en {node}?",
+    "bodyNotStarted": "La ejecución aún no ha empezado en el nodo: se cancela y nunca se entrega después.",
+    "bodyRunning": "La instalación se está ejecutando en el nodo. Se solicita su cancelación: el agente termina el paso de Windows Update en el que está (Windows Update nunca se interrumpe), no instala ninguna otra actualización de este trabajo e informa la ejecución como cancelada, con lo que instaló.",
+    "bodyRunningScript": "El script ya se está ejecutando en el nodo. El servidor no puede detenerlo: la ejecución se marca como cancelada; un resultado que el agente aún envíe lo reemplaza.",
+    "olderAgent": "Un agente sin esta función (anterior a esta versión) termina toda la instalación y la informa.",
+    "agentStops": "El agente se detiene antes de su siguiente actualización e informa la ejecución como cancelada.",
+    "reason": "Motivo (opcional, en el registro de auditoría)",
+    "reasonPlaceholder": "p. ej. anillo de implementación incorrecto",
+    "confirm": "Cancelar ejecución",
+    "cancelled": "{node}: ejecución cancelada",
+    "requested": "{node}: cancelación solicitada",
+    "failed": "{node}: la ejecución no se canceló",
+    "requestedBy": "Cancelación solicitada por {by} ({time}) - el agente se detiene antes de su siguiente actualización",
+    "requestedByBecause": "Cancelación solicitada por {by} ({time}): {reason} - el agente se detiene antes de su siguiente actualización",
+    "jobRequested": "Instalaciones en curso - cancelación solicitada: {count}"
+  },
   "jobDetail": {
     "showRaw": "Mostrar sin formato",
     "hideRaw": "Ocultar sin formato",
@@ -4741,7 +4763,8 @@
       "replaced": "Reemplazada por una actualización más reciente",
       "not_offered": "Windows Update ya no la ofrece",
       "postponed": "Pospuesta hasta después del reinicio",
-      "not_started": "No iniciada"
+      "not_started": "No iniciada",
+      "cancelled": "No instalada: el trabajo se canceló"
     }
   },
   "updateClient": {
