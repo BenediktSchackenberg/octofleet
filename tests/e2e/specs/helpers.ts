@@ -113,3 +113,18 @@ export function runAlone(name: string) {
     owner = null;
   });
 }
+
+// C8-14 (crun round 8): the gate holds every install of a cluster whose state is not known or not healthy, so a spec that
+// tests the maintenance window or "Install now" gives its fixture cluster a healthy read - every node Up and, with S2D,
+// storage healthy - in the shape the agents send (as tests/api/test_cluster_maintenance_window.py healthy_inventory)
+export function healthyClusterInventory(name: string, nodes: string[], s2d = true) {
+  const parts: Record<string, unknown> = {
+    nodes: { ok: true, items: nodes.map((n) => ({ name: n, state: 0, stateName: 'Up', drain: 0 })) },
+  };
+  if (s2d) {
+    parts.virtualDisks = { ok: true, items: [{ name: 'Volume1', health: 0, healthName: 'Healthy', operationalStatus: ['OK'], statusCodes: [2] }] };
+    parts.disks = { ok: true, items: nodes.map((n) => ({ name: n, total: 4, healthy: 4, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0, disks: [] })) };
+    parts.jobs = { ok: true, items: [] };
+  }
+  return { name, s2d, readAt: new Date().toISOString(), parts };
+}

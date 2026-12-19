@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, healthyClusterInventory } from './helpers';
 
 // An admin starts a cluster node's waiting install outside a maintenance window: "Install now" on the node page's
 // waiting line, the dialog names the node and its cluster (nodes, S2D) and says the node is not restarted, a reason is
@@ -13,7 +13,9 @@ test(`cluster node: an admin installs now, outside the maintenance window (${sch
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
     hostname, nodeId: hostname, system: {
       os: { name: 'Microsoft Windows Server 2025 Datacenter' },
-      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B', 'NODE-C'], s2d: true, error: null },
+      // healthy (C8-14): this spec is about the window, not the health hold
+      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B', 'NODE-C'], s2d: true, error: null,
+                 inventory: healthyClusterInventory(cluster, ['NODE-A', 'NODE-B', 'NODE-C']) },
     } } })).ok()).toBeTruthy();
   const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json();
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {

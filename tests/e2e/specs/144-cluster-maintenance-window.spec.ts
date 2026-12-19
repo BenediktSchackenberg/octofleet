@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, healthyClusterInventory } from './helpers';
 
 // Installs on a failover cluster node happen only in a maintenance window that applies to it: without one the node page
 // says so under the cluster line with the link to add a window, and the job's run and the node's job list show why it
@@ -13,7 +13,9 @@ test(`cluster node: an install waits for a maintenance window, the node page and
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
     hostname, nodeId: hostname, system: {
       os: { name: 'Microsoft Windows Server 2025 Datacenter' },
-      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B'], s2d: true, error: null },
+      // healthy (C8-14): this spec is about the window, not the health hold
+      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B'], s2d: true, error: null,
+                 inventory: healthyClusterInventory(cluster, ['NODE-A', 'NODE-B']) },
     } } })).ok()).toBeTruthy();
   const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json();
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
