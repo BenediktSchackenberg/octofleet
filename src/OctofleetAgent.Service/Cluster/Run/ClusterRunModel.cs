@@ -1,3 +1,6 @@
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
 namespace OctofleetAgent.Service.Cluster.Run;
 
 /// <summary>
@@ -45,12 +48,54 @@ public static class RunDecisions
 
 /// <summary>One check: what it reads (class/property or cmdlet), the value it read, what it expects, the verdict.
 /// Ok null: shown for information, not a condition (e.g. "would be checked after the drain").</summary>
-public sealed record RunCheck(string Id, string Label, string Reads, string Value, string Expected, bool? Ok);
+/// <param name="T">C7-1: the coded texts by field (label, reads, value, expected) for the UI's languages (RunText.cs);
+/// null when none is coded</param>
+public sealed record RunCheck(string Id, string Label, string Reads, string Value, string Expected, bool? Ok, JsonObject? T = null)
+{
+    /// <summary>A check whose texts are coded where they are made (a plain string: a name or value, shown as it is)</summary>
+    public static RunCheck Of(string id, Tx label, Tx reads, Tx value, Tx expected, bool? ok) =>
+        new(id, label.En, reads.En, value.En, expected.En, ok,
+            Tx.Texts(("label", label), ("reads", reads), ("value", value), ("expected", expected)));
+
+    /// <summary>One field as a text (its English and its code): label, reads, value or expected</summary>
+    public Tx Text(string field) => Tx.From(field switch
+    {
+        "label" => Label, "reads" => Reads, "value" => Value, "expected" => Expected,
+        _ => throw new ArgumentException(field),
+    }, T?[field]);
+}
 
 /// <summary>One step of one node: the action a real run would take (in words and as the PowerShell command an admin would
 /// type), the checks with their values, the decision and its reason</summary>
+/// <param name="T">C7-1: the coded texts (action, reason, details - one per detail line, a value as a string) for the
+/// UI's languages; null when none is coded. Change Action, Reason and Details only with WithAction/WithReason/WithDetails:
+/// they keep the codes in step with the English.</param>
 public sealed record RunStepReport(string Step, string Action, string? Command, List<RunCheck> Checks, string Decision,
-    string Reason, List<string>? Details = null);
+    string Reason, List<string>? Details = null, JsonObject? T = null)
+{
+    public static RunStepReport Of(string step, Tx action, string? command, List<RunCheck> checks, string decision, Tx reason,
+        List<Tx>? details = null) =>
+        new RunStepReport(step, action.En, command, checks, decision, reason.En, details?.Select(d => d.En).ToList())
+            .Coded(action, reason, details);
+
+    [JsonIgnore] public Tx ActionText => Tx.From(Action, T?["action"]);
+    [JsonIgnore] public Tx ReasonText => Tx.From(Reason, T?["reason"]);
+
+    public List<Tx>? DetailTexts() => Details?.Select((d, i) => Tx.From(d, T?["details"] is JsonArray a && i < a.Count ? a[i] : null)).ToList();
+
+    public RunStepReport WithAction(Tx action) => (this with { Action = action.En }).Coded(action, ReasonText, DetailTexts());
+    public RunStepReport WithReason(Tx reason) => (this with { Reason = reason.En }).Coded(ActionText, reason, DetailTexts());
+    public RunStepReport WithDetails(List<Tx>? details) =>
+        (this with { Details = details?.Select(d => d.En).ToList() }).Coded(ActionText, ReasonText, details);
+
+    private RunStepReport Coded(Tx action, Tx reason, List<Tx>? details)
+    {
+        var t = Tx.Texts(("action", action), ("reason", reason)) ?? new JsonObject();
+        if (Tx.List(details) is { } list)
+            t["details"] = list;
+        return this with { T = t.Count == 0 ? null : t };
+    }
+}
 
 /// <summary>A node's answer to a pretend job: per step what a real run WOULD do, with the evidence</summary>
 public sealed class NodeRunReport
@@ -67,6 +112,30 @@ public sealed class NodeRunReport
     /// <summary>The first step that would stop, null: every step would run</summary>
     public string? StopStep { get; set; }
     public string? StopReason { get; set; }
+    /// <summary>C7-1: the coded texts of the report (stopReason) for the UI's languages; null when none is coded</summary>
+    public JsonObject? T { get; set; }
+
+    /// <summary>The run stops at this step: its English reason and its code (T.stopReason)</summary>
+    public void SetStop(string step, Tx reason)
+    {
+        StopStep = step;
+        StopReason = reason.En;
+        if (reason.Node != null)
+            (T ??= new JsonObject())["stopReason"] = reason.Node.DeepClone();
+        else
+            T?.Remove("stopReason");
+    }
+
+    /// <summary>The job could not be evaluated: its English error and its code (T.error)</summary>
+    public void SetError(Tx error)
+    {
+        Error = error.En;
+        if (error.Node != null)
+            (T ??= new JsonObject())["error"] = error.Node.DeepClone();
+    }
+
+    public Tx StopReasonText() => Tx.From(StopReason ?? "", T?["stopReason"]);
+
     public List<RunStepReport> Steps { get; set; } = new();
     /// <summary>The cost of the read-only checks: the cluster read (WMI) per part, all in all, and the agent's CPU time</summary>
     public long ReadMs { get; set; }

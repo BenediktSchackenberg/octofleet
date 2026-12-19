@@ -356,7 +356,7 @@ def test_capacity_n_minus_one_and_the_drain_stop():
     push(a, cid, "x", "2026-12-17T09:10:00Z", parts, local_values=local(96))
     fits = {f["node"]: f for f in plan(cid).json()["capacity"]}
     assert fits[b]["ok"] is True and fits[b]["value"].startswith(f"{b}: fits on the others - {a} keeps 48.0 GB free, {c} keeps "
-                                                                 "20.0 GB free after taking these VMs (1 running VM role(s), 48.0 GB"), fits[b]
+                                                                 "20.0 GB free after taking these VMs (1 running VM role, 48.0 GB"), fits[b]
     assert fits[b]["moves"] == [{"vm": "VMBIG", "mb": 48 * 1024, "to": a, "clustered": True, "estimated": False}]
 
 
@@ -496,7 +496,7 @@ def test_the_order_rule_and_an_admins_fixed_order():
         push(n, cid, f"ORCLU-{tag}", "2026-12-17T09:00:00Z", parts, local_values=v)
     p = plan(cid).json()
     assert [n["name"] for n in p["order"]] == [c, b, a], p["order"]
-    assert p["order"][0]["reason"] == "1 running VM(s) (4.0 GB) and no other role to move; the least to move first"
+    assert p["order"][0]["reason"] == "1 running VM (4.0 GB) and no other role to move; the least to move first"
     assert "owns the cluster's core group (Cluster Group): last" in p["order"][2]["reason"]
     url = f"{API_URL}/api/v1/clusters/{cid}/run-order"
     # a viewer may not set it; it must name exactly the cluster's nodes
@@ -629,3 +629,44 @@ def test_a_cluster_without_hyper_v_names_no_vm_anywhere():
     # C6-3: the untouched node's moves only under "If this node were touched"
     drain = next(s for s in detail["nodes"][0]["steps"] if s["step"] == "drain")
     assert drain["details"] is None and drain["checks"] is None and drain["ifTouched"]["details"][0].startswith("role FS-DATA")
+
+
+def codes(node) -> set:
+    """Every code in a run text node (C7-1)"""
+    if isinstance(node, dict):
+        return ({node["c"]} if "c" in node else set()) | {c for v in (node.get("a") or {}).values() for c in codes(v)} \
+            | {c for v in node.get("i") or [] for c in codes(v)}
+    return set()
+
+
+def test_c7_1_the_run_texts_are_stored_and_served_with_their_codes():
+    """The run's reason, the plan's reasons, a would-stop and the drain the server stopped, the server's capacity check
+    and every event of the timeline: each comes with its code (the run page renders it in the reader's language)"""
+    cid, (a, b, c), _, _ = s2d_cluster([local(40), local(64, [("VMBIG", 48)]), local(20)], [("VMBIG", 1, [1, 0])])
+    p = plan(cid).json()
+    assert all(n["t"]["reason"]["c"] in ("plan.reason_least", "plan.reason_core") for n in p["order"]), p["order"]
+    fit_b = next(f for f in p["capacity"] if f["node"] == b)
+    assert fit_b["t"]["value"]["c"] == "cap.node" and codes(fit_b["t"]["value"]) >= {"cap.misfit", "cap.keeps", "cap.counted"}
+    run_id = start(cid, ADMIN).json()["id"]
+    d = finish_run(run_id, [n["name"] for n in run(run_id)["plan"]])
+    assert d["outcome"] == "would_stop" and d["t"]["reason"]["c"] == "finish.would_stop", d.get("t")
+    assert "step.drain" in codes(d["t"]["reason"])
+    assert all(n["t"]["reason"]["c"].startswith("plan.reason_") for n in d["plan"]), d["plan"]
+    stop = next(w for w in d["wouldStop"] if w["node"] == b)
+    assert stop["t"]["reason"]["c"] == "cap.not_fit", stop
+    node_b = next(n for n in d["nodes"] if n["name"] == b)
+    drain = next(s for s in node_b["steps"] if s["step"] == "drain")
+    assert drain["t"]["reason"]["c"] == "cap.not_fit" and drain["checks"][-1]["t"]["label"]["c"] == "check.capacity.label"
+    assert node_b["report"]["t"]["message"]["c"] == "event.report"
+    r = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/timeline?limit=100", headers=ADMIN, timeout=10)
+    assert r.status_code == 200, r.text
+    events = r.json()["events"]
+    by_kind = {e["kind"]: e for e in events}
+    assert by_kind["start"]["t"]["message"]["c"] == "event.start"
+    assert by_kind["dispatch"]["t"]["message"]["c"] == "event.dispatch"
+    assert by_kind["finish"]["t"]["message"] == d["t"]["reason"]
+    # the agent's own steps of this fake report carry no codes (an agent of round 6): English only, never a guessed code
+    precheck = next(s for s in node_b["steps"] if s["step"] == "precheck")
+    assert "action" not in (precheck.get("t") or {})
+    # the English stays the stored text (old pages, the API, the text export)
+    assert d["reason"].startswith("a real run would stop at ") and stop["reason"].startswith("the VMs do not fit: ")

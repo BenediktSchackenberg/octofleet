@@ -10,6 +10,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterMembership.cs" Link="ClusterMembership.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterInventory.cs" Link="ClusterInventory.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/NodeLocal.cs" Link="NodeLocal.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Cluster/Run/RunText.cs" Link="Run/RunText.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Cluster/ClusterDetailSwitch.cs" Link="ClusterDetailSwitch.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/RestartReason.cs" Link="RestartReason.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Notifications/RestartComment.cs" Link="RestartComment.cs" />

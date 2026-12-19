@@ -44,7 +44,7 @@ class OrderTests(unittest.TestCase):
         self.assertEqual([n["name"] for n in order], ["S2N3", "S2N2", "S2N1"])
         self.assertEqual([n["position"] for n in order], [1, 2, 3])
         self.assertEqual(order[0]["reason"], "no running VM and no other role to move; the least to move first")
-        self.assertEqual(order[1]["reason"], "2 running VM(s) and no other role to move; the least to move first")
+        self.assertEqual(order[1]["reason"], "2 running VMs and no other role to move; the least to move first")
         self.assertIn("owns the cluster's core group (Cluster Group): last, so that group moves once", order[2]["reason"])
 
     def test_fewest_running_vms_then_their_memory_then_by_name(self):
@@ -125,6 +125,12 @@ class RefusalTests(unittest.TestCase):
         refusal = cluster_run.refusals({"s2d": True}, parts, members(["S2N1", "S2N2", "S2N3"]),
                                        cluster_run.plan_order(parts), "pretend")[0]
         self.assertEqual(refusal["message"], "node S2N1 is Paused: reported, not touched")
+        # C7-2: one disk, several disks
+        for count, text in ((1, "1 disk of S2N1 is in storage maintenance"), (6, "6 disks of S2N1 are in storage maintenance")):
+            p = {**parts, "disks": part([{"name": "S2N1", "total": 6, "maintenance": count}])}
+            found = [r for r in cluster_run.refusals({"s2d": True}, p, members(["S2N1", "S2N2", "S2N3"]), cluster_run.plan_order(p), "pretend")
+                     if r["code"] == "disks_in_maintenance"]
+            self.assertEqual(found[0]["message"], f"{text}: reported, not touched")
 
     def test_unread_disks_refuse_only_with_s2d(self):
         parts = {**S2D_PARTS, "disks": {"ok": False}}
@@ -273,7 +279,7 @@ class CapacityTests(unittest.TestCase):
         moves = {m["vm"]: m["to"] for m in fits["S2N2"]["moves"]}
         self.assertEqual(moves, {"VM1": "S2N3", "VM2": "S2N1"})  # each to its next preferred owner
         self.assertEqual(fits["S2N2"]["value"], "S2N2: fits on the others - S2N1 keeps 56.0 GB free, S2N3 keeps 16.0 GB free after "
-                         "taking these VMs (2 running VM role(s), 24.0 GB; memory counted per VM: the larger of assigned now and "
+                         "taking these VMs (2 running VM roles, 24.0 GB; memory counted per VM: the larger of assigned now and "
                          "startup memory)")
         self.assertEqual(fits["S2N2"]["keeps"], [{"node": "S2N1", "freeMb": 56 * GB}, {"node": "S2N3", "freeMb": 16 * GB}])
 
@@ -940,7 +946,7 @@ class RoundSixTests(unittest.TestCase):
                                                               "checks": [{"id": "csv_owner"}]}}}
         row["events"] = json.dumps(events)
         text = cluster_run.as_text(cluster_run.detail_view(row))
-        self.assertIn("  [Drain] skip - skipped - not touched\n      nothing moves: the node is not touched (3 line(s) of what it "
+        self.assertIn("  [Drain] skip - skipped - not touched\n      nothing moves: the node is not touched (3 lines of what it "
                       "would do if it were touched: collapsed on the run page)", text)
         self.assertNotIn("goes down", text)
         self.assertNotIn("VM1 ->", text)

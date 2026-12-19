@@ -15,8 +15,11 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RelatedClusters, runStateText } from "@/components/cluster-runs";
 import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type TimelineEvent } from "@/lib/cluster-runs";
+import { fieldText, listText, runText, type RunTextLocale, type RunTextNode } from "@/lib/run-text";
+import { runAsText } from "@/lib/run-copy-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
+type L = RunTextLocale;
 const PAGE = 100;
 const ACTIVE_POLL_MS = 5000;
 
@@ -24,7 +27,7 @@ const ACTIVE_POLL_MS = 5000;
  *  every node's steps with each check, the value read and the decision, the timeline, the text to compare with one's
  *  own scripts and the diagnostics download. A pretend run changed nothing: the page says so. */
 export default function ClusterRunPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { hasPermission } = useAuth();
   const { id, runId } = useParams<{ id: string; runId: string }>();
   const [run, setRun] = useState<ClusterRunDetail | null>(null);
@@ -49,11 +52,11 @@ export default function ClusterRunPage() {
     return () => clearInterval(timer);
   }, [active]);
 
+  // C7-1: the text in the reader's language, from the run as loaded (the server's /text stays English, for scripts)
   const copyText = async () => {
-    const res = await fetch(`${API_BASE}/cluster-runs/${runId}/text`, { headers: getAuthHeader() });
-    if (!res.ok) { toast.error(t("clusterRuns.copyFailed")); return; }
+    if (!run) return;
     try {
-      await navigator.clipboard.writeText(await res.text());
+      await navigator.clipboard.writeText(runAsText(t, locale, run));
       toast.success(t("clusterRuns.copied"));
     } catch {
       toast.error(t("clusterRuns.copyFailed"));
@@ -121,7 +124,7 @@ export default function ClusterRunPage() {
           <p className="text-sm" data-testid="cluster-run-reason">
             {active
               ? (current ? t("clusterRuns.atNode", { node: current, position: run.position ?? 0, count: run.plan.length }) : t("clusterRuns.state.running"))
-              : run.wouldStop.length > 0 ? null : <StateText tone={outcomeTone(run.outcome)}>{run.reason ?? "-"}</StateText>}
+              : run.wouldStop.length > 0 ? null : <StateText tone={outcomeTone(run.outcome)}>{run.reason ? fieldText(locale, run, "reason") : "-"}</StateText>}
           </p>
           {run.stopRequestedAt && (
             <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">
@@ -132,7 +135,7 @@ export default function ClusterRunPage() {
           {run.wouldStop.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="cluster-run-would-stop">
               {run.wouldStop.map((w) => (
-                <li key={`${w.node}-${w.step}`}>{t("clusterRuns.wouldStopAt", { node: w.node, step: t(`clusterRuns.step.${w.step}`), reason: w.reason ?? "-" })}</li>
+                <li key={`${w.node}-${w.step}`}>{t("clusterRuns.wouldStopAt", { node: w.node, step: t(`clusterRuns.step.${w.step}`), reason: w.reason ? fieldText(locale, w, "reason") : "-" })}</li>
               ))}
             </ul>
           )}
@@ -151,7 +154,7 @@ export default function ClusterRunPage() {
                 <TableRow key={n.position}>
                   <TableCell>{n.position}</TableCell>
                   <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{n.reason}</TableCell>
+                  <TableCell className="text-muted-foreground">{fieldText(locale, n, "reason")}</TableCell>
                   <TableCell>{n.report
                     ? <StateText tone={outcomeTone(n.report.result)}>{t(`clusterRuns.outcome.${n.report.result}`)}</StateText>
                     : <span className="text-muted-foreground">{t("clusterRuns.notEvaluated")}</span>}</TableCell>
@@ -161,12 +164,19 @@ export default function ClusterRunPage() {
           </Table>
         </Section>
 
-        {run.nodes.filter((n) => n.report || n.steps.length > 0).map((n) => <NodeSteps key={n.position} t={t} node={n} count={run.plan.length} />)}
+        {run.nodes.filter((n) => n.report || n.steps.length > 0).map((n) => <NodeSteps key={n.position} t={t} lang={locale} node={n} count={run.plan.length} />)}
 
-        <Timeline t={t} runId={runId} total={run.eventCount} tick={tick} />
+        <Timeline t={t} lang={locale} runId={runId} total={run.eventCount} tick={tick} />
       </div>
     </div>
   );
+}
+
+/** An event's result in words (an unknown value as it is) */
+function eventResult(t: T, result: string): string {
+  const key = `clusterRuns.eventResult.${result}`;
+  const text = t(key);
+  return text === key ? result : text;
 }
 
 const DECISION_TONE: Record<string, "good" | "bad" | "warn" | undefined> = {
@@ -174,7 +184,7 @@ const DECISION_TONE: Record<string, "good" | "bad" | "warn" | undefined> = {
 };
 
 /** One node: its report line (read time, agent CPU, agent version) and every step with its checks */
-function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
+function NodeSteps({ t, lang, node, count }: { t: T; lang: L; node: RunNode; count: number }) {
   const meta = node.report?.detail ?? {};
   return (
     <Section title={t("clusterRuns.nodeTitle", { node: node.name, position: node.position, count })} icon={Server} testId={`cluster-run-node-${node.position}`}>
@@ -233,21 +243,25 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
                     : <StateText tone={DECISION_TONE[s.decision ?? ""]}>{t(`clusterRuns.decisionName.${s.decision}`)}</StateText>}
                 </TableCell>
                 <TableCell className="align-top">
-                  {!s.untouched && <div className="whitespace-normal break-words">{s.action}</div>}
-                  {s.reason && !s.untouched && <div className="whitespace-normal break-words text-xs text-muted-foreground">{s.reason}</div>}
+                  {!s.untouched && <div className="whitespace-normal break-words">{fieldText(lang, s, "action")}</div>}
+                  {s.reason && !s.untouched && <div className="whitespace-normal break-words text-xs text-muted-foreground">{fieldText(lang, s, "reason")}</div>}
                   {s.command && <pre className="mt-1 whitespace-pre-wrap rounded bg-muted px-2 py-1 font-mono text-xs">{s.command}</pre>}
                   {(s.details ?? []).length > 0 && (
-                    <ul className="mt-1 list-disc whitespace-normal break-words pl-5 text-xs text-muted-foreground">{(s.details ?? []).map((d) => <li key={d}>{d}</li>)}</ul>
+                    <ul className="mt-1 list-disc whitespace-normal break-words pl-5 text-xs text-muted-foreground">
+                      {listText(lang, s.details, s.t?.details).map((d, i) => <li key={`${i}-${d}`}>{d}</li>)}
+                    </ul>
                   )}
-                  {(s.checks ?? []).length > 0 && <ChecksTable t={t} checks={s.checks ?? []} />}
+                  {(s.checks ?? []).length > 0 && <ChecksTable t={t} lang={lang} checks={s.checks ?? []} />}
                   {s.ifTouched && (
                     /* C6-3: an untouched node's skipped step - what it would move, only on request: nothing of it happens */
                     <details className="mt-1 text-xs" data-testid="cluster-run-if-touched">
                       <summary className="cursor-pointer">{t("clusterRuns.ifTouched")}</summary>
                       {(s.ifTouched.details ?? []).length > 0 && (
-                        <ul className="mt-1 list-disc whitespace-normal break-words pl-5">{(s.ifTouched.details ?? []).map((d) => <li key={d}>{d}</li>)}</ul>
+                        <ul className="mt-1 list-disc whitespace-normal break-words pl-5">
+                          {listText(lang, s.ifTouched.details, s.ifTouched.t?.details).map((d, i) => <li key={`${i}-${d}`}>{d}</li>)}
+                        </ul>
                       )}
-                      {(s.ifTouched.checks ?? []).length > 0 && <ChecksTable t={t} checks={s.ifTouched.checks ?? []} />}
+                      {(s.ifTouched.checks ?? []).length > 0 && <ChecksTable t={t} lang={lang} checks={s.ifTouched.checks ?? []} />}
                     </details>
                   )}
                 </TableCell>
@@ -261,20 +275,20 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
 }
 
 /** A step's checks: verdict, label, value, expected (what each reads in the row's tooltip) */
-function ChecksTable({ t, checks }: { t: T; checks: RunCheck[] }) {
+function ChecksTable({ t, lang, checks }: { t: T; lang: L; checks: RunCheck[] }) {
   return (
     <table className="mt-2 w-full table-fixed whitespace-normal text-xs" data-testid="cluster-run-checks">
       <tbody>
         {checks.map((c) => (
-          <tr key={c.id} className="border-t border-border align-top" title={`${c.reads}\n${t("clusterRuns.expected")}: ${c.expected}`}>
+          <tr key={c.id} className="border-t border-border align-top" title={`${fieldText(lang, c, "reads")}\n${t("clusterRuns.expected")}: ${fieldText(lang, c, "expected")}`}>
             <td className="w-16 py-1 pr-2">
               <StateText tone={c.ok === true ? "good" : c.ok === false ? "bad" : undefined}>
                 {c.ok === true ? t("clusterRuns.checkOk") : c.ok === false ? t("clusterRuns.checkFailed") : t("clusterRuns.checkInfo")}
               </StateText>
             </td>
-            <td className="w-1/4 py-1 pr-2 text-muted-foreground">{c.label}</td>
-            <td className="break-words py-1 pr-2 font-mono">{c.value}</td>
-            <td className="w-1/5 py-1 text-muted-foreground" data-testid="cluster-run-check-expected">{t("clusterRuns.expected")}: {c.expected}</td>
+            <td className="w-1/4 py-1 pr-2 text-muted-foreground">{fieldText(lang, c, "label")}</td>
+            <td className="break-words py-1 pr-2 font-mono">{fieldText(lang, c, "value")}</td>
+            <td className="w-1/5 py-1 text-muted-foreground" data-testid="cluster-run-check-expected">{t("clusterRuns.expected")}: {fieldText(lang, c, "expected")}</td>
           </tr>
         ))}
       </tbody>
@@ -283,7 +297,7 @@ function ChecksTable({ t, checks }: { t: T; checks: RunCheck[] }) {
 }
 
 /** The full timeline, oldest first, 100 per page (loaded when it is opened) */
-function Timeline({ t, runId, total, tick }: { t: T; runId: string; total: number; tick: number }) {
+function Timeline({ t, lang, runId, total, tick }: { t: T; lang: L; runId: string; total: number; tick: number }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [events, setEvents] = useState<TimelineEvent[] | null>(null);
@@ -315,8 +329,8 @@ function Timeline({ t, runId, total, tick }: { t: T; runId: string; total: numbe
                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(e.at)}</TableCell>
                     <TableCell>{e.node ?? "-"}</TableCell>
                     <TableCell>{e.step ? t(`clusterRuns.step.${e.step}`) : t(`clusterRuns.kind.${e.kind}`)}</TableCell>
-                    <TableCell><StateText tone={outcomeTone(e.result)}>{e.result ?? "-"}</StateText></TableCell>
-                    <TableCell className="max-w-xl whitespace-normal">{e.message ?? "-"}{e.by ? <span className="text-muted-foreground"> ({e.by})</span> : null}</TableCell>
+                    <TableCell><StateText tone={outcomeTone(e.result)}>{e.result ? eventResult(t, e.result) : "-"}</StateText></TableCell>
+                    <TableCell className="max-w-xl whitespace-normal">{e.message ? runText(lang, e.message, e.t?.message as RunTextNode | undefined) : "-"}{e.by ? <span className="text-muted-foreground"> ({e.by})</span> : null}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

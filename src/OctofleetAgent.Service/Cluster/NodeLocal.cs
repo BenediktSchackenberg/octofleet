@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
+using OctofleetAgent.Service.Cluster.Run;
 
 namespace OctofleetAgent.Service.Cluster;
 
@@ -12,6 +14,14 @@ namespace OctofleetAgent.Service.Cluster;
 /// </summary>
 public sealed class NodeLocalReport
 {
+    /// <summary>C7-1: the coded texts (autoUpdate, wuaSetting, restartReasons) for the UI's languages; null: none</summary>
+    public JsonObject? T { get; set; }
+
+    public Tx AutoUpdateText() => Tx.From(AutoUpdate ?? "", T?["autoUpdate"]);
+    public Tx WuaSettingTextOf() => Tx.From(WuaSetting ?? "", T?["wuaSetting"]);
+    public List<Tx> RestartReasonTexts() =>
+        RestartReasons.Select((r, i) => Tx.From(r, T?["restartReasons"] is JsonArray a && i < a.Count ? a[i] : null)).ToList();
+
     public string ReadAt { get; set; } = "";
     /// <summary>This node's memory in MB; null: not read (Error says why)</summary>
     public long? TotalMb { get; set; }
@@ -74,6 +84,16 @@ public sealed class PowerShellPolicy
 {
     public bool? Locked { get; set; }
     public string Reason { get; set; } = "not read";
+    /// <summary>C7-1: Reason coded for the UI's languages (RunText.cs); null: not coded</summary>
+    public JsonNode? ReasonT { get; set; }
+
+    public void SetReason(Tx reason)
+    {
+        Reason = reason.En;
+        ReasonT = reason.Node?.DeepClone();
+    }
+
+    public Tx ReasonText() => Tx.From(Reason, ReasonT);
     /// <summary>The values read: __PSLockdownPolicy, AppLocker script EnforcementMode, WDAC user-mode enforcement</summary>
     public string? LockdownPolicy { get; set; }
     public int? AppLockerScriptMode { get; set; }
@@ -204,40 +224,56 @@ public static class NodeLocal
             report.BuildNumber = int.TryParse(reg.CurrentBuildNumber, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : null;
             report.Ubr = reg.Ubr;
             report.Build = report.BuildNumber is { } bn ? (reg.Ubr is { } u ? string.Create(CultureInfo.InvariantCulture, $"{bn}.{u}") : bn.ToString(CultureInfo.InvariantCulture)) : null;
+            var reasons = new List<Tx>();
             if (reg.WuRebootRequired)
-                report.RestartReasons.Add("Windows Update: RebootRequired");
+                reasons.Add(Tx.Of("local.restart.wu", "Windows Update: RebootRequired"));
             if (reg.CbsRebootPending)
-                report.RestartReasons.Add("servicing (CBS): RebootPending");
+                reasons.Add(Tx.Of("local.restart.cbs", "servicing (CBS): RebootPending"));
             report.RestartPending = reg.WuRebootRequired || reg.CbsRebootPending;
             if (reg.PendingFileRename)
-                report.RestartReasons.Add("PendingFileRenameOperations set (not counted: drivers and virus scanners often leave it)");
+                reasons.Add(Tx.Of("local.restart.file_rename", "PendingFileRenameOperations set (not counted: drivers and virus scanners often leave it)"));
+            report.RestartReasons = reasons.Select(r => r.En).ToList();
             report.UpdateSource = reg.UseWuServer == 1 && !string.IsNullOrWhiteSpace(reg.WuServer) ? $"WSUS {reg.WuServer.Trim()}" : "Windows Update";
-            (report.AutoInstall, report.AutoUpdate) = AutoUpdatePolicy(reg);
+            var (autoInstall, autoUpdate) = AutoUpdatePolicyTx(reg);
+            (report.AutoInstall, report.AutoUpdate) = (autoInstall, autoUpdate.En);
             report.Exchange = reg.Exchange;
+            report.T = Tx.Texts(("autoUpdate", autoUpdate)) ?? new JsonObject();
+            if (Tx.List(reasons) is { } coded)
+                report.T["restartReasons"] = coded;
         }
         report.WuaNotificationLevel = input.WuaNotificationLevel;
-        report.WuaSetting = WuaSettingText(input.WuaNotificationLevel, input.WuaError);
+        var wua = WuaSettingTx(input.WuaNotificationLevel, input.WuaError);
+        report.WuaSetting = wua.En;
+        if (wua.Node != null)
+            (report.T ??= new JsonObject())["wuaSetting"] = wua.Node.DeepClone();
         return report;
     }
 
     /// <summary>Q4 (decided 2026-12-19): Windows Update's own setting in words - information only. It never makes a node
     /// "safe" for the staged mode: only the Group Policy decides (AutoUpdatePolicy), and without one it stays "not known".</summary>
-    public static string WuaSettingText(int? level, string? error)
+    public static string WuaSettingText(int? level, string? error) => WuaSettingTx(level, error).En;
+
+    public static Tx WuaSettingTx(int? level, string? error)
     {
-        var what = level switch
+        Tx what = level switch
         {
-            null => "not read" + (string.IsNullOrWhiteSpace(error) ? "" : $" ({error})"),
-            0 => "0 not configured",
-            1 => "1 disabled",
-            2 => "2 notify before download",
-            3 => "3 notify before install",
-            4 => "4 scheduled install",
-            { } v => $"{v.ToString(CultureInfo.InvariantCulture)} unknown value",
+            null => string.IsNullOrWhiteSpace(error) ? Tx.Of("local.wua.not_read", "not read")
+                : Tx.Of("local.wua.not_read_because", "not read ({error})", ("error", error)),
+            0 => Tx.Of("local.wua.0", "0 not configured"),
+            1 => Tx.Of("local.wua.1", "1 disabled"),
+            2 => Tx.Of("local.wua.2", "2 notify before download"),
+            3 => Tx.Of("local.wua.3", "3 notify before install"),
+            4 => Tx.Of("local.wua.4", "4 scheduled install"),
+            { } v => Tx.Of("local.wua.unknown", "{value} unknown value", ("value", v)),
         };
-        return $"Windows Update's own setting (NotificationLevel): {what} - information only, never read as safe";
+        return Tx.Of("local.wua.setting", "Windows Update's own setting (NotificationLevel): {what} - information only, never read as safe", ("what", what));
     }
 
-    private static readonly string[] Days = { "every day", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    private static readonly Tx[] Days =
+    {
+        Tx.Of("local.day.0", "every day"), Tx.Of("local.day.1", "Sunday"), Tx.Of("local.day.2", "Monday"), Tx.Of("local.day.3", "Tuesday"),
+        Tx.Of("local.day.4", "Wednesday"), Tx.Of("local.day.5", "Thursday"), Tx.Of("local.day.6", "Friday"), Tx.Of("local.day.7", "Saturday"),
+    };
 
     /// <summary>The Windows Update Group Policy (HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU) in words, and
     /// whether it installs by itself. AUOptions per Microsoft's documentation ("Configure Automatic Updates"): 2 notify for
@@ -248,44 +284,51 @@ public static class NodeLocal
     /// default applies (not a policy value, so it is not guessed: null). An unknown value is never "ok": null.</summary>
     public static (bool? AutoInstall, string Text) AutoUpdatePolicy(NodeRegistry reg)
     {
-        static string I(int v) => v.ToString(CultureInfo.InvariantCulture);
+        var (auto, text) = AutoUpdatePolicyTx(reg);
+        return (auto, text.En);
+    }
+
+    /// <summary>AutoUpdatePolicy with its text coded for the UI's languages (C7-1)</summary>
+    public static (bool? AutoInstall, Tx Text) AutoUpdatePolicyTx(NodeRegistry reg)
+    {
         if (reg.NoAutoUpdate == 1)
-            return (false, "NoAutoUpdate 1: automatic updates are off - Windows Update installs nothing by itself");
+            return (false, Tx.Of("local.au.off", "NoAutoUpdate 1: automatic updates are off - Windows Update installs nothing by itself"));
         if (reg.NoAutoUpdate is { } nau and not 0)
-            return (null, $"NoAutoUpdate {I(nau)}: unknown value - whether it installs by itself is not known");
+            return (null, Tx.Of("local.au.nau_unknown", "NoAutoUpdate {value}: unknown value - whether it installs by itself is not known", ("value", nau)));
         switch (reg.AuOptions)
         {
             case null:
-                return (null, "no AUOptions policy: the OS default applies (no policy set) - whether it installs by itself is not known");
+                return (null, Tx.Of("local.au.none", "no AUOptions policy: the OS default applies (no policy set) - whether it installs by itself is not known"));
             case 2:
-                return (false, "AUOptions 2: notify before download and install - installs nothing by itself");
+                return (false, Tx.Of("local.au.2", "AUOptions 2: notify before download and install - installs nothing by itself"));
             case 3:
-                return (false, "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself");
+                return (false, Tx.Of("local.au.3", "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself"));
             case 5:
-                return (null, "AUOptions 5: the local admin chooses the setting (not read) - whether it installs by itself is not known");
+                return (null, Tx.Of("local.au.5", "AUOptions 5: the local admin chooses the setting (not read) - whether it installs by itself is not known"));
             case 7:
-                return (false, "AUOptions 7: downloads by itself, notifies before install and before restart - installs and restarts nothing by itself");
+                return (false, Tx.Of("local.au.7", "AUOptions 7: downloads by itself, notifies before install and before restart - installs and restarts nothing by itself"));
             case 4:
-                var day = reg.ScheduledInstallDay switch
+                Tx day = reg.ScheduledInstallDay switch
                 {
-                    null => "day not set (every day)",
+                    null => Tx.Of("local.au.day_not_set", "day not set (every day)"),
                     { } d when d >= 0 && d <= 7 => Days[d],
-                    { } d => $"unknown day {I(d)}",
+                    { } d => Tx.Of("local.au.day_unknown", "unknown day {value}", ("value", d)),
                 };
-                var time = reg.ScheduledInstallTime switch
+                Tx time = reg.ScheduledInstallTime switch
                 {
-                    null => "time not set (03:00)",
+                    null => Tx.Of("local.au.time_not_set", "time not set (03:00)"),
                     { } h when h >= 0 && h <= 23 => string.Create(CultureInfo.InvariantCulture, $"{h:00}:00"),
-                    { } h => $"unknown time {I(h)}",
+                    { } h => Tx.Of("local.au.time_unknown", "unknown time {value}", ("value", h)),
                 };
-                var text = $"AUOptions 4: installs by itself at the scheduled time ({day}, {time}), then restarts the node";
+                var text = Tx.Of("local.au.4", "AUOptions 4: installs by itself at the scheduled time ({day}, {time}), then restarts the node",
+                    ("day", day), ("time", time));
                 if (reg.NoAutoRebootWithLoggedOnUsers == 1)
-                    text += "; NoAutoRebootWithLoggedOnUsers 1: not while a user is logged on";
+                    text += Tx.Of("local.au.no_reboot_logged_on", "; NoAutoRebootWithLoggedOnUsers 1: not while a user is logged on");
                 if (reg.AlwaysAutoRebootAtScheduledTime == 1)
-                    text += "; AlwaysAutoRebootAtScheduledTime 1: restarts then even with users logged on";
+                    text += Tx.Of("local.au.always_reboot", "; AlwaysAutoRebootAtScheduledTime 1: restarts then even with users logged on");
                 return (true, text);
             case { } o:
-                return (null, $"AUOptions {I(o)}: unknown value - whether it installs by itself is not known");
+                return (null, Tx.Of("local.au.unknown", "AUOptions {value}: unknown value - whether it installs by itself is not known", ("value", o)));
         }
     }
 
@@ -386,19 +429,20 @@ public static class NodeLocal
         if (!input.PolicyRead)
         {
             p.Locked = null;
-            p.Reason = "not read: " + (input.PolicyError ?? "-");
+            p.SetReason(Tx.Of("local.ps.not_read", "not read: {error}", ("error", input.PolicyError ?? "-")));
             return p;
         }
-        var reasons = new List<string>();
+        var reasons = new List<Tx>();
         // __PSLockdownPolicy: PowerShell's system lockdown switch; 8 is the documented "no lockdown" value
         if (!string.IsNullOrWhiteSpace(input.LockdownPolicy) && input.LockdownPolicy.Trim() != "8")
-            reasons.Add($"__PSLockdownPolicy is {input.LockdownPolicy.Trim()} (constrained language mode)");
+            reasons.Add(Tx.Of("local.ps.lockdown", "__PSLockdownPolicy is {value} (constrained language mode)", ("value", input.LockdownPolicy.Trim())));
         if (input.AppLockerScriptMode == 1)
-            reasons.Add("AppLocker script rules are enforced (PowerShell runs commands in constrained language mode)");
+            reasons.Add(Tx.Of("local.ps.applocker", "AppLocker script rules are enforced (PowerShell runs commands in constrained language mode)"));
         if (input.UserModeCodeIntegrity == 2)
-            reasons.Add("Windows Defender Application Control enforces user-mode code integrity (constrained language mode)");
+            reasons.Add(Tx.Of("local.ps.wdac", "Windows Defender Application Control enforces user-mode code integrity (constrained language mode)"));
         p.Locked = reasons.Count > 0;
-        p.Reason = reasons.Count > 0 ? string.Join("; ", reasons) : "full language mode: no lockdown policy, no enforced AppLocker script rules, no enforced WDAC user-mode policy";
+        p.SetReason(reasons.Count > 0 ? Tx.Join("; ", reasons)
+            : Tx.Of("local.ps.full", "full language mode: no lockdown policy, no enforced AppLocker script rules, no enforced WDAC user-mode policy"));
         return p;
     }
 

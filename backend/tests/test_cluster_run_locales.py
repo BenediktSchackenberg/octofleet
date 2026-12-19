@@ -1,5 +1,6 @@
 """C6-1: every value the server writes for a cluster run that the run page or the cluster-runs list turns into a locale
-key (clusterRuns.outcome.*, resultName.*, decisionName.*, state.*, kind.*, step.*) has that key in en and de (and es).
+key (clusterRuns.outcome.*, resultName.*, decisionName.*, state.*, kind.*, step.*, eventResult.* - the timeline's result of
+every event, C7-1) has that key in en and de (and es).
 
 The values are enumerated from the code, not listed by hand: every call of finish() / stop() / event() in
 backend/cluster_run*.py is read with ast, its value expression resolved (string constants, conditional expressions,
@@ -137,7 +138,7 @@ class Code:
 def enumerate_values() -> tuple:
     code = Code()
     keys = {"outcome": set(), "resultName": set(), "decisionName": set(AGENT["decision"]), "kind": set(),
-            "step": set(AGENT["step"])}
+            "step": set(AGENT["step"]), "eventResult": set()}
     for file, call in code.calls("finish"):
         if len(call.args) >= 4 or any(k.arg == "outcome" for k in call.keywords):
             keys["outcome"] |= code.values(code.argument(call, 3, "outcome"), f"{file}:{call.lineno}")
@@ -149,6 +150,9 @@ def enumerate_values() -> tuple:
         if isinstance(step, ast.Constant) and isinstance(step.value, str):
             keys["step"].add(step.value)   # "evaluate"; a step held in a variable is one of the steps collected below
         result = code.argument(call, 10 ** 6, "result")
+        if result is not None:
+            # C7-1: the timeline shows every event's result in the reader's language
+            keys["eventResult"] |= code.values(result, f"{file}:{call.lineno}")
         if result is None or not (kinds & ({"report"} | RESULT_KINDS)):
             continue
         values = code.values(result, f"{file}:{call.lineno}")
@@ -211,6 +215,7 @@ class LocaleKeysTests(unittest.TestCase):
         self.assertIn("would_do", keys["decisionName"])
         self.assertIn("not_reached", keys["decisionName"])
         self.assertIn("report", keys["kind"])
+        self.assertTrue({"handed_out", "would_stop", "failed", "timeout", "running"} <= keys["eventResult"], keys["eventResult"])
         if "class StepResults" in MODEL.read_text(encoding="utf-8"):
             self.assertTrue(AGENT["result"] >= {"done", "failed", "skipped", "refused", "cancelled"})
 

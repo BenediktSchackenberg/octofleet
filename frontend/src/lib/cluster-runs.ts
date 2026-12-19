@@ -1,4 +1,6 @@
-/** Cluster-aware runs (GET /api/v1/clusters/{id}/run-plan, /runs, /api/v1/cluster-runs/{id}[/timeline|/text|/diagnostics]) */
+/** Cluster-aware runs (GET /api/v1/clusters/{id}/run-plan, /runs, /api/v1/cluster-runs/{id}[/timeline|/text|/diagnostics]).
+ *  C7-1: an item's `t` holds its texts as codes (lib/run-text.ts renders them in the reader's language). */
+import type { RunTexts } from "@/lib/run-text";
 
 export type RunMode = "pretend" | "confirm" | "auto";
 export type RunState = "running" | "waiting" | "stopping" | "finished" | "stopped" | "failed";
@@ -9,13 +11,14 @@ export interface PlannedNode {
   name: string;
   nodeId?: string | null;
   reason: string;
+  t?: RunTexts;
   owned?: string[];
   preferredOf?: string[];
   tier?: number;
   state?: number | null;
   stateName?: string | null;
   /** the node's roles by kind (VM, File Server, ...) */
-  kinds?: { label: string; count: number }[];
+  kinds?: { label: string; count: number; t?: RunTexts }[];
   /** set by an admin's fixed order for the cluster */
   fixed?: boolean;
   /** what a run does with the node: install, restart only, not touched (nothing to install, no restart pending), unknown */
@@ -41,7 +44,7 @@ export interface RelatedCluster {
 
 /** Whether a node's running VMs fit on the others when it is drained (true fits, false does not, null unknown) */
 export interface NodeCapacity {
-  node: string; ok: boolean | null; value: string;
+  node: string; ok: boolean | null; value: string; t?: RunTexts;
   /** where each running VM role would go (the click on the capacity) */
   moves?: { vm: string; mb: number; to: string | null; estimated?: boolean }[];
   /** the free memory each other node keeps after taking them */
@@ -53,6 +56,7 @@ export interface NodeCapacity {
 /** A kind of role and how it moves when its node is drained */
 export interface RoleType {
   key: string; label: string; move: string; how: string; checks: string; needsOk: boolean; count: number; roles: string[];
+  t?: RunTexts;
 }
 
 /** A running VM that is no cluster role: the restart stops it (its stop action). `affected` false: its node is known not
@@ -69,6 +73,7 @@ export interface RunAccept { vms: string[]; roles: string[] }
  *  and back); rebalance - its node is not touched, the last step would move it to `first`; stays - no step moves it */
 export interface RoleOk {
   role: string; kind: string; how: string; owner: string; fate: "drained" | "rebalance" | "stays"; first: string | null; accept: string;
+  t?: RunTexts;
 }
 
 export interface RunPlan {
@@ -89,26 +94,27 @@ export function acceptKey(node: string, vm: string): string {
   return `${node.split(".")[0].toLowerCase()}/${vm.trim().toLowerCase()}`;
 }
 
-export interface RunCheck { id: string; label: string; reads: string; value: string; expected: string; ok: boolean | null }
+export interface RunCheck { id: string; label: string; reads: string; value: string; expected: string; ok: boolean | null; t?: RunTexts }
 
 export interface RunStep {
   step: string; attempt?: number; at?: string;
   action?: string; command?: string | null; checks?: RunCheck[]; decision?: string; reason?: string; details?: string[] | null;
   /** the node is not touched (nothing to install, no restart pending): the step is skipped */
   untouched?: boolean | null;
+  t?: RunTexts;
   /** C6-3: what the skipped step would move were the node touched (drain moves, failback) - shown collapsed */
-  ifTouched?: { details?: string[] | null; checks?: RunCheck[] | null } | null;
+  ifTouched?: { details?: string[] | null; checks?: RunCheck[] | null; t?: RunTexts } | null;
 }
 
 export interface NodeReport {
-  at: string; result: string; message: string; durationMs: number | null;
+  at: string; result: string; message: string; durationMs: number | null; t?: RunTexts;
   detail: { readAt?: string; readMs?: number; planMs?: number; cpuMs?: number; partMs?: Record<string, number>;
             /** the agent's CPU time as shown ("<16 ms" below one Windows clock tick); untouched: not touched at all */
             cpuText?: string; untouched?: boolean | null;
             /** C5-4: the read's own queries' CPU (cpuText counts the whole agent process) and each query's cost */
             queryCpuMs?: number | null; queryCpuText?: string | null;
             queries?: { query: string; rows: number | null; ms: number | null; cpuMs: number | null; error: string | null }[] | null;
-            agentVersion?: string | null; stopStep?: string | null; stopReason?: string | null };
+            agentVersion?: string | null; stopStep?: string | null; stopReason?: string | null; t?: RunTexts };
 }
 
 export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[] }
@@ -117,12 +123,14 @@ export interface ClusterRunSummary {
   id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;
   reason: string | null; startedBy: string; startedAt: string; finishedAt: string | null; position: number | null;
   stopRequestedAt: string | null; stopRequestedBy: string | null; nodes?: number;
+  /** the reason's code (null: English only) */
+  t?: RunTexts;
 }
 
 export interface ClusterRun extends ClusterRunSummary {
   s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
   stepDeadline: string | null; stopReason: string | null;
-  wouldStop: { node: string; position: number; step: string; reason: string | null }[];
+  wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts }[];
   settings: Record<string, number> & { related?: RelatedCluster[]; accept?: RunAccept };
 }
 
@@ -131,6 +139,7 @@ export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
 export interface TimelineEvent {
   id: number; at: string; nodeId: string | null; node: string | null; position: number | null; step: string | null;
   attempt: number; kind: string; result: string | null; message: string | null; durationMs: number | null; by: string | null;
+  t?: RunTexts;
 }
 
 /** ok / failed / unknown as a tone: unknown is never fine */

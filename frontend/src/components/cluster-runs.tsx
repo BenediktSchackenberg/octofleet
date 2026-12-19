@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type NodeCapacity, type PlannedNode, type Refusal,
   type RelatedCluster, type RunAccept, type RunPlan } from "@/lib/cluster-runs";
+import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 /** the newest runs on the cluster page; all of them on /clusters/<id>/runs */
@@ -170,7 +171,7 @@ export function RunsTable({ t, clusterId, runs }: { t: T; clusterId: string; run
 }
 
 /** What a run does with a node: install N updates, restart only, not touched, or unknown */
-function touchText(t: T, n: PlannedNode): string {
+export function touchText(t: T, n: PlannedNode): string {
   if (n.touch === "install") return t("clusterRuns.touch.install", { count: n.updates?.length ?? 0 });
   return n.touch ? t(`clusterRuns.touch.${n.touch}`) : "-";
 }
@@ -182,9 +183,10 @@ const PLAN_CELL = "whitespace-normal align-top [overflow-wrap:anywhere]";
 const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
 
 /** The capacity of a node: the line (fits on the others, what each keeps free), a click shows where each VM would go */
-function CapacityCell({ t, name, fit }: { t: T; name: string; fit: NodeCapacity | undefined }) {
+function CapacityCell({ t, lang, name, fit }: { t: T; lang: RunTextLocale; name: string; fit: NodeCapacity | undefined }) {
   if (!fit) return <>-</>;
-  const text = fit.value.startsWith(`${name}: `) ? fit.value.slice(name.length + 2) : fit.value;
+  const node = fit.t?.value;
+  const text = capacityText(lang, name, fit.value, Array.isArray(node) ? null : node);
   if (!fit.moves || fit.moves.length === 0) return <StateText tone={fitTone(fit.ok)}>{text}</StateText>;
   return (
     <details>
@@ -205,6 +207,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
   t: T; plan: RunPlan | null; starting: boolean; onStart: () => void; onClose: () => void;
   accept: RunAccept; onAccept: (a: RunAccept) => void; canOrder: boolean; clusterId: string; onReload: () => Promise<void>;
 }) {
+  const { locale } = useI18n();
   const needsOk = (plan?.roleTypes ?? []).filter((k) => k.needsOk);
   // a VM without a role needs the OK only where its node may restart; on a node known not to restart it is information
   const askVms = (plan?.localVms ?? []).filter((v) => v.affected !== false);
@@ -239,7 +242,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                   <TableRow key={n.name} className="hover:bg-transparent">
                     <TableCell className={PLAN_CELL}>{n.position}</TableCell>
                     <TableCell className={PLAN_CELL}>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
-                    <TableCell className={`${PLAN_CELL} text-muted-foreground`}>{n.reason}</TableCell>
+                    <TableCell className={`${PLAN_CELL} text-muted-foreground`}>{fieldText(locale, n, "reason")}</TableCell>
                     <TableCell className={`${PLAN_CELL} text-xs`} data-testid="cluster-run-touch">
                       <StateText tone={n.touch === "unknown" ? "warn" : undefined}>{touchText(t, n)}</StateText>
                       {n.touch === "untouched" && n.restarts === true && (
@@ -252,8 +255,8 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                       {plan.hyperV
                         ? n.touch === "untouched" && n.restarts === false
                           ? <span className="text-muted-foreground">{t("clusterRuns.notDrained")}</span>
-                          : <CapacityCell t={t} name={n.name} fit={plan.capacity?.find((c) => c.node === n.name)} />
-                        : (n.kinds ?? []).map((k) => `${k.label} ${k.count}`).join(", ") || "-"}
+                          : <CapacityCell t={t} lang={locale} name={n.name} fit={plan.capacity?.find((c) => c.node === n.name)} />
+                        : (n.kinds ?? []).map((k) => `${fieldText(locale, k, "label")} ${k.count}`).join(", ") || "-"}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -267,7 +270,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
               <summary className="cursor-pointer text-sm font-medium">{t("clusterRuns.roleTypesTitle")}</summary>
               <ul className="mt-1 space-y-0.5 text-xs">
                 {(plan.roleTypes ?? []).map((k) => (
-                  <li key={k.label}><span className="font-medium">{k.label} ({k.count})</span>: {k.how}</li>
+                  <li key={k.label}><span className="font-medium">{fieldText(locale, k, "label")} ({k.count})</span>: {fieldText(locale, k, "how")}</li>
                 ))}
               </ul>
             </details>
@@ -281,7 +284,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                 return (
                   <label key={key} className="flex items-start gap-2">
                     <input type="checkbox" className="mt-1" checked={accept.vms.includes(key)} onChange={(e) => toggle("vms", key, e.target.checked)} />
-                    <span>{t("clusterRuns.localVm", { vm: v.vm, node: v.node, action: v.stopActionName })}</span>
+                    <span>{t("clusterRuns.localVm", { vm: v.vm, node: v.node, action: stopActionText(locale, v.stopActionName) })}</span>
                   </label>
                 );
               })}
@@ -289,7 +292,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                 // Q2: always asked; per role what this run can do to it (drained with its node, moved by the last step, none)
                 <label key={r.accept} className="flex items-start gap-2" data-testid="cluster-run-role-ok">
                   <input type="checkbox" className="mt-1" checked={accept.roles.includes(r.accept)} onChange={(e) => toggle("roles", r.accept, e.target.checked)} />
-                  <span>{t("clusterRuns.roleNeedsOk", { role: r.role, kind: r.kind, how: r.how })}{" "}
+                  <span>{t("clusterRuns.roleNeedsOk", { role: r.role, kind: fieldText(locale, r, "kind"), how: fieldText(locale, r, "how") })}{" "}
                     <span className="text-muted-foreground">{t(`clusterRuns.roleFate.${r.fate}`, { owner: r.owner, first: r.first ?? "-" })}</span></span>
                 </label>
               )) : needsOk.flatMap((k) => k.roles.map((r) => {
@@ -297,7 +300,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                 return (
                   <label key={key} className="flex items-start gap-2">
                     <input type="checkbox" className="mt-1" checked={accept.roles.includes(key)} onChange={(e) => toggle("roles", key, e.target.checked)} />
-                    <span>{t("clusterRuns.roleNeedsOk", { role: r, kind: k.label, how: k.how })}</span>
+                    <span>{t("clusterRuns.roleNeedsOk", { role: r, kind: fieldText(locale, k, "label"), how: fieldText(locale, k, "how") })}</span>
                   </label>
                 );
               }))}

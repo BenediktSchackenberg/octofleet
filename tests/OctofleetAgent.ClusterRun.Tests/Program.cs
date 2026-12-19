@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using OctofleetAgent.Service.Cluster;
 using OctofleetAgent.Service.Cluster.Run;
@@ -13,6 +15,16 @@ void Assert(bool condition, string description)
     Console.WriteLine($"{(condition ? "PASS" : "FAIL")}  {description}");
     if (!condition) failures++;
 }
+
+// C7-1: the templates of every code the planner uses, as it uses them (Tx.Observer: tests only)
+var runTemplates = new Dictionary<string, (string One, string? Other)>(StringComparer.Ordinal);
+var templateConflicts = new List<string>();
+Tx.Observer = (code, one, other) =>
+{
+    if (runTemplates.TryGetValue(code, out var seen) && seen != (one, other))
+        templateConflicts.Add(code);
+    runTemplates[code] = (one, other);
+};
 
 ClusterNodeItem Node(string name, int state = 0, int drain = 0) =>
     new(name, null, state, ClusterInventory.NodeStates.GetValueOrDefault(state, "Unknown"), drain,
@@ -31,6 +43,8 @@ NodeLocalReport Local(params VmItem[] vms) => new()
     ReadAt = "2026-12-17T09:00:00.000Z", TotalMb = 262144, FreeMb = 131072, Vms = vms.ToList(),
     Policy = new PowerShellPolicy { Locked = false, Reason = "full language mode" }, Exchange = false, HyperV = true, RestartPending = false,
     Build = "20348.2849", BuildNumber = 20348, Ubr = 2849, UpdateSource = "WSUS https://wsus.example.test:8531", AutoInstall = false, AutoUpdate = "AUOptions 3: downloads by itself, notifies before install - installs nothing by itself",
+    // as the agent sends it: the text with its code (C7-1)
+    T = Tx.Texts(("autoUpdate", NodeLocal.AutoUpdatePolicyTx(new NodeRegistry { AuOptions = 3 }).Text)),
 };
 VmItem Vm(string name, long mb, bool running = true) => new(name, Guid.NewGuid().ToString(), running ? 2 : 3, running ? "Running" : "Off",
     running, mb, false, null, null, running ? mb : 0, false);
@@ -174,7 +188,7 @@ Assert(ClusterRunPlanner.Q("it's") == "'it''s'", "names quoted for PowerShell");
 
 // C3: the install line names the updates the server would hand out, or none
 var withUpdates = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() { "KB5050001", "KB5050002" } }, "S2N2");
-Assert(Step(withUpdates, RunSteps.Install).Action == "would install 2 approved update(s) on S2N2: KB5050001, KB5050002 (the installation itself never restarts)"
+Assert(Step(withUpdates, RunSteps.Install).Action == "would install 2 approved updates on S2N2: KB5050001, KB5050002 (the installation itself never restarts)"
     && Step(withUpdates, RunSteps.Install).Decision == RunDecisions.WouldDo, "C3: install - the count and the KB numbers");
 var noUpdates = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2") with { Updates = new() }, "S2N2");
 Assert(ClusterRunPlanner.Install("S2N2", new(), Local()).Action == "would install no update on S2N2: none (no approved update is pending on it)"
@@ -276,7 +290,7 @@ var reader = new FakeReader(new ClusterReadResult(S2d(), "S2N2", null, 840, 35))
 var payload = JsonSerializer.Serialize(new { runId = "run-7", mode = "pretend", node = "S2N2", clusterId = S2dId, position = 2, count = 3, last = false });
 var lines = new List<string>();
 var report = ClusterPretendExecutor.Run(payload, reader, (l, t) => lines.Add($"{l} {t}"), "0.12.1.0");
-Assert(report.Local != null && lines.Any(l => l.Contains("node values - memory 131072 of 262144 MB free; 1 VM(s): VM1 Running needs 8192 MB, stop action unknown; PowerShell: full language mode")),
+Assert(report.Local != null && lines.Any(l => l.Contains("node values - memory 131072 of 262144 MB free; 1 VM: VM1 Running needs 8192 MB, stop action unknown; PowerShell: full language mode")),
     "the executor: the node's own values in the report and the log");
 Assert(report.Error == null && report.RunId == "run-7" && report.ReadMs == 840 && report.CpuMs == 35 && report.AgentVersion == "0.12.1.0",
     "the executor: run, timings and version in the report");
@@ -393,7 +407,7 @@ var cpuMs = (Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalMillise
 var bigJson = JsonSerializer.Serialize(bigReport, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 Console.WriteLine($"COST  16 nodes, 500 VMs, 416 disks: {watch.Elapsed.TotalMilliseconds / 20:0.00} ms per evaluation, {cpuMs / 20:0.00} ms CPU, report {bigJson.Length} chars");
 Assert(watch.Elapsed.TotalMilliseconds / 20 < 200, "a large cluster is planned in well under 200 ms");
-Assert(bigJson.Length < 80_000 && Step(bigReport!, RunSteps.Rebalance).Details!.Last().StartsWith("... and "), $"the large report stays bounded ({bigJson.Length} chars; lists cut at {ClusterRunPlanner.MaxListed})");
+Assert(bigJson.Length < 120_000 && Step(bigReport!, RunSteps.Rebalance).Details!.Last().StartsWith("... and "), $"the large report stays bounded ({bigJson.Length} chars; lists cut at {ClusterRunPlanner.MaxListed})");
 
 // === round 3 ===
 NodeLocalReport With(NodeLocalReport l, Action<NodeLocalReport> change) { change(l); return l; }
@@ -476,7 +490,7 @@ try
 {
     var de = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(Vm("VM1", 11776)), l => { l.FreeMb = 11776; l.TotalMb = 16384; }) }), Req("S2N2"), "S2N2");
     var json = JsonSerializer.Serialize(de);
-    Assert(Check(de, RunSteps.Precheck, "node_memory").Value == "1 VM(s), 1 running, needing 11.5 GB; 11.5 GB of 16 GB free"
+    Assert(Check(de, RunSteps.Precheck, "node_memory").Value == "1 VM, 1 running, needing 11.5 GB; 11.5 GB of 16 GB free"
         && Step(de, RunSteps.Drain).Details![0].Contains("VM1, 11.5 GB ->"), "R3-11: under de-DE the values keep the point: 11.5 GB, never 11,5");
     var deLines = new List<string>();
     ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "run-de", mode = "pretend", node = "S2N2", clusterId = S2dId }),
@@ -532,7 +546,7 @@ Assert(Stops(exUnknown, "exchange"), "R3-5: Exchange not read: stop (unknown is 
 // R3-13: the update check's line in the plan: today's build, restart pending, the source
 var uc = Step(withKbs, RunSteps.UpdateCheck);
 Assert(uc.Decision == RunDecisions.WouldDo && uc.Action.StartsWith("would scan for updates on S2N2 (WSUS https://wsus.example.test:8531; ")
-    && uc.Action.Contains("the build raised above 20348.2849, 1 installed update(s) present (KB5044281), no approved update still pending, no restart pending")
+    && uc.Action.Contains("the build raised above 20348.2849, 1 installed update present (KB5044281), no approved update still pending, no restart pending")
     && uc.Checks.Single(c => c.Id == "build_now").Value == "20348.2849" && uc.Checks.Single(c => c.Id == "restart_pending_now").Value == "no",
     "R3-13: update check - scan source, build now, the KBs, nothing pending, no restart pending");
 Assert(withKbs.Steps.Select(x => x.Step).SequenceEqual(RunSteps.All) && RunSteps.All.ToList().IndexOf(RunSteps.UpdateCheck) == RunSteps.All.ToList().IndexOf(RunSteps.WaitHealthy) + 1
@@ -678,7 +692,8 @@ foreach (var level in new int?[] { 1, 3, null })
 var policyOff = NodeLocal.Build(new NodeLocalInput { Registry = new NodeRegistry { AuOptions = 4 }, WuaNotificationLevel = 1 });
 Assert(policyOff.AutoInstall == true, "Q4: AUOptions 4 installs by itself even when WUA's own setting says disabled (the policy decides)");
 var wuaLocal = Local();
-wuaLocal.AutoUpdate = "AUOptions 7: downloads by itself";
+wuaLocal.AutoUpdate = "AUOptions 7: downloads by itself";   // set by hand, as an older agent sends it: without its code
+wuaLocal.T = null;
 wuaLocal.WuaSetting = NodeLocal.WuaSettingText(3, null);
 var wuaCheck = ClusterRunPlanner.Precheck(S2d(s => s with { Local = wuaLocal }), Req("S2N1"), "S2N1").Checks.Single(c => c.Id == "wu_auto_install");
 Assert(wuaCheck.Value == "AUOptions 7: downloads by itself; Windows Update's own setting (NotificationLevel): 3 notify before install - information only, never read as safe"
@@ -733,8 +748,152 @@ Assert(Check(s2dWithHv, RunSteps.Precheck, "node_memory").Label == "This node's 
 var hvUnknownChecks = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(), l => { l.HyperV = null; }) }), Req("S2N2"), "S2N2");
 Assert(Step(hvUnknownChecks, RunSteps.Drain).Checks.Any(c => c.Id == "non_clustered_vms"), "C6-4: Hyper-V not known: the VM check stays (never a guess)");
 
+
+// C7-1: every coded text of every report above renders back to exactly its English (the UI's rule: a translation is
+// shown only when its English template gives the stored text) - with the templates the planner itself used
+var coded = new List<object?> { healthy, n1, job, partial, full, other, lost, down, paused, vd, warnDisk, unread, cau, cauRes, wrong, otherCluster, s2dUnknown, fs1, fsCore, fs2, g1, single, withUpdates, noUpdates, withCsv, locked, noLocal, vmUnknown, back, failedRole, notOwner, ownersUnknown, fsAfter, offlineNow, wmiPlan, withLocal, byResource, none, noneDown, noHv, noHvNoMem, hvUnknown, restartOnly, pendingUnknown, withKbs, fsBack, lastBack, dag, noAap, exUnknown, wuaCheck, s2dWithHv, hvUnknownChecks, bigReport };
+var codeErrors = new List<string>();
+void RendersBack(string where, string en, JsonNode? node)
+{
+    if (node == null)
+        return;
+    string got;
+    try { got = RenderRunText(node, runTemplates); }
+    catch (Exception ex) { codeErrors.Add($"{where}: {ex.Message}"); return; }
+    if (got != en)
+        codeErrors.Add($"{where}: \"{got}\" != \"{en}\"");
+}
+var codedTexts = 0;
+var plainLines = new List<string>();
+// C7-1: a text left without a code is a name, an ID, a number or a value read from Windows - never words of ours (it
+// would stay English in every language): no lower-case English word in it (the same list as E2E spec 154)
+var englishWord = new Regex(@"\b(would|the|and|not|every|before|after|with|from|until|which|this|that|its|their|none|been|has|have|were|nothing|only|other|others|should|could|when|where|while|without|because|than|then|these|those|into|about|already|still|of|to|is|are|be|by|for|or|at|it|as|if|on|no|yes|read|moves?|checks?|nodes?|roles?|runs?|stops?|waits?)\b");
+var plainEnglish = new List<string>();
+void PlainWords(string where, Tx tx)
+{
+    if (tx.Node != null || string.IsNullOrEmpty(tx.En))
+        return;
+    var words = Regex.Replace(tx.En, @"\b(MSCluster|MSFT|Msvm|Win32)_[A-Za-z_.]+|HKLM\\\S+|\bS2D on \w+", "");   // Windows' own pool name ("S2D on <cluster>") is a value
+    if (englishWord.IsMatch(words))
+        plainEnglish.Add($"{where}: {tx.En}");
+}
+void CheckTexts(string where, RunCheck c)
+{
+    foreach (var field in new[] { "label", "reads", "value", "expected" })
+    {
+        var tx = c.Text(field);
+        codedTexts += tx.Node != null ? 1 : 0;
+        PlainWords($"{where} {c.Id}.{field}", tx);
+        RendersBack($"{where} {c.Id}.{field}", tx.En, tx.Node);
+    }
+}
+void StepTexts(string where, RunStepReport st)
+{
+    foreach (var (field, tx) in new[] { ("action", st.ActionText), ("reason", st.ReasonText) }.Concat(
+                 (st.DetailTexts() ?? new()).Select((d, n) => ($"details[{n}]", d))))
+    {
+        codedTexts += tx.Node != null ? 1 : 0;
+        PlainWords($"{where} {st.Step} {field}", tx);
+        RendersBack($"{where} {st.Step} {field}", tx.En, tx.Node);
+        // every step's action and reason is coded (a plain English line would stay English in every language)
+        if (tx.Node == null && field is "action" or "reason")
+            plainLines.Add($"{where} {st.Step} {field}: {tx.En}");
+    }
+    foreach (var c in st.Checks)
+        CheckTexts($"{where} {st.Step}", c);
+}
+void WalkTexts(object? o)
+{
+    switch (o)
+    {
+        case NodeRunReport r:
+            RendersBack($"{r.Node} stopReason", r.StopReason ?? "", r.T?["stopReason"]);
+            foreach (var st in r.Steps)
+                StepTexts(r.Node, st);
+            break;
+        case RunStepReport st: StepTexts("step", st); break;
+        case RunCheck c: CheckTexts("check", c); break;
+        case System.Collections.IEnumerable e and not string:
+            foreach (var x in e) WalkTexts(x);
+            break;
+    }
+}
+foreach (var o in coded)
+    WalkTexts(o);
+Assert(codeErrors.Count == 0 && codedTexts > 1000,
+    $"C7-1: every coded text renders back to its English ({codedTexts} texts, {runTemplates.Count} codes){string.Join("; ", codeErrors.Take(5))}");
+Assert(templateConflicts.Count == 0, $"C7-1: a code has one template ({string.Join(", ", templateConflicts.Distinct())})");
+Assert(plainEnglish.Count == 0, $"C7-1: a text without a code has no English words ({plainEnglish.Distinct().Count()}): {string.Join("; ", plainEnglish.Distinct().Take(8))}");
+Assert(plainLines.Count == 0, $"C7-1: every step line is coded {string.Join("; ", plainLines.Distinct().Take(5))}");
+var unreadable = ClusterPretendExecutor.Run(payload, new FakeReader(null), (_, _) => { }, "test");
+RendersBack("error", unreadable.Error ?? "", unreadable.T?["error"]);
+Assert(unreadable.T?["error"] != null && codeErrors.Count == 0, $"C7-1: the read error is coded ({unreadable.Error})");
+Assert(ClusterRunPlanner.AndList(new[] { "A" }).En == "A" && ClusterRunPlanner.AndList(new[] { "A", "B" }).En == "A and B"
+       && ClusterRunPlanner.AndList(new[] { "A", "B", "C" }) is { En: "A, B and C", Node: not null }, "C7-1: names in a list: the \"and\" is coded");
+Assert(Local().AutoUpdate == Local().AutoUpdateText().En && Local().T?["autoUpdate"] != null, "C7-1: the test's node values carry their codes like the agent's");
+// C7-1: the E2E spec's agent reports (a German run page has no English sentence) come from this planner, never by hand:
+// an S2D cluster with VMs (one that is no cluster role) and a file server cluster without Hyper-V. The committed file
+// must be what the planner makes now (CRUN_WRITE_E2E=1 writes it); only the measured times are fixed.
+var e2ePath = Path.Combine(FindRepo(), "tests/e2e/specs/fixtures/cluster-run-texts.json");
+var e2eOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, WriteIndented = true,
+    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+JsonObject E2eReport(ClusterSnapshot snapshot, string node, int position, int count, bool last, List<string> updates)
+{
+    var r = ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "RUN", mode = "pretend", node, clusterId = snapshot.Id, position, count, last, updates }),
+        new FakeReader(new ClusterReadResult(snapshot, node, null, 300, 20)), (_, _) => { }, "0.12.2.0");
+    var o = JsonSerializer.SerializeToNode(r, e2eOptions)!.AsObject();
+    foreach (var (key, value) in new (string, JsonNode)[] { ("readAt", "2026-12-17T09:05:00.000Z"), ("readMs", 300), ("planMs", 1), ("cpuMs", 20) })
+        if (o.ContainsKey(key)) o[key] = value.DeepClone();
+    o.Remove("queryCpuMs");
+    if (o["log"] is JsonArray log)   // the log lines' own time stamps
+        o["log"] = new JsonArray(log.Select(l => (JsonNode?)JsonValue.Create(Regex.Replace(l!.GetValue<string>(), @"^\d{4}-\d\d-\d\dT[\d:.]+Z ", "2026-12-17T09:05:00.000Z ")))
+            .ToArray());
+    return o;
+}
+VmItem FixedVm(string name, long mb, int n) => Vm(name, mb) with { Id = $"00000000-0000-4000-8000-00000000000{n}" };
+NodeLocalReport HvLocal(params VmItem[] vms) => With(Local(vms), l => { l.ReadAt = "2026-12-17T09:00:00.000Z"; });
+var e2eS2d = new JsonObject();
+var s2dLocals = new Dictionary<string, NodeLocalReport> { ["S2N1"] = HvLocal(FixedVm("VM2", 8192, 2)), ["S2N2"] = HvLocal(FixedVm("VM1", 8192, 1), FixedVm("LOCAL01", 2048, 4)),
+    ["S2N3"] = HvLocal(FixedVm("VM3", 4096, 3)) };
+foreach (var (n, i) in new[] { ("S2N2", 1), ("S2N3", 2), ("S2N1", 3) })
+    e2eS2d[n] = E2eReport(S2d(s => s with { Local = s2dLocals[n] }), n, i, 3, i == 3, new() { "KB5070001" });
+var e2eFs = new JsonObject();
+foreach (var (n, i) in new[] { ("FSN2", 1), ("FSN1", 2) })
+    e2eFs[n] = E2eReport(Fs("FSN1") with { Local = FsLocal() }, n, i, 2, i == 2, new() { "KB5070001" });
+var e2eJson = new JsonObject { ["s2d"] = e2eS2d, ["fs"] = e2eFs }.ToJsonString(e2eOptions).Replace("\r\n", "\n") + "\n";
+if (Environment.GetEnvironmentVariable("CRUN_WRITE_E2E") == "1")
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(e2ePath)!);
+    File.WriteAllText(e2ePath, e2eJson);
+}
+Assert(File.Exists(e2ePath) && File.ReadAllText(e2ePath) == e2eJson,
+    "C7-1: tests/e2e/specs/fixtures/cluster-run-texts.json is what the planner makes now (rerun with CRUN_WRITE_E2E=1)");
+foreach (var e2eReport in e2eS2d.Concat(e2eFs).Select(r => r.Value!.AsObject()))
+    Assert(e2eReport["steps"]!.AsArray().Count > 0 && e2eReport["error"] == null, $"C7-1: the E2E report of {e2eReport["node"]} has its steps");
+
+if (Environment.GetEnvironmentVariable("CRUN_TEMPLATES") is { Length: > 0 } templatesPath)
+    File.WriteAllText(templatesPath, JsonSerializer.Serialize(runTemplates.OrderBy(t => t.Key, StringComparer.Ordinal)
+        .ToDictionary(t => t.Key, t => t.Value.Other == null ? (object)t.Value.One : new { one = t.Value.One, other = t.Value.Other }),
+        new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(failures == 0 ? "All cluster run (pretend) tests passed." : $"{failures} cluster run test(s) FAILED.");
 return failures == 0 ? 0 : 1;
+
+/// <summary>The UI's renderer (frontend/src/lib/run-text.ts) in C#: a node with the English templates</summary>
+static string RenderRunText(JsonNode node, Dictionary<string, (string One, string? Other)> templates)
+{
+    if (node is JsonValue v)
+        return v.GetValue<string>();
+    var o = node.AsObject();
+    if (o["j"] is { } sep)
+        return string.Join(sep.GetValue<string>(), o["i"]!.AsArray().Select(i => RenderRunText(i!, templates)));
+    var code = o["c"]!.GetValue<string>();
+    if (!templates.TryGetValue(code, out var t))
+        throw new InvalidOperationException($"unknown code {code}");
+    var args = o["a"]!.AsObject();
+    var template = t.Other == null ? t.One : args["count"] is JsonValue c && c.GetValue<string>() == "1" ? t.One : t.Other;
+    return Regex.Replace(template, @"\{([A-Za-z][A-Za-z0-9]*)\}", m => args[m.Groups[1].Value] is { } a
+        ? RenderRunText(a, templates) : throw new InvalidOperationException($"{code}: no {m.Groups[1].Value}"));
+}
 
 static string FindRepo()
 {

@@ -28,8 +28,8 @@ Octofleet never restarts a cluster node outside a run (see *Cluster nodes are ne
 - **The run's page** (`/clusters/<id>/runs/<run id>`): the result, the planned order with the reason and each node's
   result, per node every step with its decision, the command it would run, the details (which role would move where)
   and every check with the value read; the timeline (100 entries per page); **Copy as text** (the whole run, to compare
-  with your scripts' output) and **Download diagnostics** (JSON: run, timeline, the agents' log excerpts, versions).
-  *Stop* while it runs.
+  with your scripts' output, in the language of the page) and **Download diagnostics** (JSON: run, timeline, the agents'
+  log excerpts, versions - English). *Stop* while it runs.
 - **The node page**: a line under the header links to the newest run of the node's cluster.
 
 Reading runs needs `inventory:read`; starting and stopping them `clusters:run` (only in *admin* and custom roles);
@@ -273,6 +273,19 @@ The value also names **Windows Update's own setting** on the node, `Notification
 before download, 3 notify before install, 4 scheduled install) - **information only**: it is never read as "safe". Only
 the policy above decides; without one the answer stays *not known* (and the staged mode is refused), whatever
 `NotificationLevel` says.
+
+## Languages
+
+The run page, the plan and *Copy as text* are in the language you read Octofleet in (English, German, Spanish). The
+agent and the server store every text of a run twice: the English sentence, and its **code with its values** (field `t`
+next to the text: `{"c": "drain.line", "a": {"node": "HV01", ...}}`; a list of texts is `{"j": "; ", "i": [...]}`). The
+page renders the code in your language - but only when the code, rendered in English, gives exactly the stored English
+sentence; otherwise (a run from an agent before round 7, a code the page does not know) it shows the stored English.
+Names, IDs, values read from Windows (a pool's name, *Up*, *Not initiated*) and PowerShell commands are never
+translated. The agent's log, the server's log, the diagnostics download and `GET .../text` (for scripts) stay English.
+
+The run's own texts take about twice the room in a node's report (16 nodes with 500 VMs: 49.6 KB before, 92.7 KB now;
+the server takes up to 1 MB per report).
 
 ## Logs
 

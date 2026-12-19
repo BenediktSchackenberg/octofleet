@@ -120,7 +120,8 @@ public static class ClusterPretendExecutor
         report.CpuMs = read.CpuMs;
         if (read.Snapshot == null)
         {
-            report.Error = $"the cluster could not be read: {read.Error ?? "no answer"}";
+            report.SetError(Tx.Of("report.not_read", "the cluster could not be read: {error}",
+                ("error", read.Error == null ? Tx.Of("report.no_answer", "no answer") : read.Error)));
             Log("error", $"{tag}: {report.Error}");
             return report;
         }
@@ -150,7 +151,7 @@ public static class ClusterPretendExecutor
             static string YesNo(bool? value, string yes, string no) => value switch { true => yes, false => no, null => "not read" };
             var vmText = local.HyperV == false ? "no Hyper-V"
                 : local.Vms == null ? $"VMs not read: {local.VmsError}"
-                : $"{local.Vms.Count.ToString(CultureInfo.InvariantCulture)} VM(s): " + string.Join(", ", local.Vms.Take(ClusterRunPlanner.MaxListed).Select(v =>
+                : $"{local.Vms.Count.ToString(CultureInfo.InvariantCulture)} {(local.Vms.Count == 1 ? "VM" : "VMs")}: " + string.Join(", ", local.Vms.Take(ClusterRunPlanner.MaxListed).Select(v =>
                     $"{v.Name} {v.StateName} needs {v.NeededMb?.ToString(CultureInfo.InvariantCulture) ?? "?"} MB{(v.Estimated ? " (startup)" : "")}, stop action {v.StopActionName ?? "unknown"}"));
             var pending = YesNo(local.RestartPending, "yes (" + string.Join("; ", local.RestartReasons) + ")", "no");
             Log("info", $"{tag}: node values - memory {local.FreeMb?.ToString(CultureInfo.InvariantCulture) ?? "?"} of " +

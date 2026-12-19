@@ -38,9 +38,159 @@ import agent_wait
 import cluster_inventory
 import cluster_setting
 import patch_approval
+import run_text
 import update_settings
+from run_text import Tx, join, step as step_tx, stored, tx
 
 log = logging.getLogger(__name__)
+
+# C7-1: the texts this module writes for a run, as codes the UI renders in its language (run_text; the locales'
+# "runText" - en equal to these, a test compares them; the agent's own codes - kind.*, plan.not_reached, ... - the same
+# templates as its RunText calls)
+TEXTS = run_text.register({
+    "mode.pretend": "pretend", "mode.confirm": "confirm", "mode.auto": "auto",
+    "value.gone": "gone",
+    "value.not_read": "not read",
+    # the plan's reason per node
+    "plan.vms": ("{count} running VM{memory}{others}", "{count} running VMs{memory}{others}"),
+    "plan.no_vm": "no running VM{others}",
+    "plan.hv_unknown": "no running VM role (Hyper-V on the nodes not reported){others}",
+    "plan.others_none": " and no other role to move",
+    "plan.others": (" and {count} other role to move ({names})", " and {count} other roles to move ({names})"),
+    "plan.roles_none": "no role to move",
+    "plan.roles": ("{count} role to move ({names})", "{count} roles to move ({names})"),
+    "plan.reason_core": "{what}; owns the cluster's core group (Cluster Group): last, so that group moves once",
+    "plan.reason_least": "{what}; the least to move first",
+    "plan.reason_fixed": "fixed order (set for this cluster); {what}",
+    # role kinds: the agent's RoleKinds.cs, the same codes and templates
+    "kind.vm": "VM", "kind.file_server": "File Server", "kind.sofs": "Scale-Out File Server",
+    "kind.generic_application": "Generic Application", "kind.generic_service": "Generic Service",
+    "kind.generic_script": "Generic Script", "kind.sql_fci": "SQL Server (failover cluster instance)",
+    "kind.sql_ag": "SQL Server availability group", "kind.dhcp": "DHCP Server", "kind.iscsi_target": "iSCSI Target Server",
+    "kind.msdtc": "Distributed Transaction Coordinator", "kind.replica_broker": "Hyper-V Replica Broker",
+    "kind.print": "Print Server", "kind.msmq": "Message Queuing", "kind.wins": "WINS Server",
+    "kind.dfs_namespace": "DFS Namespace Server", "kind.isns": "iSNS Server", "kind.session_broker": "RD Connection Broker",
+    "kind.task_scheduler": "Clustered Task", "kind.storage_replica": "Storage Replica",
+    "kind.infrastructure_fs": "Infrastructure File Server", "kind.cluster": "cluster group", "kind.unknown": "unknown ({code})",
+    "kind.how.outage": "failover: offline on this node, online on the other - a short outage",
+    "kind.how.outage_with": "failover: offline on this node, online on the other - a short outage ({what})",
+    "kind.how.vm": "live migration: the VM keeps running",
+    "kind.how.file_server": "failover: SMB clients reconnect after a short outage (continuously available shares: transparent)",
+    "kind.how.sofs": "moves transparently: continuously available shares",
+    "kind.how.generic_application": "the application restarts", "kind.how.generic_service": "the service restarts",
+    "kind.how.generic_script": "the script's resource restarts",
+    "kind.how.sql_fci": "SQL Server stops and starts; open transactions roll back",
+    "kind.how.sql_ag": "fails over only to a synchronized synchronous-commit replica - the agent cannot read that state: your OK is needed",
+    "kind.how.dhcp": "clients keep their leases", "kind.how.iscsi_target": "initiators reconnect; with MPIO without errors",
+    "kind.how.msdtc": "transactions in flight abort", "kind.how.replica_broker": "replication waits and catches up",
+    "kind.how.print": "print jobs in flight may need a restart", "kind.how.storage_replica": "replication resumes",
+    "kind.how.cluster": "the cluster's own group: moves with the drain",
+    "kind.how.unknown": "unknown type: expected to fail over with a short outage - your OK is needed",
+    # a VM's stop action (the agent's codes)
+    "vm.stop.2": "turn off", "vm.stop.3": "save", "vm.stop.4": "shut down", "vm.stop.unknown": "unknown",
+    # the capacity (N-1) and a node's own values
+    "cap.node": "{node}: {text}",
+    "check.node_memory.no_hyperv": "no Hyper-V: memory not needed for moves",
+    "local.not_reported": "its memory and VMs were not reported (agent before this version, or not read yet)",
+    "local.too_old": "its memory and VMs are older than {minutes} min (read {at})",
+    "local.at_unknown": "at an unknown time",
+    "local.free_not_read": "its free memory was not read",
+    "local.free_not_read_because": "its free memory was not read: {error}",
+    "local.vms_not_read": "its VMs were not read",
+    "local.vms_not_read_because": "its VMs were not read: {error}",
+    "cap.memory_unknown": "the memory of {vms} is unknown",
+    "cap.and_more": " and {count} more",
+    "cap.no_node_up": "no other node is Up",
+    "cap.keeps": "{node} keeps {free} free",
+    "cap.down": "; not moved (no cluster role), down with the restart: {vms}",
+    "cap.down_vm": "{vm} (stop action: {action})",
+    "cap.counted": "memory counted per VM: the larger of assigned now and startup memory",
+    "cap.misfit": ("{count} running VM role, {need}; {vm} ({size}) does not fit on the others - after taking the rest: "
+                   "{after} ({reserve} kept per node; {counted}){tail}",
+                   "{count} running VM roles, {need}; {vm} ({size}) does not fit on the others - after taking the rest: "
+                   "{after} ({reserve} kept per node; {counted}){tail}"),
+    "cap.fits": ("fits on the others - {after} after taking these VMs ({count} running VM role, {need}; {counted}){tail}",
+                 "fits on the others - {after} after taking these VMs ({count} running VM roles, {need}; {counted}){tail}"),
+    "cap.none": "no running VM role to move{tail}",
+    "check.capacity.label_no_hyperv": "Fits on the others (checked by the server)",
+    "check.capacity.reads_no_hyperv": "each node's Hyper-V (its management service, as its agent reported it)",
+    "check.capacity.expected_no_hyperv": "no Hyper-V: nothing to fit",
+    "check.capacity.label": "Fits on the others: the node's running VM roles fit on the other nodes (checked by the server)",
+    "check.capacity.reads": "each node's free memory and VMs (Win32_OperatingSystem, Msvm_MemorySettingData), {reserve} MB kept per node",
+    "check.capacity.expected": "every running VM fits",
+    "check.accepted_vms.label": "Running VMs that are no cluster role: accepted by an admin (they go down with the restart)",
+    "check.accepted_vms.reads": "the node's VMs and the VM roles; the OK given at the start",
+    "check.accepted_vms.item": "{vm} (stop action: {action}){accepted}",
+    "check.accepted_roles.label": "Roles that need an admin's OK (SQL availability group, unknown type)",
+    "check.accepted_roles.reads": "the role's group and resource types; the OK given at the start",
+    "check.accepted_roles.item": "{role} ({kind}){accepted}",
+    "check.accepted.yes": " - accepted",
+    "check.accepted.no": " - not accepted",
+    "check.accepted.expected": "each accepted",
+    "cap.vm_not_accepted": "VM {vm} is no cluster role and is not accepted (stop action: {action})",
+    "cap.role_needs_ok": "role {role} ({kind}) needs an OK",
+    "cap.not_fit": "the VMs do not fit: {value}",
+    "cap.unknown": "the capacity is unknown: {value}",
+    "plan.not_reached": "not reached: the run would stop at {step}",
+    "plan.not_touched_step": "skipped - not touched",
+    "plan.checks_only": "checks only - the node is not touched",
+    # a node's report, the run's events and its end
+    "report.not_touched": "not touched: nothing to install, no restart pending",
+    "report.every_step": "every step would run",
+    "report.would_stop": "a real run would stop at {step}: {reason}",
+    "event.report": "{node}: {summary} (read in {ms} ms, {cost})",
+    "cost.agent": "agent CPU {cpu}{own}",
+    "cost.own": " (the read's own queries {cpu})",
+    "event.not_evaluated": "{node} could not be evaluated: {reason}",
+    "event.no_report": "the agent sent no readable report",
+    "event.start": ("{mode} run started by {by}: {count} node in this order: {order}",
+                    "{mode} run started by {by}: {count} nodes in this order: {order}"),
+    "event.dispatch": "pretend job for {node} ({position}/{count}) handed out; answer expected within {minutes} min",
+    "event.stop_asked": "stop asked by {by}",
+    "event.stop_asked_because": "stop asked by {by}: {reason}",
+    "finish.stopped_before": "stopped by {by} before {node} was evaluated",
+    "finish.stopped_before_because": "stopped by {by} before {node} was evaluated: {reason}",
+    "finish.stopped_after": "stopped by {by} after {node}",
+    "finish.stopped_after_because": "stopped by {by} after {node}: {reason}",
+    "finish.would_stop": "a real run would stop at {where}",
+    "finish.would_stop_at": "{node} ({step})",
+    "finish.would_complete": "a real run would go through every node and step",
+    "finish.nothing": "no node has anything to install or a restart pending: a real run would do nothing",
+    "finish.no_answer": "no answer from {node} within {minutes} min (its job was {status})",
+})
+
+
+def set_text(item: dict, field: str, text) -> None:
+    """A stored item's text (a step, a check, a report): its English and, in item["t"], its code - kept in step: a text
+    changed without a code drops the old code (the UI then shows the English)"""
+    text = run_text.as_tx(text)
+    item[field] = text.en
+    t = item.get("t") if isinstance(item.get("t"), dict) else {}
+    if text.node is not None:
+        t[field] = text.node
+    else:
+        t.pop(field, None)
+    if t:
+        item["t"] = t
+    else:
+        item.pop("t", None)
+
+
+def _col(row, name: str):
+    """A column that a row may not have (a row of a test, or read before the column existed): None"""
+    try:
+        return row[name]
+    except (KeyError, IndexError):
+        return None
+
+
+def text_of(item, field: str) -> Tx:
+    """A stored item's text with its code (None: "")"""
+    item = item if isinstance(item, dict) else {}
+    t = item.get("t") if isinstance(item.get("t"), dict) else {}
+    value = item.get(field)
+    return stored(value if isinstance(value, str) else "", t.get(field))
+
 
 MODES = ("pretend", "confirm", "auto")
 ACTIVE_STATES = ("running", "waiting", "stopping")
@@ -123,6 +273,9 @@ CREATE TABLE IF NOT EXISTS cluster_run_events (
     instance_id uuid
 );
 CREATE INDEX IF NOT EXISTS idx_cluster_run_events_run ON cluster_run_events (run_id, id);
+-- C7-1: the run's reason and each event's message as a code with its parameters (run_text; null: English only)
+ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS reason_t jsonb;
+ALTER TABLE cluster_run_events ADD COLUMN IF NOT EXISTS message_t jsonb;
 -- a pretend run never becomes a real one (and the other way round)
 CREATE OR REPLACE FUNCTION cluster_runs_mode_fixed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -194,22 +347,31 @@ def role_display(role: dict) -> str:
     return name
 
 
-def other_roles_text(others: list) -> str:
-    """ "and N other role(s) to move" with their names: at most OTHER_ROLES_NAMED, then "+N" """
+def _shown(roles: list) -> str:
+    names = sorted((role_display(r) for r in roles), key=str.lower)
+    return ", ".join(names[:OTHER_ROLES_NAMED]) + (f" +{len(names) - OTHER_ROLES_NAMED}" if len(names) > OTHER_ROLES_NAMED else "")
+
+
+def other_roles_tx(others: list) -> Tx:
+    """ "and N other roles to move" with their names: at most OTHER_ROLES_NAMED, then "+N" """
     if not others:
-        return " and no other role to move"
-    names = sorted((role_display(r) for r in others), key=str.lower)
-    shown = ", ".join(names[:OTHER_ROLES_NAMED]) + (f" +{len(names) - OTHER_ROLES_NAMED}" if len(names) > OTHER_ROLES_NAMED else "")
-    return f" and {len(names)} other role{'' if len(names) == 1 else 's'} to move ({shown})"
+        return tx("plan.others_none")
+    return tx("plan.others", count=len(others), names=_shown(others))
+
+
+def other_roles_text(others: list) -> str:
+    return other_roles_tx(others).en
+
+
+def roles_tx(roles: list) -> Tx:
+    """ "N roles to move (names)" for a cluster without Hyper-V: at most OTHER_ROLES_NAMED names, then "+N" """
+    if not roles:
+        return tx("plan.roles_none")
+    return tx("plan.roles", count=len(roles), names=_shown(roles))
 
 
 def roles_text(roles: list) -> str:
-    """ "N role(s) to move (names)" for a cluster without Hyper-V: at most OTHER_ROLES_NAMED names, then "+N" """
-    if not roles:
-        return "no role to move"
-    names = sorted((role_display(r) for r in roles), key=str.lower)
-    shown = ", ".join(names[:OTHER_ROLES_NAMED]) + (f" +{len(names) - OTHER_ROLES_NAMED}" if len(names) > OTHER_ROLES_NAMED else "")
-    return f"{len(names)} role{'' if len(names) == 1 else 's'} to move ({shown})"
+    return roles_tx(roles).en
 
 
 def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list] = None,
@@ -244,20 +406,21 @@ def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list
                            if r.get("name") and not r.get("isCore") and (r.get("preferredOwners") or [None])[0] is not None
                            and short(r["preferredOwners"][0]) == short(name))
         known = any(_vm_key(r["name"]) in vm_mb for r in vms)
-        what = (f"{len(vms)} running VM(s)" + (f" ({_gb(mb)})" if known else "") + other_roles_text(others) if vms
-                else roles_text(others) if hyper_v is False
-                else "no running VM" + other_roles_text(others) if hyper_v is True
-                else "no running VM role (Hyper-V on the nodes not reported)" + other_roles_text(others))
-        reason = what + ("; owns the cluster's core group (Cluster Group): last, so that group moves once" if core else
-                         "; the least to move first")
+        what = (tx("plan.vms", count=len(vms), memory=f" ({_gb(mb)})" if known else "", others=other_roles_tx(others)) if vms
+                else roles_tx(others) if hyper_v is False
+                else tx("plan.no_vm", others=other_roles_tx(others)) if hyper_v is True
+                else tx("plan.hv_unknown", others=other_roles_tx(others)))
+        reason = tx("plan.reason_core" if core else "plan.reason_least", what=what)
         kinds = {}
         for r in mine:
             if not r.get("isCore"):
-                label = role_kind(r)["label"]
-                kinds[label] = kinds.get(label, 0) + 1
+                kind = role_kind(r)
+                entry = kinds.setdefault(kind["label"], {"label": kind["label"], "count": 0, "t": {"label": kind["t"]["label"]}})
+                entry["count"] += 1
         order.append({"name": name, "state": node.get("state"), "stateName": node.get("stateName"),
-                      "owned": owned, "preferredOf": preferred, "tier": 1 if core else 0, "reason": reason,
-                      "kinds": [{"label": k, "count": v} for k, v in sorted(kinds.items())],
+                      "owned": owned, "preferredOf": preferred, "tier": 1 if core else 0, "reason": reason.en,
+                      "t": run_text.texts(reason=reason), "_what": what,
+                      "kinds": [kinds[k] for k in sorted(kinds)],
                       "runningVms": len(vms), "vmMb": mb, "otherRoles": len(others), "coreGroup": core,
                       "_key": (core, len(vms), mb, len(others), name.lower())})
     order.sort(key=lambda n: n["_key"])
@@ -267,10 +430,11 @@ def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list
         if sorted(fixed_names) == sorted(by_short) and len(set(fixed_names)) == len(fixed_names):
             order = [by_short[f] for f in fixed_names]
             for n in order:
-                n["reason"] = "fixed order (set for this cluster); " + n["reason"].split("; ")[0]
+                set_text(n, "reason", tx("plan.reason_fixed", what=n["_what"]))
                 n["fixed"] = True
     for position, node in enumerate(order, 1):
         node.pop("_key")
+        node.pop("_what")
         node["position"] = position
     return order
 
@@ -341,11 +505,30 @@ def role_kind(role: dict) -> dict:
         key = ROLE_KIND_BY_TYPE.get(role.get("type"))
     if key is None:
         code = role.get("type") if isinstance(role.get("type"), int) else "?"
-        return {"key": "unknown", "label": f"unknown ({code})", "move": "failover",
-                "how": "unknown type: expected to fail over with a short outage - your OK is needed", "checks": "your OK",
-                "needsOk": True}
+        label, how = tx("kind.unknown", code=code), tx("kind.how.unknown")
+        return {"key": "unknown", "label": label.en, "move": "failover", "how": how.en, "checks": "your OK",
+                "needsOk": True, "t": {"label": label.node, "how": how.node}}
     label, move, how, checks, needs = ROLE_KINDS[key]
-    return {"key": key, "label": label, "move": move, "how": how, "checks": checks, "needsOk": needs}
+    label_tx, how_tx = role_kind_tx(key)
+    return {"key": key, "label": label, "move": move, "how": how, "checks": checks, "needsOk": needs,
+            "t": {"label": label_tx.node, "how": how_tx.node}}
+
+
+# the kinds whose "how" is the short outage with what restarts (RoleKinds.Outage), and those that say only the outage
+_OUTAGE_WITH = {"generic_application", "generic_service", "generic_script", "sql_fci", "dhcp", "iscsi_target", "msdtc",
+                "replica_broker", "print", "storage_replica"}
+_OUTAGE_ONLY = {"msmq", "wins", "dfs_namespace", "isns", "session_broker", "task_scheduler", "infrastructure_fs"}
+
+
+def role_kind_tx(key: str) -> tuple:
+    """A kind's label and how it moves as run texts (the agent's RoleKinds codes)"""
+    if key in _OUTAGE_WITH:
+        how = tx("kind.how.outage_with", what=tx(f"kind.how.{key}"))
+    elif key in _OUTAGE_ONLY:
+        how = tx("kind.how.outage")
+    else:
+        how = tx(f"kind.how.{key}")
+    return tx(f"kind.{key}"), how
 
 
 def role_types(parts: dict) -> list:
@@ -355,7 +538,7 @@ def role_types(parts: dict) -> list:
         if not isinstance(role, dict) or not role.get("name"):
             continue
         kind = role_kind(role)
-        entry = kinds.setdefault(kind["label"], {**kind, "count": 0, "roles": []})
+        entry = kinds.setdefault(kind["label"], {**kind, "count": 0, "roles": []})  # its "t": label and how
         entry["count"] += 1
         if len(entry["roles"]) < 20:
             entry["roles"].append(role["name"])
@@ -432,7 +615,8 @@ def role_fates(parts: dict, members: list, touches: Optional[dict] = None, now: 
         else:
             fate = "stays"
         out.append({"role": role["name"], "kind": kind["label"], "how": kind["how"], "owner": owner or "-", "fate": fate,
-                    "first": first if fate == "rebalance" else None, "accept": role["name"].strip().lower()})
+                    "first": first if fate == "rebalance" else None, "accept": role["name"].strip().lower(),
+                    "t": {"kind": kind["t"]["label"], "how": kind["t"]["how"]}})
     return sorted(out, key=lambda r: r["role"].lower())
 
 
@@ -544,18 +728,22 @@ def _parse_at(value) -> Optional[datetime]:
     return at if at.tzinfo else None
 
 
-def local_problem(local, now: datetime, need_vms: bool = True) -> Optional[str]:
+def local_problem_tx(local, now: datetime, need_vms: bool = True) -> Optional[Tx]:
     """Why a node's own values cannot be used (None: they can): not sent, too old, memory or VMs not read"""
     if not isinstance(local, dict):
-        return "its memory and VMs were not reported (agent before this version, or not read yet)"
+        return tx("local.not_reported")
     at = _parse_at(local.get("readAt"))
     if at is None or (now - at).total_seconds() > LOCAL_MAX_AGE_MINUTES * 60:
-        return f"its memory and VMs are older than {LOCAL_MAX_AGE_MINUTES} min (read {local.get('readAt') or 'at an unknown time'})"
+        return tx("local.too_old", minutes=LOCAL_MAX_AGE_MINUTES, at=local.get("readAt") or tx("local.at_unknown"))
     if not isinstance(local.get("freeMb"), int):
-        return "its free memory was not read" + (f": {local['memoryError']}" if local.get("memoryError") else "")
+        return tx("local.free_not_read_because", error=local["memoryError"]) if local.get("memoryError") else tx("local.free_not_read")
     if need_vms and not isinstance(local.get("vms"), list):
-        return "its VMs were not read" + (f": {local['vmsError']}" if local.get("vmsError") else "")
+        return tx("local.vms_not_read_because", error=local["vmsError"]) if local.get("vmsError") else tx("local.vms_not_read")
     return None
+
+
+def local_problem(local, now: datetime, need_vms: bool = True) -> Optional[str]:
+    return run_text.en(local_problem_tx(local, now, need_vms))
 
 
 def _gb(mb: int) -> str:
@@ -598,7 +786,25 @@ def cluster_hyper_v(parts: dict, locals_: dict) -> Optional[bool]:
     return False if names and all(v is False for v in values) else None
 
 
-NO_HYPER_V = "no Hyper-V: memory not needed for moves"
+NO_HYPER_V_TX = tx("check.node_memory.no_hyperv")
+NO_HYPER_V = NO_HYPER_V_TX.en
+
+
+def stop_action_tx(name: Optional[str]) -> Tx:
+    """A VM's stop action by its name as the agent sends it (the agent's codes vm.stop.*); any other name as it is"""
+    code = {"turn off": "vm.stop.2", "save": "vm.stop.3", "shut down": "vm.stop.4", "unknown": "vm.stop.unknown"}.get(name or "unknown")
+    return tx(code) if code else Tx(name)
+
+
+def _names_tx(names: list, limit: int = 5) -> Tx:
+    shown = ", ".join(str(n) for n in names[:limit])
+    return Tx(shown) + tx("cap.and_more", count=len(names) - limit) if len(names) > limit else Tx(shown)
+
+
+def _fit(source: str, ok, value: Tx, **rest) -> dict:
+    """fit_node's answer: value "<node>: <text>" (its code in t.value)"""
+    full = tx("cap.node", node=source, text=value)
+    return {"node": source, "ok": ok, "value": full.en, "t": {"value": full.node}, **rest}
 
 
 def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datetime, source_local=None,
@@ -609,25 +815,27 @@ def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datet
     (fail safe). ok: True fits, False does not, None unknown (never fine). `locals_`: short name -> the node's values.
     `hyper_v` False (cluster_hyper_v: no node has Hyper-V, no VM role): nothing to fit, no memory needed."""
     if hyper_v is False:
-        return {"node": source, "ok": True, "value": f"{source}: {NO_HYPER_V}", "moves": [], "down": []}
+        return _fit(source, True, NO_HYPER_V_TX, moves=[], down=[])
     local = source_local if source_local is not None else locals_.get(short(source))
-    problem = local_problem(local, now)
+    problem = local_problem_tx(local, now)
     if problem:
-        return {"node": source, "ok": None, "value": f"{source}: {problem}", "moves": []}
+        return _fit(source, None, problem, moves=[])
     # a VM that is no cluster role is never moved by a drain: it goes down with the restart, it needs no room elsewhere
     stays = [v for v in local["vms"] if isinstance(v, dict) and v.get("running") and _vm_key(v.get("name")) not in roles]
     running = [v for v in local["vms"] if isinstance(v, dict) and v.get("running") and _vm_key(v.get("name")) in roles]
     unknown = [v.get("name") or "?" for v in running if not isinstance(v.get("neededMb"), int)]
     if unknown:
-        return {"node": source, "ok": None, "value": f"{source}: the memory of {_names(unknown)} is unknown", "moves": []}
+        return _fit(source, None, tx("cap.memory_unknown", vms=_names_tx(unknown)), moves=[])
     dests = [n for n in up_nodes if short(n) != short(source)]
     if not dests:
-        return {"node": source, "ok": False, "value": f"{source}: no other node is Up", "moves": []}
+        return _fit(source, False, tx("cap.no_node_up"), moves=[])
     free = {}
     for dest in dests:
-        problem = local_problem(locals_.get(short(dest)), now, need_vms=False)
+        problem = local_problem_tx(locals_.get(short(dest)), now, need_vms=False)
         if problem:
-            return {"node": source, "ok": None, "value": f"{dest}: {problem}", "moves": []}
+            # the value names the node whose values are missing (dest), the fit stays the source's
+            full = tx("cap.node", node=dest, text=problem)
+            return {"node": source, "ok": None, "value": full.en, "t": {"value": full.node}, "moves": []}
         free[dest] = locals_[short(dest)]["freeMb"] - CAPACITY_RESERVE_MB
     moves, misfits = [], []
     for vm in sorted(running, key=lambda v: (-v["neededMb"], _vm_key(v.get("name")))):
@@ -643,19 +851,19 @@ def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datet
                       "estimated": bool(vm.get("estimated"))})
     need = sum(v["neededMb"] for v in running)
     keeps = [{"node": d, "freeMb": free[d] + CAPACITY_RESERVE_MB} for d in dests]
-    after = ", ".join(f"{k['node']} keeps {_gb(k['freeMb'])} free" for k in keeps)
+    after = join(", ", [tx("cap.keeps", node=k["node"], free=_gb(k["freeMb"])) for k in keeps])
     down = [{"vm": v.get("name"), "stopAction": v.get("stopActionName") or "unknown", "mb": v.get("neededMb")} for v in stays]
-    tail = ("; not moved (no cluster role), down with the restart: "
-            + ", ".join(f"{d['vm']} (stop action: {d['stopAction']})" for d in down)) if down else ""
-    counted = "memory counted per VM: the larger of assigned now and startup memory"
+    tail = tx("cap.down", vms=join(", ", [tx("cap.down_vm", vm=d["vm"], action=stop_action_tx(d["stopAction"])) for d in down])) \
+        if down else Tx("")
+    counted = tx("cap.counted")
     if misfits:
         largest = misfits[0]
-        value = (f"{source}: {len(running)} running VM role(s), {_gb(need)}; {largest.get('name')} ({_gb(largest['neededMb'])}) does "
-                 f"not fit on the others - after taking the rest: {after} ({_gb(CAPACITY_RESERVE_MB)} kept per node; {counted}){tail}")
-        return {"node": source, "ok": False, "value": value, "moves": moves, "needMb": need, "keeps": keeps, "down": down}
-    value = (f"{source}: fits on the others - {after} after taking these VMs ({len(running)} running VM role(s), {_gb(need)}; "
-             f"{counted}){tail}") if running else f"{source}: no running VM role to move{tail}"
-    return {"node": source, "ok": True, "value": value, "moves": moves, "needMb": need, "keeps": keeps, "down": down}
+        value = tx("cap.misfit", count=len(running), need=_gb(need), vm=largest.get("name"), size=_gb(largest["neededMb"]),
+                   after=after, reserve=_gb(CAPACITY_RESERVE_MB), counted=counted, tail=tail)
+        return _fit(source, False, value, moves=moves, needMb=need, keeps=keeps, down=down)
+    value = tx("cap.fits", after=after, count=len(running), need=_gb(need), counted=counted, tail=tail) if running \
+        else tx("cap.none", tail=tail)
+    return _fit(source, True, value, moves=moves, needMb=need, keeps=keeps, down=down)
 
 
 def capacity(parts: dict, members: list, now: Optional[datetime] = None) -> list:
@@ -671,13 +879,15 @@ def capacity(parts: dict, members: list, now: Optional[datetime] = None) -> list
 
 def capacity_check(fit: dict, hyper_v: Optional[bool] = True) -> dict:
     """The capacity as a check of the drain step (the same shape as the agent's checks); no Hyper-V: no VM wording"""
+    check = {"id": "capacity", "ok": fit["ok"]}
     if hyper_v is False:
-        return {"id": "capacity", "label": "Fits on the others (checked by the server)",
-                "reads": "each node's Hyper-V (its management service, as its agent reported it)",
-                "value": fit["value"], "expected": "no Hyper-V: nothing to fit", "ok": fit["ok"]}
-    return {"id": "capacity", "label": "Fits on the others: the node's running VM roles fit on the other nodes (checked by the server)",
-            "reads": f"each node's free memory and VMs (Win32_OperatingSystem, Msvm_MemorySettingData), {CAPACITY_RESERVE_MB} MB kept per node",
-            "value": fit["value"], "expected": "every running VM fits", "ok": fit["ok"]}
+        texts = (tx("check.capacity.label_no_hyperv"), tx("check.capacity.reads_no_hyperv"), tx("check.capacity.expected_no_hyperv"))
+    else:
+        texts = (tx("check.capacity.label"), tx("check.capacity.reads", reserve=CAPACITY_RESERVE_MB), tx("check.capacity.expected"))
+    for field, text in zip(("label", "reads", "expected"), texts):
+        set_text(check, field, text)
+    set_text(check, "value", text_of(fit, "value"))
+    return {k: check[k] for k in ("id", "label", "reads", "value", "expected", "ok", "t") if k in check}
 
 
 def guest_moves(rel: dict, order: list) -> None:
@@ -746,8 +956,8 @@ def refusals(cluster: dict, parts: dict, members: list, order: list, mode: str) 
             refuse("disks_unknown", "the pool's disks were not read")
         for group in disks or []:
             if group.get("maintenance"):
-                refuse("disks_in_maintenance", f"{group['maintenance']} disk(s) of {group.get('name') or 'an unknown node'} "
-                       "are in storage maintenance: reported, not touched",
+                refuse("disks_in_maintenance", f"{_count(group['maintenance'], 'disk', 'disks')} of {group.get('name') or 'an unknown node'} "
+                       f"{'is' if group['maintenance'] == 1 else 'are'} in storage maintenance: reported, not touched",
                        node=group.get("name"), count=group["maintenance"])
     by_host = {short(m.get("hostname")): m for m in members}
     for node in order:
@@ -874,12 +1084,15 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
 
 async def event(conn, run_id, kind: str, *, node_id=None, node=None, position=None, step=None, attempt=1, result=None,
                 message=None, detail=None, duration_ms=None, by_user=None, instance_id=None) -> None:
+    """One event of the timeline; `message` a run text (its English, and its code in message_t) or a plain string"""
+    text = None if message is None else run_text.as_tx(message)
     await conn.execute("""
         INSERT INTO cluster_run_events (run_id, kind, node_id, node, position, step, attempt, result, message, detail,
-                                        duration_ms, by_user, instance_id)
-        VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13::uuid)
-    """, run_id, kind, node_id, node, position, step, attempt, result, message,
-        None if detail is None else json.dumps(detail), duration_ms, by_user, instance_id)
+                                        duration_ms, by_user, instance_id, message_t)
+        VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13::uuid, $14::jsonb)
+    """, run_id, kind, node_id, node, position, step, attempt, result, None if text is None else text.en,
+        None if detail is None else json.dumps(detail), duration_ms, by_user, instance_id,
+        None if text is None or text.node is None else json.dumps(text.node))
 
 
 def step_line(run_id, cluster: str, node: Optional[str], step: Optional[str], mode: str, attempt: int,
@@ -909,8 +1122,8 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
         raise LookupError("cluster")
     if plan["refusals"]:
         raise Refused(plan["refusals"])
-    order = [{k: n.get(k) for k in ("position", "name", "nodeId", "reason", "owned", "preferredOf", "tier", "fixed", "touch",
-                                    "updates", "restartPending", "build")} for n in plan["order"]]
+    order = [{k: n.get(k) for k in ("position", "name", "nodeId", "reason", "t", "owned", "preferredOf", "tier", "fixed",
+                                    "touch", "updates", "restartPending", "build")} for n in plan["order"]]
     settings = dict(plan["settings"])
     # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
     settings["accept"] = plan["accept"]
@@ -930,8 +1143,8 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
             raise Refused([{"code": "run_active", "message": "another run of this cluster is active"}]) from None
         raise
     await event(conn, run_id, "start", result="running", by_user=username,
-                message=f"{mode} run started by {username}: {len(order)} nodes in this order: "
-                        + ", ".join(n["name"] for n in order),
+                message=tx("event.start", mode=tx(f"mode.{mode}") if mode in MODES else mode, by=username, count=len(order),
+                           order=", ".join(n["name"] for n in order)),
                 detail={"plan": order, "settings": settings, "inventoryAt": plan["inventoryAt"], "note": note,
                         "capacity": plan["capacity"]})
     await audit(conn, user_id, "cluster_run.start", run_id,
@@ -976,7 +1189,7 @@ async def dispatch(conn, run) -> None:
     """, run["id"], instance_id, minutes)
     await event(conn, run["id"], "dispatch", node_id=node["nodeId"], node=node["name"], position=position,
                 step="evaluate", result="handed_out", instance_id=instance_id,
-                message=f"pretend job for {node['name']} ({position}/{len(plan)}) handed out; answer expected within {minutes} min",
+                message=tx("event.dispatch", node=node["name"], position=position, count=len(plan), minutes=minutes),
                 detail={"jobId": str(job_id), "payload": payload})
     agent_wait.notify(str(node["nodeId"]), "jobs")
 
@@ -1019,17 +1232,19 @@ async def on_job_result(conn, instance_id: str, success: bool, stdout: Optional[
     started = await conn.fetchval("SELECT started_at FROM job_instances WHERE id = $1::uuid", instance_id)
     duration = int((datetime.now(timezone.utc) - started).total_seconds() * 1000) if started else None
     if report is None or report.get("error") or not success:
-        reason = (report or {}).get("error") or error or "the agent sent no readable report"
+        reason = (text_of(report, "error") if (report or {}).get("error") else Tx(error) if error else tx("event.no_report"))
+        message = tx("event.not_evaluated", node=node["name"], reason=reason)
         await event(conn, run["id"], "error", node_id=node["nodeId"], node=node["name"], position=run["position"],
-                    step="evaluate", result="failed", message=f"{node['name']} could not be evaluated: {reason}",
+                    step="evaluate", result="failed", message=message,
                     detail={"log": (report or {}).get("log")}, duration_ms=duration, instance_id=instance_id)
-        step_line(run["id"], run["cluster_name"], node["name"], "evaluate", run["mode"], 1, duration, "failed", reason, warn=True)
-        await finish(conn, run, "failed", "failed", f"{node['name']} could not be evaluated: {reason}")
+        step_line(run["id"], run["cluster_name"], node["name"], "evaluate", run["mode"], 1, duration, "failed", reason.en, warn=True)
+        await finish(conn, run, "failed", "failed", message)
         return True
     await record_report(conn, run, node, report, duration, instance_id)
     if report.get("stopStep"):
-        would = (_json(run["would_stop"]) or []) + [{"node": node["name"], "position": run["position"],
-                                                     "step": report["stopStep"], "reason": report.get("stopReason")}]
+        entry = {"node": node["name"], "position": run["position"], "step": report["stopStep"]}
+        set_text(entry, "reason", text_of(report, "stopReason"))
+        would = (_json(run["would_stop"]) or []) + [entry]
         await conn.execute("UPDATE cluster_runs SET would_stop = $2::jsonb WHERE id = $1", run["id"], json.dumps(would))
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run["id"])
     await advance(conn, run)
@@ -1052,21 +1267,20 @@ def apply_capacity(report: dict, fit: dict, accept: Optional[dict] = None, node:
         accept = clean_accept(accept)
         vms = [d for d in fit.get("down") or [] if accept_key(node, d["vm"]) not in accept["vms"]]
         if fit.get("down"):
-            checks.append({"id": "accepted_vms", "label": "Running VMs that are no cluster role: accepted by an admin (they go "
-                           "down with the restart)", "reads": "the node's VMs and the VM roles; the OK given at the start",
-                           "value": ", ".join(f"{d['vm']} (stop action: {d['stopAction']}){'' if d in vms else ' - accepted'}"
-                                              for d in fit["down"]),
-                           "expected": "each accepted", "ok": not vms})
-        missing += [f"VM {d['vm']} is no cluster role and is not accepted (stop action: {d['stopAction']})" for d in vms]
+            checks.append(_check("accepted_vms", tx("check.accepted_vms.label"), tx("check.accepted_vms.reads"),
+                                 join(", ", [tx("check.accepted_vms.item", vm=d["vm"], action=stop_action_tx(d["stopAction"]),
+                                                accepted="" if d in vms else tx("check.accepted.yes")) for d in fit["down"]]),
+                                 tx("check.accepted.expected"), not vms))
+        missing += [tx("cap.vm_not_accepted", vm=d["vm"], action=stop_action_tx(d["stopAction"])) for d in vms]
         needs = [r for r in roles or [] if isinstance(r, dict) and short(r.get("ownerNode")) == short(node)
                  and role_kind(r)["needsOk"]]
         open_ = [r for r in needs if (r.get("name") or "").strip().lower() not in accept["roles"]]
         if needs:
-            checks.append({"id": "accepted_roles", "label": "Roles that need an admin's OK (SQL availability group, unknown type)",
-                           "reads": "the role's group and resource types; the OK given at the start",
-                           "value": ", ".join(f"{r['name']} ({role_kind(r)['label']}){'' if r not in open_ else ' - not accepted'}" for r in needs),
-                           "expected": "each accepted", "ok": not open_})
-        missing += [f"role {r['name']} ({role_kind(r)['label']}) needs an OK" for r in open_]
+            checks.append(_check("accepted_roles", tx("check.accepted_roles.label"), tx("check.accepted_roles.reads"),
+                                 join(", ", [tx("check.accepted_roles.item", role=r["name"], kind=_kind_label(r),
+                                                accepted="" if r not in open_ else tx("check.accepted.no")) for r in needs]),
+                                 tx("check.accepted.expected"), not open_))
+        missing += [tx("cap.role_needs_ok", role=r["name"], kind=_kind_label(r)) for r in open_]
     drain["checks"] = [c for c in (drain.get("checks") or []) if isinstance(c, dict)] + checks
     if fit["ok"] is True and not missing:
         return
@@ -1074,13 +1288,29 @@ def apply_capacity(report: dict, fit: dict, accept: Optional[dict] = None, node:
     if stop in STEPS and STEPS.index(stop) <= STEPS.index("drain"):
         return
     if fit["ok"] is not True:
-        reason = ("the VMs do not fit: " if fit["ok"] is False else "the capacity is unknown: ") + fit["value"]
+        reason = tx("cap.not_fit" if fit["ok"] is False else "cap.unknown", value=text_of(fit, "value"))
     else:
-        reason = "; ".join(missing)
-    report["stopStep"], report["stopReason"] = "drain", reason
-    drain["decision"], drain["reason"] = "would_stop", reason
+        reason = join("; ", missing)
+    report["stopStep"] = "drain"
+    set_text(report, "stopReason", reason)
+    drain["decision"] = "would_stop"
+    set_text(drain, "reason", reason)
     for step in steps[steps.index(drain) + 1:]:
-        step["decision"], step["reason"] = "not_reached", "not reached: the run would stop at drain"
+        step["decision"] = "not_reached"
+        set_text(step, "reason", tx("plan.not_reached", step=step_tx("drain")))
+
+
+def _check(check_id: str, label: Tx, reads: Tx, value: Tx, expected: Tx, ok) -> dict:
+    """A server-made check in the agent's shape, its texts with their codes"""
+    check = {"id": check_id, "ok": ok}
+    for field, text in (("label", label), ("reads", reads), ("value", value), ("expected", expected)):
+        set_text(check, field, text)
+    return {k: check[k] for k in ("id", "label", "reads", "value", "expected", "ok", "t") if k in check}
+
+
+def _kind_label(role: dict) -> Tx:
+    kind = role_kind(role)
+    return stored(kind["label"], kind["t"]["label"])
 
 
 CAPACITY_SQL = """
@@ -1111,8 +1341,10 @@ async def node_capacity(conn, run, node: dict, report: dict) -> dict:
     return fit
 
 
-NOT_TOUCHED = "not touched: nothing to install, no restart pending"
-NOT_TOUCHED_STEP = "skipped - not touched"
+NOT_TOUCHED_TX = tx("report.not_touched")
+NOT_TOUCHED = NOT_TOUCHED_TX.en
+NOT_TOUCHED_STEP_TX = tx("plan.not_touched_step")
+NOT_TOUCHED_STEP = NOT_TOUCHED_STEP_TX.en
 # The agent's own text for such a node (ClusterRunPlanner.Untouched) - agents before round 4 send no `untouched` flag
 AGENT_UNTOUCHED_REASON = "nothing to install and no restart pending: not touched (no drain, no restart)"
 # Windows counts a process's CPU time in ticks of about 15.6 ms: a value below one tick is "<16 ms", never "0 ms"
@@ -1126,7 +1358,7 @@ def cpu_text(ms) -> str:
     return "<16 ms" if ms < CPU_TICK_MS else f"{ms:.0f} ms"
 
 
-CHECKS_ONLY = "checks only - the node is not touched"
+CHECKS_ONLY = tx("plan.checks_only").en
 
 
 def checks_only(action, node: str):
@@ -1161,14 +1393,16 @@ def clean_queries(value) -> Optional[list]:
     return out
 
 
-def cost_text(meta: dict) -> str:
+def cost_tx(meta: dict) -> Tx:
     """The CPU of a read as said everywhere (event message, diagnostics, run page): the agent process's, and - from round 5
     agents - the read's own queries' (the process's counts every thread of the agent, e.g. its inventory at the same time)"""
-    text = f"agent CPU {cpu_text(meta.get('cpuMs'))}"
     own = meta.get("queryCpuMs")
-    if isinstance(own, (int, float)) and not isinstance(own, bool):
-        text += f" (the read's own queries {cpu_text(own)})"
-    return text
+    has_own = isinstance(own, (int, float)) and not isinstance(own, bool)
+    return tx("cost.agent", cpu=cpu_text(meta.get("cpuMs")), own=tx("cost.own", cpu=cpu_text(own)) if has_own else "")
+
+
+def cost_text(meta: dict) -> str:
+    return cost_tx(meta).en
 
 
 def queries_text(queries) -> Optional[str]:
@@ -1182,8 +1416,12 @@ def queries_text(queries) -> Optional[str]:
 
 
 # a node without Hyper-V (C6-4): round 5 agents still label two checks with VMs and log "0 VM(s)" - said without VMs
-NODE_MEMORY_NO_HYPER_V = {"label": "Hyper-V on this node (memory for moves)",
-                          "reads": "registry: the Hyper-V management service (vmms)", "expected": "read"}
+run_text.register({"check.node_memory.label_no_hyperv": "Hyper-V on this node (memory for moves)",
+                   "check.node_memory.reads_no_hyperv": "registry: the Hyper-V management service (vmms)",
+                   "check.node_memory.expected": "read"})
+NODE_MEMORY_NO_HYPER_V_TX = {"label": tx("check.node_memory.label_no_hyperv"), "reads": tx("check.node_memory.reads_no_hyperv"),
+                             "expected": tx("check.node_memory.expected"), "value": NO_HYPER_V_TX}
+NODE_MEMORY_NO_HYPER_V = {k: v.en for k, v in NODE_MEMORY_NO_HYPER_V_TX.items() if k != "value"}
 
 
 def no_hyper_v_texts(report: dict) -> None:
@@ -1198,7 +1436,9 @@ def no_hyper_v_texts(report: dict) -> None:
             if isinstance(check, dict) and check.get("id") == "non_clustered_vms":
                 continue
             if isinstance(check, dict) and check.get("id") == "node_memory":
-                check = {**check, **NODE_MEMORY_NO_HYPER_V, "value": NO_HYPER_V}
+                check = dict(check)
+                for field, text in NODE_MEMORY_NO_HYPER_V_TX.items():
+                    set_text(check, field, text)
             checks.append(check)
         step["checks"] = checks
     log = report.get("log")
@@ -1245,11 +1485,13 @@ async def record_report(conn, run, node: dict, report: dict, duration: Optional[
     meta["queries"] = clean_queries(report.get("queries"))
     if untouched:
         meta["untouched"] = True
-    summary = (NOT_TOUCHED if untouched else "every step would run" if not report.get("stopStep")
-               else f"a real run would stop at {report['stopStep']}: {report.get('stopReason')}")
+    summary = (NOT_TOUCHED_TX if untouched else tx("report.every_step") if not report.get("stopStep")
+               else tx("report.would_stop", step=step_tx(report["stopStep"]), reason=text_of(report, "stopReason")))
+    if isinstance(report.get("t"), dict) and report["t"].get("stopReason") is not None:
+        meta["t"] = {"stopReason": report["t"]["stopReason"]}
     await event(conn, run["id"], "report", node_id=node["nodeId"], node=node["name"], position=run["position"],
                 step="evaluate", result="not_touched" if untouched else "would_stop" if report.get("stopStep") else "would_complete",
-                message=f"{node['name']}: {summary} (read in {report.get('readMs')} ms, {cost_text(meta)})",
+                message=tx("event.report", node=node["name"], summary=summary, ms=report.get("readMs"), cost=cost_tx(meta)),
                 detail=meta, duration_ms=duration, instance_id=instance_id)
     for step in report.get("steps") or []:
         if not isinstance(step, dict):
@@ -1258,15 +1500,24 @@ async def record_report(conn, run, node: dict, report: dict, duration: Optional[
             # its planned action ("would drain ...") would read as if it ran: the line says what happens; what the step
             # would move (drain, failback) and its checks only under "If this node were touched", collapsed (C6-3)
             if_touched = {k: step[k] for k in ("details", "checks") if step.get(k)}
-            step = {**step, "action": NOT_TOUCHED_STEP, "command": None, "untouched": True, "details": None, "checks": None,
-                    "ifTouched": if_touched or None}
+            t = step.get("t") if isinstance(step.get("t"), dict) else {}
+            if t.get("details") is not None:
+                if_touched["t"] = {"details": t["details"]}
+            step = {**step, "command": None, "untouched": True, "details": None, "checks": None, "ifTouched": if_touched or None}
+            set_text(step, "action", NOT_TOUCHED_STEP_TX)
+            if isinstance(step.get("t"), dict):
+                step["t"].pop("details", None)
         elif untouched and step.get("step") == "precheck":
-            step = {**step, "action": checks_only(step.get("action"), node["name"])}
+            action = checks_only(step.get("action"), node["name"])
+            if action != step.get("action"):
+                # a round 4 agent's "would check the cluster before touching": English only (it sent no code)
+                step = {**step}
+                set_text(step, "action", action)
         name = step.get("step")
         await event(conn, run["id"], "step", node_id=node["nodeId"], node=node["name"], position=run["position"],
-                    step=name, result=step.get("decision"), message=step.get("action"),
+                    step=name, result=step.get("decision"), message=text_of(step, "action"),
                     detail={k: step.get(k) for k in ("action", "command", "checks", "decision", "reason", "details", "untouched",
-                                                     "ifTouched")},
+                                                     "ifTouched", "t")},
                     instance_id=instance_id)
         step_line(run["id"], run["cluster_name"], node["name"], name, run["mode"], 1, None, step.get("decision"),
                   step.get("reason"), warn=step.get("decision") == "would_stop")
@@ -1276,21 +1527,21 @@ async def advance(conn, run) -> None:
     """After a node: the stop that was asked for, the next node, or the end"""
     plan = _json(run["plan"]) or []
     if run["stop_requested_at"] is not None:
-        await finish(conn, run, "stopped", "stopped", f"stopped by {run['stop_requested_by']} after "
-                     f"{plan[run['position'] - 1]['name']}" + (f": {run['stop_reason']}" if run["stop_reason"] else ""))
+        await finish(conn, run, "stopped", "stopped", stopped_tx("finish.stopped_after", run["stop_requested_by"],
+                                                                 plan[run["position"] - 1]["name"], run["stop_reason"]))
         return
     if run["position"] >= len(plan):
         would = _json(run["would_stop"]) or []
         outcome = "would_stop" if would else "would_complete"
-        reason = ("a real run would stop at " + ", ".join(f"{w['node']} ({w['step']})" for w in would)) if would \
-            else "a real run would go through every node and step"
+        reason = tx("finish.would_stop", where=join(", ", [tx("finish.would_stop_at", node=w["node"], step=step_tx(w["step"]))
+                                                          for w in would])) if would else tx("finish.would_complete")
         # every node not touched (its drain skipped: nothing to install, no restart pending): a real run does nothing
         skipped = await conn.fetchval("""
             SELECT COUNT(DISTINCT position) FROM cluster_run_events
              WHERE run_id = $1 AND kind = 'step' AND step = 'drain' AND result = 'skip'
         """, run["id"])
         if not would and skipped == len(plan):
-            outcome, reason = "nothing_to_do", "no node has anything to install or a restart pending: a real run would do nothing"
+            outcome, reason = "nothing_to_do", tx("finish.nothing")
         await finish(conn, run, "finished", outcome, reason)
         return
     await conn.execute("UPDATE cluster_runs SET position = position + 1, updated_at = NOW() WHERE id = $1", run["id"])
@@ -1298,15 +1549,24 @@ async def advance(conn, run) -> None:
     await dispatch(conn, run)
 
 
-async def finish(conn, run, state: str, outcome: str, reason: str) -> None:
+async def finish(conn, run, state: str, outcome: str, reason) -> None:
+    """The end of a run; `reason` a run text (its code kept in reason_t: dropped when the English is cut) or a string"""
+    text = run_text.as_tx(reason)
+    if len(text.en) > 2000:
+        text = Tx(text.en[:2000])
     await conn.execute("""
-        UPDATE cluster_runs SET state = $2, outcome = $3, reason = $4, finished_at = NOW(), current_instance = NULL,
-               current_step = NULL, step_deadline = NULL, updated_at = NOW()
+        UPDATE cluster_runs SET state = $2, outcome = $3, reason = $4, reason_t = $5::jsonb, finished_at = NOW(),
+               current_instance = NULL, current_step = NULL, step_deadline = NULL, updated_at = NOW()
          WHERE id = $1
-    """, run["id"], state, outcome, reason[:2000])
-    await event(conn, run["id"], "finish", result=outcome, message=reason[:2000])
-    step_line(run["id"], run["cluster_name"], None, "finish", run["mode"], 1, None, f"{state}/{outcome}", reason,
+    """, run["id"], state, outcome, text.en, None if text.node is None else json.dumps(text.node))
+    await event(conn, run["id"], "finish", result=outcome, message=text)
+    step_line(run["id"], run["cluster_name"], None, "finish", run["mode"], 1, None, f"{state}/{outcome}", text.en,
               warn=state in ("failed", "stopped"))
+
+
+def stopped_tx(code: str, by, node, reason) -> Tx:
+    """ "stopped by <user> before/after <node>" with the reason the user gave (a value: shown as typed)"""
+    return tx(code + "_because", by=by, node=node, reason=reason) if reason else tx(code, by=by, node=node)
 
 
 async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], reason: Optional[str]) -> Optional[dict]:
@@ -1325,7 +1585,8 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
              WHERE id = $1
         """, run_id, username, reason)
         await event(conn, run_id, "stop_request", result="stopping", by_user=username,
-                    message=f"stop asked by {username}" + (f": {reason}" if reason else ""))
+                    message=tx("event.stop_asked_because", by=username, reason=reason) if reason
+                    else tx("event.stop_asked", by=username))
         cancelled = None
         if run["current_instance"]:
             cancelled = await conn.fetchval("""
@@ -1336,8 +1597,7 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
         run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run_id)
         if cancelled or not run["current_instance"]:
             node = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name", "-")
-            await finish(conn, run, "stopped", "stopped", f"stopped by {username} before {node} was evaluated"
-                         + (f": {reason}" if reason else ""))
+            await finish(conn, run, "stopped", "stopped", stopped_tx("finish.stopped_before", username, node, reason))
             outcome = "stopped"
         else:
             outcome = "stopping after the current node"
@@ -1375,7 +1635,7 @@ async def upkeep_once(pool) -> int:
                 """, run["current_instance"])
                 node = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name", "-")
                 minutes = (_json(run["settings"]) or {}).get("nodeMinutes", PRETEND_NODE_MINUTES)
-                reason = f"no answer from {node} within {minutes} min (its job was {status or 'gone'})"
+                reason = tx("finish.no_answer", node=node, minutes=minutes, status=status or tx("value.gone"))
                 await event(conn, run["id"], "error", node=node, position=run["position"], step=run["current_step"],
                             result="timeout", message=reason, instance_id=run["current_instance"])
                 await finish(conn, run, "failed", "failed", reason)
@@ -1404,6 +1664,7 @@ def run_row(row) -> dict:
             "currentStep": row["current_step"], "stepDeadline": _when(row["step_deadline"]),
             "stopRequestedAt": _when(row["stop_requested_at"]), "stopRequestedBy": row["stop_requested_by"],
             "stopReason": row["stop_reason"], "failedNodes": row["failed_nodes"],
+            "t": {"reason": _json(_col(row, "reason_t"))} if _col(row, "reason_t") else None,
             "plan": _json(row["plan"]) or [], "settings": _json(row["settings"]) or {},
             "wouldStop": _json(row["would_stop"]) or []}
 
@@ -1422,6 +1683,7 @@ SELECT r.*, c.s2d,
        COALESCE((SELECT jsonb_agg(CASE WHEN e.kind = 'report'
                                        THEN jsonb_build_object('kind', e.kind, 'at', e.at, 'nodeId', e.node_id, 'node', e.node,
                                                                'position', e.position, 'result', e.result, 'message', e.message,
+                                                               'messageT', e.message_t,
                                                                'durationMs', e.duration_ms, 'detail', e.detail - 'log')
                                        ELSE jsonb_build_object('kind', e.kind, 'at', e.at, 'nodeId', e.node_id, 'node', e.node,
                                                                'position', e.position, 'step', e.step, 'attempt', e.attempt,
@@ -1445,6 +1707,8 @@ def detail_view(row) -> dict:
             continue
         if e["kind"] == "report":
             node["report"] = {k: e.get(k) for k in ("at", "result", "message", "durationMs", "detail")}
+            if e.get("messageT"):
+                node["report"]["t"] = {"message": e["messageT"]}
             if isinstance(node["report"]["detail"], dict):
                 # one rule for the CPU time (reports stored before round 4 have no text)
                 node["report"]["detail"] = {**node["report"]["detail"], "cpuText": cpu_text(node["report"]["detail"].get("cpuMs")),
@@ -1457,8 +1721,8 @@ def detail_view(row) -> dict:
 
 
 TIMELINE_SQL = """
-SELECT e.id, e.at, e.node_id, e.node, e.position, e.step, e.attempt, e.kind, e.result, e.message, e.duration_ms, e.by_user,
-       e.instance_id, COUNT(*) OVER () AS total
+SELECT e.id, e.at, e.node_id, e.node, e.position, e.step, e.attempt, e.kind, e.result, e.message, e.message_t, e.duration_ms,
+       e.by_user, e.instance_id, COUNT(*) OVER () AS total
   FROM cluster_run_events e
  WHERE e.run_id = $1
  ORDER BY e.id
@@ -1469,11 +1733,17 @@ SELECT e.id, e.at, e.node_id, e.node, e.position, e.step, e.attempt, e.kind, e.r
 def timeline_row(row) -> dict:
     return {"id": row["id"], "at": _when(row["at"]), "nodeId": str(row["node_id"]) if row["node_id"] else None,
             "node": row["node"], "position": row["position"], "step": row["step"], "attempt": row["attempt"],
-            "kind": row["kind"], "result": row["result"], "message": row["message"], "durationMs": row["duration_ms"],
+            "kind": row["kind"], "result": row["result"], "message": row["message"],
+            "t": {"message": _json(_col(row, "message_t"))} if _col(row, "message_t") else None, "durationMs": row["duration_ms"],
             "by": row["by_user"], "instanceId": str(row["instance_id"]) if row["instance_id"] else None}
 
 
 MARK = {True: "ok   ", False: "FAIL ", None: "info "}
+
+
+def _count(count: int, one: str, other: str) -> str:
+    """ "1 update", "2 updates" (C7-2: never "update(s)")"""
+    return f"{count} {one if count == 1 else other}"
 
 
 def as_text(run: dict) -> str:
@@ -1487,7 +1757,7 @@ def as_text(run: dict) -> str:
              "", "Planned order:"]
     for n in run["plan"]:
         touch = {"untouched": "nothing to install and no restart pending: not touched", "restart_only": "restart only (a restart is pending)",
-                 "install": f"{len(n.get('updates') or [])} update(s) to install"}.get(n.get("touch"))
+                 "install": _count(len(n.get("updates") or []), "update", "updates") + " to install"}.get(n.get("touch"))
         lines.append(f"  {n['position']}. {n['name']} - {n['reason']}" + (f" - {touch}" if touch else ""))
     accepted = ((run.get("settings") or {}).get("accept") or {})
     if accepted.get("vms") or accepted.get("roles"):
@@ -1528,8 +1798,8 @@ def as_text(run: dict) -> str:
             if hidden := step.get("ifTouched"):
                 # C6-3: what the step would do were the node touched - not in this run, so not listed as if it happened
                 count = len(hidden.get("details") or []) + len(hidden.get("checks") or [])
-                lines.append(f"      nothing moves: the node is not touched ({count} line(s) of what it would do if it were "
-                             "touched: collapsed on the run page)")
+                lines.append(f"      nothing moves: the node is not touched ({_count(count, 'line', 'lines')} of what it would do "
+                             "if it were touched: collapsed on the run page)")
     return "\n".join(lines) + "\n"
 
 
