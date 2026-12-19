@@ -5,7 +5,9 @@ The values are enumerated from the code, not listed by hand: every call of finis
 backend/cluster_run*.py is read with ast, its value expression resolved (string constants, conditional expressions,
 local assignments, a parameter's default and every caller's argument); the agent's own values (a step result, a
 decision, a step name) from its constants in ClusterRunModel.cs. An expression this test cannot resolve fails it - a new
-way of writing a value must be taught here, never skipped. Reads ../frontend and ../src (CI's checkout has both)."""
+way of writing a value must be taught here, never skipped. Reads ../frontend and ../src (CI's checkout has both); only
+where backend/ is not inside a checkout at all (a container with backend/ alone) it is skipped - a file missing from a
+checkout fails it."""
 import ast
 import json
 import re
@@ -32,8 +34,12 @@ def agent_constants(cls: str, required: bool = True) -> set:
     return values
 
 
-AGENT = {"result": agent_constants("StepResults", required=False), "decision": agent_constants("RunDecisions"),
-         "step": agent_constants("RunSteps")}
+AGENT: dict = {}
+
+
+def load_agent() -> None:
+    AGENT.update({"result": agent_constants("StepResults", required=False), "decision": agent_constants("RunDecisions"),
+                  "step": agent_constants("RunSteps")})
 
 
 class Code:
@@ -176,6 +182,12 @@ def run_states() -> set:
 
 
 class LocaleKeysTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not (ROOT / "frontend").is_dir() and not (ROOT / "src").is_dir():
+            raise unittest.SkipTest(f"backend/ is not inside the repository checkout ({ROOT}): run with the repository mounted")
+        load_agent()
+
     def test_every_value_the_server_writes_has_its_key(self):
         keys, problems = enumerate_values()
         self.assertEqual(problems, [], "values this test cannot enumerate - teach Code.values the new form")
