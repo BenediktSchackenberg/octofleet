@@ -33,6 +33,9 @@ export interface Refusal { code: string; message: string; node?: string; runId?:
 /** A cluster that runs on this one (guest: its nodes are VMs here) or this one on it (host) */
 export interface RelatedCluster {
   relation: "guest" | "host"; clusterId: string; name: string | null; nodes: string[] | null; note?: string;
+  /** a guest cluster's nodes that move live during the run (their host is drained) and those that do not (C6-2);
+   *  both missing: a run stored before round 6 (every node moves) */
+  moving?: string[]; staying?: string[]; hosts?: Record<string, string | null>;
   activeRun?: { id: string; mode: RunMode; state: RunState } | null;
 }
 
@@ -69,7 +72,7 @@ export interface RunPlan {
   inventoryAt: string | null;
   settings: { nodeMinutes: number; maintenanceWaitSeconds: number; healthWaitMinutes: number };
   related: RelatedCluster[]; capacity: NodeCapacity[];
-  hyperV?: boolean; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; fixedOrder?: string[] | null;
+  hyperV?: boolean; hyperVState?: "yes" | "no" | "unknown"; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; fixedOrder?: string[] | null;
   nothingToDo?: boolean;
 }
 
@@ -85,6 +88,8 @@ export interface RunStep {
   action?: string; command?: string | null; checks?: RunCheck[]; decision?: string; reason?: string; details?: string[] | null;
   /** the node is not touched (nothing to install, no restart pending): the step is skipped */
   untouched?: boolean | null;
+  /** C6-3: what the skipped step would move were the node touched (drain moves, failback) - shown collapsed */
+  ifTouched?: { details?: string[] | null; checks?: RunCheck[] | null } | null;
 }
 
 export interface NodeReport {

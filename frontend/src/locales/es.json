@@ -7708,7 +7708,8 @@
       "completed": "completada",
       "stopped": "detenida",
       "failed": "fallida",
-      "nothing_to_do": "nada que hacer"
+      "nothing_to_do": "nada que hacer",
+      "not_touched": "sin tocar"
     },
     "refusal": {
       "mode": "Tipo de ejecución desconocido.",
@@ -7809,7 +7810,9 @@
     "capacity": "Cabe en los demás",
     "related": {
       "guest": "clúster invitado - sus nodos ({nodes}) son VM en este clúster y se mueven en vivo durante esta ejecución",
-      "host": "clúster host - los nodos de este clúster ({nodes}) son VM en él"
+      "host": "clúster host - los nodos de este clúster ({nodes}) son VM en él",
+      "guestNotMoved": "clúster invitado - sus nodos ({nodes}) son VM en este clúster; no se mueven: ningún nodo que los aloja ({hosts}) se toca",
+      "guestSome": "clúster invitado - sus nodos ({nodes}) son VM en este clúster; {moving} se mueven en vivo durante esta ejecución, {staying} no (su host no se toca)"
     },
     "roleTypes": "Tipos de rol",
     "roleTypesTitle": "Tipos de rol y cómo se mueve cada uno",
@@ -7838,6 +7841,8 @@
     "fixedOrderClear": "Borrar el orden fijo",
     "fixedOrderLabel": "Nombres de nodo en orden, separados por comas",
     "fixedOrderSaved": "Orden de nodos guardado",
-    "fixedOrderFailed": "No se pudo guardar el orden de nodos"
+    "fixedOrderFailed": "No se pudo guardar el orden de nodos",
+    "touchNotFreshNoHyperV": "valores de más de 3 h o incompletos: se trata como un reinicio",
+    "ifTouched": "Si este nodo se tocara (no en esta ejecución)"
   }
 }

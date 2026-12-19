@@ -7708,7 +7708,8 @@
       "completed": "completed",
       "stopped": "stopped",
       "failed": "failed",
-      "nothing_to_do": "nothing to do"
+      "nothing_to_do": "nothing to do",
+      "not_touched": "not touched"
     },
     "refusal": {
       "mode": "Unknown kind of run.",
@@ -7809,7 +7810,9 @@
     "capacity": "Fits on the others",
     "related": {
       "guest": "guest cluster - its nodes ({nodes}) are VMs on this cluster and move live during this run",
-      "host": "host cluster - this cluster's nodes ({nodes}) are VMs on it"
+      "host": "host cluster - this cluster's nodes ({nodes}) are VMs on it",
+      "guestNotMoved": "guest cluster - its nodes ({nodes}) are VMs on this cluster; not moved: no node that hosts them ({hosts}) is touched",
+      "guestSome": "guest cluster - its nodes ({nodes}) are VMs on this cluster; {moving} move live during this run, {staying} not moved (their host is not touched)"
     },
     "roleTypes": "Role types",
     "roleTypesTitle": "Role types and how each moves",
@@ -7838,6 +7841,8 @@
     "fixedOrderClear": "Clear the fixed order",
     "fixedOrderLabel": "Node names in order, separated by commas",
     "fixedOrderSaved": "Node order saved",
-    "fixedOrderFailed": "The node order could not be saved"
+    "fixedOrderFailed": "The node order could not be saved",
+    "touchNotFreshNoHyperV": "values older than 3 h or incomplete: treated as restarting",
+    "ifTouched": "If this node were touched (not in this run)"
   }
 }

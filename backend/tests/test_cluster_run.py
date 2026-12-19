@@ -674,3 +674,245 @@ class RoundFiveTests(unittest.TestCase):
         self.assertIn("in 410 ms, agent CPU 359 ms (the read's own queries 62 ms), agent 0.12.2.0", text)
         self.assertIn("  queries (2), costliest first: local Msvm_MemorySettingData 412 rows 230 ms CPU 47 ms, "
                       "MSCluster_Node 3 rows 12 ms CPU 16 ms", text)
+
+
+VM_WORD = __import__("re").compile(r"\bVMs?\b|virtual machine", __import__("re").IGNORECASE)
+
+
+def strings(value):
+    """Every text in a JSON-like value (dict keys are names, not texts)"""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from strings(v)
+
+
+FS_PARTS = {"nodes": part([node("FSN1"), node("FSN2")]),
+            "roles": part([role("Cluster Group", "FSN2", None, 1, True), role("FS-DATA", "FSN1", ["FSN1", "FSN2"], 100),
+                           role("Available Storage", "FSN2", None, 2, True)])}
+
+
+def fs_locals(hyper_v=False):
+    return {"fsn1": {"hyperV": hyper_v, "vms": [], "freeMb": 12595, "readAt": "2026-12-19T09:00:00Z"},
+            "fsn2": {"hyperV": hyper_v, "vms": [], "freeMb": 12595, "readAt": "2026-12-19T09:00:00Z"}}
+
+
+class RoundSixTests(unittest.TestCase):
+    """Round 6: no VM wording on a cluster without Hyper-V (C6-4), the guest cluster note (C6-2), an untouched node's
+    moves collapsed (C6-3)"""
+
+    def test_one_place_decides_hyper_v(self):
+        self.assertIs(cluster_run.cluster_hyper_v(FS_PARTS, fs_locals(False)), False)
+        self.assertIs(cluster_run.cluster_hyper_v(FS_PARTS, fs_locals(True)), True)
+        one_unknown = fs_locals(False)
+        one_unknown["fsn2"].pop("hyperV")
+        self.assertIsNone(cluster_run.cluster_hyper_v(FS_PARTS, one_unknown))      # not reported: not known, never a guess
+        self.assertIsNone(cluster_run.cluster_hyper_v(FS_PARTS, {"fsn1": fs_locals()["fsn1"]}))  # a node without agent
+        self.assertIsNone(cluster_run.cluster_hyper_v(FS_PARTS, {"fsn1": {"hyperV": "no"}, "fsn2": {"hyperV": False}}))
+        self.assertIs(cluster_run.cluster_hyper_v(S2D_PARTS, {}), True)              # a VM role: VMs, whatever was reported
+        mixed = fs_locals(False)
+        mixed["fsn2"]["hyperV"] = True
+        self.assertIs(cluster_run.cluster_hyper_v(FS_PARTS, mixed), True)
+        self.assertIsNone(cluster_run.cluster_hyper_v({"nodes": part([])}, {}))
+
+    def test_the_order_reason_without_hyper_v_names_no_vm(self):
+        order = {n["name"]: n["reason"] for n in cluster_run.plan_order(FS_PARTS, fs_locals(), None, False)}
+        self.assertEqual(order["FSN1"], "1 role to move (FS-DATA); the least to move first")
+        self.assertEqual(order["FSN2"], "no role to move; owns the cluster's core group (Cluster Group): last, so that group moves once")
+        parts = {**FS_PARTS, "roles": part([role(f"FS-{i}", "FSN1", None, 100) for i in range(5)])}
+        self.assertEqual(cluster_run.plan_order(parts, {}, None, False)[1]["reason"],
+                         "5 roles to move (FS-0, FS-1, FS-2 +2); the least to move first")
+        unknown = {n["name"]: n["reason"] for n in cluster_run.plan_order(FS_PARTS, {}, None, None)}
+        self.assertEqual(unknown["FSN1"], "no running VM role (Hyper-V on the nodes not reported) and 1 other role to move (FS-DATA); "
+                         "the least to move first")
+        # with Hyper-V: as before
+        with_hv = {n["name"]: n["reason"] for n in cluster_run.plan_order(FS_PARTS, {}, None, True)}
+        self.assertEqual(with_hv["FSN1"], "no running VM and 1 other role to move (FS-DATA); the least to move first")
+        self.assertEqual(cluster_run.plan_order(FS_PARTS, {}), cluster_run.plan_order(FS_PARTS, {}, None, True))
+
+    def test_the_capacity_without_hyper_v_names_no_vm(self):
+        members = [{"hostname": "FSN1.example.test", "local": fs_locals()["fsn1"]},
+                   {"hostname": "FSN2.example.test", "local": fs_locals()["fsn2"]}]
+        fits = cluster_run.capacity(FS_PARTS, members)
+        self.assertEqual([f["value"] for f in fits], ["FSN1: no Hyper-V: memory not needed for moves",
+                                                      "FSN2: no Hyper-V: memory not needed for moves"])
+        self.assertTrue(all(f["ok"] is True for f in fits))
+        check = cluster_run.capacity_check(fits[0], False)
+        self.assertEqual(check["label"], "Fits on the others (checked by the server)")
+        self.assertFalse([t for t in strings(check) if VM_WORD.search(t)])
+        # not known (one node did not report Hyper-V): the capacity is checked - its memory/VMs missing is never fine
+        members[1]["local"] = {"vms": [], "freeMb": 1, "readAt": "2026-12-19T09:00:00Z"}
+        self.assertIsNot(cluster_run.capacity(FS_PARTS, members)[0]["value"], "FSN1: no Hyper-V: memory not needed for moves")
+
+    def round5_report(self):
+        """A round 5 agent's report of a node without Hyper-V (its texts as that agent wrote them)"""
+        return {"steps": [
+            {"step": "precheck", "decision": "would_do", "checks": [
+                {"id": "node_memory", "label": "This node's VMs and memory were read (for the capacity check)",
+                 "reads": "Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem",
+                 "value": "no Hyper-V: memory not needed for moves", "expected": "read", "ok": True},
+                {"id": "nodes_up", "label": "Every node is Up", "reads": "MSCluster_Node.State", "value": "FSN1 Up, FSN2 Up",
+                 "expected": "every node Up", "ok": True}]},
+            {"step": "drain", "decision": "would_do", "details": ["role FS-DATA -> FSN2 (preferred owners: FSN1, FSN2)"], "checks": [
+                {"id": "non_clustered_vms", "label": "Running VMs that are no cluster role (a drain never moves them)",
+                 "reads": "Msvm_ComputerSystem (running) without a VM role (MSCluster_ResourceGroup type 111), "
+                          "Msvm_VirtualSystemSettingData.AutomaticShutdownAction",
+                 "value": "none", "expected": "none - or each accepted by an admin (they go down with the restart)", "ok": None}]}],
+            "log": ["2026-12-19T09:00:00Z [info] pretend FSN1: node values - memory 12595 of 16384 MB free; 0 VM(s): ; "
+                    "PowerShell: full language mode; Hyper-V no; build 20348.2849",
+                    "2026-12-19T09:00:00Z [info] pretend FSN1 precheck: check node_memory = no Hyper-V: memory not needed for moves "
+                    "(expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
+                    "2026-12-19T09:00:00Z [info] pretend FSN1 drain: check non_clustered_vms = none (expected none - or each "
+                    "accepted by an admin (they go down with the restart); reads Msvm_ComputerSystem (running) ...) -> info"]}
+
+    def test_a_round_5_agents_report_without_hyper_v_loses_its_vm_wording(self):
+        report = self.round5_report()
+        cluster_run.no_hyper_v_texts(report)
+        hits = [t for t in strings(report) if VM_WORD.search(t) or "Msvm_" in t]
+        self.assertEqual(hits, [])
+        memory = report["steps"][0]["checks"][0]
+        self.assertEqual((memory["label"], memory["value"], memory["ok"]),
+                         ("Hyper-V on this node (memory for moves)", "no Hyper-V: memory not needed for moves", True))
+        self.assertEqual([c["id"] for c in report["steps"][1]["checks"]], [])
+        self.assertEqual(report["steps"][0]["checks"][1]["value"], "FSN1 Up, FSN2 Up")   # other checks unchanged
+        self.assertIn("MB free; PowerShell: full language mode; Hyper-V no;", report["log"][0])
+        self.assertEqual(len(report["log"]), 2)
+
+    def test_record_report_applies_it_only_to_a_node_without_hyper_v(self):
+        import asyncio
+        from unittest import mock
+        for node_hyper_v, cleaned in ((False, True), (True, False), (None, False)):
+            events = []
+
+            async def fake_event(conn, run_id, kind, **kw):
+                events.append({"kind": kind, **kw})
+
+            async def fake_capacity(conn, run, node, report, value=node_hyper_v):
+                return {"node": node["name"], "ok": True, "value": "fits", "moves": [], "nodeHyperV": value,
+                        "hyperV": value}
+
+            run = {"id": "r1", "settings": "{}", "position": 1, "cluster_name": "FSCLU", "mode": "pretend"}
+            with mock.patch.object(cluster_run, "event", fake_event), mock.patch.object(cluster_run, "node_capacity", fake_capacity):
+                asyncio.run(cluster_run.record_report(None, run, {"name": "FSN1", "nodeId": "n1"}, self.round5_report(), 300, None))
+            texts = [t for e in events for t in strings(e)]
+            self.assertEqual(not any(VM_WORD.search(t) or "Msvm_" in t for t in texts), cleaned, node_hyper_v)
+
+    def test_the_drain_capacity_check_without_hyper_v(self):
+        report = {"steps": [{"step": "drain", "decision": "would_do", "checks": []}]}
+        fit = {"node": "FSN1", "ok": True, "value": "FSN1: no Hyper-V: memory not needed for moves", "down": [], "hyperV": False}
+        cluster_run.apply_capacity(report, fit, {"vms": [], "roles": []}, "FSN1", [])
+        self.assertEqual([c["label"] for c in report["steps"][0]["checks"]], ["Fits on the others (checked by the server)"])
+        self.assertFalse([t for t in strings(report) if VM_WORD.search(t)])
+
+    # --- C6-2 ---
+    def guest(self, hosts, nodes=("fsn1", "fsn2")):
+        return {"relation": "guest", "name": "FSCLU", "nodes": list(nodes), "hostOf": hosts}
+
+    ORDER = [{"name": "S2N1", "restarts": True}, {"name": "S2N2", "restarts": False}, {"name": "S2N3", "restarts": False}]
+
+    def note(self, rel):
+        cluster_run.guest_moves(rel, self.ORDER)
+        return cluster_run.related_note(rel)
+
+    def test_a_guest_cluster_moves_live_only_when_its_host_is_drained(self):
+        self.assertEqual(self.note(self.guest({"fsn1": "S2N2", "fsn2": "s2n3.example.test"})),
+                         "guest cluster FSCLU: its nodes (fsn1, fsn2) are VMs on this cluster - not moved: no node that hosts "
+                         "them (S2N2, s2n3.example.test) is touched")
+        self.assertEqual(self.note(self.guest({"fsn1": "S2N1", "fsn2": "S2N1"})),
+                         "guest cluster FSCLU: its nodes (fsn1, fsn2) are VMs on this cluster and move live during this run")
+        rel = self.guest({"fsn1": "S2N1", "fsn2": "S2N3"})
+        self.assertEqual(self.note(rel), "guest cluster FSCLU: its nodes (fsn1, fsn2) are VMs on this cluster - fsn1 move live "
+                         "during this run; fsn2 not moved (their host is not touched)")
+        self.assertEqual((rel["moving"], rel["staying"], rel["hosts"]), (["fsn1"], ["fsn2"], {"fsn1": "S2N1", "fsn2": "S2N3"}))
+        self.assertNotIn("hostOf", rel)
+
+    def test_a_host_not_known_is_treated_as_moving(self):
+        for hosts, moving in ((None, ["fsn1", "fsn2"]), ({}, ["fsn1", "fsn2"]), ({"fsn1": None, "fsn2": "S2N2"}, ["fsn1"]),
+                              ({"fsn1": "S2N9", "fsn2": "S2N2"}, ["fsn1"])):
+            rel = self.guest(hosts)
+            self.note(rel)
+            self.assertEqual(rel["moving"], moving, hosts)
+        # a node whose restart is not known (restarts not False) is a drain
+        rel = self.guest({"fsn1": "S2N1", "fsn2": "S2N1"})
+        cluster_run.guest_moves(rel, [{"name": "S2N1"}])
+        self.assertEqual(rel["moving"], ["fsn1", "fsn2"])
+
+    def test_a_run_stored_before_round_6_keeps_its_note(self):
+        self.assertEqual(cluster_run.related_note({"relation": "guest", "name": "FSCLU", "nodes": ["fsn1"]}),
+                         "guest cluster FSCLU: its nodes (fsn1) are VMs on this cluster and move live during this run")
+        self.assertEqual(cluster_run.related_note({"relation": "host", "name": "S2DCLU", "nodes": ["fsn1"]}),
+                         "host cluster S2DCLU: this cluster's nodes (fsn1) are VMs on it")
+
+    # --- C6-3 ---
+    def untouched_with_moves(self):
+        report = RoundFourTests().untouched_report(True)
+        for s in report["steps"]:
+            if s["step"] == "drain":
+                s["details"] = ["VM VM1, 8 GB -> S2N1 (preferred owners: S2N3, S2N1)",
+                                "VM VMX (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)"]
+                s["checks"] = [{"id": "csv_owner", "label": "CSVs owned by S2N3", "reads": "x", "value": "none", "expected": "-", "ok": None}]
+            if s["step"] == "failback":
+                s["details"] = ["VM VM1 would move back to S2N3"]
+        return report
+
+    def test_an_untouched_nodes_moves_are_collapsed(self):
+        events = RoundFourTests().record(self.untouched_with_moves())
+        steps = {e["step"]: e["detail"] for e in events[1:]}
+        for name in ("drain", "failback"):
+            self.assertIsNone(steps[name]["details"], name)
+            self.assertIsNone(steps[name]["checks"], name)
+            self.assertEqual(steps[name]["action"], "skipped - not touched")
+        self.assertEqual(steps["drain"]["ifTouched"]["details"][1],
+                         "VM VMX (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)")
+        self.assertEqual(steps["drain"]["ifTouched"]["checks"][0]["id"], "csv_owner")
+        self.assertEqual(steps["failback"]["ifTouched"], {"details": ["VM VM1 would move back to S2N3"]})
+        self.assertIsNone(steps["restart"]["ifTouched"])                # nothing to hide
+        visible = [t for name, d in steps.items() for k, v in d.items() if k != "ifTouched" for t in strings(v)]
+        self.assertFalse([t for t in visible if "goes down" in t or "would move back" in t or "->" in t])
+        # a touched node keeps them visible
+        report = self.untouched_with_moves()
+        report.pop("untouched")
+        report["steps"][1]["decision"] = "would_do"
+        touched = {e["step"]: e["detail"] for e in RoundFourTests().record(report)[1:]}
+        self.assertEqual(len(touched["drain"]["details"]), 2)
+        self.assertIsNone(touched["drain"].get("ifTouched"))
+
+    def test_copy_as_text_says_nothing_moves(self):
+        row = ViewTests().row()
+        events = json.loads(row["events"])
+        events[0]["detail"]["untouched"] = True
+        events[2] = {"kind": "step", "position": 1, "step": "drain", "attempt": 1, "result": "skip",
+                     "detail": {"action": "skipped - not touched", "decision": "skip", "untouched": True, "details": None,
+                                "checks": None, "ifTouched": {"details": ["VM VM1 -> S2N1", "VM VMX ... goes down with the restart"],
+                                                              "checks": [{"id": "csv_owner"}]}}}
+        row["events"] = json.dumps(events)
+        text = cluster_run.as_text(cluster_run.detail_view(row))
+        self.assertIn("  [Drain] skip - skipped - not touched\n      nothing moves: the node is not touched (3 line(s) of what it "
+                      "would do if it were touched: collapsed on the run page)", text)
+        self.assertNotIn("goes down", text)
+        self.assertNotIn("VM1 ->", text)
+
+    def test_copy_as_text_of_a_run_without_hyper_v_names_no_vm(self):
+        row = ViewTests().row()
+        plan = cluster_run.plan_order(FS_PARTS, fs_locals(), None, False)
+        for i, n in enumerate(plan):
+            n["nodeId"] = f"n{i}"
+        row["plan"] = json.dumps(plan)
+        report = self.round5_report()
+        cluster_run.no_hyper_v_texts(report)
+        events = [{"kind": "report", "position": 1, "node": "FSN1", "result": "not_touched", "message": "m",
+                   "detail": {"readMs": 300, "cpuMs": 10, "agentVersion": "0.12.1.116", "untouched": True, "log": report["log"]}}]
+        events += [{"kind": "step", "position": 1, "step": s["step"], "attempt": 1, "result": s["decision"], "detail": s}
+                   for s in report["steps"]]
+        row["events"] = json.dumps(events)
+        row["settings"] = json.dumps({"related": [{"relation": "host", "name": "S2DCLU", "nodes": ["FSN1", "FSN2"],
+                                                   "note": cluster_run.related_note({"relation": "host", "name": "S2DCLU",
+                                                                                     "nodes": ["FSN1", "FSN2"]})}]})
+        text = cluster_run.as_text(cluster_run.detail_view(row))
+        lines = [ln for ln in text.splitlines() if VM_WORD.search(ln) or "Msvm_" in ln]
+        # the one exception: the host cluster note (this cluster's nodes are VMs on the S2D cluster)
+        self.assertEqual(lines, ["  host cluster S2DCLU: this cluster's nodes (FSN1, FSN2) are VMs on it"])

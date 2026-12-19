@@ -7708,7 +7708,8 @@
       "completed": "abgeschlossen",
       "stopped": "angehalten",
       "failed": "fehlgeschlagen",
-      "nothing_to_do": "nichts zu tun"
+      "nothing_to_do": "nichts zu tun",
+      "not_touched": "nicht angefasst"
     },
     "refusal": {
       "mode": "Unbekannte Art von Lauf.",
@@ -7809,7 +7810,9 @@
     "capacity": "Passt auf die anderen",
     "related": {
       "guest": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster und werden während dieses Laufs live verschoben",
-      "host": "Hostcluster - die Knoten dieses Clusters ({nodes}) sind VMs darauf"
+      "host": "Hostcluster - die Knoten dieses Clusters ({nodes}) sind VMs darauf",
+      "guestNotMoved": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster; nicht verschoben: kein Knoten, der sie hostet ({hosts}), wird angefasst",
+      "guestSome": "Gastcluster - seine Knoten ({nodes}) sind VMs auf diesem Cluster; {moving} werden während dieses Laufs live verschoben, {staying} nicht (ihr Host wird nicht angefasst)"
     },
     "roleTypes": "Rollentypen",
     "roleTypesTitle": "Rollentypen und wie jeder verschoben wird",
@@ -7838,6 +7841,8 @@
     "fixedOrderClear": "Feste Reihenfolge löschen",
     "fixedOrderLabel": "Knotennamen in Reihenfolge, durch Kommas getrennt",
     "fixedOrderSaved": "Knotenreihenfolge gespeichert",
-    "fixedOrderFailed": "Die Knotenreihenfolge konnte nicht gespeichert werden"
+    "fixedOrderFailed": "Die Knotenreihenfolge konnte nicht gespeichert werden",
+    "touchNotFreshNoHyperV": "Werte älter als 3 h oder unvollständig: wie ein Neustart behandelt",
+    "ifTouched": "Falls dieser Knoten angefasst würde (nicht in diesem Lauf)"
   }
 }

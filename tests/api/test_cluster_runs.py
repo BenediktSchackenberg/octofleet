@@ -138,9 +138,9 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     # the least to move first: node 2 owns nothing, node 1 the file server role
     assert [n["name"] for n in p["order"]] == [n2, n1]
     assert p["order"][1]["preferredOf"] == ["FS-DATA"] and p["order"][1]["reason"] == \
-        "no running VM and 1 other role to move (FS-DATA); the least to move first"
+        "1 role to move (FS-DATA); the least to move first"   # C6-4: no Hyper-V on the nodes: no VM in the reason
     # no Hyper-V: the role types, not the capacity, say what moves
-    assert p["hyperV"] is False and [(t["label"], t["count"]) for t in p["roleTypes"]] == [("File Server", 1)]
+    assert p["hyperV"] is False and p["hyperVState"] == "no" and [(t["label"], t["count"]) for t in p["roleTypes"]] == [("File Server", 1)]
     # nothing approved and no restart pending: a real run would not touch either node
     assert p["localVms"] == [] and p["fixedOrder"] is None and p["nothingToDo"] is True
 
@@ -177,9 +177,10 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     assert "log" not in node["report"]["detail"]  # the log excerpt is in the diagnostics, not on the page
     assert [s["step"] for s in node["steps"]] == ["precheck", "drain"]
     assert node["steps"][0]["checks"][0]["value"] == "all Up" and node["steps"][1]["details"] == ["role FS-DATA would move"]
-    # the server's capacity check joins the drain step: no VM on the node, nothing to fit
+    # the server's capacity check joins the drain step: no Hyper-V on the cluster's nodes, nothing to fit (C6-4: no VM)
     capacity = node["steps"][1]["checks"][-1]
-    assert capacity["id"] == "capacity" and capacity["ok"] is True and capacity["value"] == f"{n2}: no running VM role to move"
+    assert capacity["id"] == "capacity" and capacity["ok"] is True and capacity["value"] == f"{n2}: no Hyper-V: memory not needed for moves"
+    assert capacity["label"] == "Fits on the others (checked by the server)"
     assert detail["nodes"][1]["steps"][0]["decision"] == "would_stop"
     assert detail["startedBy"] == "admin" and detail["finishedAt"]
 
@@ -385,7 +386,16 @@ def test_related_clusters_one_run_at_a_time_and_the_plan_says_so():
              local_values=local(64, [(g1 if h == hosts[0] else g2, 8)]))
     host_plan = plan(hid).json()
     assert [(r["relation"], r["clusterId"], sorted(r["nodes"])) for r in host_plan["related"]] == [("guest", gid, sorted([g1, g2]))]
-    assert host_plan["related"][0]["note"].endswith("are VMs on this cluster and move live during this run")
+    # C6-2: neither host node has anything to do - the guest nodes are not moved, and the note says so
+    assert host_plan["related"][0]["note"].endswith(f"are VMs on this cluster - not moved: no node that hosts them "
+                                                    f"({hosts[0]}, {hosts[1]}) is touched"), host_plan["related"][0]["note"]
+    assert host_plan["related"][0]["moving"] == [] and host_plan["related"][0]["hosts"] == {g1: hosts[0], g2: hosts[1]}
+    # the first host has a restart pending: it is drained - its guest node moves live, the other not
+    push(hosts[0], hid, f"HOSTCLU-{tag}", "2026-12-17T09:00:00Z", parts, local_values=local(64, [(g1, 8)], restartPending=True))
+    rel = plan(hid).json()["related"][0]
+    assert (rel["moving"], rel["staying"]) == ([g1], [g2])
+    assert rel["note"].endswith(f"- {g1} move live during this run; {g2} not moved (their host is not touched)"), rel["note"]
+    push(hosts[0], hid, f"HOSTCLU-{tag}", "2026-12-17T09:00:00Z", parts, local_values=local(64, [(g1, 8)]))
     guest_plan = plan(gid).json()
     assert [(r["relation"], r["clusterId"]) for r in guest_plan["related"]] == [("host", hid)]
 
@@ -399,7 +409,7 @@ def test_related_clusters_one_run_at_a_time_and_the_plan_says_so():
     assert host_run.status_code == 200, host_run.text
     assert [x["code"] for x in start(gid, ADMIN).json()["refusals"]] == ["related_run_active"]
     d = run(host_run.json()["id"])
-    assert d["settings"]["related"][0]["clusterId"] == gid
+    assert d["settings"]["related"][0]["clusterId"] == gid and d["settings"]["related"][0]["staying"] == sorted([g1, g2])
     text = requests.get(f"{API_URL}/api/v1/cluster-runs/{d['id']}/text", headers=HEADERS, timeout=10).text
     assert "Related clusters:\n  guest cluster " in text
     requests.post(f"{API_URL}/api/v1/cluster-runs/{d['id']}/stop", headers=ADMIN, json={}, timeout=10)
@@ -531,3 +541,91 @@ def test_an_exchange_dag_is_refused_and_a_run_with_nothing_to_do():
     d = run(run_id)
     assert (d["state"], d["outcome"]) == ("finished", "nothing_to_do"), (d["outcome"], d["reason"])
     assert d["reason"] == "no node has anything to install or a restart pending: a real run would do nothing"
+
+
+def round5_report(job, hostname):
+    """A round 5 agent's report of a node without Hyper-V and nothing to do (its texts as that agent wrote them): the VM
+    labels on two checks, the VM count in its log, the moves of the skipped drain and failback"""
+    payload = json.loads(job["commandPayload"])
+    node = payload["node"]
+    skip = "nothing to install and no restart pending: not touched (no drain, no restart)"
+    steps = [{"step": "precheck", "action": f"checks only - the node is not touched: 2 checks ok", "command": None, "decision": "would_do",
+              "reason": "every check passed", "details": None, "checks": [
+                  {"id": "node_memory", "label": "This node's VMs and memory were read (for the capacity check)",
+                   "reads": "Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem",
+                   "value": "no Hyper-V: memory not needed for moves", "expected": "read", "ok": True},
+                  {"id": "nodes_up", "label": "Every node is Up", "reads": "MSCluster_Node.State", "value": "all Up",
+                   "expected": "every node Up", "ok": True}]},
+             {"step": "drain", "action": f"would drain {node}: role FS-DATA -> other", "command": f"Suspend-ClusterNode -Name '{node}' -Drain -Wait",
+              "decision": "skip", "reason": skip, "details": ["role FS-DATA -> other (preferred owners: a, b) [File Server: failover]"],
+              "checks": [{"id": "non_clustered_vms", "label": "Running VMs that are no cluster role (a drain never moves them)",
+                          "reads": "Msvm_ComputerSystem (running) without a VM role (MSCluster_ResourceGroup type 111), "
+                                   "Msvm_VirtualSystemSettingData.AutomaticShutdownAction",
+                          "value": "none", "expected": "none - or each accepted by an admin (they go down with the restart)", "ok": None}]},
+             {"step": "failback", "action": f"would move back to {node}", "command": "Move-ClusterGroup", "decision": "skip",
+              "reason": skip, "details": [f"role FS-DATA would move back to {node}"], "checks": []}]
+    return {"kind": "cluster_run_report", "version": 1, "runId": payload["runId"], "mode": "pretend", "node": node,
+            "readAt": "2026-12-19T09:05:00.000Z", "stopStep": None, "stopReason": None, "untouched": True, "steps": steps,
+            "readMs": 300, "planMs": 1, "cpuMs": 20, "agentVersion": "0.12.1.116", "error": None,
+            "local": local(hyperV=False),
+            "log": [f"2026-12-19T09:05:00Z [info] pretend {node}: node values - memory 12595 of 16384 MB free; 0 VM(s): ; "
+                    "PowerShell: full language mode; Hyper-V no; build 20348.2849",
+                    f"2026-12-19T09:05:00Z [info] pretend {node} precheck: check node_memory = no Hyper-V: memory not needed for "
+                    "moves (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
+                    f"2026-12-19T09:05:00Z [info] pretend {node} drain: check non_clustered_vms = none (expected none - or each "
+                    "accepted by an admin (they go down with the restart); reads Msvm_ComputerSystem (running) ...) -> info"]}
+
+
+def texts(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from texts(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from texts(v)
+
+
+def test_a_cluster_without_hyper_v_names_no_vm_anywhere():
+    """C6-4: a file server cluster whose nodes have no Hyper-V (and are VMs on a host cluster): no "VM" in the plan, the
+    run page's data, the text, the diagnostics, the list - except the host cluster note. The agents are round 5 agents
+    (their VM labels are taken off by the server)."""
+    import re
+    vm = re.compile(r"\bVMs?\b|virtual machine", re.I)
+    cid, n1, n2, _ = file_server_cluster()
+    tag = uuid.uuid4().hex[:6]
+    hid = str(uuid.uuid4())
+    host = f"hvh{tag}"
+    host_parts = {"nodes": nodes_part([host, f"hvi{tag}"]), "roles": roles_part([(n1, host, [host], 111), (n2, host, [host], 111)])}
+    push(host, hid, f"HVCLU-{tag}", "2026-12-19T09:00:00Z", host_parts, local_values=local(64, [(n1, 8), (n2, 8)]))
+    note = f"this cluster's nodes ({', '.join(sorted([n1, n2]))}) are VMs on it"
+
+    def leaks(value):
+        # line by line (the diagnostics carry the whole text, the host cluster note one of its lines)
+        return [ln for t in texts(value) for ln in t.splitlines() if (vm.search(ln) or "Msvm_" in ln) and not ln.endswith(note)]
+
+    p = plan(cid).json()
+    assert p["hyperVState"] == "no" and [r["relation"] for r in p["related"]] == ["host"]
+    assert leaks(p) == [], leaks(p)
+    run_id = start(cid, ADMIN).json()["id"]
+    for name in [n["name"] for n in run(run_id)["plan"]]:
+        job = pending(name)[0]
+        answer(job, round5_report(job, name))
+    detail = run(run_id)
+    assert (detail["state"], detail["outcome"]) == ("finished", "nothing_to_do"), detail["reason"]
+    assert detail["nodes"][0]["report"]["result"] == "not_touched"
+    assert leaks(detail) == [], leaks(detail)
+    text = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/text", headers=HEADERS, timeout=10).text
+    assert [ln for ln in text.splitlines() if vm.search(ln) or "Msvm_" in ln] == [f"  host cluster HVCLU-{tag}: {note}"]
+    assert "nothing moves: the node is not touched" in text and "would move back" not in text
+    diag = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/diagnostics", headers=HEADERS, timeout=10).json()
+    assert leaks(diag) == [], leaks(diag)
+    assert any("MB free; PowerShell: full language mode; Hyper-V no;" in line for a in diag["agentLogs"] for line in a["lines"])
+    timeline = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/timeline", headers=HEADERS, params={"limit": 500}, timeout=10).json()
+    assert leaks(timeline) == [], leaks(timeline)
+    runs = requests.get(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, timeout=10).json()
+    assert leaks(runs) == []
+    # C6-3: the untouched node's moves only under "If this node were touched"
+    drain = next(s for s in detail["nodes"][0]["steps"] if s["step"] == "drain")
+    assert drain["details"] is None and drain["checks"] is None and drain["ifTouched"]["details"][0].startswith("role FS-DATA")

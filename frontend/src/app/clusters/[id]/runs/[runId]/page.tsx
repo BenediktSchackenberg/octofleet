@@ -14,7 +14,7 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RelatedClusters, runStateText } from "@/components/cluster-runs";
-import { isActive, outcomeTone, type ClusterRunDetail, type RunNode, type TimelineEvent } from "@/lib/cluster-runs";
+import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type TimelineEvent } from "@/lib/cluster-runs";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 const PAGE = 100;
@@ -239,23 +239,16 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
                   {(s.details ?? []).length > 0 && (
                     <ul className="mt-1 list-disc whitespace-normal break-words pl-5 text-xs text-muted-foreground">{(s.details ?? []).map((d) => <li key={d}>{d}</li>)}</ul>
                   )}
-                  {(s.checks ?? []).length > 0 && (
-                    <table className="mt-2 w-full table-fixed whitespace-normal text-xs" data-testid="cluster-run-checks">
-                      <tbody>
-                        {(s.checks ?? []).map((c) => (
-                          <tr key={c.id} className="border-t border-border align-top" title={`${c.reads}\n${t("clusterRuns.expected")}: ${c.expected}`}>
-                            <td className="w-16 py-1 pr-2">
-                              <StateText tone={c.ok === true ? "good" : c.ok === false ? "bad" : undefined}>
-                                {c.ok === true ? t("clusterRuns.checkOk") : c.ok === false ? t("clusterRuns.checkFailed") : t("clusterRuns.checkInfo")}
-                              </StateText>
-                            </td>
-                            <td className="w-1/4 py-1 pr-2 text-muted-foreground">{c.label}</td>
-                            <td className="break-words py-1 pr-2 font-mono">{c.value}</td>
-                            <td className="w-1/5 py-1 text-muted-foreground" data-testid="cluster-run-check-expected">{t("clusterRuns.expected")}: {c.expected}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {(s.checks ?? []).length > 0 && <ChecksTable t={t} checks={s.checks ?? []} />}
+                  {s.ifTouched && (
+                    /* C6-3: an untouched node's skipped step - what it would move, only on request: nothing of it happens */
+                    <details className="mt-1 text-xs" data-testid="cluster-run-if-touched">
+                      <summary className="cursor-pointer">{t("clusterRuns.ifTouched")}</summary>
+                      {(s.ifTouched.details ?? []).length > 0 && (
+                        <ul className="mt-1 list-disc whitespace-normal break-words pl-5">{(s.ifTouched.details ?? []).map((d) => <li key={d}>{d}</li>)}</ul>
+                      )}
+                      {(s.ifTouched.checks ?? []).length > 0 && <ChecksTable t={t} checks={s.ifTouched.checks ?? []} />}
+                    </details>
                   )}
                 </TableCell>
               </TableRow>
@@ -264,6 +257,28 @@ function NodeSteps({ t, node, count }: { t: T; node: RunNode; count: number }) {
         </TableBody>
       </Table>
     </Section>
+  );
+}
+
+/** A step's checks: verdict, label, value, expected (what each reads in the row's tooltip) */
+function ChecksTable({ t, checks }: { t: T; checks: RunCheck[] }) {
+  return (
+    <table className="mt-2 w-full table-fixed whitespace-normal text-xs" data-testid="cluster-run-checks">
+      <tbody>
+        {checks.map((c) => (
+          <tr key={c.id} className="border-t border-border align-top" title={`${c.reads}\n${t("clusterRuns.expected")}: ${c.expected}`}>
+            <td className="w-16 py-1 pr-2">
+              <StateText tone={c.ok === true ? "good" : c.ok === false ? "bad" : undefined}>
+                {c.ok === true ? t("clusterRuns.checkOk") : c.ok === false ? t("clusterRuns.checkFailed") : t("clusterRuns.checkInfo")}
+              </StateText>
+            </td>
+            <td className="w-1/4 py-1 pr-2 text-muted-foreground">{c.label}</td>
+            <td className="break-words py-1 pr-2 font-mono">{c.value}</td>
+            <td className="w-1/5 py-1 text-muted-foreground" data-testid="cluster-run-check-expected">{t("clusterRuns.expected")}: {c.expected}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

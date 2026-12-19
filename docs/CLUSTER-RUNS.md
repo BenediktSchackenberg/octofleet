@@ -152,7 +152,9 @@ pre/post scripts) may come later.
 A node with **no approved update pending and no restart pending** is not touched: no drain, no maintenance, no restart -
 the node's report says once *"Not touched: nothing to install, no restart pending"* (timeline, run page, diagnostics
 text; the node's result is *not_touched*), and every step but the checks and *Roles to their first preferred owner* is
-shown greyed as *"skipped - not touched"* - never with what it would have done. Its checks are still read, and their line
+shown greyed as *"skipped - not touched"* - never with what it would have done: what its drain and *Move roles back*
+would move is only under a closed *"If this node were touched (not in this run)"* on the run page, and *Copy as text*
+says *"nothing moves: the node is not touched"* instead of listing it (pretend and confirmed runs alike). Its checks are still read, and their line
 says so: *"checks only - the node is not touched: 16 checks ok"* (never *"before touching"*); a confirmed run reads the
 same checks before the node's drain and then skips it. A node with nothing to install but a **restart pending** (Windows Update
 `RebootRequired` or CBS `RebootPending`; `PendingFileRenameOperations` alone does not count, it is listed) gets the
@@ -180,6 +182,18 @@ drain: it is not counted on the others, it goes down with the restart (see [Need
 The capacity is shown only on clusters with Hyper-V (a node reports Hyper-V, or the cluster has a VM role); elsewhere
 the plan shows the node's role types instead.
 
+**A cluster without Hyper-V talks about no VM.** One rule decides (server, `cluster_run.cluster_hyper_v`): Hyper-V when
+the cluster has a VM role or a node's agent reports Hyper-V (its management service `vmms` exists); **no Hyper-V** only
+when every node's agent reported none; otherwise **not known** - then the texts say so (*"no running VM role (Hyper-V on
+the nodes not reported)"*) and the capacity is checked as on a Hyper-V cluster (unknown is never fine). Without Hyper-V:
+the order's reason names the roles only (*"1 role to move (FS-DATA)"*, *"no role to move"*), the capacity check reads
+*"no Hyper-V: memory not needed for moves"*, the node's memory check is *"Hyper-V on this node (memory for moves)"*, the
+check for VMs that are no cluster role is not made, the agent's log line says *"no Hyper-V"* - and the agent runs no
+Hyper-V query at all (nothing of `root\virtualization\v2`, no Hyper-V memory counters; with Hyper-V not known it reads
+them, and a failed read is reported). An agent before round 6 still sends the VM labels; the server rewrites them for a
+node whose agent reported no Hyper-V. The one VM text that stays is the host cluster note on a guest cluster (*"this
+cluster's nodes (...) are VMs on it"*).
+
 - Values older than 180 minutes, not read, or a VM whose memory is unknown: **unknown**, and unknown is never fine.
 - The plan shows per node *"Fits on the others: NODE1 keeps 240.7 GB free, NODE3 240.3 GB free after taking these VMs
   (3 running VM role(s), 40.0 GB; memory counted per VM: the larger of assigned now and startup memory)"* or which VM
@@ -190,8 +204,12 @@ the plan shows the node's role types instead.
 
 A **guest cluster** is a cluster whose nodes are VMs on another cluster (the **host cluster**), for example a file
 server cluster on an S2D cluster. Octofleet finds the relation from the inventory: a VM role of one cluster has the
-name of a node of another. The plan and the run page say so (*"guest cluster FSCLU: its nodes (FSN1, FSN2) are VMs on
-this cluster and move live during this run"*), and **one run at a time** applies to the related clusters together: a run
+name of a node of another. The plan and the run page say so, and say whether they move: a guest node **moves live only
+when the node that hosts it (owns its VM role) is drained** - *"guest cluster FSCLU: its nodes (FSN1, FSN2) are VMs on
+this cluster and move live during this run"*; *"... - not moved: no node that hosts them (NODE2, NODE3) is touched"*;
+or which move and which do not (*"FSN1 move live during this run; FSN2 not moved (their host is not touched)"*). A host
+node whose restart is not known, or a guest node whose host is not known, counts as moving (fail safe). **One run at a
+time** applies to the related clusters together: a run
 is refused while a related cluster's run is active (pretend runs too; they take seconds).
 
 During a host cluster's run the guest nodes move by live migration. A live migration pauses a VM for a moment; check the

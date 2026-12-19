@@ -145,32 +145,14 @@ public static class ClusterInventoryProbe
                 new[] { "TotalVisibleMemorySize", "FreePhysicalMemory" }),
         };
         var virtualization = new ManagementScope(@"\\.\root\virtualization\v2", new ConnectionOptions { Timeout = QueryTimeout });
-        // Hyper-V installed: its management service exists (a registry key - no error text is ever compared)
-        bool hyperV;
-        try
+        // Hyper-V installed: its management service exists (a registry key); no Hyper-V = no Msvm query (NodeLocal.WithHyperV)
+        var hyperV = NodeLocal.HyperVInstalled(() =>
         {
             using var vmms = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\vmms");
-            hyperV = vmms != null;
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
-        {
-            hyperV = true;   // not known: read the VMs (a failed read is then reported, never "no VM")
-        }
-        var vms = hyperV ? QueryOnce(virtualization, "SELECT Name, ElementName, EnabledState FROM Msvm_ComputerSystem", QueryTimeout,
-            new[] { "Name", "ElementName", "EnabledState" }) : WmiRows.Of();
-        if (hyperV)
-            input = input with
-            {
-                Vms = vms,
-                MemorySettings = QueryOnce(virtualization, "SELECT InstanceID, VirtualQuantity, DynamicMemoryEnabled, Limit, Reservation FROM Msvm_MemorySettingData",
-                    QueryTimeout, new[] { "InstanceID", "VirtualQuantity", "DynamicMemoryEnabled", "Limit", "Reservation" }),
-                Balancer = QueryOnce(cimv2, "SELECT Name, PhysicalMemory FROM Win32_PerfFormattedData_BalancerStats_HyperVDynamicMemoryVM",
-                    QueryTimeout, new[] { "Name", "PhysicalMemory" }),
-                // what the host's restart does with a VM that is not a cluster role (turn off, save, shut down)
-                VmSettings = QueryOnce(virtualization, "SELECT InstanceID, AutomaticShutdownAction FROM Msvm_VirtualSystemSettingData " +
-                    "WHERE VirtualSystemType = 'Microsoft:Hyper-V:System:Realized'", QueryTimeout, new[] { "InstanceID", "AutomaticShutdownAction" }),
-            };
-        input = input with { HyperV = hyperV };
+            return vmms != null;
+        });
+        input = NodeLocal.WithHyperV(input, hyperV, (scope, wql, properties) =>
+            QueryOnce(scope == NodeLocal.VirtualizationScope ? virtualization : cimv2, wql, QueryTimeout, properties));
         // SELECT *: AdministrativeAccessPoint does not exist before Windows Server 2012 R2 (a query naming it would fail)
         var cluster = QueryOnce(new ManagementScope(@"\\.\root\MSCluster", new ConnectionOptions
             {

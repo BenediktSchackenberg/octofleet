@@ -45,7 +45,9 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
   const order = planPanel.getByTestId('cluster-run-order').getByRole('row');
   await expect(order.nth(1)).toContainText(n2);
   await expect(order.nth(2)).toContainText(n1);
-  await expect(order.nth(2)).toContainText('no running VM and 1 other role to move (FS-DATA); the least to move first');
+  // C6-4: no Hyper-V on the nodes - the reason names no VM
+  await expect(order.nth(2)).toContainText('1 role to move (FS-DATA); the least to move first');
+  await expect(order.nth(2)).not.toContainText('VM');
   await expect(order.nth(2).getByTestId('cluster-run-kinds')).toContainText('File Server 1');
   await expect(order.nth(1).getByTestId('cluster-run-touch')).toContainText('nothing to install, no restart pending: not touched');
   await expect(order.nth(1).getByTestId('cluster-run-touch')).toContainText('build 20348.2849');
@@ -181,7 +183,35 @@ test(`cluster run: a node that is not touched (${scheme})`, async ({ page, reque
   await page.getByTestId('cluster-run-timeline').getByText(/Show all \d+ entries/).click();
   await expect(page.getByTestId('cluster-run-timeline').getByRole('row')
     .filter({ hasText: /not touched: nothing to install, no restart pending \(read in 296 ms, agent CPU <16 ms\)/ })).toHaveCount(2);
+  // C6-1: the planned order's result column says "not touched" - never the raw key
+  const orderRows = page.getByTestId('cluster-run-plan-order').getByRole('row');
+  await expect(orderRows.nth(1)).toContainText('not touched');
+  // C6-3: the skipped drain and failback list no move - only under a closed "If this node were touched"
+  const ifTouched = drain.getByTestId('cluster-run-if-touched');
+  await expect(ifTouched).toHaveCount(1);
+  await expect(ifTouched).not.toHaveAttribute('open', /.*/);
+  await expect(ifTouched.getByText('If this node were touched (not in this run)')).toBeVisible();
+  await expect(drain.getByText(/FS-DATA ->/)).toBeHidden();
+  await expect(first.getByTestId('cluster-run-step-failback').getByText(/would move back/)).toBeHidden();
+  await ifTouched.locator('summary').click();
+  await expect(drain.getByText(/FS-DATA ->/)).toBeVisible();
   await page.screenshot({ path: `screenshots/cluster-run-untouched-${scheme}.png`, fullPage: true });
+  await ifTouched.locator('summary').click();
+  // C6-4: no Hyper-V on the nodes - no "VM" anywhere on the page, in English and in German, nor a raw key; and not in the text
+  const runId = page.url().split('/').pop()!;
+  for (const lang of ['en', 'de']) {
+    await page.addInitScript((l) => localStorage.setItem('locale', l), lang);   // runs after the 'en' one above: wins
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('cluster-run-node-1').getByTestId('cluster-run-node-untouched')).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('cluster-run-timeline').locator('summary').first().click();
+    await expect(page.getByTestId('cluster-run-timeline').getByRole('row').nth(1)).toBeVisible();
+    const shown = await page.locator('main').innerText();
+    expect(shown.match(/\bVMs?\b|virtual machine|virtuelle Maschine|Msvm_/gi), `${lang}: VM wording`).toBeNull();
+    expect(shown.match(/clusterRuns\.[a-zA-Z_.]+/g), `${lang}: a raw key`).toBeNull();
+  }
+  const text = await (await request.get(`${API_URL}/api/v1/cluster-runs/${runId}/text`, { headers })).text();
+  expect(text.match(/\bVMs?\b|Msvm_/g)).toBeNull();
+  expect(text).toContain('nothing moves: the node is not touched');
 });
 }
 
@@ -399,11 +429,21 @@ async function answer(request: APIRequestContext, hostname: string, stop: boolea
     ],
   };
   if (untouched) {
-    // the round 4 agent: nothing to install, no restart pending - every step but the checks skipped, a read below one tick
+    // a round 4/5 agent: nothing to install, no restart pending - every step but the checks skipped, a read below one tick;
+    // its texts as it sent them on a node without Hyper-V (C6-4: the VM labels; C6-3: the moves of the skipped drain and
+    // failback), which the server and the page must not show as VM wording or as what happens
     const why = 'nothing to install and no restart pending: not touched (no drain, no restart)';
-    Object.assign(report, { untouched: true, readMs: 296, cpuMs: 0, queryCpuMs: undefined, queries: undefined, steps: [report.steps[0],
+    const precheck = { ...report.steps[0], checks: [...report.steps[0].checks,
+      { id: 'node_memory', label: "This node's VMs and memory were read (for the capacity check)",
+        reads: 'Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem', value: 'no Hyper-V: memory not needed for moves',
+        expected: 'read', ok: true }] };
+    const moves: Record<string, string[]> = { drain: [`role FS-DATA -> ${other} (preferred owners: ${hostname}, ${other})`],
+                                              failback: [`role FS-DATA would move back to ${hostname}`] };
+    Object.assign(report, { untouched: true, readMs: 296, cpuMs: 0, queryCpuMs: undefined, queries: undefined, steps: [precheck,
       ...['drain', 'maintenance_on', 'install', 'restart', 'maintenance_off', 'resume', 'wait_healthy', 'update_check', 'failback']
-        .map((step) => ({ step, action: 'skipped - not touched', command: null, decision: 'skip', reason: why, checks: [], details: null }))] });
+        .map((step) => ({ step, action: 'skipped - not touched', command: null, decision: 'skip', reason: why, details: moves[step] ?? null,
+                          checks: step === 'drain' ? [{ id: 'non_clustered_vms', label: 'Running VMs that are no cluster role (a drain never moves them)',
+                            reads: 'Msvm_ComputerSystem (running)', value: 'none', expected: 'none - or each accepted by an admin', ok: null }] : [] }))] });
   }
   const iid = job!.instanceId;
   expect((await request.post(`${API_URL}/api/v1/jobs/instances/${iid}/start`, { headers })).ok()).toBeTruthy();

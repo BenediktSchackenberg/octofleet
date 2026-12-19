@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using OctofleetAgent.Service.Cluster;
 using OctofleetAgent.Service.Cluster.Run;
 
@@ -643,6 +644,55 @@ var (_, t4c) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 4, Sche
 Assert(t4c.Contains("(unknown day 8, unknown time 24)"), "C4-1: an unknown day and time are named, not guessed: " + t4c);
 var (_, t7) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 7, NoAutoRebootWithLoggedOnUsers = 1, ScheduledInstallDay = 1 });
 Assert(!t7.Contains("NoAutoReboot") && !t7.Contains("Sunday"), "C4-1: the restart switches and the schedule only with AUOptions 4");
+
+// C6-4: no Hyper-V on the node - no Msvm query, no VM wording in the report or the log (one decision: local.HyperV)
+var queried = new List<string>();
+WmiRows FakeQuery(string scope, string wql, string[] properties) { queried.Add($"{scope}: {wql}"); return WmiRows.Of(); }
+var noHvInput = NodeLocal.WithHyperV(new NodeLocalInput(), false, FakeQuery);
+Assert(queried.Count == 0 && noHvInput.HyperV == false && noHvInput.Vms == null && noHvInput.MemorySettings == null && noHvInput.VmSettings == null && noHvInput.Balancer == null,
+    "C6-4: no Hyper-V - no query at all (no Msvm_*, no Hyper-V counters): " + string.Join(" | ", queried));
+var hvInput = NodeLocal.WithHyperV(new NodeLocalInput(), true, FakeQuery);
+Assert(hvInput.HyperV == true && queried.Count(q => q.Contains("Msvm_")) == 3 && queried.Count == 4 && queried.All(q => q.Contains("SELECT")),
+    "C6-4: Hyper-V installed - the VMs, their memory, stop action and the memory counters are read");
+queried.Clear();
+var hvNotKnown = NodeLocal.WithHyperV(new NodeLocalInput(), null, FakeQuery);
+Assert(hvNotKnown.HyperV == null && queried.Count == 4, "C6-4: Hyper-V not known - the VMs are read (a failed read is reported) and the report says not known");
+Assert(NodeLocal.HyperVInstalled(() => false) == false && NodeLocal.HyperVInstalled(() => true) == true
+       && NodeLocal.HyperVInstalled(() => throw new UnauthorizedAccessException("denied")) == null
+       && NodeLocal.HyperVInstalled(() => throw new System.Security.SecurityException("denied")) == null,
+    "C6-4: the vmms key - absent: no Hyper-V; present: installed; not readable: not known (never a guess)");
+Assert(NodeLocal.Build(noHvInput with { Os = WmiRows.Of(R(("TotalVisibleMemorySize", 1024UL), ("FreePhysicalMemory", 512UL))) }) is { HyperV: false, Vms.Count: 0 },
+    "C6-4: no Hyper-V - the report says so and has no VM");
+var probeSource = File.ReadAllText(Path.Combine(FindRepo(), "src/OctofleetAgent.Service/Cluster/ClusterInventoryProbe.cs"));
+Assert(!probeSource.Contains("Msvm_") && probeSource.Contains("NodeLocal.WithHyperV(input, hyperV,"),
+    "C6-4: the probe's Hyper-V queries come only from NodeLocal.WithHyperV (no Msvm query of its own)");
+// the file server cluster without Hyper-V: every text of both nodes' reports, as JSON and as logged, without a VM
+Regex vmWord = new(@"\bVMs?\b|virtual machine", RegexOptions.IgnoreCase);
+NodeLocalReport FsLocal() => With(Local(), l => { l.HyperV = false; l.Vms = new(); l.FreeMb = 12595; l.TotalMb = 16384; });
+foreach (var (owner, node, last, updates) in new[] { ("FSN1", "FSN1", true, (List<string>?)null), ("FSN1", "FSN2", false, new List<string>()),
+                                                      ("FSN2", "FSN2", false, new List<string> { "KB5070001" }) })
+{
+    var fsNoHv = Fs(owner) with { Local = FsLocal() };
+    var fsLog = new List<string>();
+    var fsReport = ClusterPretendExecutor.Run(JsonSerializer.Serialize(new { runId = "run-fs", mode = "pretend", node, clusterId = FsId, position = 1, count = 2, last, updates }),
+        new FakeReader(new ClusterReadResult(fsNoHv, node, null, 300, 20)), (l, t) => fsLog.Add($"{l} {t}"), "0.12.2.0");
+    var fsJson = JsonSerializer.Serialize(fsReport, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+    // the texts only (a property name such as "vms" is no wording anyone reads)
+    var fsTexts = Regex.Replace(fsJson, "\"[A-Za-z]+\":", "");
+    var hits = vmWord.Matches(fsTexts + "\n" + string.Join("\n", fsLog)).Select(m => m.Value).Distinct().ToList();
+    Assert(fsReport.Error == null && hits.Count == 0 && !fsJson.Contains("Msvm_"),
+        $"C6-4: file server cluster without Hyper-V ({node}, updates {(updates == null ? "not sent" : updates.Count.ToString(CultureInfo.InvariantCulture))}): no VM wording and no Msvm in the report or the log: " + string.Join(", ", hits));
+    Assert(Check(fsReport, RunSteps.Precheck, "node_memory") is { Label: "Hyper-V on this node (memory for moves)", Value: "no Hyper-V: memory not needed for moves", Ok: true }
+           && !Step(fsReport, RunSteps.Drain).Checks.Any(c => c.Id == "non_clustered_vms"),
+        $"C6-4: {node}: the memory check names Hyper-V, no check about VMs that are no cluster role");
+    Assert(fsLog.Any(l => l.Contains("MB free; no Hyper-V; PowerShell:")), $"C6-4: {node}: the node values line says no Hyper-V (no VM count)");
+}
+// with Hyper-V (and not known) the VM texts stay
+var s2dWithHv = ClusterRunPlanner.Evaluate(S2d(), Req("S2N2"), "S2N2");
+Assert(Check(s2dWithHv, RunSteps.Precheck, "node_memory").Label == "This node's VMs and memory were read (for the capacity check)"
+       && Step(s2dWithHv, RunSteps.Drain).Checks.Any(c => c.Id == "non_clustered_vms"), "C6-4: a Hyper-V node keeps its VM checks");
+var hvUnknownChecks = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = With(Local(), l => { l.HyperV = null; }) }), Req("S2N2"), "S2N2");
+Assert(Step(hvUnknownChecks, RunSteps.Drain).Checks.Any(c => c.Id == "non_clustered_vms"), "C6-4: Hyper-V not known: the VM check stays (never a guess)");
 
 Console.WriteLine(failures == 0 ? "All cluster run (pretend) tests passed." : $"{failures} cluster run test(s) FAILED.");
 return failures == 0 ? 0 : 1;

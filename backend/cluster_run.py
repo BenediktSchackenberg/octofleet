@@ -203,13 +203,24 @@ def other_roles_text(others: list) -> str:
     return f" and {len(names)} other role{'' if len(names) == 1 else 's'} to move ({shown})"
 
 
-def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list] = None) -> list:
+def roles_text(roles: list) -> str:
+    """ "N role(s) to move (names)" for a cluster without Hyper-V: at most OTHER_ROLES_NAMED names, then "+N" """
+    if not roles:
+        return "no role to move"
+    names = sorted((role_display(r) for r in roles), key=str.lower)
+    shown = ", ".join(names[:OTHER_ROLES_NAMED]) + (f" +{len(names) - OTHER_ROLES_NAMED}" if len(names) > OTHER_ROLES_NAMED else "")
+    return f"{len(names)} role{'' if len(names) == 1 else 's'} to move ({shown})"
+
+
+def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list] = None,
+               hyper_v: Optional[bool] = True) -> list:
     """The cluster's nodes in the order a run takes them, each with the reason. The rule: the node with the least to move
     first - fewest running VM roles, then their memory, then the fewest other roles (least risk while the procedure
     proves itself on this cluster); the owner of the cluster's core group (Cluster Group) last, so that group moves once;
     ties by name. Every node gets all of its roles back after its turn ("Move roles back"), so the order does not decide
     where the roles end. An admin's fixed order for the cluster (`fixed`, short names) wins when it names exactly the
-    cluster's nodes. `locals_`: short name -> the node's own values (the VMs' memory)."""
+    cluster's nodes. `locals_`: short name -> the node's own values (the VMs' memory). `hyper_v`: cluster_hyper_v - no
+    Hyper-V names no VM in the reason, not known says so."""
     nodes = _items(parts, "nodes") or []
     roles = [r for r in (_items(parts, "roles") or []) if isinstance(r, dict)]
     locals_ = locals_ or {}
@@ -233,8 +244,10 @@ def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list
                            if r.get("name") and not r.get("isCore") and (r.get("preferredOwners") or [None])[0] is not None
                            and short(r["preferredOwners"][0]) == short(name))
         known = any(_vm_key(r["name"]) in vm_mb for r in vms)
-        what = (f"{len(vms)} running VM(s)" + (f" ({_gb(mb)})" if known else "") if vms else "no running VM") \
-            + other_roles_text(others)
+        what = (f"{len(vms)} running VM(s)" + (f" ({_gb(mb)})" if known else "") + other_roles_text(others) if vms
+                else roles_text(others) if hyper_v is False
+                else "no running VM" + other_roles_text(others) if hyper_v is True
+                else "no running VM role (Hyper-V on the nodes not reported)" + other_roles_text(others))
         reason = what + ("; owns the cluster's core group (Cluster Group): last, so that group moves once" if core else
                          "; the least to move first")
         kinds = {}
@@ -524,11 +537,38 @@ def vm_roles(parts: dict) -> dict:
     return out
 
 
-def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datetime, source_local=None) -> dict:
+def node_hyper_v(local) -> Optional[bool]:
+    """Hyper-V on a node as its agent reported it (its management service exists): None - not reported"""
+    value = local.get("hyperV") if isinstance(local, dict) else None
+    return value if isinstance(value, bool) else None
+
+
+def cluster_hyper_v(parts: dict, locals_: dict) -> Optional[bool]:
+    """The one place that decides whether a run of this cluster talks about VMs (C6-4): True - a VM role, or Hyper-V on a
+    node; False - every node's agent reported no Hyper-V and there is no VM role (no VM wording anywhere: plan, checks,
+    capacity, run page, text); None - not known (the texts say so, the capacity is checked: never guessed).
+    `locals_`: short name -> the node's own values."""
+    if vm_roles(parts):
+        return True
+    names = [short(n.get("name")) for n in _items(parts, "nodes") or [] if isinstance(n, dict) and n.get("name")]
+    values = [node_hyper_v(locals_.get(n)) for n in names] + [node_hyper_v(v) for k, v in locals_.items() if k not in names]
+    if any(v is True for v in values):
+        return True
+    return False if names and all(v is False for v in values) else None
+
+
+NO_HYPER_V = "no Hyper-V: memory not needed for moves"
+
+
+def fit_node(source: str, up_nodes: list, locals_: dict, roles: dict, now: datetime, source_local=None,
+             hyper_v: Optional[bool] = True) -> dict:
     """Whether the running VMs of `source` fit on the other nodes that are Up when it is drained: each VM, largest
     first, goes to its next preferred owner with room, else to the node with the most free memory (as the cluster
     places it); a destination keeps CAPACITY_RESERVE_MB free. A running VM that matches no VM role counts as moving
-    (fail safe). ok: True fits, False does not, None unknown (never fine). `locals_`: short name -> the node's values."""
+    (fail safe). ok: True fits, False does not, None unknown (never fine). `locals_`: short name -> the node's values.
+    `hyper_v` False (cluster_hyper_v: no node has Hyper-V, no VM role): nothing to fit, no memory needed."""
+    if hyper_v is False:
+        return {"node": source, "ok": True, "value": f"{source}: {NO_HYPER_V}", "moves": [], "down": []}
     local = source_local if source_local is not None else locals_.get(short(source))
     problem = local_problem(local, now)
     if problem:
@@ -584,20 +624,50 @@ def capacity(parts: dict, members: list, now: Optional[datetime] = None) -> list
     up = [n["name"] for n in nodes if isinstance(n, dict) and n.get("name") and n.get("state") == 0]
     locals_ = {short(m.get("hostname")): m.get("local") for m in members}
     roles = vm_roles(parts)
-    return [fit_node(n["name"], up, locals_, roles, now) for n in nodes if isinstance(n, dict) and n.get("name")]
+    hyper_v = cluster_hyper_v(parts, locals_)
+    return [fit_node(n["name"], up, locals_, roles, now, hyper_v=hyper_v) for n in nodes if isinstance(n, dict) and n.get("name")]
 
 
-def capacity_check(fit: dict) -> dict:
-    """The capacity as a check of the drain step (the same shape as the agent's checks)"""
+def capacity_check(fit: dict, hyper_v: Optional[bool] = True) -> dict:
+    """The capacity as a check of the drain step (the same shape as the agent's checks); no Hyper-V: no VM wording"""
+    if hyper_v is False:
+        return {"id": "capacity", "label": "Fits on the others (checked by the server)",
+                "reads": "each node's Hyper-V (its management service, as its agent reported it)",
+                "value": fit["value"], "expected": "no Hyper-V: nothing to fit", "ok": fit["ok"]}
     return {"id": "capacity", "label": "Fits on the others: the node's running VM roles fit on the other nodes (checked by the server)",
             "reads": f"each node's free memory and VMs (Win32_OperatingSystem, Msvm_MemorySettingData), {CAPACITY_RESERVE_MB} MB kept per node",
             "value": fit["value"], "expected": "every running VM fits", "ok": fit["ok"]}
 
 
+def guest_moves(rel: dict, order: list) -> None:
+    """C6-2: which of a guest cluster's nodes move live during this run - those whose host (the node of this cluster that
+    owns their VM role) the run may drain (restarts(): unknown is a drain, fail safe); a host not known is treated as
+    moving. Sets rel["moving"] / rel["staying"] (guest node names) and rel["hosts"] (guest node -> its host)."""
+    hosts = rel.get("hostOf") if isinstance(rel.get("hostOf"), dict) else {}
+    drained = {short(n["name"]): n.get("restarts") is not False for n in order}
+    rel["moving"], rel["staying"], rel["hosts"] = [], [], {}
+    for node in rel.get("nodes") or []:
+        host = hosts.get(node)
+        rel["hosts"][node] = host
+        (rel["staying"] if host and drained.get(short(host)) is False else rel["moving"]).append(node)
+    rel.pop("hostOf", None)
+
+
 def related_note(rel: dict) -> str:
     names = ", ".join(rel.get("nodes") or []) or "-"
     if rel["relation"] == "guest":
-        return f"guest cluster {rel.get('name') or '-'}: its nodes ({names}) are VMs on this cluster and move live during this run"
+        head = f"guest cluster {rel.get('name') or '-'}: its nodes ({names}) are VMs on this cluster"
+        if "moving" not in rel:   # a run stored before round 6
+            return head + " and move live during this run"
+        hosts = rel.get("hosts") or {}
+        staying = rel.get("staying") or []
+        if not rel.get("moving"):
+            return head + (f" - not moved: no node that hosts them ({', '.join(sorted({hosts.get(n) or '-' for n in staying}, key=str.lower))}) "
+                           "is touched")
+        if not staying:
+            return head + " and move live during this run"
+        return head + (f" - {', '.join(rel['moving'])} move live during this run; {', '.join(staying)} not moved "
+                       "(their host is not touched)")
     return f"host cluster {rel.get('name') or '-'}: this cluster's nodes ({names}) are VMs on it"
 
 
@@ -672,6 +742,9 @@ SELECT c.id, c.name, c.s2d, c.parts, c.reported_at, c.run_node_order,
            SELECT jsonb_build_object('relation', 'guest', 'clusterId', g.id, 'name', g.name,
                       'nodes', (SELECT jsonb_agg(gn.hostname ORDER BY LOWER(gn.hostname)) FROM failover_cluster_nodes gm
                                   JOIN nodes gn ON gn.id = gm.node_id WHERE gm.cluster_id = g.id AND gm.host = ANY(c.vm_names)),
+                      -- the node of this cluster that owns each guest node's VM role (C6-2: it moves only when that is drained)
+                      'hostOf', (SELECT jsonb_object_agg(gn.hostname, c.vm_hosts ->> gm.host) FROM failover_cluster_nodes gm
+                                  JOIN nodes gn ON gn.id = gm.node_id WHERE gm.cluster_id = g.id AND gm.host = ANY(c.vm_names)),
                       'activeRun', (SELECT jsonb_build_object('id', r.id, 'mode', r.mode, 'state', r.state) FROM cluster_runs r
                                      WHERE r.cluster_id = g.id AND r.state IN ('running', 'waiting', 'stopping') LIMIT 1)) AS x
              FROM failover_clusters g
@@ -706,7 +779,8 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
     accept = clean_accept(accept)
     locals_ = {short(m.get("hostname")): m.get("local") for m in members}
     fixed = list(row["run_node_order"] or [])
-    order = plan_order(parts, locals_, fixed)
+    hyper_v = cluster_hyper_v(parts, locals_)
+    order = plan_order(parts, locals_, fixed, hyper_v)
     refused = refusals({"s2d": row["s2d"]}, parts, members, order, mode)
     if (problem := fixed_order_problem(fixed, order)) is not None:
         refused.append({"code": "fixed_order", "message": problem, "order": fixed})
@@ -729,6 +803,8 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
         refused.insert(0, {"code": "run_active", "message": "another run of this cluster is active", "runId": active["id"]})
     related = _json(row["related"]) or []
     for rel in related:
+        if rel["relation"] == "guest":
+            guest_moves(rel, order)
         rel["note"] = related_note(rel)
         if rel.get("activeRun"):
             # a guest cluster's nodes move while its host cluster drains: never two runs of related clusters at once
@@ -741,11 +817,10 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
             if fit["ok"] is not True:
                 refused.append({"code": "capacity", "message": "capacity: " + fit["value"], "node": fit["node"], "value": fit["value"]})
     nodes_part = parts.get("nodes") if isinstance(parts.get("nodes"), dict) else {}
-    # the capacity only where VMs run: Hyper-V on a node, or a VM role (else the role types say what moves)
-    hyper_v = any((m.get("local") or {}).get("hyperV") is True for m in members) or bool(vm_roles(parts))
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
-            "hyperV": hyper_v, "roleTypes": role_types(parts), "localVms": local_vms(parts, members, touches), "accept": accept,
+            # the capacity column where VMs may run (Hyper-V on a node, a VM role, or not known); else the role types
+            "hyperV": hyper_v is not False, "hyperVState": {True: "yes", False: "no"}.get(hyper_v, "unknown"), "roleTypes": role_types(parts), "localVms": local_vms(parts, members, touches), "accept": accept,
             "fixedOrder": fixed or None,
             "nothingToDo": bool(order) and all(n["touch"] == "untouched" for n in order),
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),
@@ -797,7 +872,9 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     settings = dict(plan["settings"])
     # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
     settings["accept"] = plan["accept"]
-    settings["related"] = [{k: r.get(k) for k in ("relation", "clusterId", "name", "nodes", "note")} for r in plan["related"]]
+    settings["related"] = [{k: r.get(k) for k in ("relation", "clusterId", "name", "nodes", "note", "moving", "staying", "hosts")
+                            if k in r} for r in plan["related"]]
+    settings["hyperV"] = plan["hyperVState"]
     run_id = uuid.uuid4()
     try:
         async with conn.transaction():
@@ -927,7 +1004,7 @@ def apply_capacity(report: dict, fit: dict, accept: Optional[dict] = None, node:
     drain = next((s for s in steps if s.get("step") == "drain"), None)
     if drain is None or drain.get("decision") == "skip":
         return
-    checks = [capacity_check(fit)]
+    checks = [capacity_check(fit, fit.get("hyperV", True))]
     missing = []
     if accept is not None and node is not None:
         accept = clean_accept(accept)
@@ -984,8 +1061,11 @@ async def node_capacity(conn, run, node: dict, report: dict) -> dict:
     fresh = cluster_inventory.local_values(report.get("local"))
     if fresh is not None:
         locals_[short(node["name"])] = fresh
-    fit = fit_node(node["name"], up, locals_, vm_roles(parts or {}), datetime.now(timezone.utc), fresh)
+    hyper_v = cluster_hyper_v(parts or {}, locals_)
+    fit = fit_node(node["name"], up, locals_, vm_roles(parts or {}), datetime.now(timezone.utc), fresh, hyper_v)
     fit["roles"] = _items(parts or {}, "roles") or []
+    fit["hyperV"] = hyper_v
+    fit["nodeHyperV"] = node_hyper_v(locals_.get(short(node["name"])))
     return fit
 
 
@@ -1059,6 +1139,41 @@ def queries_text(queries) -> Optional[str]:
                      for q in ordered)
 
 
+# a node without Hyper-V (C6-4): round 5 agents still label two checks with VMs and log "0 VM(s)" - said without VMs
+NODE_MEMORY_NO_HYPER_V = {"label": "Hyper-V on this node (memory for moves)",
+                          "reads": "registry: the Hyper-V management service (vmms)", "expected": "read"}
+
+
+def no_hyper_v_texts(report: dict) -> None:
+    """A node whose agent reported no Hyper-V: no VM wording in its report (an agent of round 5 or before still sends it):
+    the memory check named for what it read, the check for VMs that are no cluster role dropped (none can exist), the
+    VM count left out of the log line"""
+    for step in report.get("steps") or []:
+        if not isinstance(step, dict) or not isinstance(step.get("checks"), list):
+            continue
+        checks = []
+        for check in step["checks"]:
+            if isinstance(check, dict) and check.get("id") == "non_clustered_vms":
+                continue
+            if isinstance(check, dict) and check.get("id") == "node_memory":
+                check = {**check, **NODE_MEMORY_NO_HYPER_V, "value": NO_HYPER_V}
+            checks.append(check)
+        step["checks"] = checks
+    log = report.get("log")
+    if isinstance(log, list):
+        report["log"] = [_no_vm_line(line) for line in log if not (isinstance(line, str) and "check non_clustered_vms " in line)]
+
+
+OLD_MEMORY_READS = "reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem"
+
+
+def _no_vm_line(line):
+    """A log line of a node without Hyper-V as a round 5 agent wrote it, without VM wording"""
+    if not isinstance(line, str):
+        return line
+    return line.replace(OLD_MEMORY_READS, "reads " + NODE_MEMORY_NO_HYPER_V["reads"]).replace("; 0 VM(s): ; ", "; ")
+
+
 def is_untouched(report: dict) -> bool:
     """The node is not touched (nothing to install, no restart pending): the agent says so (`untouched`), or - an agent
     before round 4 - every step but the checks and the cluster-wide rebalance is skipped with its untouched reason"""
@@ -1073,6 +1188,8 @@ def is_untouched(report: dict) -> bool:
 async def record_report(conn, run, node: dict, report: dict, duration: Optional[int], instance_id) -> None:
     """A node's report: one event with the cost and the log excerpt, one per step with its checks and decision"""
     fit = await node_capacity(conn, run, node, report)
+    if fit.get("nodeHyperV") is False:
+        no_hyper_v_texts(report)
     apply_capacity(report, fit, (_json(run["settings"]) or {}).get("accept") or {}, node["name"], fit.pop("roles", None))
     meta = {k: report.get(k) for k in ("readAt", "readMs", "planMs", "cpuMs", "partMs", "agentVersion", "stopStep",
                                        "stopReason", "cluster", "clusterId", "s2d", "log")}
@@ -1094,14 +1211,18 @@ async def record_report(conn, run, node: dict, report: dict, duration: Optional[
         if not isinstance(step, dict):
             continue
         if untouched and step.get("decision") == "skip":
-            # its planned action ("would drain ...") would read as if it ran: the line says what happens
-            step = {**step, "action": NOT_TOUCHED_STEP, "command": None, "untouched": True}
+            # its planned action ("would drain ...") would read as if it ran: the line says what happens; what the step
+            # would move (drain, failback) and its checks only under "If this node were touched", collapsed (C6-3)
+            if_touched = {k: step[k] for k in ("details", "checks") if step.get(k)}
+            step = {**step, "action": NOT_TOUCHED_STEP, "command": None, "untouched": True, "details": None, "checks": None,
+                    "ifTouched": if_touched or None}
         elif untouched and step.get("step") == "precheck":
             step = {**step, "action": checks_only(step.get("action"), node["name"])}
         name = step.get("step")
         await event(conn, run["id"], "step", node_id=node["nodeId"], node=node["name"], position=run["position"],
                     step=name, result=step.get("decision"), message=step.get("action"),
-                    detail={k: step.get(k) for k in ("action", "command", "checks", "decision", "reason", "details", "untouched")},
+                    detail={k: step.get(k) for k in ("action", "command", "checks", "decision", "reason", "details", "untouched",
+                                                     "ifTouched")},
                     instance_id=instance_id)
         step_line(run["id"], run["cluster_name"], node["name"], name, run["mode"], 1, None, step.get("decision"),
                   step.get("reason"), warn=step.get("decision") == "would_stop")
@@ -1360,6 +1481,11 @@ def as_text(run: dict) -> str:
                              f"(expected {check.get('expected')}; reads {check.get('reads')})")
             for d in step.get("details") or []:
                 lines.append(f"      - {d}")
+            if hidden := step.get("ifTouched"):
+                # C6-3: what the step would do were the node touched - not in this run, so not listed as if it happened
+                count = len(hidden.get("details") or []) + len(hidden.get("checks") or [])
+                lines.append(f"      nothing moves: the node is not touched ({count} line(s) of what it would do if it were "
+                             "touched: collapsed on the run page)")
     return "\n".join(lines) + "\n"
 
 

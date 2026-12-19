@@ -37,6 +37,19 @@ export function refusalText(t: T, r: Refusal): string {
   return text === key ? r.message : text;
 }
 
+/** C6-2: a guest cluster's nodes "move live" only when the node hosting them is drained; else "not moved" (named) */
+export function relatedText(t: T, r: RelatedCluster): string {
+  const nodes = (r.nodes ?? []).join(", ") || "-";
+  if (r.relation !== "guest" || r.moving === undefined) return t(`clusterRuns.related.${r.relation}`, { nodes });
+  const staying = r.staying ?? [];
+  if (r.moving.length === 0) {
+    const hosts = [...new Set(staying.map((n) => r.hosts?.[n] ?? "-"))].sort((a, b) => a.localeCompare(b)).join(", ");
+    return t("clusterRuns.related.guestNotMoved", { nodes, hosts });
+  }
+  if (staying.length === 0) return t("clusterRuns.related.guest", { nodes });
+  return t("clusterRuns.related.guestSome", { nodes, moving: r.moving.join(", "), staying: staying.join(", ") });
+}
+
 /** The clusters that run on this one or this one on them: a guest cluster's nodes move live while its host is drained */
 export function RelatedClusters({ t, related }: { t: T; related: RelatedCluster[] | undefined }) {
   if (!related || related.length === 0) return null;
@@ -47,7 +60,7 @@ export function RelatedClusters({ t, related }: { t: T; related: RelatedCluster[
           <Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span>
             <Link href={`/clusters/${r.clusterId}`} className="font-medium hover:underline">{r.name ?? "-"}</Link>
-            {": "}{t(`clusterRuns.related.${r.relation}`, { nodes: (r.nodes ?? []).join(", ") || "-" })}
+            {": "}{relatedText(t, r)}
           </span>
         </li>
       ))}
@@ -230,7 +243,7 @@ function PlanPanel({ t, plan, starting, onStart, onClose, accept, onAccept, canO
                     <TableCell className={`${PLAN_CELL} text-xs`} data-testid="cluster-run-touch">
                       <StateText tone={n.touch === "unknown" ? "warn" : undefined}>{touchText(t, n)}</StateText>
                       {n.touch === "untouched" && n.restarts === true && (
-                        <span className="block"><StateText tone="warn">{t("clusterRuns.touchNotFresh")}</StateText></span>
+                        <span className="block"><StateText tone="warn">{t(plan.hyperVState === "no" ? "clusterRuns.touchNotFreshNoHyperV" : "clusterRuns.touchNotFresh")}</StateText></span>
                       )}
                       {n.build && <span className="block text-muted-foreground">{t("clusterRuns.build", { build: n.build })}</span>}
                     </TableCell>

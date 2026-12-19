@@ -127,6 +127,45 @@ public sealed record NodeRegistry
 public static class NodeLocal
 {
     public const int MaxVms = 1000;
+    /// <summary>The namespaces of the node's Hyper-V queries (WithHyperV's query callback): root\virtualization\v2, root\cimv2</summary>
+    public const string VirtualizationScope = "virtualization", Cimv2Scope = "cimv2";
+
+    /// <summary>Hyper-V is installed when its management service (vmms) exists: <paramref name="serviceKeyExists"/> reads
+    /// that registry key (no error text is ever compared); null when the key could not be read - not known, never a guess</summary>
+    public static bool? HyperVInstalled(Func<bool> serviceKeyExists)
+    {
+        try
+        {
+            return serviceKeyExists();
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The Hyper-V part of the node's read (C6-4). No Hyper-V (false): no query at all - nothing of
+    /// root\virtualization\v2 (Msvm_*) and not the Hyper-V memory counters; the report says "no Hyper-V". Installed or not
+    /// known (null): the VMs, their memory and stop action (a failed read is then reported, never "no VM"); not known stays
+    /// null in the report. <paramref name="query"/>: (scope, WQL, properties) -> rows.</summary>
+    public static NodeLocalInput WithHyperV(NodeLocalInput input, bool? hyperV, Func<string, string, string[], WmiRows> query)
+    {
+        input = input with { HyperV = hyperV };
+        if (hyperV == false)
+            return input;
+        return input with
+        {
+            Vms = query(VirtualizationScope, "SELECT Name, ElementName, EnabledState FROM Msvm_ComputerSystem",
+                new[] { "Name", "ElementName", "EnabledState" }),
+            MemorySettings = query(VirtualizationScope, "SELECT InstanceID, VirtualQuantity, DynamicMemoryEnabled, Limit, Reservation FROM Msvm_MemorySettingData",
+                new[] { "InstanceID", "VirtualQuantity", "DynamicMemoryEnabled", "Limit", "Reservation" }),
+            Balancer = query(Cimv2Scope, "SELECT Name, PhysicalMemory FROM Win32_PerfFormattedData_BalancerStats_HyperVDynamicMemoryVM",
+                new[] { "Name", "PhysicalMemory" }),
+            // what the host's restart does with a VM that is not a cluster role (turn off, save, shut down)
+            VmSettings = query(VirtualizationScope, "SELECT InstanceID, AutomaticShutdownAction FROM Msvm_VirtualSystemSettingData " +
+                "WHERE VirtualSystemType = 'Microsoft:Hyper-V:System:Realized'", new[] { "InstanceID", "AutomaticShutdownAction" }),
+        };
+    }
     /// <summary>Msvm_ComputerSystem.EnabledState: 2 Enabled (running), 3 Disabled (off), 32768 Paused, 32769 Suspended
     /// (saved), 32770 Starting, 32773 Saving, 32774 Stopping, 32776 Pausing, 32777 Resuming</summary>
     public static readonly IReadOnlyDictionary<int, string> VmStates = new Dictionary<int, string>

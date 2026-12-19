@@ -194,6 +194,9 @@ public static class ClusterRunPlanner
 
     /// <summary>This node's own values: PowerShell runs the run's commands in full language mode, and the VMs and memory
     /// were read (the server checks with them that the other nodes can take the VMs). Unknown is never fine.</summary>
+    /// <summary>The memory check's value on a node without Hyper-V (the server says the same: cluster_run.NO_HYPER_V)</summary>
+    public const string NoHyperV = "no Hyper-V: memory not needed for moves";
+
     public static void LocalChecks(ClusterSnapshot s, List<RunCheck> checks)
     {
         var local = s.Local;
@@ -202,14 +205,20 @@ public static class ClusterRunPlanner
             "registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement",
             policy == null ? "not read" : policy.Reason, "no lockdown (constrained language mode refuses the run)", policy?.Locked == false));
         var vms = local?.Vms;
+        // C6-4: a node without Hyper-V is never told about VMs - its check names what was read (the vmms service)
+        if (local?.HyperV == false)
+        {
+            checks.Add(new RunCheck("node_memory", "Hyper-V on this node (memory for moves)", "registry: the Hyper-V management service (vmms)",
+                NoHyperV, "read", true));
+            return;
+        }
         checks.Add(new RunCheck("node_memory", "This node's VMs and memory were read (for the capacity check)",
             "Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem",
             local == null ? "not read"
-                : local.HyperV == false ? "no Hyper-V: memory not needed for moves"
                 : vms == null ? $"VMs not read: {local.VmsError}"
                 : local.FreeMb == null ? $"memory not read: {local.MemoryError}"
                 : $"{vms.Count} VM(s), {vms.Count(v => v.Running)} running, needing {Gb(vms.Sum(v => v.NeededMb ?? 0))}; {Gb(local.FreeMb ?? 0)} of {Gb(local.TotalMb ?? 0)} free",
-            "read", local?.HyperV == false || (local?.FreeMb != null && vms != null && vms.All(v => v.NeededMb != null))));
+            "read", local?.FreeMb != null && vms != null && vms.All(v => v.NeededMb != null)));
     }
 
     private static void StorageChecks(ClusterSnapshot s, string node, List<RunCheck> checks)
@@ -292,11 +301,13 @@ public static class ClusterRunPlanner
         var local = s.Roles.Ok ? vms.Where(v => v.Running && !clustered.Contains(v.Name)).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList() : new();
         foreach (var vm in local)
             details.Add($"VM {vm.Name} (not a cluster role): not moved by the drain - goes down with the restart ({StopActionText(vm)})");
-        checks.Add(new RunCheck("non_clustered_vms", "Running VMs that are no cluster role (a drain never moves them)",
-            "Msvm_ComputerSystem (running) without a VM role (MSCluster_ResourceGroup type 111), Msvm_VirtualSystemSettingData.AutomaticShutdownAction",
-            !s.Roles.Ok ? "roles not read" : s.Local?.Vms == null ? "VMs not read" : local.Count == 0 ? "none"
-                : string.Join(", ", local.Select(v => $"{v.Name} ({StopActionText(v)})")),
-            "none - or each accepted by an admin (they go down with the restart)", null));
+        // no Hyper-V on the node: no VM can run there - no check about VMs (C6-4)
+        if (s.Local?.HyperV != false)
+            checks.Add(new RunCheck("non_clustered_vms", "Running VMs that are no cluster role (a drain never moves them)",
+                "Msvm_ComputerSystem (running) without a VM role (MSCluster_ResourceGroup type 111), Msvm_VirtualSystemSettingData.AutomaticShutdownAction",
+                !s.Roles.Ok ? "roles not read" : s.Local?.Vms == null ? "VMs not read" : local.Count == 0 ? "none"
+                    : string.Join(", ", local.Select(v => $"{v.Name} ({StopActionText(v)})")),
+                "none - or each accepted by an admin (they go down with the restart)", null));
         // a CSV owned by the node: its ownership moves too (the cluster picks the new owner)
         var csvs = s.Csvs?.Ok == true ? s.Csvs.Items!.Where(c => Same(c.OwnerNode, node)).ToList() : new();
         var csvTo = others.Count == 0 ? "no node" : others.Count == 1 ? others[0] : $"the cluster picks between {string.Join(" and ", others)}";
