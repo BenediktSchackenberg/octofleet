@@ -396,17 +396,18 @@ def test_r3_3_what_needs_the_ok_of_a_node():
 def test_r3_4_the_estimate_of_a_turn():
     limits = steps.timeouts({})
     none = steps.estimate_from(None, limits, steps.PASS_LIMIT_STEPS)
-    # no turn measured yet: the sum of the steps' time limits (drain 30 + maintenance on 5 + install 180 + restart 30 +
-    # maintenance off 10 + resume 10 + wait 60 + update check 30 + failback 30 = 385 min)
-    assert none == {"seconds": 385 * 60, "source": "limits", "measured": None, "margin": 0, "limits": 385 * 60}
-    assert steps.estimate_text(none) == "6 h 25 min (no turn measured yet: the sum of the steps' time limits)"
+    # no turn measured yet: the sum of the steps' time limits (drain 30 + maintenance on 2 + install 180 + restart 30 +
+    # maintenance off 10 + resume 10 + wait 60 + update check 30 + failback 30 = 382 min)
+    assert none == {"seconds": 382 * 60, "source": "limits", "measured": None, "margin": 0, "limits": 382 * 60}
+    assert steps.estimate_text(none) == "6 h 22 min (no turn measured yet: the sum of the steps' time limits)"
     long = steps.estimate_from(3600, limits, steps.PASS_LIMIT_STEPS)
     assert (long["seconds"], long["margin"], long["source"]) == (4500, 900, "measured")  # + 25 %
     short = steps.estimate_from(600, limits, steps.PASS_LIMIT_STEPS)
     assert (short["seconds"], short["margin"]) == (900, 300)  # + at least 5 min
     assert steps.estimate_text(long) == "1 h 15 min (longest turn measured on this cluster 1 h 0 min + 15 min)"
     # every changing step is gated; the waits that only read are not
-    assert set(steps.CHANGING) == {"drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "failback", "rebalance"}
+    assert set(steps.CHANGING) == {"drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "failback", "rebalance",
+                                   "pre_script", "post_script"}  # C: the cluster's own scripts change the node too
 
 
 def test_r3_4_the_measured_turn_comes_as_a_decimal_from_the_database():
@@ -419,6 +420,13 @@ def test_r3_4_the_measured_turn_comes_as_a_decimal_from_the_database():
     est = asyncio.run(steps.turn_estimate(Conn(), "c1", {}, True))
     # 1200.5 s + 25 % (300.1 s, more than 5 min) = 1500 s; the rebalance not measured: its limit (60 min)
     assert est["source"] == "measured" and est["turns"] == 2 and est["seconds"] == 1500 + 3600, est
+    # C: the pre and post scripts add their whole time limits (the admin's limits apply); the text says so
+    with_scripts = asyncio.run(steps.turn_estimate(Conn(), "c1", {"scripts": {"pre": {"length": 3}, "post": {"length": 4}},
+                                                                   "timeouts": {"pre_script": 10, "post_script": 20}}, False))
+    assert with_scripts["seconds"] == 1500 + 30 * 60 and with_scripts["scripts"] == 30 * 60
+    assert steps.estimate_text(with_scripts) == \
+        "55 min (longest turn measured on this cluster 20 min + 5 min + pre/post scripts 30 min)"
+
 
 
 # --- C8-10 (lab 2026-12-19): one source for plan, pretend, confirmed and automatic runs ---
@@ -524,6 +532,19 @@ def test_a_cumulative_update_with_its_servicing_stack_inside_is_an_ordinary_upda
     assert steps.update_kind(standalone) == "servicing_stack"
 
 
+def test_r3_4_an_automatic_start_waits_until_the_first_node_it_touches_fits(monkeypatch):
+    import cluster_run_auto
+    plans = {"order": [{"name": "A", "touch": "untouched", "turn": {"fitsNow": False}},
+                       {"name": "B", "touch": "install", "turn": {"fitsNow": False, "text": "1 h 0 min (...)"}}]}
+
+    async def preview(conn, cluster_id, mode):
+        assert mode == "auto"
+        return plans
+    monkeypatch.setattr(cluster_run_auto.cr, "preview", preview)
+    assert asyncio.run(cluster_run_auto.first_turn_problem(None, "c")) == \
+        "B: its turn needs 1 h 0 min (...), the window does not fit it now"
+    plans["order"][1]["turn"]["fitsNow"] = True
+    assert asyncio.run(cluster_run_auto.first_turn_problem(None, "c")) is None
 def test_scripts_frame_each_node_when_set():
     plain = {"plan": json.dumps([{"name": "A"}, {"name": "B"}]), "settings": json.dumps({}), "position": 1, "current_step": "drain"}
     assert steps.node_steps({}) == steps.NODE_STEPS

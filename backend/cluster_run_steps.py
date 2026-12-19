@@ -72,6 +72,7 @@ TEXTS = run_text.register({
     "steps.duration.hours": "{hours} h {minutes} min",
     "steps.duration.minutes": "{minutes} min",
     "steps.estimate.measured": "{duration} (longest turn measured on this cluster {measured} + {margin})",
+    "steps.estimate.measured_scripts": "{duration} (longest turn measured on this cluster {measured} + {margin} + pre/post scripts {scripts})",
     "steps.estimate.limits": "{duration} (no turn measured yet: the sum of the steps' time limits)",
     "steps.window.none_turn": "no maintenance window of {node} is open; its turn needs {estimate}",
     "steps.window.too_short": "the open window of {node} has {left} left, its turn needs {estimate}: it starts in a window where all of it fits",
@@ -416,12 +417,18 @@ def estimate_from(measured: Optional[float], limits: dict, steps: tuple) -> dict
 
 
 async def turn_estimate(conn, cluster_id, settings: dict, last: bool) -> dict:
-    """R3-4: how long a node's turn takes at most (with the rebalance after the last node)"""
+    """R3-4: how long a node's turn takes at most (with the rebalance after the last node). The time limits are the run's
+    (the admin's, Settings -> Failover clusters); the cluster's pre and post scripts add their whole time limits (a
+    measured turn is drain to failback - it may come from a run without them)"""
     limits = timeouts(settings)
     row = await conn.fetchrow(MEASURED_SQL, cluster_id, "drain", "failback", list(CHANGING))
     # EXTRACT gives a numeric (Decimal): as float
     out = estimate_from(float(row["seconds"]) if row and row["seconds"] is not None else None, limits, PASS_LIMIT_STEPS)
     out["turns"] = int(row["turns"]) if row and row["turns"] else 0
+    scripts = [step for step in node_steps(settings) if step in SCRIPT_STEPS]
+    out["scripts"] = sum(int(limits[step]) for step in scripts) * 60
+    out["seconds"] += out["scripts"]
+    out["limits"] += out["scripts"]
     if last:
         reb = await conn.fetchrow(MEASURED_SQL, cluster_id, FINAL_STEP, FINAL_STEP, [FINAL_STEP])
         extra = estimate_from(float(reb["seconds"]) if reb and reb["seconds"] is not None else None, limits, (FINAL_STEP,))
@@ -440,18 +447,23 @@ def duration_text(seconds: Optional[float]) -> Tx:
 
 def estimate_text(est: dict) -> Tx:
     if est["source"] == "measured":
+        if est.get("scripts"):
+            return tx("steps.estimate.measured_scripts", duration=duration_text(est["seconds"]), measured=duration_text(est["measured"]),
+                      margin=duration_text(est["margin"]), scripts=duration_text(est["scripts"]))
         return tx("steps.estimate.measured", duration=duration_text(est["seconds"]), measured=duration_text(est["measured"]),
                   margin=duration_text(est["margin"]))
     return tx("steps.estimate.limits", duration=duration_text(est["seconds"]))
 
 
 async def window_wait(conn, run, node: dict, step: str) -> Optional[Tx]:
-    """R3-4: why the step may not start now (None: it may). A node's drain: its whole turn must fit into the open window;
+    """R3-4: why the step may not start now (None: it may). A node's first step: its whole turn must fit into the open window;
     every other step that changes something: a window must be open."""
     stretch = await cluster_window.stretch_of(conn, node["nodeId"])
-    if step == "drain":
+    settings = cr._json(run["settings"]) or {}
+    if step == node_steps(settings)[0]:
+        # the node's first step (its pre script when the cluster has one, else the drain): all of its turn must fit
         plan = cr._json(run["plan"]) or []
-        est = await turn_estimate(conn, run["cluster_id"], cr._json(run["settings"]) or {}, run["position"] >= len(plan))
+        est = await turn_estimate(conn, run["cluster_id"], settings, run["position"] >= len(plan))
         if stretch is None:
             return tx("steps.window.none_turn", node=node["name"], estimate=estimate_text(est))
         if stretch.total_seconds() < est["seconds"]:
@@ -517,10 +529,7 @@ async def begin(conn, run) -> None:
             # restart pending (the node's last inventory; unknown or pending: on - the check before the drain decides)
             await untouched_node(conn, run, node, "nothing to install and no restart pending: the node is not touched")
             return
-        if not any(w["open"] for w in await cluster_window.windows_of(conn, node["nodeId"])):
-            await stop(conn, run, f"the maintenance window of {node['name']} is not open any more: the automatic run stops "
-                       f"before {node['name']} (nothing on it was changed)", outcome="stopped", detail={})
-            return
+        # R3-4: its window - an automatic run pauses like a confirmed one (below), it does not stop
     if step == "restart" and settings.get("installedNothing", {}).get(node["name"]):
         # nothing installed: the restart only when one is pending (the drain's preview read it); not read - stop
         pending = (settings.get("restartPending") or {}).get(node["name"])

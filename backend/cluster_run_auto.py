@@ -4,8 +4,9 @@
   audited `cluster_run.auto`) - refused until the cluster has N successful confirmed runs (N: Settings -> Failover
   clusters, default 3). A stopped or failed automatic run switches them off again (by the system, with the reason).
 - **When:** the upkeep starts one when the cluster's nodes have installations waiting for their maintenance window, every
-  node's window is open, no run is active, no kill switch is on, and the last automatic start is at least
-  AUTO_MIN_GAP_HOURS ago - or a user starts it (*Automatic run*). Drivers and firmware are refused (R3-3). Every other rule of a confirmed run applies: the
+  node's window is open, the first node it would touch fits into its window now (R3-4), no run is active, no kill switch
+  is on, and the last automatic start is at least AUTO_MIN_GAP_HOURS ago - or a user starts it (*Automatic run*). A
+  node whose turn does not fit pauses the run (R3-4) like a confirmed one; drivers and firmware are refused (R3-3). Every other rule of a confirmed run applies: the
   plan's refusals, one node at a time, every check before every step (a failed one stops the run; the node is left as
   it is), the restart only with the run's permit, the time limits per step (admin-settable here). A node with nothing
   to install is not touched.
@@ -316,6 +317,11 @@ async def auto_start_once(pool) -> int:
     started = 0
     async with pool.acquire() as conn:
         for row in await conn.fetch(DUE_SQL, AUTO_MIN_GAP_HOURS, list(cluster_window.INSTALL_TYPES)):
+            # R3-4: not started unless the first node it would touch fits into its open window now - a run that would
+            # only pause holds the whole cluster (R3-5) for nothing; tried again next round
+            if (why := await first_turn_problem(conn, row["cluster_id"])) is not None:
+                log.debug("Automatic cluster run of %s not started: %s", row["cluster_id"], why)
+                continue
             try:
                 async with conn.transaction():
                     await cr.start(conn, row["cluster_id"], "auto", "automatic", None, None,
@@ -326,6 +332,21 @@ async def auto_start_once(pool) -> int:
             except LookupError:
                 continue
     return started
+
+
+async def first_turn_problem(conn, cluster_id) -> Optional[str]:
+    """R3-4: why an automatic start now would only pause (None: the first node it touches fits into its window now)"""
+    plan = await cr.preview(conn, cluster_id, "auto")
+    if plan is None:
+        return "the cluster is not known"
+    for node in plan["order"]:
+        if node.get("touch") == "untouched":
+            continue
+        turn = node.get("turn") or {}
+        if not turn.get("fitsNow"):
+            return f"{node['name']}: its turn needs {turn.get('text') or 'an unknown time'}, the window does not fit it now"
+        return None
+    return None
 
 
 def node_has_installs_sql() -> str:

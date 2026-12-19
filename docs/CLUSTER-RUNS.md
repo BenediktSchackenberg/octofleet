@@ -284,14 +284,17 @@ the list of OS cumulative updates for the update check, no agent self-update dur
    cluster in an earlier confirmed run (from the first event of its drain to its failback's result, the
    time the run waited for clicks left out) **plus a margin of 25 %, at least 5 minutes**; after the last node the
    rebalance's own estimate is added. **With no turn measured yet** (the first run on a cluster) the estimate is the
-   **sum of the steps' time limits**: drain 30 + storage maintenance on 5 + install 180 + restart 30 + maintenance
-   off 10 + resume 10 + wait until healthy 60 + check the updates 30 + failback 30 = **6 h 25 min** (+ rebalance 60
+   **sum of the steps' time limits** (the defaults; an admin's own limits in *Settings -> Failover clusters* count
+   instead): drain 30 + storage maintenance on 2 + install 180 + restart 30 + maintenance off 10 + resume 10 + wait
+   until healthy 60 + check the updates 30 + failback 30 = **6 h 22 min** (+ rebalance 60
    after the last node) - the longest the run allows before it fails, so a turn never runs out of its window; the
    first run therefore needs a long window (or a window open all day). The plan shows the estimate per node with its
-   source (*"Turn: up to 6 h 25 min (no turn measured yet: the sum of the steps' time limits)"*, or *"... (longest
-   measured 42 min + 11 min)"*) and how long the window is open now. **A started step always finishes** (a drain is
-   never stopped in the middle); before every further step that changes something (maintenance on, install, restart,
-   maintenance off, resume, failback, rebalance) a window must be open. If it does not fit or no window is open, the
+   source (*"Turn: up to 6 h 22 min (no turn measured yet: the sum of the steps' time limits)"*, or *"... (longest
+   measured 42 min + 11 min)"*) and how long the window is open now. The cluster's **pre and post scripts** add their
+   whole time limits (*"... + pre/post scripts 30 min"*), and the check is made at the node's first step - its pre
+   script when the cluster has one, else the drain. **A started step always finishes** (a drain is never stopped in
+   the middle); before every further step that changes something (maintenance on, install, restart, maintenance off,
+   resume, failback, the post script, rebalance) a window must be open. If it does not fit or no window is open, the
    run **pauses** (state *waiting*, phase `window`, the reason on the run page) and goes on by itself when a window
    opens where it fits (the server looks every minute); *Stop* and the kill switch end a paused run at once, nothing
    runs on the node. A staged run does not pause: it stops (see *Staged*).
@@ -493,6 +496,7 @@ update - it never decides "no run" when it cannot ask. The answer is `clusterRun
 `GET /api/v1/jobs/pending/{node}`; a held update says why in the agent's log (*"Agent update held before installing:
 a failover cluster node: cluster run ... is active"*) and is tried again at the next check (every 6 hours). A machine
 known not to be a cluster node updates as before.
+
 ## Automatic runs
 
 A confirmed run without the clicks - **off by default**, per cluster:
@@ -501,8 +505,10 @@ A confirmed run without the clicks - **off by default**, per cluster:
   successful confirmed runs** (outcome *completed*; N in *Settings -> Failover clusters*, default **3**). Switching on
   and off is audited (`cluster_run.auto`, also a refused attempt).
 - **When one starts:** Octofleet's upkeep (every minute) starts an automatic run when installations wait for a node of
-  the cluster, every node's maintenance window is open, no run of the cluster is active, no kill switch is on, and the
-  last automatic start of the cluster is at least **6 hours** ago. A user with `clusters:run` can also start one
+  the cluster, every node's maintenance window is open, **the first node it would touch fits into its window now**
+  (its turn estimate, see *How a confirmed run works*; else it tries again the next minute - a run that would only
+  pause would hold the whole cluster), no run of the cluster is active, no kill switch is on, and the last automatic
+  start of the cluster is at least **6 hours** ago. A user with `clusters:run` can also start one
   (*Automatic run*). Started by *automatic* in the run record.
 - **What it does:** everything a confirmed run does - the plan and its refusals (also: no window open, a kill switch
   on), one node at a time, the fresh check before every step (a failed one stops the run), the restart only with the
@@ -510,11 +516,12 @@ A confirmed run without the clicks - **off by default**, per cluster:
   with something to do are touched (like Windows CAU): a node with nothing to install and no restart pending (its last
   inventory; when that says a restart is pending or does not say, the check before the drain decides with a fresh read)
   is recorded as *not touched*, before its pre script; a node with nothing to install but a restart pending gets the
-  restart only. The upkeep starts automatic runs only for waiting installations. Before a node's first step its window
-  must still be open, else the run stops there (nothing on that node changed). **Drivers and firmware** (and updates of
-  a kind not known) never install in an automatic run: it is refused (`driver_in_auto`, an OK does not count; decided
-  2026-12-19) - they need a confirmed run with the OK for their node. *Staged* is for confirmed runs only (an automatic
-  run with it is refused).
+  restart only. The upkeep starts automatic runs only for waiting installations. **The window** works as in a confirmed
+  run (decided 2026-12-19): before a node's first step its whole turn must fit into its open window, else the run
+  **pauses** (nothing on that node changed) and goes on when a window fits - it does not stop and stays switched on.
+  **Drivers and firmware** (and updates of a kind not known) never install in an automatic run: it is refused
+  (`driver_in_auto`, an OK does not count) - they need a confirmed run with the OK for their node. *Staged* is for
+  confirmed runs only (an automatic run with it is refused).
 - **When it stops** (a failed check, step or script, a time limit, a stop, a kill switch), the cluster's automatic runs
   are **switched off** by Octofleet with the reason (shown on the cluster page, audited) - an admin looks at it and
   switches them on again.

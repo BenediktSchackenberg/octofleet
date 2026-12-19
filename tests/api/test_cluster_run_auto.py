@@ -13,7 +13,7 @@ from test_cluster_run_confirm import (  # noqa: F401 - fixtures
     API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, install_job, jobs, one, preview, repush, run, start, step_result,
     through, wait_for, windows,
 )
-from test_cluster_run_confirm import approved_kbs, update_job
+from test_cluster_run_confirm import approved_kbs, short_window, update_job
 from test_cluster_runs import viewer
 
 SETTINGS = f"{API_URL}/api/v1/settings/cluster-runs"
@@ -336,6 +336,19 @@ def test_staged_is_for_confirmed_runs_only(cluster):
         restore()
 
 
+def all_day(node_uuid):
+    """A window open every day all day that the test itself deletes (the windows fixture keeps its own)"""
+    r = requests.post(f"{API_URL}/api/v1/maintenance-windows", headers=HEADERS, timeout=10, json={
+        "name": f"crun-day-{uuid.uuid4().hex[:6]}", "startTime": "00:00", "endTime": "23:59:59", "daysOfWeek": [1, 2, 3, 4, 5, 6, 7],
+        "timezone": "UTC", "targetType": "node", "targetId": node_uuid})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def drop_window(window_id):
+    requests.delete(f"{API_URL}/api/v1/maintenance-windows/{window_id}", headers=HEADERS, timeout=10)
+
+
 def test_r3_3_an_automatic_run_never_installs_drivers_or_firmware(cluster):
     # R3-3 (2026-12-19): drivers and firmware only in a confirmed run, with an OK per node - never automatic
     cid, first, _, ids = cluster()
@@ -351,3 +364,47 @@ def test_r3_3_an_automatic_run_never_installs_drivers_or_firmware(cluster):
     plan = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "auto"}, timeout=10).json()
     assert "driver_in_auto" in [x["code"] for x in plan["refusals"]] and "driver_needs_ok" not in [x["code"] for x in plan["refusals"]]
 
+
+def test_r3_4_the_estimate_uses_the_admin_time_limits_and_the_scripts(cluster):
+    try:
+        cid, _, _, _ = cluster()
+        plain = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "auto"}, timeout=10).json()
+        assert plain["order"][0]["turn"]["source"] == "limits" and plain["order"][0]["turn"]["seconds"] == 382 * 60
+        assert put(SETTINGS, {"confirmedRunsRequired": 3, "timeouts": {"drain": 45, "pre_script": 20}}).status_code == 200
+        assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "Write-Output 'pre'"}).status_code == 200
+        turn = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "confirm"},
+                            timeout=10).json()["order"][0]["turn"]
+        # 382 min + 15 (drain 45 instead of 30) + 20 (the pre script) = 417 min
+        assert turn["seconds"] == 417 * 60 and turn["text"].startswith("6 h 57 min"), turn
+    finally:
+        restore()
+
+
+def test_r3_4_an_automatic_run_pauses_for_its_window_and_does_not_stop(cluster):
+    # R3-4 (2026-12-19): the node's turn (measured + 5 min, + the 15 min pre script) does not fit the 10 minutes its window
+    # has left: the automatic run pauses before the node (nothing runs on it) instead of stopping
+    own = []
+    try:
+        cid, first, second, ids = cluster(window=False)
+        own += [all_day(ids[first]), all_day(ids[second])]
+        assert put(SETTINGS, {"confirmedRunsRequired": 1}).status_code == 200
+        confirmed_run(cid, first, second)
+        assert put(f"{API_URL}/api/v1/clusters/{cid}/auto", {"on": True}).status_code == 200
+        assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "Write-Output 'pre'"}).status_code == 200
+        drop_window(own.pop())
+        own.append(short_window(ids[second], 10))
+        repush(cid, first, restartPending=False)
+        repush(cid, second, restartPending=True)
+        r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "auto"}, timeout=10)
+        assert r.status_code == 200, r.text
+        run_id = r.json()["id"]
+        r = run(run_id)
+        assert (r["state"], r["phase"], r["currentStep"], r["position"]) == ("waiting", "window", "pre_script", 2), r
+        assert "its turn needs" in r["windowWait"]["message"] and "pre/post scripts 15 min" in r["windowWait"]["message"]
+        assert jobs(second) == [] and state(cid)["auto"]["on"] is True  # paused: nothing ran, still switched on
+        requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
+        assert run(run_id)["state"] == "stopped"
+    finally:
+        for w in own:
+            drop_window(w)
+        restore()

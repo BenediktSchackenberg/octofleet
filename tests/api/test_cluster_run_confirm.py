@@ -906,22 +906,22 @@ def short_window(node_uuid, minutes_left):
 
 
 def test_r3_4_a_node_starts_only_when_its_whole_turn_fits_and_the_run_waits_for_such_a_window(cluster, windows):
-    # R3-4 (2026-12-19): with no turn measured, a turn needs the sum of the time limits (6 h 25 min); a window with
+    # R3-4 (2026-12-19): with no turn measured, a turn needs the sum of the time limits (6 h 22 min on C); a window with
     # 60 minutes left is too short - the run pauses before the drain, nothing is sent to the node
     cid, first, second, ids = cluster(window=False)
     short = [short_window(node_uuid, 60) for node_uuid in ids.values()]
     try:
         plan = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "confirm"}, timeout=10).json()
         turn = plan["order"][0]["turn"]
-        assert turn["source"] == "limits" and turn["seconds"] == 385 * 60 and turn["fitsNow"] is False, turn
-        assert turn["text"] == "6 h 25 min (no turn measured yet: the sum of the steps' time limits)"
+        assert turn["source"] == "limits" and turn["seconds"] == 382 * 60 and turn["fitsNow"] is False, turn  # C: maintenance on 2 min
+        assert turn["text"] == "6 h 22 min (no turn measured yet: the sum of the steps' time limits)"
         assert 55 * 60 <= turn["windowLeft"] <= 61 * 60
         r = start(cid)
         assert r.status_code == 200, r.text
         run_id = r.json()["id"]
         r = run(run_id)
         assert (r["state"], r["phase"], r["currentStep"]) == ("waiting", "window", "drain"), r
-        assert "its turn needs 6 h 25 min" in r["windowWait"]["message"] and jobs(first) == []
+        assert "its turn needs 6 h 22 min" in r["windowWait"]["message"] and jobs(first) == []
         # a stop ends it at once (no step runs)
         requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
         assert run(run_id)["state"] == "stopped"

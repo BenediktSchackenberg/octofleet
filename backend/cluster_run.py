@@ -1144,10 +1144,15 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
         refused.extend(await change_refusals(conn, row["id"], order))
     # R3-4: how long a node's turn takes at most, and how long its maintenance windows stay open from now (a pretend
     # plan shows it too: the same numbers a confirmed run decides by)
+    import cluster_run_auto
     import cluster_run_steps
     import cluster_window
-    turn = await cluster_run_steps.turn_estimate(conn, row["id"], {}, False)
-    last_turn = await cluster_run_steps.turn_estimate(conn, row["id"], {}, True)
+    # the time limits a run would get (the admin's) and the cluster's pre/post scripts now
+    admin = await cluster_run_auto.load_settings(conn)
+    scripts_now = await cluster_run_auto.snapshot_scripts(conn, row["id"])
+    turn_settings = {"timeouts": admin["timeouts"], "scripts": {k: v for k, v in scripts_now.items() if v}}
+    turn = await cluster_run_steps.turn_estimate(conn, row["id"], turn_settings, False)
+    last_turn = await cluster_run_steps.turn_estimate(conn, row["id"], turn_settings, True)
     for i, node in enumerate(order):
         est = last_turn if i == len(order) - 1 else turn
         stretch = await cluster_window.stretch_of(conn, node["nodeId"]) if node.get("nodeId") else None
