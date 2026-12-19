@@ -810,7 +810,11 @@ def test_a_node_that_stays_untouched_needs_no_ok_for_its_vm(windows):
         windows(node_uuid)
     run_id = start(cid, accept={"vms": [f"{a}/vm-a"]}).json()["id"]
     job = one(b, "cluster_pretend")
-    answer(job, preview(job, "skip", "nothing to install and no restart pending: not touched (no drain, no restart)", untouched=True))
+    body = preview(job, "skip", "nothing to install and no restart pending: not touched (no drain, no restart)", untouched=True)
+    # what its drain would move (as the agent plans it) - C6-3: in a real run too, never shown as what happens
+    body["steps"][0]["details"] = ["VM VM-B (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)",
+                                   f"role FS-DATA -> {a}"]
+    answer(job, body)
     assert jobs(b) == []
     job = one(a, "cluster_pretend")
     body = preview(job, pending=True)
@@ -818,6 +822,11 @@ def test_a_node_that_stays_untouched_needs_no_ok_for_its_vm(windows):
     answer(job, body)
     r = run(run_id)
     assert (r["state"], r["currentStep"], r["waiting"]["node"]) == ("waiting", "drain", a), r
+    skipped = next(s for n in r["nodes"] if n["name"] == b for s in n["steps"] if s["step"] == "drain")
+    assert skipped["details"] is None and skipped["action"] == "skipped - not touched", skipped
+    assert skipped["ifTouched"]["details"][0].startswith("VM VM-B (not a cluster role)")
+    text = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/text", headers=HEADERS, timeout=10).text
+    assert "nothing moves: the node is not touched" in text and "goes down with the restart" not in text
     drain = next(s for n in r["nodes"] if n["name"] == a for s in n["steps"] if s["step"] == "drain")
     assert next(c for c in drain["checks"] if c["id"] == "accepted_vms")["value"] == "VM-A (stop action: save) - accepted"
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
