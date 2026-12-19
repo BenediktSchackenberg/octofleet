@@ -23,6 +23,7 @@ import {
   type InstallForced,
 } from "@/components/cluster-install-wait";
 import { JobStateText, JobTarget, formatDuration, useJobTypeLabel } from "@/components/job-ui";
+import { WaitsBehindLine, type WaitsBehind } from "@/components/job-waits-behind";
 
 /** A job's page (docs/UI-STYLE.md; the node page is the reference): the job's name, state and facts in
  *  the header with its actions; *Details* with the command; *Runs* - one row per node, by state, one page
@@ -48,6 +49,8 @@ interface Run {
   waiting: ClusterInstallWait | null;
   /** an admin started it outside a maintenance window: who, why */
   forced: InstallForced | null;
+  /** not started: the job its node's agent runs now (the agent runs one job at a time) */
+  waitsBehind: WaitsBehind | null;
 }
 
 type RunCounts = Record<"total" | "failed" | "running" | "pending" | "success" | "cancelled", number>;
@@ -128,6 +131,7 @@ function toJob(data: Record<string, any>): JobDetail {
     attempt: i.attempt ?? null,
     waiting: i.status === "pending" && i.waiting_reason === CLUSTER_WAIT_REASON ? i.waiting_detail ?? null : null,
     forced: forcedOf(i),
+    waitsBehind: i.waits_behind ?? null,
   }));
   return {
     id: String(data.id),
@@ -492,6 +496,9 @@ export default function JobDetailPage() {
                               )}
                               {run.forced && (
                                 <div className="mt-0.5 pl-5"><ForcedInstallNote forced={run.forced} /></div>
+                              )}
+                              {!run.waiting && run.waitsBehind && (
+                                <div className="mt-0.5 pl-5"><WaitsBehindLine behind={run.waitsBehind} node={run.hostname || run.nodeId} /></div>
                               )}
                             </TableCell>
                             <TableCell><JobStateText state={run.status} /></TableCell>

@@ -6855,6 +6855,13 @@
     "openNode": "Abrir nodo",
     "openJob": "Abrir trabajo"
   },
+  "jobQueue": {
+    "behind": "Espera detrás de {type} \"{name}\" en {node}, en ejecución desde {since} - el agente ejecuta un trabajo cada vez",
+    "behindNoTime": "Espera detrás de {type} \"{name}\" en {node}, que se ejecuta ahora - el agente ejecuta un trabajo cada vez",
+    "behindCount": "{count} esperando detrás de otro trabajo de su nodo",
+    "hint": "El agente ejecuta un trabajo de un nodo cada vez: este trabajo empieza cuando termina el que se ejecuta en su nodo (una instalación de actualizaciones puede durar horas). Los scripts y PowerShell nunca se ejecutan a la vez.",
+    "open": "Abrir ese trabajo"
+  },
   "permissionCategories": {
     "nodes": "Nodos",
     "inventory": "Inventario",

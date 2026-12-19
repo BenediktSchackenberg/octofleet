@@ -6855,6 +6855,13 @@
     "openNode": "Open node",
     "openJob": "Open job"
   },
+  "jobQueue": {
+    "behind": "Waits behind {type} \"{name}\" on {node}, running since {since} - the agent runs one job at a time",
+    "behindNoTime": "Waits behind {type} \"{name}\" on {node}, which runs now - the agent runs one job at a time",
+    "behindCount": "{count} waiting behind another job of their node",
+    "hint": "The agent runs one job of a node at a time: this job starts when the job running on its node has ended (an update installation can take hours). Scripts and PowerShell are never run beside it.",
+    "open": "Open that job"
+  },
   "permissionCategories": {
     "nodes": "Nodes",
     "inventory": "Inventory",

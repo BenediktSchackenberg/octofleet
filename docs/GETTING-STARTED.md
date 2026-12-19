@@ -91,6 +91,8 @@ Jobs let you execute commands remotely on your managed nodes.
 
 The job will be picked up by the agent on its next poll cycle (default: 60 seconds). Check the job details page for output and status.
 
+An agent runs one job of its node at a time. A job sent while another one runs there (an update installation can take hours) waits until that one has ended; its run says so on the job page and in the job list - *"Waits behind Install updates "..." on NODE1, running since 21:20 - the agent runs one job at a time"*, with a link to that job. Scripts and PowerShell never run beside it: Octofleet cannot know that a script only reads (see API-REFERENCE.md *One job at a time*).
+
 ## Step 5: Explore
 
 Now that you have a node reporting in, explore these features:

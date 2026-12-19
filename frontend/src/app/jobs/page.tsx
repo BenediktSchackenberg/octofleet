@@ -15,6 +15,7 @@ import { TASK_WINDOW_HOURS } from "@/lib/tasks";
 import { JobStateText, JobTarget, firstLine, useJobTypeLabel } from "@/components/job-ui";
 import { CreateJobDialog } from "@/components/create-job-dialog";
 import { CLUSTER_WAIT_REASON, ClusterInstallWaitLine, type ClusterInstallWait } from "@/components/cluster-install-wait";
+import { WaitsBehindLine, type WaitsBehind } from "@/components/job-waits-behind";
 import { SearchInput } from "@/components/ui/search-input";
 
 /** The Jobs list (docs/UI-STYLE.md): the states as tabs with their counts, one filter row, the shared
@@ -30,6 +31,8 @@ interface JobSummary {
   cancelled: number;
   /** pending runs that wait for a cluster node's maintenance window */
   waiting: number;
+  /** runs that wait behind another job of their node (the agent runs one job at a time) */
+  behind: number;
 }
 
 interface NodeResult {
@@ -40,6 +43,8 @@ interface NodeResult {
   /** cluster_maintenance_window while the run waits for the cluster node's window */
   waiting_reason?: string | null;
   waiting_detail?: ClusterInstallWait | null;
+  /** not started: the job this node's agent runs now */
+  waits_behind?: WaitsBehind | null;
 }
 
 interface Job {
@@ -113,16 +118,21 @@ function FleetResult({ summary }: { summary: JobSummary }) {
         <span className="text-amber-700 dark:text-amber-400" title={t("clusterWindow.countHint")}
           data-testid="job-waiting-count"> · {t("clusterWindow.jobWaiting", { count: summary.waiting })}</span>
       )}
+      {summary.behind > 0 && (
+        <span className="text-amber-700 dark:text-amber-400" title={t("jobQueue.hint")}
+          data-testid="job-behind-count"> · {t("jobQueue.behindCount", { count: summary.behind })}</span>
+      )}
     </span>
   );
 }
 
 /** This node's result of a job: exit code and finish time, or why it failed */
-function NodeRunResult({ result }: { result: NodeResult }) {
+function NodeRunResult({ result, node }: { result: NodeResult; node: string | null }) {
   const { t } = useI18n();
   if (result.status === "pending" && result.waiting_reason === CLUSTER_WAIT_REASON && result.waiting_detail) {
     return <ClusterInstallWaitLine detail={result.waiting_detail} compact />;
   }
+  if (result.waits_behind) return <WaitsBehindLine behind={result.waits_behind} node={node} compact />;
   if (result.status === "failed" && result.error) {
     return <span className="block truncate text-red-500" title={result.error}>{firstLine(result.error)}</span>;
   }
@@ -210,6 +220,7 @@ export default function JobsPage() {
           failed: j.failed ?? 0,
           cancelled: j.cancelled ?? 0,
           waiting: j.waiting ?? 0,
+          behind: j.behind ?? 0,
         },
         nodeResult: j.node_result ?? undefined,
       })));
@@ -337,7 +348,7 @@ export default function JobsPage() {
                     </TableCell>
                     <TableCell className="max-w-[220px]"><JobTarget type={job.targetType} name={job.targetName} /></TableCell>
                     <TableCell className="max-w-[360px]">
-                      {job.nodeResult ? <NodeRunResult result={job.nodeResult} /> : <FleetResult summary={job.summary} />}
+                      {job.nodeResult ? <NodeRunResult result={job.nodeResult} node={nodeLabel} /> : <FleetResult summary={job.summary} />}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(job.createdAt)}</TableCell>
                   </TableRow>

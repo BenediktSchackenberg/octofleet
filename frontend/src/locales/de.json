@@ -6855,6 +6855,13 @@
     "openNode": "Node öffnen",
     "openJob": "Job öffnen"
   },
+  "jobQueue": {
+    "behind": "Wartet hinter {type} \"{name}\" auf {node}, läuft seit {since} - der Agent führt einen Job nach dem anderen aus",
+    "behindNoTime": "Wartet hinter {type} \"{name}\" auf {node}, der gerade läuft - der Agent führt einen Job nach dem anderen aus",
+    "behindCount": "{count} warten hinter einem anderen Job ihres Nodes",
+    "hint": "Der Agent führt auf einem Node einen Job nach dem anderen aus: dieser Job startet, wenn der dort laufende beendet ist (eine Update-Installation kann Stunden dauern). Skripte und PowerShell laufen nie daneben.",
+    "open": "Diesen Job öffnen"
+  },
   "permissionCategories": {
     "nodes": "Nodes",
     "inventory": "Inventar",
