@@ -338,6 +338,13 @@ class CodesAndLocalTests(unittest.TestCase):
                          (True, "20348.2849", 2849, False, False, 1, "WSUS https://wsus.example.test:8531", "save"))
         self.assertIsNone(ci.local_values({"exchange": "yes"})["exchange"])  # never a text for a yes/no
 
+    def test_q4_windows_updates_own_setting_is_kept_as_information(self):
+        value = ci.local_values({"autoInstall": None, "autoUpdate": "no AUOptions policy", "wuaNotificationLevel": 1,
+                                 "wuaSetting": "Windows Update's own setting (NotificationLevel): 1 disabled - information only"})
+        self.assertEqual((value["wuaNotificationLevel"], value["autoInstall"]), (1, None))  # kept; it never sets autoInstall
+        self.assertIn("information only", value["wuaSetting"])
+        self.assertIsNone(ci.local_values({"wuaNotificationLevel": "3"})["wuaNotificationLevel"])
+
 
 class PoolDisksTests(unittest.TestCase):
     """The node page's pool disks (Hardware -> Disks): the node's storage node group of the stored inventory"""

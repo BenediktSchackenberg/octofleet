@@ -172,6 +172,7 @@ public static class ClusterInventoryProbe
         {
             input = input with { RegistryError = $"{ex.GetType().Name}: {ex.Message}" };
         }
+        input = ReadWuaSetting(input);
         try
         {
             using var env = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
@@ -195,6 +196,38 @@ public static class ClusterInventoryProbe
             input = input with { PolicyRead = false, PolicyError = $"{ex.GetType().Name}: {ex.Message}" };
         }
         return NodeLocal.Build(input);
+    }
+
+    /// <summary>Q4: Windows Update's own setting, read only (IAutomaticUpdatesSettings.NotificationLevel - a property read,
+    /// nothing is changed or saved), measured like a query (local WUA AutoUpdate.Settings)</summary>
+    private static NodeLocalInput ReadWuaSetting(NodeLocalInput input)
+    {
+        var watch = Stopwatch.StartNew();
+        var start = ThreadCpu.CurrentMs();
+        int? level = null;
+        string? error = null;
+        try
+        {
+            var type = Type.GetTypeFromProgID("Microsoft.Update.AutoUpdate");
+            if (type == null)
+                error = "Microsoft.Update.AutoUpdate not available";
+            else
+            {
+                dynamic? au = Activator.CreateInstance(type);
+                level = au == null ? null : (int)au.Settings.NotificationLevel;
+                if (au == null)
+                    error = "Microsoft.Update.AutoUpdate could not be created";
+            }
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException or UnauthorizedAccessException
+                                   or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TypeLoadException)
+        {
+            error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+        var end = ThreadCpu.CurrentMs();
+        QueryCosts.Add(new QueryCost("local WUA AutoUpdate.Settings", level == null ? 0 : 1, watch.ElapsedMilliseconds,
+            start is { } a && end is { } b ? Math.Max(0, b - a) : null, error));
+        return input with { WuaNotificationLevel = level, WuaError = error };
     }
 
     /// <summary>The registry values of NodeLocal: build, a pending restart, Windows Update's source and policy, Exchange

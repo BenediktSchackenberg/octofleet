@@ -54,7 +54,9 @@ LOCAL = {"readAt": S, "totalMb": N, "freeMb": N, "memoryError": S, "vms": [VM], 
          # cluster runs, round 3: Hyper-V, Windows' build, a pending restart, Windows Update's source and policy, Exchange
          # (a DAG member), the cluster's administrative access point
          "hyperV": B, "build": S, "buildNumber": I, "ubr": I, "restartPending": B, "restartReasons": [S], "updateSource": S,
-         "autoInstall": B, "autoUpdate": S, "exchange": B, "accessPoint": I}
+         "autoInstall": B, "autoUpdate": S, "exchange": B, "accessPoint": I,
+         # round 7 (Q4): Windows Update's own setting (WUA NotificationLevel), information only
+         "wuaNotificationLevel": I, "wuaSetting": S}
 # CLUSGROUP_TYPE, https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type: CoreSddc and
 # UserManager follow InfrastructureFileServer = 122 in the documented declaration without values of their own, so by
 # C's enum rule they are 123 and 124. Agents before this sent "Unknown (123)"; later values stay "Unknown (n)".

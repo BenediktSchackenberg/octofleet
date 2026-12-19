@@ -268,6 +268,12 @@ informs (it never stops a run); what the run does with the answer is in the stag
 | no `AUOptions` | no policy: the OS default applies - not guessed | not known |
 | any other value | *"unknown value N"* - never ok | not known |
 
+The value also names **Windows Update's own setting** on the node, `NotificationLevel` of the Windows Update Agent
+(`(New-Object -ComObject Microsoft.Update.AutoUpdate).Settings.NotificationLevel`: 0 not configured, 1 disabled, 2 notify
+before download, 3 notify before install, 4 scheduled install) - **information only**: it is never read as "safe". Only
+the policy above decides; without one the answer stays *not known* (and the staged mode is refused), whatever
+`NotificationLevel` says.
+
 ## Logs
 
 - **Agent:** `C:\Windows\Logs\Octofleet\Cluster.log` (rotated like every component log, 2 MB x 4): per job the run, node

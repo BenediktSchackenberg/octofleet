@@ -137,7 +137,8 @@ public static class ClusterRunPlanner
         var local = s.Local;
         checks.Add(new RunCheck("wu_auto_install", "Windows Update does not install and restart the node by itself (information)",
             "registry Policies\\...\\WindowsUpdate\\AU NoAutoUpdate, AUOptions",
-            local?.AutoUpdate ?? "not read", "no automatic install (the staged mode needs it)", null));
+            (local?.AutoUpdate ?? "not read") + (local?.WuaSetting is { } wua ? $"; {wua}" : ""),
+            "no automatic install (the staged mode needs it)", null));
 
         if (s.S2d == true)
             StorageChecks(s, node, checks);

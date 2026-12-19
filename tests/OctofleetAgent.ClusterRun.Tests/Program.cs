@@ -645,6 +645,33 @@ Assert(t4c.Contains("(unknown day 8, unknown time 24)"), "C4-1: an unknown day a
 var (_, t7) = NodeLocal.AutoUpdatePolicy(new NodeRegistry { AuOptions = 7, NoAutoRebootWithLoggedOnUsers = 1, ScheduledInstallDay = 1 });
 Assert(!t7.Contains("NoAutoReboot") && !t7.Contains("Sunday"), "C4-1: the restart switches and the schedule only with AUOptions 4");
 
+// Q4: Windows Update's own setting (WUA NotificationLevel) is shown as information only - it never makes a node "safe"
+foreach (var (level, error, want) in new (int?, string?, string)[]
+{
+    (0, null, "0 not configured"), (1, null, "1 disabled"), (2, null, "2 notify before download"), (3, null, "3 notify before install"),
+    (4, null, "4 scheduled install"), (9, null, "9 unknown value"), (null, "COMException: denied", "not read (COMException: denied)"), (null, null, "not read"),
+})
+{
+    var text = NodeLocal.WuaSettingText(level, error);
+    Assert(text == $"Windows Update's own setting (NotificationLevel): {want} - information only, never read as safe",
+        $"Q4: NotificationLevel {level?.ToString(CultureInfo.InvariantCulture) ?? "-"}: {text}");
+}
+foreach (var level in new int?[] { 1, 3, null })
+{
+    // no policy: not known, whatever WUA's own setting says (1 = disabled is not taken as "installs nothing")
+    var wuaBuilt = NodeLocal.Build(new NodeLocalInput { Registry = new NodeRegistry(), WuaNotificationLevel = level });
+    Assert(wuaBuilt.AutoInstall == null && wuaBuilt.WuaNotificationLevel == level && wuaBuilt.WuaSetting!.Contains("information only"),
+        $"Q4: no policy and NotificationLevel {level?.ToString(CultureInfo.InvariantCulture) ?? "-"}: still not known ({wuaBuilt.AutoUpdate})");
+}
+var policyOff = NodeLocal.Build(new NodeLocalInput { Registry = new NodeRegistry { AuOptions = 4 }, WuaNotificationLevel = 1 });
+Assert(policyOff.AutoInstall == true, "Q4: AUOptions 4 installs by itself even when WUA's own setting says disabled (the policy decides)");
+var wuaLocal = Local();
+wuaLocal.AutoUpdate = "AUOptions 7: downloads by itself";
+wuaLocal.WuaSetting = NodeLocal.WuaSettingText(3, null);
+var wuaCheck = ClusterRunPlanner.Precheck(S2d(s => s with { Local = wuaLocal }), Req("S2N1"), "S2N1").Checks.Single(c => c.Id == "wu_auto_install");
+Assert(wuaCheck.Value == "AUOptions 7: downloads by itself; Windows Update's own setting (NotificationLevel): 3 notify before install - information only, never read as safe"
+    && wuaCheck.Ok == null, "Q4: the wu_auto_install check shows the policy and WUA's own setting, as information: " + wuaCheck.Value);
+
 // C6-4: no Hyper-V on the node - no Msvm query, no VM wording in the report or the log (one decision: local.HyperV)
 var queried = new List<string>();
 WmiRows FakeQuery(string scope, string wql, string[] properties) { queried.Add($"{scope}: {wql}"); return WmiRows.Of(); }

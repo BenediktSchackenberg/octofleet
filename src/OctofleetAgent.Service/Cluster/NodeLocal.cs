@@ -42,6 +42,11 @@ public sealed class NodeLocalReport
     /// value, or not read). AutoUpdate says in words which values were read and what they mean.</summary>
     public bool? AutoInstall { get; set; }
     public string? AutoUpdate { get; set; }
+    /// <summary>Q4: Windows Update's own setting (WUA IAutomaticUpdatesSettings.NotificationLevel: 0 not configured,
+    /// 1 disabled, 2 notify before download, 3 notify before install, 4 scheduled install), shown as information only -
+    /// never read as "safe" (AutoInstall comes from the policy alone); null: not read (WuaError says why)</summary>
+    public int? WuaNotificationLevel { get; set; }
+    public string? WuaSetting { get; set; }
     /// <summary>Exchange Server is installed (HKLM\SOFTWARE\Microsoft\ExchangeServer\v14 or v15 \Setup): a DAG member;
     /// null: not read</summary>
     public bool? Exchange { get; set; }
@@ -103,6 +108,9 @@ public sealed record NodeLocalInput
     public string? RegistryError { get; init; }
     /// <summary>MSCluster_Cluster.AdministrativeAccessPoint (null: not read)</summary>
     public int? AccessPoint { get; init; }
+    /// <summary>Q4: WUA's NotificationLevel (Microsoft.Update.AutoUpdate Settings), null: not read (WuaError)</summary>
+    public int? WuaNotificationLevel { get; init; }
+    public string? WuaError { get; init; }
 }
 
 /// <summary>Registry values (HKLM), as read; null: absent</summary>
@@ -207,7 +215,26 @@ public static class NodeLocal
             (report.AutoInstall, report.AutoUpdate) = AutoUpdatePolicy(reg);
             report.Exchange = reg.Exchange;
         }
+        report.WuaNotificationLevel = input.WuaNotificationLevel;
+        report.WuaSetting = WuaSettingText(input.WuaNotificationLevel, input.WuaError);
         return report;
+    }
+
+    /// <summary>Q4 (decided 2026-12-19): Windows Update's own setting in words - information only. It never makes a node
+    /// "safe" for the staged mode: only the Group Policy decides (AutoUpdatePolicy), and without one it stays "not known".</summary>
+    public static string WuaSettingText(int? level, string? error)
+    {
+        var what = level switch
+        {
+            null => "not read" + (string.IsNullOrWhiteSpace(error) ? "" : $" ({error})"),
+            0 => "0 not configured",
+            1 => "1 disabled",
+            2 => "2 notify before download",
+            3 => "3 notify before install",
+            4 => "4 scheduled install",
+            { } v => $"{v.ToString(CultureInfo.InvariantCulture)} unknown value",
+        };
+        return $"Windows Update's own setting (NotificationLevel): {what} - information only, never read as safe";
     }
 
     private static readonly string[] Days = { "every day", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
