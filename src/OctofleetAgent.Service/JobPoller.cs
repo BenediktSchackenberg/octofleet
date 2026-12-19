@@ -175,7 +175,9 @@ public class JobPoller : BackgroundService
             var content = await response.Content.ReadAsStringAsync(ct);
             ConsoleUI.AddBytesReceived(System.Text.Encoding.UTF8.GetByteCount(content));
             var result = JsonSerializer.Deserialize<PendingJobsResponse>(content, JsonOptions);
-            
+            // R3-2: whether a cluster run of this node's cluster is active (the self-update holds while it is)
+            Cluster.SelfUpdateHold.Answer(result?.ClusterRun?.Active, result?.ClusterRun?.RunId, DateTime.UtcNow);
+
             return result?.Jobs ?? new List<PendingJob>();
         }
         catch (HttpRequestException ex)
@@ -205,6 +207,7 @@ public class JobPoller : BackgroundService
         // A cluster run's job has its own path: no pre/post script, no restart after the job, no fallback to a script
         if (job.CommandType == Cluster.Run.ClusterPretendExecutor.CommandType)
         {
+            using var hold = Cluster.SelfUpdateHold.Step();   // R3-2: no self-update while a run's job runs here
             await ExecuteClusterPretendAsync(baseUrl, job, ct);
             return;
         }
@@ -213,9 +216,12 @@ public class JobPoller : BackgroundService
         if (job.CommandType == Cluster.Steps.ClusterStepExecutor.CommandType)
         {
             if (Cluster.Steps.ClusterBackgroundStep.RunsInBackground(job.CommandPayload))
-                await StartBackgroundClusterStepAsync(baseUrl, job, ct);
+                await StartBackgroundClusterStepAsync(baseUrl, job, ct);   // holds the self-update until its work ends
             else
+            {
+                using var hold = Cluster.SelfUpdateHold.Step();
                 await ExecuteClusterStepAsync(baseUrl, job, ct);
+            }
             return;
         }
         // the stop of a cluster run: cancels its step in the background at once
@@ -1354,6 +1360,15 @@ public class PendingJobsResponse
 {
     public List<PendingJob> Jobs { get; set; } = new();
     public int Count { get; set; }
+    /// <summary>R3-2: whether a cluster run of this node's cluster is active (null: a server that does not say)</summary>
+    public PendingClusterRun? ClusterRun { get; set; }
+}
+
+public class PendingClusterRun
+{
+    /// <summary>true: a run is active; false: none; null: the server could not tell</summary>
+    public bool? Active { get; set; }
+    public string? RunId { get; set; }
 }
 
 public class PendingJob

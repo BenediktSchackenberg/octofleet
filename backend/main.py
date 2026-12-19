@@ -988,7 +988,11 @@ try {{
                           command_type, row["attempt"], row["max_attempts"], node_id)
         
         jobs_log.debug("Job poll from %s (node %s): %d job(s)", node_id, resolved_id, len(jobs))
-        return {"jobs": jobs, "count": len(jobs)}
+        # R3-2: whether a cluster run of the node's cluster is active - the agent holds its self-update while it is (an
+        # unknown node: not known, never "no run")
+        cluster_run_state = (await cluster_window.agent_run_state(conn, resolved_id) if _is_uuid(resolved_id)
+                             else {"active": None, "error": "node not known"})
+        return {"jobs": jobs, "count": len(jobs), "clusterRun": cluster_run_state}
 
 
 @app.post("/api/v1/jobs/instances/{instance_id}/start", dependencies=[Depends(require_permission("jobs:poll"))])

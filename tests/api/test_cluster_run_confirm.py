@@ -747,6 +747,36 @@ def test_q1_a_drain_preview_without_the_cluster_checks_stops(cluster):
     assert jobs(first) == []
 
 
+def poll_run_state(hostname, handed=None):
+    r = requests.get(f"{API_URL}/api/v1/jobs/pending/{hostname}", headers=AGENT, timeout=10)
+    assert r.status_code == 200, r.text
+    if handed is not None:
+        handed += r.json()["jobs"]
+    return r.json()["clusterRun"]
+
+
+@pytest.mark.parametrize("mode", ["confirm", "pretend"])
+def test_r3_2_every_poll_tells_the_agent_whether_a_run_of_its_cluster_is_active(cluster, mode):
+    # R3-2 (2026-12-19): the agent holds its self-update while a run of its cluster is active - any mode, waits included
+    cid, first, second, _ = cluster()
+    assert poll_run_state(first) == {"active": False} and poll_run_state(second) == {"active": False}
+    r = start(cid, mode=mode)
+    assert r.status_code == 200, r.text
+    run_id = r.json()["id"]
+    handed = []
+    for host in (first, second):  # the node at its turn and the one that waits
+        assert poll_run_state(host, handed) == {"active": True, "runId": run_id, "mode": mode}
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
+    for job in handed:  # the check this poll took: answered, so the stop ends the run (pretend: after the node)
+        answer(job, {"kind": "x"}, success=False)
+    wait_for(lambda: run(run_id)["state"] not in ("running", "waiting", "stopping"))
+    assert poll_run_state(first) == {"active": False}
+
+
+def test_r3_2_a_node_the_server_does_not_know_is_never_told_no_run():
+    assert poll_run_state(f"unknown-{uuid.uuid4().hex[:8]}") == {"active": None, "error": "node not known"}
+
+
 def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_updates(cluster):
     cid, _, _, _ = cluster()  # the Windows Update policy not read
     r = start(cid, staged=True)

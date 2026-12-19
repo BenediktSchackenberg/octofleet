@@ -390,6 +390,16 @@ preconditions require all other nodes Up (with S2D also: no other node's disks i
 with who switched it and why. On: the active runs they cover stop before their next step (nothing is undone; a running
 step ends first) and no run that changes a cluster starts. Pretend runs stay allowed. Audited as `cluster_run.kill_switch`.
 
+**No agent update during a run** (decided 2026-12-19). On a failover cluster node - or one whose membership is not
+known - the agent updates itself (zip or MSI) only when the server's latest answer to its job poll (at most 10 minutes
+old) says that no run of its cluster is active, in any mode and any phase (a wait included), and no check or step of a
+run runs on the node itself. It asks before each update check and again right before it installs. After its own
+restart (no answer yet), while the server is away (the answer too old) or when the server does not say, it does not
+update - it never decides "no run" when it cannot ask. The answer is `clusterRun` of
+`GET /api/v1/jobs/pending/{node}`; a held update says why in the agent's log (*"Agent update held before installing:
+a failover cluster node: cluster run ... is active"*) and is tried again at the next check (every 6 hours). A machine
+known not to be a cluster node updates as before.
+
 ### When a run stops: commands to continue or roll back
 
 The run page shows them for the node and step it stopped at (PowerShell on a cluster node, as an administrator). First

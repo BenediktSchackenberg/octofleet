@@ -107,6 +107,8 @@ public sealed class ClusterBackgroundStep
             };
             _active = active;
             // started inside the lock: its end (below) waits for it, so Current always sees the task
+            // R3-2: the self-update holds while the step waits here (registered before the lock is left)
+            var hold = SelfUpdateHold.Step();
             active.Work = Task.Run(async () =>
             {
                 try
@@ -115,6 +117,7 @@ public sealed class ClusterBackgroundStep
                 }
                 finally
                 {
+                    hold.Dispose();
                     lock (_gate)
                     {
                         if (ReferenceEquals(_active, active))

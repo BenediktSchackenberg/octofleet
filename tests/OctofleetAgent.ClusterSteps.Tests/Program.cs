@@ -621,5 +621,53 @@ Console.WriteLine($"COST  16 nodes, 500 VMs, 416 disks: {watch.Elapsed.TotalMill
 Assert(logs.Any(l => l.Contains("check others_up")) && logs.Any(l => l.Contains("exit 0")) && logs.All(l => !l.Contains("password", StringComparison.OrdinalIgnoreCase)),
     "Cluster.log: checks, commands and exit codes, no secrets");
 
+// === R3-2 (2026-12-19): no agent self-update on a cluster node while a run is active - or while that is not known ===
+var h0 = new DateTime(2026, 12, 19, 9, 0, 0, DateTimeKind.Utc);
+(bool, string) Hold(ClusterState? state, DateTime? at, bool? active, int steps = 0) => SelfUpdateHold.Decide(state, at, active, "run-9", steps, h0);
+Assert(Hold(ClusterState.None, null, null).Item1, "R3-2: not a cluster node: updates as before (no answer needed)");
+Assert(!Hold(ClusterState.Member, null, null).Item1 && Hold(ClusterState.Member, null, null).Item2.Contains("no answer from the Octofleet server since the agent started"),
+    "R3-2: after the agent's own restart (no poll answer yet): held");
+Assert(!Hold(ClusterState.Member, h0.AddMinutes(-11), false).Item1 && Hold(ClusterState.Member, h0.AddMinutes(-11), false).Item2.Contains("11 min old"),
+    "R3-2: the server not reachable (last answer 11 min old): held, even though it said no run");
+Assert(!Hold(ClusterState.Member, h0.AddSeconds(-30), true).Item1 && Hold(ClusterState.Member, h0.AddSeconds(-30), true).Item2.Contains("cluster run run-9 is active"),
+    "R3-2: a run is active (any phase, a wait too): held");
+Assert(!Hold(ClusterState.Member, h0.AddSeconds(-30), null).Item1, "R3-2: the server did not say (an older server, a read error): held");
+Assert(Hold(ClusterState.Member, h0.AddMinutes(-9), false).Item1, "R3-2: a fresh answer (9 min) says no run: the update may go");
+Assert(!Hold(ClusterState.Unknown, null, null).Item1 && !Hold(null, h0, true).Item1 && Hold(null, h0, false).Item1,
+    "R3-2: membership unknown or not read: treated as a cluster node");
+Assert(!Hold(ClusterState.None, h0, false, 1).Item1 && !Hold(ClusterState.Member, h0, false, 1).Item1,
+    "R3-2: a cluster run's step or check running on this node holds it, whatever the server said");
+SelfUpdateHold.Reset();
+SelfUpdateHold.Answer(false, null, DateTime.UtcNow);
+var hm = new ClusterMembership(ClusterState.Member, "S2DCLU", new[] { "S2N1", "S2N2" }, true, null);
+Assert(SelfUpdateHold.Decide(hm, DateTime.UtcNow).Allowed, "R3-2: the poll's answer is kept: no run -> allowed");
+var bgHold = new ClusterBackgroundStep();
+var release = new TaskCompletionSource();
+bgHold.TryStart("run-9", "S2N2", "wait_healthy", "i-9", DateTimeOffset.UtcNow, CancellationToken.None, async _ => await release.Task, out _);
+Assert(!SelfUpdateHold.Decide(hm, DateTime.UtcNow).Allowed, "R3-2: a background wait (wait_healthy) holds the update while it runs");
+release.SetResult();
+bgHold.Current.Wait(5000);
+SpinWait.SpinUntil(() => SelfUpdateHold.Decide(hm, DateTime.UtcNow).Allowed, 5000);
+Assert(SelfUpdateHold.Decide(hm, DateTime.UtcNow).Allowed, "R3-2: ... and lets it go when the wait ended");
+using (SelfUpdateHold.Step())
+    Assert(!SelfUpdateHold.Decide(hm, DateTime.UtcNow).Allowed, "R3-2: a step job running here holds it");
+SelfUpdateHold.Answer(true, "run-9", DateTime.UtcNow);
+Assert(!SelfUpdateHold.Decide(hm, DateTime.UtcNow).Allowed, "R3-2: the next poll says a run is active: held");
+SelfUpdateHold.Reset();
+// the wiring: the poll records the answer; every update path asks right before it installs
+var updater = File.ReadAllText(Path.Combine(repo, "src/OctofleetAgent.Service/AutoUpdater.cs"));
+var pollerSource = File.ReadAllText(Path.Combine(repo, "src/OctofleetAgent.Service/JobPoller.cs"));
+Assert(updater.IndexOf("HoldAllows(\"before installing\")", StringComparison.Ordinal) is var i1 && i1 > 0
+    && i1 < updater.IndexOf("await DownloadAndInstall(release.Version", StringComparison.Ordinal)
+    && updater.IndexOf("HoldAllows(\"before installing\")", i1 + 1, StringComparison.Ordinal) is var i2 && i2 > 0
+    && i2 < updater.IndexOf("var msiexec = Process.Start", StringComparison.Ordinal)
+    && updater.IndexOf("HoldAllows(\"before the update script\")", StringComparison.Ordinal) is var i3 && i3 > 0
+    && i3 < updater.IndexOf("FileName = \"powershell.exe\"", StringComparison.Ordinal)
+    && System.Text.RegularExpressions.Regex.Matches(updater, "HoldAllows\\(\"before the check\"\\)").Count == 2,
+    "R3-2: AutoUpdater asks the hold before each check and right before msiexec, the zip install and its update script");
+Assert(pollerSource.Contains("Cluster.SelfUpdateHold.Answer(result?.ClusterRun?.Active, result?.ClusterRun?.RunId, DateTime.UtcNow);")
+    && System.Text.RegularExpressions.Regex.Matches(pollerSource, @"using var hold = Cluster\.SelfUpdateHold\.Step\(\);").Count == 2,
+    "R3-2: the job poll records the server's answer; a check and a step hold the update while they run");
+
 Console.WriteLine(failures == 0 ? "All cluster step tests passed." : $"{failures} cluster step test(s) FAILED.");
 return failures == 0 ? 0 : 1;

@@ -85,6 +85,28 @@ async def run_node_hold(conn, node_uuid, command_type: Optional[str]) -> Optiona
             "step": run["current_step"], "message": "node is in a cluster run"}
 
 
+# R3-2 (decided 2026-12-19): every job poll tells the agent whether a cluster run of its cluster is active (any mode,
+# pretend included, waiting phases included) - the agent does not update itself while one is, nor when it cannot ask
+AGENT_RUN_SQL = """
+SELECT r.id, r.mode FROM cluster_runs r JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
+ WHERE m.node_id = $1::uuid AND r.state IN ('running', 'waiting', 'stopping')
+ ORDER BY r.started_at DESC LIMIT 1
+"""
+
+
+async def agent_run_state(conn, node_uuid) -> dict:
+    """The poll answer's `clusterRun`: {active: true, runId, mode} while a run of the node's cluster is active, {active:
+    false} when none is; {active: null, error} when it could not be read (the agent then holds its update)"""
+    try:
+        run = await conn.fetchrow(AGENT_RUN_SQL, str(node_uuid))
+    except Exception as ex:  # never a "no run" the server did not see
+        log.warning("Cluster run state for the agent of %s not read: %s", node_uuid, ex)
+        return {"active": None, "error": "not read"}
+    if run is None:
+        return {"active": False}
+    return {"active": True, "runId": str(run["id"]), "mode": run["mode"]}
+
+
 RUN_HOLD_SQL = """
 SELECT r.id, r.current_node_id, r.current_step, r.phase FROM cluster_runs r
   JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id

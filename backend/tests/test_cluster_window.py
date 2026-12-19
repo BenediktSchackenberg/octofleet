@@ -280,3 +280,31 @@ class RemediationPollTests(unittest.TestCase):
                                                                                     "wait": cw.NO_WINDOW})
         self.assertEqual([j["jobId"] for j in answer["jobs"]], [2])
         self.assertEqual(marked, [("remediation_jobs", 1, "no_window")])
+
+
+# --- R3-2 (decided 2026-12-19): the poll answer says whether a run of the node's cluster is active ---
+
+class _RunConn:
+    def __init__(self, row=None, error=None):
+        self.row, self.error, self.sql = row, error, None
+
+    async def fetchrow(self, sql, *args):
+        self.sql = sql
+        if self.error:
+            raise self.error
+        return self.row
+
+
+def test_r3_2_the_agent_is_told_about_any_active_run_of_its_cluster():
+    import asyncio
+    import cluster_run
+    conn = _RunConn({"id": "11111111-2222-3333-4444-555555555555", "mode": "pretend"})
+    assert asyncio.run(cw.agent_run_state(conn, "n1")) == {
+        "active": True, "runId": "11111111-2222-3333-4444-555555555555", "mode": "pretend"}
+    # every mode (no "mode <> 'pretend'"), the states of an active run, every member of the cluster
+    assert "pretend" not in conn.sql and "failover_cluster_nodes" in conn.sql
+    assert all(f"'{state}'" in conn.sql for state in cluster_run.ACTIVE_STATES)
+    assert asyncio.run(cw.agent_run_state(_RunConn(None), "n1")) == {"active": False}
+    # not read: never "no run"
+    assert asyncio.run(cw.agent_run_state(_RunConn(error=RuntimeError("db gone")), "n1")) == \
+        {"active": None, "error": "not read"}
