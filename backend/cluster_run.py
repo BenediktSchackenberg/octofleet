@@ -1892,8 +1892,10 @@ async def finish(conn, run, state: str, outcome: str, reason) -> None:
         UPDATE job_instances ji SET status = 'cancelled', completed_at = NOW(), updated_at = NOW(),
                error_message = 'Cancelled: the cluster run ended'
           FROM jobs j
-         WHERE ji.status IN ('pending', 'queued') AND j.id = ji.job_id AND j.command_type = ANY($2::text[])
-           AND j.command_data->>'runId' = $1
+         WHERE ji.status IN ('pending', 'queued') AND j.id = ji.job_id
+           AND ((j.command_type = ANY($2::text[]) AND j.command_data->>'runId' = $1)
+                -- the cluster's pre/post script, a powershell job marked with the run (cluster_run_auto)
+                OR (j.command_type = 'powershell' AND j.command_data->>'clusterRunId' = $1))
     """, str(run["id"]), list(RUN_JOB_TYPES))
     await event(conn, run["id"], "finish", result=outcome, message=text)
     node = (_json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name") if state != "finished" else None

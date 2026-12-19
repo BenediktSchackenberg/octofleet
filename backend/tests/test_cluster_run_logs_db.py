@@ -22,7 +22,7 @@ import cluster_run_steps as steps
 import cluster_window
 import retention
 from routers import cluster_runs as runs_router
-from tests.test_cluster_run_states_db import ConfirmedRunDb, preview, step_result
+from tests.test_cluster_run_states_db import StepRunDb, preview, step_result
 
 
 def bundle(files=None) -> dict:
@@ -40,7 +40,7 @@ MANIFEST = json.dumps({"kind": "cluster_logs_manifest", "truncated": False,
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
-class ClusterLogsDb(ConfirmedRunDb):
+class ClusterLogsDb(StepRunDb):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await logs.ensure_schema(self.pool)

@@ -1,5 +1,5 @@
 """The run's state machine (docs/CLUSTER-RUNS.md, "Run states") on a real TimescaleDB (TEST_DATABASE_URL must permit
-CREATE DATABASE): every state and transition of a pretend and of a confirmed run with what ends it - the node's
+CREATE DATABASE): every state and transition of a pretend, a confirmed and an automatic run with what ends it - the node's
 answer, a click, a stop, a kill switch, the time limit, a result or a click sent twice or late, the server's crash
 while it took a result up, the server away. Each walk counts the jobs a node got: a step is never handed out twice,
 and nothing is handed out after a run ended.
@@ -19,6 +19,7 @@ from unittest import mock
 import asyncpg
 
 import cluster_run as cr
+import cluster_run_auto
 import cluster_run_logs
 import cluster_run_steps as steps
 import cluster_window
@@ -59,7 +60,7 @@ class RunDb(unittest.IsolatedAsyncioTestCase):
         await update_settings.ensure_schema(self.pool)
         await patches.ensure_schema(self.pool)
         await inventory.ensure_schema(self.pool)
-        await cr.ensure_schema(self.pool)
+        await cr.ensure_schema(self.pool)  # with the automatic runs' part (cluster_run_auto)
         await cluster_run_logs.ensure_schema(self.pool)  # as main.py: else every upkeep logs "relation cluster_run_logs does not exist"
         await cluster_window.ensure_schema(self.pool)
 
@@ -343,8 +344,8 @@ def step_result(run_id: str, step: str, result: str = "done") -> str:
 SKIPPED = {"maintenance_on": "skip", "maintenance_off": "skip", "install": "skip"}
 
 
-class ConfirmedRunDb(RunDb):
-    """A confirmed run's helpers (no tests: test_cluster_run_logs_db uses them too)"""
+class StepRunDb(RunDb):
+    """Runs that change (confirmed, automatic): made as start() makes them, driven as their agents answer"""
 
     def setUp(self):
         self.skipped = dict(SKIPPED)  # a test with an installation: the check before the install says what it lets through
@@ -353,21 +354,26 @@ class ConfirmedRunDb(RunDb):
         self.boot_wait.start()
         self.addCleanup(self.boot_wait.stop)
 
-    async def confirmed_run(self, nodes: int = 2, window: bool = True, settings: dict = None):
-        """A confirmed run as start() leaves it: running, node 1's drain, its check handed out (begin)"""
+    async def confirmed_run(self, nodes: int = 2, window: bool = True, settings: dict = None, mode: str = "confirm",
+                            scripts: dict = None):
+        """A confirmed (or automatic) run as start() leaves it: running, node 1's first step (its pre script, else the
+        drain) begun - its check handed out, or the script shown"""
         cid, plan = await self.cluster(nodes)
         if window:
             for node in plan:
                 await self.window(node["nodeId"])
         run_id = uuid.uuid4()
         kept = {**steps.run_settings({}, {}, nodes), **(settings or {})}
+        if scripts:
+            kept["scripts"] = {k: cluster_run_auto._digest(v) for k, v in scripts.items()}
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute("""
                     INSERT INTO cluster_runs (id, cluster_id, cluster_name, mode, state, started_by, plan, settings, position,
-                                              current_step)
-                    VALUES ($1, $2, 'CLU', 'confirm', 'running', 'admin', $3::jsonb, $4::jsonb, 1, 'drain')
-                """, run_id, cid, json.dumps(plan), json.dumps(kept))
+                                              current_step, scripts)
+                    VALUES ($1, $2, 'CLU', $5, 'running', 'admin', $3::jsonb, $4::jsonb, 1, $6, $7::jsonb)
+                """, run_id, cid, json.dumps(plan), json.dumps(kept), mode, steps.node_steps(kept)[0],
+                    json.dumps(scripts) if scripts else None)
                 await steps.begin(conn, await self.row(run_id, conn))
         return run_id, plan
 
@@ -401,6 +407,8 @@ class ConfirmedRunDb(RunDb):
         if job["type"] == cr.PRETEND_JOB:
             await self.answer(job["id"], preview(str(run_id), node, job["step"], self.skipped.get(job["step"], "would_do"),
                                                  booted or "2026-12-01T00:00:00Z"))
+        elif job["type"] == steps.SCRIPT_JOB:
+            await self.answer(job["id"], "script ok")
         else:
             await self.answer(job["id"], step_result(str(run_id), job["step"]))
         return job
@@ -437,7 +445,9 @@ class ConfirmedRunDb(RunDb):
             self.assertEqual(len(seen), len(set(seen)), [j for j in jobs if j["type"] == job_type])
 
 
-class ConfirmedRunStates(ConfirmedRunDb):
+
+
+class ConfirmedRunStates(StepRunDb):
     async def test_running_and_waiting_step_by_step_to_the_end_each_step_once(self):
         run_id, plan = await self.confirmed_run(2)
         run = await self.drive(run_id, plan)
@@ -889,6 +899,93 @@ class ConfirmedRunStates(ConfirmedRunDb):
         self.assertEqual(run["state"], "running")
         self.assertGreaterEqual((run["step_deadline"] - before).total_seconds(), 590)
         self.assertIn(("outage", "deadline_moved"), await self.kinds(run_id))
+
+
+SCRIPTS = {"pre": "Write-Output 'pre'", "post": "Write-Output 'post'"}
+
+
+class AutomaticRunStates(StepRunDb):
+    """An automatic run: the same states without a click (wait_click goes on at once), the cluster's pre and post
+    scripts as steps, and a stopped or failed automatic run switches the cluster's automatic runs off"""
+
+    async def auto_on(self, cluster_id) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO cluster_run_settings (cluster_id, auto_enabled, auto_by, auto_at) VALUES ($1, true, 'admin', NOW())
+                ON CONFLICT (cluster_id) DO UPDATE SET auto_enabled = true
+            """, cluster_id)
+
+    async def auto_state(self, cluster_id) -> dict:
+        async with self.pool.acquire() as conn:
+            return (await cluster_run_auto.cluster_state(conn, cluster_id))["auto"]
+
+    async def test_running_without_a_click_each_step_and_script_once(self):
+        run_id, plan = await self.confirmed_run(2, mode="auto", scripts=SCRIPTS)
+        run = await self.drive(run_id, plan)
+        self.assertEqual((run["state"], run["outcome"]), ("finished", "completed"), run["reason"])
+        jobs = await self.jobs(run_id)
+        self.every_step_once(jobs)
+        scripts = [(j["position"], j["step"]) for j in jobs if j["type"] == steps.SCRIPT_JOB]
+        self.assertEqual(scripts, [(1, "pre_script"), (1, "post_script"), (2, "pre_script"), (2, "post_script")])
+        self.assertEqual(len(scripts), len(set(scripts)))
+        # never waiting for a click
+        self.assertNotIn("waiting", [k for k, _ in await self.kinds(run_id)])
+        self.assertNotIn("confirm", [k for k, _ in await self.kinds(run_id)])
+
+    async def test_a_confirmed_run_shows_the_script_and_waits_for_its_click(self):
+        run_id, plan = await self.confirmed_run(2, scripts=SCRIPTS)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"], run["current_step"]), ("waiting", "confirm", "pre_script"))
+        self.assertEqual(await self.jobs(run_id), [])  # nothing handed out before the click
+        await self.click(run_id)
+        with self.assertRaises(cr.Refused):
+            await self.click(run_id, "pre_script", 1)  # a second click
+        self.assertEqual([(j["type"], j["step"]) for j in await self.jobs(run_id)], [(steps.SCRIPT_JOB, "pre_script")])
+
+    async def test_a_stop_and_no_answer_during_a_script(self):
+        for picked, ending in ((False, "stop"), (True, "stop"), (True, "deadline")):
+            with self.subTest(picked=picked, ending=ending):
+                run_id, plan = await self.confirmed_run(2, mode="auto", scripts=SCRIPTS)
+                run = await self.row(run_id)
+                await self.auto_on(run["cluster_id"])
+                job = await self.pending(run_id)
+                self.assertEqual((job["type"], job["step"]), (steps.SCRIPT_JOB, "pre_script"))
+                if picked:
+                    await self.picked_up(job["id"])
+                if ending == "stop":
+                    await self.stop(run_id, "window ends")
+                    if picked:  # the script runs: it ends first
+                        self.assertEqual((await self.row(run_id))["state"], "stopping")
+                        await self.answer(job["id"], "script ok")
+                else:
+                    await self.expire(run_id)
+                    await cr.upkeep_once(self.pool)
+                run = await self.row(run_id)
+                self.assertEqual(run["state"], "stopped" if ending == "stop" else "failed", run["reason"])
+                self.assertEqual([j for j in await self.jobs(run_id) if j["status"] in ("pending", "queued")], [])
+                self.assertEqual([j["type"] for j in await self.jobs(run_id)], [steps.SCRIPT_JOB])
+                # a stopped or failed automatic run switches the cluster's automatic runs off
+                auto = await self.auto_state(run["cluster_id"])
+                self.assertEqual((auto["on"], str(run_id) in (auto["offReason"] or "")), (False, True), auto)
+
+    async def test_a_failed_pre_script_stops_before_anything_changes(self):
+        run_id, plan = await self.confirmed_run(2, mode="auto", scripts=SCRIPTS)
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
+        await self.answer(job["id"], "not ready", success=False)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["outcome"]), ("failed", "failed"))
+        self.assertEqual([j["type"] for j in await self.jobs(run_id)], [steps.SCRIPT_JOB])
+
+    async def test_the_run_end_cancels_its_script_job_not_picked_up(self):
+        """found in round 7 (B: the stop's cluster_cancel): nothing of the run is handed out after its end - its script
+        job too"""
+        run_id, plan = await self.confirmed_run(2, mode="auto", scripts=SCRIPTS)
+        job = await self.pending(run_id)
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await cr.finish(conn, await self.row(run_id, conn), "failed", "failed", "test end")
+        self.assertEqual(await self.picked_up(job["id"]), "cancelled")
 
 
 if __name__ == "__main__":

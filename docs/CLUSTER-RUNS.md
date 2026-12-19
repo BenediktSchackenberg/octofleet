@@ -810,6 +810,18 @@ commands of its last check - the step is not handed out again; a wait in the bac
 the deadlines of active runs move by the time it was away; an agent of run protocol 6 sends a result again while the
 server does not answer ([When the Octofleet server is away](#when-the-octofleet-server-is-away)) - taken up once.
 
+**An automatic run** takes the same states, but never `waiting` (`confirm`): where a confirmed run waits for the
+click it goes on at once - the check before each step still runs. The cluster's **pre and post scripts** are steps of
+their own (a confirmed run shows the script and waits for its click like before any step):
+
+| State (phase) | Event | Next |
+|---|---|---|
+| `running` (`execute`: the pre or post script) | the script ended with exit code 0 | the node's next step |
+| `running` (`execute`: script) | the script failed | `failed` - the pre script: before anything on the node changed; the post script: the node is back in the cluster |
+| `running` (`execute`: script) | no answer within its limit (15 minutes) + 5 | `failed` |
+| `running` (`execute`: script) | stop, the job not picked up yet / the script runs | `stopped` at once, the job cancelled / `stopping`, then `stopped` after it |
+| an automatic run ends `stopped` or `failed` | - | the cluster's automatic runs are **switched off** (with that reason) until an admin switches them on |
+
 **What Windows does by itself (S2D, round 8).** The drain is the one event in a node's turn after which the storage is
 expected to be degraded (Windows Server 2019+ puts the paused node's disks into maintenance by itself): the checks of
 *storage maintenance on* and of the restart accept exactly that state and nothing else ([the rule](#s2d-the-storage-state-after-the-drain)).
@@ -860,8 +872,8 @@ once it shows the cluster healthy.
 **Never a job twice.** A node gets one job per step: the job upkeep never puts a cluster run's job back to *pending*
 (other jobs it does when their agent did not start them in time); a result moves the run only while the run waits for
 exactly that job, a click only while it waits for exactly that step of that node, and a step's job comes only from its
-click. At the run's end its jobs not picked up yet are cancelled (a stop's `cluster_cancel` that came too late) - the
-agent skips a cancelled job. Tested on a real database for every row of the tables above, each walk counting the jobs
+click. At the run's end its jobs not picked up yet are cancelled (a stop's `cluster_cancel` that came too late, its
+script job) - the agent skips a cancelled job. Tested on a real database for every row of the tables above, each walk counting the jobs
 (`backend/tests/test_cluster_run_states_db.py`).
 
 **Clocks.** The run compares the time of the restart with the time of the node's checks in the database's clock (found
