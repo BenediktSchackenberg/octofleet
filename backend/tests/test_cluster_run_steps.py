@@ -337,7 +337,9 @@ def test_r3_1_only_an_os_cumulative_update_must_raise_the_build():
 # --- R3-3 (decided 2026-12-19): drivers and firmware only in a confirmed run, with an OK per node ---
 
 def test_r3_3_the_kind_of_an_update_from_the_nodes_update_list():
-    row = lambda category, title: {"category": category, "title": title}
+    def row(category, title):
+        return {"category": category, "title": title}
+
     assert steps.update_kind([row("driver", "Contoso - Storage - 1.2.3")]) == "driver"
     assert steps.update_kind([row("security", "Contoso Firmware Update 2.1 for Server")]) == "firmware"
     assert steps.update_kind([row("security", "2026-12 Servicing Stack Update for Windows Server")]) == "servicing_stack"

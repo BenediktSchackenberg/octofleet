@@ -58,7 +58,8 @@ import agent_wait
 import cluster_run as cr
 import cluster_window
 import run_text
-from run_text import Tx, join, step as step_tx, stored, tx
+from run_text import Tx, join, stored, tx
+from run_text import step as step_tx
 
 # C7-1: the run's own texts of confirmed (and automatic) runs, as codes with their values (run_text.py)
 TEXTS = run_text.register({

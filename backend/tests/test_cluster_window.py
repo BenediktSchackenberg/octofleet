@@ -297,6 +297,7 @@ class _RunConn:
 
 def test_r3_2_the_agent_is_told_about_any_active_run_of_its_cluster():
     import asyncio
+
     import cluster_run
     conn = _RunConn({"id": "11111111-2222-3333-4444-555555555555", "mode": "pretend"})
     assert asyncio.run(cw.agent_run_state(conn, "n1")) == {
