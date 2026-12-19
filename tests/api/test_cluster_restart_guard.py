@@ -161,8 +161,11 @@ def open_window(node_uuid):
 
 
 def test_installation_on_a_cluster_node_does_not_restart():
-    # a cluster of its own: one node of a cluster installs at a time
-    hostname, node_uuid = node({"os": WINDOWS, "cluster": {**S2D, "name": "CLU-S2D-GUARD"}})
+    # a cluster of its own, named once per test run: one node of a cluster installs at a time, and this test leaves its
+    # install handed out (queued) - with a fixed name, a second run on the same database waited for the first run's node
+    # ("cluster_busy") and found no job
+    cluster_name = f"CLU-S2D-GUARD-{uuid.uuid4().hex[:6].upper()}"
+    hostname, node_uuid = node({"os": WINDOWS, "cluster": {**S2D, "name": cluster_name}})
     window = open_window(node_uuid)
     try:
         job_id = create_job(node_uuid, "patch_install", {"kb_ids": [approved_kb(hostname)], "reboot_policy": "force"})
@@ -174,7 +177,7 @@ def test_installation_on_a_cluster_node_does_not_restart():
     # no restart policy for the toast: nothing will restart
     assert "notifications" not in payload
     notes = [entry["message"] for entry in run_logs(job_id, job["instanceId"])]
-    assert any("Octofleet does not restart cluster nodes" in n and "(CLU-S2D-GUARD)" in n for n in notes), notes
+    assert any("Octofleet does not restart cluster nodes" in n and f"({cluster_name})" in n for n in notes), notes
     # an ordinary node keeps its reboot choice
     plain_host, plain = node({"os": WINDOWS})
     plain_job = create_job(plain, "patch_install", {"kb_ids": [approved_kb(plain_host)], "reboot_policy": "force"})
