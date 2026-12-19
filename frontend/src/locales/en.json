@@ -7713,6 +7713,7 @@
       "not_touched": "not touched"
     },
     "refusal": {
+      "driver_needs_ok": "{node}: a driver, firmware or unknown-kind update installs only with your OK for this node (Needs your OK)",
       "mode": "Unknown kind of run.",
       "mode_not_available": "Automatic runs are not available in this version.",
       "setting_off": "Settings -> Failover clusters is Off: the agents do not read the cluster.",
@@ -7952,6 +7953,12 @@
       "drained": "- on {owner}, which this run may drain: it moves off with the drain and back with Move roles back.",
       "rebalance": "- on {owner}, which is not touched: the last step (roles to their first preferred owner) would move it to {first}.",
       "stays": "- on {owner}, which is not touched: no step of this run moves it as planned (asked anyway: the check before each drain decides again)."
+    },
+    "driverOk": "Drivers and firmware on {node}: {updates} - installed only with your OK (drained, one node at a time, with the restart). Not shown on the update list: treated as a possible driver.",
+    "driverKind": {
+      "driver": "driver",
+      "firmware": "firmware",
+      "unknown": "kind not known"
     },
     "accepted": "Accepted at the start: {items}",
     "fixedOrderNone": "Order by the rule: the node with the least to move first, the owner of the cluster's core group (Cluster Group) last, ties by name.",

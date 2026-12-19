@@ -129,6 +129,13 @@ for a planned manual failover without data loss.
   and back with Move roles back"*; on a node that is not touched *"the last step (roles to their first preferred owner)
   would move it to NODE2"* when it is not on its first preferred owner (and that node is Up), else *"no step of this run
   moves it as planned"* - asked anyway, because the check before each drain decides again with fresh values.
+- **Drivers and firmware** (decided 2026-12-19), in a confirmed run only: a node whose approved or waiting updates
+  include a driver (category *driver* on the node's update list), a firmware update (*Firmware* in its title) or an
+  update **whose kind is not known** (not on the node's update list - for example one the last scan no longer lists)
+  needs the OK **for that node**; the plan lists them per node (*"Drivers and firmware on NODE1: KB... (driver: ...)"*).
+  The OK covers exactly the updates listed at the start: one added later stops the run at that node's install, before
+  anything is let through (*"... without the OK given at the start; nothing was installed"*). A staged run never
+  installs them; an automatic run is refused.
 
 Tick them in the plan to accept them: the OK is sent with the start, kept with the run (its page: *Accepted at the
 start*, the text, the audit entry `cluster_run.start`). Not ticked: a pretend run stops at that node's drain (*"VM X is
@@ -345,8 +352,9 @@ by node (their install step finds nothing more to install). Guards:
 - **Refused at the start** unless Windows Update's policy shows that a node never installs by itself (`NoAutoUpdate` 1,
   `AUOptions` 2, 3 or 7 - see the table in *Windows Update's policy*): `AUOptions` 4 installs and restarts by itself;
   no policy (the OS default), `AUOptions` 5, an unknown value or a policy not read is not known - refused too, with the
-  value read, when a waiting installation is a **driver, firmware or servicing stack update** (those
-  only on a drained node: start without *Staged*), or when one is no Windows update.
+  value read, when a waiting installation is a **driver, firmware or servicing stack update** - or an update whose
+  kind is not known (not on the node's update list): it may be one - (those only on a drained node: start without
+  *Staged*; the OK for drivers does not change that), or when one is no Windows update.
 - **One node installs at a time**, each install with a click (the maintenance window must be open), then the health
   check (*Health check after the install*), which also reads whether the node's restart is now pending.
 - **A failed installation** stops the run (default); with *do not restart that node* the node is counted as failed

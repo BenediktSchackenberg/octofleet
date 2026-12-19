@@ -67,7 +67,13 @@ export interface LocalVm {
 }
 
 /** The admin's OK given at the start: "node/vm" (short node name, lower case) and role names (lower case) */
-export interface RunAccept { vms: string[]; roles: string[] }
+/** drivers (R3-3): the nodes whose driver, firmware or unknown-kind updates the admin OKs */
+export interface RunAccept { vms: string[]; roles: string[]; drivers: string[] }
+
+/** R3-3: a node's updates that need the admin's OK in a confirmed run */
+export interface DriverOk {
+  node: string; accept: string; updates: { kb: string; title: string | null; kind: "driver" | "firmware" | "unknown" }[];
+}
 
 /** Q2: a role that needs the admin's OK and what this run can do to it: drained - its node may be drained (it moves off
  *  and back); rebalance - its node is not touched, the last step would move it to `first`; stays - no step moves it */
@@ -83,7 +89,7 @@ export interface RunPlan {
   inventoryAt: string | null;
   settings: { nodeMinutes: number; maintenanceWaitSeconds: number; healthWaitMinutes: number };
   related: RelatedCluster[]; capacity: NodeCapacity[];
-  hyperV?: boolean; hyperVState?: "yes" | "no" | "unknown"; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; fixedOrder?: string[] | null;
+  hyperV?: boolean; hyperVState?: "yes" | "no" | "unknown"; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; driverOks?: DriverOk[]; fixedOrder?: string[] | null;
   /** missing: a server before round 7 (the roles are listed by kind) */
   roleOks?: RoleOk[];
   nothingToDo?: boolean;

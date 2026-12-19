@@ -7713,6 +7713,7 @@
       "not_touched": "nicht angefasst"
     },
     "refusal": {
+      "driver_needs_ok": "{node}: Ein Treiber-, Firmware- oder Update unbekannter Art wird nur mit Ihrem OK für diesen Knoten installiert (Braucht Ihr OK)",
       "mode": "Unbekannte Art von Lauf.",
       "mode_not_available": "Automatische Läufe gibt es in dieser Version noch nicht.",
       "setting_off": "Einstellungen -> Failovercluster ist Aus: Die Agents lesen den Cluster nicht.",
@@ -7952,6 +7953,12 @@
       "drained": "- auf {owner}, den dieser Lauf ausgleichen (Drain) kann: sie zieht mit dem Ausgleichen weg und mit „Rollen zurückverschieben“ zurück.",
       "rebalance": "- auf {owner}, der nicht angefasst wird: der letzte Schritt (Rollen zu ihrem ersten bevorzugten Besitzer) würde sie nach {first} verschieben.",
       "stays": "- auf {owner}, der nicht angefasst wird: kein Schritt dieses Laufs verschiebt sie nach Plan (trotzdem gefragt: die Prüfung vor jedem Ausgleichen entscheidet neu)."
+    },
+    "driverOk": "Treiber und Firmware auf {node}: {updates} - nur mit Ihrem OK installiert (nach dem Ausgleichen (Drain), ein Knoten nach dem anderen, mit dem Neustart). Nicht in der Updateliste: als möglicher Treiber behandelt.",
+    "driverKind": {
+      "driver": "Treiber",
+      "firmware": "Firmware",
+      "unknown": "Art nicht bekannt"
     },
     "accepted": "Beim Start bestätigt: {items}",
     "fixedOrderNone": "Reihenfolge nach der Regel: der Knoten mit dem wenigsten zu verschieben zuerst, der Besitzer der Kerngruppe des Clusters (Cluster Group) zuletzt, Gleichstand nach Name.",

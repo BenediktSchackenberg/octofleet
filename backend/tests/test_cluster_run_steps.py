@@ -317,3 +317,35 @@ def test_r3_1_only_an_os_cumulative_update_must_raise_the_build():
     assert not cu(["Security Intelligence Update for Microsoft Defender Antivirus - KB2267602"])
     assert not cu(["Cumulative Security Update for Internet Explorer 11"])
     assert cu([]) and cu([None, " "])  # no title known: counted as one (fail safe - the build must rise)
+
+
+# --- R3-3 (decided 2026-12-19): drivers and firmware only in a confirmed run, with an OK per node ---
+
+def test_r3_3_the_kind_of_an_update_from_the_nodes_update_list():
+    row = lambda category, title: {"category": category, "title": title}
+    assert steps.update_kind([row("driver", "Contoso - Storage - 1.2.3")]) == "driver"
+    assert steps.update_kind([row("security", "Contoso Firmware Update 2.1 for Server")]) == "firmware"
+    assert steps.update_kind([row("security", "2026-12 Servicing Stack Update for Windows Server")]) == "servicing_stack"
+    assert steps.update_kind([row("security", "2026-12 Cumulative Update for Windows Server")]) is None
+    # not on the node's update list: its kind is not known - it may be a driver (fail safe)
+    assert steps.update_kind([]) == "unknown" and steps.update_kind(None) == "unknown"
+    assert set(steps.NEEDS_OK_KINDS) == {"driver", "firmware", "unknown"}
+
+
+class _KindConn:
+    def __init__(self, listed, waiting=()):
+        self.listed, self.waiting = listed, waiting
+
+    async def fetch(self, sql, *args):
+        if "node_available_updates" in sql:
+            return [{"kb": kb, "title": t, "category": c} for kb, (t, c) in self.listed.items() if kb in args[1]]
+        return [{"command_type": "patch_install", "name": "x", "command_data": json.dumps({"kb_ids": list(self.waiting)})}]
+
+
+def test_r3_3_what_needs_the_ok_of_a_node():
+    conn = _KindConn({"KB1000001": ("2026-12 Cumulative Update", "security"), "KB1000002": ("Contoso - NIC - 4.5", "driver"),
+                      "KB1000003": ("2026-12 Servicing Stack Update", "security")}, waiting=["kb1000004", "KB1000003"])
+    found = asyncio.run(steps.ok_updates(conn, "n1", ["KB1000001", "KB1000002"]))
+    # the approved driver and the waiting update that is not on the list; the servicing stack update needs no OK
+    assert [(u["kb"], u["kind"]) for u in found] == [("KB1000002", "driver"), ("KB1000004", "unknown")]
+    assert steps.ok_update_text(found) == "KB1000002 (driver: Contoso - NIC - 4.5), KB1000004 (unknown)"

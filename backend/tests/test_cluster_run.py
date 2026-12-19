@@ -404,7 +404,9 @@ class RoundThreeTests(unittest.TestCase):
                          [("non_clustered_vm", "s2n3/wks-alpha-001"), ("role_needs_ok", "ag1")])
         self.assertIn("the restart stops it (stop action: save)", refused[0]["message"])
         accepted = cluster_run.clean_accept({"vms": ["S2N3/WKS-alpha-001", "bogus"], "roles": ["AG1"]})
-        self.assertEqual(accepted, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"]})
+        self.assertEqual(accepted, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"], "drivers": []})
+        # R3-3: the OK for a node's drivers and firmware, by its short name
+        self.assertEqual(cluster_run.clean_accept({"drivers": ["S2N1.contoso.example", " s2n2 ", 7]})["drivers"], ["s2n1", "s2n2"])
         self.assertEqual(cluster_run.acceptance_refusals(parts, ms, accepted), [])
 
     def test_q2_roles_that_need_an_ok_are_always_asked_and_say_what_can_happen(self):

@@ -67,9 +67,10 @@ async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_
                     user=Depends(require_user_permission("clusters:run"))):
     """Starts a run: `{"mode": "pretend" | "confirm", "note": "...", "maxRetriesPerNode": 0, "maxFailedNodes": 0,
     "staged": false, "stagedOnFail": "stop" | "skip_node",
-    "accept": {"vms": ["node/vm"], "roles": ["role"]}}`. `accept`: the admin's OK for running VMs that are no cluster role
-    (they go down with their node's restart) and roles that need one (SQL availability group, unknown type) - kept with
-    the run and audited. 409 with `refusals` when it may not start (another run active, Windows CAU configured, an
+    "accept": {"vms": ["node/vm"], "roles": ["role"], "drivers": ["node"]}}`. `accept`: the admin's OK for running VMs
+    that are no cluster role (they go down with their node's restart), roles that need one (SQL availability group,
+    unknown type) and a node's driver, firmware or unknown-kind updates (a confirmed run only) - kept with the run and
+    audited. 409 with `refusals` when it may not start (another run active, Windows CAU configured, an
     Exchange DAG, a node not Up or in maintenance, an agent too old; confirm: a kill switch on, no maintenance window
     open, ...). Audited (cluster_run.start)."""
     key = _uuid(cluster_id, "Cluster")

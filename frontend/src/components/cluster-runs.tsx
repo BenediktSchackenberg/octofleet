@@ -111,7 +111,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
   const [starting, setStarting] = useState(false);
   const [options, setOptions] = useState<RunOptions>({ maxRetriesPerNode: 0, maxFailedNodes: 0, staged: false, stagedOnFail: "stop" });
   // the admin's OK for VMs that are no cluster role and roles that need one: sent with the start, kept with the run
-  const [accept, setAccept] = useState<RunAccept>({ vms: [], roles: [] });
+  const [accept, setAccept] = useState<RunAccept>({ vms: [], roles: [], drivers: [] });
   const [kill, setKill] = useState<{ global: KillState; cluster: KillState } | null>(null);
   const [killTick, setKillTick] = useState(0);
   const planOpen = planMode !== null;
@@ -305,8 +305,9 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
   // a VM without a role needs the OK only where its node may restart; on a node known not to restart it is information
   const askVms = (plan?.localVms ?? []).filter((v) => v.affected !== false);
   const infoVms = (plan?.localVms ?? []).filter((v) => v.affected === false);
-  const toggle = (list: "vms" | "roles", key: string, on: boolean) =>
-    onAccept({ ...accept, [list]: on ? [...accept[list].filter((k) => k !== key), key] : accept[list].filter((k) => k !== key) });
+  const driverOks = plan?.driverOks ?? [];
+  const toggle = (list: "vms" | "roles" | "drivers", key: string, on: boolean) =>
+    onAccept({ ...accept, [list]: on ? [...(accept[list] ?? []).filter((k) => k !== key), key] : (accept[list] ?? []).filter((k) => k !== key) });
   const number = (key: "maxRetriesPerNode" | "maxFailedNodes", max: number) => (
     <label className="flex items-center gap-2">
       <span className="w-56 text-muted-foreground">{t(`clusterRuns.option.${key}`)}</span>
@@ -376,7 +377,7 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
               </ul>
             </details>
           )}
-          {(askVms.length > 0 || needsOk.length > 0) && (
+          {(askVms.length > 0 || needsOk.length > 0 || driverOks.length > 0) && (
             <div className="space-y-1 text-sm" data-testid="cluster-run-accept">
               <p className="font-medium">{t("clusterRuns.acceptTitle")}</p>
               <p className="text-xs text-muted-foreground">{t("clusterRuns.acceptHint")}</p>
@@ -405,6 +406,17 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
                   </label>
                 );
               }))}
+              {driverOks.map((d) => (
+                // R3-3: drivers, firmware and updates of a kind not known install only with the OK for their node
+                <label key={d.accept} className="flex items-start gap-2" data-testid="cluster-run-driver-ok">
+                  <input type="checkbox" className="mt-1" checked={(accept.drivers ?? []).includes(d.accept)}
+                    onChange={(e) => toggle("drivers", d.accept, e.target.checked)} />
+                  <span>{t("clusterRuns.driverOk", {
+                    node: d.node,
+                    updates: d.updates.map((u) => `${u.kb} (${t(`clusterRuns.driverKind.${u.kind}`)}${u.title ? `: ${u.title}` : ""})`).join(", "),
+                  })}</span>
+                </label>
+              ))}
             </div>
           )}
           {infoVms.length > 0 && (

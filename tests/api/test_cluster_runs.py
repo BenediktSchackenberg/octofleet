@@ -466,7 +466,7 @@ def test_a_vm_without_role_goes_down_with_the_restart_and_needs_an_ok():
     run_id = start(cid, ADMIN, accept=accept).json()["id"]
     d = finish_run(run_id, [n["name"] for n in run(run_id)["plan"]])
     assert d["outcome"] == "would_complete", d["wouldStop"]
-    assert d["settings"]["accept"] == {"vms": [f"{b}/vmlocal"], "roles": []}
+    assert d["settings"]["accept"] == {"vms": [f"{b}/vmlocal"], "roles": [], "drivers": []}
     node_b = next(n for n in d["nodes"] if n["name"] == b)
     drain = next(s for s in node_b["steps"] if s["step"] == "drain")
     assert [c["id"] for c in drain["checks"]][-2:] == ["capacity", "accepted_vms"]

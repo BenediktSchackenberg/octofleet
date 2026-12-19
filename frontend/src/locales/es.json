@@ -7713,6 +7713,7 @@
       "not_touched": "sin tocar"
     },
     "refusal": {
+      "driver_needs_ok": "{node}: una actualización de controlador, firmware o de tipo desconocido solo se instala con su OK para este nodo (Necesita su OK)",
       "mode": "Tipo de ejecución desconocido.",
       "mode_not_available": "Las ejecuciones automáticas aún no están disponibles en esta versión.",
       "setting_off": "Configuración -> Clústeres de conmutación por error está desactivado: los agentes no leen el clúster.",
@@ -7952,6 +7953,12 @@
       "drained": "- en {owner}, que esta ejecución puede vaciar: se va con el vaciado y vuelve con «Devolver los roles».",
       "rebalance": "- en {owner}, que no se toca: el último paso (roles a su primer propietario preferido) lo movería a {first}.",
       "stays": "- en {owner}, que no se toca: ningún paso de esta ejecución lo mueve según el plan (se pregunta igualmente: la comprobación antes de cada vaciado decide de nuevo)."
+    },
+    "driverOk": "Controladores y firmware en {node}: {updates} - solo se instalan con su OK (tras el vaciado, un nodo a la vez, con el reinicio). Si no está en la lista de actualizaciones: se trata como posible controlador.",
+    "driverKind": {
+      "driver": "controlador",
+      "firmware": "firmware",
+      "unknown": "tipo desconocido"
     },
     "accepted": "Aceptado al empezar: {items}",
     "fixedOrderNone": "Orden según la regla: primero el nodo con menos que mover, el propietario del grupo central del clúster (Cluster Group) al final, empates por nombre.",

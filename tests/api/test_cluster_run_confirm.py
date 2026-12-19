@@ -395,6 +395,23 @@ def approved_kb(hostname, category="security", title="2026-12 Cumulative Update"
     return kb
 
 
+def approved_kbs(hostname, specs):
+    """Several approved KBs in ONE scan (a scan replaces the node's update list): specs [(kb or None, category, title)]"""
+    patches = []
+    for kb, category, title in specs:
+        kb = kb or f"KB58{uuid.uuid4().int % 90000 + 10000}"
+        patches.append({"kb_id": kb, "title": f"{title} ({kb})", "category": category,
+                        "severity": "Critical" if category != "driver" else None, "update_id": str(uuid.uuid4())})
+    r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=AGENT, timeout=10, json={
+        "node_id": hostname, "scan": {"status": "succeeded", "source": "wsus"}, "patches": patches})
+    assert r.status_code == 200, r.text
+    for p in patches:
+        r = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": p["kb_id"]}, timeout=10)
+        entry = next(e for e in r.json()["items"] if e["kb_id"] == p["kb_id"])
+        assert requests.patch(f"{API_URL}/api/v1/patches/catalog/{entry['id']}/approve", headers=HEADERS, timeout=10).status_code == 200
+    return [p["kb_id"] for p in patches]
+
+
 def update_job(node_uuid, kbs):
     r = requests.post(f"{API_URL}/api/v1/jobs", headers=HEADERS, timeout=10, json={
         "name": "crun updates", "targetType": "device", "targetId": node_uuid, "commandType": "patch_install",
@@ -435,7 +452,7 @@ def test_installs_only_for_the_node_at_its_install_step_then_restart_and_boot(cl
     cid, first, second, ids = cluster()
     run_id = start(cid, maxRetriesPerNode=1).json()["id"]
     mine, other = install_job(ids[first]), install_job(ids[second])
-    kbs = sorted(approved_kb(first) for _ in range(2))
+    kbs = sorted(approved_kbs(first, [(None, "security", "2026-12 Cumulative Update")] * 2))  # one scan: both stay listed
     updates = update_job(ids[first], kbs)
     # held: the run is at drain - neither node gets its installation (the node's poll hands out the run's check only)
     job = one(first, "cluster_pretend")
@@ -535,8 +552,8 @@ def test_r3_1_an_update_windows_update_did_not_confirm_fails_the_node(cluster, o
 
 def test_r3_1_only_os_cumulative_updates_must_raise_the_build(cluster):
     cid, first, _, ids = cluster()
-    cu = approved_kb(first)
-    dotnet = approved_kb(first, title="2026-12 Cumulative Update for .NET Framework 3.5 and 4.8.1")
+    cu, dotnet = approved_kbs(first, [(None, "security", "2026-12 Cumulative Update"),
+                                      (None, "security", "2026-12 Cumulative Update for .NET Framework 3.5 and 4.8.1")])
     updates = update_job(ids[first], [cu, dotnet])
     run_id = start(cid).json()["id"]
     to_install(run_id, first)
@@ -777,6 +794,48 @@ def test_r3_2_a_node_the_server_does_not_know_is_never_told_no_run():
     assert poll_run_state(f"unknown-{uuid.uuid4().hex[:8]}") == {"active": None, "error": "node not known"}
 
 
+def test_r3_3_drivers_and_firmware_need_the_ok_for_their_node_in_a_confirmed_run(cluster):
+    cid, first, second, ids = cluster()
+    driver, firmware = approved_kbs(first, [(None, "driver", "Contoso - Storage - 1.2.3"), (None, "security", "Contoso Firmware Update 2.1")])
+    update_job(ids[first], [driver, firmware])
+    r = start(cid)
+    assert r.status_code == 409, r.text
+    refused = [x for x in r.json()["refusals"] if x["code"] == "driver_needs_ok"]
+    assert [(x["node"], sorted((u["kb"], u["kind"]) for u in x["updates"])) for x in refused] == \
+        [(first, sorted([(driver, "driver"), (firmware, "firmware")]))], r.text
+    plan = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-plan", headers=HEADERS, params={"mode": "confirm"}, timeout=10).json()
+    assert [(d["node"], d["accept"]) for d in plan["driverOks"]] == [(first, first.lower())]
+    # the OK for another node does not count; the OK for this node starts it - and is kept with the run
+    assert any(x["code"] == "driver_needs_ok" for x in start(cid, accept={"drivers": [second]}).json()["refusals"])
+    r = start(cid, accept={"drivers": [first]})
+    assert r.status_code == 200, r.text
+    settings = run(r.json()["id"])["settings"]
+    assert settings["accept"]["drivers"] == [first.lower()] and sorted(settings["driverOks"][first]) == sorted([driver, firmware])
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{r.json()['id']}/stop", headers=HEADERS, timeout=10)
+
+
+def test_r3_3_a_driver_update_added_after_the_start_stops_the_run_before_anything_installs(cluster):
+    cid, first, _, ids = cluster()
+    cu = approved_kb(first)
+    update_job(ids[first], [cu])
+    run_id = start(cid).json()["id"]
+    _, nic = approved_kbs(first, [(cu, "security", "2026-12 Cumulative Update"), (None, "driver", "Contoso - NIC - 4.5")])
+    late = update_job(ids[first], [nic])  # added after the start: no OK for it
+    for step, how in (("drain", "confirm"), ("maintenance_on", "skip"), ("install", "confirm")):
+        job = one(first, "cluster_pretend")
+        answer(job, preview(job, "skip", "not S2D") if how == "skip" else preview(job))
+        if how == "confirm":
+            assert confirm(run_id, step, 1).status_code == 200
+            if step == "drain":
+                job = one(first, "cluster_step")
+                answer(job, step_result(job))
+    r = run(run_id)
+    assert r["state"] == "failed" and "without the OK given at the start; nothing was installed" in r["reason"], r
+    assert f"{nic} (driver: Contoso - NIC - 4.5" in r["reason"] and cu not in r["reason"]
+    assert not [x for x in r["nodes"][0]["results"] if x["kind"] == "install"]  # nothing was let through
+    assert late
+
+
 def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_updates(cluster):
     cid, _, _, _ = cluster()  # the Windows Update policy not read
     r = start(cid, staged=True)
@@ -789,7 +848,14 @@ def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_up
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_not_an_update"}
     cid, first, _, ids = cluster(autoInstall=False)
     update_job(ids[first], [approved_kb(first, "driver", "Contoso - Storage - 1.2.3")])
-    assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_driver"}
+    # R3-3: never staged - even with the OK for the node's drivers
+    assert {x["code"] for x in start(cid, staged=True, accept={"drivers": [first]}).json()["refusals"]} == {"staged_driver"}
+    cid, first, _, ids = cluster(autoInstall=False)
+    unknown = approved_kb(first)
+    approved_kb(first)  # the next scan no longer lists it: its kind is not known any more
+    update_job(ids[first], [unknown])
+    refused = start(cid, staged=True, accept={"drivers": [first]}).json()["refusals"]
+    assert [(x["code"], x["kb"], x["kind"]) for x in refused] == [("staged_driver", unknown, "unknown")], refused
     cid, first, _, ids = cluster(autoInstall=False)
     update_job(ids[first], [approved_kb(first, title="2026-12 Servicing Stack Update for Windows Server")])
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_driver"}

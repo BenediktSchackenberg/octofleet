@@ -578,11 +578,13 @@ def accept_key(node: str, vm: str) -> str:
 
 
 def clean_accept(value) -> dict:
-    """The acceptances of a start: {"vms": ["node/vm"], "roles": ["role"]} (cut, lower-cased)"""
+    """The acceptances of a start: {"vms": ["node/vm"], "roles": ["role"], "drivers": ["node"]} (cut, lower-cased).
+    drivers (R3-3): the nodes whose driver, firmware or unknown-kind updates the admin OKs"""
     value = value if isinstance(value, dict) else {}
     vms = [v.strip().lower()[:300] for v in (value.get("vms") or []) if isinstance(v, str) and "/" in v][:500]
     roles = [r.strip().lower()[:256] for r in (value.get("roles") or []) if isinstance(r, str) and r.strip()][:500]
-    return {"vms": sorted(set(vms)), "roles": sorted(set(roles))}
+    drivers = [short(d.strip())[:256] for d in (value.get("drivers") or []) if isinstance(d, str) and d.strip()][:500]
+    return {"vms": sorted(set(vms)), "roles": sorted(set(roles)), "drivers": sorted(set(drivers))}
 
 
 NOT_RESTARTED = "not affected: the node is not restarted (nothing to install, no restart pending)"
@@ -1097,12 +1099,27 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
                                 **({"t": {"value": fit["t"]["value"]}} if (fit.get("t") or {}).get("value") else {})})
     if mode in AVAILABLE_MODES and mode != "pretend":
         refused.extend(await change_refusals(conn, row["id"], order))
+    # R3-3: drivers and firmware (and updates of a kind not known) only with the admin's OK per node
+    driver_oks = []
+    if mode != "pretend":
+        import cluster_run_steps
+        for node in order:
+            if not node.get("nodeId"):
+                continue
+            found = await cluster_run_steps.ok_updates(conn, node["nodeId"], node.get("updates") or [])
+            if not found:
+                continue
+            driver_oks.append({"node": node["name"], "accept": short(node["name"]), "updates": found})
+            if short(node["name"]) not in accept["drivers"]:
+                refused.append({"code": "driver_needs_ok", "node": node["name"], "updates": found,
+                                "message": f"{node['name']}: {cluster_run_steps.ok_update_text(found)} - a driver, firmware or "
+                                           "unknown-kind update installs only with your OK for this node"})
     nodes_part = parts.get("nodes") if isinstance(parts.get("nodes"), dict) else {}
     return {"clusterId": str(row["id"]), "cluster": row["name"], "s2d": row["s2d"], "mode": mode, "order": order,
             "refusals": refused, "canStart": not refused, "activeRun": active, "related": related, "capacity": fits,
             # the capacity column where VMs may run (Hyper-V on a node, a VM role, or not known); else the role types
             "hyperV": hyper_v is not False, "hyperVState": {True: "yes", False: "no"}.get(hyper_v, "unknown"), "roleTypes": role_types(parts), "localVms": local_vms(parts, members, touches),
-            "roleOks": role_fates(parts, members, touches), "accept": accept,
+            "roleOks": role_fates(parts, members, touches), "accept": accept, "driverOks": driver_oks,
             "fixedOrder": fixed or None,
             "nothingToDo": bool(order) and all(n["touch"] == "untouched" for n in order),
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),
@@ -1246,6 +1263,8 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
             settings["stagedWindows"] = await cluster_run_steps.staged_windows(conn, order)
     # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
     settings["accept"] = plan["accept"]
+    # R3-3: exactly the driver, firmware and unknown-kind updates OK'd per node (one added later stops the install)
+    settings["driverOks"] = {o["node"]: [u["kb"] for u in o["updates"]] for o in plan.get("driverOks") or []}
     settings["related"] = [{k: r.get(k) for k in ("relation", "clusterId", "name", "nodes", "note", "moving", "staying", "hosts")
                             if k in r} for r in plan["related"]]
     settings["hyperV"] = plan["hyperVState"]
@@ -2012,9 +2031,10 @@ def as_text(run: dict) -> str:
                  "install": _count(len(n.get("updates") or []), "update", "updates") + " to install"}.get(n.get("touch"))
         lines.append(f"  {n['position']}. {n['name']} - {n['reason']}" + (f" - {touch}" if touch else ""))
     accepted = ((run.get("settings") or {}).get("accept") or {})
-    if accepted.get("vms") or accepted.get("roles"):
+    if accepted.get("vms") or accepted.get("roles") or accepted.get("drivers"):
         lines.append("Accepted at the start: " + ", ".join([f"VM {v}" for v in accepted.get("vms") or []]
-                                                           + [f"role {r}" for r in accepted.get("roles") or []]))
+                                                           + [f"role {r}" for r in accepted.get("roles") or []]
+                                                           + [f"drivers and firmware on {d}" for d in accepted.get("drivers") or []]))
     related = (run.get("settings") or {}).get("related") or []
     if related:
         lines += ["", "Related clusters:"] + [f"  {r.get('note') or related_note(r)}" for r in related if isinstance(r, dict)]

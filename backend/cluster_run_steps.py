@@ -711,6 +711,14 @@ SELECT ji.id FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
 async def start_install(conn, run) -> None:
     node = await _node(run)
     ids = [r["id"] for r in await conn.fetch(INSTALL_PENDING_SQL, str(node["nodeId"]), list(cluster_window.INSTALL_TYPES))]
+    # R3-3: a driver, firmware or unknown-kind update the admin did not OK for this node at the start (added since):
+    # nothing is let through, the run stops (the node is drained: the manual commands say how to go on)
+    oked = {k.upper() for k in ((cr._json(run["settings"]) or {}).get("driverOks") or {}).get(node["name"]) or []}
+    unoked = [u for u in await ok_updates(conn, node["nodeId"], []) if u["kb"] not in oked] if ids else []
+    if unoked:
+        await stop(conn, run, f"{node['name']}: {ok_update_text(unoked)} - a driver, firmware or unknown-kind update "
+                   "without the OK given at the start; nothing was installed", detail=await last_manual(conn, run))
+        return
     if not ids:
         await _nothing_installed(conn, run, node)
         await record_skip(conn, run, node, "no installation waits for this node")
@@ -912,9 +920,62 @@ STAGED_WAITING_SQL = """
 SELECT j.command_type, j.name, j.command_data FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
  WHERE ji.node_id = $1::text AND ji.status IN ('pending', 'queued', 'running') AND j.command_type = ANY($2::text[])
 """
-STAGED_KINDS_SQL = """
-SELECT kb_id, title, category FROM node_available_updates WHERE node_id = $1::uuid AND kb_id = ANY($2::text[])
+UPDATE_KINDS_SQL = """
+SELECT UPPER(kb_id) AS kb, title, category FROM node_available_updates WHERE node_id = $1::uuid AND UPPER(kb_id) = ANY($2::text[])
 """
+# R3-3 (decided 2026-12-19): drivers and firmware only in a confirmed run, with the admin's OK per node; never staged or
+# automatic. An update whose kind is not known (not on the node's update list) is treated the same: it may be one.
+NEEDS_OK_KINDS = ("driver", "firmware", "unknown")
+
+
+def update_kind(rows) -> Optional[str]:
+    """What kind of update a KB is, from its rows on the node's update list: driver (category), firmware (title),
+    servicing_stack (title), unknown (no row), None (an ordinary update)"""
+    if not rows:
+        return "unknown"
+    if any((r["category"] or "").lower() == "driver" for r in rows):
+        return "driver"
+    titles = [(r["title"] or "").lower() for r in rows]
+    if any("firmware" in t for t in titles):
+        return "firmware"
+    if any("servicing stack" in t for t in titles):
+        return "servicing_stack"
+    return None
+
+
+async def waiting_kbs(conn, node_id) -> list:
+    """The KB IDs of the node's waiting patch_install jobs (their Microsoft Update part included)"""
+    out = []
+    for row in await conn.fetch(STAGED_WAITING_SQL, str(node_id), ["patch_install"]):
+        out += job_kbs(row["command_data"])
+    return list(dict.fromkeys(out))
+
+
+async def update_kinds(conn, node_id, kbs: list) -> list:
+    """[{kb, title, kind}] for each KB that is not an ordinary update (update_kind), in the order given"""
+    kbs = list(dict.fromkeys(k for k in (norm_kb(v) for v in kbs) if k))
+    if not kbs:
+        return []
+    rows: dict = {}
+    for row in await conn.fetch(UPDATE_KINDS_SQL, str(node_id), kbs):
+        rows.setdefault(row["kb"], []).append(row)
+    out = []
+    for kb in kbs:
+        kind = update_kind(rows.get(kb))
+        if kind is not None:
+            out.append({"kb": kb, "title": next((r["title"] for r in rows.get(kb) or [] if r["title"]), None), "kind": kind})
+    return out
+
+
+async def ok_updates(conn, node_id, approved: list) -> list:
+    """R3-3: the updates of a node that need the admin's OK in a confirmed run (driver, firmware, kind not known): of what
+    the plan would install (`approved`) and of its waiting installations"""
+    found = await update_kinds(conn, node_id, list(approved or []) + await waiting_kbs(conn, node_id))
+    return [u for u in found if u["kind"] in NEEDS_OK_KINDS]
+
+
+def ok_update_text(updates: list) -> str:
+    return ", ".join(f"{u['kb']} ({u['kind'].replace('_', ' ')}{': ' + u['title'][:80] if u.get('title') else ''})" for u in updates[:20])
 
 
 async def staged_refusals(conn, cluster_id, order: list) -> list:
@@ -944,14 +1005,14 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
                 out.append({"code": "staged_not_an_update", "node": node["name"],
                             "message": f"{node['name']}: {row['name'] or row['command_type']} is no Windows update - staged runs install updates only"})
                 continue
-            ids = data.get("kb_ids") if isinstance(data, dict) else None
-            kbs += [k.strip().upper() for k in ids or [] if isinstance(k, str) and k.strip()]
-        for kind in await conn.fetch(STAGED_KINDS_SQL, str(node["nodeId"]), kbs) if kbs else []:
-            title = (kind["title"] or "").lower()
-            if kind["category"] == "driver" or "firmware" in title or "servicing stack" in title:
-                out.append({"code": "staged_driver", "node": node["name"],
-                            "message": f"{node['name']}: {kind['kb_id']} ({kind['title']}) is a driver, firmware or servicing stack "
-                                       "update - only on a drained node: start the run without staged"})
+            kbs += job_kbs(data)
+        # R3-3: a driver, firmware or servicing stack update - or one whose kind is not known - only on a drained node
+        for u in await update_kinds(conn, node["nodeId"], kbs):
+            what = ("an update whose kind is not known (not on the node's update list) - it may be a driver or firmware"
+                    if u["kind"] == "unknown" else f"a {u['kind'].replace('_', ' ')} update")
+            out.append({"code": "staged_driver", "node": node["name"], "kb": u["kb"], "kind": u["kind"],
+                        "message": f"{node['name']}: {u['kb']}{' (' + u['title'] + ')' if u.get('title') else ''} is {what} "
+                                   "- only on a drained node: start the run without staged"})
     return out
 
 
