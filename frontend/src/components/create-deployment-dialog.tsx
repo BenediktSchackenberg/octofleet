@@ -1,7 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
-import { SearchSelect, groupOptions } from "@/components/search-select";
+import { SearchSelect, groupOptions, type SearchOption } from "@/components/search-select";
 import { useI18n } from "@/lib/i18n-context";
 
 
@@ -28,11 +28,13 @@ interface Group {
   color?: string | null;
 }
 
-interface Node {
-  id: string;
-  node_id: string;
-  hostname: string;
-}
+interface PickedNode { id: string; node_id: string; hostname: string | null; os_name: string | null }
+interface PickAnswer { nodes: PickedNode[]; total: number; matched: number }
+
+const nodeOption = (n: PickedNode): SearchOption => ({ id: n.id, label: n.hostname || n.node_id, hint: n.os_name ?? undefined });
+// a node is chosen by search: the server answers 20 matches at a time (/nodes/pick), never the whole fleet
+const PICK_LIMIT = 20;
+const PICK_PAUSE_MS = 250;
 
 interface Props {
   open: boolean;
@@ -57,24 +59,50 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
   const [packageVersions, setPackageVersions] = useState<PackageVersion[]>([]);
   const [groups, setGroups] = useState<Group[] | null>(null); // null while they load
   const groupChoices = useMemo(() => groupOptions(groups ?? []), [groups]);
-  const [nodes, setNodes] = useState<Node[]>([]);
+  // nodes: the matches of the current search and the chosen one (kept when the search changes)
+  const [nodeHits, setNodeHits] = useState<{ options: SearchOption[]; more: number } | null>(null); // null while they load
+  const [chosenNode, setChosenNode] = useState<SearchOption | null>(null);
+  const searchSeq = useRef(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const searchNodes = useCallback((query: string) => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    const seq = ++searchSeq.current;
+    setNodeHits(null);
+    searchTimer.current = setTimeout(() => {
+      apiClient.get<PickAnswer>(`/nodes/pick?limit=${PICK_LIMIT}&q=${encodeURIComponent(query.trim())}`, { showErrorToast: false })
+        .then((res) => {
+          if (seq !== searchSeq.current) return;
+          setNodeHits(res ? { options: res.nodes.map(nodeOption), more: Math.max(0, res.matched - res.nodes.length) } : { options: [], more: 0 });
+        })
+        .catch(() => { if (seq === searchSeq.current) setNodeHits({ options: [], more: 0 }); });
+    }, query ? PICK_PAUSE_MS : 0);
+  }, []);
+  useEffect(() => () => { searchSeq.current++; if (searchTimer.current) clearTimeout(searchTimer.current); }, []);
+  const nodeOptions = chosenNode && !(nodeHits?.options ?? []).some((o) => o.id === chosenNode.id)
+    ? [chosenNode, ...(nodeHits?.options ?? [])] : nodeHits?.options ?? [];
 
   useEffect(() => {
-    if (open) {
-      fetchData();
-    }
-  }, [open]);
-
-  async function fetchData() {
-    const [pvRes, groupRes, nodeRes] = await Promise.all([
+    if (!open) return;
+    let active = true;
+    const initialSeq = searchSeq.current;
+    Promise.all([
       apiClient.get<PackageVersion[]>(`/package-versions`, { showErrorToast: false }),
       apiClient.get<{ groups: Group[] }>(`/groups`, { showErrorToast: false }),
-      apiClient.get<{ nodes: Node[] }>(`/nodes`, { showErrorToast: false }),
-    ]);
-    if (pvRes) setPackageVersions(pvRes);
-    setGroups(groupRes?.groups || []);
-    if (nodeRes) { setNodes(nodeRes.nodes || nodeRes || []); }
-  }
+      // the first nodes by name - not /nodes, which sends the whole fleet with its summaries
+      apiClient.get<PickAnswer>(`/nodes/pick?limit=${PICK_LIMIT}`, { showErrorToast: false }).catch(() => null),
+    ]).then(([pvRes, groupRes, pickRes]) => {
+      if (!active) return;
+      if (pvRes) setPackageVersions(pvRes);
+      setGroups(groupRes?.groups || []);
+      // a search typed meanwhile wins
+      if (searchSeq.current === initialSeq) {
+        setNodeHits(pickRes ? { options: pickRes.nodes.map(nodeOption), more: Math.max(0, pickRes.matched - pickRes.nodes.length) } : { options: [], more: 0 });
+      }
+    });
+    return () => { active = false; };
+  }, [open]);
+
 
   async function handleSubmit() {
     if (!name || !packageVersionId) return;
@@ -118,6 +146,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
     setPackageVersionId("");
     setTargetType("all");
     setTargetId("");
+    setChosenNode(null);
     setMode("required");
     setScheduledStart("");
     setScheduledEnd("");
@@ -173,7 +202,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
 
           <div className="space-y-2">
             <Label>{t("createDeployment.target")}</Label>
-            <Select value={targetType} onValueChange={(v) => { setTargetType(v as any); setTargetId(""); }}>
+            <Select value={targetType} onValueChange={(v) => { setTargetType(v as any); setTargetId(""); setChosenNode(null); }}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
@@ -197,18 +226,10 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
           {targetType === "node" && (
             <div className="space-y-2">
               <Label>{t("createDeployment.node")}</Label>
-              <Select value={targetId} onValueChange={setTargetId}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("createDeployment.selectNode")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {nodes.map((n) => (
-                    <SelectItem key={n.id} value={n.id}>
-                      {n.hostname || n.node_id}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchSelect options={nodeOptions} value={targetId || null} label={t("createDeployment.node")}
+                placeholder={t("searchSelect.placeholderNode")} onQuery={searchNodes} more={nodeHits?.more}
+                emptyText={nodeHits ? undefined : t("common.loading")}
+                onChange={(id) => { setTargetId(id ?? ""); setChosenNode(id ? nodeOptions.find((o) => o.id === id) ?? null : null); if (!id) searchNodes(""); }} />
             </div>
           )}
 

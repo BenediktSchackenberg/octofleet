@@ -4121,7 +4121,6 @@
     "targetNode": "Single node",
     "group": "Group",
     "node": "Node",
-    "selectNode": "Select a node...",
     "mode": "Mode",
     "modeRequired": "Required (installed automatically)",
     "modeAvailable": "Available (self-service)",
@@ -4429,7 +4428,8 @@
     "more": "{count} more - keep typing to narrow the list",
     "change": "Choose another {label}",
     "placeholderGroup": "Search groups",
-    "placeholderGroupOr": "{none} - or search groups"
+    "placeholderGroupOr": "{none} - or search groups",
+    "placeholderNode": "Search by name or node ID"
   },
   "groupDelete": {
     "title": "Delete group \"{name}\"?",

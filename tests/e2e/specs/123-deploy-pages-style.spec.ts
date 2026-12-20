@@ -34,6 +34,7 @@ test.describe('deploy pages in the style guide', () => {
   let groupId: string;
   let assignmentId: string | undefined;
   let groupDeploymentId: string | undefined;
+  let nodeDeploymentId: string | undefined;
   const host = `e2e-deploy-style-${tag}`;
   const pkgName = `E2E style package ${tag}`;
   const fileName = `e2e-style-${tag}.txt`;
@@ -64,6 +65,7 @@ test.describe('deploy pages in the style guide', () => {
     const headers = await getAuthHeaders();
     if (deployment) await request.delete(`${API_URL}/api/v1/deployments/${deployment.id}`, { headers });
     if (groupDeploymentId) await request.delete(`${API_URL}/api/v1/deployments/${groupDeploymentId}`, { headers });
+    if (nodeDeploymentId) await request.delete(`${API_URL}/api/v1/deployments/${nodeDeploymentId}`, { headers });
     if (pkg) await request.delete(`${API_URL}/api/v1/packages/${pkg.id}`, { headers });
     if (fileId) await request.delete(`${API_URL}/api/v1/repo/files/${fileId}`, { headers });
     if (assignmentId) await request.delete(`${API_URL}/api/v1/mssql/assignments/${assignmentId}`, { headers });
@@ -179,6 +181,35 @@ test.describe('deploy pages in the style guide', () => {
     expect(created.target_type).toBe('group');
     expect(created.target_id).toBe(groupId);
     groupDeploymentId = created.id;
+  });
+
+  test('new deployment: a single node is found by search, not loaded with the whole fleet', async ({ page, request }) => {
+    // the dialog asks /nodes/pick (20 by name, then what is typed) - never /nodes, the whole fleet with its summaries
+    await page.goto('/deployments', { waitUntil: 'domcontentloaded' });
+    const fleetLoads: string[] = [];
+    page.on('request', (r) => { if (/\/api\/v1\/nodes(\?|$)/.test(r.url())) fleetLoads.push(r.url()); });
+    await page.getByRole('button', { name: 'New deployment' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('combobox').nth(1).click();
+    await page.getByRole('option', { name: 'Single node', exact: true }).click();
+    const picker = dialog.getByPlaceholder('Search by name or node ID');
+    // part of the hostname is enough; the server filters
+    await picker.fill(`deploy-style-${tag}`);
+    await expect(dialog.getByRole('option', { name: new RegExp(host) })).toBeVisible();
+    await dialog.getByRole('option', { name: new RegExp(host) }).click();
+    await expect(dialog).toContainText(host);
+    await dialog.getByRole('textbox', { name: 'Name' }).fill(`E2E node deployment ${tag}`);
+    await dialog.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: new RegExp(`E2E style package ${tag}`) }).click();
+    await dialog.getByRole('button', { name: 'Create deployment' }).click();
+    await expect(dialog).toHaveCount(0);
+    const deployments = await json(request, 'get', '/deployments');
+    const created = deployments.find((d: { name: string }) => d.name === `E2E node deployment ${tag}`);
+    expect(created).toBeTruthy();
+    expect(created.target_type).toBe('node');
+    expect(created.target_id).toBe(nodeId);
+    nodeDeploymentId = created.id;
+    expect(fleetLoads).toEqual([]);
   });
 
   test('SQL Server: back link, header, profile tabs with counts, the profile form', async ({ page }) => {

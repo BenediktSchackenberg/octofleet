@@ -4121,7 +4121,6 @@
     "targetNode": "Un solo nodo",
     "group": "Grupo",
     "node": "Nodo",
-    "selectNode": "Seleccione un nodo...",
     "mode": "Modo",
     "modeRequired": "Obligatorio (instalación automática)",
     "modeAvailable": "Disponible (autoservicio)",
@@ -4429,7 +4428,8 @@
     "more": "{count} más - siga escribiendo para acotar la lista",
     "change": "Elegir otro {label}",
     "placeholderGroup": "Buscar grupos",
-    "placeholderGroupOr": "{none} - o buscar grupos"
+    "placeholderGroupOr": "{none} - o buscar grupos",
+    "placeholderNode": "Buscar por nombre o ID de nodo"
   },
   "groupDelete": {
     "title": "¿Eliminar el grupo \"{name}\"?",
