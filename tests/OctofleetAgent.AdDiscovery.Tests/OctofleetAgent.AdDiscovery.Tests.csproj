@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain net10.0: AD discovery's logic and its LDAP code (System.DirectoryServices.Protocols) build and run on
+         Linux too; the Samba AD integration test (tests/samba-ad-agent) runs the same LDAP code against a real directory. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Compile only AD discovery's scan code: never start the service. -->
+    <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/AdDiscoveryContracts.cs" Link="AdDiscoveryContracts.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/AdScanPlan.cs" Link="AdScanPlan.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/AdErrors.cs" Link="AdErrors.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/LdapAdDirectory.cs" Link="LdapAdDirectory.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/AdScanRunner.cs" Link="AdScanRunner.cs" />
+    <None Include="doc-tables/*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
