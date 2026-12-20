@@ -2,7 +2,7 @@
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import CuManagement from './CuManagement';
 import { Database, Plus, RefreshCw, Settings2, Users } from 'lucide-react';
@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { useI18n } from "@/lib/i18n-context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 
 
 
@@ -75,7 +76,9 @@ interface MssqlInstance {
 interface Group {
   id: string;
   name: string;
-  memberCount?: number;
+  parent_id: string | null;
+  color?: string | null;
+  member_count?: number;
 }
 
 type TabType = 'configs' | 'assignments' | 'instances' | 'updates';
@@ -89,6 +92,7 @@ export default function SqlPage() {
   const [assignments, setAssignments] = useState<MssqlAssignment[]>([]);
   const [instances, setInstances] = useState<MssqlInstance[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups, (g) => g.member_count === undefined ? undefined : t("sqlPage.membersCount", { count: g.member_count })), [groups, t]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
@@ -822,19 +826,10 @@ export default function SqlPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">{tx("group2")}</label>
-                  <select
-                    value={assignForm.groupId}
-                    onChange={(e) => setAssignForm({...assignForm, groupId: e.target.value})}
-                    className="w-full border rounded-md px-3 py-2"
-                  >
-                    <option value="">{tx("selectAGroup")}</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} {g.memberCount !== undefined ? `(${tx('membersCount', { count: g.memberCount })})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="block text-sm font-medium text-foreground mb-1">{tx("group2")}</span>
+                  <SearchSelect options={groupChoices} value={assignForm.groupId || null}
+                    onChange={(id) => setAssignForm({...assignForm, groupId: id ?? ""})}
+                    label={tx("group")} placeholder={t("searchSelect.placeholderGroup")} />
                 </div>
 
                 <div>

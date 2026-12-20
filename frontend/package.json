@@ -11,6 +11,7 @@
     "check:routes": "node scripts/check-route-labels.mjs",
     "check:docs-links": "node scripts/check-docs-links.mjs",
     "check:clipboard": "node scripts/check-clipboard.mjs",
+    "check:group-pickers": "node scripts/check-group-pickers.mjs",
     "test": "playwright test",
     "test:regressions": "playwright test --config playwright.regression.config.ts",
     "test:ui": "playwright test --ui",

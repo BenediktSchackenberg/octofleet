@@ -163,9 +163,10 @@ test.describe('deploy pages in the style guide', () => {
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('combobox').nth(1).click();
     await page.getByRole('option', { name: 'Group', exact: true }).click();
-    await dialog.getByRole('combobox').nth(2).click();
-    await expect(page.getByRole('option', { name: `E2E style group ${tag}` })).toBeVisible();
-    await page.getByRole('option', { name: `E2E style group ${tag}` }).click();
+    // the group is a search picker (hundreds of groups): type to narrow, then choose
+    await dialog.getByPlaceholder('Search groups').fill(`E2E style group ${tag}`);
+    await expect(dialog.getByRole('option', { name: `E2E style group ${tag}` })).toBeVisible();
+    await dialog.getByRole('option', { name: `E2E style group ${tag}` }).click();
     await expect(dialog).toContainText(`E2E style group ${tag}`);
     await dialog.getByRole('textbox', { name: 'Name' }).fill(`E2E group deployment ${tag}`);
     await dialog.getByRole('combobox').first().click();
@@ -208,8 +209,9 @@ test.describe('deploy pages in the style guide', () => {
     const form = page.getByTestId('mssql-assignment-form');
     await form.getByRole('combobox', { name: 'Profile' }).click();
     await page.getByRole('option', { name: new RegExp(`E2E style profile ${tag}`) }).click();
-    await form.getByRole('combobox', { name: 'Group' }).click();
-    await page.getByRole('option', { name: new RegExp(`E2E style group ${tag}`) }).click();
+    await form.getByRole('combobox', { name: 'Group' }).fill(`E2E style group ${tag}`);
+    // the option carries the group's server count as its hint
+    await form.getByRole('option', { name: new RegExp(`E2E style group ${tag}.*servers?`) }).click();
     const password = `E2E-only-${tag}!`;
     await form.locator('input[type="password"]').fill(password);
     await form.getByRole('button', { name: 'Assign' }).click();

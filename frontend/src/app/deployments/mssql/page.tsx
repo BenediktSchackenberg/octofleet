@@ -1,7 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { useTabParam } from "@/hooks/useTabParam";
 import { ArrowLeft, Database, Server, Play, Loader2, RefreshCw, Plus, Link2, Trash2, Layers } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
@@ -43,6 +44,8 @@ interface MssqlConfig {
 interface Group {
   id: string;
   name: string;
+  parent_id: string | null;
+  color?: string | null;
   member_count: number;
 }
 
@@ -99,6 +102,7 @@ export default function MssqlAssignmentsPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [configs, setConfigs] = useState<MssqlConfig[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups, (g) => t("mssqlDeployments.servers", { count: g.member_count ?? 0 })), [groups, t]);
   const [editions, setEditions] = useState<Edition[]>([]);
   const [loading, setLoading] = useState(true);
   const [reconciling, setReconciling] = useState<string | null>(null);
@@ -284,16 +288,10 @@ export default function MssqlAssignmentsPage() {
                     </Select>
                   </FormField>
                   <FormField label={t("mssqlDeployments.group")} help={t("mssqlDeployments.help.group")} className="w-72">
-                    <Select value={newAssignment.groupId} onValueChange={v => setNewAssignment({...newAssignment, groupId: v})}>
-                      <SelectTrigger className="w-full" aria-label={t("mssqlDeployments.group")}><SelectValue placeholder={t("mssqlDeployments.selectGroup")} /></SelectTrigger>
-                      <SelectContent>
-                        {groups.map(g => (
-                          <SelectItem key={g.id} value={g.id}>
-                            {g.name} ({t("mssqlDeployments.servers", { count: g.member_count })})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <SearchSelect options={groupChoices} value={newAssignment.groupId || null}
+                      onChange={id => setNewAssignment({...newAssignment, groupId: id ?? ""})}
+                      label={t("mssqlDeployments.group")} placeholder={t("searchSelect.placeholderGroup")}
+                      emptyText={loading ? t("common.loading") : undefined} />
                   </FormField>
                   <FormField label={t("mssqlDeployments.saPassword")} htmlFor="mssql-sa-password" help={t("mssqlDeployments.help.saPassword")} className="w-64">
                     <Input

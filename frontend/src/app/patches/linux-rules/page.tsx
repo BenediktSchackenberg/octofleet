@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Info, Loader2, Scale } from "lucide-react";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { FactGroup } from "@/components/ui/facts";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
@@ -41,7 +42,7 @@ export interface LinuxRule {
 interface Totals { nodes: number; approved: number; waiting: number; excluded: number; evaluating: number }
 interface Release { release: string; package_manager: string | null; security_data: boolean; nodes: number }
 interface Ring { id: string; name: string; delay_hours: number | null; node_group_id: string | null; paused?: boolean }
-interface Group { id: string; name: string }
+interface Group { id: string; name: string; parent_id: string | null; color?: string | null }
 interface Preview { nodes: number; approved: number; waiting: number; excluded: number; nodes_without_security_data: number }
 
 /** The editor's fields; patterns are edited as text (comma or space separated) */
@@ -106,6 +107,7 @@ export default function LinuxRulesPage() {
   const [releases, setReleases] = useState<Release[]>([]);
   const [rings, setRings] = useState<Ring[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups), [groups]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>();
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft } | null>(null);
@@ -424,13 +426,12 @@ export default function LinuxRulesPage() {
                   ))}
                   <p className="text-xs text-muted-foreground">{t("linuxRules.form.ringsHint")}</p>
                 </div>
-                <label className="block space-y-1">
+                <div className="space-y-1">
                   <span>{t("linuxRules.form.group")}</span>
-                  <select className={field} value={d.group_id} onChange={(e) => set({ group_id: e.target.value })}>
-                    <option value="">{t("linuxRules.form.noGroup")}</option>
-                    {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                  </select>
-                </label>
+                  <SearchSelect options={groupChoices} value={d.group_id || null} onChange={(id) => set({ group_id: id ?? "" })}
+                    label={t("linuxRules.form.group")} placeholder={t("searchSelect.placeholderGroupOr", { none: t("linuxRules.form.noGroup") })}
+                    emptyText={loading ? t("common.loading") : undefined} />
+                </div>
                 <label className="block space-y-1">
                   <span>{t("linuxRules.form.releases")}</span>
                   <input className={field} value={d.releases} placeholder={t("linuxRules.form.releasesPlaceholder")}

@@ -1,7 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { useI18n } from "@/lib/i18n-context";
 
 
@@ -23,6 +24,8 @@ interface PackageVersion {
 interface Group {
   id: string;
   name: string;
+  parent_id: string | null;
+  color?: string | null;
 }
 
 interface Node {
@@ -52,7 +55,8 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
   const [rolloutConfig, setRolloutConfig] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(false);
   const [packageVersions, setPackageVersions] = useState<PackageVersion[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
+  const [groups, setGroups] = useState<Group[] | null>(null); // null while they load
+  const groupChoices = useMemo(() => groupOptions(groups ?? []), [groups]);
   const [nodes, setNodes] = useState<Node[]>([]);
 
   useEffect(() => {
@@ -184,18 +188,9 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
           {targetType === "group" && (
             <div className="space-y-2">
               <Label>{t("createDeployment.group")}</Label>
-              <Select value={targetId} onValueChange={setTargetId}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("createDeployment.selectGroup")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {groups.map((g) => (
-                    <SelectItem key={g.id} value={g.id}>
-                      {g.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchSelect options={groupChoices} value={targetId || null} onChange={(id) => setTargetId(id ?? "")}
+                label={t("createDeployment.group")} placeholder={t("searchSelect.placeholderGroup")}
+                emptyText={groups ? undefined : t("common.loading")} />
             </div>
           )}
 

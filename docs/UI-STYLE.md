@@ -32,6 +32,7 @@ Borrowed, on purpose:
 | `OsIcon` (`ui/os-icon.tsx`) | The OS mark: the Windows logo in the text colour, the Linux penguin. |
 | `FormField` (`ui/form-field.tsx`) | A form field: the label above it, the field as wide as its value (a port short, a URL long), help as one muted line below; the main action as the primary button, *Cancel* as outline. Example: the SQL Server profile and assignment forms (`/deployments/mssql`). |
 | `CopyButton`, `useCopy` (`ui/copy-button.tsx`) | Every *Copy*. It says *Copied* for a moment; when the browser refuses, it says "Copy failed - select the text and press Ctrl+C" and selects the text in its box. It copies with `copyText` (`lib/clipboard.ts`): Octofleet is often opened over plain HTTP, where `navigator.clipboard` does not exist, so `copyText` falls back to `execCommand("copy")`. `npm run check:clipboard` (in the lint workflow) fails on `navigator.clipboard` anywhere else. |
+| `SearchSelect` + `groupOptions` (`search-select.tsx`) | Every choice of a group (and of a node or tag in long lists): type to narrow, the group's path as label (*Office › Field staff*), never a plain `<select>` - a fleet has hundreds of groups. An optional group says what empty means in its placeholder (*No group - or search groups*). `npm run check:group-pickers` fails on a dropdown that lists groups. |
 
 Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
 

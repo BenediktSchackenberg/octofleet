@@ -3294,7 +3294,6 @@
       "group": "Group"
     },
     "chooseNode": "Search a node…",
-    "chooseGroup": "Choose a group…",
     "alreadyAssigned": "This target already has this profile.",
     "assign": "Assign",
     "profilesTitle": "Profiles ({count})",
@@ -4058,7 +4057,6 @@
     "profile": "Profile",
     "selectProfile": "Select a profile",
     "group": "Group",
-    "selectGroup": "Select a group",
     "servers": "{count} servers",
     "saPassword": "SA password",
     "saPasswordPlaceholder": "Strong password",
@@ -4122,7 +4120,6 @@
     "targetGroup": "Group",
     "targetNode": "Single node",
     "group": "Group",
-    "selectGroup": "Select a group...",
     "node": "Node",
     "selectNode": "Select a node...",
     "mode": "Mode",
@@ -4431,7 +4428,8 @@
     "none": "Nothing found",
     "more": "{count} more - keep typing to narrow the list",
     "change": "Choose another {label}",
-    "placeholderGroup": "Search groups"
+    "placeholderGroup": "Search groups",
+    "placeholderGroupOr": "{none} - or search groups"
   },
   "groupDelete": {
     "title": "Delete group \"{name}\"?",
@@ -6065,7 +6063,6 @@
     "configuration": "Configuration *",
     "selectAConfig": "Choose a configuration…",
     "group2": "Group *",
-    "selectAGroup": "Choose a group…",
     "saPassword": "SA password *",
     "passwordForTheSqlServerSa": "Password for the SQL Server SA account",
     "delete": "Delete",
@@ -7416,7 +7413,6 @@
       "fields": "Own settings",
       "changed": "Changed",
       "pick": "Group",
-      "pickNone": "Choose a group...",
       "editing": "Group {name}"
     },
     "graceNone": "none",

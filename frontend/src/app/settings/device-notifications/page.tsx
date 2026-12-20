@@ -1,17 +1,17 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { BellRing, Users } from "lucide-react";
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
-import { SELECT_FIELD } from "@/components/ui/form-field";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { DeviceNotificationSettings, GroupOverrideList, type GroupOverride } from "@/components/device-notification-settings";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 
-interface GroupRow { id: string; name: string }
+interface GroupRow { id: string; name: string; parent_id: string | null; color?: string | null }
 
 /**
  * Admin -> Settings -> Device notifications: what the agent shows the signed-on user (the restart notice,
@@ -28,7 +28,8 @@ export default function DeviceNotificationsPage() {
   const params = useSearchParams();
   const selected = params.get("group");
   const [overrides, setOverrides] = useState<GroupOverride[]>([]);
-  const [groups, setGroups] = useState<GroupRow[]>([]);
+  const [groups, setGroups] = useState<GroupRow[] | null>(null); // null while they load
+  const groupChoices = useMemo(() => groupOptions(groups ?? []), [groups]);
 
   const loadOverrides = useCallback(() => {
     apiClient.request<{ groups: GroupOverride[] }>("/settings/device-notifications/groups", { showErrorToast: false })
@@ -38,9 +39,7 @@ export default function DeviceNotificationsPage() {
   useEffect(() => {
     if (!token) return;
     loadOverrides();
-    apiClient.get<{ groups: GroupRow[] }>("/groups", { showErrorToast: false }).then((g) => {
-      if (g?.groups) setGroups([...g.groups].sort((a, b) => a.name.localeCompare(b.name)));
-    });
+    apiClient.get<{ groups: GroupRow[] }>("/groups", { showErrorToast: false }).then((g) => setGroups(g?.groups ?? []));
   }, [token, loadOverrides]);
 
   function select(id: string) {
@@ -49,7 +48,7 @@ export default function DeviceNotificationsPage() {
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
   }
 
-  const selectedName = groups.find((g) => g.id === selected)?.name ?? overrides.find((g) => g.id === selected)?.name;
+  const selectedName = groupChoices.find((g) => g.id === selected)?.label ?? overrides.find((g) => g.id === selected)?.name;
   return (
     <div className="p-6 space-y-14">
       <div>
@@ -65,14 +64,14 @@ export default function DeviceNotificationsPage() {
         <div className="space-y-4 text-sm">
           <p className="text-muted-foreground">{t("deviceNotifications.groups.hint")}</p>
           <GroupOverrideList groups={overrides} selected={selected} onSelect={select} />
-          <label className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{t("deviceNotifications.groups.pick")}</span>
-            <select className={SELECT_FIELD} value={selected ?? ""} onChange={(e) => select(e.target.value)}
-              aria-label={t("deviceNotifications.groups.pick")}>
-              <option value="">{t("deviceNotifications.groups.pickNone")}</option>
-              {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
-          </label>
+            <div className="w-80 max-w-full">
+              <SearchSelect options={groupChoices} value={selected} onChange={(id) => select(id ?? "")}
+                label={t("deviceNotifications.groups.pick")} placeholder={t("searchSelect.placeholderGroup")}
+                emptyText={groups ? undefined : t("common.loading")} />
+            </div>
+          </div>
           {selected && (
             <div className="mt-10 space-y-3">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">

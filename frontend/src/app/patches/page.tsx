@@ -1,7 +1,7 @@
 'use client';
 
 import { useTabParam } from "@/hooks/useTabParam";
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { isKblessKey } from "@/lib/update-tables";
@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PatchCatalogBulkBar, type BulkSelection } from "@/components/patch-catalog-bulk";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -86,7 +87,9 @@ export default function PatchesPage() {
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [rings, setRings] = useState<Ring[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
-  const [groups, setGroups] = useState<{id:string;name:string}[]>([]);
+  type GroupRow = { id: string; name: string; parent_id: string | null; color?: string | null };
+  const [groups, setGroups] = useState<GroupRow[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups), [groups]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [severityFilter, setSeverityFilter] = useState('');
@@ -123,7 +126,7 @@ export default function PatchesPage() {
         apiClient.get<{ items: PatchItem[]; total: number }>(`/patches/catalog?${params}`, { showErrorToast: false }).catch(() => null),
         apiClient.get<Ring[]>(`/patches/rings`, { showErrorToast: false }).catch(() => null),
         apiClient.get<Deployment[]>(`/patches/deployments?limit=50`, { showErrorToast: false }).catch(() => null),
-        apiClient.get<{ groups: Array<{ id: string; name: string }> }>(`/groups`, { showErrorToast: false }).catch(() => null),
+        apiClient.get<{ groups: GroupRow[] }>(`/groups`, { showErrorToast: false }).catch(() => null),
       ]);
       if (compRes) setCompliance(compRes);
       if (catRes) { setPatches(catRes.items || []); setTotal(catRes.total ?? (catRes.items || []).length); }
@@ -546,11 +549,10 @@ export default function PatchesPage() {
               <Input value={ringForm.description} onChange={e => setRingForm({ ...ringForm, description: e.target.value })} /></label>
             <label className="block space-y-1 text-sm"><span>{t("patchesPage.rings.delay")}</span>
               <Input type="number" min={0} value={ringForm.delay_hours} onChange={e => setRingForm({ ...ringForm, delay_hours: parseInt(e.target.value) || 0 })} /></label>
-            <label className="block space-y-1 text-sm"><span>{t("patchesPage.rings.group")}</span>
-              <select className={`${select} w-full`} value={ringForm.group_id} onChange={e => setRingForm({ ...ringForm, group_id: e.target.value })}>
-                <option value="">{t("patchesPage.rings.noGroup")}</option>
-                {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select></label>
+            <div className="space-y-1 text-sm"><span>{t("patchesPage.rings.group")}</span>
+              <SearchSelect options={groupChoices} value={ringForm.group_id || null} onChange={id => setRingForm({ ...ringForm, group_id: id ?? "" })}
+                label={t("patchesPage.rings.group")} placeholder={t("searchSelect.placeholderGroupOr", { none: t("patchesPage.rings.noGroup") })}
+                emptyText={loading ? t("common.loading") : undefined} /></div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowRingForm(false)}>{t("common.cancel")}</Button>
