@@ -21,6 +21,7 @@ import discovery_evidence
 import discovery_fingerprint
 import discovery_junk
 import discovery_misses
+import discovery_source_entries
 import discovery_status
 import discovery_trust
 import push_keys
@@ -225,6 +226,17 @@ async def ensure_schema(pool):
         # the AD attributes the last full scan read (AD_ATTRIBUTES_VERSION): a source scanned with fewer gets a full
         # scan next (scan_source) - a delta scan returns changed objects only, so older rows would keep lacking them
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS attributes_version integer NOT NULL DEFAULT 0")
+        # Every AD source that saw an entry (deleting a source removes only what no other source or method found).
+        # Added once, filled from source_id then; written by both AD modes since.
+        await conn.execute("""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                                  AND table_name = 'discovery_hosts' AND column_name = 'source_ids') THEN
+                    ALTER TABLE discovery_hosts ADD COLUMN source_ids uuid[];
+                    UPDATE discovery_hosts SET source_ids = ARRAY[source_id] WHERE source_id IS NOT NULL;
+                END IF;
+            END $$
+        """)
         await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS ad_object_guid text")
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
         # certificates LDAPS trusts besides the image's public CAs: the internal CA the DCs' certificates chain
@@ -758,15 +770,29 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
             "sample": [{"hostname": r["hostname"], "fqdn": r["fqdn"]} for r in records[:10]]}
 
 
+@router.get("/discovery/sources/{source_id}/delete-impact")
+async def source_delete_impact(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                               _user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """For the confirmation: how many discovered entries deleting the source removes, and how many stay."""
+    async with db.acquire() as conn:
+        if not await conn.fetchval("SELECT 1 FROM discovery_sources WHERE id = $1", source_id):
+            raise HTTPException(404, "Source not found")
+        return await discovery_source_entries.delete_impact(conn, source_id)
+
+
 @router.delete("/discovery/sources/{source_id}")
 async def delete_source(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
                         user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
+    """Deletes the source and the entries only it found; entries another source or method also found stay."""
     async with db.acquire() as conn, conn.transaction():
-        result = await conn.execute("DELETE FROM discovery_sources WHERE id = $1", source_id)
-        if result == "DELETE 0":
+        mode = await conn.fetchval("SELECT mode FROM discovery_sources WHERE id = $1 FOR UPDATE", source_id)
+        if mode is None:
             raise HTTPException(404, "Source not found")
-        await log_audit(conn, user.id, "discovery_source.delete", "discovery_source", str(source_id))
-    return {"status": "deleted"}
+        counts = await discovery_source_entries.remove_source_entries(conn, source_id)
+        await conn.execute("DELETE FROM discovery_sources WHERE id = $1", source_id)
+        await log_audit(conn, user.id, "discovery_source.delete", "discovery_source", str(source_id),
+                        {"mode": mode, **counts})
+    return {"status": "deleted", **counts}
 
 
 class SourceUpdate(BaseModel):
@@ -1078,15 +1104,18 @@ async def save_ad_records(conn, source_id: UUID, records: list[dict]) -> int:
     added = await conn.fetchval("""
         WITH saved AS (
         INSERT INTO discovery_hosts
-            (identity_key, source, source_id, object_guid, hostname, fqdn, os_name, ou, last_logon, pwd_last_set,
-             disabled, details)
-        SELECT 'ad:' || r.guid, 'ad', $1, r.guid, r.hostname, r.fqdn, r.os, r.ou, r.last_logon, r.pwd_last_set,
-               r.disabled, r.details::jsonb
+            (identity_key, source, source_id, source_ids, object_guid, hostname, fqdn, os_name, ou, last_logon,
+             pwd_last_set, disabled, details)
+        SELECT 'ad:' || r.guid, 'ad', $1, ARRAY[$1]::uuid[], r.guid, r.hostname, r.fqdn, r.os, r.ou, r.last_logon,
+               r.pwd_last_set, r.disabled, r.details::jsonb
           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::timestamptz[],
                       $9::text[], $10::boolean[]) AS r(guid, hostname, fqdn, os, ou, last_logon, pwd_last_set, details,
                                                        disabled)
         ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
             source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
+            -- every AD source that saw the entry (deleting a source removes only what no other source found)
+            source_ids = CASE WHEN EXCLUDED.source_id = ANY(discovery_hosts.source_ids) THEN discovery_hosts.source_ids
+                              ELSE array_append(COALESCE(discovery_hosts.source_ids, '{}'), EXCLUDED.source_id) END,
             fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
             last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set, disabled = EXCLUDED.disabled,
             -- what the scan reads replaces its own keys; what other steps added (the DNS lookup) stays

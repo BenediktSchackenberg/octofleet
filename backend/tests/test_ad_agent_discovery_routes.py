@@ -1,6 +1,7 @@
 """Who may call the agent-mode AD discovery routes (ad_agent_discovery.py): creating or editing an agent source and
 searching discovery nodes need a user with settings:write (the discovery manage permission, as for LDAPS sources);
-the shared agent key never; the agent routes (policy, batches, failure) need inventory:write, which the agent key
+the shared agent key never; a preview, its result and the delete impact the same; the agent routes (policy, batches,
+failure, preview result) need inventory:write, which the agent key
 has and a viewer has not."""
 import unittest
 from uuid import uuid4
@@ -17,11 +18,16 @@ ADMIN_ROUTES = (
     ("PATCH", f"/api/v1/discovery/agent-sources/{ID}", "settings:write"),
     ("GET", "/api/v1/discovery/agent-nodes?q=ws", "settings:write"),
     ("GET", "/api/v1/discovery/agent-sources", "nodes:read"),
+    ("POST", "/api/v1/discovery/agent-sources/preview", "settings:write"),
+    ("GET", f"/api/v1/discovery/agent-sources/preview/{ID}", "settings:write"),
+    ("GET", f"/api/v1/discovery/sources/{ID}/delete-impact", "settings:write"),
+    ("DELETE", f"/api/v1/discovery/sources/{ID}", "settings:write"),
 )
 AGENT_ROUTES = (
     ("GET", "/api/v1/agent/ad-discovery/policy/WS-A"),
     ("POST", "/api/v1/agent/ad-discovery/batches"),
     ("POST", "/api/v1/agent/ad-discovery/failure"),
+    ("POST", "/api/v1/agent/ad-discovery/preview-result"),
 )
 
 

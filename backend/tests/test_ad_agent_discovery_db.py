@@ -14,6 +14,7 @@ import asyncpg
 from fastapi import HTTPException
 
 import ad_agent_discovery as ad
+import agent_wait
 import agentless_discovery
 from auth import CurrentUser
 
@@ -360,6 +361,300 @@ class AgentDiscovery(Db):
             self.assertEqual(await self.pool.fetchval(f"SELECT count(*) FROM {table}"), 0, table)
 
 
+    # ------------------------------------------------------------------- failover after a failure (round 2)
+
+    async def fail(self, grant, node, kind, code=None, scope=None, message="failed"):
+        body = ad.ScanFailure(nodeId=node, sourceId=grant["sourceId"], scanId=grant["scanId"], token=grant["token"],
+                              kind=kind, code=code, message=message, dc=DC1["name"], scope=scope)
+        return await ad.report_failure(body, self.pool, AGENT)
+
+    async def scan_now(self):
+        await self.pool.execute("UPDATE discovery_sources SET scan_requested = true WHERE id = $1", self.source)
+
+    async def retry_now(self):
+        await self.pool.execute("UPDATE discovery_agent_state SET retry_at = now() - interval '1 second' "
+                                "WHERE source_id = $1", self.source)
+
+    async def test_node_local_failure_goes_to_the_fallback_after_the_retry_delay(self):
+        await self.full_scan("WS-A")
+        await self.scan_now()
+        grant = (await self.policy("WS-A"))["scan"]
+        answer = await self.fail(grant, "WS-A", "kerberos_failed", "SEC_E_TIME_SKEW (0x80090324)", scope="node",
+                                 message="The clocks on the client and server machines are skewed.")
+        self.assertTrue(answer["failover"])
+        state = await self.state()
+        self.assertEqual((state["failover_node_id"], state["failover_from_node_id"]), (self.b, self.a))
+        delay = (state["retry_at"] - state["failover_at"]).total_seconds()
+        self.assertAlmostEqual(delay, ad.RETRY_AFTER_NODE_FAILURE_SECONDS, delta=2)
+        # within the retry delay nobody scans, both nodes online
+        self.assertIsNone((await self.policy("WS-B"))["scan"])
+        self.assertIsNone((await self.policy("WS-A"))["scan"])
+        await self.retry_now()
+        self.assertIsNone((await self.policy("WS-A"))["scan"], "the failed first node does not take it back")
+        fallback = (await self.policy("WS-B"))["scan"]
+        self.assertEqual((fallback["fullRequired"], fallback["fullReason"]), (True, "failover"))
+        listed = (await ad.list_agent_sources(self.pool, ADMIN))["sources"][0]
+        self.assertEqual(listed["scanningNode"], "WS-B")
+        self.assertEqual((listed["failover"]["node"], listed["failover"]["from"], listed["failover"]["reason"]),
+                         ("WS-B", "WS-A", "Kerberos authentication with the computer account failed: "
+                                          "SEC_E_TIME_SKEW (0x80090324)"))
+        await self.batch(fallback, "WS-B", 1, [computer(i) for i in range(3)], final=True, full=True)
+        self.assertIsNone((await self.pool.fetchrow("SELECT last_error FROM discovery_sources WHERE id = $1",
+                                                    self.source))["last_error"])
+        # inside the interval (a Scan now): still the fallback, no flapping
+        await self.scan_now()
+        self.assertIsNone((await self.policy("WS-A"))["scan"])
+        again = (await self.policy("WS-B"))["scan"]
+        self.assertIsNotNone(again)
+        await self.batch(again, "WS-B", 1, [computer(0)], final=True, full=True)
+        # the next interval: the first node first again (full - the cursor is the fallback's)
+        await self.pool.execute("UPDATE discovery_agent_state SET failover_at = now() - interval '61 minutes' "
+                                "WHERE source_id = $1", self.source)
+        await self.make_due()
+        self.assertIsNone((await self.policy("WS-B"))["scan"])
+        back = (await self.policy("WS-A"))["scan"]
+        self.assertEqual(back["fullReason"], "failover")
+        self.assertIsNone((await self.state())["failover_node_id"])
+        self.assertIsNone((await ad.list_agent_sources(self.pool, ADMIN))["sources"][0]["failover"])
+        # it fails node-locally again: the fallback again
+        await self.fail(back, "WS-A", "dc_unreachable", "LDAP 0x51 LDAP_SERVER_DOWN", scope="node")
+        self.assertEqual((await self.state())["failover_node_id"], self.b)
+
+    async def test_fallback_failing_too_does_not_flip_back_inside_the_interval(self):
+        await self.scan_now()
+        grant = (await self.policy("WS-A"))["scan"]
+        await self.fail(grant, "WS-A", "time_limit", scope="node")
+        await self.retry_now()
+        fallback = (await self.policy("WS-B"))["scan"]
+        await self.fail(fallback, "WS-B", "kerberos_failed", scope="node")
+        state = await self.state()
+        self.assertEqual((state["failover_node_id"], state["retry_at"]), (self.b, None), "no retry, no flip")
+        self.assertIsNone((await self.policy("WS-A"))["scan"])
+        self.assertIsNone((await self.policy("WS-B"))["scan"], "not due: no automatic retry loop")
+
+    async def test_domain_wide_failure_never_fails_over(self):
+        for scope, kind, code in ((None, "ldap_error", "LDAP 32 noSuchObject"), ("domain", "ldap_error", "LDAP 0x57 LDAP_FILTER_ERROR"),
+                                  ("domain", "ldap_error", "LDAP 50 insufficientAccessRights"), (None, "size_limit", "LDAP 4 sizeLimitExceeded")):
+            await self.scan_now()
+            grant = (await self.policy("WS-A"))["scan"]
+            answer = await self.fail(grant, "WS-A", kind, code, scope=scope, message="refused")
+            self.assertFalse(answer["failover"], code)
+            state = await self.state()
+            self.assertEqual((state["failover_node_id"], state["retry_at"]), (None, None), code)
+            self.assertIsNone((await self.policy("WS-B"))["scan"], code)
+            error = await self.pool.fetchval("SELECT last_error FROM discovery_sources WHERE id = $1", self.source)
+            self.assertIn(code, error)
+        # the agent's classification wins over the kind: an ldap_error it calls node-local fails over
+        await self.scan_now()
+        grant = (await self.policy("WS-A"))["scan"]
+        self.assertTrue((await self.fail(grant, "WS-A", "ldap_error", "LDAP 1 operationsError", scope="node"))["failover"])
+
+    async def test_no_failover_to_an_offline_fallback(self):
+        await self.set_online(self.b, False)
+        await self.scan_now()
+        grant = (await self.policy("WS-A"))["scan"]
+        self.assertFalse((await self.fail(grant, "WS-A", "kerberos_failed", scope="node"))["failover"])
+        self.assertIsNone((await self.state())["failover_node_id"])
+
+    async def test_crashed_first_node_fails_over_at_once(self):
+        grant = (await self.policy("WS-A"))["scan"]
+        await self.batch(grant, "WS-A", 1, [computer(0)])
+        await self.pool.execute("UPDATE discovery_agent_state SET lease_expires_at = now() - interval '1 second' "
+                                "WHERE source_id = $1", self.source)
+        self.assertIsNone((await self.policy("WS-A"))["scan"], "the crashed node is not given it again")
+        taken = (await self.policy("WS-B"))["scan"]
+        self.assertEqual(taken["fullReason"], "first")
+        state = await self.state()
+        self.assertEqual((state["failover_node_id"], state["last_error_code"]), (self.b, "lease_expired"))
+
+    # ------------------------------------------------------------------------------------- preview (round 2)
+
+    def preview_body(self, nodes=None, **kw):
+        return ad.AgentPreviewRequest(**{"nodeIds": nodes or [self.a, self.b],
+                                         "baseDns": ["OU=Workstations,DC=contoso,DC=test"],
+                                         "ldapFilter": "(operatingSystem=Windows*)", **kw})
+
+    async def answer(self, preview, node, **kw):
+        body = ad.PreviewResult(nodeId=node, previewId=preview["previewId"], token=preview["token"], **kw)
+        return await ad.preview_result(body, self.pool, AGENT)
+
+    async def previews(self):
+        return await self.pool.fetchval("SELECT count(*) FROM discovery_agent_previews")
+
+    async def test_preview_lifecycle_rows_deleted_after_the_read(self):
+        asked = await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        self.assertEqual((asked["node"], asked["pollSeconds"], asked["expiresInSeconds"]), ("WS-A", 60, 120))
+        # the long-poll wakes the node at once
+        woken = await agent_wait.hub.wait(["WS-A"], {ad.WAKE_KIND}, 0.2)
+        self.assertEqual(woken, [ad.WAKE_KIND])
+        self.assertNotIn("preview", await self.policy("WS-B"), "only the first online chosen node")
+        policy = await self.policy("WS-A")
+        preview = policy["preview"]
+        self.assertIsNone(policy["scan"], "one thing at a time")
+        self.assertEqual((preview["baseDns"], preview["ldapFilter"], preview["maxRows"], preview["searchScope"]),
+                         (["OU=Workstations,DC=contoso,DC=test"], "(operatingSystem=Windows*)", 50, "subtree"))
+        self.assertTrue(10 <= preview["timeLimitSeconds"] <= ad.PREVIEW_TIME_LIMIT_SECONDS)
+        self.assertNotIn("preview", await self.policy("WS-A"), "given once")
+        running = await ad.read_preview(uuid.UUID(asked["id"]), self.pool, ADMIN)
+        self.assertEqual((running["status"], running["node"]), ("running", "WS-A"))
+        for node, token in (("WS-B", preview["token"]), ("WS-A", "y" * 43)):
+            with self.assertRaises(HTTPException) as denied:
+                await self.answer({**preview, "token": token}, node, count=1)
+            self.assertEqual(denied.exception.status_code, 403)
+        rows = [{"name": f"PC-{i}", "dnsHostName": f"pc-{i}.contoso.test", "operatingSystem": "Windows 11",
+                 "distinguishedName": f"CN=PC-{i},OU=Workstations,DC=contoso,DC=test"} for i in range(50)]
+        await self.answer(preview, "WS-A", count=1234, countComplete=True, rows=rows, dc=DC1["name"])
+        stored = await self.pool.fetchval("SELECT result::text FROM discovery_agent_previews")
+        self.assertIn("PC-49", stored)
+        done = await ad.read_preview(uuid.UUID(asked["id"]), self.pool, ADMIN)
+        self.assertEqual((done["status"], done["count"], done["dc"], done["node"], len(done["rows"])),
+                         ("done", 1234, DC1["name"], "WS-A", 50))
+        self.assertEqual(await self.previews(), 0, "the rows are gone after the read")
+        with self.assertRaises(HTTPException) as gone:
+            await ad.read_preview(uuid.UUID(asked["id"]), self.pool, ADMIN)
+        self.assertEqual(gone.exception.status_code, 404)
+        audit = await self.pool.fetch("SELECT action, details FROM audit_log WHERE action LIKE 'discovery_source.preview%' "
+                                      "ORDER BY id")
+        self.assertEqual([a["action"] for a in audit], ["discovery_source.preview", "discovery_source.preview_result"])
+        self.assertIn('"count": 1234', audit[1]["details"])
+        self.assertNotIn("PC-", "".join(a["details"] for a in audit), "no object names in the audit")
+        persistence = await self.pool.fetchval("SELECT relpersistence::text FROM pg_class "
+                                              "WHERE relname = 'discovery_agent_previews'")
+        self.assertEqual(persistence, "u", "UNLOGGED: never in the WAL or a replica")
+        with self.assertRaises(ValueError):
+            ad.PreviewResult(nodeId="WS-A", previewId=uuid.uuid4(), token="z" * 43, rows=rows + rows[:1])
+
+    async def test_one_open_preview_per_source_and_user(self):
+        first = await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        second = await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        self.assertEqual(await self.previews(), 1, "a new preview replaces the open one")
+        with self.assertRaises(HTTPException):
+            await ad.read_preview(uuid.UUID(first["id"]), self.pool, ADMIN)
+        await ad.request_preview(self.preview_body(sourceId=self.source), self.pool, ADMIN)
+        other = CurrentUser(str(uuid.uuid4()), "other-admin", ["settings:write"])
+        await self.pool.execute("INSERT INTO users (id, username, password_hash) VALUES ($1, 'other-admin', 'x')",
+                                uuid.UUID(other.id))
+        await ad.request_preview(self.preview_body(), self.pool, other)
+        self.assertEqual(await self.previews(), 3, "per source (or new source) and per admin")
+        with self.assertRaises(HTTPException) as foreign:
+            await ad.read_preview(uuid.UUID(second["id"]), self.pool, other)
+        self.assertEqual(foreign.exception.status_code, 404, "only the admin who asked reads it")
+
+    async def test_preview_expires_and_late_answers_are_refused(self):
+        asked = await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        preview = (await self.policy("WS-A"))["preview"]
+        await self.pool.execute("UPDATE discovery_agent_previews SET expires_at = now() - interval '1 second'")
+        with self.assertRaises(HTTPException) as late:
+            await self.answer(preview, "WS-A", count=3)
+        self.assertEqual(late.exception.status_code, 410)
+        expired = await ad.read_preview(uuid.UUID(asked["id"]), self.pool, ADMIN)
+        self.assertEqual((expired["status"], expired["node"], expired["running"]), ("expired", "WS-A", True))
+        self.assertEqual(await self.previews(), 0)
+        # an unread one is swept a minute after its expiry by the next request or poll
+        await ad.request_preview(self.preview_body(sourceId=self.source), self.pool, ADMIN)
+        await self.pool.execute("UPDATE discovery_agent_previews SET expires_at = now() - interval '61 seconds'")
+        await self.policy("WS-B")
+        await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        self.assertEqual(await self.previews(), 1)
+
+    async def test_preview_goes_to_the_first_online_node_even_unassigned(self):
+        await self.set_online(self.a, False)
+        asked = await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        self.assertEqual(asked["node"], "WS-B")
+        self.assertIn("preview", await self.policy("WS-B"))
+        lone = await self.node("WS-C")
+        asked = await ad.request_preview(self.preview_body(nodes=[lone]), self.pool, ADMIN)
+        self.assertEqual((asked["node"], asked["pollSeconds"]), ("WS-C", ad.POLL_IDLE_SECONDS))
+        policy = await self.policy("WS-C")
+        self.assertTrue(policy["enabled"])
+        self.assertIsNone(policy["scan"])
+        self.assertEqual(policy["preview"]["baseDns"], ["OU=Workstations,DC=contoso,DC=test"])
+        await self.set_online(self.b, False)
+        await self.set_online(lone, False)
+        with self.assertRaises(HTTPException) as offline:
+            await ad.request_preview(self.preview_body(nodes=[self.b, lone]), self.pool, ADMIN)
+        self.assertEqual(offline.exception.status_code, 409)
+        self.assertIn("WS-B, WS-C", offline.exception.detail)
+
+    async def test_preview_error_is_readable_and_checked_like_a_source(self):
+        with self.assertRaises(HTTPException):
+            await ad.request_preview(self.preview_body(ldapFilter="(invalid"), self.pool, ADMIN)
+        with self.assertRaises(HTTPException):
+            await ad.request_preview(self.preview_body(nodes=[await self.node("WS-WG", joined=False)]), self.pool, ADMIN)
+        asked = await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        preview = (await self.policy("WS-A"))["preview"]
+        await self.answer(preview, "WS-A", error={"kind": "ldap_error", "code": "LDAP 32 noSuchObject",
+                                                  "message": "The object does not exist.", "dc": DC1["name"]})
+        failed = await ad.read_preview(uuid.UUID(asked["id"]), self.pool, ADMIN)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["error"], "The domain controller refused the query (node WS-A, DC dc1.contoso.test): "
+                                          "LDAP 32 noSuchObject - The object does not exist.")
+        self.assertEqual(await self.previews(), 0)
+
+    # ------------------------------------------------------------------- deleting a source (round 2, item 3)
+
+    async def test_delete_removes_only_what_this_source_found(self):
+        await self.full_scan("WS-A", objects=[computer(i) for i in range(4)])
+        other = await ad.create_agent_source(ad.AgentSourceCreate(
+            name="servers", nodeIds=[self.b], baseDns=["DC=contoso,DC=test"], enabled=True), self.pool, ADMIN)
+        grant = (await self.policy("WS-B"))["scan"]
+        self.assertEqual(grant["sourceId"], other["id"])
+        await self.batch(grant, "WS-B", 1, [computer(2), computer(3)], final=True, full=True)
+        # another method knows PC-00001 (a neighbor or probe entry with the same host name)
+        await self.pool.execute("INSERT INTO discovery_hosts (identity_key, source, hostname, ip) "
+                                "VALUES ('probe:10.0.0.1', 'probe', 'pc-00001', '10.0.0.1')")
+        impact = await agentless_discovery.source_delete_impact(self.source, self.pool, ADMIN)
+        self.assertEqual(impact, {"remove": 1, "keep": 3})
+        answer = await agentless_discovery.delete_source(self.source, self.pool, ADMIN)
+        self.assertEqual((answer["removed"], answer["kept"]), (1, 3))
+        rows = {r["hostname"]: r for r in await self.pool.fetch("SELECT * FROM discovery_hosts WHERE source = 'ad'")}
+        self.assertEqual(sorted(rows), ["PC-00001", "PC-00002", "PC-00003"])
+        self.assertEqual((rows["PC-00001"]["source_id"], rows["PC-00001"]["source_ids"]), (None, []))
+        self.assertEqual((str(rows["PC-00002"]["source_id"]), [str(x) for x in rows["PC-00002"]["source_ids"]]),
+                         (other["id"], [other["id"]]))
+        audit = await self.pool.fetchval("SELECT details FROM audit_log WHERE action = 'discovery_source.delete'")
+        self.assertIn('"removed": 1', audit)
+        self.assertIn('"kept": 3', audit)
+        self.assertNotIn("PC-", audit, "counts only, no names")
+        # the other source's own entries all go with it now
+        self.assertEqual(await agentless_discovery.source_delete_impact(uuid.UUID(other["id"]), self.pool, ADMIN),
+                         {"remove": 2, "keep": 0})
+
+    async def test_delete_an_ldaps_source_the_same_way(self):
+        ldaps = await self.pool.fetchval("""
+            INSERT INTO discovery_sources (name, mode, host, base_dns) VALUES ('ldaps', 'ldap', 'dc1.contoso.test',
+                ARRAY['DC=contoso,DC=test']) RETURNING id""")
+        await self.full_scan("WS-A", objects=[computer(0)])
+        await self.pool.execute("""
+            INSERT INTO discovery_hosts (identity_key, source, source_id, source_ids, object_guid, hostname) VALUES
+                ('ad:l1', 'ad', $1, ARRAY[$1]::uuid[], 'l1', 'SRV-1'),
+                ('ad:' || $2, 'ad', $1, ARRAY[$3::uuid, $1]::uuid[], $2, 'PC-00000')
+             ON CONFLICT (identity_key) DO UPDATE SET source_id = EXCLUDED.source_id, source_ids = EXCLUDED.source_ids
+        """, ldaps, computer(0)["guid"], self.source)
+        self.assertEqual(await agentless_discovery.source_delete_impact(ldaps, self.pool, ADMIN), {"remove": 1, "keep": 1})
+        await agentless_discovery.delete_source(ldaps, self.pool, ADMIN)
+        rows = await self.pool.fetch("SELECT hostname, source_id FROM discovery_hosts WHERE source = 'ad'")
+        self.assertEqual([(r["hostname"], r["source_id"]) for r in rows], [("PC-00000", self.source)])
+        with self.assertRaises(HTTPException) as missing:
+            await agentless_discovery.source_delete_impact(ldaps, self.pool, ADMIN)
+        self.assertEqual(missing.exception.status_code, 404)
+
+    async def test_full_scan_unlinks_what_another_source_still_has(self):
+        await self.full_scan("WS-A", objects=[computer(0), computer(1)])
+        other = await ad.create_agent_source(ad.AgentSourceCreate(
+            name="servers", nodeIds=[self.b], baseDns=["DC=contoso,DC=test"], enabled=True), self.pool, ADMIN)
+        grant = (await self.policy("WS-B"))["scan"]
+        await self.batch(grant, "WS-B", 1, [computer(1)], final=True, full=True)
+        await self.pool.execute("UPDATE discovery_hosts SET source_id = $1, last_seen = now() - interval '1 hour'",
+                                self.source)
+        await self.pool.execute("UPDATE discovery_sources SET last_full_at = NULL, scan_requested = true WHERE id = $1",
+                                self.source)
+        await self.full_scan("WS-A", objects=[computer(5)])
+        rows = {r["hostname"]: r for r in await self.pool.fetch("SELECT * FROM discovery_hosts")}
+        self.assertNotIn("PC-00000", rows, "only this source had it: removed")
+        self.assertEqual(([str(x) for x in rows["PC-00001"]["source_ids"]], str(rows["PC-00001"]["source_id"])),
+                         ([other["id"]], other["id"]), "the other source still has it: only the link goes")
+
 V0_12_1_SOURCE = """
     INSERT INTO discovery_credentials (id, name, kind, username, secret)
         VALUES ('00000000-0000-0000-0000-0000000000c1', 'reader', 'ad', 'reader@contoso.test', '\\x00');
@@ -374,12 +669,16 @@ V0_12_1_SOURCE = """
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
 class UpgradeFromV0121(Db):
     async def test_existing_ldaps_source_keeps_its_mode_and_data(self):
-        # v0.12.1's discovery tables are agentless_discovery.ensure_schema as of v0.12.1 (unchanged since)
+        # v0.12.1's discovery tables are agentless_discovery.ensure_schema as of v0.12.1 without source_ids
         await agentless_discovery.ensure_schema(self.pool)
+        await self.pool.execute("ALTER TABLE discovery_hosts DROP COLUMN source_ids")  # added after v0.12.1
         await self.pool.execute(V0_12_1_SOURCE)
         before = dict(await self.pool.fetchrow("SELECT * FROM discovery_sources"))
-        await ad.ensure_schema(self.pool)
-        await ad.ensure_schema(self.pool)
+        for _ in range(2):  # startup runs both on every start
+            await agentless_discovery.ensure_schema(self.pool)
+            await ad.ensure_schema(self.pool)
+        self.assertEqual(await self.pool.fetchval("SELECT source_ids::text FROM discovery_hosts"),
+                         "{00000000-0000-0000-0000-0000000000a1}", "filled from source_id once")
         after = dict(await self.pool.fetchrow("SELECT * FROM discovery_sources"))
         self.assertEqual(after.pop("mode"), "ldap")
         self.assertEqual(after, before)

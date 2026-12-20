@@ -18,9 +18,17 @@ Protocol (agent side: src/OctofleetAgent.Service/AdDiscovery):
    one to run it, the answer grants a lease (scan ID + secret token, owner = this node, expiry) and the settings.
 2. POST /agent/ad-discovery/batches - batch `seq` 1..n of that scan. A batch that was already applied is
    acknowledged again without a change; the cursor moves only with the last batch (final=true).
-3. POST /agent/ad-discovery/failure - a scan that failed, with a readable reason; the lease is released.
+3. POST /agent/ad-discovery/failure - a scan that failed, with a readable reason and whether the cause is local to the
+   node (Kerberos, DC not reachable from it, time limit, crash) or the same for every node (base DN, filter, access);
+   the lease is released. After a node-local failure of the first node the next attempt goes to the second node
+   after RETRY_AFTER_NODE_FAILURE_SECONDS, for the rest of that interval; then the first node is tried again.
 Only the lease owner can post batches or release it; a lease that is not renewed by a batch expires, and the
 next node that asks may take it.
+
+Preview (nothing saved): POST /discovery/agent-sources/preview stores a short-lived request (one per source and user,
+2 minutes, an UNLOGGED table); the long-poll wakes the first online chosen node, whose policy answer carries the
+request; the node runs the same Kerberos, signed and sealed query with a size and time limit and posts the count and
+the first rows to /agent/ad-discovery/preview-result; the admin's next read returns them and deletes them.
 
 Data protection: only computer objects (name, DNS name, OS, lastLogonTimestamp, pwdLastSet, objectGUID,
 uSNChanged, OU); retention as in the LDAPS mode (stale threshold, removal on a full scan); source changes need
@@ -38,6 +46,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import agent_wait
 import agentless_discovery
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -62,6 +71,19 @@ NODE_PICK_MAX = 50
 
 ERROR_KINDS = ("no_domain", "dc_unreachable", "kerberos_failed", "ldap_error", "size_limit", "time_limit",
                "upload_failed", "agent_error")
+# Where a failure comes from when the agent does not say (it classifies by the LDAP code, AdErrors.IsNodeLocal):
+# a DC's refusal and its size limit are the same from every node; everything else is local to the node.
+DOMAIN_KINDS = ("ldap_error", "size_limit")
+# After a node-local failure of the first node, the second one tries after this delay.
+RETRY_AFTER_NODE_FAILURE_SECONDS = 300
+
+# Preview: one open request per source (or new source) and admin, answered within 2 minutes or dropped.
+PREVIEW_SECONDS = 120
+PREVIEW_TIME_LIMIT_SECONDS = 60
+PREVIEW_ROWS = 50
+# Results nobody read are deleted this long after the request expired.
+PREVIEW_GRACE_SECONDS = 60
+WAKE_KIND = "ad-discovery"
 
 
 async def ensure_schema(pool):
@@ -108,6 +130,25 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS discovery_agent_scans_source_idx ON discovery_agent_scans (source_id, started_at);
             CREATE INDEX IF NOT EXISTS discovery_hosts_source_idx ON discovery_hosts (source_id, last_seen)
                 WHERE source = 'ad';
+            -- failover after a node-local failure of the first node (round 2)
+            ALTER TABLE discovery_agent_state ADD COLUMN IF NOT EXISTS failover_node_id uuid;
+            ALTER TABLE discovery_agent_state ADD COLUMN IF NOT EXISTS failover_from_node_id uuid;
+            ALTER TABLE discovery_agent_state ADD COLUMN IF NOT EXISTS failover_reason text;
+            ALTER TABLE discovery_agent_state ADD COLUMN IF NOT EXISTS failover_at timestamptz;
+            ALTER TABLE discovery_agent_state ADD COLUMN IF NOT EXISTS retry_at timestamptz;
+            -- previews: short-lived, never in the WAL (UNLOGGED), deleted after the read or 1 minute after expiry
+            CREATE UNLOGGED TABLE IF NOT EXISTS discovery_agent_previews (
+                id uuid PRIMARY KEY,
+                owner_key text NOT NULL UNIQUE,
+                source_id uuid,
+                user_id text NOT NULL,
+                node_ids uuid[] NOT NULL,
+                base_dns text[] NOT NULL, search_scope text NOT NULL, ldap_filter text,
+                status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'running', 'done', 'failed')),
+                node_id uuid, token_hash text, result jsonb,
+                created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS discovery_agent_previews_expires_idx ON discovery_agent_previews (expires_at);
         """)
 
 
@@ -137,17 +178,53 @@ def full_reason(state, source, node_id) -> str | None:
     return None
 
 
+async def source_nodes(conn, source_id: UUID):
+    """The source's nodes in order (position 1, 2) with their host name and whether they are online."""
+    return await conn.fetch(f"""
+        SELECT sn.node_id, sn.position, n.hostname,
+               COALESCE(n.last_seen > now() - interval '{ONLINE_MINUTES} minutes', false) AS online
+          FROM discovery_source_nodes sn JOIN nodes n ON n.id = sn.node_id
+         WHERE sn.source_id = $1 ORDER BY sn.position
+    """, source_id)
+
+
+async def note_failure(conn, source_id: UUID, failed_node_id: UUID, node_local: bool, reason: str,
+                       retry_seconds: int = RETRY_AFTER_NODE_FAILURE_SECONDS) -> bool:
+    """Who tries next after a failed scan. Node-local (the failed node's Kerberos, its way to a DC, its time limit, its
+    crash): the other node, if it is online, after `retry_seconds`, for the rest of this interval; the failover is
+    kept while it lasts, so a failure of the fallback does not flip back (no flapping inside one interval). Domain-wide
+    (base DN, filter, access - the same from every node): no failover and no retry, the row shows the error."""
+    state = await conn.fetchrow("SELECT failover_node_id FROM discovery_agent_state WHERE source_id = $1", source_id)
+    other = None
+    if node_local and (state is None or state["failover_node_id"] is None):
+        other = next((n for n in await source_nodes(conn, source_id)
+                      if n["node_id"] != failed_node_id and n["online"]), None)
+    if other is not None:
+        await conn.execute("""
+            UPDATE discovery_agent_state SET failover_node_id = $2, failover_from_node_id = $3, failover_reason = $4,
+                failover_at = now(), retry_at = now() + $5 * interval '1 second', updated_at = now()
+             WHERE source_id = $1
+        """, source_id, other["node_id"], failed_node_id, reason[:500], retry_seconds)
+        return True
+    await conn.execute("UPDATE discovery_agent_state SET retry_at = NULL, updated_at = now() WHERE source_id = $1",
+                       source_id)
+    return False
+
+
 async def expire_lease(conn, source_id, state) -> None:
     """A lease that ran out without its last batch: the scan is abandoned with a readable reason (never a silent
-    0), the cursor stays where it was."""
+    0), the cursor stays where it was. The owner crashed or lost its way to the server: node-local, so the other
+    node takes over at once (the lease time was the wait)."""
     host = await conn.fetchval("SELECT hostname FROM nodes WHERE id = $1", state["lease_node_id"])
     await conn.execute("UPDATE discovery_agent_scans SET status = 'abandoned', finished_at = now() "
                        "WHERE id = $1 AND status IN ('granted', 'running')", state["lease_scan_id"])
     await conn.execute("""
         UPDATE discovery_agent_state SET lease_node_id = NULL, lease_scan_id = NULL, lease_expires_at = NULL,
-            last_error_kind = 'agent_error', last_error_code = 'lease_expired', updated_at = now()
+            last_error_kind = 'agent_error', last_error_code = 'lease_expired', last_node_id = $2, updated_at = now()
          WHERE source_id = $1
-    """, source_id)
+    """, source_id, state["lease_node_id"])
+    await note_failure(conn, source_id, state["lease_node_id"], True,
+                       f"{ERROR_TEXT['agent_error']}: the scan stopped without reporting back", retry_seconds=0)
     # scan_requested: the next node that may scan (the fallback, if the owner went offline) starts at once
     await conn.execute("""
         UPDATE discovery_sources SET running = false, running_started_at = NULL, scan_requested = true,
@@ -159,13 +236,15 @@ async def expire_lease(conn, source_id, state) -> None:
 @router.get("/agent/ad-discovery/policy/{node_ref}")
 async def agent_policy(node_ref: str, db: asyncpg.Pool = Depends(get_db),
                        _agent: CurrentUser = Depends(require_permission("inventory:write"))):
-    """What this node should do. No assigned source: `enabled` false, no AD query. A scan is granted only to the
-    first assigned node, or to the second while the first is offline, and only when no other node holds an
-    unexpired lease (one scan per source at a time)."""
+    """What this node should do. No assigned source and no preview for it: `enabled` false, no AD query. A preview
+    goes to the first online node the admin chose. A scan is granted to the first assigned node, to the second while
+    the first is offline or after a node-local failure of the first, and only when no other node holds an unexpired
+    lease (one scan per source at a time)."""
     async with db.acquire() as conn:
         node = await resolve_node(conn, node_ref)
         if node is None:
             return {"enabled": False, "pollSeconds": POLL_IDLE_SECONDS}
+        preview = await claim_preview(conn, node["id"])
         sources = await conn.fetch("""
             SELECT s.id, sn.position FROM discovery_source_nodes sn
               JOIN discovery_sources s ON s.id = sn.source_id
@@ -173,12 +252,23 @@ async def agent_policy(node_ref: str, db: asyncpg.Pool = Depends(get_db),
              ORDER BY s.scan_requested DESC, s.last_run_at NULLS FIRST
         """, node["id"])
         if not sources:
+            if preview:
+                return {"enabled": True, "pollSeconds": POLL_IDLE_SECONDS, "scan": None, "preview": preview}
             return {"enabled": False, "pollSeconds": POLL_IDLE_SECONDS}
+        if preview:  # one thing at a time; the scan is asked for again right after the preview
+            return {"enabled": True, "pollSeconds": POLL_ASSIGNED_SECONDS, "scan": None, "preview": preview}
         for entry in sources:
             grant = await try_grant(conn, entry["id"], node["id"], entry["position"])
             if grant:
                 return {"enabled": True, "pollSeconds": POLL_ASSIGNED_SECONDS, "scan": grant}
     return {"enabled": True, "pollSeconds": POLL_ASSIGNED_SECONDS, "scan": None}
+
+
+def failover_expired(state, source, now: datetime) -> bool:
+    """A failover lasts one interval: then the first node is tried first again."""
+    return state["failover_node_id"] is not None and (
+        state["failover_at"] is None
+        or state["failover_at"] + timedelta(minutes=source["schedule_minutes"]) <= now)
 
 
 async def try_grant(conn, source_id: UUID, node_id: UUID, position: int) -> dict | None:
@@ -203,12 +293,27 @@ async def try_grant(conn, source_id: UUID, node_id: UUID, position: int) -> dict
                 await expire_lease(conn, source_id, state)
             state = await conn.fetchrow("SELECT * FROM discovery_agent_state WHERE source_id = $1", source_id)
             source = await conn.fetchrow("SELECT * FROM discovery_sources WHERE id = $1", source_id)
-        due = source["scan_requested"] or (source["enabled"] and (
+        if failover_expired(state, source, now):
+            await conn.execute("""
+                UPDATE discovery_agent_state SET failover_node_id = NULL, failover_from_node_id = NULL,
+                    failover_reason = NULL, failover_at = NULL, updated_at = now() WHERE source_id = $1
+            """, source_id)
+            state = await conn.fetchrow("SELECT * FROM discovery_agent_state WHERE source_id = $1", source_id)
+        retry_due = state["retry_at"] is not None and state["retry_at"] <= now
+        due = source["scan_requested"] or retry_due or (source["enabled"] and (
             source["last_run_at"] is None
             or source["last_run_at"] + timedelta(minutes=source["schedule_minutes"]) < now))
         if not due:
             return None
-        if position == 2:
+        if state["failover_node_id"] is not None:
+            # after a node-local failure of the first node: the other one, unless it went offline meanwhile
+            if state["failover_node_id"] != node_id:
+                runner = await conn.fetchval(f"""
+                    SELECT n.last_seen > now() - interval '{ONLINE_MINUTES} minutes' FROM nodes n WHERE n.id = $1
+                """, state["failover_node_id"])
+                if runner:
+                    return None
+        elif position == 2:
             primary = await conn.fetchrow("""
                 SELECT n.last_seen FROM discovery_source_nodes sn JOIN nodes n ON n.id = sn.node_id
                  WHERE sn.source_id = $1 AND sn.position = 1
@@ -225,7 +330,7 @@ async def try_grant(conn, source_id: UUID, node_id: UUID, position: int) -> dict
         """, scan_id, source_id, node_id, token_hash(token), reason is not None, reason)
         await conn.execute("""
             UPDATE discovery_agent_state SET lease_node_id = $2, lease_scan_id = $3,
-                lease_expires_at = now() + $4 * interval '1 second', updated_at = now()
+                lease_expires_at = now() + $4 * interval '1 second', retry_at = NULL, updated_at = now()
              WHERE source_id = $1
         """, source_id, node_id, scan_id, LEASE_SECONDS)
         await conn.execute("""
@@ -312,12 +417,14 @@ async def upsert_objects(conn, source_id: UUID, objects: list[AdObject]) -> int:
     columns = list(zip(*rows))
     await conn.execute("""
         INSERT INTO discovery_hosts
-            (identity_key, source, source_id, object_guid, hostname, fqdn, os_name, ou, last_logon, pwd_last_set,
-             details)
-        SELECT 'ad:' || g, 'ad', $1, g, h, f, o, ou, ll, pls, d::jsonb
+            (identity_key, source, source_id, source_ids, object_guid, hostname, fqdn, os_name, ou, last_logon,
+             pwd_last_set, details)
+        SELECT 'ad:' || g, 'ad', $1, ARRAY[$1]::uuid[], g, h, f, o, ou, ll, pls, d::jsonb
           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[],
                       $8::timestamptz[], $9::text[]) AS t(g, h, f, o, ou, ll, pls, d)
         ON CONFLICT (identity_key) DO UPDATE SET
+            source_ids = CASE WHEN EXCLUDED.source_id = ANY(discovery_hosts.source_ids) THEN discovery_hosts.source_ids
+                              ELSE array_append(COALESCE(discovery_hosts.source_ids, '{}'), EXCLUDED.source_id) END,
             source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname, fqdn = EXCLUDED.fqdn,
             os_name = EXCLUDED.os_name, ou = EXCLUDED.ou, last_logon = EXCLUDED.last_logon,
             pwd_last_set = EXCLUDED.pwd_last_set, details = EXCLUDED.details, last_seen = now()
@@ -381,10 +488,18 @@ async def finish_scan(conn, body: Batch) -> None:
     removed = 0
     if body.full:
         if scan["objects"] > 0:
-            result = await conn.execute("""
-                DELETE FROM discovery_hosts WHERE source = 'ad' AND source_id = $1 AND last_seen < $2
+            # not seen by this full scan: removed, unless another AD source also has it (then only the link goes)
+            removed = await conn.fetchval("""
+                WITH gone AS (
+                    SELECT id, array_remove(COALESCE(source_ids, '{}'::uuid[]), $1) AS others FROM discovery_hosts
+                     WHERE source = 'ad' AND source_id = $1 AND last_seen < $2
+                ),
+                removed AS (DELETE FROM discovery_hosts h USING gone g
+                             WHERE h.id = g.id AND cardinality(g.others) = 0 RETURNING 1),
+                unlinked AS (UPDATE discovery_hosts h SET source_ids = g.others, source_id = g.others[1]
+                               FROM gone g WHERE h.id = g.id AND cardinality(g.others) > 0 RETURNING 1)
+                SELECT count(*) FROM removed  -- a data-modifying CTE runs whether or not it is read
             """, body.sourceId, scan["started_at"])
-            removed = int(result.split()[-1])
         else:
             # fail safe: a full scan that found nothing removes nothing, and says so
             note = "The full scan found no computer objects under the base DNs; nothing was removed."
@@ -415,6 +530,12 @@ class ScanFailure(ScanAuth):
     code: str | None = Field(default=None, max_length=64)
     message: str = Field(min_length=1, max_length=1000)
     dc: str | None = Field(default=None, max_length=255)
+    # "node": the cause is local to the node (another node may succeed); "domain": the same from every node
+    scope: str | None = Field(default=None, pattern="^(node|domain)$")
+
+    @property
+    def node_local(self) -> bool:
+        return self.scope == "node" if self.scope else self.kind not in DOMAIN_KINDS
 
 
 ERROR_TEXT = {
@@ -429,8 +550,14 @@ ERROR_TEXT = {
 }
 
 
-def failure_text(body: ScanFailure, host: str | None) -> str:
-    """The reason on the source row: what failed, where, the code and the agent's text."""
+def short_reason(kind: str, code: str | None) -> str:
+    """The failure in a few words for "running on ws-b: ws-a failed - <reason>"."""
+    return ERROR_TEXT[kind] + (f": {code}" if code else "")
+
+
+def failure_text(body, host: str | None) -> str:
+    """The reason on the source row: what failed, where, the code and the agent's text (a ScanFailure or a
+    PreviewError)."""
     parts = [ERROR_TEXT[body.kind]]
     where = ", ".join(x for x in (f"node {host}" if host else None, f"DC {body.dc}" if body.dc else None) if x)
     if where:
@@ -457,11 +584,13 @@ async def report_failure(body: ScanFailure, db: asyncpg.Pool = Depends(get_db),
                 last_error_kind = $3, last_error_code = $4, last_node_id = $5, updated_at = now()
              WHERE source_id = $1 AND lease_scan_id = $2
         """, body.sourceId, body.scanId, body.kind, body.code, scan["node_id"])
+        failover = await note_failure(conn, body.sourceId, scan["node_id"], body.node_local,
+                                      short_reason(body.kind, body.code))
         await conn.execute("""
             UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),
                 last_error = $2 WHERE id = $1
         """, body.sourceId, failure_text(body, host))
-    return {"status": "recorded"}
+    return {"status": "recorded", "failover": failover}
 
 
 # ---------------------------------------------------------------------------------------------- admin endpoints
@@ -598,9 +727,10 @@ async def list_agent_sources(db: asyncpg.Pool = Depends(get_db),
     scan. Never the lease token."""
     async with db.acquire() as conn:
         sources = await conn.fetch("""
-            SELECT s.id, st.lease_node_id, st.lease_expires_at, st.cursor_dc, st.cursor_usn, st.last_node_id,
-                   st.last_dc, st.last_full, st.last_objects, st.last_batches, st.last_duration_ms,
-                   st.last_error_kind, st.last_error_code
+            SELECT s.id, s.schedule_minutes, st.lease_node_id, st.lease_expires_at, st.cursor_dc, st.cursor_usn,
+                   st.last_node_id, st.last_dc, st.last_full, st.last_objects, st.last_batches, st.last_duration_ms,
+                   st.last_error_kind, st.last_error_code, st.failover_node_id, st.failover_from_node_id,
+                   st.failover_reason, st.failover_at, st.retry_at
               FROM discovery_sources s LEFT JOIN discovery_agent_state st ON st.source_id = s.id
              WHERE s.mode = 'agent' ORDER BY s.name
         """)
@@ -630,5 +760,198 @@ async def list_agent_sources(db: asyncpg.Pool = Depends(get_db),
             "lastNode": names.get(row["last_node_id"]), "lastDc": row["last_dc"], "lastFull": row["last_full"],
             "lastObjects": row["last_objects"], "lastBatches": row["last_batches"],
             "lastDurationMs": row["last_duration_ms"], "errorKind": row["last_error_kind"],
-            "errorCode": row["last_error_code"]})
+            "errorCode": row["last_error_code"],
+            # "running on <node>: <from> failed - <reason>", while the failover lasts (one interval)
+            "failover": None if row["failover_node_id"] is None or failover_expired(row, row, now) else {
+                "node": names.get(row["failover_node_id"]), "from": names.get(row["failover_from_node_id"]),
+                "reason": row["failover_reason"], "since": row["failover_at"].isoformat() if row["failover_at"] else None,
+                "retryAt": row["retry_at"].isoformat() if row["retry_at"] else None}})
     return {"sources": result}
+
+
+# --------------------------------------------------------------------------------------------------------- preview
+
+class AgentPreviewRequest(BaseModel):
+    """The form as it is, not saved: the chosen nodes and what to read."""
+    sourceId: UUID | None = None
+    nodeIds: list[UUID] = Field(min_length=1, max_length=2)
+    baseDns: list[str] = Field(min_length=1, max_length=20)
+    searchScope: str = Field(default="subtree", pattern="^(subtree|onelevel)$")
+    ldapFilter: str | None = Field(default=None, max_length=1024)
+
+
+async def sweep_previews(conn) -> None:
+    """Data protection: a preview's rows live until they are read, at most PREVIEW_GRACE_SECONDS past its expiry."""
+    await conn.execute("DELETE FROM discovery_agent_previews WHERE expires_at < now() - $1 * interval '1 second'",
+                       PREVIEW_GRACE_SECONDS)
+
+
+def first_online(nodes, asking: UUID | None = None):
+    """The node a preview goes to: the first chosen node that is online (the asking node is, it just asked)."""
+    return next((n for n in nodes if n["online"] or n["id"] == asking), None)
+
+
+async def preview_nodes(conn, node_ids: list[UUID]):
+    rows = await conn.fetch(f"""
+        SELECT n.id, n.node_id, n.hostname,
+               COALESCE(n.last_seen > now() - interval '{ONLINE_MINUTES} minutes', false) AS online
+          FROM nodes n WHERE n.id = ANY($1::uuid[])
+    """, node_ids)
+    by_id = {r["id"]: r for r in rows}
+    return [by_id[n] for n in node_ids if n in by_id]
+
+
+async def node_poll_seconds(conn, node_id: UUID) -> int:
+    """How often the node asks for its policy when the long-poll cannot wake it."""
+    assigned = await conn.fetchval("""
+        SELECT EXISTS (SELECT 1 FROM discovery_source_nodes sn JOIN discovery_sources s ON s.id = sn.source_id
+                        WHERE sn.node_id = $1 AND s.mode = 'agent')
+    """, node_id)
+    return POLL_ASSIGNED_SECONDS if assigned else POLL_IDLE_SECONDS
+
+
+@router.post("/discovery/agent-sources/preview", status_code=202)
+async def request_preview(body: AgentPreviewRequest, db: asyncpg.Pool = Depends(get_db),
+                          user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Asks the first online chosen node to run the query once, without saving the source. One open preview per
+    source (or new source) and admin: a new one replaces the last. It is answered within PREVIEW_SECONDS or dropped."""
+    agentless_discovery.validate_ldap_filter(body.ldapFilter)
+    base_dns = check_base_dns(body.baseDns)
+    async with db.acquire() as conn, conn.transaction():
+        await check_nodes(conn, body.nodeIds)
+        if body.sourceId is not None and await conn.fetchval(
+                "SELECT mode FROM discovery_sources WHERE id = $1", body.sourceId) != "agent":
+            raise HTTPException(404, "Agent source not found")
+        await sweep_previews(conn)
+        nodes = await preview_nodes(conn, body.nodeIds)
+        target = first_online(nodes)
+        if target is None:
+            raise HTTPException(409, "None of the chosen nodes is online ("
+                                + ", ".join(n["hostname"] for n in nodes) + "); a preview needs one that is")
+        owner_key = f"{body.sourceId or 'new'}:{user.id}"
+        await conn.execute("DELETE FROM discovery_agent_previews WHERE owner_key = $1", owner_key)
+        preview_id = uuid4()
+        await conn.execute("""
+            INSERT INTO discovery_agent_previews (id, owner_key, source_id, user_id, node_ids, base_dns, search_scope,
+                                                  ldap_filter, expires_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + $9 * interval '1 second')
+        """, preview_id, owner_key, body.sourceId, str(user.id), body.nodeIds, base_dns, body.searchScope,
+            body.ldapFilter, PREVIEW_SECONDS)
+        poll = await node_poll_seconds(conn, target["id"])
+        await log_audit(conn, user.id, "discovery_source.preview", "discovery_source",
+                        str(body.sourceId) if body.sourceId else None,
+                        {"mode": "agent", "nodes": [str(n) for n in body.nodeIds]})
+    # the long-poll wakes the node at once; otherwise it finds the request at its next policy poll
+    agent_wait.notify([str(target["id"]), target["node_id"], target["hostname"]], WAKE_KIND)
+    return {"id": str(preview_id), "node": target["hostname"], "pollSeconds": poll,
+            "expiresInSeconds": PREVIEW_SECONDS}
+
+
+async def claim_preview(conn, node_id: UUID) -> dict | None:
+    """A waiting preview this node is the first online chosen node of, now running on it (with a token only it
+    holds). The table holds a handful of rows at most; this costs one indexed query per policy poll."""
+    waiting = await conn.fetch("""
+        SELECT id, node_ids FROM discovery_agent_previews
+         WHERE status = 'waiting' AND expires_at > now() AND $1 = ANY(node_ids) ORDER BY created_at LIMIT 10
+    """, node_id)
+    for row in waiting:
+        target = first_online(await preview_nodes(conn, list(row["node_ids"])), asking=node_id)
+        if target is None or target["id"] != node_id:
+            continue
+        token = secrets.token_urlsafe(32)
+        claimed = await conn.fetchrow("""
+            UPDATE discovery_agent_previews SET status = 'running', node_id = $2, token_hash = $3
+             WHERE id = $1 AND status = 'waiting' AND expires_at > now()
+            RETURNING base_dns, search_scope, ldap_filter, GREATEST(0, EXTRACT(EPOCH FROM expires_at - now()))::int AS left
+        """, row["id"], node_id, token_hash(token))
+        if claimed is None:
+            continue
+        # the answer must arrive before the request expires
+        limit = max(10, min(PREVIEW_TIME_LIMIT_SECONDS, claimed["left"] - 10))
+        return {"previewId": str(row["id"]), "token": token, "baseDns": list(claimed["base_dns"]),
+                "searchScope": claimed["search_scope"], "ldapFilter": claimed["ldap_filter"],
+                "maxRows": PREVIEW_ROWS, "timeLimitSeconds": limit, "pageSize": PAGE_SIZE}
+    return None
+
+
+class PreviewRow(BaseModel):
+    name: str | None = Field(default=None, max_length=255)
+    dnsHostName: str | None = Field(default=None, max_length=255)
+    operatingSystem: str | None = Field(default=None, max_length=255)
+    distinguishedName: str | None = Field(default=None, max_length=2048)
+
+
+class PreviewError(BaseModel):
+    kind: str = Field(pattern="^(" + "|".join(ERROR_KINDS) + ")$")
+    code: str | None = Field(default=None, max_length=64)
+    message: str = Field(min_length=1, max_length=1000)
+    dc: str | None = Field(default=None, max_length=255)
+
+
+class PreviewResult(BaseModel):
+    nodeId: str = Field(min_length=1, max_length=255)
+    previewId: UUID
+    token: str = Field(min_length=16, max_length=128)
+    dc: str | None = Field(default=None, max_length=255)
+    count: int = Field(default=0, ge=0)
+    countComplete: bool = True
+    rows: list[PreviewRow] = Field(default_factory=list, max_length=PREVIEW_ROWS)
+    error: PreviewError | None = None
+
+
+@router.post("/agent/ad-discovery/preview-result")
+async def preview_result(body: PreviewResult, db: asyncpg.Pool = Depends(get_db),
+                         _agent: CurrentUser = Depends(require_permission("inventory:write"))):
+    """The node's answer to a preview it was given: the count, the first rows and the DC, or the error. Only the node
+    the preview went to, with its token, and only before the request expired."""
+    async with db.acquire() as conn, conn.transaction():
+        preview = await conn.fetchrow("SELECT * FROM discovery_agent_previews WHERE id = $1 FOR UPDATE",
+                                      body.previewId)
+        node = await resolve_node(conn, body.nodeId)
+        if preview is None or node is None or preview["node_id"] != node["id"] or preview["token_hash"] is None \
+                or not hmac.compare_digest(preview["token_hash"], token_hash(body.token)):
+            raise HTTPException(403, "Not the node this preview was given to")
+        if preview["status"] != "running":
+            return {"status": "ignored"}
+        if preview["expires_at"] <= datetime.now(timezone.utc):
+            raise HTTPException(410, "The preview request has expired")
+        if body.error is not None:
+            host = await conn.fetchval("SELECT hostname FROM nodes WHERE id = $1", node["id"])
+            text = failure_text(body.error, host)
+            result = {"error": text, "errorKind": body.error.kind, "dc": body.error.dc or body.dc}
+        else:
+            result = {"count": body.count, "countComplete": body.countComplete, "dc": body.dc,
+                      "rows": [r.model_dump() for r in body.rows]}
+        await conn.execute("UPDATE discovery_agent_previews SET status = $2, result = $3::jsonb WHERE id = $1",
+                           body.previewId, "failed" if body.error else "done", json.dumps(result))
+    return {"status": "recorded"}
+
+
+@router.get("/discovery/agent-sources/preview/{preview_id}")
+async def read_preview(preview_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """The admin's own preview: waiting (for which node, how often it asks), running, the result (then deleted - the
+    rows are never kept beyond this read) or expired (no answer in time; deleted too)."""
+    async with db.acquire() as conn, conn.transaction():
+        preview = await conn.fetchrow("SELECT * FROM discovery_agent_previews WHERE id = $1 AND user_id = $2 "
+                                      "FOR UPDATE", preview_id, str(user.id))
+        if preview is None:
+            raise HTTPException(404, "Preview not found")
+        nodes = await preview_nodes(conn, list(preview["node_ids"]))
+        names = {n["id"]: n["hostname"] for n in nodes}
+        if preview["status"] in ("done", "failed"):
+            await conn.execute("DELETE FROM discovery_agent_previews WHERE id = $1", preview_id)
+            result = json.loads(preview["result"]) if isinstance(preview["result"], str) else preview["result"]
+            await log_audit(conn, user.id, "discovery_source.preview_result", "discovery_source",
+                            str(preview["source_id"]) if preview["source_id"] else None,
+                            {"mode": "agent", "count": result.get("count"), "failed": preview["status"] == "failed",
+                             "dc": result.get("dc")})
+            return {"status": preview["status"], "node": names.get(preview["node_id"]), **result}
+        target = names.get(preview["node_id"]) if preview["node_id"] else (first_online(nodes) or {"hostname": None})["hostname"]
+        if preview["expires_at"] <= datetime.now(timezone.utc):
+            await conn.execute("DELETE FROM discovery_agent_previews WHERE id = $1", preview_id)
+            return {"status": "expired", "node": target, "running": preview["status"] == "running",
+                    "seconds": PREVIEW_SECONDS}
+        target_id = preview["node_id"] or next((n["id"] for n in nodes if n["hostname"] == target), None)
+        poll = await node_poll_seconds(conn, target_id) if target_id else POLL_IDLE_SECONDS
+        return {"status": preview["status"], "node": target, "pollSeconds": poll}
