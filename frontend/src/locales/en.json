@@ -8849,6 +8849,43 @@
       "summaryApprovalOne": "1 waits for a host key approval."
     }
   },
+  "discoveryAgent": {
+    "title": "Through a domain-joined agent",
+    "recommended": "recommended",
+    "note": "One or two domain-joined Windows nodes read AD with their computer account: Kerberos only, signed and sealed, no account or password to store. The second node scans only while the first is offline. A full scan runs daily and after a DC change; otherwise only what changed since the last scan.",
+    "nodes": "Discovery nodes",
+    "nodesHelp": "The first node scans; the second takes over while the first is offline. Only domain-joined nodes are listed.",
+    "searchNodes": "Search domain-joined nodes",
+    "noNodes": "No domain-joined node matches",
+    "moreNodes": "{shown} of {count} shown - refine the search",
+    "remove": "Remove",
+    "primary": "first",
+    "fallback": "fallback",
+    "online": "online",
+    "offline": "offline",
+    "lastScan": "Last scan",
+    "actions": "Actions",
+    "scanningOn": "Scanning on {node}",
+    "lastFull": "Full scan, {count} computers",
+    "lastDelta": "Changes only, {count} computers",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "addSource": "New source",
+    "editSource": "Edit source",
+    "ldapsTitle": "Server-side LDAPS",
+    "optional": "optional",
+    "error": {
+      "no_domain": "Node not in a domain",
+      "dc_unreachable": "Domain controller not reachable",
+      "kerberos_failed": "Kerberos failed",
+      "ldap_error": "Query refused",
+      "size_limit": "Size limit",
+      "time_limit": "Time limit",
+      "upload_failed": "Upload failed",
+      "agent_error": "Agent error"
+    }
+  },
   "enrollment": {
     "title": "Enrollment tokens",
     "description": "Create a limited token to add agents without sharing the fleet API key.",

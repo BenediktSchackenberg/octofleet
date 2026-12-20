@@ -8849,6 +8849,43 @@
       "summaryApprovalOne": "1 wartet auf eine Hostschlüssel-Freigabe."
     }
   },
+  "discoveryAgent": {
+    "title": "Über einen Agenten in der Domäne",
+    "recommended": "empfohlen",
+    "note": "Ein oder zwei Windows-Nodes in der Domäne lesen das AD mit ihrem Computerkonto: nur Kerberos, signiert und verschlüsselt, kein Konto und kein Passwort zu speichern. Der zweite Node scannt nur, solange der erste offline ist. Ein vollständiger Scan läuft täglich und nach einem DC-Wechsel, sonst nur, was sich seit dem letzten Scan geändert hat.",
+    "nodes": "Discovery-Nodes",
+    "nodesHelp": "Der erste Node scannt, der zweite übernimmt, solange der erste offline ist. Nur Nodes in einer Domäne werden angezeigt.",
+    "searchNodes": "Nodes in der Domäne suchen",
+    "noNodes": "Kein Node in einer Domäne passt",
+    "moreNodes": "{shown} von {count} angezeigt - Suche eingrenzen",
+    "remove": "Entfernen",
+    "primary": "erster",
+    "fallback": "Ersatz",
+    "online": "online",
+    "offline": "offline",
+    "lastScan": "Letzter Scan",
+    "actions": "Aktionen",
+    "scanningOn": "Scan läuft auf {node}",
+    "lastFull": "Vollständig, {count} Computer",
+    "lastDelta": "Nur Änderungen, {count} Computer",
+    "edit": "Bearbeiten",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "addSource": "Neue Quelle",
+    "editSource": "Quelle bearbeiten",
+    "ldapsTitle": "LDAPS vom Server",
+    "optional": "optional",
+    "error": {
+      "no_domain": "Node in keiner Domäne",
+      "dc_unreachable": "Domänencontroller nicht erreichbar",
+      "kerberos_failed": "Kerberos fehlgeschlagen",
+      "ldap_error": "Abfrage abgelehnt",
+      "size_limit": "Größenlimit",
+      "time_limit": "Zeitlimit",
+      "upload_failed": "Upload fehlgeschlagen",
+      "agent_error": "Agentenfehler"
+    }
+  },
   "enrollment": {
     "title": "Enrollment-Tokens",
     "description": "Agenten mit begrenzten Tokens hinzufügen, ohne den Fleet-API-Schlüssel zu teilen.",

@@ -8849,6 +8849,43 @@
       "summaryApprovalOne": "1 espera la aprobación de la clave de host."
     }
   },
+  "discoveryAgent": {
+    "title": "Mediante un agente unido al dominio",
+    "recommended": "recomendado",
+    "note": "Uno o dos nodos Windows unidos al dominio leen AD con su cuenta de equipo: solo Kerberos, firmado y cifrado, sin cuenta ni contraseña que guardar. El segundo nodo solo escanea mientras el primero está desconectado. Un escaneo completo se ejecuta a diario y tras un cambio de DC; si no, solo lo que cambió desde el último escaneo.",
+    "nodes": "Nodos de descubrimiento",
+    "nodesHelp": "El primer nodo escanea; el segundo lo sustituye mientras el primero está desconectado. Solo se muestran nodos unidos a un dominio.",
+    "searchNodes": "Buscar nodos unidos al dominio",
+    "noNodes": "Ningún nodo unido al dominio coincide",
+    "moreNodes": "Se muestran {shown} de {count} - acote la búsqueda",
+    "remove": "Quitar",
+    "primary": "primero",
+    "fallback": "respaldo",
+    "online": "en línea",
+    "offline": "desconectado",
+    "lastScan": "Último escaneo",
+    "actions": "Acciones",
+    "scanningOn": "Escaneando en {node}",
+    "lastFull": "Completo, {count} equipos",
+    "lastDelta": "Solo cambios, {count} equipos",
+    "edit": "Editar",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "addSource": "Nueva fuente",
+    "editSource": "Editar fuente",
+    "ldapsTitle": "LDAPS desde el servidor",
+    "optional": "opcional",
+    "error": {
+      "no_domain": "El nodo no está en un dominio",
+      "dc_unreachable": "Controlador de dominio inaccesible",
+      "kerberos_failed": "Kerberos falló",
+      "ldap_error": "Consulta rechazada",
+      "size_limit": "Límite de tamaño",
+      "time_limit": "Límite de tiempo",
+      "upload_failed": "Error al enviar",
+      "agent_error": "Error del agente"
+    }
+  },
   "enrollment": {
     "title": "Tokens de inscripción",
     "description": "Añadir agentes con tokens limitados sin compartir la clave API de la flota.",
