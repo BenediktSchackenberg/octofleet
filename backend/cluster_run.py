@@ -339,12 +339,9 @@ OTHER_ROLES_NAMED = 3
 
 
 def role_display(role: dict) -> str:
-    """A role's name as the run shows it: the User Manager group with its Get-ClusterGroup Id (the plain list shows that
-    group by its GUID, or not at all) - as the agent's ClusterRunPlanner.Display"""
+    """A role's name as the run shows it (the name WMI gives it) - as the agent's ClusterRunPlanner.Display. C9-14: the
+    User Manager group no longer carries a Get-ClusterGroup Id - Get-ClusterGroup does not list that group"""
     name = str(role.get("name") or "?")
-    rid = role.get("id")
-    if role.get("type") == USER_MANAGER_GROUP_TYPE and isinstance(rid, str) and rid.strip("{} "):
-        return f"{name} (Get-ClusterGroup: {rid.strip('{} ')})"
     return name
 
 

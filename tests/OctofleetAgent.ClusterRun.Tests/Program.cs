@@ -535,11 +535,13 @@ Assert(Step(fsBack, RunSteps.Failback).Action == "would move Available Storage, 
 var lastBack = ClusterRunPlanner.Evaluate(Fs("FSN1"), Req("FSN1", true, FsId), "FSN1");
 Assert(Step(lastBack, RunSteps.Failback).Action == "would move FS-DATA back to FSN1, where they ran before the run", "R3-12: the last node: no next node to clear");
 
-// R3-7: the User Manager group with its Id (Get-ClusterGroup lists it by a GUID); moved by its Id
+// R3-7 / C9-14 (lab 2026-12-20, Windows Server 2025): Get-ClusterGroup does not list the User Manager group at all - the
+// lookup by Id there found nothing ("Cannot validate argument on parameter 'Name'"); WMI MoveToNewNode by its Id moves it
 var um = Role("User Manager Group", "S2N2", null, 124, true) with { Id = "{1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081}" };
-Assert(ClusterRunPlanner.Display(um) == "User Manager Group (Get-ClusterGroup: 1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081)"
-    && ClusterRunPlanner.MoveCommand(um, "S2N2") == "Move-ClusterGroup -Name (Get-ClusterGroup | Where-Object Id -eq '1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081').Name -Node 'S2N2'",
-    "R3-7: User Manager Group shown with its Get-ClusterGroup GUID, moved by its Id");
+Assert(ClusterRunPlanner.Display(um) == "User Manager Group"
+    && ClusterRunPlanner.MoveCommand(um, "S2N2") == "Invoke-CimMethod -InputObject (Get-CimInstance -Namespace root/MSCluster -ClassName MSCluster_ResourceGroup -Filter \"Id='1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081'\" -ErrorAction Stop) -MethodName MoveToNewNode -Arguments @{ NodeName = 'S2N2'; TimeOut = [uint32]120 }",
+    "C9-14: User Manager Group shown by its name, moved by its Id with WMI MoveToNewNode (never Get-ClusterGroup)");
+Assert(!ClusterRunPlanner.MoveCommand(um with { Id = "{x' or 1=1}" }, "S2N2").Contains("x' or"), "C9-14: a quote in the Id never leaves the WQL filter");
 Assert(ClusterRunPlanner.MoveCommand(Role("SDDC Group", "S2N2", null, 123, true), "S2N1") == "Move-ClusterGroup -Name 'SDDC Group' -Node 'S2N1'",
     "R3-7: other groups by their name as before");
 

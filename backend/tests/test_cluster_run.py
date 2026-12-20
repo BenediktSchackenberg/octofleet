@@ -670,8 +670,8 @@ class RoundFourTests(unittest.TestCase):
         parts = {"nodes": part([node("S2N1"), node("S2N3")]),
                  "roles": part([role("Cluster Group", "S2N1", None, 1, True), sddc, um, role("VM9", "S2N1")])}
         by = {n["name"]: n for n in cluster_run.plan_order(parts)}
-        self.assertEqual(by["S2N3"]["reason"], "no running VM and 2 other roles to move (SDDC Group, User Manager Group "
-                                               "(Get-ClusterGroup: 6a1b0c2d-0000-4000-8000-000000000001)); the least to move first")
+        self.assertEqual(by["S2N3"]["reason"], "no running VM and 2 other roles to move (SDDC Group, User Manager Group); "
+                                               "the least to move first")
         self.assertEqual(cluster_run.other_roles_text([sddc]), " and 1 other role to move (SDDC Group)")
         self.assertEqual(cluster_run.other_roles_text([]), " and no other role to move")
         many = [role(n, "X", None, 100) for n in ("fs-d", "FS-A", "fs-c", "fs-b", "fs-e")]

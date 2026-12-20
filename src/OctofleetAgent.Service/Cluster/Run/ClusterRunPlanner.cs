@@ -707,19 +707,22 @@ public static class ClusterRunPlanner
         return up.Count == 1 ? up[0] : null;
     }
 
-    /// <summary>A role's name as the run shows it; the User Manager group with its Id - Get-ClusterGroup lists that group by
-    /// a GUID, not by the name WMI gives it</summary>
-    public static string Display(ClusterRoleItem role) =>
-        role.Type == UserManagerGroupType && role.Id != null ? $"{role.Name} (Get-ClusterGroup: {role.Id.Trim('{', '}')})" : role.Name;
+    /// <summary>A role's name as the run shows it (the name WMI gives it)</summary>
+    public static string Display(ClusterRoleItem role) => role.Name;
 
     public const int UserManagerGroupType = 124;
+    /// <summary>How long MoveToNewNode waits for the User Manager group (seconds; lab: moved in about 1 s)</summary>
+    public const int UserManagerMoveSeconds = 120;
 
     /// <summary>The move of one role to a node: a VM live, any other role (core groups too) with Move-ClusterGroup; the
-    /// User Manager group found by its Id (its name in Get-ClusterGroup is a GUID; no group found: the command fails)</summary>
+    /// User Manager group by its Id with the WMI method MSCluster_ResourceGroup.MoveToNewNode(NodeName, TimeOut in seconds)
+    /// (learn.microsoft.com cluswmi/mscluster-resourcegroup-movetonewnode). C9-14, lab 2026-12-20 (Windows Server 2025):
+    /// Get-ClusterGroup does not list that group at all (the GUID-named group it lists is the storage pool, type 5), so the
+    /// earlier lookup by Id in Get-ClusterGroup found nothing and the failback failed; WMI lists and moves it.</summary>
     public static string MoveCommand(ClusterRoleItem role, string node) => role.Type == VmGroupType
         ? $"Move-ClusterVirtualMachineRole -Name {Q(role.Name)} -Node {Q(node)} -MigrationType Live"
         : role.Type == UserManagerGroupType && role.Id != null
-            ? $"Move-ClusterGroup -Name (Get-ClusterGroup | Where-Object Id -eq {Q(role.Id.Trim('{', '}'))}).Name -Node {Q(node)}"
+            ? $"Invoke-CimMethod -InputObject (Get-CimInstance -Namespace root/MSCluster -ClassName MSCluster_ResourceGroup -Filter \"Id='{role.Id.Trim('{', '}').Replace("'", "")}'\" -ErrorAction Stop) -MethodName MoveToNewNode -Arguments @{{ NodeName = {Q(node)}; TimeOut = [uint32]{UserManagerMoveSeconds} }}"
             : $"Move-ClusterGroup -Name {Q(role.Name)} -Node {Q(node)}";
 
     /// <summary>Roles back to their first preferred owner (the manual procedure's rebalance, cluster-wide after each node):
