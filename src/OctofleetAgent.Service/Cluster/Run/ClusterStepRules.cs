@@ -210,6 +210,8 @@ public static class ClusterStepRules
     public static void MarkStorageWaits(NodeRunReport report, ClusterSnapshot s)
     {
         var ids = StorageWaitChecks(s);
+        if (HealthServicePendingOnly(s))   // Q3: the Health Service on its way Online - the server waits for it too
+            ids.UnionWith(new[] { "health_service", "now_health_service" });
         if (ids.Count == 0) return;
         report.Steps = report.Steps.Select(step => step with
         {
@@ -228,9 +230,9 @@ public static class ClusterStepRules
     /// </summary>
     public static void AfterDrain(ClusterSnapshot s, string node, List<RunCheck> checks, bool ownDisks = true)
     {
-        // the Health Service's group moves with the drain (a core group): it must be Online again, on another node
-        if (HealthService(s) is { } health)
-            checks.Add(health);
+        // the Health Service's group moves with the drain (a core group): it must be Online again, on another node; its
+        // faults (Q1) the same as before the drain
+        checks.AddRange(HealthChecks(s));
         if (s.Disks?.Ok == true)
         {
             var groups = s.Disks.Items!;
@@ -403,7 +405,7 @@ public static class ClusterStepRules
     /// </summary>
     public static RunCheck? HealthService(ClusterSnapshot s) =>
         HealthServiceProblems(s) is not { } state ? null
-            : RunCheck.Of("health_service", Tx.Of("rule.health_service.label", "The S2D Health Service and its group are Online (performance history disk included)"),
+            : RunCheck.Of("health_service", Tx.Of("rule.health_service.label", "The S2D Health Service and its group are Online (the performance history disk too, where there is one)"),
                 "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 state.Problems.Count > 0 ? Tx.Join("; ", state.Problems) : state.Value,
                 Tx.Of("rule.health_service.expected", "the group and every resource in it Online"), state.Problems.Count == 0);
@@ -432,16 +434,73 @@ public static class ClusterStepRules
             }
         }
         var read = groups.SelectMany(g => g.Resources ?? new()).ToList();
-        return (problems, Tx.Of("rule.health_service.value", "{group} Online: {resources}", ("group", string.Join(", ", groups.Select(g => g.Name))),
-            ("resources", string.Join(", ", read.Select(r => $"{r.Name} {r.StateName}")))));
+        var value = Tx.Of("rule.health_service.value", "{group} Online: {resources}", ("group", string.Join(", ", groups.Select(g => g.Name))),
+            ("resources", string.Join(", ", read.Select(r => $"{r.Name} {r.StateName}"))));
+        // Q2 (the user's decision, round 10): performance history switched off (Stop-ClusterPerformanceHistory removes its
+        // volume - no disk resource in the group) is information while the group and the Health resource are Online
+        if (groups.Count > 0 && groups.All(g => g.Resources != null) && !read.Any(r => string.Equals(r.Type, MsClusterResource.Type.PhysicalDisk, StringComparison.OrdinalIgnoreCase)))
+            value = Tx.Of("rule.health_service.no_history", "{value} (performance history off: no ClusterPerformanceHistory disk - information only)", ("value", value));
+        return (problems, value);
+    }
+
+    /// <summary>Q3 (the user's decision, round 10): the Health Service is not Online only because its group or resources
+    /// are on their way Online - the group Pending (MSCluster_ResourceGroup.State 4), a resource Pending (128) or Online
+    /// Pending (129) - while it moves with a drain or failback. The server then waits (as for C9-15's storage) and reads
+    /// again up to the healthy wait's limit, then stops with the reason. Offline Pending (130), Failed, Offline, a missing
+    /// group or Health resource, resources not read: no wait - stop.</summary>
+    public static bool HealthServicePendingOnly(ClusterSnapshot s)
+    {
+        if (HealthServiceProblems(s) is not { Problems.Count: > 0 } || !s.Roles.Ok)
+            return false;
+        var groups = s.Roles.Items!.Where(g => g.Type == MsClusterResourceGroup.GroupType.CoreSddc).ToList();
+        if (groups.Count == 0 || groups.Any(g => g.Resources == null)
+            || groups.Any(g => !g.Resources!.Any(r => string.Equals(r.Type, MsClusterResource.Type.HealthService, StringComparison.OrdinalIgnoreCase))))
+            return false;
+        return groups.All(g => g.State is MsClusterResourceGroup.State.Online or MsClusterResourceGroup.State.Pending
+                && g.Resources!.All(r => r.State is MsClusterResource.State.Online or MsClusterResource.State.Pending or MsClusterResource.State.OnlinePending));
+    }
+
+    /// <summary>
+    /// Q1 (the user's decision, round 10) - the Health Service's faults on the cluster's storage subsystem
+    /// (Codes/MsftStorageDiagnoseResult.cs): a fault of severity Critical/Error, Fatal or not documented stops the run; the
+    /// others (Information, Warning, Minor, Major) are shown in the value, not blocking. The faults not read on S2D: unknown,
+    /// the run stops. Decided by PerceivedSeverity's code, never by the fault's text. Null: no S2D.
+    /// </summary>
+    public static RunCheck? HealthFaults(ClusterSnapshot s)
+    {
+        if (s.S2d != true)
+            return null;
+        var label = Tx.Of("rule.health_faults.label", "No Health Service fault of severity Error/Critical on the cluster's storage");
+        const string reads = "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)";
+        var expected = Tx.Of("rule.health_faults.expected", "none blocking (Warning and below shown only)");
+        if (s.Faults is not { Ok: true } part)
+            return RunCheck.Of("health_faults", label, reads,
+                Tx.Of("rule.health_faults.not_read", "not read: {error}", ("error", s.Faults?.Error ?? "not reported (agent too old)")), expected, false);
+        var faults = part.Items!;
+        string Line(HealthFaultItem f) => $"{f.SeverityName}: {f.Name}" + (f.Description != null ? $" ({f.Description})" : "") + (f.Reason != null ? $" - {f.Reason}" : "");
+        var blocking = faults.Where(f => f.Blocks).ToList();
+        var shown = faults.Where(f => !f.Blocks).ToList();
+        Tx value = faults.Count == 0 ? Tx.Of("rule.health_faults.none", "no fault")
+            : blocking.Count > 0 ? Tx.Of("rule.health_faults.blocking", "{faults}", ("faults", string.Join("; ", faults.Take(5).Select(Line))))
+            : Tx.Plural("rule.health_faults.shown", shown.Count, "{count} fault, not blocking: {faults}", "{count} faults, not blocking: {faults}",
+                ("faults", string.Join("; ", shown.Take(5).Select(Line))));
+        return RunCheck.Of("health_faults", label, reads, value, expected, blocking.Count == 0);
+    }
+
+    /// <summary>The Health Service's checks: its group and resources Online (C8-8), its faults (Q1)</summary>
+    public static IEnumerable<RunCheck> HealthChecks(ClusterSnapshot s)
+    {
+        if (HealthService(s) is { } health)
+            yield return health;
+        if (HealthFaults(s) is { } faults)
+            yield return faults;
     }
 
     /// <summary>The S2D health a step needs: virtual disks Healthy/OK, no unfinished storage job, no other scale unit in
     /// maintenance (and the node's own disks free / no disk in maintenance at all)</summary>
     private static void StorageHealthy(ClusterSnapshot s, string node, List<RunCheck> checks, bool ownDisksFree, bool allDisksFree = false)
     {
-        if (HealthService(s) is { } health)
-            checks.Add(health);
+        checks.AddRange(HealthChecks(s));
         if (s.VirtualDisks?.Ok == true)
         {
             var vds = s.VirtualDisks.Items!;
@@ -632,10 +691,13 @@ public static class ClusterStepRules
                             problems.Add(Tx.Of("value.roles_not_read", "roles not read"));
                         else if (HealthServiceProblems(s) is { Problems.Count: > 0 } health)
                             problems.Add(Tx.Of("rule.done.health_service", "Health Service: {value}", ("value", Tx.Join("; ", health.Problems))));
+                        // Q1: a blocking Health Service fault (or the faults not read) - not healthy yet
+                        if (HealthFaults(s) is { Ok: false } faultCheck)
+                            problems.Add(Tx.Of("rule.done.health_faults", "Health Service faults: {value}", ("value", Tx.From(faultCheck.Value, faultCheck.T?["value"]))));
                     }
                 }
                 return (problems.Count == 0, problems.Count > 0 ? Tx.Join("; ", problems)
-                    : s.S2d == true ? Tx.Of("rule.done.healthy_s2d", "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online")
+                    : s.S2d == true ? Tx.Of("rule.done.healthy_s2d", "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault")
                     : Tx.Of("rule.done.healthy", "every node Up"));
             case RunSteps.Failback:
                 if (!s.Roles.Ok || moved == null)

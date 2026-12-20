@@ -46,7 +46,7 @@ def local(free_gb=64, vms=(), **extra):
             "accessPoint": 1, "restartPending": False, "build": "20348.2849", **extra}
 
 
-def push(hostname, cid, name, read_at, parts, run_version=8, s2d=False, local_values=FRESH):
+def push(hostname, cid, name, read_at, parts, run_version=9, s2d=False, local_values=FRESH):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": s2d, "error": None,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": s2d, "readAt": read_at, "parts": parts}}
     if run_version is not None:
@@ -61,7 +61,7 @@ def push(hostname, cid, name, read_at, parts, run_version=8, s2d=False, local_va
     return r.json()["id"]
 
 
-def file_server_cluster(roles=None, paused=(), run_version=8, extra_roles=()):
+def file_server_cluster(roles=None, paused=(), run_version=9, extra_roles=()):
     """A 2-node file server cluster whose role prefers node 1; both nodes report"""
     tag = uuid.uuid4().hex[:6]
     cid = str(uuid.uuid4())
@@ -202,7 +202,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     diag = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/diagnostics", headers=HEADERS, timeout=10)
     assert diag.status_code == 200 and f'cluster-run-{run_id}.json' in diag.headers["content-disposition"]
     body = diag.json()
-    assert body["versions"] == {"agents": {n2: "0.12.2.0", n1: "0.12.2.0"}, "runProtocol": 8}
+    assert body["versions"] == {"agents": {n2: "0.12.2.0", n1: "0.12.2.0"}, "runProtocol": 9}
     assert [a["lines"] for a in body["agentLogs"]] == [[f"line for {n2}"], [f"line for {n1}"]]
     assert body["timelineTotal"] == t["total"] and body["text"] == text.text
 

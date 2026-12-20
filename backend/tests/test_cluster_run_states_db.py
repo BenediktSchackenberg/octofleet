@@ -786,6 +786,56 @@ class ConfirmedRunStates(ConfirmedRunDb):
         run = await self.row(run_id)
         self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
 
+    async def test_the_health_service_on_its_way_online_is_waited_for_then_stops_at_the_limit(self):
+        """Q3 (round 10): the SDDC Group Pending or its Health resource Online pending (it moves with the drain) - the agent
+        marks the check Wait (ClusterStepRules.HealthServicePendingOnly), the server waits and asks again like C9-15's
+        storage wait; still not Online at the healthy wait's limit: the run stops with the check's value as reason"""
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "preview", "drain", picked=True)
+        pending = json.loads(preview(str(run_id), plan[0]["name"], "drain", "would_stop").split("\n", 1)[1])
+        pending["steps"][-1]["checks"] = [
+            {"id": "health_service", "label": "The S2D Health Service is Online", "value": "SDDC Group Pending; Health Online pending",
+             "expected": "Online", "ok": False, "wait": True}]
+        pending["steps"][-1]["reason"] = "The S2D Health Service is Online: SDDC Group Pending; Health Online pending"
+        job = await self.pending(run_id)
+        await self.answer(job["id"], "=== CLUSTER ===\n" + json.dumps(pending))
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"], run["current_step"]), ("running", "storage_wait", "drain"),
+                         (dict(run), await self.kinds(run_id)))
+        async with self.pool.acquire() as conn:
+            text = await conn.fetchval("SELECT message FROM cluster_run_events WHERE run_id = $1 AND kind = 'storage_wait'", run_id)
+        self.assertIn("The S2D Health Service is Online: SDDC Group Pending; Health Online pending", text)
+        # asked again; the limit is now over (its first wait counted): the same answer stops, the reason the check's value
+        async with self.pool.acquire() as conn:
+            await conn.execute("""UPDATE cluster_runs SET settings = jsonb_set(settings || '{"storageRetryAt": "2000-01-01T00:00:00+00:00"}'::jsonb,
+                                  '{timeouts}', COALESCE(settings->'timeouts', '{}'::jsonb) || '{"wait_healthy": 0}'::jsonb) WHERE id = $1""", run_id)
+        await cr.upkeep_once(self.pool)
+        job = await self.pending(run_id)
+        self.assertEqual((job["type"], job["step"]), (cr.PRETEND_JOB, "drain"))
+        await self.picked_up(job["id"])
+        await self.answer(job["id"], "=== CLUSTER ===\n" + json.dumps(pending))
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
+        self.assertIn("Online pending", run["reason"] or "")
+
+    async def test_a_blocking_health_fault_is_not_waited_for(self):
+        """Q1 (round 10): an Error/Critical Health Service fault (check health_faults, never marked Wait) stops the step
+        at once - no storage wait"""
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "preview", "drain", picked=True)
+        fault = json.loads(preview(str(run_id), plan[0]["name"], "drain", "would_stop").split("\n", 1)[1])
+        fault["steps"][-1]["checks"] = [
+            {"id": "health_faults", "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+             "value": "Critical / Error: Microsoft.Health.FaultType.PhysicalDisk.FailedMedia (Disk 1003)",
+             "expected": "none blocking (Warning and below shown only)", "ok": False}]
+        fault["steps"][-1]["reason"] = "Health Service fault: Critical / Error: Microsoft.Health.FaultType.PhysicalDisk.FailedMedia (Disk 1003)"
+        job = await self.pending(run_id)
+        await self.answer(job["id"], "=== CLUSTER ===\n" + json.dumps(fault))
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
+        self.assertIn("FailedMedia", run["reason"] or "")
+        self.assertNotIn(("storage_wait", "waiting"), await self.kinds(run_id))
+
     async def test_the_restart_check_does_not_depend_on_the_servers_clock(self):
         """Found in round 7: the time of the restart came from the server's clock, the reports' times from the
         database's - a server clock 10 minutes ahead made the first check after the restart look older than the restart,

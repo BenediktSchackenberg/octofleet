@@ -14,7 +14,7 @@
         "steps": [
           {
             "step": "precheck",
-            "action": "would check the cluster before touching S2N2: 18 checks ok",
+            "action": "would check the cluster before touching S2N2: 19 checks ok",
             "checks": [
               {
                 "id": "local_node",
@@ -283,7 +283,7 @@
               },
               {
                 "id": "health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -302,6 +302,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -452,7 +474,7 @@
               {
                 "id": "powershell_language",
                 "label": "PowerShell runs the run's commands in full language mode",
-                "reads": "registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement",
+                "reads": "$ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement",
                 "value": "full language mode",
                 "expected": "no lockdown (constrained language mode refuses the run)",
                 "ok": true,
@@ -506,7 +528,7 @@
               "action": {
                 "c": "check_step.ok",
                 "a": {
-                  "count": "18",
+                  "count": "19",
                   "what": {
                     "c": "precheck.what",
                     "a": {
@@ -667,7 +689,7 @@
               },
               {
                 "id": "health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -686,6 +708,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -1040,7 +1084,7 @@
                 "id": "expected_after_drain",
                 "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
                 "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
-                "value": "6 checks would pass",
+                "value": "7 checks would pass",
                 "expected": "every check passes",
                 "ok": true,
                 "t": {
@@ -1051,7 +1095,7 @@
                   "value": {
                     "c": "check.expected_after_drain.value",
                     "a": {
-                      "count": "6"
+                      "count": "7"
                     }
                   },
                   "expected": {
@@ -1186,7 +1230,7 @@
           },
           {
             "step": "wait_healthy",
-            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault",
             "checks": [
               {
                 "id": "now_nodes_up",
@@ -1255,7 +1299,7 @@
               },
               {
                 "id": "now_health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -1274,6 +1318,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "now_health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -1554,15 +1620,16 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check exchange = not installed (expected not installed; reads registry HKLM\\SOFTWARE\\Microsoft\\ExchangeServer\\v14|v15\\Setup) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check wu_auto_install = AUOptions 3 (expected no automatic install (the staged mode needs it); reads registry Policies\\...\\WindowsUpdate\\AU NoAutoUpdate, AUOptions) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check virtual_disks = Volume1 Healthy/OK (expected Healthy/OK; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check pool = pool Healthy (expected Healthy; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState (not Completed)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check pool_disks = 18 disks, 0 not Healthy, 0 not OK (expected 0 not Healthy, 0 not OK; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus (codes, in the pool)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus In Maintenance Mode, per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check target_scale_unit = 0 of 6 in maintenance (expected 0 of N in maintenance, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode (MSFT_StorageNodeToPhysicalDisk)) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads $ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check node_memory = 0 VMs, 0 running, needing 0 GB; 128 GB of 256 GB free (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: decision would_do - would check the cluster before touching S2N2: 18 checks ok; reason: every check passed",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: decision would_do - would check the cluster before touching S2N2: 19 checks ok; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check local_node = S2N2 (expected S2N2; reads the computer name of this machine) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check cluster_id = 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f (expected 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f; reads MSCluster_Cluster.Id) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check parts_read = all read (expected all read (unknown is never healthy); reads root/MSCluster and (S2D) root/Microsoft/Windows/Storage) -> ok",
@@ -1571,6 +1638,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check target_state = Up, drain Not initiated (expected Up, no drain in progress; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
@@ -1584,7 +1652,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: decision would_do - would drain S2N2: VM1 -> S2N3 (preferred owners: S2N2, S2N3) [Suspend-ClusterNode -Name 'S2N2' -Drain -Wait -ErrorAction Stop | Out-Null]; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check expected_after_drain = 6 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check expected_after_drain = 7 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision skip - would install no update on S2N2: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
@@ -1595,8 +1663,9 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_disks_maintenance = 0 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault; reason: a real run checks these again and again with a pause between, and stops when the time is up",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check restart_pending_now = yes -  (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check update_source = Windows Update (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -1833,7 +1902,7 @@
               },
               {
                 "id": "health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -1852,6 +1921,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -2150,7 +2241,7 @@
           },
           {
             "step": "wait_healthy",
-            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault",
             "checks": [
               {
                 "id": "now_nodes_up",
@@ -2219,7 +2310,7 @@
               },
               {
                 "id": "now_health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -2238,6 +2329,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "now_health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -2466,6 +2579,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check target_state = Paused, drain Completed (expected Paused, drain completed; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_own_disks = 0 of 6 In Maintenance Mode, 0 entering (expected known, no disk Unhealthy or lost; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
@@ -2483,8 +2597,9 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_disks_maintenance = 0 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault; reason: a real run checks these again and again with a pause between, and stops when the time is up",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check restart_pending_now = yes -  (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check update_source = Windows Update (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -2654,7 +2769,7 @@
           },
           {
             "step": "wait_healthy",
-            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault",
             "checks": [
               {
                 "id": "now_nodes_up",
@@ -2723,7 +2838,7 @@
               },
               {
                 "id": "now_health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -2742,6 +2857,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "now_health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -2970,8 +3107,9 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_disks_maintenance = 6 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> FAILED",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault; reason: a real run checks these again and again with a pause between, and stops when the time is up",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check restart_pending_now = yes -  (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check update_source = Windows Update (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -3234,7 +3372,7 @@
               },
               {
                 "id": "health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -3253,6 +3391,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -3427,7 +3587,7 @@
           },
           {
             "step": "wait_healthy",
-            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault",
             "checks": [
               {
                 "id": "now_nodes_up",
@@ -3496,7 +3656,7 @@
               },
               {
                 "id": "now_health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -3515,6 +3675,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "now_health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -3744,6 +3926,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check target_disks = 6 of 6 In Maintenance Mode (expected all In Maintenance Mode; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_pool = pool Healthy (expected Healthy or Warning, writable; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
@@ -3756,8 +3939,9 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_disks_maintenance = 6 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> FAILED",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault; reason: a real run checks these again and again with a pause between, and stops when the time is up",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check restart_pending_now = yes -  (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check update_source = Windows Update (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -4004,7 +4188,7 @@
           },
           {
             "step": "wait_healthy",
-            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault",
             "checks": [
               {
                 "id": "now_nodes_up",
@@ -4073,7 +4257,7 @@
               },
               {
                 "id": "now_health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -4092,6 +4276,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "now_health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -4322,8 +4528,9 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_disks_maintenance = 6 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> FAILED",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault; reason: a real run checks these again and again with a pause between, and stops when the time is up",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check restart_pending_now = no (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check update_source = Windows Update (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -4548,7 +4755,7 @@
           },
           {
             "step": "wait_healthy",
-            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault",
             "checks": [
               {
                 "id": "now_nodes_up",
@@ -4617,7 +4824,7 @@
               },
               {
                 "id": "now_health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -4636,6 +4843,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "now_health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -4865,8 +5094,9 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_disks_maintenance = 0 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault; reason: a real run checks these again and again with a pause between, and stops when the time is up",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check restart_pending_now = no (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check update_source = Windows Update (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -5073,7 +5303,7 @@
               },
               {
                 "id": "health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -5092,6 +5322,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -5365,6 +5617,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: check target_state = Up, drain Not initiated (expected Up; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: check virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) failback: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
@@ -5432,7 +5685,7 @@
         "steps": [
           {
             "step": "precheck",
-            "action": "would check the cluster before touching S2N3: 18 checks ok",
+            "action": "would check the cluster before touching S2N3: 19 checks ok",
             "checks": [
               {
                 "id": "local_node",
@@ -5701,7 +5954,7 @@
               },
               {
                 "id": "health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -5720,6 +5973,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -5870,7 +6145,7 @@
               {
                 "id": "powershell_language",
                 "label": "PowerShell runs the run's commands in full language mode",
-                "reads": "registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement",
+                "reads": "$ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement",
                 "value": "full language mode",
                 "expected": "no lockdown (constrained language mode refuses the run)",
                 "ok": true,
@@ -5924,7 +6199,7 @@
               "action": {
                 "c": "check_step.ok",
                 "a": {
-                  "count": "18",
+                  "count": "19",
                   "what": {
                     "c": "precheck.what",
                     "a": {
@@ -6085,7 +6360,7 @@
               },
               {
                 "id": "health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -6104,6 +6379,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -6522,7 +6819,7 @@
                 "id": "expected_after_drain",
                 "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
                 "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
-                "value": "6 checks would pass",
+                "value": "7 checks would pass",
                 "expected": "every check passes",
                 "ok": true,
                 "t": {
@@ -6533,7 +6830,7 @@
                   "value": {
                     "c": "check.expected_after_drain.value",
                     "a": {
-                      "count": "6"
+                      "count": "7"
                     }
                   },
                   "expected": {
@@ -6668,7 +6965,7 @@
           },
           {
             "step": "wait_healthy",
-            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+            "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault",
             "checks": [
               {
                 "id": "now_nodes_up",
@@ -6737,7 +7034,7 @@
               },
               {
                 "id": "now_health_service",
-                "label": "The S2D Health Service and its group are Online (performance history disk included)",
+                "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
                 "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
                 "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
                 "expected": "the group and every resource in it Online",
@@ -6756,6 +7053,28 @@
                   },
                   "expected": {
                     "c": "rule.health_service.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
+                "id": "now_health_faults",
+                "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+                "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+                "value": "no fault",
+                "expected": "none blocking (Warning and below shown only)",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "rule.health_faults.label",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "rule.health_faults.none",
+                    "a": {}
+                  },
+                  "expected": {
+                    "c": "rule.health_faults.expected",
                     "a": {}
                   }
                 }
@@ -7094,15 +7413,16 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check exchange = not installed (expected not installed; reads registry HKLM\\SOFTWARE\\Microsoft\\ExchangeServer\\v14|v15\\Setup) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check wu_auto_install = AUOptions 3 (expected no automatic install (the staged mode needs it); reads registry Policies\\...\\WindowsUpdate\\AU NoAutoUpdate, AUOptions) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check virtual_disks = Volume1 Healthy/OK (expected Healthy/OK; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check pool = pool Healthy (expected Healthy; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState (not Completed)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check pool_disks = 18 disks, 0 not Healthy, 0 not OK (expected 0 not Healthy, 0 not OK; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus (codes, in the pool)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus In Maintenance Mode, per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check target_scale_unit = 0 of 6 in maintenance (expected 0 of N in maintenance, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode (MSFT_StorageNodeToPhysicalDisk)) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads $ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check node_memory = 0 VMs, 0 running, needing 0 GB; 128 GB of 256 GB free (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: decision would_do - would check the cluster before touching S2N3: 18 checks ok; reason: every check passed",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: decision would_do - would check the cluster before touching S2N3: 19 checks ok; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check local_node = S2N3 (expected S2N3; reads the computer name of this machine) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check cluster_id = 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f (expected 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f; reads MSCluster_Cluster.Id) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check parts_read = all read (expected all read (unknown is never healthy); reads root/MSCluster and (S2D) root/Microsoft/Windows/Storage) -> ok",
@@ -7111,6 +7431,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check target_state = Up, drain Not initiated (expected Up, no drain in progress; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
@@ -7125,7 +7446,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: decision would_do - would drain S2N3: SDDC Group -> the cluster picks between S2N1 and S2N2 (preferred owners unknown); VM3 -> S2N1 (preferred owners: S2N1, S2N3) [Suspend-ClusterNode -Name 'S2N3' -Drain -Wait -ErrorAction Stop | Out-Null]; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check expected_after_drain = 6 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check expected_after_drain = 7 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N3 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) install: decision skip - would install no update on S2N3: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) restart: check restart_preconditions = checked before the restart (expected S2N3 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
@@ -7136,8 +7457,9 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_disks_maintenance = 0 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault; reason: a real run checks these again and again with a pause between, and stops when the time is up",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) update_check: check restart_pending_now = yes -  (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) update_check: check update_source = Windows Update (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -7348,7 +7670,7 @@
         },
         {
           "id": "health_service",
-          "label": "The S2D Health Service and its group are Online (performance history disk included)",
+          "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
           "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
           "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
           "expected": "the group and every resource in it Online",
@@ -7367,6 +7689,28 @@
             },
             "expected": {
               "c": "rule.health_service.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "health_faults",
+          "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+          "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+          "value": "no fault",
+          "expected": "none blocking (Warning and below shown only)",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.health_faults.label",
+              "a": {}
+            },
+            "value": {
+              "c": "rule.health_faults.none",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.health_faults.expected",
               "a": {}
             }
           }
@@ -7559,6 +7903,7 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check target_state = Up, drain Not initiated (expected Up, no drain in progress; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
@@ -7775,7 +8120,7 @@
         },
         {
           "id": "health_service",
-          "label": "The S2D Health Service and its group are Online (performance history disk included)",
+          "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
           "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
           "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
           "expected": "the group and every resource in it Online",
@@ -7794,6 +8139,28 @@
             },
             "expected": {
               "c": "rule.health_service.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "health_faults",
+          "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+          "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+          "value": "no fault",
+          "expected": "none blocking (Warning and below shown only)",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.health_faults.label",
+              "a": {}
+            },
+            "value": {
+              "c": "rule.health_faults.none",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.health_faults.expected",
               "a": {}
             }
           }
@@ -8001,6 +8368,7 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check target_state = Paused, drain Completed (expected Paused, drain completed; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_own_disks = 0 of 6 In Maintenance Mode, 0 entering (expected known, no disk Unhealthy or lost; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step maintenance_on (confirm, attempt 1): check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
@@ -8237,7 +8605,7 @@
         },
         {
           "id": "health_service",
-          "label": "The S2D Health Service and its group are Online (performance history disk included)",
+          "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
           "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
           "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
           "expected": "the group and every resource in it Online",
@@ -8256,6 +8624,28 @@
             },
             "expected": {
               "c": "rule.health_service.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "health_faults",
+          "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+          "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+          "value": "no fault",
+          "expected": "none blocking (Warning and below shown only)",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.health_faults.label",
+              "a": {}
+            },
+            "value": {
+              "c": "rule.health_faults.none",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.health_faults.expected",
               "a": {}
             }
           }
@@ -8435,6 +8825,7 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check no_roles = none (expected none; reads MSCluster_ResourceGroup.OwnerNode (not core)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check target_disks = 6 of 6 In Maintenance Mode (expected all In Maintenance Mode; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check after_drain_other_disks = 12 disks Healthy/OK (expected all Healthy/OK, none in maintenance; reads MSFT_PhysicalDisk.HealthStatus, OperationalStatus per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check after_drain_virtual_disks = Volume1 Healthy/OK (expected Healthy/OK or Warning/Degraded (In Service); never Unhealthy, Incomplete, Detached; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step restart (confirm, attempt 1): check after_drain_pool = pool Healthy (expected Healthy or Warning, writable; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
@@ -9999,7 +10390,7 @@
         },
         {
           "id": "health_service",
-          "label": "The S2D Health Service and its group are Online (performance history disk included)",
+          "label": "The S2D Health Service and its group are Online (the performance history disk too, where there is one)",
           "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
           "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
           "expected": "the group and every resource in it Online",
@@ -10018,6 +10409,28 @@
             },
             "expected": {
               "c": "rule.health_service.expected",
+              "a": {}
+            }
+          }
+        },
+        {
+          "id": "health_faults",
+          "label": "No Health Service fault of severity Error/Critical on the cluster's storage",
+          "reads": "MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)",
+          "value": "no fault",
+          "expected": "none blocking (Warning and below shown only)",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "rule.health_faults.label",
+              "a": {}
+            },
+            "value": {
+              "c": "rule.health_faults.none",
+              "a": {}
+            },
+            "expected": {
+              "c": "rule.health_faults.expected",
               "a": {}
             }
           }
@@ -10272,6 +10685,7 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step failback (confirm, attempt 1): check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step failback (confirm, attempt 1): check target_state = Up, drain Not initiated (expected Up; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step failback (confirm, attempt 1): check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step failback (confirm, attempt 1): check health_faults = no fault (expected none blocking (Warning and below shown only); reads MSFT_StorageSubSystem.Diagnose (MSFT_StorageDiagnoseResult.PerceivedSeverity)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step failback (confirm, attempt 1): check virtual_disks = 1 of 1 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step failback (confirm, attempt 1): check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step failback (confirm, attempt 1): check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",

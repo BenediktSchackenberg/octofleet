@@ -174,6 +174,7 @@ function GuestLines({ cluster }: { cluster: ClusterDetail }) {
 function reasonText(t: T, r: ReadinessReason): string {
   const parts: Record<string, string> = {
     nodes: "clusters.nodes", virtualDisks: "clusters.virtualDisks", jobs: "clusters.storageJobs", disks: "clusters.disksPerNode",
+    faults: "clusters.healthFaults",
   };
   switch (r.code) {
     case "notRead": return t("clusters.reasonNotRead", { part: t(parts[r.part] ?? "clusters.storage") });
@@ -184,6 +185,7 @@ function reasonText(t: T, r: ReadinessReason): string {
       : t("clusters.reasonStorageJob", { name: r.name ?? "-", state: r.state ?? "-" });
     case "disksInMaintenance": return t("clusters.disksInMaintenance", { count: r.count });
     case "disksNotHealthy": return t("clusters.reasonDisksNotHealthy", { count: r.count });
+    case "healthFault": return t("clusters.reasonHealthFault", { name: r.description ? `${r.name ?? "-"} (${r.description})` : r.name ?? "-", state: r.state ?? "-" });
   }
 }
 
@@ -331,7 +333,7 @@ function Sub({ title, part, children }: { title: string; part: ClusterPart; chil
 
 function Storage({ cluster }: { cluster: ClusterDetail }) {
   const { t } = useI18n();
-  const { pools, virtualDisks, disks, jobs } = cluster.parts;
+  const { pools, virtualDisks, disks, jobs, faults } = cluster.parts;
   // Enclosure / slot only when a disk of the cluster has one (direct-attached NVMe reports none)
   const location = (disks.items ?? []).some((g) => (g.disks ?? []).some((d) => (d.enclosure ?? null) !== null || (d.slot ?? null) !== null));
   return (
@@ -393,6 +395,35 @@ function Storage({ cluster }: { cluster: ClusterDetail }) {
           </TableRow></TableHeader>
           <TableBody>{(disks.items ?? []).map((g) => <DiskRows key={g.name ?? "-"} group={g} location={location} />)}</TableBody>
         </Table>
+      </Sub>
+
+      {/* Q1: the Health Service's faults - those that hold the cluster's installs (Error/Critical) first */}
+      <Sub title={t("clusters.healthFaults")} part={faults}>
+        {(faults.items ?? []).length === 0 ? <p className="text-sm text-muted-foreground">{t("clusters.noFaults")}</p> : (
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>{t("clusters.severity")}</TableHead>
+              <TableHead>{t("clusters.name")}</TableHead>
+              <TableHead>{t("clusters.faultObject")}</TableHead>
+              <TableHead>{t("clusters.faultReason")}</TableHead>
+              <TableHead>{t("clusters.faultActions")}</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {(faults.items ?? []).map((f, i) => (
+                <TableRow key={`${f.faultId ?? f.name}-${i}`} data-testid="cluster-health-fault">
+                  <TableCell>
+                    <StateText tone={f.blocks ? "bad" : "warn"}>{f.severityName ?? "-"}</StateText>
+                    {f.blocks && <span className="ml-2 text-xs text-muted-foreground">{t("clusters.faultBlocks")}</span>}
+                  </TableCell>
+                  <TableCell className="break-all">{f.name}</TableCell>
+                  <TableCell>{[f.description, f.location].filter(Boolean).join(", ") || "-"}</TableCell>
+                  <TableCell>{f.reason ?? "-"}</TableCell>
+                  <TableCell>{(f.recommendedActions ?? []).join(" ") || "-"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
       </Sub>
 
       <Sub title={t("clusters.storageJobs")} part={jobs}>

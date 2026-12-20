@@ -28,16 +28,17 @@ from cim_codes import mscluster_node as cluster_node
 from cim_codes import mscluster_resource_group as resource_group
 from cim_codes import mscluster_shared_volume as shared_volume
 from cim_codes import msft_physical_disk as physical_disk
+from cim_codes import msft_storage_diagnose_result as diagnose_result
 from cim_codes import msft_storage_pool as storage_pool
 from cim_codes import msft_virtual_disk as virtual_disk
 
 NAMESPACE = uuid.UUID("5d0f6c43-7b6e-4c55-9a41-0c1f6c7a2e11")
 CLUSTER_PARTS = ("nodes", "roles", "csvs")
-STORAGE_PARTS = ("pools", "virtualDisks", "disks", "jobs")
+STORAGE_PARTS = ("pools", "virtualDisks", "disks", "jobs", "faults")
 PARTS = CLUSTER_PARTS + STORAGE_PARTS
 MAX_TEXT = 256
 MAX_ERROR = 300
-LIMITS = {"nodes": 64, "roles": 500, "csvs": 256, "pools": 16, "virtualDisks": 500, "disks": 64, "jobs": 100}
+LIMITS = {"nodes": 64, "roles": 500, "csvs": 256, "pools": 16, "virtualDisks": 500, "disks": 64, "jobs": 100, "faults": 100}
 MAX_LIST = 64
 MAX_DISK_ITEMS = 2000
 
@@ -81,6 +82,9 @@ FIELDS = {
     "disks": {"name": S, "total": I, "healthy": I, "warning": I, "unhealthy": I, "unknownHealth": I, "maintenance": I,
               "disks": [DISK], "inMaintenanceCount": I},
     "jobs": {"name": S, "state": I, "stateName": S, "running": B, "percent": I, "bytesProcessed": N, "bytesTotal": N},
+    # Q1: the Health Service's faults (MSFT_StorageSubSystem.Diagnose); `blocks` is decided here again by the code
+    "faults": {"name": S, "faultId": S, "severity": I, "severityName": S, "blocks": B, "reason": S, "description": S,
+               "location": S, "recommendedActions": [S]},
 }
 
 
@@ -139,6 +143,8 @@ def _summary(name: str, items: list) -> dict:
                 "notHealthy": sum((g["warning"] or 0) + (g["unhealthy"] or 0) + (g["unknownHealth"] or 0) for g in items)}
     if name == "jobs":
         return {"total": len(items), "running": sum(1 for j in items if j["running"])}
+    if name == "faults":
+        return {"total": len(items), "blocking": sum(1 for f in items if f["blocks"])}
     return {}
 
 
@@ -186,6 +192,11 @@ def _fix_items(name: str, items: list) -> None:
         for group in items:
             _disk_maintenance(group)
             group["disks"] = sorted(group["disks"] or [], key=lambda d: (disk_ok(d), (d["name"] or "").lower(), d["serial"] or ""))
+    if name == "faults":
+        # Q1: whether a fault holds the cluster's installs is decided here by its PerceivedSeverity code, not the agent's flag
+        for fault in items:
+            fault["blocks"] = diagnose_result.blocks(fault["severity"])
+        items.sort(key=lambda f: (not f["blocks"], -(f["severity"] if f["severity"] is not None else 1 << 31)))
 
 
 def worst_health(healths: list) -> Optional[int]:
@@ -480,6 +491,13 @@ def readiness(view: dict, s2d: Optional[bool]) -> Optional[dict]:
     if view["jobs"].get("state") == "read":
         for j in view["jobs"].get("items") or []:  # finished jobs are not reported
             reasons.append({"code": "storageJob", "name": j.get("name"), "state": j.get("stateName"), "percent": j.get("percent")})
+    if view["faults"].get("state") == "read":
+        for f in view["faults"].get("items") or []:
+            if f.get("blocks"):
+                reasons.append({"code": "healthFault", "name": f.get("name"), "state": f.get("severityName"),
+                                "description": f.get("description")})
+    elif view["faults"].get("state") == "unknown":
+        reasons.append({"code": "notRead", "part": "faults"})
     if view["disks"].get("state") == "read":
         summary = view["disks"].get("summary") or {}
         if summary.get("maintenance"):

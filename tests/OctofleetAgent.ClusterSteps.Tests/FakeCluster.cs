@@ -48,6 +48,9 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     // C9-10, Windows Server 2022+ as measured in the lab (26100, 2026-12-20): Disable-StorageMaintenanceMode on the paused
     // node exits 0 and changes nothing; the resume takes the disks out. LocalReport: this node's own values (its build)
     public bool MaintenanceEndsOnResume;
+    // Q1: the Health Service's faults the read returns; FaultsNotRead: Diagnose failed
+    public List<HealthFaultItem> Faults = new();
+    public bool FaultsNotRead;
     public NodeLocalReport? LocalReport;
     public bool VirtualDiskDegraded;  // Volume1 Warning/Degraded without a job
     public int PoolHealth;            // 0 Healthy, 1 Warning, 2 Unhealthy
@@ -145,6 +148,8 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
                     new() { "-" }, "Auto-Select", "SSD", false, StatusCodes: new() { FailedDiskCode }) } : new(), n.Maintenance)).ToArray()) : null,
             S2d == true ? SnapshotPart<StorageJobItem>.Of(Enumerable.Range(0, StorageJobs).Select(i => new StorageJobItem($"Repair{i}", JobState,
                 ClusterInventory.JobStates.GetValueOrDefault(JobState, "?"), JobState is 3 or 4, JobPercent?.Invoke(Reads) ?? 40, null, null)).ToArray()) : null);
+        if (S2d == true)   // Q1: the Health Service's faults (none unless a test sets them; null: not read)
+            snapshot = snapshot with { Faults = FaultsNotRead ? SnapshotPart<HealthFaultItem>.Failed("Diagnose did not answer") : SnapshotPart<HealthFaultItem>.Of(Faults.ToArray()) };
         return new ClusterReadResult(LocalReport == null ? snapshot : snapshot with { Local = LocalReport }, Local, null, 640, 20, "2026-12-17T08:00:00Z");
     }
 

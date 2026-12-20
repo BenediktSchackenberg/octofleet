@@ -76,7 +76,7 @@ ClusterSnapshot S2d(Func<ClusterSnapshot, ClusterSnapshot>? change = null)
         SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1"), Vd("Volume2")),
         SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("S2D on S2DCLU", 0, "Healthy", new() { "OK" }, false, null, null)),
         SnapshotPart<StorageNodeDisks>.Of(Disks("S2N1", 6), Disks("S2N2", 6), Disks("S2N3", 6)),
-        SnapshotPart<StorageJobItem>.Of()) { Local = Local(Vm("VM1", 8192)) };
+        SnapshotPart<StorageJobItem>.Of(), null, SnapshotPart<HealthFaultItem>.Of()) { Local = Local(Vm("VM1", 8192)) };
     return change == null ? s : change(s);
 }
 PretendRequest Req(string node, bool last = false, string? clusterId = S2dId) => new("run-1", node, clusterId, 1, 3, last, 120, 60);
@@ -106,7 +106,7 @@ var mOn = Step(healthy, RunSteps.MaintenanceOn);
 Assert(mOn.Decision == RunDecisions.WouldDo && mOn.Action.Contains("all 6 disks of scale unit S2N2 are In Maintenance Mode") && mOn.Action.Contains("120 s"),
     "maintenance on: scale unit, 6 disks, the 120 s wait");
 // C8-13: the pretend run checks the state the drain is expected to leave with the real run's rules (AfterDrain)
-Assert(mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain) is { Ok: true } model && model.Value == "6 checks would pass",
+Assert(mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain) is { Ok: true } model && model.Value == "7 checks would pass",
     $"C8-13: pretend - the checks after the drain pass on the modeled state (disks In Maintenance, virtual disks Degraded, repair Suspended): {mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain).Value}");
 var simple = ClusterRunPlanner.Evaluate(S2d(s => s with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1"), Vd("Scratch") with { Resiliency = "Simple" }) }), Req("S2N2"), "S2N2");
 Assert(simple.StopStep == RunSteps.MaintenanceOn && Step(simple, RunSteps.Precheck).Decision == RunDecisions.WouldDo
@@ -163,8 +163,8 @@ var reb = Step(healthy, RunSteps.Rebalance);
 Assert(reb.Details!.Single() == "VM VM3 would move from S2N3 to its first preferred owner S2N1"
     && reb.Command == "Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live", "rebalance: VM3 to its first preferred owner, live");
 var wait = Step(healthy, RunSteps.WaitHealthy);
-Assert(wait.Action.StartsWith("would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished") && wait.Checks.Select(c => c.Id).SequenceEqual(new[] { "now_nodes_up", "now_storage_jobs", "now_virtual_disks", "now_health_service", "now_disks_maintenance" }),
-    "wait: the time limit and the five conditions with their values now (C8-8: the Health Service)");
+Assert(wait.Action.StartsWith("would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished") && wait.Checks.Select(c => c.Id).SequenceEqual(new[] { "now_nodes_up", "now_storage_jobs", "now_virtual_disks", "now_health_service", "now_health_faults", "now_disks_maintenance" }),
+    "wait: the time limit and the six conditions with their values now (C8-8: the Health Service; Q1: its faults)");
 
 var n1 = ClusterRunPlanner.Evaluate(S2d(), Req("S2N1"), "s2n1.example.test");
 Assert(Check(n1, RunSteps.Precheck, "local_node").Ok == true, "the local name matches short and any case");
@@ -206,6 +206,58 @@ ClusterStepRules.MarkStorageWaits(vdWait, syncing);
 Assert(Step(vdWait, RunSteps.Precheck).Checks.Where(c => c.Ok == false).All(c => c.Wait == true)
     && Step(vdWait, RunSteps.Precheck).Checks.Where(c => c.Ok != false).All(c => c.Wait == null),
     "C9-15: a resync before the drain: every failed check waits, the passed ones carry no mark");
+
+// === round 10, Q1: the Health Service's faults (MSFT_StorageDiagnoseResult.PerceivedSeverity, both doc pages) ===
+HealthFaultItem Fault(int? severity, string type = "Microsoft.Health.FaultType.Volume.Capacity") =>
+    new(type, "{f1}", severity, MsftStorageDiagnoseResult.PerceivedSeverity.Name(severity), MsftStorageDiagnoseResult.PerceivedSeverity.Blocks(severity),
+        "The volume is running out of available space.", "Volume1", null, new() { "Expand the volume." });
+ClusterSnapshot WithFaults(params HealthFaultItem[] faults) => S2d(s => s with { Faults = SnapshotPart<HealthFaultItem>.Of(faults) });
+// the faults page's own example: a capacity fault, PerceivedSeverity 5 ("Warning" there, "Major" on the class page) - shown
+var capacity = ClusterRunPlanner.Evaluate(WithFaults(Fault(5)), Req("S2N2"), "S2N2");
+Assert(Check(capacity, RunSteps.Precheck, "health_faults") is { Ok: true } cap && cap.Value.StartsWith("1 fault, not blocking: Major / Warning: Microsoft.Health.FaultType.Volume.Capacity (Volume1)")
+    && capacity.StopStep == null, $"Q1: the faults page's example (capacity, 5): shown, the run goes on ({Check(capacity, RunSteps.Precheck, "health_faults").Value})");
+foreach (var sev in new[] { 2, 3, 4, 5 })
+    Assert(ClusterStepRules.HealthFaults(WithFaults(Fault(sev)))!.Ok == true, $"Q1: severity {sev} (Information/Warning/Minor/Major) is shown, not blocking");
+foreach (var sev in new int?[] { 6, 7, 0, 1, 8, 65535, null })
+{
+    var plan = ClusterRunPlanner.Evaluate(WithFaults(Fault(4), Fault(sev, "Microsoft.Health.FaultType.PhysicalDisk.FailedMedia")), Req("S2N2"), "S2N2");
+    Assert(Stops(plan, "health_faults") && Check(plan, RunSteps.Precheck, "health_faults").Value.Contains("Microsoft.Health.FaultType.PhysicalDisk.FailedMedia")
+        && plan.Steps.Any(st => st.Reason?.Contains("FailedMedia") == true),
+        $"Q1: severity {sev?.ToString() ?? "not read"} (Critical/Error, Fatal, Unknown, undocumented): the run stops before the drain, the fault named");
+}
+Assert(Stops(ClusterRunPlanner.Evaluate(S2d(s => s with { Faults = SnapshotPart<HealthFaultItem>.Failed("Diagnose did not answer within 20 s") }), Req("S2N2"), "S2N2"), "health_faults")
+    && Stops(ClusterRunPlanner.Evaluate(S2d(s => s with { Faults = null }), Req("S2N2"), "S2N2"), "health_faults"),
+    "Q1: the faults not read (Diagnose failed, or an agent that does not read them): unknown - stop");
+Assert(ClusterStepRules.HealthFaults(S2d(s => s with { S2d = false })) == null, "Q1: no S2D - no Health Service, no fault check");
+var faultAfterDrain = ClusterRunPlanner.Evaluate(WithFaults(Fault(6)), Req("S2N2"), "S2N2");
+Assert(Step(faultAfterDrain, RunSteps.Precheck).Checks.Any(c => c.Id == "health_faults" && c.Ok == false) && Check(faultAfterDrain, RunSteps.WaitHealthy, "now_health_faults").Ok == false,
+    "Q1: the wait after the restart lists the faults (not done while a blocking one is there)");
+// === round 10, Q2: performance history switched off - no ClusterPerformanceHistory disk in the SDDC Group ===
+ClusterRoleItem SddcWithout(string owner, int groupState = 0, int healthState = 2) => Sddc(owner, groupState, healthState) with
+    { Resources = Sddc(owner, groupState, healthState).Resources!.Where(r => r.Type != "Physical Disk").ToList() };
+var noHistory = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => r.Type == 123 ? SddcWithout("S2N3") : r).ToArray()) }), Req("S2N2"), "S2N2");
+Assert(Check(noHistory, RunSteps.Precheck, "health_service") is { Ok: true } nh && nh.Value.EndsWith("(performance history off: no ClusterPerformanceHistory disk - information only)")
+    && noHistory.StopStep == null, $"Q2: performance history off, group and Health Online: information, the run goes on ({Check(noHistory, RunSteps.Precheck, "health_service").Value})");
+Assert(Stops(ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => r.Type == 123 ? SddcWithout("S2N3", healthState: 4) : r).ToArray()) }), Req("S2N2"), "S2N2"), "health_service")
+    && Stops(ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Where(r => r.Type != 123).ToArray()) }), Req("S2N2"), "S2N2"), "health_service")
+    && Stops(ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => r.Type == 123 ? r with { Resources = r.Resources!.Where(x => x.Type != "Health Service").ToList() } : r).ToArray()) }), Req("S2N2"), "S2N2"), "health_service"),
+    "Q2: without the disk but Health Failed, no SDDC Group, or no Health resource: stop (health cannot be checked)");
+Assert(Stops(ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => r.Type == 123 ? r with { Resources = r.Resources!.Select(x => x.Type == "Physical Disk" ? x with { State = 4, StateName = "Failed" } : x).ToList() } : r).ToArray()) }), Req("S2N2"), "S2N2"), "health_service"),
+    "Q2: the performance history disk there but Failed: stop as before (C8-8)");
+// === round 10, Q3: the SDDC Group or its resources Pending / Online pending - the server waits (marked Wait) ===
+ClusterSnapshot SddcAs(int groupState, int healthState) => S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => r.Type == 123 ? Sddc("S2N3", groupState, healthState) : r).ToArray()) });
+foreach (var (group, health, waits) in new[] { (4, 2, true), (0, 128, true), (0, 129, true), (4, 129, true), (0, 130, false), (0, 4, false), (0, 3, false), (2, 2, false), (1, 2, false), (3, 129, false) })
+{
+    var snap = SddcAs(group, health);
+    var plan = ClusterRunPlanner.Evaluate(snap, Req("S2N2"), "S2N2");
+    ClusterStepRules.MarkStorageWaits(plan, snap);
+    var check = Check(plan, RunSteps.Precheck, "health_service");
+    Assert(ClusterStepRules.HealthServicePendingOnly(snap) == waits && check.Ok == false && (check.Wait == true) == waits
+        && (Check(plan, RunSteps.WaitHealthy, "now_health_service").Wait == true) == waits,
+        $"Q3: SDDC Group {group}, Health {health}: {(waits ? "on its way Online - marked to wait" : "no wait - stop")} ({check.Value})");
+}
+Assert(!ClusterStepRules.HealthServicePendingOnly(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => r.Type == 123 ? Sddc("S2N3", 4) with { Resources = null } : r).ToArray()) })),
+    "Q3: resources not read: no wait");
 
 var partial = ClusterRunPlanner.Evaluate(S2d(s => s with { Disks = SnapshotPart<StorageNodeDisks>.Of(Disks("S2N1", 6, 2), Disks("S2N2", 6), Disks("S2N3", 6)) }), Req("S2N1"), "S2N1");
 Assert(Stops(partial, "target_scale_unit") && Check(partial, RunSteps.Precheck, "target_scale_unit").Value.Contains("2 of 6 in maintenance - partly in maintenance"),
@@ -535,8 +587,10 @@ Assert(System.Text.RegularExpressions.Regex.Matches(readOnlyCalls, "ProcessStart
     && System.Text.RegularExpressions.Regex.Matches(readOnlyCalls, "ProcessRunner.Run\\(").Count == 1
     && readOnlyCalls.Contains("FileName = \"powershell.exe\"") && readOnlyCalls.Contains("\"-Command\", NodeLocal.PolicyReadScript }")
     && forbiddenApis.Where(a => a is not ("ProcessStartInfo" or "InvokeMethod")).All(a => !readOnlyCalls.Contains(a, StringComparison.Ordinal))
-    && !readOnlyCalls.Contains("InvokeMethod", StringComparison.Ordinal),
-    "Q5: ReadOnlyCalls.cs starts one powershell.exe with the constant policy read script, nothing else");
+    // Q1: one WMI method, Diagnose (documented as the read of the Health Service's current faults), without parameters
+    && System.Text.RegularExpressions.Regex.Matches(readOnlyCalls, "InvokeMethod").Count == 1
+    && readOnlyCalls.Contains("InvokeMethod(\"Diagnose\", null, null)", StringComparison.Ordinal),
+    "Q5/Q1: ReadOnlyCalls.cs starts one powershell.exe with the constant policy read script and calls one WMI method, Diagnose - nothing else");
 foreach (var file in sources)
 {
     var text = File.ReadAllText(Path.Combine(root, "src/OctofleetAgent.Service", file));
@@ -556,7 +610,7 @@ var big = new ClusterSnapshot(S2dId, "BIG", true,
     SnapshotPart<VirtualDiskItem>.Of(Enumerable.Range(1, 32).Select(i => Vd($"Volume{i}")).ToArray()),
     SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("pool", 0, "Healthy", new() { "OK" }, false, null, null)),
     SnapshotPart<StorageNodeDisks>.Of(Enumerable.Range(1, 16).Select(i => Disks($"BN{i}", 26)).ToArray()),
-    SnapshotPart<StorageJobItem>.Of()) { Local = Local() };
+    SnapshotPart<StorageJobItem>.Of(), null, SnapshotPart<HealthFaultItem>.Of()) { Local = Local() };
 var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
 var watch = Stopwatch.StartNew();
 NodeRunReport? bigReport = null;

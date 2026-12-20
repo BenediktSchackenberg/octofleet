@@ -23,7 +23,7 @@ test(`cluster run: pretend run from the plan to its page (${scheme})`, async ({ 
         preferredOwners: [n1, n2], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 8, local: local(),
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 9, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -143,7 +143,7 @@ test(`cluster run: a node that is not touched (${scheme})`, async ({ page, reque
         preferredOwners: [n1, n2], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 8, local: local(),
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 9, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -229,7 +229,7 @@ test('cluster run: viewer without the button, CAU configured refused in the plan
         preferredOwners: [], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 8, local: local(),
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 9, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -274,7 +274,7 @@ test('cluster run: nothing to do is said once in each plan (C9-2)', async ({ pag
         preferredOwners: [n1, n2], resources: [] }] },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 8, local: local(),
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 9, local: local(),
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -322,7 +322,7 @@ test('cluster run: a VM without role needs an OK, the capacity with its placemen
                       { name: 'vm-lab-02', running: true, neededMb: 4096, stopAction: 2, stopActionName: 'turn off' }]), restartPending: true },
   };
   for (const hostname of [n1, n2]) {
-    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 8, local: values[hostname],
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 9, local: values[hostname],
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
@@ -390,7 +390,7 @@ test(`cluster run: the plan fits without sideways scroll (${width} px, ${scheme}
   for (const [i, hostname] of nodes.entries()) {
     const mine = vms.filter((v) => v.owner === hostname).map((v) => ({ name: v.name, running: true, neededMb: 16384, stopAction: 3, stopActionName: 'save' }));
     if (i === 2) mine.push({ name: 'wks-standalone-workstation-001', running: true, neededMb: 8192, stopAction: 3, stopActionName: 'save' });
-    const cluster = { member: true, state: 'member', name, nodes, s2d: false, error: null, runVersion: 8,
+    const cluster = { member: true, state: 'member', name, nodes, s2d: false, error: null, runVersion: 9,
                       local: { ...local(mine), freeMb: 300000, restartPending: i !== 2 },
                       inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {

@@ -3671,7 +3671,8 @@
       "health_service": "el Health Service de S2D no está Online: {state}",
       "run_left": "la última ejecución del clúster {run} en {step} y puede haber dejado {nodes} cambiado - hasta que una lectura del clúster posterior muestre todos los nodos Up y en buen estado, o un administrador lo libere",
       "failed": "falló",
-      "stopped": "se detuvo"
+      "stopped": "se detuvo",
+      "health_faults": "{count} error(es) del Health Service con gravedad Error/Critical: {faults}"
     },
     "hold": {
       "title": "Instalaciones retenidas en todos los nodos",
@@ -7612,7 +7613,15 @@
       "inMaintenance": "{count} de {total} en mantenimiento",
       "startedBy": "Iniciada {time} por {user}",
       "finished": "terminó {time}"
-    }
+    },
+    "healthFaults": "Errores del Health Service",
+    "noFaults": "Ningún error del Health Service.",
+    "severity": "Gravedad",
+    "faultObject": "Objeto",
+    "faultReason": "Motivo",
+    "faultActions": "Acciones recomendadas",
+    "reasonHealthFault": "Error del Health Service {name}: {state}",
+    "faultBlocks": "retiene las instalaciones"
   },
   "clusterSetting": {
     "title": "Clústeres de conmutación por error",
@@ -8644,7 +8653,7 @@
       "other": "los {count} roles drenados de vuelta en {node}"
     },
     "rule.done.healthy": "cada nodo Up",
-    "rule.done.healthy_s2d": "cada nodo Up, ningún trabajo de almacenamiento, cada disco virtual Healthy, ningún disco en mantenimiento, el Health Service Online",
+    "rule.done.healthy_s2d": "cada nodo Up, ningún trabajo de almacenamiento, cada disco virtual Healthy, ningún disco en mantenimiento, el Health Service Online, ningún error bloqueante",
     "rule.done.jobs": {
       "one": "{count} trabajo de almacenamiento: {jobs}",
       "other": "{count} trabajos de almacenamiento: {jobs}"
@@ -8873,16 +8882,27 @@
     "vm.stop_action": "acción de parada: {action}",
     "wait_healthy.line": "esperaría a que el clúster esté en buen estado (hasta {minutes} min): {what}",
     "wait_healthy.what": "cada nodo Up (sin almacenamiento: el clúster no tiene S2D)",
-    "wait_healthy.what_s2d": "cada nodo Up, la reparación del almacenamiento terminada (ningún trabajo de almacenamiento), cada disco virtual Healthy/OK, ningún disco en mantenimiento, el Health Service Online",
+    "wait_healthy.what_s2d": "cada nodo Up, la reparación del almacenamiento terminada (ningún trabajo de almacenamiento), cada disco virtual Healthy/OK, ningún disco en mantenimiento, el Health Service Online, ningún error bloqueante del Health Service",
     "wait_healthy.why": "una ejecución real lo comprueba una y otra vez con una pausa entre medias, y se detiene cuando se acaba el tiempo",
-    "rule.health_service.label": "El servicio de mantenimiento de S2D (Health Service) y su grupo están Online (también el disco del historial de rendimiento)",
+    "rule.health_service.label": "El servicio de mantenimiento de S2D (Health Service) y su grupo están Online (también el disco del historial de rendimiento, donde lo hay)",
     "rule.health_service.value": "{group} Online: {resources}",
     "rule.health_service.expected": "el grupo y cada recurso en él Online",
     "rule.health_service.no_group": "no se encontró el SDDC Group (el grupo del Health Service)",
     "rule.health_service.group_state": "{group} {state}",
     "rule.health_service.resources_not_read": "{group}: sus recursos no se leyeron",
     "rule.health_service.no_resource": "{group}: ningún recurso Health Service",
-    "rule.done.health_service": "Health Service: {value}"
+    "rule.done.health_service": "Health Service: {value}",
+    "rule.health_service.no_history": "{value} (historial de rendimiento desactivado: ningún disco ClusterPerformanceHistory - solo información)",
+    "rule.health_faults.label": "Ningún error del Health Service con gravedad Error/Critical en el almacenamiento del clúster",
+    "rule.health_faults.expected": "ninguno bloqueante (Warning e inferiores solo se muestran)",
+    "rule.health_faults.not_read": "no leído: {error}",
+    "rule.health_faults.none": "ningún error",
+    "rule.health_faults.blocking": "{faults}",
+    "rule.health_faults.shown": {
+      "one": "{count} error, no bloqueante: {faults}",
+      "other": "{count} errores, no bloqueantes: {faults}"
+    },
+    "rule.done.health_faults": "Errores del Health Service: {value}"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",

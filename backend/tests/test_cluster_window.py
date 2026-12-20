@@ -31,7 +31,14 @@ def sddc_group(state=0, health=2, perf=2, resources=True):
         {"name": "SDDC Management", "type": "SDDC Management", "state": 2, "stateName": "Online"}] if resources else None}
 
 
-def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jobs=(), vds=None, s2d=True, roles=None):
+def fault(severity, name="Microsoft.Health.FaultType.Volume.Capacity", description="LabVol1"):
+    """A Health Service fault as the agent reports it (MSFT_StorageDiagnoseResult; invented object names)"""
+    return {"name": name, "faultId": "{f1}", "severity": severity, "severityName": str(severity), "blocks": False,
+            "reason": "-", "description": description, "location": None, "recommendedActions": []}
+
+
+def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jobs=(), vds=None, s2d=True, roles=None,
+           faults=()):
     """A 3-node S2D cluster's parts as last read (invented names): healthy unless told otherwise"""
     nodes = nodes or [("LABN1", 0, 0), ("LABN2", 0, 0), ("LABN3", 0, 0)]
     states = {0: "Up", 1: "Down", 2: "Paused"}
@@ -43,6 +50,7 @@ def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jo
             {"name": "ClusterPerformanceHistory", "health": 0, "healthName": "Healthy", "statusCodes": [2]},
             {"name": "LabVol1", "health": 0, "healthName": "Healthy", "statusCodes": [2]}]}
         parts["roles"] = {"ok": True, "at": at, "items": roles if roles is not None else [sddc_group()]}
+        parts["faults"] = {"ok": True, "at": at, "items": list(faults)}
     return parts
 
 
@@ -439,6 +447,37 @@ class HoldTests(unittest.TestCase):
         self.assertEqual([p["c"] for p in cw.health_problems(True, unread)[0]], ["unknown"])
         # not S2D: no Health Service to check, roles not needed
         self.assertEqual(cw.health_problems(False, _parts(s2d=False))[0], [])
+
+    def test_q1_an_error_or_critical_health_fault_holds_the_installs_a_warning_does_not(self):
+        # the faults page's example (capacity, PerceivedSeverity 5 "Warning"), Information..Major: shown, not held
+        for severity in (2, 3, 4, 5):
+            self.assertEqual(cw.health_problems(True, _parts(faults=[fault(severity)]))[0], [], severity)
+        # 6 Critical/Error, 7 Fatal, 0 Unknown, undocumented, none: held - by the code, never the agent's flag or text
+        for severity in (6, 7, 0, 1, 8, 65535, None, "6", True):
+            problems, _ = cw.health_problems(True, _parts(faults=[fault(4), {**fault(severity, "Microsoft.Health.FaultType.PhysicalDisk.FailedMedia", "Disk 1003"), "blocks": False}]))
+            self.assertEqual([p["c"] for p in problems], ["health_faults"], severity)
+            self.assertEqual(problems[0]["count"], 1)
+            self.assertIn("Microsoft.Health.FaultType.PhysicalDisk.FailedMedia (Disk 1003)", problems[0]["faults"])
+        # the faults not read (an older agent, Diagnose failed): unknown is never healthy
+        unread = _parts()
+        del unread["faults"]
+        self.assertEqual(cw.health_problems(True, unread)[0], [{"c": "unknown", "part": "faults"}])
+        failed = _parts()
+        failed["faults"] = {"ok": False, "error": "Diagnose did not answer within 20 s"}
+        self.assertEqual(cw.health_problems(True, failed)[0], [{"c": "unknown", "part": "faults"}])
+        # no S2D: no Health Service, no faults part needed
+        self.assertEqual(cw.health_problems(False, _parts(s2d=False))[0], [])
+
+    def test_q2_no_performance_history_disk_is_information(self):
+        # Stop-ClusterPerformanceHistory removes the disk: the group and Health Online - not held
+        group = sddc_group()
+        group["resources"] = [r for r in group["resources"] if r["type"] != "Physical Disk"]
+        self.assertEqual(cw.health_problems(True, _parts(roles=[group]))[0], [])
+        # without its Health resource: held
+        no_health = sddc_group()
+        no_health["resources"] = [r for r in no_health["resources"] if r["type"] == "SDDC Management"]
+        self.assertEqual(cw.health_problems(True, _parts(roles=[no_health]))[0],
+                         [{"c": "health_service", "state": "SDDC Group: no Health Service resource"}])
 
     def test_an_admin_clears_the_runs_hold_but_not_the_clusters_state(self):
         cleared = {**RUN_LEFT, "cleared_at": "2026-12-19T20:30:00+00:00"}

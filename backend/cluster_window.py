@@ -41,6 +41,7 @@ from cim_codes import mscluster_node as cluster_node
 from cim_codes import mscluster_resource as cluster_resource
 from cim_codes import mscluster_resource_group as resource_group
 from cim_codes import msft_physical_disk as physical_disk
+from cim_codes import msft_storage_diagnose_result as diagnose_result
 from cim_codes import msft_virtual_disk as virtual_disk
 
 log = logging.getLogger(__name__)
@@ -342,7 +343,7 @@ async def cluster_hold(conn, cluster_id) -> dict:
 # the parts the hold reads: every cluster its nodes; S2D also its storage
 HEALTH_PARTS = ("nodes",)
 # S2D: the roles too - the Health Service is a core group (C8-8)
-HEALTH_S2D_PARTS = ("virtualDisks", "disks", "jobs", "roles")
+HEALTH_S2D_PARTS = ("virtualDisks", "disks", "jobs", "roles", "faults")
 
 
 def _as_dict(value) -> dict:
@@ -368,8 +369,8 @@ def health_problems(s2d, parts, last_run=None) -> tuple:
     """C8-14: why the cluster's installs are held, from its parts as last read and its last real run - ([problem], as_of)
     with problems as codes and values ({"c": code, ...}); [] when it is healthy. Unknown is never healthy: a part not
     read, missing or failed holds. Decided by the states and codes the agent sent (node State/Drain, HealthStatus,
-    OperationalStatus codes, maintenance by the disks' codes, unfinished storage jobs, the S2D Health Service), never by
-    names."""
+    OperationalStatus codes, maintenance by the disks' codes, unfinished storage jobs, the S2D Health Service and its
+    faults' PerceivedSeverity - Q1), never by names."""
     parts = _as_dict(parts)
     problems = []
     names = HEALTH_PARTS + (HEALTH_S2D_PARTS if s2d is True else ())
@@ -412,6 +413,14 @@ def health_problems(s2d, parts, last_run=None) -> tuple:
         roles = _as_dict(parts.get("roles"))
         if roles.get("ok") and isinstance(roles.get("items"), list) and (bad := health_service_problems(roles["items"])):
             problems.append({"c": "health_service", "state": ", ".join(bad)})
+        faults = _as_dict(parts.get("faults"))
+        if faults.get("ok") and isinstance(faults.get("items"), list):
+            # Q1: an Error/Critical Health Service fault holds the installs (by its PerceivedSeverity code); Warning does not
+            bad = [f for f in faults["items"] if isinstance(f, dict) and diagnose_result.blocks(f.get("severity"))]
+            if bad:
+                problems.append({"c": "health_faults", "count": len(bad),
+                                 "faults": "; ".join(f"{f.get('severityName') or f.get('severity')}: {f.get('name')}"
+                                                     + (f" ({f.get('description')})" if f.get("description") else "") for f in bad[:5])})
     run = _as_dict(last_run)
     if run.get("state") in ("failed", "stopped") and run.get("nodes") and not run.get("cleared_at"):
         ended = _at(run.get("finished_at"))

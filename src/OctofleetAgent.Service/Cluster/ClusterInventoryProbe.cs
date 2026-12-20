@@ -7,7 +7,8 @@ namespace OctofleetAgent.Service.Cluster;
 /// <summary>
 /// Reads the failover cluster's inventory (ClusterInventory) - read-only: WMI queries only (SELECT on root/MSCluster and
 /// root/Microsoft/Windows/Storage, plus the storage classes' definitions for their status names), one registry value; no
-/// PowerShell process, no method call. (ReadLocal, a run's own read of this node, adds one read-only PowerShell: Q5.) Runs only on a cluster member, with the system inventory (no timer of its own).
+/// PowerShell process; one method call, with S2D: MSFT_StorageSubSystem.Diagnose (Q1, the Health Service's faults - a read,
+/// ReadOnlyCalls.cs). (ReadLocal, a run's own read of this node, adds one read-only PowerShell: Q5.) Runs only on a cluster member, with the system inventory (no timer of its own).
 ///
 /// Every query has its own time limit (<see cref="QueryTimeout"/>): a query that fails or does not answer in time makes its
 /// part unknown with the reason; the others are still read. The storage queries run only when S2D is enabled.
@@ -96,6 +97,8 @@ public static class ClusterInventoryProbe
                 StorageNodes = Query(storage, "SELECT * FROM MSFT_StorageNode", "__RELPATH", "ObjectId", "Name"),
                 NodeDisks = Query(storage, "SELECT * FROM MSFT_StorageNodeToPhysicalDisk", Refs, "IsPhysicallyConnected"),
                 Jobs = Query(storage, "SELECT * FROM MSFT_StorageJob", "Name", "JobState", "PercentComplete", "BytesProcessed", "BytesTotal"),
+                // Q1: the Health Service's current faults (a read: MSFT_StorageSubSystem.Diagnose, ReadOnlyCalls)
+                HealthFaults = ReadOnlyCalls.HealthFaults(QueryTimeout),
                 StatusNames = StatusNames(),
             };
             // The class enumeration may give no usable disk-node links (seen on a 3-node S2D cluster: every disk without a

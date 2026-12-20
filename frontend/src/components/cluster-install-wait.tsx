@@ -39,8 +39,8 @@ export interface ClusterInstallWait {
 
 /** C8-14: one reason the cluster's installs are held (backend cluster_window.health_problems) */
 export interface ClusterHoldProblem {
-  c: "unknown" | "s2d_unknown" | "node" | "draining" | "maintenance" | "jobs" | "virtual_disks" | "health_service" | "run_left";
-  part?: string; node?: string; state?: string; count?: number; jobs?: string; disks?: string;
+  c: "unknown" | "s2d_unknown" | "node" | "draining" | "maintenance" | "jobs" | "virtual_disks" | "health_service" | "health_faults" | "run_left";
+  part?: string; node?: string; state?: string; count?: number; jobs?: string; disks?: string; faults?: string;
   run_id?: string; step?: string | null; nodes?: string; at?: string | null;
 }
 
@@ -49,7 +49,7 @@ export function clusterHoldText(t: (key: string, params?: Record<string, string 
                                 problems: ClusterHoldProblem[] | undefined): string {
   return (problems ?? []).map((p) => t(`clusterWindow.problem.${p.c}`, {
     part: p.part ?? "", node: p.node ?? "", state: p.state ?? "", count: p.count ?? 0, jobs: p.jobs ?? "",
-    disks: p.disks ?? "", step: p.step ?? "", nodes: p.nodes ?? "",
+    disks: p.disks ?? "", step: p.step ?? "", nodes: p.nodes ?? "", faults: p.faults ?? "",
     run: p.state === "stopped" ? t("clusterWindow.problem.stopped") : t("clusterWindow.problem.failed"),
   })).join("; ");
 }

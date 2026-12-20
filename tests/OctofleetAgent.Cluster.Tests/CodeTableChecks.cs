@@ -72,6 +72,11 @@ public static class CodeTableChecks
         "7 In Test, 8 Deferred, 9 Quiesce, 10 Starting, 32768 Paused, 32769 Suspended";
     const string CsvBackupState = "0 None, 1 In Progress";
     // Q5: https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.pslanguagemode (members and values)
+    // Q1: https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagediagnoseresult (PerceivedSeverity)
+    const string DiagnoseSeverity = "0 Unknown, 2 Information, 3 Degraded/Warning, 4 Minor, 5 Major, 6 Critical, 7 Fatal/NonRecoverable";
+    // Q1: https://learn.microsoft.com/en-us/azure/azure-local/manage/health-service-faults:
+    // "PerceivedSeverity = { 4, 5, 6 } = { "Informational", "Warning", and "Error" }"
+    const string FaultPageSeverity = "4 Informational, 5 Warning, 6 Error";
     const string LanguageModes = "0 FullLanguage, 1 RestrictedLanguage, 2 NoLanguage, 3 ConstrainedLanguage";
     // Q5: https://learn.microsoft.com/en-us/windows/client-management/mdm/applocker-csp, the policy schema's
     // EnforcementModeType: <xs:enumeration value="NotConfigured" /> <xs:enumeration value="Enabled" /> <xs:enumeration value="AuditOnly" />
@@ -119,6 +124,19 @@ public static class CodeTableChecks
                && NodeLocal.VmStates[10] == "Starting" && !NodeLocal.VmStates.ContainsKey(32776) && !NodeLocal.VmStates.ContainsKey(32770),
                "VM state names: Hyper-V Manager's words for 2/3/32769, the doc's for the rest, none for an undocumented state");
         Same(assert, "MSCluster_ClusterSharedVolume.BackupState", CsvBackupState, MsClusterSharedVolume.BackupState.Names, ignoreCase: true);
+        Same(assert, "MSFT_StorageDiagnoseResult.PerceivedSeverity", DiagnoseSeverity, MsftStorageDiagnoseResult.PerceivedSeverity.Names);
+        Same(assert, "Health Service faults page PerceivedSeverity", FaultPageSeverity, MsftStorageDiagnoseResult.PerceivedSeverity.FaultPageNames);
+        var sev = Parse(DiagnoseSeverity);
+        var page = Parse(FaultPageSeverity);
+        Pin(assert, "fault Critical", sev, "Critical", MsftStorageDiagnoseResult.PerceivedSeverity.Critical);
+        Pin(assert, "fault Fatal", sev, "Fatal/NonRecoverable", MsftStorageDiagnoseResult.PerceivedSeverity.Fatal);
+        Pin(assert, "fault Error (faults page)", page, "Error", MsftStorageDiagnoseResult.PerceivedSeverity.Critical);
+        // the user's rule: Error/Critical (and Fatal, Unknown, anything undocumented) blocks; Warning and below is shown
+        assert(Enumerable.Range(0, 65536).Where(c => !MsftStorageDiagnoseResult.PerceivedSeverity.Blocks(c))
+                   .SequenceEqual(new[] { Code(sev, "Information"), Code(sev, "Degraded/Warning"), Code(sev, "Minor"), Code(sev, "Major") })
+               && page.Where(kv => kv.Value != "Error").All(kv => !MsftStorageDiagnoseResult.PerceivedSeverity.Blocks(kv.Key))
+               && MsftStorageDiagnoseResult.PerceivedSeverity.Blocks(Code(page, "Error")) && MsftStorageDiagnoseResult.PerceivedSeverity.Blocks(null),
+               "fault severity: only Information, Degraded/Warning, Minor, Major (Informational, Warning on the faults page) are not blocking");
         Same(assert, "PSLanguageMode", LanguageModes, PsLanguageMode.Names);
         var modes = Parse(LanguageModes);
         Pin(assert, "PSLanguageMode FullLanguage", modes, "FullLanguage", PsLanguageMode.FullLanguage);

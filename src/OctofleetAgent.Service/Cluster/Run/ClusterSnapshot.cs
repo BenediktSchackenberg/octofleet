@@ -11,7 +11,8 @@ public sealed record SnapshotPart<T>(List<T>? Items, string? Error, List<string>
 
 /// <summary>
 /// The cluster as one node read it right now, for the run's checks: nodes, roles (owner, preferred owners, resources) and,
-/// with S2D, virtual disks, the pool, the pool's disks per storage node (scale unit) and the storage jobs. Built from the
+/// with S2D, virtual disks, the pool, the pool's disks per storage node (scale unit), the storage jobs and the Health
+/// Service's faults (Q1). Built from the
 /// read-only cluster inventory (ClusterInventory, WMI SELECTs only); fakes build it directly in the tests.
 /// </summary>
 public sealed record ClusterSnapshot(
@@ -22,7 +23,8 @@ public sealed record ClusterSnapshot(
     SnapshotPart<StoragePoolItem>? Pools = null,
     SnapshotPart<StorageNodeDisks>? Disks = null,
     SnapshotPart<StorageJobItem>? Jobs = null,
-    SnapshotPart<ClusterCsvItem>? Csvs = null)
+    SnapshotPart<ClusterCsvItem>? Csvs = null,
+    SnapshotPart<HealthFaultItem>? Faults = null)
 {
     /// <summary>This node's own values (memory, VMs, PowerShell lockdown); null: not read</summary>
     public NodeLocalReport? Local { get; init; }
@@ -46,7 +48,8 @@ public sealed record ClusterSnapshot(
         return new ClusterSnapshot(report.Id, report.Name, report.S2d,
             Part<ClusterNodeItem>("nodes", false)!, Part<ClusterRoleItem>("roles", false)!,
             Part<VirtualDiskItem>("virtualDisks", true), Part<StoragePoolItem>("pools", true),
-            Part<StorageNodeDisks>("disks", true), Part<StorageJobItem>("jobs", true), Part<ClusterCsvItem>("csvs", true))
+            Part<StorageNodeDisks>("disks", true), Part<StorageJobItem>("jobs", true), Part<ClusterCsvItem>("csvs", true),
+            Part<HealthFaultItem>("faults", true))
         {
             PartMs = report.Parts.ToDictionary(p => p.Key, p => p.Value.Ms),
         };

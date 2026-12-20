@@ -51,7 +51,7 @@ test(`cluster run: a German run page has no English sentence (${kind === 's2d' ?
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   for (const [fixtureName, hostname] of Object.entries(names)) {
     const local = JSON.parse(rename(JSON.stringify(fixture[fixtureName].local)));
-    const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: kind === 's2d', error: null, runVersion: 8,
+    const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: kind === 's2d', error: null, runVersion: 9,
                       local: { ...local, readAt: new Date().toISOString() },
                       inventory: { id: clusterId, idSource: 'wmi', name: clusterName, s2d: kind === 's2d', readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
@@ -133,7 +133,7 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
       // run protocol 6, a restart pending (each node has something to do), only VMs that are cluster roles
       const local = JSON.parse(rename(JSON.stringify(FIXTURES.s2d[fixtureName].local)));
       local.vms = (local.vms as { name: string }[]).filter((vm) => roleNames.has(vm.name));
-      const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: true, error: null, runVersion: 8,
+      const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: true, error: null, runVersion: 9,
                         local: { ...local, readAt: new Date().toISOString(), restartPending: true },
                         inventory: { id: clusterId, idSource: 'wmi', name: clusterName, s2d: true, readAt: new Date().toISOString(), parts } };
       expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {

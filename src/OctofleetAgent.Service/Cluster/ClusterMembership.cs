@@ -81,8 +81,9 @@ public static class ClusterRunProtocol
     /// repair Suspended - and storage maintenance on/off run only when Windows has not done it already); 8: round 9 (the
     /// storage maintenance codes as Windows names them - In Maintenance Mode 0xD016, Starting 0xD01C, Stopping 0xD01D: a
     /// round 8 agent had 0xD011..0xD013 and took a disk in maintenance for one that is not - and the S2D Health Service
-    /// check, C8-8)</summary>
-    public const int Version = 8;
+    /// check, C8-8); 9: round 10 (the Health Service's faults - an Error/Critical fault stops, Q1; the language mode and
+    /// AppLocker read from documented values, Q5; the Health Service on its way Online marked to wait, Q3)</summary>
+    public const int Version = 9;
 }
 
 /// <summary>

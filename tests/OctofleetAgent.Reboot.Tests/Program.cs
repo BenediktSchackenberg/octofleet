@@ -138,7 +138,7 @@ var unknownReport = failedQuery.Report();
 Assert(unknownReport is { Member: true, State: "unknown" } && unknownReport.Error != null, "inventory report: unknown counts as member (fail safe)");
 Assert(none.Report() is { Member: false, State: "none" }, "inventory report: none");
 var reportJson = JsonSerializer.Serialize(report, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-Assert(reportJson == """{"member":true,"state":"member","name":"CLU-S2D","nodes":["NODE-A","NODE-B","NODE-C"],"s2d":true,"error":null,"runVersion":8,"logsVersion":1}""",
+Assert(reportJson == """{"member":true,"state":"member","name":"CLU-S2D","nodes":["NODE-A","NODE-B","NODE-C"],"s2d":true,"error":null,"runVersion":9,"logsVersion":1}""",
     $"inventory JSON ({reportJson})");
 // The logged-on users the reboot job reports and the reboot dialog shows
 Assert(LoggedOnUsers.UserLabel("CONTOSO", "alice") == "CONTOSO\\alice", "user with domain: DOMAIN\\user");

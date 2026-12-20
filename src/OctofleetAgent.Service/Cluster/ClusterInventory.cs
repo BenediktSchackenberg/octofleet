@@ -111,6 +111,13 @@ public sealed record StorageNodeDisks(string? Name, int Total, int Healthy, int 
 
 public sealed record StorageJobItem(string Name, int? State, string StateName, bool Running, int? Percent, long? BytesProcessed, long? BytesTotal);
 
+/// <summary>Q1: a Health Service fault (MSFT_StorageDiagnoseResult, Codes/MsftStorageDiagnoseResult.cs). Name: the fault's
+/// type; Severity: PerceivedSeverity as read; Blocks: Critical/Error, Fatal or not a documented value (a run stops, the
+/// cluster's installs are held); Description/Location: the faulting object's; Reason and RecommendedActions as Windows
+/// gives them (in the machine's language - shown, never decided by)</summary>
+public sealed record HealthFaultItem(string Name, string? FaultId, int? Severity, string SeverityName, bool Blocks,
+    string? Reason, string? Description, string? Location, List<string> RecommendedActions);
+
 /// <summary>One WMI query's answer: the objects (property name -> value), or the error (failed or timed out)</summary>
 public sealed record WmiRows(IReadOnlyList<IReadOnlyDictionary<string, object?>>? Rows, string? Error, long Ms)
 {
@@ -149,6 +156,9 @@ public sealed record ClusterInventoryInput
     public WmiRows? StorageNodes { get; init; }
     public WmiRows? NodeDisks { get; init; }
     public WmiRows? Jobs { get; init; }
+    /// <summary>Q1: the Health Service's faults (MSFT_StorageSubSystem.Diagnose's DiagnoseResults on the cluster's storage
+    /// subsystem); null: not read (no S2D)</summary>
+    public WmiRows? HealthFaults { get; init; }
     /// <summary>How NodeDisks was read: null the class enumerated, else e.g. "per storage node" (REFERENCES OF each node)</summary>
     public string? NodeDisksSource { get; init; }
     /// <summary>Code -> name of the storage classes' status values as the machine's own class definition names them
@@ -164,10 +174,11 @@ public static class ClusterInventory
     public const int MaxCsvs = 256;
     public const int MaxDisks = 1000;
     public const int MaxJobs = 100;
+    public const int MaxFaults = 100;
     public const int MaxText = 256;
 
     public static readonly string[] ClusterParts = { "nodes", "roles", "csvs" };
-    public static readonly string[] StorageParts = { "pools", "virtualDisks", "disks", "jobs" };
+    public static readonly string[] StorageParts = { "pools", "virtualDisks", "disks", "jobs", "faults" };
 
     public static ClusterInventoryReport Build(ClusterInventoryInput input)
     {
@@ -210,6 +221,8 @@ public static class ClusterInventory
         }
         if (input.Jobs is { } jobs)
             report.Parts["jobs"] = Part(jobs, () => Jobs(jobs, names));
+        if (input.HealthFaults is { } faults)
+            report.Parts["faults"] = Part(faults, () => Faults(faults));
         return report;
     }
 
@@ -646,6 +659,19 @@ public static class ClusterInventory
             // only Completed jobs are left out; a Terminated or Killed repair stays listed - a cluster run stops on it
             .Where(j => j.State is not MsftStorageJob.JobState.Completed)
             .Take(MaxJobs).ToList();
+
+    /// <summary>Q1: the Health Service's faults, the blocking ones first; severity by its code only</summary>
+    private static List<HealthFaultItem> Faults(WmiRows rows) =>
+        rows.Rows!.Select(f =>
+            {
+                var severity = Int(f, "PerceivedSeverity");
+                return new HealthFaultItem(Text(f, "FaultType") ?? "?", Text(f, "FaultId"), severity,
+                    MsftStorageDiagnoseResult.PerceivedSeverity.Name(severity), MsftStorageDiagnoseResult.PerceivedSeverity.Blocks(severity),
+                    Text(f, "Reason"), Text(f, "FaultingObjectDescription"), Text(f, "FaultingObjectLocation"),
+                    Strings(f, "RecommendedActions").Take(8).ToList());
+            })
+            .OrderByDescending(f => f.Blocks).ThenByDescending(f => f.Severity ?? int.MaxValue)
+            .Take(MaxFaults).ToList();
 
     // --- status names ---
 

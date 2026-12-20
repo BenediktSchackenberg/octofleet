@@ -797,7 +797,8 @@ ClusterSnapshot Lab(int ownIn = 0, int ownEntering = 0, Action<List<StorageNodeD
         poolsRead ? SnapshotPart<StoragePoolItem>.Of((pools ?? new() { new StoragePoolItem("Lab S2D", 0, "Healthy", new() { "OK" }, false, null, null) }).ToArray())
             : SnapshotPart<StoragePoolItem>.Failed("timed out"),
         SnapshotPart<StorageNodeDisks>.Of(groups.ToArray()),
-        SnapshotPart<StorageJobItem>.Of((jobs ?? new() { new StorageJobItem("LabVol1-Repair", 5, "Suspended", false, 0, null, null) }).ToArray()));
+        SnapshotPart<StorageJobItem>.Of((jobs ?? new() { new StorageJobItem("LabVol1-Repair", 5, "Suspended", false, 0, null, null) }).ToArray()),
+        null, SnapshotPart<HealthFaultItem>.Of());
 }
 List<RunCheck> LabPre(ClusterSnapshot snap, string step = RunSteps.MaintenanceOn) => ClusterStepRules.Preconditions(step, snap, "LABN3", FakeCluster.S2dId, "LABN3");
 string LabFailed(List<RunCheck> checks) => string.Join(", ", checks.Where(c => c.Ok == false).Select(c => c.Id));

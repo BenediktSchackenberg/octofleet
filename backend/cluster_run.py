@@ -234,8 +234,11 @@ RUN_PROTOCOL = 4
 # during a run (R3-2)); 7 round 8 (C8-13: the storage state after the drain as Windows Server 2019+ leaves it - a round 7
 # agent refuses maintenance_on after every drain there, and stops wait_healthy on the Suspended repair); 8 round 9 for
 # every mode (C9-4: a round 8 agent reads a disk In Maintenance Mode - 0xD016 - as not in maintenance, so its pretend
-# and real runs decide wrongly; C8-8: the S2D Health Service check)
-MODE_PROTOCOL = {"pretend": 8, "confirm": 8, "auto": 8}
+# and real runs decide wrongly; C8-8: the S2D Health Service check); 9 round 10 for every mode (Q1: an agent before it
+# reads no Health Service faults - its runs would go on over an Error/Critical fault, and the gate holds such a cluster's
+# installs as unknown; Q5: the language mode and AppLocker from documented values; Q3: the Health Service on its way
+# Online marked to wait)
+MODE_PROTOCOL = {"pretend": 9, "confirm": 9, "auto": 9}
 VM_GROUP_TYPE = resource_group.VIRTUAL_MACHINE
 # Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
 CAPACITY_RESERVE_MB = 4096
