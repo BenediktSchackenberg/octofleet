@@ -483,6 +483,28 @@ Assert(!usesOptIn.ServiceRegistered && optInBeforeSearch.Removed.Count == 0 && o
 MicrosoftUpdateMarker.FilePath = null;
 try { Directory.Delete(markerDir, true); } catch { }
 
+// C9-13 (lab 2026-12-20, an S2D node with WSUS): KB890830 named two offered updates - MSRT v5.131 (July) and v5.148
+// (December). The first match was installed (v5.131) and v5.148 stayed pending: one KB, one update - never a superseded
+// one, the job's update ID when it names a current one, else the newest
+{
+    const string msrtJuly = "bdaab34a-fb09-4a7e-a130-4dc032ae012a", msrtDec = "55a39e14-fef1-4c60-83b3-b717938b74f0";
+    var noIds = new Dictionary<string, string>();
+    KbCandidate July(params string[] sup) => new("KB890830", msrtJuly, sup, new DateTime(2026, 7, 21));
+    KbCandidate Dec(params string[] sup) => new("KB890830", msrtDec, sup, new DateTime(2026, 12, 8));
+    var cu = new KbCandidate("KB5143580", "cu-1", Array.Empty<string>(), new DateTime(2026, 12, 8));
+    Assert(KbChoice.PickPerKb(new[] { July(), Dec(), cu }, noIds).SequenceEqual(new[] { 1, 2 }),
+        "C9-13: two MSRT updates under KB890830, July offered first - the newest (December) is installed, the other KB too");
+    Assert(KbChoice.PickPerKb(new[] { Dec(), July() }, noIds).SequenceEqual(new[] { 0 }), "C9-13: order of the search does not matter");
+    Assert(KbChoice.PickPerKb(new[] { July(), Dec(msrtJuly) }, new Dictionary<string, string> { ["KB890830"] = msrtJuly }).SequenceEqual(new[] { 1 }),
+        "C9-13: the job names the July update but December supersedes it - never a superseded one");
+    Assert(KbChoice.PickPerKb(new[] { July(), Dec() }, new Dictionary<string, string> { ["kb890830"] = msrtJuly }).SequenceEqual(new[] { 0 }),
+        "C9-13: the job names a current update by its ID (KB case ignored) - that one, even if older");
+    Assert(KbChoice.PickPerKb(new[] { July(msrtDec), Dec(msrtJuly) }, noIds).SequenceEqual(new[] { 1 }),
+        "C9-13: each says it supersedes the other - the newest of all");
+    Assert(KbChoice.PickPerKb(new[] { cu }, noIds).SequenceEqual(new[] { 0 }) && KbChoice.PickPerKb(Array.Empty<KbCandidate>(), noIds).Count == 0,
+        "C9-13: one update per KB as before; noIds offered - noIds");
+}
+
 Console.WriteLine(failures == 0 ? $"ALL {passes} PASSED" : $"{failures} FAILED, {passes} passed");
 return failures == 0 ? 0 : 1;
 

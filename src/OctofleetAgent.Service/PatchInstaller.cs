@@ -167,8 +167,9 @@ public static class PatchInstaller
                     // Filter to requested KB IDs
                     var kbSet = new HashSet<string>(kbIds, StringComparer.OrdinalIgnoreCase);
 
-                    // Build collection of matching updates
+                    // Build collection of matching updates (C9-13: all offered updates per KB first, one chosen per KB below)
                     var offered = new List<KnownUpdate>();
+                    var candidates = new List<(KbCandidate Candidate, dynamic Update, string? Title)>();
                     foreach (object updateObject in searchResult.Updates)
                     {
                         dynamic update = updateObject;
@@ -186,19 +187,30 @@ public static class PatchInstaller
                             logger.LogWarning("PatchInstaller: {KB} is a driver that was not chosen by its update ID - not installed", kb);
                             kb = null;
                         }
-                        if (kb != null && !matched.ContainsKey(kb))
+                        if (kb != null)
                         {
-                            // Accept EULA if needed
-                            try { if (!update.EulaAccepted) update.AcceptEula(); }
-                            catch (Exception ex) { logger.LogWarning("PatchInstaller: EULA of {KB} not accepted: {Error}", kb, ex.Message); }
-
-                            toDownload.Add(update);
-                            toInstall.Add(update);
-                            installKeys.Add(kb);
-                            matched[kb] = title ?? "";
-                            result.AddTitle(kb, title);
-                            logger.LogInformation("PatchInstaller: Matched {KB} - {Title}", kb, title);
+                            DateTime? changed = WindowsUpdateItems.Read<DateTime?>(() => (DateTime?)Convert.ToDateTime((object?)update.LastDeploymentChangeTime), null, "LastDeploymentChangeTime");
+                            candidates.Add((new KbCandidate(kb, id, WindowsUpdateItems.SupersededIds(updateObject), changed), update, title));
                         }
+                    }
+                    var picked = KbChoice.PickPerKb(candidates.Select(c => c.Candidate).ToList(), updateIds);
+                    foreach (var skipped in candidates.Where((_, i) => !picked.Contains(i)))
+                        logger.LogInformation("PatchInstaller: {KB} - {Title} ({Id}) not installed: another offered update of {KB} is chosen (newer, or it supersedes this one)",
+                            skipped.Candidate.Kb, skipped.Title, skipped.Candidate.UpdateId, skipped.Candidate.Kb);
+                    foreach (var i in picked)
+                    {
+                        var (candidate, update, title) = candidates[i];
+                        var kb = candidate.Kb;
+                        // Accept EULA if needed
+                        try { if (!update.EulaAccepted) update.AcceptEula(); }
+                        catch (Exception ex) { logger.LogWarning("PatchInstaller: EULA of {KB} not accepted: {Error}", kb, ex.Message); }
+
+                        toDownload.Add(update);
+                        toInstall.Add(update);
+                        installKeys.Add(kb);
+                        matched[kb] = title ?? "";
+                        result.AddTitle(kb, title);
+                        logger.LogInformation("PatchInstaller: Matched {KB} - {Title} ({Id})", kb, title, candidate.UpdateId);
                     }
 
                     // Requested updates the search no longer offers: the list was older than what Windows did
