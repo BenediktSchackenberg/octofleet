@@ -173,6 +173,88 @@ Assert(new AdBatchBuilder(500, 256 * 1024).Take().Count == 0, "an empty last bat
     Assert(failed is { Kind: "ldap_error", Code: "LDAP 32 noSuchObject" }, $"a missing base DN: the DC's result code ({failed?.Code})");
 }
 
+// ---------------------------------------------------------------------------------- preview (round 2) and scope
+const string previewJson = """
+{"enabled": true, "pollSeconds": 900, "scan": null, "preview": {"previewId": "p1", "token": "preview-token-123456",
+ "baseDns": ["OU=Workstations,DC=contoso,DC=test", "OU=Servers,DC=contoso,DC=test"], "searchScope": "subtree",
+ "ldapFilter": "(operatingSystem=Windows*)", "maxRows": 50, "timeLimitSeconds": 60, "pageSize": 1000}}
+""";
+var previewPolicy = AdPolicy.Parse(previewJson)!;
+var previewGrant = previewPolicy.Preview!;
+Assert(previewPolicy.Scan == null && previewGrant is { PreviewId: "p1", Rows: 50, Page: 1000 } && previewGrant.TimeLimit == TimeSpan.FromSeconds(60),
+    "a preview in the policy: what to read and its limits");
+var greedyPreview = AdPolicy.Parse(previewJson.Replace("\"maxRows\": 50", "\"maxRows\": 100000")
+    .Replace("\"timeLimitSeconds\": 60", "\"timeLimitSeconds\": 99999").Replace("\"pageSize\": 1000", "\"pageSize\": 50000"))!.Preview!;
+Assert(greedyPreview.Rows == 50 && greedyPreview.TimeLimit == TimeSpan.FromSeconds(60) && greedyPreview.Page == 1000,
+    "a preview reads at most 50 rows, pages of 1000, for at most a minute, whatever the server says");
+Assert(AdPolicy.Parse(previewJson.Replace("\"token\": \"preview-token-123456\"", "\"token\": \"\""))!.Preview == null,
+    "a preview without its token is not run");
+Assert(AdPolicy.WakeKind == "ad-discovery", "the long-poll kind that wakes the AD poll (backend agent_wait.KINDS)");
+{
+    var answers = new FakePreviewServer();
+    var directory = new FakeDirectory(1234, dc1, new FakeServer());
+    var locator = new FakeLocator("dc1.contoso.test");
+    var result = new AdPreviewRunner(locator, dc => directory.Bound(dc), answers).Run(previewGrant, "WS-A", CancellationToken.None);
+    Assert(result is { Count: 2468, CountComplete: true, Error: null, Dc: "dc1.contoso.test" } && result.Rows.Count == 50
+           && answers.Results.Single() == result,
+        $"the count of every match under both base DNs ({result.Count}) and the first 50 rows, sent once");
+    var fullFilter = AdScanPlan.Filter(previewGrant.LdapFilter, true, null);
+    Assert(directory.Filters.All(f => f == fullFilter) && fullFilter == "(&(objectCategory=computer)(operatingSystem=Windows*))",
+        "the same filter as a full scan, no uSNChanged");
+    Assert(directory.PageSizes.SequenceEqual(new[] { 50, 1000, 1000 }) && directory.PagesRead == 1 + 2 * 2,
+        $"size limit: one page of 50 for the rows (then the search ends), pages of 1000 for the count ({directory.PagesRead} pages)");
+    Assert(directory.BoundTo.SequenceEqual(new[] { "dc1.contoso.test" }) && locator.Calls == 1 && locator.Forced == 0,
+        "the DC from the DC locator, bound once (the scan's Connect: Kerberos, signed and sealed)");
+    Assert(result.Rows[0] == new AdPreviewRow("PC-0", null, null, null), "a row: name, DNS name, OS and DN only");
+}
+{
+    var answers = new FakePreviewServer();
+    var directory = new FakeDirectory(1_000_000, dc1, new FakeServer()) { PageDelay = TimeSpan.FromMilliseconds(40) };
+    var result = new AdPreviewRunner(new FakeLocator("dc1"), dc => directory.Bound(dc), answers, timeLimit: TimeSpan.FromMilliseconds(400))
+        .Run(previewGrant, "WS-A", CancellationToken.None);
+    Assert(result is { CountComplete: false, Error: null } && result.Count >= 1000 && result.Count < 1_000_000 && result.Rows.Count == 50,
+        $"the time limit ends the count: \"at least {result.Count}\", the rows are kept");
+}
+{
+    var answers = new FakePreviewServer();
+    var directory = new FakeDirectory(10, dc1, new FakeServer()) { Kerberos = new LdapException(0x52, "A local error occurred.", "80090324: LdapErr") };
+    var result = new AdPreviewRunner(new FakeLocator("dc1.contoso.test"), dc => directory.Bound(dc), answers).Run(previewGrant, "WS-A", CancellationToken.None);
+    Assert(result.Error is { Kind: "kerberos_failed", Code: "SEC_E_TIME_SKEW (0x80090324)", Dc: "dc1.contoso.test" } && result.Rows.Count == 0
+           && answers.Results.Count == 1, $"no ticket or a skewed clock: the scan's readable error ({result.Error?.Code})");
+    var missing = new FakeDirectory(0, dc1, new FakeServer()) { SearchError = new DirectoryOperationException(FakeResponse.Of(ResultCode.NoSuchObject, "0000208D: NameErr")) };
+    result = new AdPreviewRunner(new FakeLocator("dc1"), dc => missing.Bound(dc), answers).Run(previewGrant, "WS-A", CancellationToken.None);
+    Assert(result.Error is { Kind: "ldap_error", Code: "LDAP 32 noSuchObject" }, "a wrong base DN: the DC's result code");
+    result = new AdPreviewRunner(new FakeLocator(null) { Error = new System.ComponentModel.Win32Exception(1311) }, _ => throw new InvalidOperationException(), answers)
+        .Run(previewGrant, "WS-A", CancellationToken.None);
+    Assert(result.Error is { Kind: "no_domain", Code: "ERROR_NO_LOGON_SERVERS (1311)" }, "no DC found: the locator's code");
+    var flaky = new FakePreviewServer { FailFirst = 1 };
+    new AdPreviewRunner(new FakeLocator("dc1"), dc => new FakeDirectory(3, dc1, new FakeServer()).Bound(dc), flaky, sleep: (_, _) => { })
+        .Run(previewGrant, "WS-A", CancellationToken.None);
+    Assert(flaky.Attempts == 2 && flaky.Results.Count == 1, "a lost answer is sent once more");
+}
+if (!windows)
+{
+    // the preview binds through the scan's LdapAdDirectory.Connect: the same security options are applied before
+    // anything goes on the wire (here: no LDAPSASL_SECPROPS, so the Linux path refuses before connecting)
+    var saved = Environment.GetEnvironmentVariable("LDAPSASL_SECPROPS");
+    Environment.SetEnvironmentVariable("LDAPSASL_SECPROPS", null);
+    var refused = new AdPreviewRunner(new FakeLocator("dc1.contoso.test"), dc => LdapAdDirectory.Connect(dc, TimeSpan.FromSeconds(5)),
+        new FakePreviewServer()).Run(previewGrant, "WS-A", CancellationToken.None);
+    Assert(refused.Error is { Kind: "agent_error" } && refused.Error.Message.Contains("minssf=56"),
+        "the preview's bind applies AdLdapSecurity.Required (Kerberos, sealing) like a scan");
+    Environment.SetEnvironmentVariable("LDAPSASL_SECPROPS", saved);
+}
+{
+    // node-local or domain-wide: the server fails over only for node-local causes
+    var server = new FakeServer();
+    var directory = new FakeDirectory(10, dc1, server) { Kerberos = new LdapException(0x52, "A local error occurred.") };
+    Throws<AdScanException>(() => new AdScanRunner(new FakeLocator("x"), dc => directory.Bound(dc), server).Run(grant, "WS-A", CancellationToken.None));
+    var missing = new FakeDirectory(0, dc1, server) { SearchError = new DirectoryOperationException(FakeResponse.Of(ResultCode.NoSuchObject, "x")) };
+    Throws<AdScanException>(() => new AdScanRunner(new FakeLocator("x"), dc => missing.Bound(dc), server).Run(grant, "WS-A", CancellationToken.None));
+    Assert(server.Failures.Select(f => f.Scope).SequenceEqual(new[] { "node", "domain" }),
+        "the failure report says node (Kerberos) or domain (a missing base DN)");
+}
+
 // --------------------------------------------------------------------------------- error codes, from the doc tables
 var docs = Path.Combine(AppContext.BaseDirectory, "doc-tables");
 var rfc = Rows(Path.Combine(docs, "rfc4511-result-codes.txt"), @"^(\w+) \((\d+)\)$");
@@ -218,6 +300,21 @@ Assert(AdErrors.Search(new DirectoryOperationException(FakeResponse.Of((ResultCo
        && AdErrors.Search(new DirectoryOperationException(FakeResponse.Of((ResultCode)Code("rfc4511-result-codes.txt", "timeLimitExceeded"), "")), "dc1").Kind == "time_limit"
        && AdErrors.Search(new LdapException(Hex("LDAP_TIMEOUT"), "x"), "dc1").Kind == "dc_unreachable",
     "limits have their own kind; a client timeout is an unreachable DC");
+AdScanException DcSays(string name) =>
+    AdErrors.Search(new DirectoryOperationException(FakeResponse.Of((ResultCode)Code("rfc4511-result-codes.txt", name), "")), "dc1");
+Assert(!DcSays("noSuchObject").NodeLocal && !DcSays("invalidDNSyntax").NodeLocal && !DcSays("insufficientAccessRights").NodeLocal
+       && !DcSays("sizeLimitExceeded").NodeLocal && !DcSays("adminLimitExceeded").NodeLocal
+       && !AdErrors.Search(new LdapException(Hex("LDAP_FILTER_ERROR"), "Bad search filter"), "dc1").NodeLocal
+       && !AdErrors.Search(new LdapException(Code("openldap-api-error-codes.txt", "LDAP_FILTER_ERROR"), "Bad search filter"), "dc1").NodeLocal,
+    "domain-wide, no failover: a missing or malformed base DN, no access, the DC's limits, a bad filter (Windows and Linux codes)");
+Assert(DcSays("operationsError").NodeLocal && DcSays("timeLimitExceeded").NodeLocal && DcSays("busy").NodeLocal
+       && AdErrors.Search(new LdapException(Hex("LDAP_SERVER_DOWN"), "x"), "dc1").NodeLocal
+       && AdErrors.Bind(new LdapException(Hex("LDAP_LOCAL_ERROR"), "x"), "dc1").NodeLocal
+       && AdErrors.Locate(new System.ComponentModel.Win32Exception(Code("microsoft-system-error-codes.txt", "ERROR_NO_LOGON_SERVERS"))).NodeLocal
+       && new AdScanException("upload_failed", null, "x").NodeLocal && new AdScanException("time_limit", null, "x").NodeLocal,
+    "node-local, failover: Kerberos, a DC not reachable or not found from this node, its time limit, its upload, a DC error that another DC may not have");
+Assert(AdErrors.DomainWide.All(name => rfc.Any(r => r[1] == name) || ms.Any(r => r[1] == name)),
+    "every domain-wide name is in RFC 4511 or Microsoft's table");
 Assert(AdErrors.Locate(new System.ComponentModel.Win32Exception(Code("microsoft-system-error-codes.txt", "ERROR_NETWORK_UNREACHABLE"))).Kind == "dc_unreachable"
        && AdErrors.Locate(new System.ComponentModel.Win32Exception(Code("microsoft-system-error-codes.txt", "ERROR_NO_LOGON_SERVERS"))).Code == "ERROR_NO_LOGON_SERVERS (1311)"
        && AdErrors.Locate(new InvalidOperationException("Current security context is not associated with an Active Directory domain or forest."))
@@ -269,6 +366,18 @@ sealed class FakeLocator(string? dc) : IAdDcLocator
     }
 }
 
+sealed class FakePreviewServer : IAdPreviewServer
+{
+    public readonly List<AdPreviewResult> Results = new();
+    public int Attempts, FailFirst;
+    public void Answer(AdPreviewResult result, CancellationToken ct)
+    {
+        Attempts++;
+        if (FailFirst-- > 0) throw new AdUploadException("connection reset", true);
+        Results.Add(result);
+    }
+}
+
 sealed class FakeServer : IAdScanServer
 {
     public readonly List<AdBatch> Batches = new();
@@ -297,7 +406,7 @@ sealed class FakeDirectory(int count, DcInfo dc, FakeServer server) : IAdDirecto
     public LdapException? Kerberos;
     public Exception? SearchError;
     public TimeSpan PageDelay;
-    public int MaxPagesAhead;
+    public int MaxPagesAhead, PagesRead;
 
     public IAdDirectory Bound(string name)
     {
@@ -324,6 +433,7 @@ sealed class FakeDirectory(int count, DcInfo dc, FakeServer server) : IAdDirecto
             var page = new List<AdComputer>();
             for (var i = start; i < Math.Min(count, start + pageSize); i++)
                 page.Add(new AdComputer(new Guid(i, 0, 0, new byte[8]).ToString(), $"PC-{i}", null, null, null, null, i, null));
+            PagesRead++;
             yield return page;
         }
     }

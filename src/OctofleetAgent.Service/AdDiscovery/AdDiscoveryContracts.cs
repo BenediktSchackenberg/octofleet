@@ -3,9 +3,13 @@ using System.Text.Json.Serialization;
 
 namespace OctofleetAgent.Service.AdDiscovery;
 
-/// <summary>The server's answer to GET /api/v1/agent/ad-discovery/policy/{node} (backend/ad_agent_discovery.py)</summary>
-public sealed record AdPolicy(bool Enabled, int PollSeconds, AdScanGrant? Scan)
+/// <summary>The server's answer to GET /api/v1/agent/ad-discovery/policy/{node} (backend/ad_agent_discovery.py):
+/// a scan to run, or a preview the admin asked for (one at a time)</summary>
+public sealed record AdPolicy(bool Enabled, int PollSeconds, AdScanGrant? Scan, AdPreviewGrant? Preview = null)
 {
+    /// <summary>The long-poll kind that asks for the policy at once (backend agent_wait.KINDS, AgentWake.Kinds)</summary>
+    public const string WakeKind = "ad-discovery";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
@@ -20,6 +24,7 @@ public sealed record AdPolicy(bool Enabled, int PollSeconds, AdScanGrant? Scan)
             var policy = JsonSerializer.Deserialize<AdPolicy>(json, Json);
             if (policy == null) return null;
             if (policy.Scan != null && !policy.Scan.IsUsable) policy = policy with { Scan = null };
+            if (policy.Preview != null && !policy.Preview.IsUsable) policy = policy with { Preview = null };
             return policy with { PollSeconds = Math.Clamp(policy.PollSeconds <= 0 ? 900 : policy.PollSeconds, 60, 3600) };
         }
         catch (JsonException)
@@ -62,6 +67,35 @@ public sealed record AdBatch(
     string NodeId, string SourceId, string ScanId, string Token, int Seq, bool Final, bool Full, string? FullReason,
     DcInfo Dc, IReadOnlyList<AdComputer> Objects, long? DurationMs);
 
-/// <summary>POST /api/v1/agent/ad-discovery/failure</summary>
+/// <summary>POST /api/v1/agent/ad-discovery/failure. Scope "node": the cause is local to this node (the other node
+/// may succeed, the server fails over); "domain": the same from every node (no failover).</summary>
 public sealed record AdFailure(
-    string NodeId, string SourceId, string ScanId, string Token, string Kind, string? Code, string Message, string? Dc);
+    string NodeId, string SourceId, string ScanId, string Token, string Kind, string? Code, string Message, string? Dc,
+    string? Scope = null);
+
+/// <summary>A preview the admin asked for (nothing saved): the same query with a size and a time limit - the count of
+/// matches and the first rows</summary>
+public sealed record AdPreviewGrant(
+    string PreviewId, string Token, string[] BaseDns, string SearchScope, string? LdapFilter, int MaxRows,
+    int TimeLimitSeconds, int PageSize)
+{
+    [JsonIgnore]
+    public bool IsUsable => !string.IsNullOrEmpty(PreviewId) && !string.IsNullOrEmpty(Token)
+        && BaseDns is { Length: > 0 } && BaseDns.All(dn => !string.IsNullOrWhiteSpace(dn));
+
+    /// <summary>The limits within the agent's own bounds, whatever the server sent</summary>
+    [JsonIgnore] public int Rows => Math.Clamp(MaxRows, 1, 50);
+    [JsonIgnore] public int Page => Math.Clamp(PageSize, 1, 1000);
+    [JsonIgnore] public TimeSpan TimeLimit => TimeSpan.FromSeconds(Math.Clamp(TimeLimitSeconds, 10, 60));
+}
+
+/// <summary>One row of a preview: what the admin needs to judge the query, nothing more</summary>
+public sealed record AdPreviewRow(string? Name, string? DnsHostName, string? OperatingSystem, string? DistinguishedName);
+
+public sealed record AdPreviewError(string Kind, string? Code, string Message, string? Dc);
+
+/// <summary>POST /api/v1/agent/ad-discovery/preview-result: the count (complete, or as far as the time limit
+/// allowed), the first rows and the DC that answered - or the error</summary>
+public sealed record AdPreviewResult(
+    string NodeId, string PreviewId, string Token, string? Dc, int Count, bool CountComplete,
+    IReadOnlyList<AdPreviewRow> Rows, AdPreviewError? Error);

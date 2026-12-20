@@ -4,9 +4,11 @@ namespace OctofleetAgent.Service.AdDiscovery;
 
 /// <summary>
 /// AD discovery on a domain-joined node (#610). Asks the server for its policy the way NeighborDiscoveryService does;
-/// no assigned AD source, no query. When the server grants a scan, it reads AD with the computer account (Kerberos,
-/// signed and sealed) on a below-normal thread with the scan's time limit and uploads the computer objects in
-/// bounded batches. Only counts are logged, never object data.
+/// no assigned AD source and no preview, no query. When the server grants a scan, it reads AD with the computer account
+/// (Kerberos, signed and sealed) on a below-normal thread with the scan's time limit and uploads the computer objects
+/// in bounded batches. A preview the admin asked for runs the same way with a size and time limit. The long-poll
+/// (<see cref="AgentWake"/>, kind "ad-discovery") asks for the policy at once when the server has a preview for this
+/// node; otherwise it asks at the policy's interval. Only counts are logged, never object data.
 /// </summary>
 public sealed class AdDiscoveryService : BackgroundService
 {
@@ -29,7 +31,7 @@ public sealed class AdDiscoveryService : BackgroundService
             {
                 _logger.LogDebug("AD discovery skipped: {Message}", ex.Message);
             }
-            await Task.Delay(wait, stoppingToken);
+            await AgentWake.WaitAsync(AdPolicy.WakeKind, wait, stoppingToken);
         }
     }
 
@@ -41,6 +43,19 @@ public sealed class AdDiscoveryService : BackgroundService
         var server = new AdDiscoveryHttp(_client, config.InventoryApiUrl, config.InventoryApiKey);
         var policy = await server.PolicyAsync(nodeId, ct);
         if (policy == null) return TimeSpan.FromMinutes(15);
+        if (policy.Preview is { } preview)
+        {
+            var answer = await RunOnThreadAsync(() => new AdPreviewRunner(new WindowsDcLocator(),
+                dc => LdapAdDirectory.Connect(dc, preview.TimeLimit), server).Run(preview, nodeId, ct));
+            if (answer.Exception != null)
+                _logger.LogWarning("AD discovery preview not answered: {Message}", answer.Exception.Message);
+            else if (answer.Value?.Error is { } error)
+                _logger.LogWarning("AD discovery preview failed ({Kind}, {Code})", error.Kind, error.Code);
+            else if (answer.Value is { } done)
+                _logger.LogInformation("AD discovery preview: {Count}{More} objects, {Rows} rows from {Dc}",
+                    done.Count, done.CountComplete ? "" : "+", done.Rows.Count, done.Dc);
+            return TimeSpan.FromSeconds(2); // a scan may be due as well
+        }
         if (policy.Scan is { } grant)
         {
             var result = await RunOnThreadAsync(() => new AdScanRunner(new WindowsDcLocator(),

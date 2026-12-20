@@ -73,21 +73,11 @@ public sealed class AdScanRunner
         }
         catch (Exception ex) when (!stopping.IsCancellationRequested)
         {
-            var failure = ex switch
-            {
-                AdScanException scan => scan,
-                System.DirectoryServices.Protocols.DirectoryException directory =>
-                    AdErrors.Search(directory, dc ?? ""),
-                OperationCanceledException => new AdScanException("time_limit", null, string.Create(CultureInfo.InvariantCulture,
-                    $"The scan was stopped after its time limit of {timeLimit.TotalMinutes:0.#} minutes"), dc),
-                AdUploadException upload => new AdScanException("upload_failed",
-                    upload.Status is int s ? $"HTTP {s}" : null, upload.Message, dc),
-                _ => new AdScanException("agent_error", ex.GetType().Name, ex.Message, dc),
-            };
+            var failure = ToFailure(ex, dc, timeLimit);
             try
             {
                 _server.Fail(new AdFailure(nodeId, grant.SourceId, grant.ScanId, grant.Token, failure.Kind, failure.Code,
-                    Trim(failure.Message), failure.Dc ?? dc), stopping);
+                    Trim(failure.Message), failure.Dc ?? dc, failure.Scope), stopping);
             }
             catch (Exception) when (!stopping.IsCancellationRequested)
             {
@@ -96,6 +86,20 @@ public sealed class AdScanRunner
             throw failure == ex ? failure : new AdScanException(failure.Kind, failure.Code, failure.Message, failure.Dc, ex);
         }
     }
+
+    /// <summary>What a failure of a scan or a preview is: its kind, code and text, and whether it is node-local</summary>
+    public static AdScanException ToFailure(Exception ex, string? dc, TimeSpan timeLimit) => ex switch
+    {
+        AdScanException scan => scan,
+        System.DirectoryServices.Protocols.DirectoryException directory => AdErrors.Search(directory, dc ?? ""),
+        OperationCanceledException => new AdScanException("time_limit", null, "The query was stopped after its time limit of "
+            + (timeLimit.TotalMinutes >= 2
+                ? string.Create(CultureInfo.InvariantCulture, $"{timeLimit.TotalMinutes:0.#} minutes")
+                : string.Create(CultureInfo.InvariantCulture, $"{timeLimit.TotalSeconds:0} seconds")), dc),
+        AdUploadException upload => new AdScanException("upload_failed",
+            upload.Status is int s ? $"HTTP {s}" : null, upload.Message, dc),
+        _ => new AdScanException("agent_error", ex.GetType().Name, ex.Message, dc),
+    };
 
     private AdScanResult Scan(AdScanGrant grant, string nodeId, CancellationToken ct, Action<string> usingDc)
     {
@@ -147,7 +151,7 @@ public sealed class AdScanRunner
         return Located(false, null, usingDc);
     }
 
-    private IAdDirectory Located(bool force, string? unreachable, Action<string> usingDc)
+    internal IAdDirectory Located(bool force, string? unreachable, Action<string> usingDc)
     {
         string dc;
         try
@@ -183,5 +187,5 @@ public sealed class AdScanRunner
         }
     }
 
-    private static string Trim(string text) => text.Length <= 900 ? text : text[..900];
+    internal static string Trim(string text) => text.Length <= 900 ? text : text[..900];
 }

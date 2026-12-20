@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 namespace OctofleetAgent.Service.AdDiscovery;
 
 /// <summary>The server calls of AD discovery, with the agent key (as the neighbor policy does)</summary>
-public sealed class AdDiscoveryHttp : IAdScanServer
+public sealed class AdDiscoveryHttp : IAdScanServer, IAdPreviewServer
 {
     private readonly HttpClient _client;
     private readonly string _baseUrl;
@@ -30,6 +30,8 @@ public sealed class AdDiscoveryHttp : IAdScanServer
     public void Send(AdBatch batch, CancellationToken ct) => Post("batches", batch, ct);
 
     public void Fail(AdFailure failure, CancellationToken ct) => Post("failure", failure, ct);
+
+    public void Answer(AdPreviewResult result, CancellationToken ct) => Post("preview-result", result, ct);
 
     private void Post<T>(string path, T body, CancellationToken ct)
     {

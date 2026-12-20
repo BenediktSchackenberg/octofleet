@@ -12,6 +12,10 @@ public interface IAdDirectory : IDisposable
     /// <summary>The computer objects under a base DN, one page at a time (pages are read when enumerated)</summary>
     IEnumerable<IReadOnlyList<AdComputer>> Search(string baseDn, string scope, string filter, int pageSize,
         CancellationToken ct);
+
+    /// <summary>How many objects match, per page (a preview's count; the LDAP directory reads no attributes)</summary>
+    IEnumerable<int> Count(string baseDn, string scope, string filter, int pageSize, CancellationToken ct) =>
+        Search(baseDn, scope, filter, pageSize, ct).Select(page => page.Count);
 }
 
 /// <summary>How the agent binds: Kerberos only (never Negotiate, which may choose NTLM), LDAP signing and sealing</summary>
@@ -114,8 +118,30 @@ public sealed class LdapAdDirectory : IAdDirectory
     public IEnumerable<IReadOnlyList<AdComputer>> Search(string baseDn, string scope, string filter, int pageSize,
         CancellationToken ct)
     {
+        foreach (var response in Pages(baseDn, scope, filter, pageSize, AdScanPlan.Attributes, ct))
+        {
+            var page = new List<AdComputer>(response.Entries.Count);
+            foreach (SearchResultEntry entry in response.Entries)
+            {
+                var computer = ToComputer(entry);
+                if (computer != null) page.Add(computer);
+            }
+            yield return page;
+        }
+    }
+
+    /// <summary>The count without reading attributes: RFC 4511 4.5.1.8, "A list containing only the OID "1.1"
+    /// indicates that no attributes are to be returned" (https://www.rfc-editor.org/rfc/rfc4511.txt)</summary>
+    public IEnumerable<int> Count(string baseDn, string scope, string filter, int pageSize, CancellationToken ct) =>
+        Pages(baseDn, scope, filter, pageSize, NoAttributes, ct).Select(response => response.Entries.Count);
+
+    public static readonly string[] NoAttributes = { "1.1" };
+
+    private IEnumerable<SearchResponse> Pages(string baseDn, string scope, string filter, int pageSize, string[] attributes,
+        CancellationToken ct)
+    {
         var request = new SearchRequest(baseDn, filter,
-            scope == "onelevel" ? SearchScope.OneLevel : SearchScope.Subtree, AdScanPlan.Attributes)
+            scope == "onelevel" ? SearchScope.OneLevel : SearchScope.Subtree, attributes)
         {
             TimeLimit = _requestTimeout, SizeLimit = 0,
         };
@@ -133,13 +159,7 @@ public sealed class LdapAdDirectory : IAdDirectory
             {
                 throw AdErrors.Search(ex, _dc);
             }
-            var page = new List<AdComputer>(response.Entries.Count);
-            foreach (SearchResultEntry entry in response.Entries)
-            {
-                var computer = ToComputer(entry);
-                if (computer != null) page.Add(computer);
-            }
-            yield return page;
+            yield return response;
             var cookie = response.Controls.OfType<PageResultResponseControl>().FirstOrDefault()?.Cookie;
             if (cookie == null || cookie.Length == 0) yield break;
             paging.Cookie = cookie;

@@ -8,17 +8,27 @@ namespace OctofleetAgent.Service.AdDiscovery;
 /// <summary>A scan that failed, with the kind the server shows (backend ERROR_KINDS), the code and a readable text</summary>
 public sealed class AdScanException : Exception
 {
-    public AdScanException(string kind, string? code, string message, string? dc = null, Exception? inner = null)
+    public AdScanException(string kind, string? code, string message, string? dc = null, Exception? inner = null,
+        bool? nodeLocal = null)
         : base(message, inner)
     {
         Kind = kind;
         Code = code;
         Dc = dc;
+        NodeLocal = nodeLocal ?? kind != "size_limit";
     }
 
     public string Kind { get; }
     public string? Code { get; }
     public string? Dc { get; }
+
+    /// <summary>True when the cause is local to this node - its Kerberos, its way to a DC, its time limit, its own
+    /// error - so the other discovery node may succeed; false when every node would get the same answer (the DC's
+    /// size limit, a base DN that does not exist, a bad filter, no access): then the server does not fail over.</summary>
+    public bool NodeLocal { get; }
+
+    /// <summary>The scope the server takes (backend ScanFailure.scope)</summary>
+    public string Scope => NodeLocal ? "node" : "domain";
 }
 
 /// <summary>
@@ -120,6 +130,15 @@ public static class AdErrors
         return SspiCodes.TryGetValue(value, out var known) ? known : null;
     }
 
+    /// <summary>A DC's refusal that every node gets alike (no failover): the base DN does not exist or is no DN
+    /// (RFC 4511 4.1.9 noSuchObject, invalidDNSyntax), the computer account may not read it (insufficientAccessRights),
+    /// the filter is bad (Microsoft "Return Values" LDAP_FILTER_ERROR; OpenLDAP's LDAP_FILTER_ERROR normalised).
+    /// Names, not numbers: each is pinned to its table by the tests.</summary>
+    public static readonly IReadOnlySet<string> DomainWide = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "noSuchObject", "invalidDNSyntax", "insufficientAccessRights", "LDAP_FILTER_ERROR",
+    };
+
     private static bool IsUnreachable(string? name) =>
         name is "LDAP_SERVER_DOWN" or "LDAP_CONNECT_ERROR" or "LDAP_TIMEOUT" or "busy" or "unavailable";
 
@@ -162,7 +181,8 @@ public static class AdErrors
             _ when IsUnreachable(name) => "dc_unreachable",
             _ => "ldap_error",
         };
-        return new AdScanException(kind, codeText, text, dc, ex);
+        return new AdScanException(kind, codeText, text, dc, ex,
+            nodeLocal: kind != "size_limit" && !(name != null && DomainWide.Contains(name)));
     }
 
     /// <summary>The DC locator's failure: not in a domain or no DC found is <c>no_domain</c></summary>
