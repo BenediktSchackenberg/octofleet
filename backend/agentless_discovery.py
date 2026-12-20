@@ -1225,7 +1225,7 @@ async def release_stuck_scans(conn) -> list[str]:
                                              'stopped or the domain controller stopped answering; the next scan runs '
                                              'on schedule', $2::int, to_char(running_started_at AT TIME ZONE 'UTC',
                                                                              'YYYY-MM-DD HH24:MI')) END
-         WHERE running AND (running_started_at IS NULL OR running_started_at < now() - make_interval(hours => $2)
+         WHERE mode = 'ldap' AND running AND (running_started_at IS NULL OR running_started_at < now() - make_interval(hours => $2)
                             OR (running_owner IS NOT NULL AND running_owner <> $1
                                 AND split_part(running_owner, ':', 1) || ':' || split_part(running_owner, ':', 2)
                                     = split_part($1, ':', 1) || ':' || split_part($1, ':', 2)))
@@ -1276,7 +1276,7 @@ async def worker(pool):
                 await release_stuck_scans(conn)
                 source_id = await conn.fetchval("""
                     SELECT id FROM discovery_sources
-                     WHERE NOT running AND (scan_requested OR
+                     WHERE mode = 'ldap' AND NOT running AND (scan_requested OR
                            (enabled AND (last_run_at IS NULL OR
                             last_run_at + schedule_minutes * interval '1 minute' < now())))
                      ORDER BY scan_requested DESC, last_run_at NULLS FIRST LIMIT 1
