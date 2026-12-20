@@ -206,7 +206,7 @@ export interface ClusterRun extends ClusterRunSummary {
   stepDeadline: string | null; stopReason: string | null;
   wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts }[];
   settings: Record<string, unknown> & { related?: RelatedCluster[]; accept?: RunAccept };
-  phase: "preview" | "confirm" | "execute" | "boot_wait" | null;
+  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | null;
   confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
   /** R3-4: paused for the node's maintenance window - why (English, from the server) */
   windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null;

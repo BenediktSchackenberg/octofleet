@@ -179,6 +179,34 @@ var job = ClusterRunPlanner.Evaluate(S2d(s => s with { Jobs = SnapshotPart<Stora
 Assert(Stops(job, "storage_jobs") && Check(job, RunSteps.Precheck, "storage_jobs").Value == "Volume1-Repair Running 45%", "a storage job running: stop, with its name and percent");
 Assert(Step(job, RunSteps.Drain).Reason.StartsWith("not reached: the run would stop at precheck"), "after the stop: not reached");
 
+// C9-15 (lab 2026-12-20: a pool Optimize New right after a failback stopped the next node's turn; it ended 45 s later):
+// a storage check that failed only because Windows still works on the storage is marked Wait - the server reads again
+StorageJobItem Job(string name, int state, string stateName) => new(name, state, stateName, state == 4, null, null, null);
+ClusterSnapshot WithJobs(params StorageJobItem[] jobs) => S2d(s => s with { Jobs = SnapshotPart<StorageJobItem>.Of(jobs) });
+ClusterStepRules.MarkStorageWaits(job, S2d(s => s with { Jobs = SnapshotPart<StorageJobItem>.Of(new StorageJobItem("Volume1-Repair", 4, "Running", true, 45, null, null)) }));
+Assert(Check(job, RunSteps.Precheck, "storage_jobs").Wait == true && Stops(job, "storage_jobs"),
+    "C9-15: a repair Running before the drain: the check is marked Wait (the agent still says stop - the server waits)");
+Assert(ClusterStepRules.StorageWaitChecks(WithJobs(Job("Lab S2D-Optimize", 2, "New"), Job("LabVol1-Repair", 5, "Suspended"))).Contains("after_drain_storage_jobs"),
+    "C9-15: an Optimize New beside a Suspended repair after the drain: wait (the lab case)");
+foreach (var (state, name) in new[] { (10, "Exception"), (9, "Killed"), (8, "Terminated"), (6, "Shutting Down") })
+    Assert(ClusterStepRules.StorageWaitChecks(WithJobs(Job("Volume1-Repair", 4, "Running"), Job("Pool-Optimize", state, name))).Count == 0,
+        $"C9-15: a job {name} beside a running one: no wait - stop as before");
+Assert(ClusterStepRules.StorageWaitChecks(WithJobs(Job("Volume1-Repair", 5, "Suspended"))).Count == 0,
+    "C9-15: only a Suspended job, none working: no wait");
+Assert(ClusterStepRules.StorageWaitChecks(S2d()).Count == 0, "C9-15: no job: nothing to wait for");
+var syncing = S2d(s => s with { Jobs = SnapshotPart<StorageJobItem>.Of(Job("Volume1-Repair", 4, "Running")),
+    VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1", 1, "Degraded", "InService"), Vd("Volume2")) });
+Assert(ClusterStepRules.StorageWaitChecks(syncing).IsSupersetOf(new[] { "storage_jobs", "virtual_disks", "now_virtual_disks" }),
+    "C9-15: a resync running with a virtual disk Warning/Degraded: the job and the virtual disk checks wait");
+var broken = syncing with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1", 2, "Detached"), Vd("Volume2")) };
+Assert(ClusterStepRules.StorageWaitChecks(broken).Contains("storage_jobs") && !ClusterStepRules.StorageWaitChecks(broken).Contains("virtual_disks"),
+    "C9-15: a virtual disk Unhealthy: its check never waits (the run stops)");
+var vdWait = ClusterRunPlanner.Evaluate(syncing, Req("S2N2"), "S2N2");
+ClusterStepRules.MarkStorageWaits(vdWait, syncing);
+Assert(Step(vdWait, RunSteps.Precheck).Checks.Where(c => c.Ok == false).All(c => c.Wait == true)
+    && Step(vdWait, RunSteps.Precheck).Checks.Where(c => c.Ok != false).All(c => c.Wait == null),
+    "C9-15: a resync before the drain: every failed check waits, the passed ones carry no mark");
+
 var partial = ClusterRunPlanner.Evaluate(S2d(s => s with { Disks = SnapshotPart<StorageNodeDisks>.Of(Disks("S2N1", 6, 2), Disks("S2N2", 6), Disks("S2N3", 6)) }), Req("S2N1"), "S2N1");
 Assert(Stops(partial, "target_scale_unit") && Check(partial, RunSteps.Precheck, "target_scale_unit").Value.Contains("2 of 6 in maintenance - partly in maintenance"),
     "the target partly in maintenance: stop");

@@ -732,6 +732,60 @@ class ConfirmedRunStates(ConfirmedRunDb):
         self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
         self.assertIn("Initialization failure", run["reason"])
 
+    async def test_a_storage_job_still_working_is_waited_for(self):
+        """C9-15, lab 2026-12-20: right after a failback Windows started a pool Optimize; the next node's check after its
+        drain found it New and the run stopped (it ended 45 s later). A step whose failed checks the agent marked Wait
+        (Windows still works on the storage) waits and is checked again; once the storage is done it goes on. A failed
+        check without the mark stops as before, and so does a wait past the healthy wait's limit."""
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "preview", "maintenance_on", picked=True)
+        busy = json.loads(preview(str(run_id), plan[0]["name"], "maintenance_on", "would_stop").split("\n", 1)[1])
+        busy["steps"][-1]["checks"] = [
+            {"id": "after_drain_storage_jobs", "label": "No storage job, or only repairs Suspended", "value": "Lab S2D-Optimize New",
+             "expected": "none or Suspended (JobState 5)", "ok": False, "wait": True},
+            {"id": "after_drain_pool", "label": "The storage pool", "value": "Lab S2D Warning", "expected": "Healthy or Warning", "ok": True}]
+        job = await self.pending(run_id)
+        await self.answer(job["id"], "=== CLUSTER ===\n" + json.dumps(busy))
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"], run["current_step"]), ("running", "storage_wait", "maintenance_on"),
+                         (dict(run), await self.kinds(run_id)))
+        async with self.pool.acquire() as conn:
+            text = await conn.fetchval("SELECT message FROM cluster_run_events WHERE run_id = $1 AND kind = 'storage_wait'", run_id)
+        self.assertIn("Windows is still working on the storage (No storage job, or only repairs Suspended: Lab S2D-Optimize New)", text)
+        # the retry time is over: the check goes out again; storage done - the step goes on
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE cluster_runs SET settings = settings || '{\"storageRetryAt\": \"2000-01-01T00:00:00+00:00\"}'::jsonb "
+                               "WHERE id = $1", run_id)
+        await cr.upkeep_once(self.pool)
+        job = await self.pending(run_id)
+        self.assertEqual((job["type"], job["step"]), (cr.PRETEND_JOB, "maintenance_on"))
+        run = await self.drive(run_id, plan, lambda r: r["current_step"] != "maintenance_on")
+        self.assertEqual(run["state"], "running", (dict(run), await self.kinds(run_id)))
+        self.assertNotIn(("finish", "failed"), await self.kinds(run_id))
+        # without the mark: stop as before
+        await self.at(run_id, plan, "preview", "maintenance_on", position=2, picked=True)
+        hard = json.loads(json.dumps(busy).replace(plan[0]["name"], plan[1]["name"]))
+        hard["steps"][-1]["checks"][0]["wait"] = None
+        job = await self.pending(run_id)
+        await self.answer(job["id"], "=== CLUSTER ===\n" + json.dumps(hard))
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
+
+    async def test_a_storage_wait_ends_at_the_healthy_waits_limit(self):
+        """C9-15: the wait for the storage counts from its first wait of the step; past the healthy wait's limit it stops"""
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "preview", "maintenance_on", picked=True)
+        async with self.pool.acquire() as conn:
+            await conn.execute("""UPDATE cluster_runs SET settings = jsonb_set(settings, '{timeouts}',
+                                  COALESCE(settings->'timeouts', '{}'::jsonb) || '{"wait_healthy": 0}'::jsonb) WHERE id = $1""", run_id)
+        busy = json.loads(preview(str(run_id), plan[0]["name"], "maintenance_on", "would_stop").split("\n", 1)[1])
+        busy["steps"][-1]["checks"] = [{"id": "after_drain_storage_jobs", "label": "jobs", "value": "Repair Running",
+                                        "expected": "none", "ok": False, "wait": True}]
+        job = await self.pending(run_id)
+        await self.answer(job["id"], "=== CLUSTER ===\n" + json.dumps(busy))
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
+
     async def test_the_restart_check_does_not_depend_on_the_servers_clock(self):
         """Found in round 7: the time of the restart came from the server's clock, the reports' times from the
         database's - a server clock 10 minutes ahead made the first check after the restart look older than the restart,

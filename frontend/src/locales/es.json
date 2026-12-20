@@ -7896,6 +7896,7 @@
       "step_result": "Resultado del paso",
       "install": "Instalaciones liberadas",
       "boot_wait": "Reinicio",
+      "storage_wait": "Almacenamiento aún trabajando",
       "outage": "Servidor no disponible",
       "resume": "Ventana abierta de nuevo"
     },
@@ -7948,7 +7949,8 @@
       "confirm": "{node} ({position} de {count}): esperando la confirmación de {step}.",
       "execute": "{node} ({position} de {count}): {step} en curso.",
       "boot_wait": "{node} ({position} de {count}): reiniciando; después {step}.",
-      "window": "{node} ({position} de {count}): en pausa antes de {step} hasta una ventana de mantenimiento en la que quepa."
+      "window": "{node} ({position} de {count}): en pausa antes de {step} hasta una ventana de mantenimiento en la que quepa.",
+      "storage_wait": "{node} ({position} de {count}): Windows sigue trabajando en el almacenamiento; {step} espera y vuelve a comprobar."
     },
     "notReached": "no alcanzado",
     "resultName": {
@@ -8691,6 +8693,7 @@
     "steps.estimate.limits": "{duration} (aún no se ha medido ningún turno: la suma de los límites de tiempo de los pasos)",
     "steps.estimate.measured": "{duration} (turno más largo medido en este clúster {measured} + {margin})",
     "steps.event.boot_wait": "{node} se reinicia; sus comprobaciones antes de {step} se entregan en {seconds} s (debe responder en {minutes} min, arrancado después del reinicio)",
+    "steps.event.storage_wait": "{node}, {step}: Windows sigue trabajando en el almacenamiento ({what}); se comprueba de nuevo en {seconds} s (como máximo hasta {until})",
     "steps.event.not_back_yet": "{node} aún no ha vuelto tras su reinicio ({why}); sus comprobaciones antes de {step} se envían de nuevo en {seconds} s (como máximo hasta {until})",
     "steps.not_back.old_boot": "respondió desde su arranque de {booted}, antes del reinicio",
     "steps.event.cancel_sent": "detención enviada a {node}: su {step} termina en el próximo sondeo del agente",

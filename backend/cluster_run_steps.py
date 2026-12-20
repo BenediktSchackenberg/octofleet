@@ -114,6 +114,7 @@ TEXTS = run_text.register({
     "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (stopped by {by}: {why})",
     "steps.restarted_after_staged": "{node} booted at {booted}, after the run started: it restarted by itself after its staged installation; the node is left as it is",
     "steps.event.boot_wait": "{node} restarts; its checks before {step} are handed out in {seconds} s (it must answer within {minutes} min, booted after the restart)",
+    "steps.event.storage_wait": "{node}, {step}: Windows is still working on the storage ({what}); checked again in {seconds} s (at most until {until})",
     "steps.event.not_back_yet": "{node} is not back yet after its restart ({why}); its checks before {step} go out again in {seconds} s (at most until {until})",
     "steps.not_back.old_boot": "it answered from its boot at {booted}, before the restart",
     "steps.done": "every node and step done",
@@ -569,6 +570,46 @@ async def _not_back_yet(conn, run, node: dict, why) -> bool:
     return True
 
 
+STORAGE_WAIT_SECONDS = 30
+
+
+def _storage_waits(entry: Optional[dict]) -> list:
+    """C9-15: the failed checks of a step when every one of them is a storage check the agent marked to wait for (a
+    storage job New, Starting or Running - Windows still syncs or optimizes), else [] (the run stops as before)"""
+    checks = [c for c in ((entry or {}).get("checks") or []) if isinstance(c, dict)]
+    failed = [c for c in checks if c.get("ok") is False]
+    return failed if failed and all(c.get("wait") is True for c in failed) else []
+
+
+async def _storage_wait(conn, run, node: dict, entry: Optional[dict]) -> bool:
+    """C9-15 (lab 2026-12-20; user: "a productive cluster also needs time to sync disks again and it could be long"):
+    a step whose checks failed only because Windows is still working on the storage waits and its checks go out again
+    after STORAGE_WAIT_SECONDS - up to the healthy wait's limit (Settings, wait_healthy), counted from the first wait of
+    this step on this node. True: asked again later; False: not only storage, or the limit reached - the caller stops."""
+    failed = _storage_waits(entry)
+    if not failed:
+        return False
+    settings = cr._json(run["settings"]) or {}
+    now = await conn.fetchval("SELECT clock_timestamp()")
+    key = f"{run['position']}:{run['current_step']}"
+    since = _parse_time((settings.get("storageWaitSince") or {}).get(key))
+    if since is None:
+        since = now
+        settings.setdefault("storageWaitSince", {})[key] = now.isoformat()
+    until = since + timedelta(minutes=timeouts(settings)["wait_healthy"])
+    retry_at = now + timedelta(seconds=STORAGE_WAIT_SECONDS)
+    if retry_at >= until:
+        return False
+    settings["storageRetryAt"] = retry_at.isoformat()
+    await _set(conn, run["id"], phase="storage_wait", current_instance=None, step_deadline=until, settings=json.dumps(settings))
+    what = "; ".join(f"{c.get('label') or c.get('id')}: {c.get('value') or '-'}" for c in failed)[:400]
+    await cr.event(conn, run["id"], "storage_wait", node_id=node["nodeId"], node=node["name"], position=run["position"],
+                   step=run["current_step"], result="waiting",
+                   message=tx("steps.event.storage_wait", node=node["name"], step=step_tx(run["current_step"]), what=what,
+                              seconds=STORAGE_WAIT_SECONDS, until=until.isoformat(timespec="seconds")))
+    return True
+
+
 async def _first_after_restart(conn, run) -> bool:
     """Whether no report came from the node since its restart (the next preview is the first after it)"""
     return not await conn.fetchval("""
@@ -684,6 +725,8 @@ async def on_preview(conn, run, report: Optional[dict], success: bool, error: Op
     # node - the untouched one too. A failing check stops the run before anything else is looked at (a stop is never read
     # as "not touched"); no checks at all (an agent before run protocol 6) stops it too - unknown is never healthy.
     if report.get("stopStep") == "precheck":
+        if await _storage_wait(conn, run, node, next((s for s in listed if s.get("step") == "precheck"), None)):
+            return
         await stop(conn, run, tx("steps.precheck_stop", node=node["name"], reason=agent_text(report, "stopReason", "-")),
                    detail=_manual_from(report))
         return
@@ -715,6 +758,8 @@ async def on_preview(conn, run, report: Optional[dict], success: bool, error: Op
             return
     decision = first.get("decision")
     if decision == "would_stop":
+        if await _storage_wait(conn, run, node, first):
+            return
         await stop(conn, run, tx("steps.would_stop", node=node["name"], step=step_tx(step), reason=agent_text(first, "reason", "-")),
                    detail=_manual_from(report))
         return
@@ -1009,10 +1054,12 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
 
 
 async def after_boot_wait(conn, run) -> None:
-    """upkeep: the restart's wait is over - the checks before the next step go to the node (it answers once it is back)"""
-    retry_at = _parse_time((cr._json(run["settings"]) or {}).get("bootRetryAt"))
+    """upkeep: the restart's wait is over - the checks before the next step go to the node (it answers once it is back);
+    C9-15: the same for a storage wait (phase storage_wait, storageRetryAt)"""
+    key = "storageRetryAt" if run["phase"] == "storage_wait" else "bootRetryAt"
+    retry_at = _parse_time((cr._json(run["settings"]) or {}).get(key))
     if retry_at is not None and retry_at > await conn.fetchval("SELECT clock_timestamp()"):
-        return   # C9-8: not back yet - asked again at bootRetryAt
+        return   # C9-8: not back yet / C9-15: storage still working - asked again at the retry time
     await _set(conn, run["id"], phase=None)
     await begin(conn, await _reload(conn, run["id"]))
 

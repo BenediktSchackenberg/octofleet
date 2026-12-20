@@ -50,7 +50,10 @@ public static class RunDecisions
 /// Ok null: shown for information, not a condition (e.g. "would be checked after the drain").</summary>
 /// <param name="T">C7-1: the coded texts by field (label, reads, value, expected) for the UI's languages (RunText.cs);
 /// null when none is coded</param>
-public sealed record RunCheck(string Id, string Label, string Reads, string Value, string Expected, bool? Ok, JsonObject? T = null)
+/// <param name="Wait">C9-15: the check failed only because Windows is still working on the storage (a storage job New,
+/// Starting or Running): the server waits and reads again (up to the healthy wait's limit) instead of stopping</param>
+public sealed record RunCheck(string Id, string Label, string Reads, string Value, string Expected, bool? Ok, JsonObject? T = null,
+    bool? Wait = null)
 {
     /// <summary>A check whose texts are coded where they are made (a plain string: a name or value, shown as it is)</summary>
     public static RunCheck Of(string id, Tx label, Tx reads, Tx value, Tx expected, bool? ok) =>

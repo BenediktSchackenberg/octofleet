@@ -7896,6 +7896,7 @@
       "step_result": "Ergebnis des Schritts",
       "install": "Installationen freigegeben",
       "boot_wait": "Neustart",
+      "storage_wait": "Speicher arbeitet noch",
       "outage": "Server nicht erreichbar",
       "resume": "Fenster wieder offen"
     },
@@ -7948,7 +7949,8 @@
       "confirm": "{node} ({position} von {count}): wartet auf die Bestätigung von {step}.",
       "execute": "{node} ({position} von {count}): {step} läuft.",
       "boot_wait": "{node} ({position} von {count}): startet neu; danach {step}.",
-      "window": "{node} ({position} von {count}): pausiert vor {step} bis zu einem Wartungsfenster, in das es passt."
+      "window": "{node} ({position} von {count}): pausiert vor {step} bis zu einem Wartungsfenster, in das es passt.",
+      "storage_wait": "{node} ({position} von {count}): Windows arbeitet noch am Speicher; {step} wartet und prüft erneut."
     },
     "notReached": "nicht erreicht",
     "resultName": {
@@ -8691,6 +8693,7 @@
     "steps.estimate.limits": "{duration} (noch kein Durchgang gemessen: die Summe der Zeitlimits der Schritte)",
     "steps.estimate.measured": "{duration} (längster gemessener Durchgang auf diesem Cluster {measured} + {margin})",
     "steps.event.boot_wait": "{node} startet neu; seine Prüfungen vor {step} werden in {seconds} s ausgegeben (er muss innerhalb von {minutes} min antworten, nach dem Neustart gebootet)",
+    "steps.event.storage_wait": "{node}, {step}: Windows arbeitet noch am Speicher ({what}); erneute Prüfung in {seconds} s (höchstens bis {until})",
     "steps.event.not_back_yet": "{node} ist nach dem Neustart noch nicht zurück ({why}); die Prüfungen vor {step} gehen in {seconds} s erneut raus (höchstens bis {until})",
     "steps.not_back.old_boot": "es antwortete aus dem Start um {booted}, vor dem Neustart",
     "steps.event.cancel_sent": "Anhalten an {node} gesendet: sein {step} endet bei der nächsten Abfrage des Agents",

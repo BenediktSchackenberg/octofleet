@@ -137,6 +137,7 @@ public static class ClusterPretendExecutor
 
         var watch = Stopwatch.StartNew();
         var plan = ClusterRunPlanner.Evaluate(read.Snapshot, request, read.LocalName);
+        ClusterStepRules.MarkStorageWaits(plan, read.Snapshot);
         watch.Stop();
         plan.AgentVersion = agentVersion;
         plan.ReadAt = report.ReadAt;
@@ -169,7 +170,7 @@ public static class ClusterPretendExecutor
             foreach (var check in step.Checks)
                 Log(check.Ok == false ? "warn" : "info",
                     $"{tag} {step.Step}: check {check.Id} = {check.Value} (expected {check.Expected}; reads {check.Reads}) -> " +
-                    (check.Ok switch { true => "ok", false => "FAILED", null => "info" }));
+                    (check.Ok switch { true => "ok", false => check.Wait == true ? "FAILED - storage still working, the server waits" : "FAILED", null => "info" }));
             foreach (var detail in step.Details ?? new())
                 Log("info", $"{tag} {step.Step}: {detail}");
             Log(step.Decision == RunDecisions.WouldStop ? "warn" : "info",

@@ -1954,11 +1954,11 @@ async def upkeep_once(pool) -> int:
                     count += int(await cluster_run_steps.check_install(conn, run))
         # after a restart: the checks before the next step, once the node had time to go down
         for row in await conn.fetch("""
-            SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND phase = 'boot_wait'
-               AND restart_at < NOW() - make_interval(secs => $1)
+            SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping')
+               AND ((phase = 'boot_wait' AND restart_at < NOW() - make_interval(secs => $1)) OR phase = 'storage_wait')
         """, cluster_run_steps.BOOT_WAIT_SECONDS):
             async with conn.transaction():
-                run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 AND phase = 'boot_wait' "
+                run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 AND phase IN ('boot_wait', 'storage_wait') "
                                           "AND state IN ('running', 'stopping') FOR UPDATE SKIP LOCKED", row["id"])
                 if run is not None:
                     await cluster_run_steps.after_boot_wait(conn, run)
