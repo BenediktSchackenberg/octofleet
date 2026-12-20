@@ -132,7 +132,7 @@ public static class AdErrors
         if (ex is AdScanException scan) return scan;
         var code = (ex as LdapException)?.ErrorCode ?? (int?)(ex as DirectoryOperationException)?.Response?.ResultCode;
         var name = code is int c ? LdapName(c) : null;
-        var text = ex is LdapException le ? $"{le.Message} {le.ServerErrorMessage}".Trim() : ex.Message;
+        var text = ex is LdapException le ? Join(le.Message, le.ServerErrorMessage) : ex.Message;
         if (code is int unreachable && IsUnreachable(name))
             return new AdScanException("dc_unreachable", LdapCode(unreachable), text, dc, ex);
         var sspi = SspiIn(text);
@@ -152,8 +152,8 @@ public static class AdErrors
             _ => null,
         };
         var name = code is int c ? LdapName(c) : null;
-        var text = ex is LdapException le ? $"{le.Message} {le.ServerErrorMessage}".Trim()
-            : ex is DirectoryOperationException de ? $"{de.Message} {de.Response?.ErrorMessage}".Trim() : ex.Message;
+        var text = ex is LdapException le ? Join(le.Message, le.ServerErrorMessage)
+            : ex is DirectoryOperationException de ? Join(de.Message, de.Response?.ErrorMessage) : ex.Message;
         var codeText = code is int n ? LdapCode(n) : ex.GetType().Name;
         var kind = name switch
         {
@@ -174,6 +174,15 @@ public static class AdErrors
             return new AdScanException(win32.NativeErrorCode is 1231 ? "dc_unreachable" : "no_domain",
                 $"{known.Name} ({win32.NativeErrorCode.ToString(CultureInfo.InvariantCulture)})", known.Text, null, ex);
         return new AdScanException("no_domain", ex.GetType().Name, ex.Message, null, ex);
+    }
+
+    /// <summary>The library's text and the DC's, once each (they are often the same)</summary>
+    public static string Join(string message, string? server)
+    {
+        message = message.Trim();
+        server = server?.Trim();
+        if (string.IsNullOrEmpty(server) || message.Contains(server, StringComparison.Ordinal)) return message;
+        return server.Contains(message, StringComparison.Ordinal) ? server : message + " " + server;
     }
 
     private static string SspiHex(string name) =>

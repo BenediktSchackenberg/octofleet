@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The agent's AD discovery code against a real directory (tests/samba-ad-agent/run.sh): Samba AD, Kerberos with a
+         machine account's keytab, and the real backend. Linux: System.DirectoryServices.Protocols uses libldap with
+         SASL GSSAPI; what only Windows has is listed in docs/discovery/ad-agent.md (Validation). -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageReference Include="Npgsql" Version="10.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../../src/OctofleetAgent.Service/AgentHttp.cs" Link="AgentHttp.cs" />
+    <Compile Include="../../../src/OctofleetAgent.Service/AdDiscovery/AdDiscoveryContracts.cs" Link="AdDiscoveryContracts.cs" />
+    <Compile Include="../../../src/OctofleetAgent.Service/AdDiscovery/AdScanPlan.cs" Link="AdScanPlan.cs" />
+    <Compile Include="../../../src/OctofleetAgent.Service/AdDiscovery/AdErrors.cs" Link="AdErrors.cs" />
+    <Compile Include="../../../src/OctofleetAgent.Service/AdDiscovery/LdapAdDirectory.cs" Link="LdapAdDirectory.cs" />
+    <Compile Include="../../../src/OctofleetAgent.Service/AdDiscovery/AdScanRunner.cs" Link="AdScanRunner.cs" />
+    <Compile Include="../../../src/OctofleetAgent.Service/AdDiscovery/AdDiscoveryHttp.cs" Link="AdDiscoveryHttp.cs" />
+  </ItemGroup>
+</Project>

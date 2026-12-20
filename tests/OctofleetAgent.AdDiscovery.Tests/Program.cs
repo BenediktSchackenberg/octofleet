@@ -222,6 +222,10 @@ Assert(AdErrors.Locate(new System.ComponentModel.Win32Exception(Code("microsoft-
        && AdErrors.Locate(new System.ComponentModel.Win32Exception(Code("microsoft-system-error-codes.txt", "ERROR_NO_LOGON_SERVERS"))).Code == "ERROR_NO_LOGON_SERVERS (1311)"
        && AdErrors.Locate(new InvalidOperationException("Current security context is not associated with an Active Directory domain or forest."))
            is { Kind: "no_domain", Code: "InvalidOperationException" }, "the DC locator: no domain / unreachable with the Win32 code");
+Assert(AdErrors.Join("The object does not exist. x", "x") == "The object does not exist. x"
+       && AdErrors.Join("The object does not exist.", "The object does not exist. acl_read: y") == "The object does not exist. acl_read: y"
+       && AdErrors.Join("A local error occurred.", "80090324: LdapErr") == "A local error occurred. 80090324: LdapErr"
+       && AdErrors.Join("a", null) == "a", "the library's and the DC's text once each");
 Assert(AdErrors.LdapCode(12345) == "LDAP 12345", "an unknown code is shown as a number, never given a made-up name");
 
 Console.WriteLine(failures == 0 ? "All AD discovery tests passed" : $"{failures} AD discovery test(s) failed");
