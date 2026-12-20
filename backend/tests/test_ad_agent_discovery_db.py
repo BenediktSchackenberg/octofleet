@@ -550,12 +550,17 @@ class AgentDiscovery(Db):
         expired = await ad.read_preview(uuid.UUID(asked["id"]), self.pool, ADMIN)
         self.assertEqual((expired["status"], expired["node"], expired["running"]), ("expired", "WS-A", True))
         self.assertEqual(await self.previews(), 0)
-        # an unread one is swept a minute after its expiry by the next request or poll
+        # an unread one (answered or not) is swept a minute after its expiry by the next poll of any node
         await ad.request_preview(self.preview_body(sourceId=self.source), self.pool, ADMIN)
+        answered = (await self.policy("WS-A"))["preview"]
+        await self.answer(answered, "WS-A", count=2, rows=[{"name": "PC-1"}, {"name": "PC-2"}])
+        await ad.request_preview(self.preview_body(), self.pool, ADMIN)
+        await self.pool.execute("UPDATE discovery_agent_previews SET expires_at = now() - interval '59 seconds'")
+        await self.policy("WS-B")
+        self.assertEqual(await self.previews(), 2, "kept for a minute after expiry")
         await self.pool.execute("UPDATE discovery_agent_previews SET expires_at = now() - interval '61 seconds'")
         await self.policy("WS-B")
-        await ad.request_preview(self.preview_body(), self.pool, ADMIN)
-        self.assertEqual(await self.previews(), 1)
+        self.assertEqual(await self.previews(), 0)
 
     async def test_preview_goes_to_the_first_online_node_even_unassigned(self):
         await self.set_online(self.a, False)

@@ -244,6 +244,7 @@ async def agent_policy(node_ref: str, db: asyncpg.Pool = Depends(get_db),
         node = await resolve_node(conn, node_ref)
         if node is None:
             return {"enabled": False, "pollSeconds": POLL_IDLE_SECONDS}
+        await sweep_previews(conn)  # unread results go a minute after expiry, whoever asks next
         preview = await claim_preview(conn, node["id"])
         sources = await conn.fetch("""
             SELECT s.id, sn.position FROM discovery_source_nodes sn
@@ -781,7 +782,8 @@ class AgentPreviewRequest(BaseModel):
 
 
 async def sweep_previews(conn) -> None:
-    """Data protection: a preview's rows live until they are read, at most PREVIEW_GRACE_SECONDS past its expiry."""
+    """Data protection: a preview's rows live until they are read, at most PREVIEW_GRACE_SECONDS past its expiry.
+    Run by every policy poll, preview request and read: one indexed delete on a table of a few rows, not logged."""
     await conn.execute("DELETE FROM discovery_agent_previews WHERE expires_at < now() - $1 * interval '1 second'",
                        PREVIEW_GRACE_SECONDS)
 
@@ -933,6 +935,7 @@ async def read_preview(preview_id: UUID, db: asyncpg.Pool = Depends(get_db),
     """The admin's own preview: waiting (for which node, how often it asks), running, the result (then deleted - the
     rows are never kept beyond this read) or expired (no answer in time; deleted too)."""
     async with db.acquire() as conn, conn.transaction():
+        await sweep_previews(conn)
         preview = await conn.fetchrow("SELECT * FROM discovery_agent_previews WHERE id = $1 AND user_id = $2 "
                                       "FOR UPDATE", preview_id, str(user.id))
         if preview is None:
