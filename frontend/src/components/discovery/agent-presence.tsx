@@ -158,7 +158,7 @@ export function NodePresenceLine({ nodeId }: { nodeId: string }) {
     <p className="mt-1 text-sm" data-testid="node-presence">
       {state.agentRemovedAt
         ? <StateText tone="warn">{d("removed", { time: formatDateTime(state.agentRemovedAt) })}</StateText>
-        : <><StateText tone="warn">{d("lost")}</StateText>{state.evidence && <>{" "}<span className="text-muted-foreground whitespace-nowrap">
+        : <><StateText tone="warn">{d("lost")}</StateText>{state.evidence && <>{" "}<span className="text-muted-foreground whitespace-nowrap" data-testid="node-presence-seen-by">
           {d("seenBy", { source: t(`discovered.sources.${state.evidence.source}`), time: formatDateTime(state.evidence.at) })}</span></>}
           {state.lostAfter?.days != null && <>{" "}<span className="text-muted-foreground" data-testid="node-presence-limit">
             {d(`limit.${state.lostAfter.rule}`, { days: state.lostAfter.days, group: state.lostAfter.groupName ?? "" })}</span></>}</>}
