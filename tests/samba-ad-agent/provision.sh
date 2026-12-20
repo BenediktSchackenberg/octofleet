@@ -42,7 +42,9 @@ awk -v n="$COMPUTERS" 'BEGIN {
     printf "dNSHostName: %s.example.test\noperatingSystem: Windows Server 2025 Standard\nuserAccountControl: 4096\n\n", tolower(name);
   }
 }' > "$ldif"
-ldbadd -H /var/lib/samba/private/sam.ldb "$ldif" >/dev/null
+# in chunks of 5,000 objects: one ldbadd transaction of 50,000 objects runs out of memory
+awk -v RS= -v ORS='\n\n' -v base="$ldif" '{ print > (base "." int((NR - 1) / 5000)) }' "$ldif"
+for part in "$ldif".*; do ldbadd -H /var/lib/samba/private/sam.ldb "$part" >/dev/null; rm -f "$part"; done
 echo "provisioned with $COMPUTERS computers in $(( $(date +%s) - start )) s"
 samba -i --debug-stdout >/tmp/samba.log 2>&1 &
 pid=$!
