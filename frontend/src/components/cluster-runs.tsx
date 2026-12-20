@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type GuestNodes, type KillState, type NodeCapacity,
   type PlannedNode, type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
+import * as Node from "@/lib/cim-codes/mscluster-node";
 import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -84,7 +85,7 @@ export function GuestClusterNodes({ t, guests }: { t: T; guests: GuestNodes[] | 
             ? g.nodes.map((n, i) => (
                 <span key={n.name}>
                   {n.name}{" "}
-                  <StateText tone={n.state === 0 ? "good" : n.state === 2 ? "warn" : "bad"}>{n.stateName ?? "-"}</StateText>
+                  <StateText tone={n.state === Node.UP ? "good" : n.state === Node.PAUSED ? "warn" : "bad"}>{n.stateName ?? "-"}</StateText>
                   {i < g.nodes.length - 1 ? " ·" : ""}
                 </span>
               ))
@@ -477,7 +478,10 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
               </TableBody>
             </Table>
           )}
-          {plan.nothingToDo && <p className="text-sm" role="status" data-testid="cluster-run-nothing">{t("clusterRuns.nothingToDo")}</p>}
+          {/* C9-2: once - where a real run is refused for it, the refusal below says it */}
+          {plan.nothingToDo && !plan.refusals.some((r) => r.code === "nothing_to_do") && (
+            <p className="text-sm" role="status" data-testid="cluster-run-nothing">{t("clusterRuns.nothingToDo")}</p>
+          )}
           <FixedOrder t={t} plan={plan} canOrder={canOrder} clusterId={clusterId} onReload={onReload} />
           {(plan.roleTypes ?? []).length > 0 && (
             <details data-testid="cluster-run-role-types">

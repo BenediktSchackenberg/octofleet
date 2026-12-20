@@ -134,19 +134,21 @@ def test_cluster_jobs_are_server_only_and_never_handed_out_twice():
 
 def test_the_modes_this_version_starts_and_the_agent_protocol_they_need():
     assert cluster_run.AVAILABLE_MODES == ("pretend", "confirm")
-    assert cluster_run.MODE_PROTOCOL["confirm"] == 7 and cluster_run.MODE_PROTOCOL["pretend"] == 4
+    # round 9 (C9-4, C8-8): every mode needs protocol 8 - a round 8 agent reads In Maintenance Mode (0xD016) as not in
+    # maintenance and has no Health Service check, in pretend runs too
+    assert cluster_run.MODE_PROTOCOL == {"pretend": 8, "confirm": 8, "auto": 8}
 
 
-def test_auto_is_refused_and_confirm_needs_protocol_7(monkeypatch):
+def test_auto_is_refused_and_every_mode_needs_protocol_8(monkeypatch):
     monkeypatch.setattr(cluster_run.cluster_setting, "detail", lambda: True)
     parts = {"nodes": {"ok": True, "items": [{"name": "A", "state": 0}, {"name": "B", "state": 0}]},
              "roles": {"ok": True, "items": []}}
     order = [{"name": "A"}, {"name": "B"}]
     known = {"exchange": False, "accessPoint": 1}
     members = [{"hostname": "a", "nodeId": "1", "cluster": {"runVersion": 4}, "local": known},
-               {"hostname": "b", "nodeId": "2", "cluster": {"runVersion": 7}, "local": known}]
+               {"hostname": "b", "nodeId": "2", "cluster": {"runVersion": 8}, "local": known}]
     codes = lambda mode: [r["code"] for r in cluster_run.refusals({"s2d": False}, parts, members, [dict(n) for n in order], mode)]  # noqa: E731
-    assert codes("pretend") == []
+    assert codes("pretend") == ["agent_too_old"]
     assert codes("confirm") == ["agent_too_old"]
     # round 7: a protocol 5 agent (no cluster checks before every drain, no cumulative list) is too old for a confirmed run
     members[0]["cluster"] = {"runVersion": 5}
@@ -154,8 +156,11 @@ def test_auto_is_refused_and_confirm_needs_protocol_7(monkeypatch):
     # round 8 (C8-13): a protocol 6 agent refuses maintenance_on after every drain on Windows Server 2019+ - too old
     members[0]["cluster"] = {"runVersion": 6}
     assert codes("confirm") == ["agent_too_old"]
+    # round 9 (C9-4): a protocol 7 agent has the wrong storage maintenance codes - too old for pretend runs as well
     members[0]["cluster"] = {"runVersion": 7}
-    assert codes("confirm") == []
+    assert codes("confirm") == ["agent_too_old"] and codes("pretend") == ["agent_too_old"]
+    members[0]["cluster"] = {"runVersion": 8}
+    assert codes("confirm") == [] and codes("pretend") == []
     assert "mode_not_available" in codes("auto")
 
 

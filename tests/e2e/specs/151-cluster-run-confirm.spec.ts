@@ -26,7 +26,7 @@ async function cluster(request: APIRequestContext, tag: string) {
     const local = { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
                     policy: { locked: false, reason: 'full language mode' }, hyperV: false, exchange: false, accessPoint: 1,
                     restartPending: true, restartReasons: ['Windows Update: RebootRequired'], build: '20348.2849' };
-    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 7, local,
+    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 8, local,
                 inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster: c } } })).ok()).toBeTruthy();

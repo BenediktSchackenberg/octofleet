@@ -344,6 +344,8 @@ public static class ClusterRunPlanner
 
     private static void StorageChecks(ClusterSnapshot s, string node, List<RunCheck> checks)
     {
+        if (ClusterStepRules.HealthService(s) is { } health)
+            checks.Add(health);
         if (s.VirtualDisks?.Ok == true)
         {
             var vds = s.VirtualDisks.Items!;
@@ -679,6 +681,8 @@ public static class ClusterRunPlanner
                     Tx.Of("check.now_virtual_disks.value", "{ok} of {count} Healthy/OK", ("ok", s.VirtualDisks.Items!.Count(VirtualDiskOk)),
                         ("count", s.VirtualDisks.Items!.Count)),
                     Tx.Of("check.now_virtual_disks.expected", "all"), s.VirtualDisks.Items!.All(VirtualDiskOk)));
+            if (ClusterStepRules.HealthService(s) is { } health)
+                checks.Add(health with { Id = "now_health_service" });
             if (s.Disks?.Ok == true)
                 checks.Add(RunCheck.Of("now_disks_maintenance", Tx.Of("check.now_disks_maintenance.label", "No disk in maintenance (value now)"),
                     "MSFT_PhysicalDisk.OperationalStatus",
@@ -686,7 +690,7 @@ public static class ClusterRunPlanner
                     s.Disks.Items!.Sum(g => g.Maintenance) == 0));
         }
         var what = s.S2d == true
-            ? Tx.Of("wait_healthy.what_s2d", "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance")
+            ? Tx.Of("wait_healthy.what_s2d", "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online")
             : Tx.Of("wait_healthy.what", "every node Up (no storage: the cluster has no S2D)");
         return RunStepReport.Of(RunSteps.WaitHealthy,
             Tx.Of("wait_healthy.line", "would wait until the cluster is healthy (up to {minutes} min): {what}", ("minutes", r.HealthWaitMinutes), ("what", what)),

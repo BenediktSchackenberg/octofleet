@@ -41,6 +41,8 @@ import cluster_setting
 import patch_approval
 import run_text
 import update_settings
+from cim_codes import mscluster_node as cluster_node
+from cim_codes import mscluster_resource_group as resource_group
 from run_text import Tx, join, stored, tx
 from run_text import step as step_tx
 
@@ -230,13 +232,15 @@ RUN_PROTOCOL = 4
 # the agent's run protocol a mode needs (ClusterRunProtocol.Version: 4 pretend, 6 confirmed steps of round 7 - the cluster
 # checks before every node's drain (Q1), the cumulative-update list of the update check (R3-1), no agent self-update
 # during a run (R3-2)); 7 round 8 (C8-13: the storage state after the drain as Windows Server 2019+ leaves it - a round 7
-# agent refuses maintenance_on after every drain there, and stops wait_healthy on the Suspended repair)
-MODE_PROTOCOL = {"pretend": 4, "confirm": 7, "auto": 7}
-VM_GROUP_TYPE = 111
+# agent refuses maintenance_on after every drain there, and stops wait_healthy on the Suspended repair); 8 round 9 for
+# every mode (C9-4: a round 8 agent reads a disk In Maintenance Mode - 0xD016 - as not in maintenance, so its pretend
+# and real runs decide wrongly; C8-8: the S2D Health Service check)
+MODE_PROTOCOL = {"pretend": 8, "confirm": 8, "auto": 8}
+VM_GROUP_TYPE = resource_group.VIRTUAL_MACHINE
 # Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
 CAPACITY_RESERVE_MB = 4096
 LOCAL_MAX_AGE_MINUTES = 180
-CAU_GROUP_TYPE = 117
+CAU_GROUP_TYPE = resource_group.CLUSTER_UPDATE_AGENT
 CAU_RESOURCE_TYPE = "clusterawareupdatingresource"
 TIMELINE_PAGE = 100
 MAX_TIMELINE_PAGE = 500
@@ -377,10 +381,10 @@ def _items(parts: dict, name: str) -> Optional[list]:
     return part["items"]
 
 
-CORE_CLUSTER_TYPE = 1
+CORE_CLUSTER_TYPE = resource_group.CORE_CLUSTER
 
 
-USER_MANAGER_GROUP_TYPE = 124
+USER_MANAGER_GROUP_TYPE = resource_group.USER_MANAGER
 OTHER_ROLES_NAMED = 3
 
 
@@ -442,7 +446,7 @@ def plan_order(parts: dict, locals_: Optional[dict] = None, fixed: Optional[list
             continue
         mine = [r for r in roles if short(r.get("ownerNode")) == short(name) and r.get("name")]
         owned = sorted(r["name"] for r in mine if not r.get("isCore"))
-        vms = [r for r in mine if r.get("type") == VM_GROUP_TYPE and r.get("state") == 0]
+        vms = [r for r in mine if r.get("type") == VM_GROUP_TYPE and r.get("state") == resource_group.ONLINE]
         mb = sum(vm_mb.get(_vm_key(r["name"]), 0) for r in vms)
         others = [r for r in mine if not r.get("isCore") and r not in vms]
         core = any(r.get("isCore") and r.get("type") == CORE_CLUSTER_TYPE for r in mine)
@@ -541,7 +545,7 @@ def role_kind(role: dict) -> dict:
     types = {str((r or {}).get("type") or "").lower() for r in (role.get("resources") or []) if isinstance(r, dict)}
     if SQL_AG_RESOURCE in types:
         key = "sql_ag"
-    elif role.get("isCore") or role.get("type") in (123, 124):
+    elif role.get("isCore") or role.get("type") in (resource_group.CORE_SDDC, resource_group.USER_MANAGER):
         key = "cluster"
     elif SQL_RESOURCE in types:
         key = "sql_fci"
@@ -643,7 +647,7 @@ def role_fates(parts: dict, members: list, touches: Optional[dict] = None, now: 
     [{role, kind, how, owner, fate, first}]"""
     now = now or datetime.now(timezone.utc)
     locals_ = {short(m.get("hostname")): m.get("local") for m in members}
-    up = {short(n.get("name")) for n in _items(parts, "nodes") or [] if isinstance(n, dict) and n.get("state") == 0}
+    up = {short(n.get("name")) for n in _items(parts, "nodes") or [] if isinstance(n, dict) and n.get("state") == cluster_node.UP}
     out = []
     for role in _items(parts, "roles") or []:
         if not isinstance(role, dict) or not role.get("name"):
@@ -916,7 +920,7 @@ def capacity(parts: dict, members: list, now: Optional[datetime] = None) -> list
     """N-1: for every node, whether its running VMs fit on the others (fit_node), from the values each agent reported"""
     now = now or datetime.now(timezone.utc)
     nodes = _items(parts, "nodes") or []
-    up = [n["name"] for n in nodes if isinstance(n, dict) and n.get("name") and n.get("state") == 0]
+    up = [n["name"] for n in nodes if isinstance(n, dict) and n.get("name") and n.get("state") == cluster_node.UP]
     locals_ = {short(m.get("hostname")): m.get("local") for m in members}
     roles = vm_roles(parts)
     hyper_v = cluster_hyper_v(parts, locals_)
@@ -993,7 +997,7 @@ def refusals(cluster: dict, parts: dict, members: list, order: list, mode: str) 
         refuse("cau_configured", "Windows Cluster-Aware Updating is configured on this cluster (" + ", ".join(cau)
                + "): two update engines must never run on one cluster", roles=cau)
     for node in nodes or []:
-        if node.get("state") != 0:
+        if node.get("state") != cluster_node.UP:
             refuse("node_not_up", f"node {node.get('name')} is {node.get('stateName') or 'not Up'}: reported, not touched",
                    node=node.get("name"), state=node.get("stateName"))
     disks = _items(parts, "disks")
@@ -1545,7 +1549,7 @@ async def node_capacity(conn, run, node: dict, report: dict) -> dict:
     members = _json(row["members"]) if row else []
     for m in members or []:
         m["local"] = _json(m.get("local"))
-    up = [n["name"] for n in (_items(parts or {}, "nodes") or []) if isinstance(n, dict) and n.get("name") and n.get("state") == 0]
+    up = [n["name"] for n in (_items(parts or {}, "nodes") or []) if isinstance(n, dict) and n.get("name") and n.get("state") == cluster_node.UP]
     locals_ = {short(m.get("hostname")): m.get("local") for m in members or []}
     fresh = cluster_inventory.local_values(report.get("local"))
     if fresh is not None:

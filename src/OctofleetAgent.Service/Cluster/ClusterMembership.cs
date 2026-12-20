@@ -78,8 +78,11 @@ public static class ClusterRunProtocol
     /// wait, the cancel); 6: round 7 (the cluster checks before every node's drain, the update check knows which updates
     /// are OS cumulative updates, no self-update while a run of the cluster is active); 7: round 8 (the storage state
     /// after the drain as Windows Server 2019+ leaves it - the node's disks in maintenance, virtual disks Degraded, a
-    /// repair Suspended - and storage maintenance on/off run only when Windows has not done it already)</summary>
-    public const int Version = 7;
+    /// repair Suspended - and storage maintenance on/off run only when Windows has not done it already); 8: round 9 (the
+    /// storage maintenance codes as Windows names them - In Maintenance Mode 0xD016, Starting 0xD01C, Stopping 0xD01D: a
+    /// round 8 agent had 0xD011..0xD013 and took a disk in maintenance for one that is not - and the S2D Health Service
+    /// check, C8-8)</summary>
+    public const int Version = 8;
 }
 
 /// <summary>

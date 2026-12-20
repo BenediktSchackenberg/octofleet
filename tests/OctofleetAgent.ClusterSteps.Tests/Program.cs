@@ -265,10 +265,10 @@ Assert(Wait(unhealthyDisk, wait3) is { Result: "failed" } ud && ud.Reason.Starts
 var lostDisk = FakeCluster.ThreeNodeS2d();
 lostDisk.FailedDiskNode = "S2N1";
 lostDisk.FailedDiskHealth = 0;
-lostDisk.FailedDiskCode = StatusCode.LostCommunication;
+lostDisk.FailedDiskCode = 13;
 Assert(Wait(lostDisk, wait3) is { Result: "failed" } ld && ld.Reason.Contains("S2N1-Disk3 of S2N1 is Lost Communication"),
     "a physical disk with Lost Communication (code 13): stops at once");
-foreach (var (code, name) in new[] { (StatusCode.Incomplete, "Incomplete"), (StatusCode.Detached, "Detached") })
+foreach (var (code, name) in new[] { (0xD003, "Incomplete"), (0xD002, "Detached") })
 {
     var vdBad = FakeCluster.ThreeNodeS2d();
     vdBad.StartRepair(10);
@@ -279,15 +279,15 @@ foreach (var (code, name) in new[] { (StatusCode.Incomplete, "Incomplete"), (Sta
 var localized = FakeCluster.ThreeNodeS2d();
 localized.FailedDiskNode = "S2N1";
 localized.FailedDiskHealth = 0;
-localized.FailedDiskCode = StatusCode.Ok;
+localized.FailedDiskCode = 2;
 Assert(Wait(localized, wait3).Result == StepResults.Done, "decided by codes: a disk with code OK is fine whatever its name says");
 
 // === failback: every role the drain moved goes back - core groups too; nothing else moves ===
 var fb = FakeCluster.ThreeNodeS2d();
-fb.Roles.Add(new FakeCluster.R { Name = "SDDC Group", Owner = "S2N1", Type = 9999 });
+fb.Roles.Single(r => r.Type == 123).Owner = "S2N1";   // the SDDC Group (GroupType 123, a core group, as the lab read it)
 fb.Roles.Add(new FakeCluster.R { Name = "Available Storage", Owner = "S2N1", Type = 2, Core = true, State = 1 });
 var fbDrain = RunStep(fb, "S2N1", RunSteps.Drain);
-Assert(fbDrain.Drained!.Select(d => d.Name).SequenceEqual(new[] { "Cluster Group", "VM2", "SDDC Group", "Available Storage" })
+Assert(fbDrain.Drained!.Select(d => d.Name).SequenceEqual(new[] { "Cluster Group", "SDDC Group", "VM2", "Available Storage" })
     && fb.Roles.All(r => r.Owner != "S2N1"), "S2D-like: the drain moves every group of the node, core and SDDC too, and lists them");
 fb.Node("S2N1").State = 0;
 fb.Node("S2N1").Drain = 0;
@@ -298,8 +298,8 @@ Assert(fbBack.Result == StepResults.Done && fb.Roles.Where(r => r.Name is "Clust
 Assert(fb.Commands.Skip(1).First().Split('\n').SequenceEqual(new[]
     {
         "Move-ClusterGroup -Name 'Cluster Group' -Node 'S2N1' -ErrorAction Stop | Out-Null",
-        "Move-ClusterVirtualMachineRole -Name 'VM2' -Node 'S2N1' -MigrationType Live -ErrorAction Stop | Out-Null",
         "Move-ClusterGroup -Name 'SDDC Group' -Node 'S2N1' -ErrorAction Stop | Out-Null",
+        "Move-ClusterVirtualMachineRole -Name 'VM2' -Node 'S2N1' -MigrationType Live -ErrorAction Stop | Out-Null",
         "Move-ClusterGroup -Name 'Available Storage' -Node 'S2N1' -ErrorAction Stop | Out-Null",
     }), "failback: one move per drained role, a VM live, every other group with Move-ClusterGroup, each with -ErrorAction Stop");
 var fsCore = FakeCluster.FileServer();
@@ -764,14 +764,14 @@ Assert(File.Exists(e2eStepPath) && File.ReadAllText(e2eStepPath) == e2eStepJson,
 // OK (0 of 4 in maintenance), 1 of 2 virtual disks Warning/Degraded, the repair job Suspended, the pool Healthy; a few
 // seconds later Failover Cluster Manager showed its 4 disks In Maintenance (Warning).
 ClusterSnapshot Lab(int ownIn = 0, int ownEntering = 0, Action<List<StorageNodeDisks>>? disks = null, List<VirtualDiskItem>? vds = null,
-    List<StoragePoolItem>? pools = null, List<StorageJobItem>? jobs = null, bool poolsRead = true)
+    List<StoragePoolItem>? pools = null, List<StorageJobItem>? jobs = null, bool poolsRead = true, ClusterRoleItem? sddc = null)
 {
     PhysicalDiskItem D(string n, int i, int health, int code) => new($"{n}-Disk{i}", $"SN-{n}-{i}", health, health switch { 0 => "Healthy", 1 => "Warning", _ => "Unhealthy" },
-        new() { code switch { 2 => "OK", 0xD011 => "Starting Maintenance Mode", 0xD012 => "In Maintenance Mode", 13 => "Lost Communication", _ => code.ToString(System.Globalization.CultureInfo.InvariantCulture) } },
-        "Auto-Select", "SSD", code is 0xD011 or 0xD012 or 0xD013, StatusCodes: new() { code }, InMaintenance: code == 0xD012);
+        new() { code switch { 2 => "OK", 0xD01C => "Starting Maintenance Mode", 0xD016 => "In Maintenance Mode", 13 => "Lost Communication", _ => code.ToString(System.Globalization.CultureInfo.InvariantCulture) } },
+        "Auto-Select", "SSD", code is 0xD01C or 0xD016 or 0xD01D, StatusCodes: new() { code }, InMaintenance: code == 0xD016);
     StorageNodeDisks G(string n, List<PhysicalDiskItem> list) => new(n, list.Count, list.Count(d => d.Health == 0), list.Count(d => d.Health == 1),
         list.Count(d => d.Health == 2), 0, list.Count(d => d.Maintenance), list, list.Count(d => d.InMaintenance));
-    var own = Enumerable.Range(1, 4).Select(i => i <= ownIn ? D("LABN3", i, 1, 0xD012) : i <= ownIn + ownEntering ? D("LABN3", i, 1, 0xD011) : D("LABN3", i, 0, 2)).ToList();
+    var own = Enumerable.Range(1, 4).Select(i => i <= ownIn ? D("LABN3", i, 1, 0xD016) : i <= ownIn + ownEntering ? D("LABN3", i, 1, 0xD01C) : D("LABN3", i, 0, 2)).ToList();
     var groups = new List<StorageNodeDisks>
     {
         G("LABN1", Enumerable.Range(1, 4).Select(i => D("LABN1", i, 0, 2)).ToList()),
@@ -786,6 +786,8 @@ ClusterSnapshot Lab(int ownIn = 0, int ownEntering = 0, Action<List<StorageNodeD
         SnapshotPart<ClusterRoleItem>.Of(
             new ClusterRoleItem("Cluster Group", null, 1, "Cluster", true, 0, "Online", "LABN1", null, true, null, null, 2000, new(), new()),
             new ClusterRoleItem("Available Storage", null, 2, "Available Storage", true, 1, "Offline", "LABN2", null, true, null, null, 2000, new(), new()),
+            sddc ?? new ClusterRoleItem("SDDC Group", null, 123, "Core SDDC", true, 0, "Online", "LABN1", null, true, null, null, 2000, new(),
+                FakeCluster.SddcGroup("LABN1").Resources!),
             new ClusterRoleItem("lab-vm-03", null, 111, "Virtual machine", false, 0, "Online", "LABN1", null, true, null, null, 2000, new(), new())),
         SnapshotPart<VirtualDiskItem>.Of((vds ?? new()
         {
@@ -811,18 +813,104 @@ Assert(LabFailed(LabPre(labMoving)) == "" && ClusterStepRules.WindowsMoving(RunS
         && ClusterStepRules.AlreadyThere(RunSteps.MaintenanceOn, labMoving, "LABN3") == null,
     "C8-13: Windows on its way (4 disks Starting Maintenance Mode): goes on, the command is not raced, the end state is waited for");
 Assert(LabFailed(LabPre(Lab(ownIn: 4), RunSteps.Restart)) == "", "C8-13: the restart's checks pass on tonight's state with all 4 disks In Maintenance");
+
+// === C9-4 (the lab rerun, 2026-12-20 09:49): the state after the drain of the second node as the raw CIM read gave it ===
+// node 2's 4 disks HealthStatus 1 / OperationalStatus [53270], every other disk 0 / [2]; both virtual disks (LabVol1 and
+// ClusterPerformanceHistory) 1 / [3]; both repairs JobState 5; the pool 0 / OK. Round 8's agent took 53270 for "not in
+// maintenance" (it had 0xD012) and stopped the run: "Msft Virtual Disk Warning/In Maintenance Mode x4".
+ClusterSnapshot Rerun0949() => Lab(
+    disks: g => g[2] = g[2] with
+    {
+        Healthy = 0, Warning = 4, Maintenance = 4, InMaintenanceCount = 4,
+        Disks = g[2].Disks.Select(d => d with { Health = 1, HealthName = "Warning", OperationalStatus = new() { "In Maintenance Mode" },
+            StatusCodes = new() { 53270 }, Maintenance = true, InMaintenance = true }).ToList(),
+    },
+    vds: new()
+    {
+        new VirtualDiskItem("ClusterPerformanceHistory", 1, "Warning", new() { "Degraded" }, "Mirror", null, null, new() { 3 }),
+        new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Degraded" }, "Mirror", null, null, new() { 3 }),
+    },
+    jobs: new()
+    {
+        new StorageJobItem("LabVol1-Repair", 5, "Suspended", false, 0, 0, 3221225472),
+        new StorageJobItem("ClusterPerformanceHistory-Repair", 5, "Suspended", false, 0, 0, 4294967296),
+    });
+var rerun = Rerun0949();
+Assert(LabFailed(LabPre(rerun)) == "" && ClusterStepRules.AlreadyThere(RunSteps.MaintenanceOn, rerun, "LABN3")?.En
+        == "all 4 disks of LABN3 are In Maintenance Mode already (Windows does it when a node is paused): nothing to run",
+    $"C9-4: the 09:49 lab state (4 disks [53270], virtual disks [3], repairs Suspended): maintenance_on goes on, nothing to run ({LabFailed(LabPre(rerun))})");
+Assert(LabFailed(LabPre(rerun, RunSteps.Restart)) == "", "C9-4: the restart's checks pass on the 09:49 lab state");
+// the same disks with round 8's constants (0xD012 is MSFT_Disk's "No Media", no physical disk status): not maintenance - stop
+var round8 = Lab(disks: g => g[2] = g[2] with
+{
+    Healthy = 0, Warning = 4,
+    Disks = g[2].Disks.Select(d => d with { Health = 1, HealthName = "Warning", StatusCodes = new() { 0xD012 } }).ToList(),
+});
+Assert(LabFailed(LabPre(round8)).Contains("after_drain_own_disks"), "C9-4: a code that is no maintenance code (0xD012) is a second cause: stop");
+
+// === C8-8: the S2D Health Service (lab 2026-12-19: 'Health' Failed, SDDC Group Pending after a full cluster start) ===
+ClusterRoleItem Sddc(int groupState = 0, int health = 2, int perf = 2, bool resources = true) =>
+    new("SDDC Group", null, 123, "Core SDDC", true, groupState, ClusterInventory.GroupStates[groupState], "LABN1", null, true, null, null, 2000, new(),
+        resources ? new()
+        {
+            new ClusterResourceItem("Cluster Virtual Disk (ClusterPerformanceHistory)", "Physical Disk", perf, ClusterInventory.ResourceStates[perf]),
+            new ClusterResourceItem("Health", "Health Service", health, ClusterInventory.ResourceStates[health]),
+            new ClusterResourceItem("SDDC Management", "SDDC Management", 2, "Online"),
+        } : null);
+Assert(LabPre(Lab()).Single(c => c.Id == "health_service") is { Ok: true } hs
+       && hs.Value == "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
+    "C8-8: the Health Service, its group and the performance history disk Online: the check passes and names them");
+foreach (var (what, sddc) in new (string, ClusterRoleItem?)[]
+{
+    ("the Health resource Failed", Sddc(health: 4)),
+    ("the SDDC Group Pending", Sddc(groupState: 4)),
+    ("the SDDC Group Failed", Sddc(groupState: 2)),
+    ("the performance history disk Failed", Sddc(perf: 4)),
+    ("the performance history disk Online Pending", Sddc(perf: 129)),
+    ("the group's resources not read", Sddc(resources: false)),
+    ("no SDDC Group (an S2D cluster always has one)", new ClusterRoleItem("Other", null, 107, "Generic application", false, 0, "Online", "LABN1", null, true, null, null, 2000, new(), new())),
+})
+{
+    foreach (var step in new[] { RunSteps.Drain, RunSteps.MaintenanceOn, RunSteps.Restart, RunSteps.Failback, RunSteps.Rebalance })
+    {
+        var snap = step == RunSteps.Drain || step == RunSteps.Failback || step == RunSteps.Rebalance
+            ? Lab(sddc: sddc) with { Nodes = SnapshotPart<ClusterNodeItem>.Of(new ClusterNodeItem("LABN1", null, 0, "Up", 0, "Not initiated", null),
+                new ClusterNodeItem("LABN2", null, 0, "Up", 0, "Not initiated", null), new ClusterNodeItem("LABN3", null, 0, "Up", 0, "Not initiated", null)) }
+            : Lab(sddc: sddc);
+        var hc = LabPre(snap, step).SingleOrDefault(c => c.Id == "health_service");
+        Assert(hc is { Ok: false }, $"C8-8: {what}: the check before {step} stops the run ({hc?.Value})");
+    }
+    Assert(!ClusterStepRules.Done(RunSteps.WaitHealthy, Lab(ownIn: 0, sddc: sddc) with
+        {
+            Nodes = SnapshotPart<ClusterNodeItem>.Of(new ClusterNodeItem("LABN1", null, 0, "Up", 0, "Not initiated", null),
+                new ClusterNodeItem("LABN2", null, 0, "Up", 0, "Not initiated", null), new ClusterNodeItem("LABN3", null, 0, "Up", 0, "Not initiated", null)),
+            VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(new VirtualDiskItem("LabVol1", 0, "Healthy", new() { "OK" }, "Mirror", null, null, new() { 2 })),
+            Jobs = SnapshotPart<StorageJobItem>.Of(),
+        }, "LABN3").Done, $"C8-8: {what}: the cluster is not healthy (wait_healthy waits)");
+}
+var healthyAfter = Lab(ownIn: 0) with
+{
+    Nodes = SnapshotPart<ClusterNodeItem>.Of(new ClusterNodeItem("LABN1", null, 0, "Up", 0, "Not initiated", null),
+        new ClusterNodeItem("LABN2", null, 0, "Up", 0, "Not initiated", null), new ClusterNodeItem("LABN3", null, 0, "Up", 0, "Not initiated", null)),
+    VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(new VirtualDiskItem("LabVol1", 0, "Healthy", new() { "OK" }, "Mirror", null, null, new() { 2 })),
+    Jobs = SnapshotPart<StorageJobItem>.Of(),
+};
+Assert(ClusterStepRules.Done(RunSteps.WaitHealthy, healthyAfter, "LABN3").Done, "C8-8: with the Health Service Online the cluster is healthy");
+Assert(!ClusterStepRules.Done(RunSteps.WaitHealthy, healthyAfter with { Roles = SnapshotPart<ClusterRoleItem>.Failed("timed out") }, "LABN3").Done,
+    "C8-8: roles not read: not healthy (the Health Service unknown)");
+
 // a second cause: stop
 foreach (var (what, snap, id) in new (string, ClusterSnapshot, string)[]
 {
     ("a disk of another node in maintenance", Lab(disks: g => g[0] = g[0] with { Maintenance = 1, InMaintenanceCount = 1,
-        Disks = g[0].Disks.Select((d, i) => i == 0 ? d with { StatusCodes = new() { 0xD012 }, Maintenance = true, InMaintenance = true, Health = 1 } : d).ToList(), Healthy = 3, Warning = 1 }), "after_drain_other_disks"),
+        Disks = g[0].Disks.Select((d, i) => i == 0 ? d with { StatusCodes = new() { 0xD016 }, Maintenance = true, InMaintenance = true, Health = 1 } : d).ToList(), Healthy = 3, Warning = 1 }), "after_drain_other_disks"),
     ("a disk of another node Lost Communication", Lab(disks: g => g[1] = g[1] with { Disks = g[1].Disks.Select((d, i) => i == 2 ? d with { StatusCodes = new() { 13 }, OperationalStatus = new() { "Lost Communication" } } : d).ToList() }), "after_drain_other_disks"),
     ("a disk of another node Unhealthy", Lab(disks: g => g[1] = g[1] with { Healthy = 3, Unhealthy = 1, Disks = g[1].Disks.Select((d, i) => i == 2 ? d with { Health = 2, HealthName = "Unhealthy" } : d).ToList() }), "after_drain_other_disks"),
     ("another node's disks missing", Lab(disks: g => g.RemoveAt(0)), "after_drain_other_disks"),
     ("a disk of the node itself Lost Communication", Lab(disks: g => g[2] = g[2] with { Disks = g[2].Disks.Select((d, i) => i == 0 ? d with { StatusCodes = new() { 13 } } : d).ToList() }), "after_drain_own_disks"),
-    ("a virtual disk Incomplete", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Incomplete" }, "Mirror", null, null, new() { StatusCode.Incomplete }) }), "after_drain_virtual_disks"),
+    ("a virtual disk Incomplete", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Incomplete" }, "Mirror", null, null, new() { 0xD003 }) }), "after_drain_virtual_disks"),
     ("a virtual disk Unhealthy", Lab(vds: new() { new VirtualDiskItem("LabVol1", 2, "Unhealthy", new() { "Degraded" }, "Mirror", null, null, new() { 3 }) }), "after_drain_virtual_disks"),
-    ("a virtual disk Detached", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Detached" }, "Mirror", null, null, new() { StatusCode.Detached }) }), "after_drain_virtual_disks"),
+    ("a virtual disk Detached", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Detached" }, "Mirror", null, null, new() { 0xD002 }) }), "after_drain_virtual_disks"),
     ("a virtual disk without codes and not OK", Lab(vds: new() { new VirtualDiskItem("LabVol1", 1, "Warning", new() { "Degraded" }, "Mirror", null, null, null) }), "after_drain_virtual_disks"),
     ("the pool Unhealthy", Lab(pools: new() { new StoragePoolItem("Lab S2D", 2, "Unhealthy", new() { "Degraded" }, false, null, null) }), "after_drain_pool"),
     ("the pool read-only", Lab(pools: new() { new StoragePoolItem("Lab S2D", 1, "Warning", new() { "Degraded" }, true, null, null) }), "after_drain_pool"),
@@ -835,7 +923,7 @@ foreach (var (what, snap, id) in new (string, ClusterSnapshot, string)[]
     Assert(checks.FirstOrDefault(c => c.Ok == false)?.Id == id, $"C8-13: {what} after the drain: maintenance_on refused at {id} ({LabFailed(checks)})");
     if (id != "after_drain_own_disks")
         Assert(LabPre(snap with { Disks = SnapshotPart<StorageNodeDisks>.Of(snap.Disks!.Items!.Select(g => g.Name == "LABN3"
-            ? g with { Maintenance = 4, InMaintenanceCount = 4, Disks = g.Disks.Select(d => d with { StatusCodes = new() { 0xD012 }, Maintenance = true, InMaintenance = true, Health = 1 }).ToList() }
+            ? g with { Maintenance = 4, InMaintenanceCount = 4, Disks = g.Disks.Select(d => d with { StatusCodes = new() { 0xD016 }, Maintenance = true, InMaintenance = true, Health = 1 }).ToList() }
             : g).ToArray()) }, RunSteps.Restart).Any(c => c.Ok == false), $"C8-13: {what}: the restart is refused too");
 }
 // the same snapshot decides the same in the fresh pretend before the click and in the agent's step (parity)

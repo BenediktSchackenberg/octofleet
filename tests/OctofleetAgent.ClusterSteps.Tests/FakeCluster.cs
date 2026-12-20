@@ -18,6 +18,7 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
         public string Name = ""; public string Owner = ""; public List<string>? Preferred; public int Type = 111; public bool Core; public bool Stuck;
         public int State;                      // 0 Online, 1 Offline, 2 Failed, 4 Pending
         public List<string>? PossibleOwners;   // of its one resource; null: every node
+        public List<ClusterResourceItem>? Resources;  // null: one resource of its kind, Online
     }
 
     public string Id = S2dId;
@@ -56,12 +57,26 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     private string? _maintenanceNode;
     private int _jobsLeft = -1;
 
+    /// <summary>The S2D Health Service's group as the lab read it (2026-12-20): "SDDC Group", GroupType 123, Online, with
+    /// "Health" (Health Service), "SDDC Management" and the ClusterPerformanceHistory disk (Physical Disk), all Online (2)</summary>
+    public static R SddcGroup(string owner, int healthState = 2) => new()
+    {
+        Name = "SDDC Group", Owner = owner, Type = 123, Core = true,
+        Resources = new()
+        {
+            new ClusterResourceItem("Cluster Virtual Disk (ClusterPerformanceHistory)", "Physical Disk", 2, "Online"),
+            new ClusterResourceItem("Health", "Health Service", healthState, ClusterInventory.ResourceStates[healthState]),
+            new ClusterResourceItem("SDDC Management", "SDDC Management", 2, "Online"),
+        },
+    };
+
     public static FakeCluster ThreeNodeS2d() => new()
     {
         Nodes = { new N { Name = "S2N1" }, new N { Name = "S2N2" }, new N { Name = "S2N3" } },
         Roles =
         {
             new R { Name = "Cluster Group", Owner = "S2N1", Type = 1, Core = true },
+            SddcGroup("S2N3"),
             new R { Name = "VM1", Owner = "S2N2", Preferred = new() { "S2N2", "S2N3" } },
             new R { Name = "VM2", Owner = "S2N1", Preferred = new() { "S2N1", "S2N2" } },
             new R { Name = "VM3", Owner = "S2N3", Preferred = new() { "S2N1", "S2N3" } },
@@ -112,10 +127,10 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
             SnapshotPart<ClusterNodeItem>.Of(Nodes.Select(n => new ClusterNodeItem(n.Name, null, n.State, states[n.State], n.Drain, drains[n.Drain], null)).ToArray()),
             SnapshotPart<ClusterRoleItem>.Of(Roles.Select(r => new ClusterRoleItem(r.Name, null, r.Type, r.Type == 111 ? "Virtual machine" : "Other",
                 r.Core, r.State, ClusterInventory.GroupStates.GetValueOrDefault(r.State, "Unknown"), r.Owner, r.Preferred?.ToList(), true, null, null, 2000, new(),
-                new() { new ClusterResourceItem($"{r.Name} resource", r.Type == 111 ? "Virtual Machine" : "Generic", 2, "Online")
+                r.Resources?.Select(x => x.PossibleOwners != null ? x : x with { PossibleOwners = r.PossibleOwners ?? Nodes.Select(n => n.Name).ToList() }).ToList() ?? new() { new ClusterResourceItem($"{r.Name} resource", r.Type == 111 ? "Virtual Machine" : "Generic", 2, "Online")
                     { PossibleOwners = r.PossibleOwners ?? Nodes.Select(n => n.Name).ToList() } })).ToArray()),
             S2d == true ? SnapshotPart<VirtualDiskItem>.Of(new[] { new VirtualDiskItem("Volume1", StorageJobs > 0 || VirtualDiskDegraded ? 1 : 0, StorageJobs > 0 || VirtualDiskDegraded ? "Warning" : "Healthy",
-                new() { StorageJobs > 0 || VirtualDiskDegraded ? "Degraded" : "OK" }, "Mirror", null, null, VirtualDiskCodes ?? new() { StorageJobs > 0 || VirtualDiskDegraded ? 3 : StatusCode.Ok }) }
+                new() { StorageJobs > 0 || VirtualDiskDegraded ? "Degraded" : "OK" }, "Mirror", null, null, VirtualDiskCodes ?? new() { StorageJobs > 0 || VirtualDiskDegraded ? 3 : 2 }) }
                 .Concat((VirtualDisks2 ?? new()).Select(v => new VirtualDiskItem(v.Name, v.Health, v.Health switch { 0 => "Healthy", 1 => "Warning", _ => "Unhealthy" },
                     new() { v.Code.ToString(System.Globalization.CultureInfo.InvariantCulture) }, "Mirror", null, null, new() { v.Code }))).ToArray()) : null,
             S2d == true ? SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("pool", PoolHealth, PoolHealth switch { 0 => "Healthy", 1 => "Warning", _ => "Unhealthy" },

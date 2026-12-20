@@ -28,7 +28,7 @@ from test_cluster_runs import viewer
 
 
 def push(hostname, cid, name, parts, logs_version):
-    cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": False, "error": None, "runVersion": 7,
+    cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": False, "error": None, "runVersion": 8,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": False, "readAt": "2026-12-17T09:00:00Z", "parts": parts},
                "local": local()}
     if logs_version is not None:

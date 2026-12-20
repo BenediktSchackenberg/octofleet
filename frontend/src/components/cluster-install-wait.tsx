@@ -39,7 +39,7 @@ export interface ClusterInstallWait {
 
 /** C8-14: one reason the cluster's installs are held (backend cluster_window.health_problems) */
 export interface ClusterHoldProblem {
-  c: "unknown" | "s2d_unknown" | "node" | "draining" | "maintenance" | "jobs" | "virtual_disks" | "run_left";
+  c: "unknown" | "s2d_unknown" | "node" | "draining" | "maintenance" | "jobs" | "virtual_disks" | "health_service" | "run_left";
   part?: string; node?: string; state?: string; count?: number; jobs?: string; disks?: string;
   run_id?: string; step?: string | null; nodes?: string; at?: string | null;
 }

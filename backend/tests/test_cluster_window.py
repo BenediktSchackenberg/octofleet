@@ -20,7 +20,18 @@ def window(name="Night", days=(1, 2, 3, 4, 5, 6, 7), start=time(22, 0), end=time
             "timezone": "UTC", "local_now": now}
 
 
-def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jobs=(), vds=None, s2d=True):
+def sddc_group(state=0, health=2, perf=2, resources=True):
+    """The S2D Health Service's group as the lab read it (2026-12-20): GroupType 123 with the performance history disk,
+    Health (Health Service) and SDDC Management"""
+    names = {-1: "Unknown", 0: "Online", 1: "Offline", 2: "Failed", 4: "Pending"}
+    rnames = {2: "Online", 3: "Offline", 4: "Failed", 129: "Online pending"}
+    return {"name": "SDDC Group", "type": 123, "isCore": True, "state": state, "stateName": names[state], "resources": [
+        {"name": "Cluster Virtual Disk (ClusterPerformanceHistory)", "type": "Physical Disk", "state": perf, "stateName": rnames[perf]},
+        {"name": "Health", "type": "Health Service", "state": health, "stateName": rnames[health]},
+        {"name": "SDDC Management", "type": "SDDC Management", "state": 2, "stateName": "Online"}] if resources else None}
+
+
+def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jobs=(), vds=None, s2d=True, roles=None):
     """A 3-node S2D cluster's parts as last read (invented names): healthy unless told otherwise"""
     nodes = nodes or [("LABN1", 0, 0), ("LABN2", 0, 0), ("LABN3", 0, 0)]
     states = {0: "Up", 1: "Down", 2: "Paused"}
@@ -31,6 +42,7 @@ def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jo
         parts["virtualDisks"] = {"ok": True, "at": at, "items": vds if vds is not None else [
             {"name": "ClusterPerformanceHistory", "health": 0, "healthName": "Healthy", "statusCodes": [2]},
             {"name": "LabVol1", "health": 0, "healthName": "Healthy", "statusCodes": [2]}]}
+        parts["roles"] = {"ok": True, "at": at, "items": roles if roles is not None else [sddc_group()]}
     return parts
 
 
@@ -396,6 +408,37 @@ class HoldTests(unittest.TestCase):
         mixed = _parts(at=later)
         mixed["jobs"]["at"] = "2026-12-19T20:10:00+00:00"
         self.assertEqual([p["c"] for p in cw.health_problems(True, mixed, RUN_LEFT)[0]], ["run_left"])
+
+    def test_c9_4_maintenance_by_the_disks_codes_not_by_a_round_8_agents_flags(self):
+        # the 09:49 lab state as a round 8 agent sent it: node 2's disks [53270] (0xD016 In Maintenance Mode) with
+        # maintenance false and a count of 0 - held for 4 disks in maintenance, by the codes
+        parts = _parts(maintenance=(0, 0, 0))
+        parts["disks"]["items"][1]["disks"] = [{"name": "Msft Virtual Disk", "health": 1, "statusCodes": [53270], "maintenance": False}
+                                               for _ in range(4)]
+        problems, _ = cw.health_problems(True, parts)
+        self.assertEqual([(p["c"], p.get("count")) for p in problems], [("maintenance", 4)])
+        # round 8's wrong code (0xD012 is MSFT_Disk's "No Media") is no maintenance code
+        for d in parts["disks"]["items"][1]["disks"]:
+            d["statusCodes"] = [0xD012]
+        self.assertEqual(cw.health_problems(True, parts)[0], [])
+
+    def test_c8_8_the_health_service_holds_the_installs(self):
+        for group, expected in [
+            (sddc_group(health=4), "Health Failed"),
+            (sddc_group(state=4), "SDDC Group Pending"),
+            (sddc_group(perf=4), "Cluster Virtual Disk (ClusterPerformanceHistory) Failed"),
+            (sddc_group(perf=129), "Cluster Virtual Disk (ClusterPerformanceHistory) Online pending"),
+            (sddc_group(resources=False), "SDDC Group: resources not read"),
+        ]:
+            problems, _ = cw.health_problems(True, _parts(roles=[group]))
+            self.assertEqual(problems, [{"c": "health_service", "state": expected}])
+        self.assertEqual(cw.health_problems(True, _parts(roles=[]))[0], [{"c": "health_service", "state": "no SDDC Group"}])
+        # roles not read: unknown is never healthy
+        unread = _parts()
+        unread["roles"] = {"ok": False, "error": "timed out"}
+        self.assertEqual([p["c"] for p in cw.health_problems(True, unread)[0]], ["unknown"])
+        # not S2D: no Health Service to check, roles not needed
+        self.assertEqual(cw.health_problems(False, _parts(s2d=False))[0], [])
 
     def test_an_admin_clears_the_runs_hold_but_not_the_clusters_state(self):
         cleared = {**RUN_LEFT, "cleared_at": "2026-12-19T20:30:00+00:00"}

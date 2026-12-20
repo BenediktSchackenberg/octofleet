@@ -32,6 +32,14 @@ ClusterNodeItem Node(string name, int state = 0, int drain = 0) =>
 ClusterRoleItem Role(string name, string owner, string[]? preferred, int type = 111, bool core = false, List<ClusterResourceItem>? resources = null, int state = 0) =>
     new(name, null, type, ClusterInventory.GroupTypes.GetValueOrDefault(type, "Unknown"), core, state,
         ClusterInventory.GroupStates.GetValueOrDefault(state, "Unknown"), owner, preferred?.ToList(), true, null, null, 2000, new(), resources ?? new());
+// the S2D Health Service's group as the lab read it (2026-12-20): GroupType 123 with Health (Health Service), SDDC
+// Management and the performance history disk, all Online
+ClusterRoleItem Sddc(string owner, int groupState = 0, int healthState = 2) => Role("SDDC Group", owner, null, 123, true, new()
+{
+    new ClusterResourceItem("Cluster Virtual Disk (ClusterPerformanceHistory)", "Physical Disk", 2, "Online"),
+    new ClusterResourceItem("Health", "Health Service", healthState, ClusterInventory.ResourceStates[healthState]),
+    new ClusterResourceItem("SDDC Management", "SDDC Management", 2, "Online"),
+}, groupState);
 StorageNodeDisks Disks(string? node, int total, int maintenance = 0, int warning = 0) =>
     new(node, total, total - warning - maintenance, warning + maintenance, 0, 0, maintenance, new());
 // a virtual disk as Windows reports it: HealthStatus and the OperationalStatus codes with their names (decided by the codes)
@@ -61,6 +69,7 @@ ClusterSnapshot S2d(Func<ClusterSnapshot, ClusterSnapshot>? change = null)
         SnapshotPart<ClusterNodeItem>.Of(Node("S2N1"), Node("S2N2"), Node("S2N3")),
         SnapshotPart<ClusterRoleItem>.Of(
             Role("Cluster Group", "S2N1", null, 1, true),
+            Sddc("S2N3"),
             Role("VM1", "S2N2", new[] { "S2N2", "S2N3" }),
             Role("VM2", "S2N1", new[] { "S2N1", "S2N2" }),
             Role("VM3", "S2N3", new[] { "S2N1", "S2N3" })),
@@ -97,7 +106,7 @@ var mOn = Step(healthy, RunSteps.MaintenanceOn);
 Assert(mOn.Decision == RunDecisions.WouldDo && mOn.Action.Contains("all 6 disks of scale unit S2N2 are In Maintenance Mode") && mOn.Action.Contains("120 s"),
     "maintenance on: scale unit, 6 disks, the 120 s wait");
 // C8-13: the pretend run checks the state the drain is expected to leave with the real run's rules (AfterDrain)
-Assert(mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain) is { Ok: true } model && model.Value == "5 checks would pass",
+Assert(mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain) is { Ok: true } model && model.Value == "6 checks would pass",
     $"C8-13: pretend - the checks after the drain pass on the modeled state (disks In Maintenance, virtual disks Degraded, repair Suspended): {mOn.Checks.Single(c => c.Id == ClusterRunPlanner.ExpectedAfterDrain).Value}");
 var simple = ClusterRunPlanner.Evaluate(S2d(s => s with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1"), Vd("Scratch") with { Resiliency = "Simple" }) }), Req("S2N2"), "S2N2");
 Assert(simple.StopStep == RunSteps.MaintenanceOn && Step(simple, RunSteps.Precheck).Decision == RunDecisions.WouldDo
@@ -115,8 +124,8 @@ var reb = Step(healthy, RunSteps.Rebalance);
 Assert(reb.Details!.Single() == "VM VM3 would move from S2N3 to its first preferred owner S2N1"
     && reb.Command == "Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live", "rebalance: VM3 to its first preferred owner, live");
 var wait = Step(healthy, RunSteps.WaitHealthy);
-Assert(wait.Action.StartsWith("would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished") && wait.Checks.Select(c => c.Id).SequenceEqual(new[] { "now_nodes_up", "now_storage_jobs", "now_virtual_disks", "now_disks_maintenance" }),
-    "wait: the time limit and the four conditions with their values now");
+Assert(wait.Action.StartsWith("would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished") && wait.Checks.Select(c => c.Id).SequenceEqual(new[] { "now_nodes_up", "now_storage_jobs", "now_virtual_disks", "now_health_service", "now_disks_maintenance" }),
+    "wait: the time limit and the five conditions with their values now (C8-8: the Health Service)");
 
 var n1 = ClusterRunPlanner.Evaluate(S2d(), Req("S2N1"), "s2n1.example.test");
 Assert(Check(n1, RunSteps.Precheck, "local_node").Ok == true, "the local name matches short and any case");
@@ -293,14 +302,14 @@ Assert(Step(back, RunSteps.Failback).Decision == RunDecisions.WouldDo
     && Step(back, RunSteps.Failback).Details!.SequenceEqual(new[] { "core group Cluster Group would move back to S2N3", "core group SDDC Group would move back to S2N3",
         "core group Available Storage would move back to S2N3", "VM VM3 would move back to S2N3" }),
     "S2D-like: every role drained from the node goes back - core groups, SDDC Group, the VM; the offline Available Storage goes back offline");
-var failedRole = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(Role("VM1", "S2N2", new[] { "S2N2" }, state: 2)) }), Req("S2N2"), "S2N2");
+var failedRole = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(Sddc("S2N1"), Role("VM1", "S2N2", new[] { "S2N2" }, state: 2)) }), Req("S2N2"), "S2N2");
 Assert(Step(failedRole, RunSteps.Failback).Decision == RunDecisions.WouldStop && Step(failedRole, RunSteps.Failback).Reason.StartsWith("VM1 can go back: its state: Failed"),
     "a failed role cannot go back: stop with the reason");
-var notOwner = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(
+var notOwner = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(Sddc("S2N1"),
     Role("VM1", "S2N2", new[] { "S2N2" }, 111, false, new() { Res("Virtual Machine VM1", "S2N1", "S2N3") })) }), Req("S2N2"), "S2N2");
 Assert(Step(notOwner, RunSteps.Failback).Decision == RunDecisions.WouldStop
     && Step(notOwner, RunSteps.Failback).Reason.Contains("S2N2 not a possible owner of Virtual Machine VM1"), "the node not a possible owner: stop with the reason");
-var ownersUnknown = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(
+var ownersUnknown = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(Sddc("S2N1"),
     Role("VM1", "S2N2", new[] { "S2N2" }, 111, false, new() { new ClusterResourceItem("Virtual Machine VM1", "Virtual Machine", 2, "Online") })) }), Req("S2N2"), "S2N2");
 Assert(Step(ownersUnknown, RunSteps.Failback).Decision == RunDecisions.WouldStop, "possible owners not read: stop (unknown is never fine)");
 var states = new Dictionary<string, int?> { ["FS-DATA"] = 0, ["Cluster Group"] = 0 };

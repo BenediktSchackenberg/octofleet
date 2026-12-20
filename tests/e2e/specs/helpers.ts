@@ -125,6 +125,12 @@ export function healthyClusterInventory(name: string, nodes: string[], s2d = tru
     parts.virtualDisks = { ok: true, items: [{ name: 'Volume1', health: 0, healthName: 'Healthy', operationalStatus: ['OK'], statusCodes: [2] }] };
     parts.disks = { ok: true, items: nodes.map((n) => ({ name: n, total: 4, healthy: 4, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0, disks: [] })) };
     parts.jobs = { ok: true, items: [] };
+    // C8-8 (crun round 9): the S2D Health Service's group as the lab read it (GroupType 123, its resources Online)
+    parts.roles = { ok: true, items: [{ name: 'SDDC Group', type: 123, typeName: 'Core SDDC', isCore: true, state: 0, stateName: 'Online',
+      ownerNode: nodes[0], resources: [
+        { name: 'Cluster Virtual Disk (ClusterPerformanceHistory)', type: 'Physical Disk', state: 2, stateName: 'Online' },
+        { name: 'Health', type: 'Health Service', state: 2, stateName: 'Online' },
+        { name: 'SDDC Management', type: 'SDDC Management', state: 2, stateName: 'Online' }] }] };
   }
   return { name, s2d, readAt: new Date().toISOString(), parts };
 }

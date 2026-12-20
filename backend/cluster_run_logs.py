@@ -25,6 +25,7 @@ from datetime import datetime
 from typing import Optional
 
 import agent_wait
+from cim_codes import mscluster_node as cluster_node
 
 log = logging.getLogger("cluster_run")
 
@@ -134,7 +135,7 @@ def choose(affected: Optional[str], owner: Optional[str], parts, members: list) 
             continue
         if short(name) != short(affected):
             node = states.get(short(name)) or {}
-            if not (node.get("state") == 0 or node.get("stateName") == "Up"):
+            if node.get("state") != cluster_node.UP:  # by the code, never by the (possibly localized) name
                 passed.append({"node": name, "why": "not_up", "state": node.get("stateName") or "-"})
                 continue
         return member | {"name": name}, passed

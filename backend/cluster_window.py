@@ -37,6 +37,11 @@ from typing import Optional
 
 import cluster_guard
 from app.db.group_tree import DEPTH as GROUP_DEPTH
+from cim_codes import mscluster_node as cluster_node
+from cim_codes import mscluster_resource as cluster_resource
+from cim_codes import mscluster_resource_group as resource_group
+from cim_codes import msft_physical_disk as physical_disk
+from cim_codes import msft_virtual_disk as virtual_disk
 
 log = logging.getLogger(__name__)
 
@@ -336,7 +341,8 @@ async def cluster_hold(conn, cluster_id) -> dict:
 
 # the parts the hold reads: every cluster its nodes; S2D also its storage
 HEALTH_PARTS = ("nodes",)
-HEALTH_S2D_PARTS = ("virtualDisks", "disks", "jobs")
+# S2D: the roles too - the Health Service is a core group (C8-8)
+HEALTH_S2D_PARTS = ("virtualDisks", "disks", "jobs", "roles")
 
 
 def _as_dict(value) -> dict:
@@ -362,7 +368,8 @@ def health_problems(s2d, parts, last_run=None) -> tuple:
     """C8-14: why the cluster's installs are held, from its parts as last read and its last real run - ([problem], as_of)
     with problems as codes and values ({"c": code, ...}); [] when it is healthy. Unknown is never healthy: a part not
     read, missing or failed holds. Decided by the states and codes the agent sent (node State/Drain, HealthStatus,
-    OperationalStatus codes, maintenance flags, unfinished storage jobs), never by names."""
+    OperationalStatus codes, maintenance by the disks' codes, unfinished storage jobs, the S2D Health Service), never by
+    names."""
     parts = _as_dict(parts)
     problems = []
     names = HEALTH_PARTS + (HEALTH_S2D_PARTS if s2d is True else ())
@@ -381,14 +388,14 @@ def health_problems(s2d, parts, last_run=None) -> tuple:
         for n in nodes["items"]:
             if not isinstance(n, dict):
                 continue
-            if n.get("state") != 0:
+            if n.get("state") != cluster_node.UP:
                 problems.append({"c": "node", "node": n.get("name"), "state": n.get("stateName") or str(n.get("state"))})
-            elif n.get("drain") == 1:
+            elif n.get("drain") == cluster_node.DRAIN_IN_PROGRESS:
                 problems.append({"c": "draining", "node": n.get("name")})
     if s2d is True:
         disks = _as_dict(parts.get("disks"))
         if disks.get("ok") and isinstance(disks.get("items"), list):
-            count = sum((g.get("maintenance") or 0) for g in disks["items"] if isinstance(g, dict))
+            count = sum(_in_maintenance(g) for g in disks["items"] if isinstance(g, dict))
             if count:
                 problems.append({"c": "maintenance", "count": count})
         jobs = _as_dict(parts.get("jobs"))
@@ -397,10 +404,14 @@ def health_problems(s2d, parts, last_run=None) -> tuple:
                              "jobs": ", ".join(f"{j.get('name')} {j.get('stateName')}" for j in jobs["items"][:5] if isinstance(j, dict))})
         vds = _as_dict(parts.get("virtualDisks"))
         if vds.get("ok") and isinstance(vds.get("items"), list):
+            # by the codes only (cim_codes/msft_virtual_disk.py): without codes not OK
             bad = [v for v in vds["items"] if isinstance(v, dict) and not (
-                v.get("health") == 0 and (v.get("statusCodes") == [2] if v.get("statusCodes") else v.get("operationalStatus") == ["OK"]))]
+                v.get("health") == virtual_disk.HEALTHY and v.get("statusCodes") == [virtual_disk.OK])]
             if bad:
                 problems.append({"c": "virtual_disks", "disks": ", ".join(f"{v.get('name')} {v.get('healthName')}" for v in bad[:5])})
+        roles = _as_dict(parts.get("roles"))
+        if roles.get("ok") and isinstance(roles.get("items"), list) and (bad := health_service_problems(roles["items"])):
+            problems.append({"c": "health_service", "state": ", ".join(bad)})
     run = _as_dict(last_run)
     if run.get("state") in ("failed", "stopped") and run.get("nodes") and not run.get("cleared_at"):
         ended = _at(run.get("finished_at"))
@@ -410,6 +421,37 @@ def health_problems(s2d, parts, last_run=None) -> tuple:
                              "nodes": ", ".join(str(n) for n in run["nodes"]),
                              "at": ended.isoformat() if ended else None})
     return problems, (as_of.isoformat() if as_of else None)
+
+
+def _in_maintenance(group: dict) -> int:
+    """A storage node's disks in maintenance, by their codes (C9-4: round 8 agents' flags were wrong); the node's count
+    when its disks are not listed with codes"""
+    disks = [d for d in (group.get("disks") or []) if isinstance(d, dict)]
+    if disks and len(disks) == group.get("total") and all(isinstance(d.get("statusCodes"), list) and d["statusCodes"] for d in disks):
+        return sum(1 for d in disks if any(c in physical_disk.MAINTENANCE for c in d["statusCodes"]))
+    return group.get("maintenance") or 0
+
+
+def health_service_problems(roles: list) -> list:
+    """C8-8: the S2D Health Service as the run checks it (agent ClusterStepRules.HealthService): the group of type
+    ClusGroupTypeCoreSddc Online, a Health Service resource in it, every resource in it Online - [] when so. Decided by
+    group type, resource type and state codes (cim_codes), never by names."""
+    groups = [g for g in roles if isinstance(g, dict) and g.get("type") == resource_group.CORE_SDDC]
+    if not groups:
+        return ["no SDDC Group"]
+    bad = []
+    for g in groups:
+        if g.get("state") != resource_group.ONLINE:
+            bad.append(f"{g.get('name')} {g.get('stateName') or g.get('state')}")
+        resources = g.get("resources")
+        if not isinstance(resources, list):
+            bad.append(f"{g.get('name')}: resources not read")
+            continue
+        if not any(isinstance(r, dict) and str(r.get("type") or "").lower() == cluster_resource.HEALTH_SERVICE for r in resources):
+            bad.append(f"{g.get('name')}: no Health Service resource")
+        bad += [f"{r.get('name')} {r.get('stateName') or r.get('state')}" for r in resources
+                if isinstance(r, dict) and r.get("state") != cluster_resource.ONLINE]
+    return bad
 
 
 async def health_hold(conn, node_uuid, cluster: dict) -> Optional[dict]:

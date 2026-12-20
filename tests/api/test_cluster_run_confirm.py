@@ -34,7 +34,7 @@ def local():
             "restartReasons": ["Windows Update: RebootRequired"], "build": BUILD}
 
 
-def push(hostname, cid, name, parts, run_version=7, read_at="2026-12-17T09:00:00Z", **extra):
+def push(hostname, cid, name, parts, run_version=8, read_at="2026-12-17T09:00:00Z", **extra):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": False, "error": None, "runVersion": run_version,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": False, "readAt": read_at, "parts": parts},
                "local": {**local(), **extra}}
@@ -67,7 +67,7 @@ def windows():
 def cluster(windows):
     """A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 7, a window open now
     for both nodes. Returns (cid, first, second, ids): the run takes `first` (no role) first."""
-    def make(run_version=7, open_now=True, window=True, **extra):
+    def make(run_version=8, open_now=True, window=True, **extra):
         tag = uuid.uuid4().hex[:6]
         cid = str(uuid.uuid4())
         n1, n2 = f"cfa{tag}", f"cfb{tag}"
@@ -373,12 +373,13 @@ def test_no_confirmed_run_outside_a_maintenance_window_nor_with_old_agents(clust
     # round 8 (C8-13): protocol 6 (round 7 agents) refuses maintenance_on after every drain on Windows Server 2019+
     cid, _, _, _ = cluster(run_version=6)
     assert {x["code"] for x in start(cid).json()["refusals"]} == {"agent_too_old"}
-    cid, _, _, _ = cluster(run_version=4)
+    # round 9 (C9-4, C8-8): protocol 7 (round 8 agents) reads In Maintenance Mode (0xD016) as not in maintenance - too
+    # old for every mode, a pretend run included
+    cid, _, _, _ = cluster(run_version=7)
     r = start(cid)
     assert {x["code"] for x in r.json()["refusals"]} == {"agent_too_old"}
     pretend = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "pretend"}, timeout=10)
-    assert pretend.status_code == 200
-    requests.post(f"{API_URL}/api/v1/cluster-runs/{pretend.json()['id']}/stop", headers=HEADERS, timeout=10)
+    assert pretend.status_code == 409 and {x["code"] for x in pretend.json()["refusals"]} == {"agent_too_old"}
     cid, _, _, _ = cluster()
     assert {x["code"] for x in start(cid, maxFailedNodes=5).json()["refusals"]} == {"settings"}
     r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "auto"}, timeout=10)

@@ -20,6 +20,13 @@ WINDOWS = {"name": "Microsoft Windows Server 2025 Datacenter"}
 REASON = "cluster_maintenance_window"
 
 
+SDDC_GROUP = {"name": "SDDC Group", "type": 123, "typeName": "Core SDDC", "isCore": True, "state": 0, "stateName": "Online",
+              "ownerNode": "NODE-A", "resources": [
+                  {"name": "Cluster Virtual Disk (ClusterPerformanceHistory)", "type": "Physical Disk", "state": 2, "stateName": "Online"},
+                  {"name": "Health", "type": "Health Service", "state": 2, "stateName": "Online"},
+                  {"name": "SDDC Management", "type": "SDDC Management", "state": 2, "stateName": "Online"}]}
+
+
 def healthy_inventory(name, s2d=True, nodes=("NODE-A", "NODE-B")):
     """C8-14: the cluster's inventory as its agents send it - every node Up and, with S2D, storage healthy (the gate holds
     every install of a cluster whose state is not known or not healthy)"""
@@ -31,7 +38,9 @@ def healthy_inventory(name, s2d=True, nodes=("NODE-A", "NODE-B")):
                                                     "operationalStatus": ["OK"], "statusCodes": [2]}]},
             "disks": {"ok": True, "items": [{"name": n, "total": 4, "healthy": 4, "warning": 0, "unhealthy": 0, "unknownHealth": 0,
                                              "maintenance": 0, "disks": []} for n in nodes]},
-            "jobs": {"ok": True, "items": []}})
+            "jobs": {"ok": True, "items": []},
+            # C8-8: the S2D Health Service's group as the lab read it (GroupType 123, its resources Online)
+            "roles": {"ok": True, "items": [SDDC_GROUP]}})
     return {"name": name, "s2d": s2d, "readAt": at, "parts": parts}
 
 

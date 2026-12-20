@@ -33,7 +33,7 @@ public static class ClusterStepRules
         RunSteps.Resume, RunSteps.Failback, RunSteps.Rebalance,
     };
 
-    public const int DrainCompleted = 2;
+    public const int DrainCompleted = MsClusterNode.NodeDrainStatus.Completed;
 
     /// <param name="drained">failback: the roles the drain moved from the node (null there: unknown - the step stops)</param>
     public static List<RunCheck> Preconditions(string step, ClusterSnapshot s, string node, string? clusterId, string localName,
@@ -104,7 +104,7 @@ public static class ClusterStepRules
         switch (step)
         {
             case RunSteps.Drain:
-                checks.Add(State(Tx.Of("rule.state.up_no_drain", "Up, no drain in progress"), target.State == ClusterRunPlanner.NodeUp && target.Drain != 1));
+                checks.Add(State(Tx.Of("rule.state.up_no_drain", "Up, no drain in progress"), target.State == ClusterRunPlanner.NodeUp && target.Drain != MsClusterNode.NodeDrainStatus.InProgress));
                 if (s.S2d == true)
                     StorageHealthy(s, node, checks, ownDisksFree: true);
                 break;
@@ -167,12 +167,17 @@ public static class ClusterStepRules
         Tx.Of("rule.in_maintenance", "{count} of {total} In Maintenance Mode", ("count", count), ("total", total));
 
     /// <summary>The OperationalStatus codes a virtual disk may have while one node's disks are in maintenance: OK,
-    /// Degraded (3) and In Service (11, repairing) - never Incomplete or Detached (data not available) or anything else</summary>
-    private static readonly int[] DegradedCodes = { StatusCode.Ok, 3, 11 };
-    /// <summary>The codes a disk of the drained node may have: OK, Starting Maintenance Mode, In Maintenance Mode</summary>
-    private static readonly int[] OwnDiskCodes = { StatusCode.Ok, StatusCode.StartingMaintenance, StatusCode.InMaintenance };
+    /// Degraded and In Service (repairing) - never Incomplete or Detached (data not available) or anything else
+    /// (Codes/MsftVirtualDisk.cs)</summary>
+    private static readonly int[] DegradedCodes =
+        { MsftVirtualDisk.OperationalStatus.Ok, MsftVirtualDisk.OperationalStatus.Degraded, MsftVirtualDisk.OperationalStatus.InService };
+    /// <summary>The codes a disk of the drained node may have: OK, Starting Maintenance Mode, In Maintenance Mode
+    /// (Codes/MsftPhysicalDisk.cs - 0xD01C and 0xD016 as Windows' own ValueMap names them, read on the lab)</summary>
+    private static readonly int[] OwnDiskCodes =
+        { MsftPhysicalDisk.OperationalStatus.Ok, MsftPhysicalDisk.OperationalStatus.StartingMaintenance, MsftPhysicalDisk.OperationalStatus.InMaintenance };
     /// <summary>MSFT_StorageJob.JobState Suspended: a repair that waits while a node's disks are in maintenance</summary>
-    public const int JobSuspended = 5;
+    public const int JobSuspended = MsftStorageJob.JobState.Suspended;
+    private const int Healthy = MsftPhysicalDisk.HealthStatus.Healthy, Warning = MsftPhysicalDisk.HealthStatus.Warning;
 
     /// <summary>
     /// C8-13 - the storage state right after this run drained the node (and while it is down): Windows Server 2019 and
@@ -185,6 +190,9 @@ public static class ClusterStepRules
     /// </summary>
     public static void AfterDrain(ClusterSnapshot s, string node, List<RunCheck> checks, bool ownDisks = true)
     {
+        // the Health Service's group moves with the drain (a core group): it must be Online again, on another node
+        if (HealthService(s) is { } health)
+            checks.Add(health);
         if (s.Disks?.Ok == true)
         {
             var groups = s.Disks.Items!;
@@ -217,9 +225,8 @@ public static class ClusterStepRules
             if (ownDisks)
             {
                 var own = groups.FirstOrDefault(g => ClusterRunPlanner.Same(g.Name, node));
-                var wrong = own?.Disks.Where(d => !(d.Health is 0 or 1) || !(d.StatusCodes != null
-                        ? d.StatusCodes.Count > 0 && d.StatusCodes.All(c => OwnDiskCodes.Contains(c))
-                        : d.Ok || d.InMaintenance))
+                var wrong = own?.Disks.Where(d => !(d.Health is Healthy or Warning)
+                        || !(d.StatusCodes is { Count: > 0 } codes && codes.All(c => OwnDiskCodes.Contains(c))))
                     .Select(d => $"{d.Name} {d.HealthName}/{string.Join("+", d.OperationalStatus)}").ToList() ?? new();
                 checks.Add(RunCheck.Of("after_drain_own_disks",
                     Tx.Of("rule.after_drain.own_disks.label", "The disks of {node} are OK or (going) In Maintenance Mode - nothing else", ("node", node)),
@@ -235,7 +242,7 @@ public static class ClusterStepRules
         if (s.VirtualDisks?.Ok == true)
         {
             var vds = s.VirtualDisks.Items!;
-            bool Fine(VirtualDiskItem v) => v.Ok || (v.Health is 0 or 1 && v.StatusCodes is { Count: > 0 } codes && codes.All(c => DegradedCodes.Contains(c)));
+            bool Fine(VirtualDiskItem v) => v.Ok || (v.Health is MsftVirtualDisk.HealthStatus.Healthy or MsftVirtualDisk.HealthStatus.Warning && v.StatusCodes is { Count: > 0 } codes && codes.All(c => DegradedCodes.Contains(c)));
             checks.Add(RunCheck.Of("after_drain_virtual_disks",
                 Tx.Of("rule.after_drain.virtual_disks.label", "Every virtual disk is Healthy/OK, or Degraded only because the node's disks are away"),
                 "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
@@ -252,7 +259,7 @@ public static class ClusterStepRules
                 pools.Count == 0 ? Tx.Of("check.pool.none", "no pool")
                     : string.Join(", ", pools.Select(p => $"{p.Name} {p.HealthName}" + (p.ReadOnly == true ? " read-only" : ""))),
                 Tx.Of("rule.after_drain.pool.expected", "Healthy or Warning, writable"),
-                pools.Count > 0 && pools.All(p => p.Health is 0 or 1 && p.ReadOnly != true)));
+                pools.Count > 0 && pools.All(p => p.Health is MsftStoragePool.HealthStatus.Healthy or MsftStoragePool.HealthStatus.Warning && p.ReadOnly != true)));
         }
         if (s.Jobs?.Ok == true)
         {
@@ -289,19 +296,21 @@ public static class ClusterStepRules
                     ? g with
                     {
                         Maintenance = g.Total, InMaintenanceCount = g.Total, Healthy = 0, Warning = g.Total,
-                        Disks = g.Disks.Select(d => d with { Health = 1, HealthName = "Warning", OperationalStatus = new() { "In Maintenance Mode" },
-                            StatusCodes = new() { StatusCode.InMaintenance }, Maintenance = true, InMaintenance = true }).ToList(),
+                        Disks = g.Disks.Select(d => d with { Health = Warning, HealthName = "Warning", OperationalStatus = new() { "In Maintenance Mode" },
+                            StatusCodes = new() { MsftPhysicalDisk.OperationalStatus.InMaintenance }, Maintenance = true, InMaintenance = true }).ToList(),
                     }
                     : g).ToList(), null)
                 : s.Disks,
             VirtualDisks = s.VirtualDisks?.Ok == true
                 ? new SnapshotPart<VirtualDiskItem>(s.VirtualDisks.Items!.Select(v => !v.Ok ? v
                     : string.Equals(v.Resiliency, "Simple", StringComparison.OrdinalIgnoreCase)
-                        ? v with { Health = 2, HealthName = "Unhealthy", OperationalStatus = new() { "Incomplete" }, StatusCodes = new() { StatusCode.Incomplete } }
-                        : v with { Health = 1, HealthName = "Warning", OperationalStatus = new() { "Degraded" }, StatusCodes = new() { 3 } }).ToList(), null)
+                        ? v with { Health = MsftVirtualDisk.HealthStatus.Unhealthy, HealthName = "Unhealthy", OperationalStatus = new() { "Incomplete" },
+                            StatusCodes = new() { MsftVirtualDisk.OperationalStatus.Incomplete } }
+                        : v with { Health = MsftVirtualDisk.HealthStatus.Warning, HealthName = "Warning", OperationalStatus = new() { "Degraded" },
+                            StatusCodes = new() { MsftVirtualDisk.OperationalStatus.Degraded } }).ToList(), null)
                 : s.VirtualDisks,
             Pools = s.Pools?.Ok == true
-                ? new SnapshotPart<StoragePoolItem>(s.Pools.Items!.Select(p => p.Health == 0 ? p with { Health = 1, HealthName = "Warning" } : p).ToList(), null)
+                ? new SnapshotPart<StoragePoolItem>(s.Pools.Items!.Select(p => p.Health == MsftStoragePool.HealthStatus.Healthy ? p with { Health = MsftStoragePool.HealthStatus.Warning, HealthName = "Warning" } : p).ToList(), null)
                 : s.Pools,
             Jobs = s.Jobs?.Ok == true
                 ? new SnapshotPart<StorageJobItem>(s.Jobs.Items!.Append(new StorageJobItem("Repair", JobSuspended, "Suspended", false, 0, null, null)).ToList(), null)
@@ -341,10 +350,60 @@ public static class ClusterStepRules
         };
     }
 
+    /// <summary>
+    /// C8-8 - the S2D Health Service (https://learn.microsoft.com/en-us/windows-server/failover-clustering/health-service-overview:
+    /// "enabled by default with Storage Spaces Direct"; the troubleshooting guide,
+    /// https://learn.microsoft.com/en-us/troubleshoot/windows-server/high-availability/windows-server-failover-cluster-health-service:
+    /// "Verify that the Health Service is online" and "no dependent resources ... are failing"). Windows keeps it in the
+    /// core group of type ClusGroupTypeCoreSddc ("SDDC Group", real read on the lab: GroupType 123) with the resources
+    /// "Health" (type Health Service), "SDDC Management" and the ClusterPerformanceHistory disk (type Physical Disk,
+    /// https://learn.microsoft.com/en-us/windows-server/storage/storage-spaces/performance-history). Healthy: the group
+    /// Online and every one of its resources Online - none Failed, Pending or Offline. No such group, or its resources not
+    /// read, is not healthy (unknown is never healthy): the run stops. Decided by group type, resource type and state
+    /// codes (Codes/MsClusterResourceGroup.cs, Codes/MsClusterResource.cs), never by names. Null: no S2D, or the roles
+    /// were not read (parts_read stops then).
+    /// </summary>
+    public static RunCheck? HealthService(ClusterSnapshot s) =>
+        HealthServiceProblems(s) is not { } state ? null
+            : RunCheck.Of("health_service", Tx.Of("rule.health_service.label", "The S2D Health Service and its group are Online (performance history disk included)"),
+                "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
+                state.Problems.Count > 0 ? Tx.Join("; ", state.Problems) : state.Value,
+                Tx.Of("rule.health_service.expected", "the group and every resource in it Online"), state.Problems.Count == 0);
+
+    /// <summary>What is wrong with the Health Service (empty: Online), with the value read; null: not to check</summary>
+    public static (List<Tx> Problems, Tx Value)? HealthServiceProblems(ClusterSnapshot s)
+    {
+        if (s.S2d != true || !s.Roles.Ok)
+            return null;
+        var groups = s.Roles.Items!.Where(g => g.Type == MsClusterResourceGroup.GroupType.CoreSddc).ToList();
+        var problems = new List<Tx>();
+        if (groups.Count == 0)
+            problems.Add(Tx.Of("rule.health_service.no_group", "no SDDC Group (the group of the Health Service) found"));
+        foreach (var g in groups)
+        {
+            if (g.State != MsClusterResourceGroup.State.Online)
+                problems.Add(Tx.Of("rule.health_service.group_state", "{group} {state}", ("group", g.Name), ("state", g.StateName)));
+            if (g.Resources == null)
+                problems.Add(Tx.Of("rule.health_service.resources_not_read", "{group}: its resources not read", ("group", g.Name)));
+            else
+            {
+                if (!g.Resources.Any(r => string.Equals(r.Type, MsClusterResource.Type.HealthService, StringComparison.OrdinalIgnoreCase)))
+                    problems.Add(Tx.Of("rule.health_service.no_resource", "{group}: no Health Service resource", ("group", g.Name)));
+                problems.AddRange(g.Resources.Where(r => r.State != MsClusterResource.State.Online)
+                    .Select(r => (Tx)$"{r.Name} ({r.Type ?? "-"}) {r.StateName}"));
+            }
+        }
+        var read = groups.SelectMany(g => g.Resources ?? new()).ToList();
+        return (problems, Tx.Of("rule.health_service.value", "{group} Online: {resources}", ("group", string.Join(", ", groups.Select(g => g.Name))),
+            ("resources", string.Join(", ", read.Select(r => $"{r.Name} {r.StateName}")))));
+    }
+
     /// <summary>The S2D health a step needs: virtual disks Healthy/OK, no unfinished storage job, no other scale unit in
     /// maintenance (and the node's own disks free / no disk in maintenance at all)</summary>
     private static void StorageHealthy(ClusterSnapshot s, string node, List<RunCheck> checks, bool ownDisksFree, bool allDisksFree = false)
     {
+        if (HealthService(s) is { } health)
+            checks.Add(health);
         if (s.VirtualDisks?.Ok == true)
         {
             var vds = s.VirtualDisks.Items!;
@@ -477,10 +536,14 @@ public static class ClusterStepRules
                         var maintenance = s.Disks.Items!.Sum(g => g.Maintenance);
                         if (maintenance > 0)
                             problems.Add(Tx.Plural("rule.done.disks_in_maintenance", maintenance, "{count} disk in maintenance", "{count} disks in maintenance"));
+                        if (!s.Roles.Ok)
+                            problems.Add(Tx.Of("value.roles_not_read", "roles not read"));
+                        else if (HealthServiceProblems(s) is { Problems.Count: > 0 } health)
+                            problems.Add(Tx.Of("rule.done.health_service", "Health Service: {value}", ("value", Tx.Join("; ", health.Problems))));
                     }
                 }
                 return (problems.Count == 0, problems.Count > 0 ? Tx.Join("; ", problems)
-                    : s.S2d == true ? Tx.Of("rule.done.healthy_s2d", "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance")
+                    : s.S2d == true ? Tx.Of("rule.done.healthy_s2d", "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online")
                     : Tx.Of("rule.done.healthy", "every node Up"));
             case RunSteps.Failback:
                 if (!s.Roles.Ok || moved == null)

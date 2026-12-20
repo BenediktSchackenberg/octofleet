@@ -3668,6 +3668,7 @@
         "other": "{count} storage jobs ({jobs})"
       },
       "virtual_disks": "virtual disks not Healthy/OK: {disks}",
+      "health_service": "the S2D Health Service is not Online: {state}",
       "run_left": "the last cluster run {run} at {step} and may have left {nodes} changed - until a cluster read after it shows every node Up and healthy, or an admin clears it",
       "failed": "failed",
       "stopped": "was stopped"
@@ -8626,7 +8627,7 @@
       "other": "all {count} drained roles back on {node}"
     },
     "rule.done.healthy": "every node Up",
-    "rule.done.healthy_s2d": "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance",
+    "rule.done.healthy_s2d": "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online",
     "rule.done.jobs": {
       "one": "{count} storage job: {jobs}",
       "other": "{count} storage jobs: {jobs}"
@@ -8852,8 +8853,16 @@
     "vm.stop_action": "stop action: {action}",
     "wait_healthy.line": "would wait until the cluster is healthy (up to {minutes} min): {what}",
     "wait_healthy.what": "every node Up (no storage: the cluster has no S2D)",
-    "wait_healthy.what_s2d": "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance",
-    "wait_healthy.why": "a real run checks these again and again with a pause between, and stops when the time is up"
+    "wait_healthy.what_s2d": "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
+    "wait_healthy.why": "a real run checks these again and again with a pause between, and stops when the time is up",
+    "rule.health_service.label": "The S2D Health Service and its group are Online (performance history disk included)",
+    "rule.health_service.value": "{group} Online: {resources}",
+    "rule.health_service.expected": "the group and every resource in it Online",
+    "rule.health_service.no_group": "no SDDC Group (the group of the Health Service) found",
+    "rule.health_service.group_state": "{group} {state}",
+    "rule.health_service.resources_not_read": "{group}: its resources not read",
+    "rule.health_service.no_resource": "{group}: no Health Service resource",
+    "rule.done.health_service": "Health Service: {value}"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",

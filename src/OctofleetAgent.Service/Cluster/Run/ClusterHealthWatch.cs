@@ -7,7 +7,7 @@ public enum HealthState { Waiting, Healthy, Failed }
 /// one read after another. Healthy: every node Up and, with S2D, no storage job, every virtual disk Healthy/OK, no disk in
 /// maintenance - for HealthyReads reads in a row, none before MinWaitSeconds. A repair that runs (a job whose percent or
 /// bytes go up) is waited for, with its progress; a repair that failed or is stuck stops at once:
-/// - a storage job Terminated (8), Killed (9) or Exception (10) (MSFT_StorageJob.JobState),
+/// - a storage job Terminated (8), Killed (9) or Exception (10) (MSFT_StorageJob.JobState, Codes/MsftStorageJob.cs),
 /// - a storage job Suspended (5) for SuspendedGraceMinutes (at most StuckMinutes) after no disk is in maintenance any more
 ///   (C8-13: a repair waits Suspended while a node's disks are in maintenance and resumes after; tonight's lab showed it),
 /// - a job whose percent and bytes did not change for StuckMinutes,
@@ -18,7 +18,7 @@ public enum HealthState { Waiting, Healthy, Failed }
 /// </summary>
 public sealed class ClusterHealthWatch
 {
-    private static readonly int[] FailedJobStates = { 8, 9, 10 };
+    private static readonly int[] FailedJobStates = MsftStorageJob.JobState.Failed;
     public const int SuspendedGraceMinutes = 5;
     private readonly Dictionary<string, DateTimeOffset> _suspended = new(StringComparer.OrdinalIgnoreCase);
     private readonly HealthWaitSettings _settings;
@@ -113,13 +113,13 @@ public sealed class ClusterHealthWatch
         if (s.Disks?.Ok == true)
             foreach (var group in s.Disks.Items!)
             {
-                var bad = group.Disks.FirstOrDefault(d => d.Health == 2 || d.StatusCodes?.Contains(StatusCode.LostCommunication) == true);
+                var bad = group.Disks.FirstOrDefault(d => d.Health == MsftPhysicalDisk.HealthStatus.Unhealthy || d.StatusCodes?.Contains(MsftPhysicalDisk.OperationalStatus.LostCommunication) == true);
                 if (bad != null)
                     return bad.Serial != null
                         ? Tx.Of("health.disk_failed_serial", "a disk failed: {disk} of {node} is {state} (serial {serial})", ("disk", bad.Name),
-                            ("node", group.Name ?? (object)UnknownNode), ("state", bad.Health == 2 ? "Unhealthy" : "Lost Communication"), ("serial", bad.Serial))
+                            ("node", group.Name ?? (object)UnknownNode), ("state", bad.Health == MsftPhysicalDisk.HealthStatus.Unhealthy ? "Unhealthy" : "Lost Communication"), ("serial", bad.Serial))
                         : Tx.Of("health.disk_failed", "a disk failed: {disk} of {node} is {state}", ("disk", bad.Name),
-                            ("node", group.Name ?? (object)UnknownNode), ("state", bad.Health == 2 ? "Unhealthy" : "Lost Communication"));
+                            ("node", group.Name ?? (object)UnknownNode), ("state", bad.Health == MsftPhysicalDisk.HealthStatus.Unhealthy ? "Unhealthy" : "Lost Communication"));
                 if (group.Disks.Count == 0 && group.Unhealthy > 0)
                     return Tx.Plural("health.disks_failed", group.Unhealthy, "a disk failed: {count} disk of {node} Unhealthy",
                         "a disk failed: {count} disks of {node} Unhealthy", ("node", group.Name ?? (object)UnknownNode));
@@ -127,10 +127,10 @@ public sealed class ClusterHealthWatch
         if (s.VirtualDisks?.Ok == true)
         {
             var lost = s.VirtualDisks.Items!.FirstOrDefault(v => v.StatusCodes != null
-                && (v.StatusCodes.Contains(StatusCode.Detached) || v.StatusCodes.Contains(StatusCode.Incomplete)));
+                && (v.StatusCodes.Contains(MsftVirtualDisk.OperationalStatus.Detached) || v.StatusCodes.Contains(MsftVirtualDisk.OperationalStatus.Incomplete)));
             if (lost != null)
                 return Tx.Of("health.virtual_disk_failed", "a virtual disk failed: {disk} is {state}", ("disk", lost.Name),
-                    ("state", lost.StatusCodes!.Contains(StatusCode.Detached) ? "Detached" : "Incomplete"));
+                    ("state", lost.StatusCodes!.Contains(MsftVirtualDisk.OperationalStatus.Detached) ? "Detached" : "Incomplete"));
         }
         return null;
     }

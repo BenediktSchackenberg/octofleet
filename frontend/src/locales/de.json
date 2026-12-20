@@ -3668,6 +3668,7 @@
         "other": "{count} Speicheraufträge ({jobs})"
       },
       "virtual_disks": "virtuelle Datenträger nicht Healthy/OK: {disks}",
+      "health_service": "der S2D-Health-Service ist nicht Online: {state}",
       "run_left": "der letzte Clusterlauf {run} bei {step} und hat {nodes} womöglich verändert hinterlassen - bis ein Lesen des Clusters danach jeden Knoten Up und fehlerfrei zeigt oder ein Admin es freigibt",
       "failed": "ist fehlgeschlagen",
       "stopped": "wurde angehalten"
@@ -8626,7 +8627,7 @@
       "other": "alle {count} per Drain verschobenen Rollen wieder auf {node}"
     },
     "rule.done.healthy": "jeder Knoten Up",
-    "rule.done.healthy_s2d": "jeder Knoten Up, kein Speicherauftrag, jeder virtuelle Datenträger Healthy, kein Datenträger in Wartung",
+    "rule.done.healthy_s2d": "jeder Knoten Up, kein Speicherauftrag, jeder virtuelle Datenträger Healthy, kein Datenträger in Wartung, der Health Service Online",
     "rule.done.jobs": {
       "one": "{count} Speicherauftrag: {jobs}",
       "other": "{count} Speicheraufträge: {jobs}"
@@ -8852,8 +8853,16 @@
     "vm.stop_action": "Stoppaktion: {action}",
     "wait_healthy.line": "würde warten, bis der Cluster fehlerfrei ist (bis zu {minutes} min): {what}",
     "wait_healthy.what": "jeder Knoten Up (kein Speicher: der Cluster hat kein S2D)",
-    "wait_healthy.what_s2d": "jeder Knoten Up, die Speicherreparatur beendet (kein Speicherauftrag), jeder virtuelle Datenträger Healthy/OK, kein Datenträger in Wartung",
-    "wait_healthy.why": "ein echter Lauf prüft das immer wieder mit einer Pause dazwischen und hält an, wenn die Zeit um ist"
+    "wait_healthy.what_s2d": "jeder Knoten Up, die Speicherreparatur beendet (kein Speicherauftrag), jeder virtuelle Datenträger Healthy/OK, kein Datenträger in Wartung, der Health Service Online",
+    "wait_healthy.why": "ein echter Lauf prüft das immer wieder mit einer Pause dazwischen und hält an, wenn die Zeit um ist",
+    "rule.health_service.label": "Der S2D-Integritätsdienst (Health Service) und seine Gruppe sind Online (auch der Datenträger des Leistungsverlaufs)",
+    "rule.health_service.value": "{group} Online: {resources}",
+    "rule.health_service.expected": "die Gruppe und jede Ressource darin Online",
+    "rule.health_service.no_group": "keine SDDC Group (die Gruppe des Health Service) gefunden",
+    "rule.health_service.group_state": "{group} {state}",
+    "rule.health_service.resources_not_read": "{group}: ihre Ressourcen nicht gelesen",
+    "rule.health_service.no_resource": "{group}: keine Health-Service-Ressource",
+    "rule.done.health_service": "Health Service: {value}"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",

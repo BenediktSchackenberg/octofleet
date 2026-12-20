@@ -13,7 +13,7 @@
       "steps": [
         {
           "step": "precheck",
-          "action": "would check the cluster before touching S2N2: 16 checks ok",
+          "action": "would check the cluster before touching S2N2: 17 checks ok",
           "checks": [
             {
               "id": "local_node",
@@ -255,6 +255,31 @@
               }
             },
             {
+              "id": "health_service",
+              "label": "The S2D Health Service and its group are Online (performance history disk included)",
+              "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
+              "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
+              "expected": "the group and every resource in it Online",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "rule.health_service.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "rule.health_service.value",
+                  "a": {
+                    "group": "SDDC Group",
+                    "resources": "Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online"
+                  }
+                },
+                "expected": {
+                  "c": "rule.health_service.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
               "id": "virtual_disks",
               "label": "Every virtual disk is Healthy and OK",
               "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
@@ -454,7 +479,7 @@
             "action": {
               "c": "check_step.ok",
               "a": {
-                "count": "16",
+                "count": "17",
                 "what": {
                   "c": "precheck.what",
                   "a": {
@@ -790,7 +815,7 @@
               "id": "expected_after_drain",
               "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
               "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
-              "value": "5 checks would pass",
+              "value": "6 checks would pass",
               "expected": "every check passes",
               "ok": true,
               "t": {
@@ -801,7 +826,7 @@
                 "value": {
                   "c": "check.expected_after_drain.value",
                   "a": {
-                    "count": "5"
+                    "count": "6"
                   }
                 },
                 "expected": {
@@ -938,7 +963,7 @@
         },
         {
           "step": "wait_healthy",
-          "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance",
+          "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
           "checks": [
             {
               "id": "now_nodes_up",
@@ -1001,6 +1026,31 @@
                 },
                 "expected": {
                   "c": "check.now_virtual_disks.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
+              "id": "now_health_service",
+              "label": "The S2D Health Service and its group are Online (performance history disk included)",
+              "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
+              "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
+              "expected": "the group and every resource in it Online",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "rule.health_service.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "rule.health_service.value",
+                  "a": {
+                    "group": "SDDC Group",
+                    "resources": "Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online"
+                  }
+                },
+                "expected": {
+                  "c": "rule.health_service.expected",
                   "a": {}
                 }
               }
@@ -1290,6 +1340,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check roles_online = all online (expected -; reads MSCluster_ResourceGroup.State) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check exchange = not installed (expected not installed; reads registry HKLM\\SOFTWARE\\Microsoft\\ExchangeServer\\v14|v15\\Setup) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check wu_auto_install = AUOptions 3: downloads by itself, notifies before install - installs nothing by itself (expected no automatic install (the staged mode needs it); reads registry Policies\\...\\WindowsUpdate\\AU NoAutoUpdate, AUOptions) -> info",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check virtual_disks = Volume1 Healthy/OK, Volume2 Healthy/OK (expected Healthy/OK; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check pool = S2D on S2DCLU Healthy (expected Healthy; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState (not Completed)) -> ok",
@@ -1298,7 +1349,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check target_scale_unit = 0 of 6 in maintenance (expected 0 of N in maintenance, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode (MSFT_StorageNodeToPhysicalDisk)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads $ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check node_memory = 2 VMs, 2 running, needing 10 GB; 128 GB of 256 GB free (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: decision would_do - would check the cluster before touching S2N2: 16 checks ok; reason: every check passed",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: decision would_do - would check the cluster before touching S2N2: 17 checks ok; reason: every check passed",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check roles_on_node = VM1 (Virtual machine) (expected -; reads MSCluster_ResourceGroup.OwnerNode) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check drain_destination = S2N1, S2N3 (expected at least one; reads MSCluster_Node.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check after_drain = checked after the drain (expected no role on S2N2; reads MSCluster_ResourceGroup.OwnerNode) -> info",
@@ -1309,7 +1360,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: decision would_do - would drain S2N2: VM1, 8 GB -> S2N3 (preferred owners: S2N2, S2N3); not moved (no cluster role), go down with the restart: LOCAL01 (stop action: unknown) [Suspend-ClusterNode -Name 'S2N2' -Drain -Wait]; reason: the node would be paused and its roles moved",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: check expected_after_drain = 6 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N2 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: KB5070001",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision would_do - would install 1 approved update on S2N2: KB5070001 (the installation itself never restarts); reason: approved and pending on the node",
@@ -1320,8 +1371,9 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Up, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_virtual_disks = 2 of 2 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_disks_maintenance = 0 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check restart_pending_now = no (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) update_check: check update_source = WSUS https://wsus.example.test:8531 (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
@@ -1396,10 +1448,36 @@
       "clusterId": "6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f",
       "s2d": true,
       "readAt": "2026-12-17T09:05:00.000Z",
+      "stopStep": "failback",
+      "stopReason": "SDDC Group can go back: S2N3 is a possible owner: possible owners not read (expected S2N3 possible owner of every resource)",
+      "t": {
+        "stopReason": {
+          "c": "check.failed",
+          "a": {
+            "label": {
+              "c": "check.role_owner.label",
+              "a": {
+                "role": "SDDC Group",
+                "node": "S2N3"
+              }
+            },
+            "value": {
+              "c": "check.role_owner.not_read",
+              "a": {}
+            },
+            "expected": {
+              "c": "check.role_owner.expected",
+              "a": {
+                "node": "S2N3"
+              }
+            }
+          }
+        }
+      },
       "steps": [
         {
           "step": "precheck",
-          "action": "would check the cluster before touching S2N3: 16 checks ok",
+          "action": "would check the cluster before touching S2N3: 17 checks ok",
           "checks": [
             {
               "id": "local_node",
@@ -1641,6 +1719,31 @@
               }
             },
             {
+              "id": "health_service",
+              "label": "The S2D Health Service and its group are Online (performance history disk included)",
+              "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
+              "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
+              "expected": "the group and every resource in it Online",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "rule.health_service.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "rule.health_service.value",
+                  "a": {
+                    "group": "SDDC Group",
+                    "resources": "Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online"
+                  }
+                },
+                "expected": {
+                  "c": "rule.health_service.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
               "id": "virtual_disks",
               "label": "Every virtual disk is Healthy and OK",
               "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
@@ -1840,7 +1943,7 @@
             "action": {
               "c": "check_step.ok",
               "a": {
-                "count": "16",
+                "count": "17",
                 "what": {
                   "c": "precheck.what",
                   "a": {
@@ -1857,14 +1960,14 @@
         },
         {
           "step": "drain",
-          "action": "would drain S2N3: VM3, 4 GB -> S2N1 (preferred owners: S2N1, S2N3)",
+          "action": "would drain S2N3: SDDC Group -> the cluster picks between S2N1 and S2N2 (preferred owners unknown); VM3, 4 GB -> S2N1 (preferred owners: S2N1, S2N3)",
           "command": "Suspend-ClusterNode -Name 'S2N3' -Drain -Wait",
           "checks": [
             {
               "id": "roles_on_node",
               "label": "Roles the node owns now",
               "reads": "MSCluster_ResourceGroup.OwnerNode",
-              "value": "VM3 (Virtual machine)",
+              "value": "SDDC Group (Core SDDC), VM3 (Virtual machine)",
               "expected": "-",
               "t": {
                 "label": {
@@ -1968,6 +2071,7 @@
           "decision": "would_do",
           "reason": "the node would be paused and its roles moved",
           "details": [
+            "core group SDDC Group -> the cluster picks between S2N1 and S2N2 (preferred owners unknown) [cluster group: the cluster's own group: moves with the drain]",
             "VM VM3, 4 GB -> S2N1 (preferred owners: S2N1, S2N3) [VM: live migration: the VM keeps running]"
           ],
           "t": {
@@ -1981,6 +2085,29 @@
                     "moves": {
                       "j": "; ",
                       "i": [
+                        {
+                          "c": "drain.move",
+                          "a": {
+                            "role": "SDDC Group",
+                            "memory": "",
+                            "destination": {
+                              "c": "drain.to_picks",
+                              "a": {
+                                "nodes": {
+                                  "c": "list.and",
+                                  "a": {
+                                    "items": "S2N1",
+                                    "last": "S2N2"
+                                  }
+                                },
+                                "owners": {
+                                  "c": "drain.owners_unknown",
+                                  "a": {}
+                                }
+                              }
+                            }
+                          }
+                        },
                         {
                           "c": "drain.move",
                           "a": {
@@ -2012,6 +2139,46 @@
               "a": {}
             },
             "details": [
+              {
+                "c": "drain.detail",
+                "a": {
+                  "kind": {
+                    "c": "role.core",
+                    "a": {}
+                  },
+                  "move": {
+                    "c": "drain.move",
+                    "a": {
+                      "role": "SDDC Group",
+                      "memory": "",
+                      "destination": {
+                        "c": "drain.to_picks",
+                        "a": {
+                          "nodes": {
+                            "c": "list.and",
+                            "a": {
+                              "items": "S2N1",
+                              "last": "S2N2"
+                            }
+                          },
+                          "owners": {
+                            "c": "drain.owners_unknown",
+                            "a": {}
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "label": {
+                    "c": "kind.cluster",
+                    "a": {}
+                  },
+                  "how": {
+                    "c": "kind.how.cluster",
+                    "a": {}
+                  }
+                }
+              },
               {
                 "c": "drain.detail",
                 "a": {
@@ -2114,7 +2281,7 @@
               "id": "expected_after_drain",
               "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
               "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
-              "value": "5 checks would pass",
+              "value": "6 checks would pass",
               "expected": "every check passes",
               "ok": true,
               "t": {
@@ -2125,7 +2292,7 @@
                 "value": {
                   "c": "check.expected_after_drain.value",
                   "a": {
-                    "count": "5"
+                    "count": "6"
                   }
                 },
                 "expected": {
@@ -2262,7 +2429,7 @@
         },
         {
           "step": "wait_healthy",
-          "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance",
+          "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
           "checks": [
             {
               "id": "now_nodes_up",
@@ -2325,6 +2492,31 @@
                 },
                 "expected": {
                   "c": "check.now_virtual_disks.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
+              "id": "now_health_service",
+              "label": "The S2D Health Service and its group are Online (performance history disk included)",
+              "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
+              "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
+              "expected": "the group and every resource in it Online",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "rule.health_service.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "rule.health_service.value",
+                  "a": {
+                    "group": "SDDC Group",
+                    "resources": "Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online"
+                  }
+                },
+                "expected": {
+                  "c": "rule.health_service.expected",
                   "a": {}
                 }
               }
@@ -2473,9 +2665,52 @@
         },
         {
           "step": "failback",
-          "action": "would move VM3 back to S2N3, where they ran before the run",
-          "command": "Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N3' -MigrationType Live",
+          "action": "would move SDDC Group, VM3 back to S2N3, where they ran before the run",
+          "command": "Move-ClusterGroup -Name 'SDDC Group' -Node 'S2N3'\nMove-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N3' -MigrationType Live",
           "checks": [
+            {
+              "id": "role_state:SDDC Group",
+              "label": "SDDC Group can go back: its state",
+              "reads": "MSCluster_ResourceGroup.State",
+              "value": "Online",
+              "expected": "Online",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "check.role_state.label",
+                  "a": {
+                    "role": "SDDC Group"
+                  }
+                }
+              }
+            },
+            {
+              "id": "role_owner:SDDC Group",
+              "label": "SDDC Group can go back: S2N3 is a possible owner",
+              "reads": "MSCluster_ResourceToPossibleOwner",
+              "value": "possible owners not read",
+              "expected": "S2N3 possible owner of every resource",
+              "ok": false,
+              "t": {
+                "label": {
+                  "c": "check.role_owner.label",
+                  "a": {
+                    "role": "SDDC Group",
+                    "node": "S2N3"
+                  }
+                },
+                "value": {
+                  "c": "check.role_owner.not_read",
+                  "a": {}
+                },
+                "expected": {
+                  "c": "check.role_owner.expected",
+                  "a": {
+                    "node": "S2N3"
+                  }
+                }
+              }
+            },
             {
               "id": "role_state:VM3",
               "label": "VM3 can go back: its state",
@@ -2523,26 +2758,56 @@
               }
             }
           ],
-          "decision": "would_do",
-          "reason": "each role goes back to the node it was drained from",
+          "decision": "would_stop",
+          "reason": "SDDC Group can go back: S2N3 is a possible owner: possible owners not read (expected S2N3 possible owner of every resource)",
           "details": [
+            "core group SDDC Group would move back to S2N3",
             "VM VM3 would move back to S2N3"
           ],
           "t": {
             "action": {
               "c": "failback.line",
               "a": {
-                "roles": "VM3",
+                "roles": "SDDC Group, VM3",
                 "more": "",
                 "node": "S2N3",
                 "clears": ""
               }
             },
             "reason": {
-              "c": "failback.why",
-              "a": {}
+              "c": "check.failed",
+              "a": {
+                "label": {
+                  "c": "check.role_owner.label",
+                  "a": {
+                    "role": "SDDC Group",
+                    "node": "S2N3"
+                  }
+                },
+                "value": {
+                  "c": "check.role_owner.not_read",
+                  "a": {}
+                },
+                "expected": {
+                  "c": "check.role_owner.expected",
+                  "a": {
+                    "node": "S2N3"
+                  }
+                }
+              }
             },
             "details": [
+              {
+                "c": "failback.detail",
+                "a": {
+                  "kind": {
+                    "c": "role.core",
+                    "a": {}
+                  },
+                  "role": "SDDC Group",
+                  "node": "S2N3"
+                }
+              },
               {
                 "c": "failback.detail",
                 "a": {
@@ -2562,8 +2827,8 @@
           "action": "would move 1 role to its first preferred owner",
           "command": "Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live",
           "checks": [],
-          "decision": "would_do",
-          "reason": "values as read now; the roles of nodes not yet updated may move again later",
+          "decision": "not_reached",
+          "reason": "not reached: the run would stop at failback",
           "details": [
             "VM VM3 would move from S2N3 to its first preferred owner S2N1"
           ],
@@ -2575,8 +2840,13 @@
               }
             },
             "reason": {
-              "c": "rebalance.why",
-              "a": {}
+              "c": "plan.not_reached",
+              "a": {
+                "step": {
+                  "c": "step.failback",
+                  "a": {}
+                }
+              }
             },
             "details": [
               {
@@ -2614,6 +2884,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check roles_online = all online (expected -; reads MSCluster_ResourceGroup.State) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check exchange = not installed (expected not installed; reads registry HKLM\\SOFTWARE\\Microsoft\\ExchangeServer\\v14|v15\\Setup) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check wu_auto_install = AUOptions 3: downloads by itself, notifies before install - installs nothing by itself (expected no automatic install (the staged mode needs it); reads registry Policies\\...\\WindowsUpdate\\AU NoAutoUpdate, AUOptions) -> info",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check virtual_disks = Volume1 Healthy/OK, Volume2 Healthy/OK (expected Healthy/OK; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check pool = S2D on S2DCLU Healthy (expected Healthy; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState (not Completed)) -> ok",
@@ -2622,17 +2893,18 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check target_scale_unit = 0 of 6 in maintenance (expected 0 of N in maintenance, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode (MSFT_StorageNodeToPhysicalDisk)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads $ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check node_memory = 1 VM, 1 running, needing 4 GB; 128 GB of 256 GB free (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: decision would_do - would check the cluster before touching S2N3: 16 checks ok; reason: every check passed",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check roles_on_node = VM3 (Virtual machine) (expected -; reads MSCluster_ResourceGroup.OwnerNode) -> info",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: decision would_do - would check the cluster before touching S2N3: 17 checks ok; reason: every check passed",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check roles_on_node = SDDC Group (Core SDDC), VM3 (Virtual machine) (expected -; reads MSCluster_ResourceGroup.OwnerNode) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check drain_destination = S2N1, S2N2 (expected at least one; reads MSCluster_Node.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check after_drain = checked after the drain (expected no role on S2N3; reads MSCluster_ResourceGroup.OwnerNode) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check non_clustered_vms = none (expected none - or each accepted by an admin (they go down with the restart); reads Msvm_ComputerSystem (running) without a VM role (MSCluster_ResourceGroup type 111), Msvm_VirtualSystemSettingData.AutomaticShutdownAction) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check csv_owner = not read (expected -; reads MSCluster_ClusterSharedVolume -> its resource's OwnerNode) -> info",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: core group SDDC Group -> the cluster picks between S2N1 and S2N2 (preferred owners unknown) [cluster group: the cluster's own group: moves with the drain]",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: VM VM3, 4 GB -> S2N1 (preferred owners: S2N1, S2N3) [VM: live migration: the VM keeps running]",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: decision would_do - would drain S2N3: VM3, 4 GB -> S2N1 (preferred owners: S2N1, S2N3) [Suspend-ClusterNode -Name 'S2N3' -Drain -Wait]; reason: the node would be paused and its roles moved",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: decision would_do - would drain S2N3: SDDC Group -> the cluster picks between S2N1 and S2N2 (preferred owners unknown); VM3, 4 GB -> S2N1 (preferred owners: S2N1, S2N3) [Suspend-ClusterNode -Name 'S2N3' -Drain -Wait]; reason: the node would be paused and its roles moved",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: check expected_after_drain = 6 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N3 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) install: KB5070001",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) install: decision would_do - would install 1 approved update on S2N3: KB5070001 (the installation itself never restarts); reason: approved and pending on the node",
@@ -2643,19 +2915,23 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Up, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_virtual_disks = 2 of 2 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_disks_maintenance = 0 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) update_check: check restart_pending_now = no (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) update_check: check update_source = WSUS https://wsus.example.test:8531 (expected -; reads registry WUServer, UseWUServer (policy)) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) update_check: decision would_do - would scan for updates on S2N3 (WSUS https://wsus.example.test:8531; the scan also reports the node's status there) and check: the build raised above 20348.2849, 1 installed update present (KB5070001), no approved update still pending, no restart pending; reason: after the restart, before the roles move back: a failed check stops the run and the roles stay where they are",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) failback: check role_state:SDDC Group = Online (expected Online; reads MSCluster_ResourceGroup.State) -> ok",
+        "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N3 (pretend, 2/3) failback: check role_owner:SDDC Group = possible owners not read (expected S2N3 possible owner of every resource; reads MSCluster_ResourceToPossibleOwner) -> FAILED",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) failback: check role_state:VM3 = Online (expected Online; reads MSCluster_ResourceGroup.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) failback: check role_owner:VM3 = S2N3 possible owner of all 0 resources (expected S2N3 possible owner of every resource; reads MSCluster_ResourceToPossibleOwner) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) failback: core group SDDC Group would move back to S2N3",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) failback: VM VM3 would move back to S2N3",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) failback: decision would_do - would move VM3 back to S2N3, where they ran before the run [Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N3' -MigrationType Live]; reason: each role goes back to the node it was drained from",
+        "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N3 (pretend, 2/3) failback: decision would_stop - would move SDDC Group, VM3 back to S2N3, where they ran before the run [Move-ClusterGroup -Name 'SDDC Group' -Node 'S2N3'; Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N3' -MigrationType Live]; reason: SDDC Group can go back: S2N3 is a possible owner: possible owners not read (expected S2N3 possible owner of every resource)",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) rebalance: VM VM3 would move from S2N3 to its first preferred owner S2N1",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) rebalance: decision would_do - would move 1 role to its first preferred owner [Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live]; reason: values as read now; the roles of nodes not yet updated may move again later",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3): done - a real run would go through every step (planned in 1 ms)"
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) rebalance: decision not_reached - would move 1 role to its first preferred owner [Move-ClusterVirtualMachineRole -Name 'VM3' -Node 'S2N1' -MigrationType Live]; reason: not reached: the run would stop at failback",
+        "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N3 (pretend, 2/3): done - a real run would stop at failback: SDDC Group can go back: S2N3 is a possible owner: possible owners not read (expected S2N3 possible owner of every resource)"
       ],
       "local": {
         "t": {
@@ -2711,7 +2987,7 @@
       "steps": [
         {
           "step": "precheck",
-          "action": "would check the cluster before touching S2N1: 16 checks ok",
+          "action": "would check the cluster before touching S2N1: 17 checks ok",
           "checks": [
             {
               "id": "local_node",
@@ -2953,6 +3229,31 @@
               }
             },
             {
+              "id": "health_service",
+              "label": "The S2D Health Service and its group are Online (performance history disk included)",
+              "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
+              "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
+              "expected": "the group and every resource in it Online",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "rule.health_service.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "rule.health_service.value",
+                  "a": {
+                    "group": "SDDC Group",
+                    "resources": "Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online"
+                  }
+                },
+                "expected": {
+                  "c": "rule.health_service.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
               "id": "virtual_disks",
               "label": "Every virtual disk is Healthy and OK",
               "reads": "MSFT_VirtualDisk.HealthStatus, OperationalStatus",
@@ -3152,7 +3453,7 @@
             "action": {
               "c": "check_step.ok",
               "a": {
-                "count": "16",
+                "count": "17",
                 "what": {
                   "c": "precheck.what",
                   "a": {
@@ -3490,7 +3791,7 @@
               "id": "expected_after_drain",
               "label": "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)",
               "reads": "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
-              "value": "5 checks would pass",
+              "value": "6 checks would pass",
               "expected": "every check passes",
               "ok": true,
               "t": {
@@ -3501,7 +3802,7 @@
                 "value": {
                   "c": "check.expected_after_drain.value",
                   "a": {
-                    "count": "5"
+                    "count": "6"
                   }
                 },
                 "expected": {
@@ -3638,7 +3939,7 @@
         },
         {
           "step": "wait_healthy",
-          "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance",
+          "action": "would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online",
           "checks": [
             {
               "id": "now_nodes_up",
@@ -3701,6 +4002,31 @@
                 },
                 "expected": {
                   "c": "check.now_virtual_disks.expected",
+                  "a": {}
+                }
+              }
+            },
+            {
+              "id": "now_health_service",
+              "label": "The S2D Health Service and its group are Online (performance history disk included)",
+              "reads": "MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State",
+              "value": "SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online",
+              "expected": "the group and every resource in it Online",
+              "ok": true,
+              "t": {
+                "label": {
+                  "c": "rule.health_service.label",
+                  "a": {}
+                },
+                "value": {
+                  "c": "rule.health_service.value",
+                  "a": {
+                    "group": "SDDC Group",
+                    "resources": "Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online"
+                  }
+                },
+                "expected": {
+                  "c": "rule.health_service.expected",
                   "a": {}
                 }
               }
@@ -4048,6 +4374,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check roles_online = all online (expected -; reads MSCluster_ResourceGroup.State) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check exchange = not installed (expected not installed; reads registry HKLM\\SOFTWARE\\Microsoft\\ExchangeServer\\v14|v15\\Setup) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check wu_auto_install = AUOptions 3: downloads by itself, notifies before install - installs nothing by itself (expected no automatic install (the staged mode needs it); reads registry Policies\\...\\WindowsUpdate\\AU NoAutoUpdate, AUOptions) -> info",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check virtual_disks = Volume1 Healthy/OK, Volume2 Healthy/OK (expected Healthy/OK; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check pool = S2D on S2DCLU Healthy (expected Healthy; reads MSFT_StoragePool.HealthStatus (not primordial)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState (not Completed)) -> ok",
@@ -4056,7 +4383,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check target_scale_unit = 0 of 6 in maintenance (expected 0 of N in maintenance, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode (MSFT_StorageNodeToPhysicalDisk)) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads $ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: check node_memory = 1 VM, 1 running, needing 8 GB; 128 GB of 256 GB free (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: decision would_do - would check the cluster before touching S2N1: 16 checks ok; reason: every check passed",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) precheck: decision would_do - would check the cluster before touching S2N1: 17 checks ok; reason: every check passed",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) drain: check roles_on_node = Cluster Group (Core cluster), VM2 (Virtual machine) (expected -; reads MSCluster_ResourceGroup.OwnerNode) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) drain: check drain_destination = S2N2, S2N3 (expected at least one; reads MSCluster_Node.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) drain: check after_drain = checked after the drain (expected no role on S2N1; reads MSCluster_ResourceGroup.OwnerNode) -> info",
@@ -4067,7 +4394,7 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) drain: decision would_do - would drain S2N1: Cluster Group -> the cluster picks between S2N2 and S2N3 (preferred owners unknown); VM2, 8 GB -> S2N2 (preferred owners: S2N1, S2N2) [Suspend-ClusterNode -Name 'S2N1' -Drain -Wait]; reason: the node would be paused and its roles moved",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: check scale_unit_disks = 6 disks (expected at least one; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: check maintenance_wait = checked after enabling (expected all in maintenance; else stop; reads MSFT_PhysicalDisk.OperationalStatus) -> info",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: check expected_after_drain = 5 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: check expected_after_drain = 6 checks would pass (expected every check passes; reads MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) maintenance_on: decision would_do - would make sure all 6 disks of scale unit S2N1 are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to 120 s [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N1' | Enable-StorageMaintenanceMode]; reason: the node's disks are known",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) install: KB5070001",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) install: decision would_do - would install 1 approved update on S2N1: KB5070001 (the installation itself never restarts); reason: approved and pending on the node",
@@ -4078,8 +4405,9 @@
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Up, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) wait_healthy: check now_virtual_disks = 2 of 2 Healthy/OK (expected all; reads MSFT_VirtualDisk.HealthStatus, OperationalStatus) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) wait_healthy: check now_health_service = SDDC Group Online: Cluster Virtual Disk (ClusterPerformanceHistory) Online, Health Online, SDDC Management Online (expected the group and every resource in it Online; reads MSCluster_ResourceGroup.GroupType 123, State; MSCluster_Resource.Type, State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) wait_healthy: check now_disks_maintenance = 0 in maintenance (expected 0; reads MSFT_PhysicalDisk.OperationalStatus) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance; reason: a real run checks these again and again with a pause between, and stops when the time is up",
+        "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) wait_healthy: decision would_do - would wait until the cluster is healthy (up to 60 min): every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online; reason: a real run checks these again and again with a pause between, and stops when the time is up",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) update_check: check build_now = 20348.2849 (expected -; reads registry CurrentBuildNumber, UBR) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) update_check: check restart_pending_now = no (expected -; reads registry RebootRequired (Windows Update), RebootPending (CBS)) -> info",
         "2026-12-17T09:05:00.000Z [info] Run RUN node S2N1 (pretend, 3/3) update_check: check update_source = WSUS https://wsus.example.test:8531 (expected -; reads registry WUServer, UseWUServer (policy)) -> info",

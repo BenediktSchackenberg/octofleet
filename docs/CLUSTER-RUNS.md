@@ -263,8 +263,10 @@ away](#when-the-octofleet-server-is-away).
 The same plan and refusals as a pretend run, and in addition it refuses to start when a **kill switch** is on (the
 cluster's or the global one), when **no maintenance window is open now** for every node (cluster nodes install only in
 a window; a run is not started outside one), while an **installation runs** on a node of the cluster, or when an agent
-is older than run protocol 7 (round 8: the storage state after the drain as Windows Server 2019+ leaves it, storage
-maintenance on/off only when Windows has not done it; round 7, protocol 6: the cluster checks before every node's drain,
+is older than run protocol 8 (round 9, for every mode, pretend too: the storage maintenance codes as Windows names them -
+a round 8 agent took a disk In Maintenance Mode for one that is not -, and the S2D Health Service check; round 8,
+protocol 7: the storage state after the drain as Windows Server 2019+ leaves it, storage maintenance on/off only when
+Windows has not done it; round 7, protocol 6: the cluster checks before every node's drain,
 the list of OS cumulative updates for the update check, no agent self-update during a run - older agents are refused). Then, **one node at a time, one step at a time**:
 
 0. **The window** (decided 2026-12-19). **A node's turn starts only if all of it fits** into its maintenance window
@@ -521,6 +523,26 @@ preconditions:
 | Move roles back (failback) | *"would move Available Storage, Cluster Group back to NODE2, where they ran before the run (also clears NODE3 for its turn)"*: every role the run drained from the node goes back to it - the cluster's own groups too, no role type left out (what `Resume-ClusterNode -Failback Immediate` does); a role that was not on the node is never moved. One command per role: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<node>' -MigrationType Live`, else `Move-ClusterGroup -Name '<role>' -Node '<node>'`. The *User Manager Group* is not listed by `Get-ClusterGroup` (Windows Server 2025), so it is moved by its Id with WMI: `MSCluster_ResourceGroup.MoveToNewNode(NodeName, TimeOut)` (`Invoke-CimMethod`, at most 120 s) | per role `role_state:<role>` - not Failed or Pending, and Online or in the state it had before the drain; `role_owner:<role>` - the node is a possible owner of every resource of the role (`MSCluster_ResourceToPossibleOwner`; unknown stops). A pretend run lists the roles the node owns now |
 | Roles to their first preferred owner | per role not on its first preferred owner, when that owner is Up: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<owner>' -MigrationType Live` (virtual machines), else `Move-ClusterGroup -Name '<role>' -Node '<owner>'` | cluster-wide, like a rebalance script; the last node's report is the one that counts |
 
+### Codes, never names
+
+Every decision is made by the codes Windows reports (`MSFT_PhysicalDisk.OperationalStatus`, `MSCluster_Node.State`, ...),
+never by their names, which a German Windows gives in German. The codes are looked up in Microsoft's documentation and,
+where the page has no table, in Windows' own class definition read on a lab node; each class has one file (agent
+`Cluster/Codes/`, backend `cim_codes/`, frontend `lib/cim-codes/`) and a test pins it to the documented table (see
+CONTRIBUTING.md, *Windows Codes*). The physical disk maintenance codes: **0xD01C** *Starting Maintenance Mode*, **0xD016**
+(53270) *In Maintenance Mode*, **0xD01D** *Stopping Maintenance Mode* (round 8 had 0xD011..0xD013 - `MSFT_Disk`'s Not
+Ready / No Media / Offline - and stopped the lab run after the drain). A disk or virtual disk without codes is not OK.
+
+### S2D: the Health Service
+
+The S2D Health Service (*SDDC Group*, group type 123: the resources *Health* of type *Health Service*, *SDDC
+Management* and the *ClusterPerformanceHistory* disk) watches the storage and drives its repairs. Microsoft's
+troubleshooting starts with *"Verify that the Health Service is online"* and that *"no dependent resources ... are
+failing"*. Every storage check of a run (before the drain, after it, before the restart, failback, rebalance) and the
+wait for health after a node's turn therefore require the group and each of its resources Online (`health_service`);
+the maintenance-window gate holds every install of the cluster the same way (problem `health_service`, the roles part
+must be read). The Health Service's faults (`Get-HealthFault`) are not read yet (see the round 9 report).
+
 ### S2D: the storage state after the drain
 
 Found on a lab cluster (2026-12-19): **Windows Server 2019 and later put a paused node's disks into storage maintenance
@@ -535,7 +557,8 @@ Rule (agent `ClusterStepRules.AfterDrain`, the same in the pretend run, the chec
 | Check | Expected | Stops on |
 |---|---|---|
 | `after_drain_other_disks` | every disk of every other node Healthy/OK, none in maintenance, every other node's disks seen | another node's disk in maintenance, not Healthy, not OK (e.g. Lost Communication), a node without disks |
-| `after_drain_own_disks` | N's disks known, each OK, *Starting* or *In Maintenance Mode* (Healthy or Warning) | a disk of N Unhealthy, lost or in any other state |
+| `health_service` | S2D: the *SDDC Group* (group type 123) Online, its *Health Service* resource and every other resource of it (the *ClusterPerformanceHistory* disk, *SDDC Management*) Online | no SDDC Group, the group or a resource not Online (Pending, Failed, ...), its resources not read |
+| `after_drain_own_disks` | N's disks known, each OK (2), *Starting Maintenance Mode* (0xD01C) or *In Maintenance Mode* (0xD016) - by the codes only (Healthy or Warning) | a disk of N Unhealthy, lost, in any other state, or without codes |
 | `after_drain_virtual_disks` | each Healthy/OK, or Warning with *Degraded* / *In Service* (codes 3, 11) | Unhealthy, Incomplete, Detached, any other code, no codes |
 | `after_drain_pool` | Healthy or Warning, writable (the pool must be read) | Unhealthy, read-only, not read |
 | `after_drain_storage_jobs` | none, or *Suspended* (JobState 5: a repair waiting for N) | any running, failed or other job |

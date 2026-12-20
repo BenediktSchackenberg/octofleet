@@ -30,7 +30,7 @@ S2D_PARTS = {
 }
 
 
-def members(names, run_version=4):
+def members(names, run_version=8):
     return [{"nodeId": f"00000000-0000-0000-0000-00000000000{i}", "hostname": f"{n}.example.test", "agentVersion": "0.12.2.0",
              "cluster": {"runVersion": run_version}, "local": {"exchange": False, "accessPoint": 1}} for i, n in enumerate(names, 1)]
 
@@ -150,15 +150,16 @@ class RefusalTests(unittest.TestCase):
         cluster_setting.apply("off")
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]))[0], ["setting_off"])
         cluster_setting.apply("auto")
-        # confirmed runs need agents with run protocol 7 (round 8, C8-13); automatic runs are not available yet
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="confirm")[0], ["agent_too_old"] * 3)
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 5), mode="confirm")[0], ["agent_too_old"] * 3)
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 6), mode="confirm")[0], ["agent_too_old"] * 3)
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 7), mode="confirm")[0], [])
-        self.assertIn("mode_not_available", self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 7), mode="auto")[0])
+        # every mode needs run protocol 8 (round 9: the storage maintenance codes, C9-4; the Health Service, C8-8);
+        # automatic runs are not available yet
+        for version in (4, 5, 6, 7):
+            for mode in ("pretend", "confirm"):
+                self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], version), mode=mode)[0], ["agent_too_old"] * 3)
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 8), mode="confirm")[0], [])
+        self.assertIn("mode_not_available", self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 8), mode="auto")[0])
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode"])
         # whether Exchange is installed: a pretend run reports the agent's "not read", a confirmed run refuses
-        unknown = members(["S2N1", "S2N2", "S2N3"], 7)
+        unknown = members(["S2N1", "S2N2", "S2N3"], 8)
         unknown[1]["local"] = {}
         self.assertEqual(self.codes(S2D_PARTS, unknown)[0], [])
         self.assertEqual(self.codes(S2D_PARTS, unknown, mode="confirm")[0], ["exchange_unknown"])
@@ -221,7 +222,7 @@ class ViewTests(unittest.TestCase):
 
     def test_versions(self):
         self.assertEqual(cluster_run.versions(cluster_run.detail_view(self.row())),
-                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 4})
+                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 8})
 
 
 class SchemaTests(unittest.TestCase):
