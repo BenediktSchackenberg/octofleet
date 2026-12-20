@@ -562,6 +562,40 @@ class AgentDiscovery(Db):
         await self.policy("WS-B")
         self.assertEqual(await self.previews(), 0)
 
+    async def test_scan_now_save_and_enable_wake_the_nodes(self):
+        """Scan now, saving, editing and enabling an agent source wake its nodes (the live test waited for the 15-minute
+        poll); a disabled source and an LDAPS source wake nobody."""
+        self.assertEqual(agentless_discovery.AD_AGENT_WAKE_KIND, ad.WAKE_KIND)
+        woken = []
+        original = agent_wait.notify
+        agent_wait.notify = lambda keys, kind: woken.append((tuple(keys)[2], kind))
+        try:
+            await agentless_discovery.request_scan(self.source, self.pool, ADMIN)
+            self.assertEqual(sorted(woken), [("WS-A", ad.WAKE_KIND), ("WS-B", ad.WAKE_KIND)])
+            woken.clear()
+            await ad.update_agent_source(self.source, ad.AgentSourceUpdate(name="renamed"), self.pool, ADMIN)
+            self.assertEqual(len(woken), 2)
+            woken.clear()
+            await self.pool.execute("UPDATE discovery_sources SET enabled = false WHERE id = $1", self.source)
+            await agentless_discovery.request_scan(self.source, self.pool, ADMIN)
+            self.assertEqual(woken, [], "a disabled source wakes nobody")
+            await agentless_discovery.update_source(self.source, agentless_discovery.SourceUpdate(enabled=True),
+                                                    self.pool, ADMIN)
+            self.assertEqual(len(woken), 2, "enabling wakes its nodes")
+            woken.clear()
+            created = await ad.create_agent_source(ad.AgentSourceCreate(
+                name="new", nodeIds=[self.b], baseDns=["DC=contoso,DC=test"], enabled=True), self.pool, ADMIN)
+            self.assertEqual(woken, [("WS-B", ad.WAKE_KIND)])
+            woken.clear()
+            ldaps = await self.pool.fetchval("""
+                INSERT INTO discovery_sources (name, mode, host, port, base_dns, enabled)
+                VALUES ('ldaps', 'ldap', 'dc1.contoso.test', 636, ARRAY['DC=contoso,DC=test'], true) RETURNING id""")
+            await agentless_discovery.request_scan(ldaps, self.pool, ADMIN)
+            self.assertEqual(woken, [], "an LDAPS source has no nodes to wake")
+            self.assertTrue(created["id"])
+        finally:
+            agent_wait.notify = original
+
     async def test_preview_goes_to_the_first_online_node_even_unassigned(self):
         await self.set_online(self.a, False)
         asked = await ad.request_preview(self.preview_body(), self.pool, ADMIN)

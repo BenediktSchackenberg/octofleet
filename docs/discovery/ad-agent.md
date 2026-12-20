@@ -32,9 +32,10 @@ optional mode for sites that can give the server a trusted CA (see
    within seconds; an agent that cannot be woken finds the request at its next policy poll (every minute on a
    discovery node, every 15 minutes on another node). A request that gets no answer within 2 minutes is dropped
    and the page says so.
-5. Enable the source, or use **Scan now**. The row shows the node that is scanning, then the last scan: full
-   or changes only, the number of computers, the domain controller and the node. Results appear under
-   **Fleet → Without agent**, source *AD*.
+5. Enable the source, or use **Scan now**. Saving, enabling, editing and **Scan now** wake the source's nodes, so
+   the scan starts within seconds (an agent that started less than 2 minutes ago waits until then). The row shows
+   the node that is scanning, then the last scan: full or changes only, the number of computers, the domain
+   controller and the node. Results appear under **Fleet → Without agent**, source *AD*.
 
 ## How a scan works
 

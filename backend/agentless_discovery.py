@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import agent_wait
 import discovery_classify
 import discovery_evidence
 import discovery_fingerprint
@@ -869,6 +870,8 @@ async def update_source(source_id: UUID, body: SourceUpdate,
                                                  else old[SOURCE_COLUMNS[key]]),
                               "new": audit_value(value)} for key, value in changes.items()},
             "fullScan": full_scan})
+    async with db.acquire() as conn:
+        await wake_agent_source(conn, source_id)
     return {"status": "updated", "fullScan": full_scan}
 
 
@@ -1089,6 +1092,8 @@ async def request_scan(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
         if not row:
             raise HTTPException(404, "Source not found")
         await log_audit(conn, user.id, "discovery_source.scan", "discovery_source", str(source_id))
+    async with db.acquire() as conn:
+        await wake_agent_source(conn, source_id)
     return {"status": "queued"}
 
 
@@ -1140,6 +1145,25 @@ async def save_ad_records(conn, source_id: UUID, records: list[dict]) -> int:
          WHERE r.fqdn IS NOT NULL AND n.ad_object_guid IS NULL AND lower(n.hostname) = lower(r.fqdn)
     """, [r["guid"] for r in records], [r["fqdn"] for r in records])
     return added
+
+
+# ad_agent_discovery.WAKE_KIND (that module imports this one)
+AD_AGENT_WAKE_KIND = "ad-discovery"
+
+
+async def wake_agent_source(conn, source_id: UUID) -> int:
+    """The nodes of an enabled agent-mode source ask for their policy now (Scan now, save, edit, enable) instead
+    of at their next poll, which is 15 minutes on a node that was no discovery node yet. Nothing for an LDAPS or a
+    disabled source. Call after the change is committed. Returns how many nodes were woken."""
+    rows = await conn.fetch("""
+        SELECT n.id::text AS id, n.node_id, n.hostname
+          FROM discovery_source_nodes sn JOIN nodes n ON n.id = sn.node_id
+          JOIN discovery_sources s ON s.id = sn.source_id
+         WHERE sn.source_id = $1 AND s.mode = 'agent' AND s.enabled
+    """, source_id)
+    for row in rows:
+        agent_wait.notify([row["id"], row["node_id"], row["hostname"]], AD_AGENT_WAKE_KIND)
+    return len(rows)
 
 
 async def scan_source(pool, source_id: UUID):

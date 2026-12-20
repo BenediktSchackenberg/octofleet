@@ -83,7 +83,7 @@ PREVIEW_TIME_LIMIT_SECONDS = 60
 PREVIEW_ROWS = 50
 # Results nobody read are deleted this long after the request expired.
 PREVIEW_GRACE_SECONDS = 60
-WAKE_KIND = "ad-discovery"
+WAKE_KIND = "ad-discovery"  # also agentless_discovery.AD_AGENT_WAKE_KIND
 
 
 async def ensure_schema(pool):
@@ -685,6 +685,8 @@ async def create_agent_source(body: AgentSourceCreate, db: asyncpg.Pool = Depend
         await log_audit(conn, user.id, "discovery_source.create", "discovery_source", str(source_id),
                         {"name": body.name, "mode": "agent", "nodes": [str(n) for n in body.nodeIds],
                          "enabled": body.enabled})
+    async with db.acquire() as conn:
+        await agentless_discovery.wake_agent_source(conn, source_id)
     return {"id": str(source_id)}
 
 
@@ -718,6 +720,8 @@ async def update_agent_source(source_id: UUID, body: AgentSourceUpdate, db: asyn
         details = body.model_dump(exclude_unset=True, mode="json")
         await log_audit(conn, user.id, "discovery_source.update", "discovery_source", str(source_id),
                         {**details, "mode": "agent"})
+    async with db.acquire() as conn:
+        await agentless_discovery.wake_agent_source(conn, source_id)
     return {"status": "updated"}
 
 
