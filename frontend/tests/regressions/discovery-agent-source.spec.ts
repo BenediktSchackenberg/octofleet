@@ -96,3 +96,140 @@ test('agent-mode AD source: server-side node search, no password fields, readabl
     searchScope: 'subtree', scheduleMinutes: 60, staleDays: 90, enabled: false,
   });
 });
+
+// Round 2: Preview without saving (a fake agent answer), the failover text on the row, and the delete confirmation
+// that says how many discovered entries go with the source (both modes).
+async function settingsPage(page: import('@playwright/test').Page, handle: (path: string, route: Route) => Promise<boolean>) {
+  await page.addInitScript((account) => {
+    localStorage.setItem('token', 'synthetic-token');
+    localStorage.setItem('user', JSON.stringify(account));
+    localStorage.setItem('locale', 'en');
+  }, user);
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (await handle(path, route)) return;
+    if (path.endsWith('/auth/me')) return json(route, user);
+    if (path.endsWith('/auth/permissions')) return json(route, { permissions: ['*'] });
+    if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [] });
+    if (path.endsWith('/discovery/sources')) return json(route, { sources: [agentSource, ldapSource] });
+    if (path.endsWith('/discovery/agent-nodes')) return json(route, { nodes: candidates, matched: 3 });
+    if (path.endsWith('/alerts') || path.endsWith('/alert-history')) return json(route, []);
+    if (path.endsWith('/groups')) return json(route, { groups: [] });
+    if (path.endsWith('/discovery/neighbor-groups')) return json(route, { groupIds: [] });
+    if (path.endsWith('/discovery/probes')) return json(route, { enabled: false, jobs: [] });
+    if (path.endsWith('/client-push/settings')) return json(route, { enabled: false });
+    return json(route, {});
+  });
+  await page.goto('/settings/discovery');
+}
+
+const status = (extra: object) => ({ sources: [{
+  id: 'a1', nodes: [{ id: 'n1', hostname: 'ws-a', position: 1, online: true }, { id: 'n2', hostname: 'ws-b', position: 2, online: true }],
+  scanningNode: null, cursorDc: 'dc1.contoso.test', cursorUsn: 41234, lastNode: 'ws-a', lastDc: 'dc1.contoso.test',
+  lastFull: true, lastObjects: 12, lastBatches: 1, lastDurationMs: 840, errorKind: null, errorCode: null, failover: null, ...extra,
+}] });
+
+test('agent-mode preview: runs on the first online node without saving, waiting text, count, DC and rows', async ({ page }) => {
+  const asked: unknown[] = [];
+  let reads = 0;
+  await settingsPage(page, async (path, route) => {
+    if (path.endsWith('/discovery/agent-sources/preview') && route.request().method() === 'POST') {
+      asked.push(route.request().postDataJSON());
+      await json(route, { id: 'p1', node: 'ws-a', pollSeconds: 60, expiresInSeconds: 120 }, 202);
+      return true;
+    }
+    if (path.endsWith('/discovery/agent-sources/preview/p1')) {
+      reads++;
+      await json(route, reads < 2 ? { status: 'waiting', node: 'ws-a', pollSeconds: 60 } : {
+        status: 'done', node: 'ws-a', count: 1234, countComplete: true, dc: 'dc1.contoso.test',
+        rows: [{ name: 'PC-00001', dnsHostName: 'pc-00001.contoso.test', operatingSystem: 'Windows 11 Enterprise',
+                 distinguishedName: 'CN=PC-00001,OU=Workstations,DC=contoso,DC=test' }],
+      });
+      return true;
+    }
+    if (path.endsWith('/discovery/agent-sources') && route.request().method() === 'GET') { await json(route, status({})); return true; }
+    return false;
+  });
+  const form = page.getByTestId('agent-source-form');
+  const start = form.getByTestId('agent-preview-start');
+  await expect(start).toBeDisabled();  // nodes and a base DN first
+  await form.getByTestId('agent-node-option').filter({ hasText: 'ws-a' }).click();
+  await form.getByLabel(/^Base DNs/).fill('OU=Workstations,DC=contoso,DC=test');
+  await form.getByLabel(/LDAP filter/).fill('(operatingSystem=Windows*)');
+  await start.click();
+  const answer = form.getByTestId('agent-preview-answer');
+  await expect(answer).toHaveText('Waiting for ws-a - it is woken now; without the long-poll it asks every 60 s');
+  await expect(start).toBeDisabled();  // one open preview at a time
+  await expect(answer).toContainText('Computers found: 1234', { timeout: 10_000 });
+  await expect(answer).toContainText('dc1.contoso.test answered, through ws-a');
+  await expect(answer.getByRole('row').filter({ hasText: 'PC-00001' })).toContainText('pc-00001.contoso.test');
+  await expect(answer).toContainText('The first 1 are shown.');
+  await expect(start).toBeEnabled();
+  expect(asked).toEqual([{ sourceId: null, nodeIds: ['n1'], baseDns: ['OU=Workstations,DC=contoso,DC=test'],
+                           searchScope: 'subtree', ldapFilter: '(operatingSystem=Windows*)' }]);
+});
+
+test('agent-mode preview: a refusal and an expired request say why', async ({ page }) => {
+  let posts = 0;
+  await settingsPage(page, async (path, route) => {
+    if (path.endsWith('/discovery/agent-sources/preview') && route.request().method() === 'POST') {
+      posts++;
+      if (posts === 1) await json(route, { detail: 'None of the chosen nodes is online (ws-b); a preview needs one that is' }, 409);
+      else await json(route, { id: 'p2', node: 'ws-b', pollSeconds: 900, expiresInSeconds: 120 }, 202);
+      return true;
+    }
+    if (path.endsWith('/discovery/agent-sources/preview/p2')) { await json(route, { status: 'expired', node: 'ws-b', running: false, seconds: 120 }); return true; }
+    if (path.endsWith('/discovery/agent-sources') && route.request().method() === 'GET') { await json(route, status({})); return true; }
+    return false;
+  });
+  const form = page.getByTestId('agent-source-form');
+  await form.getByTestId('agent-node-option').filter({ hasText: 'ws-b' }).click();
+  await form.getByLabel(/^Base DNs/).fill('OU=Workstations,DC=contoso,DC=test');
+  await form.getByTestId('agent-preview-start').click();
+  const answer = form.getByTestId('agent-preview-answer');
+  await expect(answer).toHaveText('Preview failed: None of the chosen nodes is online (ws-b); a preview needs one that is');
+  await form.getByTestId('agent-preview-start').click();
+  await expect(answer).toHaveText('ws-b did not answer within 120 s. Is its agent running and up to date?', { timeout: 10_000 });
+});
+
+test('failover on the row: running on the fallback, why the first node failed', async ({ page }) => {
+  await settingsPage(page, async (path, route) => {
+    if (path.endsWith('/discovery/agent-sources') && route.request().method() === 'GET') {
+      await json(route, status({ scanningNode: 'ws-b', failover: { node: 'ws-b', from: 'ws-a', since: '2026-12-20T08:00:00Z', retryAt: null,
+        reason: 'Kerberos authentication with the computer account failed: SEC_E_TIME_SKEW (0x80090324)' } }));
+      return true;
+    }
+    return false;
+  });
+  const row = page.getByTestId('agent-source-a1');
+  await expect(row.getByTestId('agent-failover')).toHaveText(
+    'Running on ws-b: ws-a failed - Kerberos authentication with the computer account failed: SEC_E_TIME_SKEW (0x80090324)');
+  await expect(row.getByText('Scanning on ws-b')).toHaveCount(0);
+});
+
+test('deleting a source says how many discovered entries go with it (agent and LDAPS)', async ({ page }) => {
+  const deleted: string[] = [];
+  await settingsPage(page, async (path, route) => {
+    if (path.endsWith('/delete-impact')) {
+      await json(route, path.includes('/a1/') ? { remove: 7, keep: 2 } : { remove: 0, keep: 5 });
+      return true;
+    }
+    if (route.request().method() === 'DELETE') { deleted.push(path); await json(route, { status: 'deleted', removed: 7, kept: 2 }); return true; }
+    if (path.endsWith('/discovery/agent-sources') && route.request().method() === 'GET') { await json(route, status({})); return true; }
+    return false;
+  });
+  await page.getByTestId('agent-source-a1').getByTestId('agent-source-delete').click();
+  const dialog = page.getByTestId('delete-source-dialog');
+  await expect(dialog.getByRole('heading')).toHaveText('Delete contoso.test?');
+  await expect(dialog).toContainText('Discovered entries removed (found only by this source): 7. Entries that stay '
+    + '(also found by another source or method, only the link to this source goes): 2.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(deleted).toEqual([]);
+  await page.getByTestId('agent-source-a1').getByTestId('agent-source-delete').click();
+  await page.getByTestId('delete-source-confirm').click();
+  await expect.poll(() => deleted).toEqual(['/api/v1/discovery/sources/a1']);
+  // the LDAPS source the same way
+  await page.getByText('ldaps.contoso.test').locator('xpath=ancestor::div[contains(@class,"justify-between")][1]').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByTestId('delete-source-dialog')).toContainText('Discovered entries removed (found only by this source): 0.');
+});

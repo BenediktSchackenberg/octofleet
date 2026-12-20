@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AgentPreview } from "@/components/discovery/agent-preview";
+import { DeleteSourceDialog } from "@/components/discovery/delete-source-dialog";
 
 /** An AD source as /discovery/sources lists it (the fields this block shows or edits) */
 export type DiscoverySource = {
@@ -20,6 +22,7 @@ type AgentStatus = {
   id: string; nodes: AgentNode[]; scanningNode: string | null; cursorDc: string | null;
   lastNode: string | null; lastDc: string | null; lastFull: boolean | null; lastObjects: number | null;
   lastBatches: number | null; lastDurationMs: number | null; errorKind: string | null; errorCode: string | null;
+  failover: { node: string | null; from: string | null; reason: string | null; since: string | null; retryAt: string | null } | null;
 };
 type Candidate = { id: string; nodeId: string; hostname: string; domain: string | null; online: boolean };
 type Picked = { id: string; hostname: string };
@@ -48,6 +51,7 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
   const [scheduleMinutes, setScheduleMinutes] = useState("60");
   const [staleDays, setStaleDays] = useState("90");
   const [enabled, setEnabled] = useState(false);
+  const [deleting, setDeleting] = useState<DiscoverySource | null>(null);
 
   // the agent mode's state per source (nodes, cursor, last scan), again whenever the page reloads the sources
   useEffect(() => {
@@ -82,7 +86,7 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
   };
   const save = async () => {
     const body = {
-      name, nodeIds: nodes.map(n => n.id), baseDns: baseDns.split(/\n+/).map(x => x.trim()).filter(Boolean),
+      name, nodeIds: nodes.map(n => n.id), baseDns: splitDns(baseDns),
       ldapFilter: ldapFilter || null, searchScope, scheduleMinutes: Number(scheduleMinutes),
       staleDays: Number(staleDays), enabled,
     };
@@ -96,6 +100,10 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
   const pick = (candidate: Candidate) => {
     if (nodes.length < 2 && !nodes.some(n => n.id === candidate.id))
       setNodes([...nodes, { id: candidate.id, hostname: candidate.hostname }]);
+  };
+  const splitDns = (text: string) => text.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  const previewQuery = {
+    sourceId: editing, nodeIds: nodes.map(n => n.id), baseDns: splitDns(baseDns), searchScope, ldapFilter: ldapFilter || null,
   };
   const kindText = (kind: string | null) =>
     kind && (ERROR_KINDS as readonly string[]).includes(kind) ? t(`discoveryAgent.error.${kind}`) : null;
@@ -133,7 +141,12 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
               </div>)}
             </TableCell>
             <TableCell className="align-top text-sm">
-              {info?.scanningNode ? <span>{t("discoveryAgent.scanningOn", { node: info.scanningNode })}</span>
+              {info?.failover && <div className="text-xs text-amber-600 dark:text-amber-400" data-testid="agent-failover">
+                {t(info.scanningNode === info.failover.node ? "discoveryAgent.runningFailover" : "discoveryAgent.failoverActive",
+                  { node: info.failover.node ?? "-", from: info.failover.from ?? "-", reason: info.failover.reason ?? "-" })}
+                {info.failover.retryAt && !info.scanningNode && ` · ${t("discoveryAgent.retryAt", { time: formatDateTime(info.failover.retryAt) })}`}
+              </div>}
+              {info?.scanningNode ? info.failover?.node === info.scanningNode ? null : <span>{t("discoveryAgent.scanningOn", { node: info.scanningNode })}</span>
                 : s.last_run_at ? <>
                   <div>{formatDateTime(s.last_run_at)}</div>
                   {info?.lastObjects != null && <div className="text-xs text-muted-foreground">
@@ -147,7 +160,7 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
                 <Button size="sm" variant="outline" onClick={() => edit(s)}>{t("discoveryAgent.edit")}</Button>
                 <Button size="sm" variant="outline" onClick={() => void act(apiClient.patch(`/discovery/sources/${s.id}`, { enabled: !s.enabled }))}>{s.enabled ? t("discovery.disable") : t("discovery.enable")}</Button>
                 <Button size="sm" variant="outline" onClick={() => void act(apiClient.post(`/discovery/sources/${s.id}/scan`, {}))}>{t("discovery.scan")}</Button>
-                <Button size="sm" variant="outline" className="text-red-600 dark:text-red-400" onClick={() => void act(apiClient.delete(`/discovery/sources/${s.id}`))}>{t("discovery.delete")}</Button>
+                <Button size="sm" variant="outline" className="text-red-600 dark:text-red-400" onClick={() => setDeleting(s)} data-testid="agent-source-delete">{t("discovery.delete")}</Button>
               </div>
             </TableCell>
           </TableRow>;
@@ -202,11 +215,13 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
           </FormField>
         </div>
       </div>
+      <AgentPreview query={previewQuery} disabled={nodes.length === 0 || !baseDns.trim()} />
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{t("discovery.enabled")}</label>
       <div className="flex gap-2">
         <Button disabled={!name || nodes.length === 0 || !baseDns.trim()} onClick={() => void save()} data-testid="agent-source-save">{editing ? t("discoveryAgent.save") : t("discovery.addSource")}</Button>
         {editing && <Button variant="outline" onClick={reset}>{t("discoveryAgent.cancel")}</Button>}
       </div>
     </div>
+    {deleting && <DeleteSourceDialog key={deleting.id} source={deleting} onClose={() => setDeleting(null)} onDeleted={onChange} />}
   </div>;
 }
