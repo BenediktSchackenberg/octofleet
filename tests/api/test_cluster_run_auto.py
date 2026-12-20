@@ -330,7 +330,9 @@ def test_alerts_on_waiting_and_on_stop(cluster):
             mine = [h for h in rows if (json.loads(h["event_data"]) if isinstance(h["event_data"], str) else h["event_data"]).get("run_id") == run_id]
             return mine if len(mine) >= 2 else None
         rows = wait_for(sent, 20)
-        data = {h["event_type"]: (json.loads(h["event_data"]) if isinstance(h["event_data"], str) else h["event_data"]) for h in rows}
+        # C9-9: event_data is the object (the bell reads its message and node), never JSON text
+        assert all(isinstance(h["event_data"], dict) for h in rows), [type(h["event_data"]) for h in rows]
+        data = {h["event_type"]: h["event_data"] for h in rows}
         assert data["cluster_run_waiting_for_confirmation"]["step"] == "drain" and data["cluster_run_waiting_for_confirmation"]["node"] == first
         assert data["cluster_run_stopped"]["state"] == "stopped" and "alert test" in data["cluster_run_stopped"]["message"]
     finally:
