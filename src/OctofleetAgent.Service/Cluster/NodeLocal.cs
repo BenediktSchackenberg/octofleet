@@ -94,9 +94,11 @@ public sealed class PowerShellPolicy
     }
 
     public Tx ReasonText() => Tx.From(Reason, ReasonT);
-    /// <summary>The values read: __PSLockdownPolicy, AppLocker script EnforcementMode, WDAC user-mode enforcement</summary>
-    public string? LockdownPolicy { get; set; }
-    public int? AppLockerScriptMode { get; set; }
+    /// <summary>The values read (Q5, round 10 - documented values only): the language mode the run's PowerShell gets
+    /// ($ExecutionContext.SessionState.LanguageMode, Codes/PsLanguageMode.cs), AppLocker's Script EnforcementMode from
+    /// Get-AppLockerPolicy -Effective -Xml, WDAC user-mode enforcement (Win32_DeviceGuard)</summary>
+    public string? LanguageMode { get; set; }
+    public string? AppLockerScript { get; set; }
     public int? UserModeCodeIntegrity { get; set; }
 }
 
@@ -110,10 +112,11 @@ public sealed record NodeLocalInput
     public WmiRows? Balancer { get; init; }
     public bool PolicyRead { get; init; }
     public string? PolicyError { get; init; }
-    /// <summary>The system environment variable __PSLockdownPolicy (absent: null)</summary>
-    public string? LockdownPolicy { get; init; }
-    /// <summary>HKLM\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Script EnforcementMode (absent: null; 1 enforce, 0 audit)</summary>
-    public int? AppLockerScriptMode { get; init; }
+    /// <summary>Q5: $ExecutionContext.SessionState.LanguageMode as a PowerShell started like the run's commands printed it
+    /// (a PSLanguageMode member's name); null: not read (PolicyError says why)</summary>
+    public string? LanguageMode { get; init; }
+    /// <summary>Q5: Get-AppLockerPolicy -Effective -Xml as printed; null: not read (PolicyError says why)</summary>
+    public string? AppLockerXml { get; init; }
     /// <summary>Win32_DeviceGuard.UsermodeCodeIntegrityPolicyEnforcementStatus (0 off, 1 audit, 2 enforced); null: not read</summary>
     public int? UserModeCodeIntegrity { get; init; }
     public DateTimeOffset ReadAt { get; init; }
@@ -422,33 +425,90 @@ public static class NodeLocal
         _ => string.Create(CultureInfo.InvariantCulture, $"unknown ({action})"),
     };
 
-    /// <summary>Full language mode or not, from three values (never from a text PowerShell prints)</summary>
+    /// <summary>Full language mode or not, from documented values only (Q5, round 10; never from a text PowerShell prints
+    /// in its own language, never from undocumented registry numbers): the language mode the run's PowerShell gets
+    /// (PSLanguageMode, by its member name), AppLocker's Script rule collection (EnforcementModeType), WDAC's user-mode
+    /// enforcement. Locked when the language mode is not FullLanguage, AppLocker enforces script rules, or WDAC
+    /// enforces; unknown (null - the run refuses) when a value was not read or is not a documented one.</summary>
     public static PowerShellPolicy Policy(NodeLocalInput input)
     {
-        var p = new PowerShellPolicy
-        {
-            LockdownPolicy = input.LockdownPolicy, AppLockerScriptMode = input.AppLockerScriptMode,
-            UserModeCodeIntegrity = input.UserModeCodeIntegrity,
-        };
-        if (!input.PolicyRead)
+        var p = new PowerShellPolicy { LanguageMode = input.LanguageMode?.Trim(), UserModeCodeIntegrity = input.UserModeCodeIntegrity };
+        if (!input.PolicyRead || input.LanguageMode == null || input.AppLockerXml == null)
         {
             p.Locked = null;
             p.SetReason(Tx.Of("local.ps.not_read", "not read: {error}", ("error", input.PolicyError ?? "-")));
             return p;
         }
         var reasons = new List<Tx>();
-        // __PSLockdownPolicy: PowerShell's system lockdown switch; 8 is the documented "no lockdown" value
-        if (!string.IsNullOrWhiteSpace(input.LockdownPolicy) && input.LockdownPolicy.Trim() != "8")
-            reasons.Add(Tx.Of("local.ps.lockdown", "__PSLockdownPolicy is {value} (constrained language mode)", ("value", input.LockdownPolicy.Trim())));
-        if (input.AppLockerScriptMode == 1)
-            reasons.Add(Tx.Of("local.ps.applocker", "AppLocker script rules are enforced (PowerShell runs commands in constrained language mode)"));
+        var unknown = new List<Tx>();
+        var mode = PsLanguageMode.Parse(input.LanguageMode);
+        if (mode == null)
+            unknown.Add(Tx.Of("local.ps.mode_unknown", "language mode not known: {value}", ("value", Cut(input.LanguageMode.Trim(), 120))));
+        else if (mode != PsLanguageMode.FullLanguage)
+            reasons.Add(Tx.Of("local.ps.mode", "PowerShell runs in {mode}", ("mode", PsLanguageMode.Names[mode.Value])));
+        try
+        {
+            p.AppLockerScript = AppLockerPolicy.ScriptEnforcementMode(input.AppLockerXml);
+            if (p.AppLockerScript == AppLockerPolicy.Enabled)
+                reasons.Add(Tx.Of("local.ps.applocker", "AppLocker script rules are enforced (PowerShell runs commands in constrained language mode)"));
+            else if (!AppLockerPolicy.EnforcementModes.Contains(p.AppLockerScript))
+                unknown.Add(Tx.Of("local.ps.applocker_unknown", "AppLocker Script EnforcementMode not known: {value}", ("value", Cut(p.AppLockerScript, 60))));
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or FormatException)
+        {
+            unknown.Add(Tx.Of("local.ps.applocker_unreadable", "AppLocker policy not readable: {error}", ("error", Cut(ex.Message, 200))));
+        }
         if (input.UserModeCodeIntegrity == 2)
             reasons.Add(Tx.Of("local.ps.wdac", "Windows Defender Application Control enforces user-mode code integrity (constrained language mode)"));
-        p.Locked = reasons.Count > 0;
-        p.SetReason(reasons.Count > 0 ? Tx.Join("; ", reasons)
-            : Tx.Of("local.ps.full", "full language mode: no lockdown policy, no enforced AppLocker script rules, no enforced WDAC user-mode policy"));
+        p.Locked = reasons.Count > 0 ? true : unknown.Count > 0 ? null : false;
+        p.SetReason(reasons.Count + unknown.Count > 0 ? Tx.Join("; ", reasons.Concat(unknown).ToList())
+            : Tx.Of("local.ps.full", "full language mode: PowerShell runs in FullLanguage, no enforced AppLocker script rules, no enforced WDAC user-mode policy"));
         return p;
     }
+
+    /// <summary>Q5: the policy read's output (PolicyReadScript) split into the language mode and the AppLocker XML; the
+    /// marker lines are the agent's own, the values PowerShell's. Missing: null with the reason.</summary>
+    public static (string? Mode, string? Xml, string? Error) ParsePolicyRead(string? stdout, string? stderr, int exitCode)
+    {
+        var text = (stdout ?? "").Replace("\r\n", "\n");
+        var modeAt = text.IndexOf(PolicyModeMarker, StringComparison.Ordinal);
+        var xmlAt = text.IndexOf(PolicyXmlMarker, StringComparison.Ordinal);
+        var errAt = text.IndexOf(PolicyAppLockerErrorMarker, StringComparison.Ordinal);
+        string? mode = null, xml = null, error = null;
+        if (modeAt >= 0)
+        {
+            var end = text.IndexOf('\n', modeAt);
+            mode = text[(modeAt + PolicyModeMarker.Length)..(end < 0 ? text.Length : end)].Trim();
+            if (mode.Length == 0) mode = null;
+        }
+        if (errAt >= 0)
+            error = "Get-AppLockerPolicy: " + Cut(text[(errAt + PolicyAppLockerErrorMarker.Length)..].Trim(), 300);
+        else if (xmlAt >= 0)
+        {
+            xml = text[(xmlAt + PolicyXmlMarker.Length)..].Trim();
+            if (xml.Length == 0) xml = null;
+        }
+        if (mode == null)
+            error = $"language mode not read (exit {exitCode}){(string.IsNullOrWhiteSpace(stderr) ? "" : ": " + Cut(stderr.Trim(), 300))}"
+                + (error != null ? "; " + error : "");
+        else if (xml == null && error == null)
+            error = $"AppLocker policy not read (exit {exitCode}){(string.IsNullOrWhiteSpace(stderr) ? "" : ": " + Cut(stderr.Trim(), 300))}";
+        return (mode, xml, error);
+    }
+
+    public const string PolicyModeMarker = "OCTOFLEET-LANGUAGEMODE=", PolicyXmlMarker = "OCTOFLEET-APPLOCKER-XML=",
+        PolicyAppLockerErrorMarker = "OCTOFLEET-APPLOCKER-ERROR=";
+
+    /// <summary>Q5: the read-only script the agent runs in a PowerShell started like the run's commands (no profile, not
+    /// interactive): the session's language mode (about_Language_Modes), then the effective AppLocker policy as XML.
+    /// Only reads; runs in ConstrainedLanguage too (string output, one cmdlet).</summary>
+    public const string PolicyReadScript =
+        "$ProgressPreference = 'SilentlyContinue'; " +
+        "'" + PolicyModeMarker + "' + $ExecutionContext.SessionState.LanguageMode; " +
+        "try { $x = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop; '" + PolicyXmlMarker + "'; $x } " +
+        "catch { '" + PolicyAppLockerErrorMarker + "' + $_.Exception.Message }";
+
+    private static string Cut(string text, int max) => text.Length <= max ? text : text[..max] + "...";
 
     private static object? Value(IReadOnlyDictionary<string, object?>? row, string name) =>
         row != null && row.TryGetValue(name, out var v) ? v : null;

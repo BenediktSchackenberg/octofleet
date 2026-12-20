@@ -238,7 +238,7 @@ public static class ClusterRunPlanner
         var local = s.Local;
         var policy = local?.Policy;
         checks.Add(RunCheck.Of("powershell_language", Tx.Of("check.powershell_language.label", "PowerShell runs the run's commands in full language mode"),
-            Tx.Of("check.powershell_language.reads", "registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement"),
+            Tx.Of("check.powershell_language.reads", "$ExecutionContext.SessionState.LanguageMode in the run's PowerShell, Get-AppLockerPolicy -Effective -Xml (Script EnforcementMode), Win32_DeviceGuard user-mode enforcement"),
             policy == null ? NotRead : policy.ReasonText(),
             Tx.Of("check.powershell_language.expected", "no lockdown (constrained language mode refuses the run)"), policy?.Locked == false));
         var vms = local?.Vms;

@@ -71,6 +71,11 @@ public static class CodeTableChecks
     const string VmEnabledState = "0 Unknown, 1 Other, 2 Enabled, 3 Disabled, 4 Shutting Down, 5 Not Applicable, 6 Enabled but Offline, " +
         "7 In Test, 8 Deferred, 9 Quiesce, 10 Starting, 32768 Paused, 32769 Suspended";
     const string CsvBackupState = "0 None, 1 In Progress";
+    // Q5: https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.pslanguagemode (members and values)
+    const string LanguageModes = "0 FullLanguage, 1 RestrictedLanguage, 2 NoLanguage, 3 ConstrainedLanguage";
+    // Q5: https://learn.microsoft.com/en-us/windows/client-management/mdm/applocker-csp, the policy schema's
+    // EnforcementModeType: <xs:enumeration value="NotConfigured" /> <xs:enumeration value="Enabled" /> <xs:enumeration value="AuditOnly" />
+    static readonly string[] EnforcementModeType = { "NotConfigured", "Enabled", "AuditOnly" };
 
     public static void Run(Action<bool, string> assert)
     {
@@ -114,6 +119,15 @@ public static class CodeTableChecks
                && NodeLocal.VmStates[10] == "Starting" && !NodeLocal.VmStates.ContainsKey(32776) && !NodeLocal.VmStates.ContainsKey(32770),
                "VM state names: Hyper-V Manager's words for 2/3/32769, the doc's for the rest, none for an undocumented state");
         Same(assert, "MSCluster_ClusterSharedVolume.BackupState", CsvBackupState, MsClusterSharedVolume.BackupState.Names, ignoreCase: true);
+        Same(assert, "PSLanguageMode", LanguageModes, PsLanguageMode.Names);
+        var modes = Parse(LanguageModes);
+        Pin(assert, "PSLanguageMode FullLanguage", modes, "FullLanguage", PsLanguageMode.FullLanguage);
+        Pin(assert, "PSLanguageMode ConstrainedLanguage", modes, "ConstrainedLanguage", PsLanguageMode.ConstrainedLanguage);
+        assert(modes.All(kv => PsLanguageMode.Parse(kv.Value) == kv.Key) && PsLanguageMode.Parse("fulllanguage") == null && PsLanguageMode.Parse("Full") == null,
+               "PSLanguageMode: every member's printed name parses to its value, nothing else does");
+        assert(AppLockerPolicy.EnforcementModes.OrderBy(m => m, StringComparer.Ordinal).SequenceEqual(EnforcementModeType.OrderBy(m => m, StringComparer.Ordinal))
+               && AppLockerPolicy.Enabled == "Enabled" && AppLockerPolicy.AuditOnly == "AuditOnly" && AppLockerPolicy.NotConfigured == "NotConfigured",
+               "AppLocker EnforcementModeType: exactly the schema's three values");
         // group types: our display names are our own words - the numbers are the vendor's
         var types = Parse(GroupType);
         assert(types.Keys.OrderBy(k => k).SequenceEqual(MsClusterResourceGroup.GroupType.Names.Keys.OrderBy(k => k)),

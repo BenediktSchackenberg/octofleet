@@ -209,16 +209,57 @@ var withCsv = ClusterRunPlanner.Evaluate(S2d(s => s with { Csvs = SnapshotPart<C
     new ClusterCsvItem("C:\\ClusterStorage\\Volume2", "Volume2", 0, "No faults", 0, "S2N1", 2, "Online", "Cluster Virtual Disk (Volume2)")) }), Req("S2N2"), "S2N2");
 Assert(Step(withCsv, RunSteps.Drain).Action.EndsWith("; CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between S2N1 and S2N3")
     && Check(withCsv, RunSteps.Drain, "csv_owner").Value == "Cluster Virtual Disk (Volume1)", "C9: the CSV the node owns moves with the drain - shown in the plan");
-var locked = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = new NodeLocalReport { TotalMb = 1, FreeMb = 1, Vms = new(),
-    Policy = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, LockdownPolicy = "4" }) } }), Req("S2N2"), "S2N2");
-Assert(Stops(locked, "powershell_language") && Check(locked, RunSteps.Precheck, "powershell_language").Value.Contains("__PSLockdownPolicy is 4"),
-    "C11: constrained language mode - the run refuses with the reason");
-var applocker = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, AppLockerScriptMode = 1 });
-var wdac = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, UserModeCodeIntegrity = 2, LockdownPolicy = "8" });
-var open = NodeLocal.Policy(new NodeLocalInput { PolicyRead = true, LockdownPolicy = "8", AppLockerScriptMode = 0, UserModeCodeIntegrity = 1 });
+// Q5 (round 10): documented values only - the language mode the run's PowerShell gets and AppLocker's effective policy
+// XML; fixtures of both outputs as the read script prints them (NodeLocal.PolicyReadScript)
+const string NoAppLocker = "<AppLockerPolicy Version=\"1\" />";
+string PolicyOut(string mode, string xml) => $"{NodeLocal.PolicyModeMarker}{mode}\r\n{NodeLocal.PolicyXmlMarker}\r\n{xml}\r\n";
+string AppLockerXml(string scriptMode) => "<AppLockerPolicy Version=\"1\"><RuleCollection Type=\"Exe\" EnforcementMode=\"Enabled\"><FilePathRule Id=\"a\" Name=\"x\" " +
+    "Description=\"\" UserOrGroupSid=\"S-1-1-0\" Action=\"Allow\"><Conditions><FilePathCondition Path=\"%WINDIR%\\*\" /></Conditions></FilePathRule></RuleCollection>" +
+    $"<RuleCollection Type=\"Script\" EnforcementMode=\"{scriptMode}\"><FilePathRule Id=\"b\" Name=\"y\" Description=\"\" UserOrGroupSid=\"S-1-1-0\" Action=\"Allow\">" +
+    "<Conditions><FilePathCondition Path=\"%PROGRAMFILES%\\*\" /></Conditions></FilePathRule></RuleCollection></AppLockerPolicy>";
+PowerShellPolicy PolicyFrom(string stdout, string stderr = "", int exit = 0, int? wdac = null)
+{
+    var (mode, xml, error) = NodeLocal.ParsePolicyRead(stdout, stderr, exit);
+    return NodeLocal.Policy(new NodeLocalInput { PolicyRead = mode != null && xml != null, LanguageMode = mode, AppLockerXml = xml, PolicyError = error, UserModeCodeIntegrity = wdac });
+}
+var fullPs = PolicyFrom(PolicyOut("FullLanguage", NoAppLocker));
+Assert(fullPs is { Locked: false, LanguageMode: "FullLanguage", AppLockerScript: "NotConfigured" }
+    && fullPs.Reason == "full language mode: PowerShell runs in FullLanguage, no enforced AppLocker script rules, no enforced WDAC user-mode policy",
+    $"Q5: FullLanguage and no AppLocker policy: not locked ({fullPs.Reason})");
+var clm = PolicyFrom(PolicyOut("ConstrainedLanguage", AppLockerXml("Enabled")));
+var locked = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = new NodeLocalReport { TotalMb = 1, FreeMb = 1, Vms = new(), Policy = clm } }), Req("S2N2"), "S2N2");
+Assert(clm.Locked == true && Stops(locked, "powershell_language")
+    && Check(locked, RunSteps.Precheck, "powershell_language").Value == "PowerShell runs in ConstrainedLanguage; AppLocker script rules are enforced (PowerShell runs commands in constrained language mode)",
+    $"Q5: ConstrainedLanguage through AppLocker Script Enabled - the run refuses with both reasons ({clm.Reason})");
+var audit = PolicyFrom(PolicyOut("FullLanguage", AppLockerXml("AuditOnly")));
+var notConfigured = PolicyFrom(PolicyOut("FullLanguage", AppLockerXml("NotConfigured")));
+var enforcedButFull = PolicyFrom(PolicyOut("FullLanguage", AppLockerXml("Enabled")));
+var wdac = PolicyFrom(PolicyOut("ConstrainedLanguage", NoAppLocker), wdac: 2);
+var wdacAudit = PolicyFrom(PolicyOut("FullLanguage", NoAppLocker), wdac: 1);
+Assert(audit.Locked == false && notConfigured.Locked == false && wdacAudit.Locked == false,
+    "Q5: AppLocker Script AuditOnly / NotConfigured and WDAC audit (1) do not lock");
+Assert(enforcedButFull.Locked == true && wdac is { Locked: true } && wdac.Reason.Contains("PowerShell runs in ConstrainedLanguage") && wdac.Reason.Contains("Windows Defender Application Control"),
+    "Q5: AppLocker Script Enabled locks even if this read saw FullLanguage; WDAC enforced (2) locks");
+foreach (var (what, policy) in new (string, PowerShellPolicy)[]
+{
+    ("an undocumented language mode", PolicyFrom(PolicyOut("FullLanguag3", NoAppLocker))),
+    ("an undocumented EnforcementMode", PolicyFrom(PolicyOut("FullLanguage", AppLockerXml("Enforce")))),
+    ("a Script collection without EnforcementMode", PolicyFrom(PolicyOut("FullLanguage", "<AppLockerPolicy Version=\"1\"><RuleCollection Type=\"Script\" /></AppLockerPolicy>"))),
+    ("XML that does not parse", PolicyFrom(PolicyOut("FullLanguage", "<AppLockerPolicy"))),
+    ("another XML", PolicyFrom(PolicyOut("FullLanguage", "<Other />"))),
+    ("Get-AppLockerPolicy failed", PolicyFrom($"{NodeLocal.PolicyModeMarker}FullLanguage\r\n{NodeLocal.PolicyAppLockerErrorMarker}The AppLocker policy could not be read\r\n")),
+    ("no language mode (RestrictedLanguage/NoLanguage: the read fails)", PolicyFrom("", "The term '$ExecutionContext' is not allowed in restricted language mode", 1)),
+    ("nothing printed", PolicyFrom("", "", -1)),
+})
+    Assert(policy.Locked == null, $"Q5: {what}: unknown - the run refuses ({policy.Reason})");
+Assert(PolicyFrom("", "boom", 1).Reason == "not read: language mode not read (exit 1): boom", "Q5: not read says why");
 var notRead = NodeLocal.Policy(new NodeLocalInput { PolicyRead = false, PolicyError = "access denied" });
-Assert(applocker.Locked == true && wdac.Locked == true && open.Locked == false && notRead.Locked == null,
-    "C11: AppLocker script rules enforced and WDAC user-mode enforced lock it; audit modes and 8 do not; not read is unknown");
+Assert(notRead.Locked == null, "C11: not read is unknown");
+Assert(NodeLocal.PolicyReadScript.Contains("$ExecutionContext.SessionState.LanguageMode") && NodeLocal.PolicyReadScript.Contains("Get-AppLockerPolicy -Effective -Xml")
+    && !NodeLocal.PolicyReadScript.Contains("PSLockdownPolicy") && !NodeLocal.PolicyReadScript.Contains("SrpV2"),
+    "Q5: the read script reads the language mode and the effective AppLocker XML - no __PSLockdownPolicy, no SrpV2 registry");
+foreach (var verb in new[] { "Set-", "New-", "Remove-", "Invoke-", "Start-", "Stop-", "Enable-", "Disable-" })
+    Assert(!NodeLocal.PolicyReadScript.Contains(verb, StringComparison.OrdinalIgnoreCase), $"Q5: the policy read changes nothing ({verb})");
 var noLocal = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = null }), Req("S2N2"), "S2N2");
 Assert(Stops(noLocal, "powershell_language") && Check(noLocal, RunSteps.Precheck, "node_memory").Ok == false, "node values not read: stop (unknown is never fine)");
 var vmUnknown = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = Local(Vm("VM1", 8192) with { NeededMb = null }) }), Req("S2N2"), "S2N2");
@@ -275,7 +316,7 @@ var nodeLocal = NodeLocal.Build(new NodeLocalInput
                                 R(("InstanceID", "Microsoft:99999999-aaaa-4bbb-8ccc-000000000009\\x"), ("VirtualQuantity", 65536UL)),
                                 R(("InstanceID", $"Microsoft:{G3}\\4764334d-e001-4176-82ee-5594ec9b530e"), ("VirtualQuantity", 8192UL), ("DynamicMemoryEnabled", false))),
     Balancer = WmiRows.Of(R(("Name", "VMDYN"), ("PhysicalMemory", 12288UL))),
-    PolicyRead = true, LockdownPolicy = null,
+    PolicyRead = true, LanguageMode = "FullLanguage", AppLockerXml = NoAppLocker,
 });
 Assert(nodeLocal is { TotalMb: 262144, FreeMb: 131072 } && nodeLocal.Vms!.Select(v => v.Name).SequenceEqual(new[] { "VMDYN", "VMOFF", "VMSTATIC" }),
     "node values: memory in MB; the host's own Msvm_ComputerSystem (not a GUID) is no VM");
@@ -397,6 +438,15 @@ Assert(natives.SequenceEqual(new[] { "GetCurrentThread", "GetThreadTimes" })
     && System.Text.RegularExpressions.Regex.Matches(threadCpu, "DllImport").Count == 2
     && forbiddenApis.Where(a => a is not ("DllImport" or "LibraryImport")).All(a => !threadCpu.Contains(a, StringComparison.Ordinal)),
     $"C5-4: ThreadCpu.cs imports GetCurrentThread and GetThreadTimes only ({string.Join(", ", natives)})");
+// Q5: the read's one process - ReadOnlyCalls.cs starts powershell.exe with the constant read script only (scanned above
+// for changing verbs); no other changing API there
+var readOnlyCalls = File.ReadAllText(Path.Combine(root, "src/OctofleetAgent.Service/Cluster/ReadOnlyCalls.cs"));
+Assert(System.Text.RegularExpressions.Regex.Matches(readOnlyCalls, "ProcessStartInfo").Count == 1
+    && System.Text.RegularExpressions.Regex.Matches(readOnlyCalls, "ProcessRunner.Run\\(").Count == 1
+    && readOnlyCalls.Contains("FileName = \"powershell.exe\"") && readOnlyCalls.Contains("\"-Command\", NodeLocal.PolicyReadScript }")
+    && forbiddenApis.Where(a => a is not ("ProcessStartInfo" or "InvokeMethod")).All(a => !readOnlyCalls.Contains(a, StringComparison.Ordinal))
+    && !readOnlyCalls.Contains("InvokeMethod", StringComparison.Ordinal),
+    "Q5: ReadOnlyCalls.cs starts one powershell.exe with the constant policy read script, nothing else");
 foreach (var file in sources)
 {
     var text = File.ReadAllText(Path.Combine(root, "src/OctofleetAgent.Service", file));

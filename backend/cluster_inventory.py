@@ -57,7 +57,7 @@ VM = {"name": S, "id": S, "state": I, "stateName": S, "running": B, "startupMb":
       "assignedMb": N, "neededMb": N, "estimated": B, "stopAction": I, "stopActionName": S}
 MAX_VMS = 1000
 LOCAL = {"readAt": S, "totalMb": N, "freeMb": N, "memoryError": S, "vms": [VM], "vmsError": S,
-         "policy": {"locked": B, "reason": S, "lockdownPolicy": S, "appLockerScriptMode": I, "userModeCodeIntegrity": I},
+         "policy": {"locked": B, "reason": S, "languageMode": S, "appLockerScript": S, "userModeCodeIntegrity": I},
          # cluster runs, round 3: Hyper-V, Windows' build, a pending restart, Windows Update's source and policy, Exchange
          # (a DAG member), the cluster's administrative access point
          "hyperV": B, "build": S, "buildNumber": I, "ubr": I, "restartPending": B, "restartReasons": [S], "updateSource": S,

@@ -7,7 +7,7 @@ namespace OctofleetAgent.Service.Cluster;
 /// <summary>
 /// Reads the failover cluster's inventory (ClusterInventory) - read-only: WMI queries only (SELECT on root/MSCluster and
 /// root/Microsoft/Windows/Storage, plus the storage classes' definitions for their status names), one registry value; no
-/// PowerShell process, no method call. Runs only on a cluster member, with the system inventory (no timer of its own).
+/// PowerShell process, no method call. (ReadLocal, a run's own read of this node, adds one read-only PowerShell: Q5.) Runs only on a cluster member, with the system inventory (no timer of its own).
 ///
 /// Every query has its own time limit (<see cref="QueryTimeout"/>): a query that fails or does not answer in time makes its
 /// part unknown with the reason; the others are still read. The storage queries run only when S2D is enabled.
@@ -18,6 +18,9 @@ public static class ClusterInventoryProbe
 
     /// <summary>Per query; WMI's own timeout is the same, the outer wait catches a provider that never answers</summary>
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>Q5: the PowerShell that reads the language mode and the AppLocker policy (the node's own values, a run's read)</summary>
+    public static readonly TimeSpan PolicyReadTimeout = TimeSpan.FromSeconds(30);
     /// <summary>For all queries together: the system inventory it goes with has a 3 minute limit (InventoryCollector), so
     /// the queries after this are not made and their parts are unknown ("not read: time budget used up")</summary>
     public static readonly TimeSpan Budget = TimeSpan.FromSeconds(90);
@@ -132,7 +135,8 @@ public static class ClusterInventoryProbe
     }
 
     /// <summary>What only this node can tell (NodeLocal): its memory, its Hyper-V VMs with their memory, the PowerShell
-    /// lockdown values - WMI SELECTs and registry values only, each query with its time limit; never throws</summary>
+    /// lockdown values - WMI SELECTs, registry values and one read-only PowerShell (the language mode and AppLocker policy,
+    /// Q5), each with its time limit; never throws</summary>
     public static NodeLocalReport? ReadLocal()
     {
         if (!OperatingSystem.IsWindows())
@@ -173,25 +177,26 @@ public static class ClusterInventoryProbe
             input = input with { RegistryError = $"{ex.GetType().Name}: {ex.Message}" };
         }
         input = ReadWuaSetting(input);
+        // Q5 (round 10): documented values only - the language mode the run's PowerShell gets and AppLocker's effective
+        // policy as XML, read by one PowerShell started like the run's commands (NodeLocal.PolicyReadScript, read-only);
+        // WDAC from Win32_DeviceGuard. No __PSLockdownPolicy, no SrpV2 registry number (neither is documented).
+        var guard = QueryOnce(new ManagementScope(@"\\.\root\Microsoft\Windows\DeviceGuard", new ConnectionOptions { Timeout = QueryTimeout }),
+            "SELECT UsermodeCodeIntegrityPolicyEnforcementStatus FROM Win32_DeviceGuard", QueryTimeout,
+            new[] { "UsermodeCodeIntegrityPolicyEnforcementStatus" });
+        var guardValue = guard.Ok ? guard.Rows!.FirstOrDefault()?.GetValueOrDefault("UsermodeCodeIntegrityPolicyEnforcementStatus") : null;
         try
         {
-            using var env = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
-            using var applocker = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2\Script");
-            var guard = QueryOnce(new ManagementScope(@"\\.\root\Microsoft\Windows\DeviceGuard", new ConnectionOptions { Timeout = QueryTimeout }),
-                "SELECT UsermodeCodeIntegrityPolicyEnforcementStatus FROM Win32_DeviceGuard", QueryTimeout,
-                new[] { "UsermodeCodeIntegrityPolicyEnforcementStatus" });
-            var guardValue = guard.Ok ? guard.Rows!.FirstOrDefault()?.GetValueOrDefault("UsermodeCodeIntegrityPolicyEnforcementStatus") : null;
-            input = input with
-            {
-                PolicyRead = true,
-                LockdownPolicy = Convert.ToString(env?.GetValue("__PSLockdownPolicy"), System.Globalization.CultureInfo.InvariantCulture),
-                AppLockerScriptMode = applocker?.GetValue("EnforcementMode") is int mode ? mode : null,
-                // Device Guard not available on this edition: no WDAC enforcement to report
-                UserModeCodeIntegrity = guardValue == null ? null : Convert.ToInt32(guardValue, System.Globalization.CultureInfo.InvariantCulture),
-            };
+            // Device Guard not available on this edition: no WDAC enforcement to report
+            input = input with { UserModeCodeIntegrity = guardValue == null ? null : Convert.ToInt32(guardValue, System.Globalization.CultureInfo.InvariantCulture) };
         }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException
-                                   or FormatException or InvalidCastException or OverflowException)
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { }
+        try
+        {
+            var run = ReadOnlyCalls.PowerShellPolicy(PolicyReadTimeout);
+            var (mode, xml, error) = run == null ? (null, null, "PowerShell did not start") : NodeLocal.ParsePolicyRead(run.Stdout, run.Stderr, run.ExitCode);
+            input = input with { PolicyRead = mode != null && xml != null, LanguageMode = mode, AppLockerXml = xml, PolicyError = error };
+        }
+        catch (Exception ex) when (ex is TimeoutException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             input = input with { PolicyRead = false, PolicyError = $"{ex.GetType().Name}: {ex.Message}" };
         }
