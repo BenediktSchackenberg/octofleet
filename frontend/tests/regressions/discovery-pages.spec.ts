@@ -99,9 +99,15 @@ async function mockApi(page: import('@playwright/test').Page) {
     if (path.endsWith('/discovery/rules')) return json(route, ruleList);
     if (path.endsWith('/discovery/ignore-rules')) return json(route, { rules: [ignoreRule] });
     if (path.endsWith('/groups')) return json(route, { groups: [] });
+    // the block on Client push reads the whole payload (backend agent_presence._settings): {} crashed the page
+    if (path.endsWith('/discovery/agent-presence')) return json(route, presenceSettings());
     return json(route, {});
   });
 }
+
+/** GET /discovery/agent-presence as the backend sends it (per kind and per group since 58edbcfd5) */
+const presenceSettings = (over: Record<string, unknown> = {}) => ({ lostDays: 3, lostDaysWorkstation: 30, notifyBell: true,
+  defaultLostDays: 3, defaultLostDaysWorkstation: 30, nodes: { server: 4, workstation: 7 }, groupRules: [], lost: 0, ...over });
 
 const backLink = (page: import('@playwright/test').Page) =>
   page.getByRole('main').getByRole('link', { name: 'Settings', exact: true }).first();
@@ -217,7 +223,7 @@ test('discovery settings: the sub-pages - forms closed until Add, one sentence o
 
   await page.goto('/settings/discovery/push');
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Which way to install agents', 'Client push',
-    'Installation accounts (SSH)', 'Trusted host keys', 'Agent installations', 'Agents removed or lost']);
+    'Installation accounts (SSH)', 'Trusted host keys', 'Agents removed or lost', 'Agent installations']);  // b57f0157a: presence above the long list
   await expect(page.getByTestId('discovery-push-experimental')).toHaveCount(0);
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
   await page.getByTestId('discovery-ssh-account-add').click();
@@ -2313,32 +2319,36 @@ test('discovered: an agent removed on the device says so on its row; a lost agen
     + '{"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh","reinstall":true}');
 });
 
-test('discovery settings: lost-agent detection after 3 days by default, can be switched off', async ({ page }) => {
-  let saved: unknown = null;
+test('discovery settings: lost-agent detection after 3 days for servers, 30 for workstations by default, each can be switched off', async ({ page }) => {
+  let saved: Record<string, unknown> | null = null;
   await page.route((url) => url.pathname.endsWith('/discovery/agent-presence'), async (route) => {
     if (route.request().method() === 'PUT') {
       saved = route.request().postDataJSON();
-      return json(route, { lostDays: null, notifyBell: true, defaultLostDays: 3, lost: 0 });
+      return json(route, presenceSettings({ ...saved, lost: 0 }));
     }
-    return json(route, { lostDays: 3, notifyBell: true, defaultLostDays: 3, lost: 2 });
+    return json(route, presenceSettings({ lost: 2 }));
   });
   await page.goto('/settings/discovery/push');
   const block = page.getByTestId('discovery-agent-presence');
-  await expect(block.getByLabel('Days')).toHaveValue('3');
+  const servers = block.getByTestId('discovery-agent-presence-servers');
+  const workstations = block.getByTestId('discovery-agent-presence-workstations');
+  await expect(servers.getByLabel('Servers')).toHaveValue('3');
+  await expect(workstations.getByLabel('Workstations')).toHaveValue('30');
   // away is not lost: the help says only a device still seen on the network while its agent is silent counts
   await expect(block).toContainText('A device that is away - on vacation, switched off, out of the office - is not lost');
   await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 2');
-  await block.getByRole('checkbox', { name: 'Off' }).click();
-  await expect(block.getByLabel('Days')).toBeDisabled();
-  await block.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(() => saved).toEqual({ lostDays: null, notifyBell: true });
+  await servers.getByRole('checkbox', { name: 'Off' }).click();
+  await expect(servers.getByLabel('Servers')).toBeDisabled();
+  await expect(workstations.getByLabel('Workstations')).toBeEnabled();
+  await block.getByTestId('discovery-agent-presence-save').click();
+  await expect.poll(() => saved).toEqual({ lostDays: null, lostDaysWorkstation: 30, notifyBell: true });
   await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 0');
   // the bell notification (L1) is on by default and can be switched off with the days
-  await block.getByRole('checkbox', { name: 'Off' }).click();
+  await servers.getByRole('checkbox', { name: 'Off' }).click();
   await expect(block.getByTestId('discovery-agent-presence-bell')).toBeChecked();
   await block.getByTestId('discovery-agent-presence-bell').click();
-  await block.getByRole('button', { name: 'Save' }).click();
-  await expect.poll(() => saved).toEqual({ lostDays: 3, notifyBell: false });
+  await block.getByTestId('discovery-agent-presence-save').click();
+  await expect.poll(() => saved).toEqual({ lostDays: 3, lostDaysWorkstation: 30, notifyBell: false });
 });
 
 test('a lost agent shows in the bell with its whole message and links its node (L1, no alert rule needed)', async ({ page }) => {
