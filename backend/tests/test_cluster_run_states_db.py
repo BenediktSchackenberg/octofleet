@@ -1152,3 +1152,24 @@ class StagedInstallChecks(ConfirmedRunDb):
         self.assertIn("not safe any more", run["reason"])
         self.assertIsNone(run["install_instances"])
         self.assertNotIn(("install", "released"), await self.kinds(run_id))
+
+
+class RunsOnlyDefaults(RunDb):
+    """C8-11 on a real database: the default comes from the cluster's S2D and its automatic runs (cluster_run_auto);
+    an admin's choice wins and is audited"""
+
+    async def test_automatic_runs_make_it_the_default(self):
+        cid, _ = await self.cluster(2)   # no S2D
+        async with self.pool.acquire() as conn:
+            self.assertEqual((await cr.runs_only_state(conn, cid))["on"], False)
+            await conn.execute("INSERT INTO cluster_run_settings (cluster_id, auto_enabled) VALUES ($1, true)", cid)
+            state = await cr.runs_only_state(conn, cid)
+            self.assertEqual((state["on"], state["set"], state["default"]), (True, None, ["auto"]))
+            off = await cr.set_runs_only(conn, cid, False, "night window", "admin", None, None)
+            self.assertEqual((off["on"], off["set"], off["reason"]), (False, False, "night window"))
+            audit = await conn.fetchrow("SELECT action, details FROM audit_log WHERE resource_id = $1 ORDER BY id DESC LIMIT 1", str(cid))
+            details = json.loads(audit["details"]) if isinstance(audit["details"], str) else audit["details"]
+            self.assertEqual((audit["action"], details["before"], details["after"], details["default"]),
+                             ("cluster_run.runs_only", True, False, ["auto"]))
+            back = await cr.set_runs_only(conn, cid, None, None, "admin", None, None)
+            self.assertEqual((back["on"], back["set"]), (True, None))

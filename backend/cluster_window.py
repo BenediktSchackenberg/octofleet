@@ -297,7 +297,9 @@ def _detail(cluster: dict, wait: str, windows: list, busy_node: Optional[str] = 
 HEALTH_SQL = """
 SELECT c.id, c.name, c.s2d, c.parts,
        -- C8-11: the cluster's "installs only through cluster runs" as set (on null: its default)
-       (SELECT jsonb_build_object('on', s.runs_only, 'by', s.runs_only_by, 'at', s.runs_only_at, 'reason', s.runs_only_reason)
+       -- automatic runs on (cluster_run_auto): on by default too
+       (SELECT jsonb_build_object('on', s.runs_only, 'by', s.runs_only_by, 'at', s.runs_only_at, 'reason', s.runs_only_reason,
+                                  'auto', s.auto_enabled)
           FROM cluster_run_settings s WHERE s.cluster_id = c.id) AS runs_only,
        (SELECT jsonb_build_object('id', r.id, 'state', r.state, 'outcome', r.outcome, 'finished_at', r.finished_at,
                'step', r.current_step, 'cleared_at', r.hold_cleared_at,
