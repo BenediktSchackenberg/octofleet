@@ -262,8 +262,11 @@ away](#when-the-octofleet-server-is-away).
 
 The same plan and refusals as a pretend run, and in addition it refuses to start when a **kill switch** is on (the
 cluster's or the global one), when **no maintenance window is open now** for every node (cluster nodes install only in
-a window; a run is not started outside one), while an **installation runs** on a node of the cluster, or when an agent
-is older than run protocol 8 (round 9, for every mode, pretend too: the storage maintenance codes as Windows names them -
+a window; a run is not started outside one), while an **installation runs** on a node of the cluster (a job, an Auto-Fix,
+a deployment or a marked script handed out and not finished - read under the cluster's install lock, see *One lock*
+below), or when an agent is older than run protocol 9 (round 10, for every mode: the Health Service's faults, the
+language mode and AppLocker from documented values, the Health Service on its way Online waited for; round 9, protocol 8,
+for every mode, pretend too: the storage maintenance codes as Windows names them -
 a round 8 agent took a disk In Maintenance Mode for one that is not -, and the S2D Health Service check; round 8,
 protocol 7: the storage state after the drain as Windows Server 2019+ leaves it, storage maintenance on/off only when
 Windows has not done it; round 7, protocol 6: the cluster checks before every node's drain,
@@ -511,7 +514,7 @@ preconditions:
 
 | Step | What a real run would do (command shown) | Checks (id - what it reads) - a failed one stops |
 |---|---|---|
-| Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). `roles_online` says *"all online; Available Storage offline - holds no disk, normal"* when the only role offline is an empty *Available Storage*. `exchange` - Exchange Server not installed (registry); `access_point` - the cluster has an administrative access point (an Exchange DAG has none); `wu_auto_install` - Windows Update's policy on the node (information only; see *Windows Update's policy* below) and its source (WSUS server or Windows Update). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (registry `__PSLockdownPolicy`, `SrpV2\Script` `EnforcementMode`, `Win32_DeviceGuard`): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read (a node without Hyper-V: *"no Hyper-V: memory not needed for moves"*, ok) |
+| Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). `roles_online` says *"all online; Available Storage offline - holds no disk, normal"* when the only role offline is an empty *Available Storage*. `exchange` - Exchange Server not installed (registry); `access_point` - the cluster has an administrative access point (an Exchange DAG has none); `wu_auto_install` - Windows Update's policy on the node (information only; see *Windows Update's policy* below) and its source (WSUS server or Windows Update). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (round 10, Q5: `$ExecutionContext.SessionState.LanguageMode` in a PowerShell started exactly like the run's commands - `PSLanguageMode`; the AppLocker *Script* collection's `EnforcementMode` from `Get-AppLockerPolicy -Effective -Xml` - NotConfigured / AuditOnly / Enabled; `Win32_DeviceGuard` user-mode code integrity - no undocumented registry value): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read (a node without Hyper-V: *"no Hyper-V: memory not needed for moves"*, ok) |
 | Drain | `Suspend-ClusterNode -Name '<node>' -Drain -Wait` - it moves **every** role of the node, the cluster's own groups (*Cluster Group*, *Available Storage*) too, and the ownership of the CSVs the node owns | `roles_on_node` - `MSCluster_ResourceGroup.OwnerNode`; the line names each role with its memory and where it would go - its next preferred owner that is Up, else *"the cluster picks between NODE1 and NODE3"*: *"would drain NODE2: VM1, 8 GB -> NODE3 (preferred owners: NODE2, NODE3); CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between NODE1 and NODE3"*; `csv_owner` - `MSCluster_ClusterSharedVolume` owned by the node (information); `drain_destination` - another node Up; `non_clustered_vms` - running VMs that are no cluster role: *"VM X (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)"*; `capacity` - [the VMs fit](#capacity) (server); `accepted_vms`, `accepted_roles` - [your OK](#needs-your-ok) (server); `after_drain` - a real run checks afterwards that the node owns no role. Each role's detail names its [kind](#role-types) |
 | Storage maintenance on (S2D) | make sure all the node's pool disks are In Maintenance Mode within 120 s: nothing is run when Windows put them there already (Windows Server 2019 and later do it on the drain), the end state is only waited for while Windows is moving them, else `Get-StorageFaultDomain -Type StorageScaleUnit \| Where-Object FriendlyName -eq '<node>' \| Enable-StorageMaintenanceMode` | the node's disks (`MSFT_PhysicalDisk` by storage node): *"would make sure all 6 disks of scale unit NODE1 are In Maintenance Mode ..."*; `expected_after_drain` - the checks of the real run after the drain, made on the state the drain is expected to leave (below): a virtual disk without redundancy (*Simple*) would be Incomplete - the pretend run stops here as the real run would |
 | Install | the node's **waiting installations** - the same the install step lets through (see *What a run installs*): *"would install 2 updates on NODE2: KB5050001, KB5050002"*; none but a restart pending: restart only; none and no restart pending: the node is [not touched](#nothing-to-do-not-touched); the installation itself never restarts | `restart_pending` (when nothing is to install and it was not read: stop) |
@@ -541,7 +544,46 @@ troubleshooting starts with *"Verify that the Health Service is online"* and tha
 failing"*. Every storage check of a run (before the drain, after it, before the restart, failback, rebalance) and the
 wait for health after a node's turn therefore require the group and each of its resources Online (`health_service`);
 the maintenance-window gate holds every install of the cluster the same way (problem `health_service`, the roles part
-must be read). The Health Service's faults (`Get-HealthFault`) are not read yet (see the round 9 report).
+must be read).
+
+**Performance history off** (round 10, Q2): `Stop-ClusterPerformanceHistory` removes the *ClusterPerformanceHistory*
+volume - the group then has no disk resource. While the group and its *Health* resource are Online that is information
+only (the check's value says *"performance history off"*); no SDDC Group or no *Health* resource still stops.
+
+**On its way Online** (round 10, Q3): the group *Pending* (`MSCluster_ResourceGroup.State` 4) or a resource *Pending* /
+*Online Pending* (`MSCluster_Resource.State` 128, 129) - the group moves with a drain or failback - is not a stop at
+once: the agent marks the check to wait and the server checks again every 30 s, up to the healthy wait's time limit (as
+for the storage, *Windows still works on the storage*), then the run stops with the check's value. *Offline Pending*
+(130), *Failed*, *Offline* or the resources not read stop at once.
+
+### S2D: the Health Service's faults
+
+Round 10 (Q1). The Health Service records **faults** - a failed disk, a volume running out of space, a lost node -
+*"removed automatically only after the Health Service can no longer observe the problem"*. The agent reads them as
+Microsoft's Health Service faults page shows it
+(<https://learn.microsoft.com/en-us/azure/azure-local/manage/health-service-faults>): the `MSFT_StorageSubSystem` whose
+*FriendlyName* contains *Cluster*, its method `Diagnose` without parameters, the out parameter `DiagnoseResults`
+(`MSFT_StorageDiagnoseResult`). It is the cmdlet `Get-HealthFault`'s data; a read - pinned by the pretend-path source
+scan as the one WMI method the agent may call there. Each fault keeps its type, the object (description, location),
+*Reason* and *RecommendedActions* (in the machine's language - shown, never decided by) and its **PerceivedSeverity**:
+
+| PerceivedSeverity | Class page ([MSFT_StorageDiagnoseResult](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagediagnoseresult)) | Faults page | Run / installs |
+|---|---|---|---|
+| 0 | Unknown | - | stops / held (unknown is never healthy) |
+| 2 | Information | - | shown |
+| 3 | Degraded/Warning | - | shown |
+| 4 | Minor | Informational | shown |
+| 5 | Major | Warning | shown (the faults page's example: a volume running out of space) |
+| 6 | Critical | Error | **stops / held** |
+| 7 | Fatal/NonRecoverable | - | **stops / held** |
+| any other, none | - | - | **stops / held** |
+
+The two pages disagree on 2..5; both call 6 Critical or Error. The user's rule (round 10): **Error/Critical stops a run
+and holds the cluster's installs, Warning is shown, not blocking.** The check `health_faults` runs wherever
+`health_service` does (before the drain, after it, before the restart, failback, rebalance, and as `now_health_faults` in
+the wait for health); the faults not read on S2D (an older agent, `Diagnose` failed) stop like any part not read. The
+gate's problem `health_faults` holds every install of the cluster; the cluster page lists the faults (the blocking ones
+first). The lab read script in the round 10 report shows the values on a real cluster.
 
 ### S2D: the storage state after the drain
 
@@ -557,7 +599,8 @@ Rule (agent `ClusterStepRules.AfterDrain`, the same in the pretend run, the chec
 | Check | Expected | Stops on |
 |---|---|---|
 | `after_drain_other_disks` | every disk of every other node Healthy/OK, none in maintenance, every other node's disks seen | another node's disk in maintenance, not Healthy, not OK (e.g. Lost Communication), a node without disks |
-| `health_service` | S2D: the *SDDC Group* (group type 123) Online, its *Health Service* resource and every other resource of it (the *ClusterPerformanceHistory* disk, *SDDC Management*) Online | no SDDC Group, the group or a resource not Online (Pending, Failed, ...), its resources not read |
+| `health_service` | S2D: the *SDDC Group* (group type 123) Online, its *Health Service* resource and every other resource of it (the *ClusterPerformanceHistory* disk where there is one, *SDDC Management*) Online | no SDDC Group, no *Health* resource, the group or a resource Failed, Offline, Offline Pending, its resources not read; Pending / Online Pending waits up to the healthy wait's limit first |
+| `health_faults` | S2D: no Health Service fault of PerceivedSeverity 6 (Critical/Error), 7, 0 or undocumented; others shown | such a fault, the faults not read |
 | `after_drain_own_disks` | N's disks known, each OK (2), *Starting Maintenance Mode* (0xD01C) or *In Maintenance Mode* (0xD016) - by the codes only (Healthy or Warning) | a disk of N Unhealthy, lost, in any other state, or without codes |
 | `after_drain_virtual_disks` | each Healthy/OK, or Warning with *Degraded* / *In Service* (codes 3, 11) | Unhealthy, Incomplete, Detached, any other code, no codes |
 | `after_drain_pool` | Healthy or Warning, writable (the pool must be read) | Unhealthy, read-only, not read |
@@ -698,6 +741,23 @@ it on the cluster page with a reason once the node is checked by hand (`POST /cl
 `cluster_run.clear_hold`); the cluster's own state keeps holding (a node Paused, a disk in maintenance, a storage job,
 a virtual disk not Healthy/OK, a read part missing - see *Only while the cluster is healthy* in
 [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md#cluster-nodes-installs-only-in-a-maintenance-window-one-node-at-a-time)).
+
+**Installs only through cluster runs (round 10, C8-11).** Per cluster, *Installs only through cluster runs* (cluster
+page, Runs): on, every install for a node of the cluster waits - in an open maintenance window too, and an install an
+admin starts outside a window (*Install now*) too - with the reason *installs on cluster X go only through a cluster
+run* (`wait` `cluster_runs_only`); it installs with a run's install step on its node, drained first. **On by default
+for S2D clusters** (an install outside a run drains nothing: the storage resyncs under the workload) **and clusters with
+automatic runs** (their runs are how they get their updates); off by default for the others. Whoever has `clusters:run`
+switches it (off needs a reason) or puts it back to the default (`PUT /clusters/{id}/runs-only` with `on` true, false or
+null; audited `cluster_run.runs_only` with what applied before and after).
+
+**One lock (round 10, C8-12).** A run's start and the install gate take the same lock,
+`octofleet-cluster-install:<cluster>` (a PostgreSQL advisory lock until the transaction ends; the cluster's name as
+its nodes report it, lower case). The gate takes it **first**, before it reads for an active run; the start takes it
+before its checks and keeps it until the run is in. So a poll during a start waits and then sees the run (the install
+waits for it), and a start during a poll waits until the install is marked handed out and then refuses with
+*an installation is running*. Proven with two database connections (`InstallLock` in
+`backend/tests/test_cluster_run_states_db.py`).
 
 **A fresh cluster read after each change (round 8).** The cluster's inventory comes with each node's scheduled push,
 so the cluster page could show a read from before the run's drain. After each changing step that is *done* (drain,

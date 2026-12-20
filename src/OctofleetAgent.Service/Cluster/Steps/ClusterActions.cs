@@ -19,8 +19,9 @@ public sealed record ActionResult(int ExitCode, string Output, string? Error, lo
 public sealed class ClusterActions : IClusterActions
 {
     public const int MaxOutput = 4000;
-    /// <summary>The exit code when PowerShell is not in FullLanguage mode (Constrained Language Mode through AppLocker,
-    /// WDAC or __PSLockdownPolicy): the command is not run. Decided by this code, never by an error text.</summary>
+    /// <summary>The exit code when PowerShell is not in FullLanguage mode (PSLanguageMode, Codes/PsLanguageMode.cs -
+    /// Constrained Language Mode through AppLocker or WDAC): the command is not run. Decided by this code, never by an
+    /// error text.</summary>
     public const int LanguageModeExit = 97;
 
     /// <summary>powershell.exe's arguments for a step's command: no profile, no prompts, every error terminating (exit 1),
