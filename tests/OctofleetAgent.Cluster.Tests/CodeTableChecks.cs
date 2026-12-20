@@ -103,6 +103,13 @@ public static class CodeTableChecks
                && new[] { Code(vm, "Enabled"), Code(vm, "Starting"), Code(vm, "Paused"), Code(vm, "Shutting Down"), Code(vm, "Unknown"), 32776 }
                    .All(c => MsvmComputerSystem.EnabledState.Running(c)) && MsvmComputerSystem.EnabledState.Running(null),
                "VM running: only off (3) and saved (32769) are not");
+        // Q6 (round 10, the user's decision): every EnabledState value outside the doc's table counts as running - the
+        // whole uint16 range, so no value can ever be taken for "off" unless the doc says so (3 Disabled, 32769 Suspended)
+        var notRunning = Enumerable.Range(0, 65536).Where(c => !MsvmComputerSystem.EnabledState.Running(c)).ToList();
+        assert(notRunning.SequenceEqual(new[] { Code(vm, "Disabled"), Code(vm, "Suspended") }),
+               $"VM running: of 0..65535 only the documented off and saved are not running ({string.Join(", ", notRunning)})");
+        assert(Enumerable.Range(0, 65536).Where(c => !vm.ContainsKey(c)).All(c => MsvmComputerSystem.EnabledState.Running(c)),
+               "VM running: every value not in the doc's EnabledState table counts as running (fail safe)");
         assert(NodeLocal.VmStates[2] == "Running" && NodeLocal.VmStates[3] == "Off" && NodeLocal.VmStates[32769] == "Saved"
                && NodeLocal.VmStates[10] == "Starting" && !NodeLocal.VmStates.ContainsKey(32776) && !NodeLocal.VmStates.ContainsKey(32770),
                "VM state names: Hyper-V Manager's words for 2/3/32769, the doc's for the rest, none for an undocumented state");
