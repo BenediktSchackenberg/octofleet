@@ -6,9 +6,9 @@ public sealed class ComparisonOutcome
     /// <summary>succeeded, partial (result code 3: succeeded with errors) or failed</summary>
     public string Status { get; set; } = "failed";
     /// <summary>Why it failed, as a code the server and the page translate: blocked_by_policy, no_connection,
-    /// proxy, registration_failed, time_limit, previous_still_running (a comparison past its time limit is still
-    /// running in the background), install_running (an installation from Microsoft Update runs), error (null
-    /// when it worked)</summary>
+    /// proxy, server_error, tls (WindowsUpdateErrors), registration_failed, time_limit, previous_still_running (a
+    /// comparison past its time limit is still running in the background), install_running (an installation from
+    /// Microsoft Update runs), error (null when it worked)</summary>
     public string? Reason { get; set; }
     /// <summary>The error as Windows gave it (HRESULT and message), or what blocked the search</summary>
     public string? Error { get; set; }
@@ -257,7 +257,8 @@ public static class MicrosoftUpdateComparison
         {
             // not registered after all: no marker (one that did get registered is cleaned up later)
             if (!IsRegistered(serviceManager, log)) MicrosoftUpdateMarker.Delete(log);
-            return ComparisonOutcome.Failed(Reason(ex.HResult) is "no_connection" or "proxy" or "blocked_by_policy" ? Reason(ex.HResult) : "registration_failed",
+            return ComparisonOutcome.Failed(Reason(ex.HResult) is "no_connection" or "proxy" or "server_error" or "tls" or "blocked_by_policy"
+                    ? Reason(ex.HResult) : "registration_failed",
                 $"The Microsoft Update service could not be registered: {Describe(ex)}");
         }
     }
@@ -391,19 +392,8 @@ public static class MicrosoftUpdateComparison
         return null;
     }
 
-    /// <summary>A plain reason for a Windows Update error code</summary>
-    public static string Reason(int hresult) => unchecked((uint)hresult) switch
-    {
-        // WU_E_WU_DISABLED: access to an unmanaged server is not allowed (policy)
-        0x8024002E => "blocked_by_policy",
-        // name not resolved, cannot connect, timeouts, connection aborted, endpoint unreachable, 503
-        0x8024402C or 0x80072EE7 or 0x80072EFD or 0x80072EE2 or 0x80072EFE or 0x8024401C or 0x80240438
-            or 0x80244022 or 0x8024402F or 0x80244019 => "no_connection",
-        // proxy authentication required, forbidden, bad gateway, certificate / TLS interception
-        0x8024401B or 0x80244018 or 0x80244021 or 0x80072F8F or 0x80072F0D or 0x8024A10A => "proxy",
-        0x80070005 => "registration_failed",
-        _ => "error",
-    };
+    /// <summary>A plain reason for a Windows Update error code - from Microsoft's tables (WindowsUpdateErrors)</summary>
+    public static string Reason(int hresult) => WindowsUpdateErrors.Reason(hresult);
 
     public static string Describe(Exception ex) => $"0x{ex.HResult:X8}: {ex.Message}";
 

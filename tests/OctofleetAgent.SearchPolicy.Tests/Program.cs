@@ -483,6 +483,44 @@ Assert(!usesOptIn.ServiceRegistered && optInBeforeSearch.Removed.Count == 0 && o
 MicrosoftUpdateMarker.FilePath = null;
 try { Directory.Delete(markerDir, true); } catch { }
 
+// --- Q4 (crun round 10): the comparison's reasons from Microsoft's tables, as text copied from the pages ---
+// https://learn.microsoft.com/en-us/windows/deployment/update/windows-update-error-reference (Protocol Talker rows)
+const string WuHttpRows = "0x80244016 400, 0x80244017 401, 0x80244018 403, 0x80244019 404, 0x8024401A 405, 0x8024401B 407, " +
+    "0x8024401C 408, 0x8024401D 409, 0x8024401E 410, 0x8024401F 500, 0x80244020 500, 0x80244021 502, 0x80244022 503, " +
+    "0x80244023 503, 0x80244024 505";
+var wuHttp = WuHttpRows.Split(", ").Select(e => e.Split(' ')).ToDictionary(p => Convert.ToUInt32(p[0], 16), p => int.Parse(p[1]));
+Assert(wuHttp.Count == WindowsUpdateErrors.HttpStatus.Count && wuHttp.All(kv => WindowsUpdateErrors.HttpStatus.TryGetValue(kv.Key, out var st) && st == kv.Value),
+    "Q4: the WU_E_PT_HTTP_STATUS_* rows as the page lists them (0x80244023 GATEWAY_TIMEOUT: 'Same as HTTP status 503')");
+// WinHTTP (error-messages) / WinINet (wininet-errors): the decimal numbers
+var win32 = new Dictionary<string, int> { ["NAME_NOT_RESOLVED"] = 12007, ["CANNOT_CONNECT"] = 12029, ["TIMEOUT"] = 12002,
+    ["CONNECTION_ERROR"] = 12030, ["CONNECTION_RESET"] = 12031, ["SECURE_FAILURE"] = 12175, ["SECURITY_CHANNEL_ERROR"] = 12157,
+    ["INVALID_CA"] = 12045, ["SEC_CERT_CN_INVALID"] = 12038, ["SEC_CERT_DATE_INVALID"] = 12037, ["SEC_INVALID_CERT"] = 12169,
+    ["SEC_CERT_REVOKED"] = 12170, ["SEC_CERT_REV_FAILED"] = 12057 };
+Assert(WindowsUpdateErrors.ConnectionErrors.SequenceEqual(new[] { win32["NAME_NOT_RESOLVED"], win32["CANNOT_CONNECT"], win32["TIMEOUT"], win32["CONNECTION_ERROR"], win32["CONNECTION_RESET"] })
+    && WindowsUpdateErrors.SecureChannelErrors.SequenceEqual(new[] { win32["SECURE_FAILURE"], win32["SECURITY_CHANNEL_ERROR"], win32["INVALID_CA"], win32["SEC_CERT_CN_INVALID"],
+        win32["SEC_CERT_DATE_INVALID"], win32["SEC_INVALID_CERT"], win32["SEC_CERT_REVOKED"], win32["SEC_CERT_REV_FAILED"] }),
+    "Q4: the WinHTTP / WinINet numbers as the pages list them");
+// HRESULT_FROM_WIN32: 12007 -> 0x80072EE7 (the code Windows Update gives for a name not resolved)
+Assert(WindowsUpdateErrors.FromWin32(12007) == 0x80072EE7 && WindowsUpdateErrors.FromWin32(12029) == 0x80072EFD && WindowsUpdateErrors.FromWin32(12175) == 0x80072F8F,
+    "Q4: HRESULT_FROM_WIN32 of the WinHTTP numbers");
+string R(uint code) => MicrosoftUpdateComparison.Reason(unchecked((int)code));
+foreach (var (code, reason) in new (uint, string)[]
+{
+    (0x8024002E, "blocked_by_policy"),                                  // WU_E_WU_DISABLED
+    (0x8024402C, "no_connection"), (0x80244004, "no_connection"),       // WINHTTP_NAME_NOT_RESOLVED, SOAPCLIENT_CONNECT
+    (0x80072EE7, "no_connection"), (0x80072EFD, "no_connection"), (0x80072EE2, "no_connection"), (0x80072EFE, "no_connection"), (0x80072EFF, "no_connection"),
+    (0x8024401B, "proxy"),                                              // HTTP 407: proxy authentication required
+    // every other HTTP status: the server answered with an error - never "no connection" (round 9 had 408, 404, 503 so)
+    (0x80244016, "server_error"), (0x80244018, "server_error"), (0x80244019, "server_error"), (0x8024401C, "server_error"),
+    (0x80244021, "server_error"), (0x80244022, "server_error"), (0x80244023, "server_error"), (0x8024402B, "server_error"),
+    (0x80072F8F, "tls"), (0x80072F0D, "tls"), (0x80072F06, "tls"), (0x80072F05, "tls"), (0x80072F7D, "tls"),
+    // not connection reasons: on the page but something else (ECP_SUCCEEDED_WITH_ERRORS, PT_UNEXPECTED), or not on it
+    (0x8024402F, "error"), (0x80244FFF, "error"), (0x80240438, "error"), (0x8024A10A, "error"), (0x80070005, "error"), (0x80004005, "error"),
+})
+    Assert(R(code) == reason, $"Q4: 0x{code:X8} -> {reason} (got {R(code)})");
+// every WU_E_PT_HTTP_STATUS_* row: server_error, only 407 proxy
+Assert(wuHttp.Keys.All(c => R(c) == (c == 0x8024401B ? "proxy" : "server_error")), "Q4: every HTTP status row is a server error (407: proxy)");
+
 Console.WriteLine(failures == 0 ? $"ALL {passes} PASSED" : $"{failures} FAILED, {passes} passed");
 return failures == 0 ? 0 : 1;
 

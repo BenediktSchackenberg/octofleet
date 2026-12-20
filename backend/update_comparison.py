@@ -65,7 +65,9 @@ STATUSES = ("succeeded", "partial", "failed")
 # Why a comparison failed (MicrosoftUpdateComparison in the agent); anything else is "error"
 # previous_still_running: a comparison past its time limit still runs in the background (the agent starts one
 # Microsoft Update search at a time); install_running: an installation from Microsoft Update runs on the node
-REASONS = ("not_wsus", "blocked_by_policy", "no_connection", "proxy", "registration_failed", "time_limit",
+# Q4 (crun round 10): server_error - Microsoft Update answered with an HTTP error (WU_E_PT_HTTP_STATUS_*); tls - the
+# secure channel or the server's certificate failed (WinHTTP / WinINet); the agent's WindowsUpdateErrors
+REASONS = ("not_wsus", "blocked_by_policy", "no_connection", "proxy", "server_error", "tls", "registration_failed", "time_limit",
            "previous_still_running", "install_running", "error")
 # More is not a quick pick: a search that returns more is cut, and the state says so (`found`)
 MAX_UPDATES = 500

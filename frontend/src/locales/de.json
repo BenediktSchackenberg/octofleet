@@ -489,12 +489,14 @@
           "not_wsus": "der Node nutzt kein WSUS",
           "blocked_by_policy": "eine Richtlinie hält den Node von Microsoft Update fern",
           "no_connection": "keine Verbindung zu Microsoft Update",
-          "proxy": "der Proxy oder eine Firewall hat die Verbindung abgelehnt",
+          "proxy": "der Proxy verlangte eine Anmeldung (HTTP 407)",
+          "server_error": "Microsoft Update antwortete mit einem HTTP-Fehler ({code})",
+          "tls": "die sichere Verbindung schlug fehl - TLS oder das Zertifikat des Servers ({code})",
           "registration_failed": "der Dienst Microsoft Update konnte nicht registriert werden",
           "time_limit": "nicht innerhalb des Zeitlimits des Jobs fertig",
           "previous_still_running": "die vorherige Microsoft Update-Suche läuft noch im Hintergrund (sie wurde nicht innerhalb ihres Zeitlimits fertig); versuche es später erneut",
           "install_running": "auf diesem Node läuft eine Installation von Microsoft Update; versuche es später erneut",
-          "error": "Windows Update hat einen Fehler gemeldet"
+          "error": "Windows Update meldete einen Fehler ({code})"
         },
         "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Windows Update-Richtlinie ignorieren\" ankreuzen, um diesmal Microsoft Update zu durchsuchen",
         "needsAgent": "Braucht einen neueren Agent: Der Agent dieses Nodes kann Microsoft Update nicht durchsuchen - er würde nur WSUS durchsuchen."

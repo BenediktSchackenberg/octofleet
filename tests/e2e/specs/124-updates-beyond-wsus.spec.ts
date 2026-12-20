@@ -164,6 +164,20 @@ test('a failed comparison is one line with its reason; the list stays', async ({
   await expect(list.locator('tbody tr')).toHaveCount(1);
 });
 
+// Q4 (crun round 10): reasons from Microsoft's tables - an HTTP status is the server's error, never "no connection";
+// an unknown code is named with its code
+for (const [reason, error, text] of [
+  ['server_error', '0x80244022: Same as HTTP status 503', 'failed: Microsoft Update answered with an HTTP error (0x80244022)'],
+  ['error', '0x8024A10A: not on the error page', 'failed: Windows Update reported an error (0x8024A10A)'],
+] as const) {
+  test(`a failed comparison names its reason from the code: ${reason}`, async ({ page, request }) => {
+    const name = `e2e-beyond-${reason.slice(0, 3)}-${Date.now()}`;
+    await windowsNode(request, name, '26300.150', 'wsus', { status: 'failed', reason, error });
+    await page.goto(`/nodes/${name}?tab=updates`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('available-updates').getByTestId('not-offered-by-wsus-failed')).toContainText(text);
+  });
+}
+
 test('a comparison refused while the previous one still runs in the background says so; the list stays', async ({ page, request }) => {
   const name = `e2e-beyond-r-${Date.now()}`;
   await windowsNode(request, name, '26300.150', 'wsus', { status: 'failed', reason: 'previous_still_running',
