@@ -45,6 +45,10 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
     // (after MaintenanceReads reads; DegradedAtOnce: the virtual disk Degraded and a repair Suspended at once), and
     // maintenance off lets the Suspended repair run again
     public bool PauseMaintenance;
+    // C9-10, Windows Server 2022+ as measured in the lab (26100, 2026-12-20): Disable-StorageMaintenanceMode on the paused
+    // node exits 0 and changes nothing; the resume takes the disks out. LocalReport: this node's own values (its build)
+    public bool MaintenanceEndsOnResume;
+    public NodeLocalReport? LocalReport;
     public bool VirtualDiskDegraded;  // Volume1 Warning/Degraded without a job
     public int PoolHealth;            // 0 Healthy, 1 Warning, 2 Unhealthy
     public bool EnableFailsWhileMoving;   // Enable-StorageMaintenanceMode fails when Windows is moving the disks itself
@@ -141,7 +145,7 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
                     new() { "-" }, "Auto-Select", "SSD", false, StatusCodes: new() { FailedDiskCode }) } : new(), n.Maintenance)).ToArray()) : null,
             S2d == true ? SnapshotPart<StorageJobItem>.Of(Enumerable.Range(0, StorageJobs).Select(i => new StorageJobItem($"Repair{i}", JobState,
                 ClusterInventory.JobStates.GetValueOrDefault(JobState, "?"), JobState is 3 or 4, JobPercent?.Invoke(Reads) ?? 40, null, null)).ToArray()) : null);
-        return new ClusterReadResult(snapshot, Local, null, 640, 20, "2026-12-17T08:00:00Z");
+        return new ClusterReadResult(LocalReport == null ? snapshot : snapshot with { Local = LocalReport }, Local, null, 640, 20, "2026-12-17T08:00:00Z");
     }
 
     public ActionResult Run(string command, TimeSpan timeout, CancellationToken ct)
@@ -183,6 +187,8 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
         }
         else if (command.Contains("Disable-StorageMaintenanceMode"))
         {
+            if (MaintenanceEndsOnResume && Node(command.Split("-eq '")[1].Split('\'')[0]).State == 2)
+                return new ActionResult(0, "", "", 30);   // 2022+: nothing changes while the node is paused
             Node(command.Split("-eq '")[1].Split('\'')[0]).Maintenance = 0;
             if (PauseMaintenance)
             {
@@ -201,6 +207,20 @@ public sealed class FakeCluster : IClusterReader, IClusterActions
             var node = Node(Arg("Name"));
             node.State = 0;
             node.Drain = 0;
+            if (MaintenanceEndsOnResume && node.Maintenance > 0)
+            {
+                node.Maintenance = 0;   // 2022+: the resume ends the storage maintenance
+                if (PauseMaintenance)
+                {
+                    VirtualDiskDegraded = false;
+                    JobState = 4;
+                }
+                if (JobsFinishAfterReads > 0)
+                {
+                    StorageJobs = 1;
+                    _jobsLeft = JobsFinishAfterReads;
+                }
+            }
             if (command.Contains("-Failback Immediate"))
                 foreach (var role in Roles.Where(r => !r.Core && r.Preferred?.FirstOrDefault() == node.Name))
                     role.Owner = node.Name;

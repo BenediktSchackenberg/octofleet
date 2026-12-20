@@ -184,8 +184,9 @@ test('cluster run: a German confirmed run page has no English sentence (the agen
     expect([run.state, run.outcome]).toEqual(['stopped', 'stopped']);
     expect(run.t?.reason?.c).toBe('finish.stopped_step_because');
     const done = (run.nodes[0].results as { kind: string; step: string; result: string }[]).filter((r) => r.kind === 'step_result');
+    // C9-10: the fixture node is Windows Server 2022 (build 20348) - Windows ends the storage maintenance on the resume
     expect(done.map((r) => `${r.step} ${r.result}`)).toEqual(['drain done', 'maintenance_on done', 'install skipped', 'restart done',
-      'maintenance_off done', 'resume done', 'wait_healthy done', 'update_check done', 'failback done']);
+      'maintenance_off skipped', 'resume done', 'wait_healthy done', 'update_check done', 'failback done']);
 
     await page.goto(runPage, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('cluster-run-node-1')).toBeVisible({ timeout: 15_000 });

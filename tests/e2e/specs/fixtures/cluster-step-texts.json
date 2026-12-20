@@ -1113,21 +1113,24 @@
           },
           {
             "step": "maintenance_off",
-            "action": "would disable storage maintenance on scale unit S2N2",
-            "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode",
+            "action": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "checks": [],
-            "decision": "would_do",
-            "reason": "after the node is back",
+            "decision": "skip",
+            "reason": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "t": {
               "action": {
-                "c": "maintenance_off.line",
+                "c": "rule.maintenance_off.windows",
                 "a": {
-                  "node": "S2N2"
+                  "node": "S2N2",
+                  "build": "20348"
                 }
               },
               "reason": {
-                "c": "maintenance_off.why",
-                "a": {}
+                "c": "rule.maintenance_off.windows",
+                "a": {
+                  "node": "S2N2",
+                  "build": "20348"
+                }
               }
             }
           },
@@ -1555,7 +1558,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision skip - would install no update on S2N2: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: decision would_do - would restart S2N2 - only inside a cluster run; the restart guard refuses every other restart; reason: the node would restart once",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision would_do - would disable storage maintenance on scale unit S2N2 [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode]; reason: after the node is back",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision skip - Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run; reason: Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: decision would_do - would resume S2N2 without failback [Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack]; reason: the roles stay where they are until the cluster is healthy again",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Up, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
@@ -2073,21 +2076,24 @@
           },
           {
             "step": "maintenance_off",
-            "action": "would disable storage maintenance on scale unit S2N2",
-            "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode",
+            "action": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "checks": [],
-            "decision": "would_do",
-            "reason": "after the node is back",
+            "decision": "skip",
+            "reason": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "t": {
               "action": {
-                "c": "maintenance_off.line",
+                "c": "rule.maintenance_off.windows",
                 "a": {
-                  "node": "S2N2"
+                  "node": "S2N2",
+                  "build": "20348"
                 }
               },
               "reason": {
-                "c": "maintenance_off.why",
-                "a": {}
+                "c": "rule.maintenance_off.windows",
+                "a": {
+                  "node": "S2N2",
+                  "build": "20348"
+                }
               }
             }
           },
@@ -2440,7 +2446,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision skip - would install no update on S2N2: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: decision would_do - would restart S2N2 - only inside a cluster run; the restart guard refuses every other restart; reason: the node would restart once",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision would_do - would disable storage maintenance on scale unit S2N2 [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode]; reason: after the node is back",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision skip - Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run; reason: Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: decision would_do - would resume S2N2 without failback [Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack]; reason: the roles stay where they are until the cluster is healthy again",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Paused, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> FAILED",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
@@ -2574,21 +2580,24 @@
           },
           {
             "step": "maintenance_off",
-            "action": "would disable storage maintenance on scale unit S2N2",
-            "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode",
+            "action": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "checks": [],
-            "decision": "would_do",
-            "reason": "after the node is back",
+            "decision": "skip",
+            "reason": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "t": {
               "action": {
-                "c": "maintenance_off.line",
+                "c": "rule.maintenance_off.windows",
                 "a": {
-                  "node": "S2N2"
+                  "node": "S2N2",
+                  "build": "20348"
                 }
               },
               "reason": {
-                "c": "maintenance_off.why",
-                "a": {}
+                "c": "rule.maintenance_off.windows",
+                "a": {
+                  "node": "S2N2",
+                  "build": "20348"
+                }
               }
             }
           },
@@ -2924,7 +2933,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) install: decision skip - would install no update on S2N2: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: decision would_do - would restart S2N2 - only inside a cluster run; the restart guard refuses every other restart; reason: the node would restart once",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision would_do - would disable storage maintenance on scale unit S2N2 [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode]; reason: after the node is back",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision skip - Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run; reason: Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: decision would_do - would resume S2N2 without failback [Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack]; reason: the roles stay where they are until the cluster is healthy again",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Paused, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> FAILED",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
@@ -3344,21 +3353,24 @@
           },
           {
             "step": "maintenance_off",
-            "action": "would disable storage maintenance on scale unit S2N2",
-            "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode",
+            "action": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "checks": [],
-            "decision": "would_do",
-            "reason": "after the node is back",
+            "decision": "skip",
+            "reason": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "t": {
               "action": {
-                "c": "maintenance_off.line",
+                "c": "rule.maintenance_off.windows",
                 "a": {
-                  "node": "S2N2"
+                  "node": "S2N2",
+                  "build": "20348"
                 }
               },
               "reason": {
-                "c": "maintenance_off.why",
-                "a": {}
+                "c": "rule.maintenance_off.windows",
+                "a": {
+                  "node": "S2N2",
+                  "build": "20348"
+                }
               }
             }
           },
@@ -3707,7 +3719,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check after_drain_storage_jobs = none (expected none or Suspended (JobState 5); reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: check restart_preconditions = checked before the restart (expected S2N2 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) restart: decision would_do - would restart S2N2 - only inside a cluster run; the restart guard refuses every other restart; reason: every check passed",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision would_do - would disable storage maintenance on scale unit S2N2 [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode]; reason: after the node is back",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision skip - Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run; reason: Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: decision would_do - would resume S2N2 without failback [Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack]; reason: the roles stay where they are until the cluster is healthy again",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Paused, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> FAILED",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
@@ -3778,8 +3790,7 @@
         "steps": [
           {
             "step": "maintenance_off",
-            "action": "would disable storage maintenance on scale unit S2N2",
-            "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode -ErrorAction Stop",
+            "action": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "checks": [
               {
                 "id": "local_node",
@@ -3921,18 +3932,22 @@
                 }
               }
             ],
-            "decision": "would_do",
-            "reason": "every check passed",
+            "decision": "skip",
+            "reason": "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "t": {
               "action": {
-                "c": "maintenance_off.line",
+                "c": "rule.maintenance_off.windows",
                 "a": {
-                  "node": "S2N2"
+                  "node": "S2N2",
+                  "build": "20348"
                 }
               },
               "reason": {
-                "c": "check_step.all_passed",
-                "a": {}
+                "c": "rule.maintenance_off.windows",
+                "a": {
+                  "node": "S2N2",
+                  "build": "20348"
+                }
               }
             }
           },
@@ -4270,7 +4285,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: check others_up = S2N1 Up, S2N3 Up (expected every other node Up; reads MSCluster_Node.State) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: check target_state = Paused, drain Completed (expected Paused (back after the restart); reads MSCluster_Node.State, NodeDrainStatus) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision would_do - would disable storage maintenance on scale unit S2N2 [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N2' | Disable-StorageMaintenanceMode -ErrorAction Stop]; reason: every check passed",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) maintenance_off: decision skip - Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run; reason: Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: decision would_do - would resume S2N2 without failback [Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack]; reason: the roles stay where they are until the cluster is healthy again",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Paused, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> FAILED",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
@@ -4480,33 +4495,6 @@
                   },
                   "expected": {
                     "c": "rule.state.paused",
-                    "a": {}
-                  }
-                }
-              },
-              {
-                "id": "target_disks",
-                "label": "The disks of scale unit S2N2",
-                "reads": "MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode",
-                "value": "0 of 6 In Maintenance Mode",
-                "expected": "none In Maintenance Mode",
-                "ok": true,
-                "t": {
-                  "label": {
-                    "c": "rule.target_disks.label",
-                    "a": {
-                      "node": "S2N2"
-                    }
-                  },
-                  "value": {
-                    "c": "rule.in_maintenance",
-                    "a": {
-                      "count": "0",
-                      "total": "6"
-                    }
-                  },
-                  "expected": {
-                    "c": "rule.disks.none_in",
                     "a": {}
                   }
                 }
@@ -4841,7 +4829,6 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: check others_up = S2N1 Up, S2N3 Up (expected every other node Up; reads MSCluster_Node.State) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: check target_state = Paused, drain Completed (expected Paused; reads MSCluster_Node.State, NodeDrainStatus) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: check target_disks = 0 of 6 In Maintenance Mode (expected none In Maintenance Mode; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) resume: decision would_do - would resume S2N2 without failback [Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack -ErrorAction Stop | Out-Null]; reason: every check passed",
           "2026-12-17T09:05:00.000Z [warn] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Paused, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> FAILED",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",
@@ -6577,21 +6564,24 @@
           },
           {
             "step": "maintenance_off",
-            "action": "would disable storage maintenance on scale unit S2N3",
-            "command": "Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Disable-StorageMaintenanceMode",
+            "action": "Windows takes the disks of S2N3 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "checks": [],
-            "decision": "would_do",
-            "reason": "after the node is back",
+            "decision": "skip",
+            "reason": "Windows takes the disks of S2N3 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
             "t": {
               "action": {
-                "c": "maintenance_off.line",
+                "c": "rule.maintenance_off.windows",
                 "a": {
-                  "node": "S2N3"
+                  "node": "S2N3",
+                  "build": "20348"
                 }
               },
               "reason": {
-                "c": "maintenance_off.why",
-                "a": {}
+                "c": "rule.maintenance_off.windows",
+                "a": {
+                  "node": "S2N3",
+                  "build": "20348"
+                }
               }
             }
           },
@@ -7078,7 +7068,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) install: decision skip - would install no update on S2N3: none - restart only, a restart is pending (); reason: none: no approved update is pending; the node restarts because a restart is pending",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) restart: check restart_preconditions = checked before the restart (expected S2N3 paused, owns no role, all its disks In Maintenance Mode; reads MSCluster_Node.State, MSCluster_ResourceGroup.OwnerNode, MSFT_PhysicalDisk.OperationalStatus) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) restart: decision would_do - would restart S2N3 - only inside a cluster run; the restart guard refuses every other restart; reason: the node would restart once",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_off: decision would_do - would disable storage maintenance on scale unit S2N3 [Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq 'S2N3' | Disable-StorageMaintenanceMode]; reason: after the node is back",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) maintenance_off: decision skip - Windows takes the disks of S2N3 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run; reason: Windows takes the disks of S2N3 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) resume: decision would_do - would resume S2N3 without failback [Resume-ClusterNode -Name 'S2N3' -Failback NoFailBack]; reason: the roles stay where they are until the cluster is healthy again",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_nodes_up = S2N1 Up, S2N2 Up, S2N3 Up (expected every node Up; reads MSCluster_Node.State) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) wait_healthy: check now_storage_jobs = none (expected none; reads MSFT_StorageJob) -> ok",

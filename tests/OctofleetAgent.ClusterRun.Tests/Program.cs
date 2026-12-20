@@ -116,7 +116,21 @@ Assert(simple.StopStep == RunSteps.MaintenanceOn && Step(simple, RunSteps.Preche
 var otherMaint = ClusterRunPlanner.Evaluate(S2d(s => s with { Pools = SnapshotPart<StoragePoolItem>.Of(new StoragePoolItem("S2D on S2DCLU", 0, "Healthy", new() { "OK" }, true, null, null)) }), Req("S2N2"), "S2N2");
 Assert(otherMaint.StopStep is RunSteps.Precheck or RunSteps.MaintenanceOn, $"C8-13: a read-only pool stops the pretend run ({otherMaint.StopStep})");
 Assert(mOn.Command!.Contains("Where-Object FriendlyName -eq 'S2N2' | Enable-StorageMaintenanceMode"), "maintenance on: the command");
-Assert(Step(healthy, RunSteps.MaintenanceOff).Command!.EndsWith("Disable-StorageMaintenanceMode"), "maintenance off: the command");
+// C9-10: Windows Server 2022+ (this snapshot: 20348) ends the storage maintenance on the resume - nothing to run;
+// 2019 (17763) disables it before the resume (learn.microsoft.com maintain-servers)
+Assert(Step(healthy, RunSteps.MaintenanceOff) is { Decision: RunDecisions.Skip, Command: null } off2022
+    && off2022.Action == "Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build 20348): nothing to run",
+    $"maintenance off on 2022+: skipped, Windows ends it on the resume ({Step(healthy, RunSteps.MaintenanceOff).Action})");
+static NodeLocalReport As2019(NodeLocalReport l)
+{
+    var copy = System.Text.Json.JsonSerializer.Deserialize<NodeLocalReport>(System.Text.Json.JsonSerializer.Serialize(l))!;
+    copy.BuildNumber = 17763;
+    copy.Build = "17763.6532";
+    return copy;
+}
+var healthy2019 = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = As2019(s.Local!) }), Req("S2N2"), "S2N2");
+Assert(Step(healthy2019, RunSteps.MaintenanceOff) is { Decision: RunDecisions.WouldDo } off2019 && off2019.Command!.EndsWith("Disable-StorageMaintenanceMode"),
+    "maintenance off on 2019: the Disable command before the resume");
 Assert(Step(healthy, RunSteps.Resume).Command == "Resume-ClusterNode -Name 'S2N2' -Failback NoFailBack", "resume without failback");
 Assert(Step(healthy, RunSteps.Failback).Details!.Single() == "VM VM1 would move back to S2N2"
     && Step(healthy, RunSteps.Failback).Command == "Move-ClusterVirtualMachineRole -Name 'VM1' -Node 'S2N2' -MigrationType Live", "failback: VM1 back to S2N2, live");

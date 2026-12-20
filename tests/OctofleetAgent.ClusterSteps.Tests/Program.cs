@@ -719,7 +719,7 @@ void E2eCheck(string node, string from, bool pending, int position)
         updates = Array.Empty<string>(), drained = from == RunSteps.Failback ? e2eDrained!.Select(r => new { name = r.Name, type = r.Type, core = r.Core, state = r.State }) : null });
     var report = ClusterPretendExecutor.Run(payload, new FixedReader(read with { Snapshot = read.Snapshot! with { Local = Calm(pending) } }), (_, _) => { }, "0.12.3.0");
     var step = report.Steps.Single(st => st.Step == from);
-    Assert(report.StopStep == null && step.Decision == (from == RunSteps.Install ? RunDecisions.Skip : RunDecisions.WouldDo),
+    Assert(report.StopStep == null && step.Decision == (from == RunSteps.Install || (from == RunSteps.MaintenanceOff && Calm(pending).BuildNumber >= ClusterStepRules.WindowsEndsMaintenanceFromBuild) ? RunDecisions.Skip : RunDecisions.WouldDo),   // C9-10: 2022+ skips maintenance off
         $"C7-1 E2E: {node}'s check before {from} lets the run go on ({step.Decision}: {step.Reason})");
     e2eChecks[node]![from] = E2eFixed(JsonSerializer.SerializeToNode(report, e2eOptions)!.AsObject());
 }
@@ -965,6 +965,38 @@ foreach (var (reads, failsWhileMoving) in new[] { (4, false), (4, true), (2, fal
     Assert(new[] { wr, wo, wu, wh, wf }.All(x => x.Result == StepResults.Done), $"{label}: restart, maintenance off, resume, wait, failback all done " +
         string.Join(", ", new[] { wr, wo, wu, wh, wf }.Select(x => $"{x.Step} {x.Result} {x.Reason}")));
 }
+// C9-10 (lab 2026-12-20, learn.microsoft.com maintain-servers): Windows Server 2022+ (build >= 20348) ends the storage
+// maintenance on the resume - maintenance off has nothing to run, the resume does not need the disks out first, wait_healthy
+// sees them out; 2019 (17763) keeps the documented order (Disable before the resume). Build numbers: Microsoft's release info.
+foreach (var (build, endsOnResume) in new[] { (26100, true), (20348, true), (17763, false) })
+{
+    var c910 = FakeCluster.ThreeNodeS2d();
+    c910.PauseMaintenance = true;
+    c910.MaintenanceEndsOnResume = endsOnResume;
+    c910.LocalReport = new NodeLocalReport { BuildNumber = build, Build = $"{build}.1" };
+    c910.JobsFinishAfterReads = 3;
+    var label = $"C9-10 build {build}";
+    var d = RunStep(c910, "S2N2", RunSteps.Drain);
+    var m = RunStep(c910, "S2N2", RunSteps.MaintenanceOn);
+    var r = RunStep(c910, "S2N2", RunSteps.Restart);
+    var off = RunStep(c910, "S2N2", RunSteps.MaintenanceOff);
+    var res = RunStep(c910, "S2N2", RunSteps.Resume);
+    var wh = RunStep(c910, "S2N2", RunSteps.WaitHealthy, healthWait: noMin);
+    Assert(new[] { d, m, r, res, wh }.All(x => x.Result == StepResults.Done),
+        $"{label}: drain, maintenance on, restart, resume, wait done " + string.Join(", ", new[] { d, m, r, off, res, wh }.Select(x => $"{x.Step} {x.Result} {x.Reason}")));
+    var disables = c910.Commands.Count(c => c.Contains("Disable-StorageMaintenanceMode"));
+    if (endsOnResume)
+        Assert(off.Result == StepResults.Skipped && off.Command == null && disables == 0
+            && off.Reason == $"Windows takes the disks of S2N2 out of maintenance on the resume (Windows Server 2022 and later, build {build}): nothing to run"
+            && c910.Node("S2N2").Maintenance == 0,
+            $"{label}: maintenance off skipped (Windows ends it on the resume), no Disable run, disks out after the resume ({off.Result}: {off.Reason})");
+    else
+        Assert(off.Result == StepResults.Done && disables == 1, $"{label}: maintenance off runs Disable before the resume ({off.Result}: {off.Reason})");
+    var planned = ClusterRunPlanner.MaintenanceOff(c910.Read().Snapshot!, "S2N2");
+    Assert(endsOnResume ? planned.Decision == RunDecisions.Skip && planned.Command == null : planned.Decision == RunDecisions.WouldDo,
+        $"{label}: the plan says the same ({planned.Decision})");
+}
+Assert(ClusterStepRules.WindowsEndsMaintenanceFromBuild == 20348, "C9-10: from Windows Server 2022 (OS build 20348, Microsoft's release info)");
 // idempotent: maintenance off with no disk in maintenance any more - nothing to run; a node Up at resume - refused
 var idem = FakeCluster.ThreeNodeS2d();
 idem.Node("S2N2").State = 2;

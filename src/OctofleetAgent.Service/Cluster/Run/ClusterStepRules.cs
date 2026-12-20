@@ -131,7 +131,8 @@ public static class ClusterStepRules
                 break;
             case RunSteps.Resume:
                 checks.Add(State(Tx.Of("rule.state.paused", "Paused"), target.State == ClusterRunPlanner.NodePaused));
-                if (s.S2d == true)
+                // C9-10: on Windows Server 2022+ the resume itself takes the disks out of maintenance
+                if (s.S2d == true && !WindowsEndsMaintenance(s))
                     checks.Add(OwnDisks(Tx.Of("rule.disks.none_in", "none In Maintenance Mode"), d => d.Maintenance == 0));
                 break;
             case RunSteps.WaitHealthy:
@@ -433,6 +434,20 @@ public static class ClusterStepRules
         }
     }
 
+    /// <summary>C9-10 - looked up, not assumed (learn.microsoft.com .../storage/storage-spaces/maintain-servers): on Windows
+    /// Server 2022 / Azure Stack HCI 21H2 and later, pausing and draining puts the node's disks into storage maintenance
+    /// and resuming takes them out ("you can skip this step because the disks are automatically taken out of maintenance
+    /// mode when the server is resumed"); on 2019/2016 the disks must be taken out before the resume. Build numbers from
+    /// learn.microsoft.com/windows/release-health/windows-server-release-info: 2016 14393, 2019 17763, 2022 20348, 2025
+    /// 26100. Lab 2026-12-20 (26100): Disable-StorageMaintenanceMode on the paused node exits 0, the disks stay In
+    /// Maintenance Mode until the resume. An unknown build keeps the documented 2019 order.</summary>
+    public const int WindowsEndsMaintenanceFromBuild = 20348;
+
+    public static bool WindowsEndsMaintenance(ClusterSnapshot s) => s.Local?.BuildNumber is >= WindowsEndsMaintenanceFromBuild;
+
+    public static Tx WindowsEndsMaintenanceTx(ClusterSnapshot s, string node) =>
+        Tx.Of("rule.maintenance_off.windows", "Windows takes the disks of {node} out of maintenance on the resume (Windows Server 2022 and later, build {build}): nothing to run", ("node", node), ("build", s.Local!.BuildNumber!.Value));
+
     /// <summary>The step's command (what the agent runs, shown as is), null: nothing to do (reason in skip)</summary>
     public static string? Command(string step, ClusterSnapshot s, string node, out Tx? skip, IReadOnlyList<DrainedRole>? drained = null)
     {
@@ -447,6 +462,11 @@ public static class ClusterStepRules
                 if (s.S2d != true)
                 {
                     skip = Tx.Of("maintenance.no_s2d", "the cluster has no S2D");
+                    return null;
+                }
+                if (step == RunSteps.MaintenanceOff && WindowsEndsMaintenance(s))
+                {
+                    skip = WindowsEndsMaintenanceTx(s, node);
                     return null;
                 }
                 var verb = step == RunSteps.MaintenanceOn ? "Enable" : "Disable";

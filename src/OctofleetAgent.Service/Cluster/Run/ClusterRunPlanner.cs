@@ -654,6 +654,9 @@ public static class ClusterRunPlanner
     public static RunStepReport MaintenanceOff(ClusterSnapshot s, string node) =>
         s.S2d != true
             ? RunStepReport.Of(RunSteps.MaintenanceOff, NoStorageMaintenance, null, new(), RunDecisions.Skip, NoS2dWhy(s))
+            : ClusterStepRules.WindowsEndsMaintenance(s)   // C9-10: Windows Server 2022+ ends it on the resume
+            ? RunStepReport.Of(RunSteps.MaintenanceOff, ClusterStepRules.WindowsEndsMaintenanceTx(s, node), null, new(), RunDecisions.Skip,
+                ClusterStepRules.WindowsEndsMaintenanceTx(s, node))
             : RunStepReport.Of(RunSteps.MaintenanceOff, Tx.Of("maintenance_off.line", "would disable storage maintenance on scale unit {node}", ("node", node)),
                 $"Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq {Q(node)} | Disable-StorageMaintenanceMode",
                 new(), RunDecisions.WouldDo, Tx.Of("maintenance_off.why", "after the node is back"));

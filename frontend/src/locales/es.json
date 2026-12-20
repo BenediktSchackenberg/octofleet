@@ -8609,6 +8609,7 @@
     "rule.after_drain.virtual_disks.label": "Todos los discos virtuales están Healthy/OK, o Degraded solo porque faltan los discos del nodo",
     "rule.all": "todos",
     "rule.already.maintenance_off": "ningún disco de {node} sigue en mantenimiento: nada que ejecutar",
+    "rule.maintenance_off.windows": "Windows saca los discos de {node} del mantenimiento al reanudar (Windows Server 2022 y posteriores, compilación {build}): nada que ejecutar",
     "rule.already.maintenance_on": "los {total} discos de {node} ya están en modo de mantenimiento (Windows lo hace al pausar un nodo): nada que ejecutar",
     "rule.cau.label": "Windows Cluster-Aware Updating no está configurado",
     "rule.disks.all_in": "todos en modo de mantenimiento",

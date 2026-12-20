@@ -8609,6 +8609,7 @@
     "rule.after_drain.virtual_disks.label": "Jeder virtuelle Datenträger ist Healthy/OK oder nur Degraded, weil die Datenträger des Knotens fehlen",
     "rule.all": "alle",
     "rule.already.maintenance_off": "kein Datenträger von {node} ist noch in Wartung: nichts auszuführen",
+    "rule.maintenance_off.windows": "Windows nimmt die Datenträger von {node} beim Fortsetzen aus der Wartung (Windows Server 2022 und neuer, Build {build}): nichts auszuführen",
     "rule.already.maintenance_on": "alle {total} Datenträger von {node} sind schon im Wartungsmodus (Windows tut das beim Anhalten eines Knotens): nichts auszuführen",
     "rule.cau.label": "Windows Cluster-Aware Updating ist nicht eingerichtet",
     "rule.disks.all_in": "alle im Wartungsmodus",
