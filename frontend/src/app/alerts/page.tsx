@@ -13,6 +13,7 @@ import { StandardPage } from "@/components/ui/StandardPage";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
+import Link from "next/link";
 
 
 
@@ -389,7 +390,13 @@ export default function AlertsPage() {
                     <TableCell className="text-muted-foreground">
                       {formatDateTime(h.created_at)}
                     </TableCell>
-                    <TableCell>{eventName(h.event_type)}</TableCell>
+                    <TableCell data-testid={`alert-history-${h.event_type}`}>
+                      {/* C9-9b: the message (host, last contact, why) and the node linked by its id, as in the bell */}
+                      <div>{eventName(h.event_type)}</div>
+                      {(h.event_data?.message) && (h.event_data?.node || h.event_data?.node_id
+                        ? <Link href={`/nodes/${h.event_data.node || h.event_data.node_id}`} className="block text-xs text-muted-foreground hover:underline">{h.event_data.message}</Link>
+                        : <div className="text-xs text-muted-foreground">{h.event_data.message}</div>)}
+                    </TableCell>
                     <TableCell>{h.rule_name || '-'}</TableCell>
                     <TableCell>{h.channel_name || '-'}</TableCell>
                     <TableCell>
