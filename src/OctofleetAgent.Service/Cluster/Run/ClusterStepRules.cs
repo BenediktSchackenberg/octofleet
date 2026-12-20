@@ -443,7 +443,42 @@ public static class ClusterStepRules
     /// Maintenance Mode until the resume. An unknown build keeps the documented 2019 order.</summary>
     public const int WindowsEndsMaintenanceFromBuild = 20348;
 
-    public static bool WindowsEndsMaintenance(ClusterSnapshot s) => s.Local?.BuildNumber is >= WindowsEndsMaintenanceFromBuild;
+    /// <summary>C9-11 (user 2026-12-20: only supported OS versions): the Windows Server releases a cluster run works on -
+    /// those in Microsoft's support, each until its extended end date (learn.microsoft.com/lifecycle/products/windows-server-
+    /// 2016, -2019, -2022, -2025: 1/13/2027, 1/10/2029, 10/15/2031, 11/15/2034). Any other build, an unknown one, or one past
+    /// its date stops the run before the drain - never a guessed order. Builds: Microsoft's Windows Server release info.</summary>
+    public sealed record WindowsServerRelease(int Build, string Name, DateOnly SupportEnds, bool EndsMaintenanceOnResume);
+
+    public static readonly IReadOnlyList<WindowsServerRelease> SupportedReleases = new[]
+    {
+        new WindowsServerRelease(14393, "Windows Server 2016", new DateOnly(2027, 1, 13), false),
+        new WindowsServerRelease(17763, "Windows Server 2019", new DateOnly(2029, 1, 10), false),
+        new WindowsServerRelease(20348, "Windows Server 2022", new DateOnly(2031, 10, 15), true),
+        new WindowsServerRelease(26100, "Windows Server 2025", new DateOnly(2034, 11, 15), true),
+    };
+
+    public static WindowsServerRelease? Release(int? build) => SupportedReleases.FirstOrDefault(x => x.Build == build);
+
+    public static bool WindowsEndsMaintenance(ClusterSnapshot s) => Release(s.Local?.BuildNumber)?.EndsMaintenanceOnResume == true;
+
+    /// <summary>C9-11: the node's Windows Server release is supported on the day of the read</summary>
+    public static RunCheck OsSupported(NodeLocalReport? local)
+    {
+        var build = local?.BuildNumber;
+        var day = DateTime.TryParse(local?.ReadAt, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+            ? DateOnly.FromDateTime(at) : DateOnly.FromDateTime(DateTime.UtcNow);
+        var release = Release(build);
+        Tx value = build == null ? Tx.Of("value.unknown", "unknown")
+            : release == null ? Tx.Of("check.os_supported.other", "build {build}: not a supported Windows Server release", ("build", build.Value))
+            : Tx.Of("check.os_supported.release", "{name} (build {build}), supported until {until}", ("name", release.Name), ("build", build.Value),
+                ("until", release.SupportEnds.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
+        return RunCheck.Of("os_supported",
+            Tx.Of("check.os_supported.label", "The node runs a Windows Server release in Microsoft's support (2016, 2019, 2022, 2025)"),
+            Tx.Of("check.os_supported.reads", "registry CurrentBuildNumber; Microsoft's lifecycle dates"),
+            value, Tx.Of("check.os_supported.expected", "a supported release, before its end of support"),
+            release != null && day < release.SupportEnds);
+    }
 
     public static Tx WindowsEndsMaintenanceTx(ClusterSnapshot s, string node) =>
         Tx.Of("rule.maintenance_off.windows", "Windows takes the disks of {node} out of maintenance on the resume (Windows Server 2022 and later, build {build}): nothing to run", ("node", node), ("build", s.Local!.BuildNumber!.Value));

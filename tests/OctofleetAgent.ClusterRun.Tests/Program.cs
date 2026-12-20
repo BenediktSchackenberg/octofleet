@@ -128,6 +128,31 @@ static NodeLocalReport As2019(NodeLocalReport l)
     copy.Build = "17763.6532";
     return copy;
 }
+// C9-11 (user 2026-12-20: only supported OS versions): the precheck stops a build outside Microsoft's support - another
+// release (2012 R2 9600, Azure Stack HCI 23H2 25398), an unknown build, or a supported one past its end date (2016 after
+// 2027-01-13) - before the drain; 2016 before its date, 2019, 2022, 2025 go on
+static NodeLocalReport AsBuild(NodeLocalReport l, int? build, string readAt)
+{
+    var copy = System.Text.Json.JsonSerializer.Deserialize<NodeLocalReport>(System.Text.Json.JsonSerializer.Serialize(l))!;
+    copy.BuildNumber = build;
+    copy.Build = build?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    copy.ReadAt = readAt;
+    return copy;
+}
+foreach (var (build, readAt, ok) in new (int?, string, bool)[] {
+    (9600, "2026-12-20T10:00:00.000Z", false), (25398, "2026-12-20T10:00:00.000Z", false), (null, "2026-12-20T10:00:00.000Z", false),
+    (14393, "2027-01-12T10:00:00.000Z", true), (14393, "2027-01-13T10:00:00.000Z", false),
+    (17763, "2026-12-20T10:00:00.000Z", true), (20348, "2026-12-20T10:00:00.000Z", true), (26100, "2026-12-20T10:00:00.000Z", true),
+    (26100, "2034-11-15T10:00:00.000Z", false) })
+{
+    var plan = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = AsBuild(s.Local!, build, readAt) }), Req("S2N2"), "S2N2");
+    var check = Step(plan, RunSteps.Precheck).Checks.Single(c => c.Id == "os_supported");
+    Assert(check.Ok == ok && (ok ? plan.StopStep != RunSteps.Precheck : plan.StopStep == RunSteps.Precheck),
+        $"C9-11: build {build?.ToString() ?? "unknown"} on {readAt[..10]}: {(ok ? "goes on" : "stopped before the drain")} ({check.Value}; stop {plan.StopStep})");
+}
+Assert(ClusterStepRules.SupportedReleases.Select(r => $"{r.Build} {r.SupportEnds:yyyy-MM-dd}").SequenceEqual(new[] {
+    "14393 2027-01-13", "17763 2029-01-10", "20348 2031-10-15", "26100 2034-11-15" }),
+    "C9-11: the releases and end dates are Microsoft's (lifecycle pages, release info; read 2026-12-20)");
 var healthy2019 = ClusterRunPlanner.Evaluate(S2d(s => s with { Local = As2019(s.Local!) }), Req("S2N2"), "S2N2");
 Assert(Step(healthy2019, RunSteps.MaintenanceOff) is { Decision: RunDecisions.WouldDo } off2019 && off2019.Command!.EndsWith("Disable-StorageMaintenanceMode"),
     "maintenance off on 2019: the Disable command before the resume");

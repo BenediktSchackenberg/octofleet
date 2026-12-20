@@ -166,6 +166,7 @@ public static class ClusterRunPlanner
         checks.Add(RunCheck.Of("local_node", Tx.Of("check.local_node.label", "The job runs on the node it is for"),
             Tx.Of("check.local_node.reads", "the computer name of this machine"),
             localName, node, Same(localName, node)));
+        checks.Add(ClusterStepRules.OsSupported(s.Local));   // C9-11: only supported Windows Server releases
         if (r.ClusterId != null)
             checks.Add(RunCheck.Of("cluster_id", Tx.Of("check.cluster_id.label", "The node is in the cluster of the run"),
                 Tx.Of("check.cluster_id.reads", "MSCluster_Cluster.Id (registry ClusterInstanceID)"),

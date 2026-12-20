@@ -35,6 +35,36 @@
                 }
               },
               {
+                "id": "os_supported",
+                "label": "The node runs a Windows Server release in Microsoft's support (2016, 2019, 2022, 2025)",
+                "reads": "registry CurrentBuildNumber; Microsoft's lifecycle dates",
+                "value": "Windows Server 2022 (build 20348), supported until 2031-10-15",
+                "expected": "a supported release, before its end of support",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.os_supported.label",
+                    "a": {}
+                  },
+                  "reads": {
+                    "c": "check.os_supported.reads",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "check.os_supported.release",
+                    "a": {
+                      "name": "Windows Server 2022",
+                      "build": "20348",
+                      "until": "2031-10-15"
+                    }
+                  },
+                  "expected": {
+                    "c": "check.os_supported.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
                 "id": "cluster_id",
                 "label": "The node is in the cluster of the run",
                 "reads": "MSCluster_Cluster.Id (registry ClusterInstanceID)",
@@ -1513,6 +1543,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3): cluster S2DCLU read in 640 ms (agent CPU 20 ms): ",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3): node values - memory 131072 of 262144 MB free; 0 VMs: ; PowerShell: full language mode; Hyper-V yes; build 20348.2849; restart pending yes (); updates from Windows Update; AUOptions 3; Exchange no; access point not read",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check local_node = S2N2 (expected S2N2; reads the computer name of this machine) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check os_supported = Windows Server 2022 (build 20348), supported until 2031-10-15 (expected a supported release, before its end of support; reads registry CurrentBuildNumber; Microsoft's lifecycle dates) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check cluster_id = 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f (expected 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f; reads MSCluster_Cluster.Id (registry ClusterInstanceID)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check parts_read = nodes, roles, virtual disks, storage pools, physical disks, storage jobs read (expected all read (unknown is never healthy); reads root/MSCluster and (S2D) root/Microsoft/Windows/Storage) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check target_in_cluster = S2N1, S2N2, S2N3 (expected S2N2; reads MSCluster_Node.Name) -> ok",
@@ -5422,6 +5453,36 @@
                 }
               },
               {
+                "id": "os_supported",
+                "label": "The node runs a Windows Server release in Microsoft's support (2016, 2019, 2022, 2025)",
+                "reads": "registry CurrentBuildNumber; Microsoft's lifecycle dates",
+                "value": "Windows Server 2022 (build 20348), supported until 2031-10-15",
+                "expected": "a supported release, before its end of support",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.os_supported.label",
+                    "a": {}
+                  },
+                  "reads": {
+                    "c": "check.os_supported.reads",
+                    "a": {}
+                  },
+                  "value": {
+                    "c": "check.os_supported.release",
+                    "a": {
+                      "name": "Windows Server 2022",
+                      "build": "20348",
+                      "until": "2031-10-15"
+                    }
+                  },
+                  "expected": {
+                    "c": "check.os_supported.expected",
+                    "a": {}
+                  }
+                }
+              },
+              {
                 "id": "cluster_id",
                 "label": "The node is in the cluster of the run",
                 "reads": "MSCluster_Cluster.Id (registry ClusterInstanceID)",
@@ -7022,6 +7083,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3): cluster S2DCLU read in 640 ms (agent CPU 20 ms): ",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3): node values - memory 131072 of 262144 MB free; 0 VMs: ; PowerShell: full language mode; Hyper-V yes; build 20348.2849; restart pending yes (); updates from Windows Update; AUOptions 3; Exchange no; access point not read",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check local_node = S2N3 (expected S2N3; reads the computer name of this machine) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check os_supported = Windows Server 2022 (build 20348), supported until 2031-10-15 (expected a supported release, before its end of support; reads registry CurrentBuildNumber; Microsoft's lifecycle dates) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check cluster_id = 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f (expected 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f; reads MSCluster_Cluster.Id (registry ClusterInstanceID)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check parts_read = nodes, roles, virtual disks, storage pools, physical disks, storage jobs read (expected all read (unknown is never healthy); reads root/MSCluster and (S2D) root/Microsoft/Windows/Storage) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check target_in_cluster = S2N1, S2N2, S2N3 (expected S2N3; reads MSCluster_Node.Name) -> ok",
