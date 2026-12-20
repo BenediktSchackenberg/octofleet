@@ -181,9 +181,9 @@ public static class ClusterStepRules
     private const int Healthy = MsftPhysicalDisk.HealthStatus.Healthy, Warning = MsftPhysicalDisk.HealthStatus.Warning;
     /// <summary>MSFT_StorageJob.JobState New (2), Starting (3), Running (4) - the documented values
     /// (learn.microsoft.com windows-hardware/drivers/storage/msft-storagejob); the class page gives no meaning per state</summary>
-    public static readonly int[] JobActive = { 2, 3, 4 };
+    public static readonly int[] JobActive = { MsftStorageJob.JobState.New, MsftStorageJob.JobState.Starting, MsftStorageJob.JobState.Running };
     /// <summary>Suspended (5) and Completed (7): a job that is not working now</summary>
-    public static readonly int[] JobResting = { 5, 7 };
+    public static readonly int[] JobResting = { MsftStorageJob.JobState.Suspended, MsftStorageJob.JobState.Completed };
 
     /// <summary>C9-15 (lab 2026-12-20: Windows started a pool Optimize about a minute after a failback; the next node's
     /// check after its drain found it New and stopped the run; it ended by itself 45 s later. User: "a productive cluster
@@ -199,9 +199,9 @@ public static class ClusterStepRules
         if (!jobs.Any(j => j.State is { } st && JobActive.Contains(st))) return ids;
         if (!jobs.All(j => j.State is { } st && (JobActive.Contains(st) || JobResting.Contains(st)))) return ids;
         ids.UnionWith(new[] { "storage_jobs", "now_storage_jobs", "after_drain_storage_jobs" });
-        if (s.VirtualDisks?.Ok == true && s.VirtualDisks.Items!.All(v => v.Health is 0 or 1))
+        if (s.VirtualDisks?.Ok == true && s.VirtualDisks.Items!.All(v => v.Health is MsftVirtualDisk.HealthStatus.Healthy or MsftVirtualDisk.HealthStatus.Warning))
             ids.UnionWith(new[] { "virtual_disks", "now_virtual_disks", "after_drain_virtual_disks" });
-        if (s.Pools?.Ok == true && s.Pools.Items!.All(p => p.Health is 0 or 1 && p.ReadOnly != true))
+        if (s.Pools?.Ok == true && s.Pools.Items!.All(p => p.Health is MsftStoragePool.HealthStatus.Healthy or MsftStoragePool.HealthStatus.Warning && p.ReadOnly != true))
             ids.UnionWith(new[] { "pool", "after_drain_pool" });
         return ids;
     }

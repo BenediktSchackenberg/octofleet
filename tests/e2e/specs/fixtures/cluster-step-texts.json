@@ -14,7 +14,7 @@
         "steps": [
           {
             "step": "precheck",
-            "action": "would check the cluster before touching S2N2: 17 checks ok",
+            "action": "would check the cluster before touching S2N2: 18 checks ok",
             "checks": [
               {
                 "id": "local_node",
@@ -506,7 +506,7 @@
               "action": {
                 "c": "check_step.ok",
                 "a": {
-                  "count": "17",
+                  "count": "18",
                   "what": {
                     "c": "precheck.what",
                     "a": {
@@ -1562,7 +1562,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check target_scale_unit = 0 of 6 in maintenance (expected 0 of N in maintenance, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode (MSFT_StorageNodeToPhysicalDisk)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: check node_memory = 0 VMs, 0 running, needing 0 GB; 128 GB of 256 GB free (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: decision would_do - would check the cluster before touching S2N2: 17 checks ok; reason: every check passed",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) precheck: decision would_do - would check the cluster before touching S2N2: 18 checks ok; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check local_node = S2N2 (expected S2N2; reads the computer name of this machine) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check cluster_id = 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f (expected 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f; reads MSCluster_Cluster.Id) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check parts_read = all read (expected all read (unknown is never healthy); reads root/MSCluster and (S2D) root/Microsoft/Windows/Storage) -> ok",
@@ -5432,7 +5432,7 @@
         "steps": [
           {
             "step": "precheck",
-            "action": "would check the cluster before touching S2N3: 17 checks ok",
+            "action": "would check the cluster before touching S2N3: 18 checks ok",
             "checks": [
               {
                 "id": "local_node",
@@ -5924,7 +5924,7 @@
               "action": {
                 "c": "check_step.ok",
                 "a": {
-                  "count": "17",
+                  "count": "18",
                   "what": {
                     "c": "precheck.what",
                     "a": {
@@ -7102,7 +7102,7 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check target_scale_unit = 0 of 6 in maintenance (expected 0 of N in maintenance, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode (MSFT_StorageNodeToPhysicalDisk)) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check powershell_language = full language mode (expected no lockdown (constrained language mode refuses the run); reads registry __PSLockdownPolicy, AppLocker SrpV2\\Script EnforcementMode, Win32_DeviceGuard user-mode enforcement) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: check node_memory = 0 VMs, 0 running, needing 0 GB; 128 GB of 256 GB free (expected read; reads Msvm_ComputerSystem, Msvm_MemorySettingData, Win32_OperatingSystem) -> ok",
-          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: decision would_do - would check the cluster before touching S2N3: 17 checks ok; reason: every check passed",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) precheck: decision would_do - would check the cluster before touching S2N3: 18 checks ok; reason: every check passed",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check local_node = S2N3 (expected S2N3; reads the computer name of this machine) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check cluster_id = 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f (expected 6f1c2a10-1111-4b2b-9c3d-0a1b2c3d4e5f; reads MSCluster_Cluster.Id) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check parts_read = all read (expected all read (unknown is never healthy); reads root/MSCluster and (S2D) root/Microsoft/Windows/Storage) -> ok",

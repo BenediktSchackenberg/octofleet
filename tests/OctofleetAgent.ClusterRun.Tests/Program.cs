@@ -195,7 +195,7 @@ Assert(ClusterStepRules.StorageWaitChecks(WithJobs(Job("Volume1-Repair", 5, "Sus
     "C9-15: only a Suspended job, none working: no wait");
 Assert(ClusterStepRules.StorageWaitChecks(S2d()).Count == 0, "C9-15: no job: nothing to wait for");
 var syncing = S2d(s => s with { Jobs = SnapshotPart<StorageJobItem>.Of(Job("Volume1-Repair", 4, "Running")),
-    VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1", 1, "Degraded", "InService"), Vd("Volume2")) });
+    VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1", 1, "Degraded", "In Service"), Vd("Volume2")) });
 Assert(ClusterStepRules.StorageWaitChecks(syncing).IsSupersetOf(new[] { "storage_jobs", "virtual_disks", "now_virtual_disks" }),
     "C9-15: a resync running with a virtual disk Warning/Degraded: the job and the virtual disk checks wait");
 var broken = syncing with { VirtualDisks = SnapshotPart<VirtualDiskItem>.Of(Vd("Volume1", 2, "Detached"), Vd("Volume2")) };
