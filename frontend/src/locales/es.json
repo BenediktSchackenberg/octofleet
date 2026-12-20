@@ -4429,7 +4429,8 @@
     "change": "Elegir otro {label}",
     "placeholderGroup": "Buscar grupos",
     "placeholderGroupOr": "{none} - o buscar grupos",
-    "placeholderNode": "Buscar por nombre o ID de nodo"
+    "placeholderNode": "Buscar por nombre o ID de nodo",
+    "placeholderNodeOr": "{none} - o buscar por nombre o ID de nodo"
   },
   "groupDelete": {
     "title": "¿Eliminar el grupo \"{name}\"?",
@@ -6581,6 +6582,7 @@
     "title": "Paneles de actividad",
     "exportCsv": "Exportar CSV",
     "allNodes": "Todos los nodos",
+    "node": "Nodo",
     "lastHour": "Última hora",
     "hours": "{count} horas",
     "days": "{count} días",

@@ -4429,7 +4429,8 @@
     "change": "Choose another {label}",
     "placeholderGroup": "Search groups",
     "placeholderGroupOr": "{none} - or search groups",
-    "placeholderNode": "Search by name or node ID"
+    "placeholderNode": "Search by name or node ID",
+    "placeholderNodeOr": "{none} - or search by name or node ID"
   },
   "groupDelete": {
     "title": "Delete group \"{name}\"?",
@@ -6581,6 +6582,7 @@
     "title": "Activity dashboards",
     "exportCsv": "Export CSV",
     "allNodes": "All nodes",
+    "node": "Node",
     "lastHour": "Last hour",
     "hours": "{count} hours",
     "days": "{count} days",

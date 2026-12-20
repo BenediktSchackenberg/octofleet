@@ -4429,7 +4429,8 @@
     "change": "Andere {label} wählen",
     "placeholderGroup": "Gruppen suchen",
     "placeholderGroupOr": "{none} - oder Gruppen suchen",
-    "placeholderNode": "Nach Name oder Node-ID suchen"
+    "placeholderNode": "Nach Name oder Node-ID suchen",
+    "placeholderNodeOr": "{none} - oder nach Name oder Node-ID suchen"
   },
   "groupDelete": {
     "title": "Gruppe \"{name}\" löschen?",
@@ -6581,6 +6582,7 @@
     "title": "Aktivitäts-Dashboards",
     "exportCsv": "CSV exportieren",
     "allNodes": "Alle Nodes",
+    "node": "Node",
     "lastHour": "Letzte Stunde",
     "hours": "{count} Stunden",
     "days": "{count} Tage",
