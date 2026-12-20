@@ -8685,6 +8685,8 @@
     "steps.estimate.limits": "{duration} (aún no se ha medido ningún turno: la suma de los límites de tiempo de los pasos)",
     "steps.estimate.measured": "{duration} (turno más largo medido en este clúster {measured} + {margin})",
     "steps.event.boot_wait": "{node} se reinicia; sus comprobaciones antes de {step} se entregan en {seconds} s (debe responder en {minutes} min, arrancado después del reinicio)",
+    "steps.event.not_back_yet": "{node} aún no ha vuelto tras su reinicio ({why}); sus comprobaciones antes de {step} se envían de nuevo en {seconds} s (como máximo hasta {until})",
+    "steps.not_back.old_boot": "respondió desde su arranque de {booted}, antes del reinicio",
     "steps.event.cancel_sent": "detención enviada a {node}: su {step} termina en el próximo sondeo del agente",
     "steps.event.confirm_unused": "confirmación de {by} no usada: {why}",
     "steps.event.confirmed": "{step} en {node} confirmado por {by}",

@@ -506,10 +506,15 @@ def test_installs_only_for_the_node_at_its_install_step_then_restart_and_boot(cl
     assert jobs(first, "cluster_pretend") == []  # not before the node had time to go down
     job = wait_for(lambda: jobs(first, "cluster_pretend"))[0]
     assert json.loads(job["commandPayload"])["from"] == "maintenance_off"
-    # its boot time is before the restart: it did not restart - the run stops there
+    # its boot time is before the restart: within the restart's time limit it is not back yet (C9-8: the node may still
+    # apply its update before going down) - its check goes out again; after the limit the run stops ("did not restart",
+    # test_cluster_run_states_db: the restart's 30 minutes are not waited for here)
     answer(job, preview(job, "skip", "not S2D", booted=BOOTED_LONG_AGO))
     r = run(run_id)
-    assert r["state"] == "failed" and "did not restart" in r["reason"], r
+    assert r["state"] == "running", r
+    again = wait_for(lambda: jobs(first, "cluster_pretend"))[0]
+    assert json.loads(again["commandPayload"])["from"] == "maintenance_off"
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
 
 
 def test_a_restart_followed_by_a_boot_goes_on_and_a_failed_install_beyond_max_failed_nodes_stops(cluster):

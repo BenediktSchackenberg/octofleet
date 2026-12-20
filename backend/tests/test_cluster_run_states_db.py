@@ -676,9 +676,61 @@ class ConfirmedRunStates(ConfirmedRunDb):
         self.assertEqual((job["type"], job["step"]), (cr.PRETEND_JOB, "maintenance_off"))
         await self.picked_up(job["id"])
         await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "maintenance_off", "skip", booted="2026-12-01T00:00:00Z"))
+        # C9-8: within the restart's time limit an answer from before the restart is "not back yet" - asked again
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"]), ("running", "boot_wait"), (dict(run), await self.kinds(run_id)))
+        await self.past_restart_limit(run_id)
+        await cr.upkeep_once(self.pool)
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
+        await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "maintenance_off", "skip", booted="2026-12-01T00:00:00Z"))
         run = await self.row(run_id)
         self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
         self.assertIn("did not restart", run["reason"])
+
+    async def past_restart_limit(self, run_id) -> None:
+        """The restart's time limit is over (set to 0 minutes)"""
+        async with self.pool.acquire() as conn:
+            await conn.execute("""UPDATE cluster_runs SET settings = jsonb_set(settings, '{timeouts}',
+                                  COALESCE(settings->'timeouts', '{}'::jsonb) || '{"restart": 0}'::jsonb) WHERE id = $1""", run_id)
+
+    async def test_a_node_still_going_down_is_asked_again(self):
+        """C9-8, lab 2026-12-20: the first check after the restart was answered while Windows still applied the update
+        before the restart (its agent still ran): "cluster not readable: Initialization failure", no boot time. The run
+        stopped; the node came back a minute later. Within the restart's time limit that is "not back yet": the check
+        goes out again, and the node that booted after the restart goes on. After the limit it stops as before."""
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "boot_wait", "maintenance_off")
+        going_down = json.dumps({"kind": "cluster_run_report", "runId": str(run_id), "node": plan[0]["name"],
+                                 "readAt": "2026-12-20T09:26:13Z", "steps": [],
+                                 "error": "the cluster could not be read: cluster state unknown: cluster service enabled, "
+                                          "cluster not readable: Initialization failure "})
+        for _ in range(2):
+            await cr.upkeep_once(self.pool)
+            job = await self.pending(run_id)
+            self.assertEqual((job["type"], job["step"]), (cr.PRETEND_JOB, "maintenance_off"))
+            await self.picked_up(job["id"])
+            await self.answer(job["id"], "=== CLUSTER ===\n" + going_down)
+            run = await self.row(run_id)
+            self.assertEqual((run["state"], run["phase"]), ("running", "boot_wait"), (dict(run), await self.kinds(run_id)))
+        self.assertNotIn(("error", "failed"), await self.kinds(run_id))
+        async with self.pool.acquire() as conn:
+            texts = [r["message"] for r in await conn.fetch(
+                "SELECT message FROM cluster_run_events WHERE run_id = $1 AND kind = 'boot_wait' ORDER BY at, id", run_id)]
+        self.assertEqual(sum("is not back yet after its restart (the cluster could not be read" in t for t in texts), 2, texts)
+        # back: booted after the restart - the run goes on to the next node's turn
+        run = await self.drive(run_id, plan, lambda r: r["position"] == 2)
+        self.assertEqual((run["state"], run["position"]), ("running", 2), (dict(run), await self.kinds(run_id)))
+        # the next node: the same answer after the restart's time limit stops the run
+        await self.at(run_id, plan, "boot_wait", "maintenance_off", position=2)
+        await self.past_restart_limit(run_id)
+        await cr.upkeep_once(self.pool)
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
+        await self.answer(job["id"], "=== CLUSTER ===\n" + going_down.replace(plan[0]["name"], plan[1]["name"]))
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", (dict(run), await self.kinds(run_id)))
+        self.assertIn("Initialization failure", run["reason"])
 
     async def test_the_restart_check_does_not_depend_on_the_servers_clock(self):
         """Found in round 7: the time of the restart came from the server's clock, the reports' times from the
@@ -699,6 +751,13 @@ class ConfirmedRunStates(ConfirmedRunDb):
         await self.picked_up(job["id"])
         # booted a minute before the restart: it did not restart
         booted = (datetime.now(timezone.utc) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "maintenance_off", "skip", booted=booted))
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"]), ("running", "boot_wait"), (run["reason"], await self.kinds(run_id)))
+        await self.past_restart_limit(run_id)
+        await cr.upkeep_once(self.pool)
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
         await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "maintenance_off", "skip", booted=booted))
         run = await self.row(run_id)
         self.assertEqual(run["state"], "failed", (run["reason"], await self.kinds(run_id)))

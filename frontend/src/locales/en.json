@@ -8685,6 +8685,8 @@
     "steps.estimate.limits": "{duration} (no turn measured yet: the sum of the steps' time limits)",
     "steps.estimate.measured": "{duration} (longest turn measured on this cluster {measured} + {margin})",
     "steps.event.boot_wait": "{node} restarts; its checks before {step} are handed out in {seconds} s (it must answer within {minutes} min, booted after the restart)",
+    "steps.event.not_back_yet": "{node} is not back yet after its restart ({why}); its checks before {step} go out again in {seconds} s (at most until {until})",
+    "steps.not_back.old_boot": "it answered from its boot at {booted}, before the restart",
     "steps.event.cancel_sent": "stop sent to {node}: its {step} ends at the agent's next poll",
     "steps.event.confirm_unused": "confirmation by {by} not used: {why}",
     "steps.event.confirmed": "{step} on {node} confirmed by {by}",

@@ -51,7 +51,7 @@ import logging
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import agent_wait
@@ -114,6 +114,8 @@ TEXTS = run_text.register({
     "steps.step_cancelled_because": "{node}, {step}: {result} - {reason} (stopped by {by}: {why})",
     "steps.restarted_after_staged": "{node} booted at {booted}, after the run started: it restarted by itself after its staged installation; the node is left as it is",
     "steps.event.boot_wait": "{node} restarts; its checks before {step} are handed out in {seconds} s (it must answer within {minutes} min, booted after the restart)",
+    "steps.event.not_back_yet": "{node} is not back yet after its restart ({why}); its checks before {step} go out again in {seconds} s (at most until {until})",
+    "steps.not_back.old_boot": "it answered from its boot at {booted}, before the restart",
     "steps.done": "every node and step done",
     "steps.done_failed": ("every node and step done ({count} node failed within maxFailedNodes)",
                           "every node and step done ({count} nodes failed within maxFailedNodes)"),
@@ -521,6 +523,10 @@ async def dispatch_preview(conn, run) -> None:
     # after the restart the node first has to come back: the preview waits as long as the restart may take
     minutes = limits["restart"] if run["restart_at"] is not None and await _first_after_restart(conn, run) \
         else limits["preview"]
+    if minutes == limits["restart"] and run["restart_at"] is not None and (cr._json(run["settings"]) or {}).get("bootRetryAt"):
+        # C9-8: asked again - the restart's own limit still counts from the restart
+        left = (run["restart_at"] + timedelta(minutes=limits["restart"]) - await conn.fetchval("SELECT clock_timestamp()"))
+        minutes = max(1.0, left.total_seconds() / 60)
     payload = {"runId": str(run["id"]), "mode": "pretend", "node": node["name"], "clusterId": str(run["cluster_id"]),
                "position": run["position"], "count": len(plan), "last": run["position"] == len(plan),
                "maintenanceWaitSeconds": settings.get("maintenanceWaitSeconds", cr.MAINTENANCE_WAIT_SECONDS),
@@ -538,6 +544,29 @@ async def dispatch_preview(conn, run) -> None:
                    step=run["current_step"], result="handed_out", instance_id=instance_id,
                    message=tx("steps.event.preview_out", node=node["name"], step=step_tx(run["current_step"]), minutes=minutes),
                    detail={"payload": payload})
+
+
+async def _not_back_yet(conn, run, node: dict, why) -> bool:
+    """C9-8: the first check after a restart may be answered while the node is still going down (Windows applies an update
+    before the restart and its agent still runs - lab 2026-12-20: "cluster not readable: Initialization failure", no boot
+    time, while the console showed "You're 98% there") or while its cluster service still starts. Until the restart's time
+    limit that is no stop: the checks go out again after BOOT_WAIT_SECONDS. True: asked again later. False (no restart
+    of this node, a report since it, or the limit reached): the caller stops as before."""
+    if run["restart_at"] is None or not await _first_after_restart(conn, run):
+        return False
+    settings = cr._json(run["settings"]) or {}
+    now = await conn.fetchval("SELECT clock_timestamp()")
+    until = run["restart_at"] + timedelta(minutes=timeouts(settings)["restart"])
+    retry_at = now + timedelta(seconds=BOOT_WAIT_SECONDS)
+    if retry_at >= until:
+        return False
+    settings["bootRetryAt"] = retry_at.isoformat()
+    await _set(conn, run["id"], phase="boot_wait", current_instance=None, step_deadline=until, settings=json.dumps(settings))
+    await cr.event(conn, run["id"], "boot_wait", node_id=node["nodeId"], node=node["name"], position=run["position"],
+                   step=run["current_step"], result="waiting",
+                   message=tx("steps.event.not_back_yet", node=node["name"], why=why, step=step_tx(run["current_step"]),
+                              seconds=BOOT_WAIT_SECONDS, until=until.isoformat(timespec="seconds")))
+    return True
 
 
 async def _first_after_restart(conn, run) -> bool:
@@ -629,12 +658,19 @@ async def on_preview(conn, run, report: Optional[dict], success: bool, error: Op
     step = run["current_step"]
     if report is None or report.get("error") or not success:
         why = agent_text(report, "error") if (report or {}).get("error") else Tx(error) if error else tx("steps.no_report")
+        if await _not_back_yet(conn, run, node, why):
+            return
         await cr.event(conn, run["id"], "error", node_id=node["nodeId"], node=node["name"], position=run["position"], step=step,
                        result="failed", message=tx("steps.event.preview_failed", step=step_tx(step), node=node["name"], why=why),
                        duration_ms=duration, instance_id=instance_id)
         await stop(conn, run, tx("steps.preview_failed", step=step_tx(step), node=node["name"], why=why),
                    detail=await last_manual(conn, run))
         return
+    if run["restart_at"] is not None and await _first_after_restart(conn, run):
+        early = _parse_time(report.get("bootedAt"))
+        if (early is None or early < run["restart_at"].replace(microsecond=0) - _seconds(5)) and await _not_back_yet(
+                conn, run, node, tx("steps.not_back.old_boot", booted=report.get("bootedAt") or tx("value.unknown"))):
+            return
     await cr.record_report(conn, run, node, report, duration, instance_id)
     # after the restart: the node must have booted after it
     if run["restart_at"] is not None and await _first_report_after_restart(conn, run):
@@ -974,6 +1010,9 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
 
 async def after_boot_wait(conn, run) -> None:
     """upkeep: the restart's wait is over - the checks before the next step go to the node (it answers once it is back)"""
+    retry_at = _parse_time((cr._json(run["settings"]) or {}).get("bootRetryAt"))
+    if retry_at is not None and retry_at > await conn.fetchval("SELECT clock_timestamp()"):
+        return   # C9-8: not back yet - asked again at bootRetryAt
     await _set(conn, run["id"], phase=None)
     await begin(conn, await _reload(conn, run["id"]))
 
