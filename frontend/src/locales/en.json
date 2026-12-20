@@ -7603,7 +7603,16 @@
     "usage": "Usage",
     "showDisks": "Show the disks of {node}",
     "disksNotListed": "{count} healthy disks not listed (the agent of the reading node sends only the others)",
-    "disksNotOk": "Disks not healthy or not OK"
+    "disksNotOk": "Disks not healthy or not OK",
+    "overview": {
+      "updateRun": "Update run",
+      "disks": "Disks",
+      "lastReport": "Last report",
+      "healthyOf": "{healthy} of {total} healthy",
+      "inMaintenance": "{count} of {total} in maintenance",
+      "startedBy": "Started {time} by {user}",
+      "finished": "ended {time}"
+    }
   },
   "clusterSetting": {
     "title": "Failover clusters",

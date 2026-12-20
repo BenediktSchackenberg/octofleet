@@ -7603,7 +7603,16 @@
     "usage": "Verwendung",
     "showDisks": "Datenträger von {node} anzeigen",
     "disksNotListed": "{count} fehlerfreie Datenträger nicht aufgeführt (der Agent des lesenden Knotens sendet nur die anderen)",
-    "disksNotOk": "Datenträger nicht fehlerfrei oder nicht OK"
+    "disksNotOk": "Datenträger nicht fehlerfrei oder nicht OK",
+    "overview": {
+      "updateRun": "Update-Lauf",
+      "disks": "Datenträger",
+      "lastReport": "Letzte Meldung",
+      "healthyOf": "{healthy} von {total} fehlerfrei",
+      "inMaintenance": "{count} von {total} in Wartung",
+      "startedBy": "Gestartet {time} von {user}",
+      "finished": "beendet {time}"
+    }
   },
   "clusterSetting": {
     "title": "Failover-Cluster",

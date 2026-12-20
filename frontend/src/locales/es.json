@@ -7603,7 +7603,16 @@
     "usage": "Uso",
     "showDisks": "Mostrar los discos de {node}",
     "disksNotListed": "{count} discos correctos no listados (el agente del nodo que lee solo envía los demás)",
-    "disksNotOk": "Discos no correctos o no OK"
+    "disksNotOk": "Discos no correctos o no OK",
+    "overview": {
+      "updateRun": "Ejecución de actualización",
+      "disks": "Discos",
+      "lastReport": "Último informe",
+      "healthyOf": "{healthy} de {total} en buen estado",
+      "inMaintenance": "{count} de {total} en mantenimiento",
+      "startedBy": "Iniciada {time} por {user}",
+      "finished": "terminó {time}"
+    }
   },
   "clusterSetting": {
     "title": "Clústeres de conmutación por error",

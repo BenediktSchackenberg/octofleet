@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Boxes, ChevronDown, ChevronRight, Database, HardDrive, Network, Server } from "lucide-react";
+import { Boxes, ChevronDown, ChevronRight, Database, HardDrive, Network } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
@@ -13,8 +13,9 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AsOf, PartNotes, PartProblem, ReadOnlyLine } from "@/components/cluster-parts";
 import { ClusterRunsSection } from "@/components/cluster-runs";
+import { ClusterNodesStatus, ClusterRunNow, useClusterRunNow } from "@/components/cluster-overview";
 import {
-  diskOk, formatAddress, formatBytes, healthTone, nodeTone, quietOffline, roleTone,
+  diskOk, formatAddress, formatBytes, healthTone, quietOffline, roleTone,
   type AccessPoint, type ClusterDetail, type ClusterPart, type ClusterRole, type GuestLink, type ReadinessReason, type StorageNodeDisks,
 } from "@/lib/clusters";
 import * as Resource from "@/lib/cim-codes/mscluster-resource";
@@ -26,8 +27,9 @@ type T = (k: string, p?: Record<string, string | number>) => string;
  *  CSVs and the S2D health (Windows Admin Center's cluster health), each with when and by which node it was read - and
  *  its cluster runs (pretend runs only say what they would do; nothing on the cluster changes). */
 export default function ClusterPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { id } = useParams<{ id: string }>();
+  const runNow = useClusterRunNow(id);
   const [cluster, setCluster] = useState<ClusterDetail | null>(null);
   const [error, setError] = useState<"missing" | "failed" | null>(null);
   const reload = useLiveReload();
@@ -80,31 +82,13 @@ export default function ClusterPage() {
       <ReadOnlyLine />
 
       <div className="space-y-14">
-        <ClusterRunsSection clusterId={cluster.id} />
+        {/* C9-5: nodes first, the update run next to them; the runs' controls and history, then the details */}
+        <div className="grid gap-x-10 gap-y-14 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" data-testid="cluster-overview">
+          <div><ClusterNodesStatus t={t} cluster={cluster} now={runNow} /></div>
+          <div><ClusterRunNow t={t} locale={locale} clusterId={cluster.id} now={runNow} /></div>
+        </div>
 
-        <Section title={t("clusters.nodes")} icon={Server} action={<AsOf part={parts.nodes} />} testId="cluster-nodes">
-          <PartProblem part={parts.nodes} />
-          {parts.nodes.state === "read" && (
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>{t("clusters.node")}</TableHead>
-                <TableHead>{t("clusters.state")}</TableHead>
-                <TableHead>{t("clusters.drain")}</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>
-                {(parts.nodes.items ?? []).map((n) => (
-                  <TableRow key={n.name}>
-                    <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
-                    <TableCell><StateText tone={nodeTone(n.state)}>{n.stateName ?? "-"}</StateText></TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {n.drainName && n.drain !== 0 ? `${n.drainName}${n.drainTarget ? ` → ${n.drainTarget}` : ""}` : "-"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </Section>
+        <ClusterRunsSection clusterId={cluster.id} />
 
         <Section title={t("clusters.roles")} icon={Boxes} action={<AsOf part={parts.roles} />} testId="cluster-roles">
           <PartProblem part={parts.roles} />

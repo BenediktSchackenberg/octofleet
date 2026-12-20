@@ -89,6 +89,10 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   const nodes = page.getByTestId('cluster-nodes');
   await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page
   await expect(nodes.getByRole('row').filter({ hasText: n3 })).toContainText(`Paused`);
+  // C9-5: nodes first with drain, disks and the last report; the update run next to them
+  await expect(nodes.getByRole('row').filter({ hasText: n3 })).toContainText(`Drain: Completed → ${n1}`);
+  await expect(nodes.getByRole('row').filter({ hasText: n1 }).getByTestId('cluster-node-disks')).toHaveText('4 of 4 healthy');
+  await expect(page.getByTestId('cluster-overview').getByTestId('cluster-run-now')).toBeVisible();
   await expect(nodes.getByTestId('cluster-as-of')).toContainText(`read by ${n2}`);  // the newer read wins
 
   const roles = page.getByTestId('cluster-roles');
