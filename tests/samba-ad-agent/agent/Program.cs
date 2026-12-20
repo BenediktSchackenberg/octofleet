@@ -38,11 +38,49 @@ if (mode == "measure")
     await api.ScanNowAsync(sourceId);
     var deltaScan = Measure("WS-A");
     var hosts = await Scalar($"SELECT count(*) FROM discovery_hosts WHERE source_id = '{sourceId}'");
-    Console.WriteLine("MEASURE " + JsonSerializer.Serialize(new { computers, hosts, full, full2, changed, delta = deltaScan }));
+    // a preview of the whole OU (count of every match without attributes, 50 rows), request to read
+    var previewClock = Stopwatch.StartNew();
+    var previewAnswer = await Preview(new { nodeIds = new[] { a }, baseDns = new[] { "OU=Workstations,DC=example,DC=test" } }, "WS-A");
+    var previewMeasured = new { seconds = Math.Round(previewClock.Elapsed.TotalSeconds, 2), count = previewAnswer.GetProperty("count").GetInt32(),
+                        complete = previewAnswer.GetProperty("countComplete").GetBoolean() };
+    // deleting the source: the count for the confirmation, then the delete (every entry is only this source's)
+    var impactClock = Stopwatch.StartNew();
+    var impact = await api.DeleteImpactAsync(sourceId);
+    var impactMs = Math.Round(impactClock.Elapsed.TotalMilliseconds, 1);
+    var deleteClock = Stopwatch.StartNew();
+    await api.DeleteSourceAsync(sourceId);
+    var deleted = new { impactMs, deleteMs = Math.Round(deleteClock.Elapsed.TotalMilliseconds, 1), remove = impact.GetProperty("remove").GetInt32(),
+                        left = await Scalar("SELECT count(*) FROM discovery_hosts") };
+    Console.WriteLine("MEASURE " + JsonSerializer.Serialize(new { computers, hosts, full, full2, changed, delta = deltaScan, preview = previewMeasured, deleted }));
     return 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------- test
+// 0. preview, nothing saved: the same Kerberos, sealed query with a size limit, through the server and back
+var windows10 = Enumerable.Range(1, computers).Count(i => i != 2 && i % 3 == 0); // provision.sh: every third is Windows 10
+var preview = await Preview(new { nodeIds = new[] { a }, baseDns = new[] { "OU=Workstations,DC=example,DC=test", "OU=Servers,DC=example,DC=test" },
+    ldapFilter = "(operatingSystem=Windows 10*)" }, "WS-A");
+Check(preview.GetProperty("status").GetString() == "done" && preview.GetProperty("count").GetInt32() == windows10
+      && preview.GetProperty("countComplete").GetBoolean() && preview.GetProperty("dc").GetString() == dc
+      && preview.GetProperty("node").GetString() == "ws-a"
+      && preview.GetProperty("rows").EnumerateArray().Count() == Math.Min(50, windows10)
+      && preview.GetProperty("rows").EnumerateArray().All(r => r.GetProperty("operatingSystem").GetString() == "Windows 10 Enterprise"),
+    $"preview of a filter over two base DNs (not saved): {preview.GetProperty("count")} of {windows10} computers, the DC and the rows, Kerberos and sealed");
+var servers = await Preview(new { nodeIds = new[] { a, b }, sourceId = sourceId, baseDns = new[] { "OU=Servers,DC=example,DC=test" } }, "WS-A");
+Check(servers.GetProperty("count").GetInt32() == 2
+      && servers.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("name").GetString()).OrderBy(x => x).SequenceEqual(new[] { "SRV-01", "SRV-02" }),
+    "preview of another base DN: SRV-01 and SRV-02");
+Check(await Scalar($"SELECT count(*) FROM discovery_hosts WHERE source_id = '{sourceId}'") == 0
+      && await Scalar("SELECT count(*) FROM discovery_agent_previews") == 0,
+    "a preview stores nothing: no discovered entry, the request and its rows deleted after the read");
+var wrongDn = await Preview(new { nodeIds = new[] { a }, baseDns = new[] { "OU=Missing,DC=example,DC=test" } }, "WS-A");
+Check(wrongDn.GetProperty("status").GetString() == "failed" && wrongDn.GetProperty("error").GetString()!.Contains("LDAP 32 noSuchObject"),
+    $"preview of a wrong base DN: {wrongDn.GetProperty("error").GetString()}");
+var noTicketPreview = await Preview(new { nodeIds = new[] { a }, baseDns = new[] { "OU=Workstations,DC=example,DC=test" } }, "WS-A", "/tmp/no-ticket.ccache");
+Check(noTicketPreview.GetProperty("status").GetString() == "failed"
+      && noTicketPreview.GetProperty("error").GetString()!.StartsWith("Kerberos authentication with the computer account failed (node ws-a, DC dc1.example.test)"),
+    $"preview without a Kerberos ticket: {noTicketPreview.GetProperty("error").GetString()}");
+
 // 1. full scan: Kerberos as WS-A$, sealed; every computer arrives, in batches; the cursor is the DC's
 var first = Agent("WS-A");
 Check(first is { Full: true, Reason: "first" } && first.Objects == expected && first.Dc.Name == dc,
@@ -100,20 +138,48 @@ var failover = Agent("WS-B", "/tmp/ws-b.ccache");
 Check(failover is { Full: true, Reason: "failover" } && failover.Objects == expected - 1,
     $"failover to the second node (machine account WS-B$, its own ticket): full scan ({failover.Reason})");
 await Sql("UPDATE nodes SET last_seen = now() WHERE node_id = 'WS-A'");
+// the crashed lease made it a failover for this interval; in the next interval the first node is tried first again
+await Sql($"UPDATE discovery_agent_state SET failover_at = now() - interval '2 hours' WHERE source_id = '{sourceId}'");
+await api.ScanNowAsync(sourceId);
+Check((await api.PolicyAsync("WS-B")).Scan == null, "the next interval: back to the first node once it is online");
+var back = Agent("WS-A");
+Check(back is { Full: true, Reason: "failover" } && back.Objects == expected - 1,
+    $"... which scans in full (the cursor was the second node's): {back.Reason}");
 
-// 7. without a Kerberos ticket: no fallback, a readable reason on the source row
+// 7. without a Kerberos ticket: no other method, a readable reason on the source row - and, node-local, the fallback
+// node takes the next attempt after the retry delay
 await api.ScanNowAsync(sourceId);
 var noTicket = Fails("WS-A", "/tmp/no-ticket.ccache");
 var row = await api.SourceRowAsync(sourceId);
 Check(noTicket?.Kind == "kerberos_failed" && row.GetProperty("last_error").GetString()!.StartsWith("Kerberos authentication with the computer account failed (node ws-a, DC dc1.example.test)"),
     $"no Kerberos ticket: the bind fails (no other method is tried) and the row says why: {row.GetProperty("last_error").GetString()}");
+Check((await api.PolicyAsync("WS-A")).Scan == null && (await api.PolicyAsync("WS-B")).Scan == null,
+    "node-local failure: nobody scans within the retry delay (both nodes online)");
+await Sql($"UPDATE discovery_agent_state SET retry_at = now() - interval '1 second' WHERE source_id = '{sourceId}'");
+Check((await api.PolicyAsync("WS-A")).Scan == null, "the failed first node does not take the retry back");
+var retry = (await api.PolicyAsync("WS-B")).Scan ?? throw new InvalidOperationException("no retry granted to WS-B");
+status = await api.AgentSourceAsync(sourceId);
+var failoverText = status.GetProperty("failover").ValueKind == JsonValueKind.Object
+    ? $"running on {status.GetProperty("scanningNode").GetString()}: {status.GetProperty("failover").GetProperty("from").GetString()} failed - {status.GetProperty("failover").GetProperty("reason").GetString()}" : "no failover";
+Check(failoverText.StartsWith("running on ws-b: ws-a failed - Kerberos authentication with the computer account failed: "),
+    $"the row: {failoverText}");
+var fallbackScan = RunGrant("WS-B", retry, "/tmp/ws-b.ccache");
+row = await api.SourceRowAsync(sourceId);
+Check(fallbackScan is { Full: true, Reason: "failover" } && fallbackScan.Objects == expected - 1 && row.GetProperty("last_error").ValueKind == JsonValueKind.Null
+      && (await api.AgentSourceAsync(sourceId)).GetProperty("lastNode").GetString() == "ws-b",
+    $"the fallback node scans with its own ticket ({(fallbackScan.Full ? "full" : "delta")}, {fallbackScan.Objects} objects) and the error is gone");
 
-// 8. a base DN that does not exist: the DC's result code on the row
+// 8. a base DN that does not exist: the DC's result code on the row; domain-wide, so no failover
+await Sql($"UPDATE discovery_agent_state SET failover_node_id = NULL, failover_from_node_id = NULL, failover_reason = NULL, failover_at = NULL WHERE source_id = '{sourceId}'");
 await api.PatchSourceAsync(sourceId, new { baseDns = new[] { "OU=Missing,DC=example,DC=test" } });
 var missing = Fails("WS-A");
 row = await api.SourceRowAsync(sourceId);
-Check(missing is { Kind: "ldap_error", Code: "LDAP 32 noSuchObject" } && row.GetProperty("last_error").GetString()!.Contains("LDAP 32 noSuchObject"),
+Check(missing is { Kind: "ldap_error", Code: "LDAP 32 noSuchObject", NodeLocal: false } && row.GetProperty("last_error").GetString()!.Contains("LDAP 32 noSuchObject"),
     $"a missing base DN: {row.GetProperty("last_error").GetString()}");
+await Sql($"UPDATE discovery_agent_state SET retry_at = now() - interval '1 second' WHERE source_id = '{sourceId}' AND retry_at IS NOT NULL");
+Check(await Scalar($"SELECT count(*) FROM discovery_agent_state WHERE source_id = '{sourceId}' AND failover_node_id IS NULL") == 1
+      && (await api.PolicyAsync("WS-B")).Scan == null && (await api.AgentSourceAsync(sourceId)).GetProperty("failover").ValueKind == JsonValueKind.Null,
+    "domain-wide: no failover to the second node, no retry");
 Check(await Scalar($"SELECT count(*) FROM discovery_hosts WHERE source_id = '{sourceId}'") == expected - 1,
     "a failed scan removes nothing");
 
@@ -133,19 +199,38 @@ AdScanResult Run(string node, string? ccache, out TimedServer timed)
 {
     var grant = api.PolicyAsync(node).GetAwaiter().GetResult().Scan
         ?? throw new InvalidOperationException($"no scan granted to {node}");
-    // libkrb5 reads the native environment; Environment.SetEnvironmentVariable does not change it on Linux
+    timed = new TimedServer(api.Agent);
+    var server = timed;
+    return WithTicket(ccache, () => new AdScanRunner(new FixedLocator(dc),
+        name => LdapAdDirectory.Connect(name, TimeSpan.FromMinutes(2), windows: false), server).Run(grant, node, CancellationToken.None));
+}
+
+AdScanResult RunGrant(string node, AdScanGrant grant, string? ccache) =>
+    WithTicket(ccache, () => new AdScanRunner(new FixedLocator(dc),
+        name => LdapAdDirectory.Connect(name, TimeSpan.FromMinutes(2), windows: false), api.Agent).Run(grant, node, CancellationToken.None));
+
+// libkrb5 reads the native environment; Environment.SetEnvironmentVariable does not change it on Linux
+T WithTicket<T>(string? ccache, Func<T> work)
+{
     var saved = Environment.GetEnvironmentVariable("KRB5CCNAME");
     if (ccache != null) Native.setenv("KRB5CCNAME", "FILE:" + ccache, 1);
-    try
-    {
-        timed = new TimedServer(api.Agent);
-        var runner = new AdScanRunner(new FixedLocator(dc), name => LdapAdDirectory.Connect(name, TimeSpan.FromMinutes(2), windows: false), timed);
-        return runner.Run(grant, node, CancellationToken.None);
-    }
-    finally
-    {
-        if (saved != null) Native.setenv("KRB5CCNAME", saved, 1); else Native.unsetenv("KRB5CCNAME");
-    }
+    try { return work(); }
+    finally { if (saved != null) Native.setenv("KRB5CCNAME", saved, 1); else Native.unsetenv("KRB5CCNAME"); }
+}
+
+// A preview as the UI asks for it: the admin's request, the node's policy poll, the agent's preview code against the
+// DC (Kerberos, sealed), the admin's read of the answer. Prints the round trip.
+async Task<JsonElement> Preview(object body, string node, string? ccache = null)
+{
+    var clock = Stopwatch.StartNew();
+    var id = (await api.RequestPreviewAsync(body)).GetProperty("id").GetString()!;
+    var grant = (await api.PolicyAsync(node)).Preview ?? throw new InvalidOperationException($"no preview for {node}");
+    var result = WithTicket(ccache, () => new AdPreviewRunner(new FixedLocator(dc),
+        name => LdapAdDirectory.Connect(name, grant.TimeLimit, windows: false), api.Agent).Run(grant, node, CancellationToken.None));
+    var answer = await api.ReadPreviewAsync(id);
+    Console.WriteLine($"     preview {answer.GetProperty("status").GetString()}: {result.Count} objects, {result.Rows.Count} rows, " +
+                      $"request to answer {clock.ElapsedMilliseconds} ms (node polling at once)");
+    return answer;
 }
 
 object Measure(string node)
@@ -310,6 +395,18 @@ sealed class Api
     public async Task<JsonElement> AgentSourceAsync(string id) =>
         (await Json(await _http.GetAsync($"{_url}/api/v1/discovery/agent-sources")))
             .GetProperty("sources").EnumerateArray().Single(s => s.GetProperty("id").GetString() == id);
+
+    public async Task<JsonElement> RequestPreviewAsync(object body) =>
+        await Json(await _http.PostAsJsonAsync($"{_url}/api/v1/discovery/agent-sources/preview", body));
+
+    public async Task<JsonElement> ReadPreviewAsync(string id) =>
+        await Json(await _http.GetAsync($"{_url}/api/v1/discovery/agent-sources/preview/{id}"));
+
+    public async Task<JsonElement> DeleteImpactAsync(string id) =>
+        await Json(await _http.GetAsync($"{_url}/api/v1/discovery/sources/{id}/delete-impact"));
+
+    public async Task DeleteSourceAsync(string id) =>
+        await Json(await _http.DeleteAsync($"{_url}/api/v1/discovery/sources/{id}"));
 
     public async Task<JsonElement> SourceRowAsync(string id) =>
         (await Json(await _http.GetAsync($"{_url}/api/v1/discovery/sources")))
