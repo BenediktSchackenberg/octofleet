@@ -7756,6 +7756,7 @@
   "clusterRuns": {
     "title": "Cluster runs",
     "intro": "Octofleet's own cluster-aware run: one node at a time - checks, drain, storage maintenance mode (S2D), install, restart, maintenance off, resume, wait until the cluster is healthy, check the updates, move the roles back, roles to their first preferred owner. A node with nothing to install and no restart pending is not touched. A pretend run only reads and says per node and step what it would do; a confirmed run waits for a click before every step that changes something.",
+    "introSummary": "How a cluster run works",
     "pretendRun": "Pretend run",
     "none": "No cluster run yet.",
     "started": "Started",

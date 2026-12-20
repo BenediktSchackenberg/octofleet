@@ -34,6 +34,7 @@ test(`cluster run: automatic runs refused before N confirmed runs, scripts, time
     // the cluster page: off, 0 of 3, the button disabled with the reason; no "Automatic run" button
     await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
     const block = page.getByTestId('cluster-run-auto-block');
+    await block.getByTestId('cluster-run-auto-summary').click();   // C9-5: expandable
     await expect(block.getByTestId('cluster-run-auto-state')).toHaveAttribute('data-on', 'false');
     await expect(block.getByTestId('cluster-run-auto-count')).toHaveText('0 of 3 successful confirmed runs');
     await expect(block.getByTestId('cluster-run-auto-on')).toBeDisabled();

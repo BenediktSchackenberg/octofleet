@@ -7756,6 +7756,7 @@
   "clusterRuns": {
     "title": "Ejecuciones de clúster",
     "intro": "La ejecución propia de Octofleet consciente del clúster: un nodo cada vez - comprobaciones, drenaje, modo de mantenimiento del almacenamiento (S2D), instalación, reinicio, fin del mantenimiento, reanudación, espera hasta que el clúster esté en buen estado, comprobar las actualizaciones, devolver los roles, roles a su primer propietario preferido. Un nodo sin nada que instalar y sin reinicio pendiente no se toca. Una ejecución de prueba solo lee y dice por nodo y paso lo que haría; una ejecución confirmada espera un clic antes de cada paso que cambia algo.",
+    "introSummary": "Cómo funciona una ejecución de clúster",
     "pretendRun": "Ejecución de prueba",
     "none": "Todavía no hay ejecuciones de clúster.",
     "started": "Inicio",

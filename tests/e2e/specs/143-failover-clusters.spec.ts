@@ -92,6 +92,7 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await expect(page.getByTestId('cluster-run-pretend')).toHaveText('Pretend run');
   await expect(page.getByTestId('cluster-run-confirm')).toHaveText('Confirmed run');
   await expect(page.getByTestId('cluster-run-kill-cluster-on')).toHaveText('Switch on');
+  await page.getByTestId('cluster-run-auto-summary').click();   // C9-5: automatic runs and scripts are expandable
   await expect(page.getByTestId('cluster-run-auto-on')).toBeDisabled();
   await expect(page.getByTestId('cluster-run-scripts-edit')).toBeVisible();
   await expect(page.getByTestId('cluster-runs-only')).toHaveAttribute('data-on', 'true');

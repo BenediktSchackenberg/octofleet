@@ -7756,6 +7756,7 @@
   "clusterRuns": {
     "title": "Clusterläufe",
     "intro": "Octofleets eigener clusterbewusster Lauf: ein Knoten nach dem anderen - Prüfungen, Drain, Speicherwartungsmodus (S2D), Installation, Neustart, Wartung aus, Fortsetzen, Warten, bis der Cluster fehlerfrei ist, Updates prüfen, Rollen zurückverschieben, Rollen zu ihrem ersten bevorzugten Besitzer. Ein Knoten ohne zu installierende Updates und ohne ausstehenden Neustart wird nicht angefasst. Ein Probelauf liest nur und sagt je Knoten und Schritt, was er tun würde; ein bestätigter Lauf wartet vor jedem Schritt, der etwas ändert, auf einen Klick.",
+    "introSummary": "So funktioniert ein Cluster-Lauf",
     "pretendRun": "Probelauf",
     "none": "Noch kein Clusterlauf.",
     "started": "Gestartet",
