@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, LOADING, load, type Loaded } from "@/components/discovery/loaded";
-import { SELECT_FIELD } from "@/components/ui/form-field";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { plural } from "@/components/discovery/host-keys-block";
 
 /** Where the device was last seen alive (backend agent_presence.EVIDENCE) */
@@ -51,7 +51,7 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
   const [workstations, setWorkstations] = useState<Limit>({ days: "", off: false });
   const [bell, setBell] = useState(true);
   const [saved, setSaved] = useState(false);
-  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
+  const [groups, setGroups] = useState<{ id: string; name: string; parent_id: string | null; color?: string | null }[] | null>(null);
   const [newGroup, setNewGroup] = useState("");
   const [newLimit, setNewLimit] = useState<Limit>({ days: "45", off: false });
   const take = useCallback((next: Settings) => {
@@ -64,7 +64,7 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
     void apiClient.richGet<Settings>("/discovery/agent-presence", { showErrorToast: false }).then((result) => {
       if (result.ok && result.data) take(result.data);
     });
-    void apiClient.richGet<{ groups: { id: string; name: string }[] }>("/groups", { showErrorToast: false })
+    void apiClient.richGet<{ groups: { id: string; name: string; parent_id: string | null; color?: string | null }[] }>("/groups", { showErrorToast: false })
       .then((result) => setGroups(result.ok && result.data ? result.data.groups : []));
   }, [take]);
   const changed = <T,>(set: (value: T) => void) => (value: T) => { set(value); setSaved(false); };
@@ -82,8 +82,11 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
     if (answer) take(answer);
   };
   if (!settings) return null;
+  // groups by their path ("Office › Field staff"), searched by typing: hundreds of groups fit
+  const options = groupOptions(groups ?? []);
+  const pathOf = new Map(options.map((option) => [option.id, option.label]));
   const ruled = new Set(settings.groupRules.map((rule) => rule.group));
-  const free = groups.filter((group) => !ruled.has(group.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const free = options.filter((option) => !ruled.has(option.id));
   const nodes = (n: number) => plural(t, "discovery.presence.nodes", n);
   return (
     <div className="space-y-4 text-sm" data-testid="discovery-agent-presence">
@@ -120,7 +123,7 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
           </TableRow></TableHeader>
           <TableBody>{settings.groupRules.map((rule) => (
             <TableRow key={rule.group} data-testid={`discovery-agent-presence-rule-${rule.group}`}>
-              <TableCell className="font-medium"><Link className="underline" href={`/groups/${rule.group}`}>{rule.name}</Link></TableCell>
+              <TableCell className="font-medium"><Link className="underline" href={`/groups/${rule.group}`}>{pathOf.get(rule.group) ?? rule.name}</Link></TableCell>
               <TableCell>{rule.lostDays === null ? d("off") : d("daysValue", { days: rule.lostDays })}</TableCell>
               <TableCell className="text-muted-foreground">{nodes(rule.nodes)}</TableCell>
               <TableCell className="text-right">{canEdit && <Button size="sm" variant="outline"
@@ -129,10 +132,8 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
           </TableBody>
         </Table>}
         {canEdit && <div className="flex flex-wrap items-center gap-3" data-testid="discovery-agent-presence-add">
-          <select className={SELECT_FIELD} value={newGroup} aria-label={d("group")} onChange={(e) => setNewGroup(e.target.value)}>
-            <option value="">{d("chooseGroup")}</option>
-            {free.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-          </select>{d("after")}
+          <div className="w-80"><SearchSelect options={free} value={newGroup || null} onChange={(id) => setNewGroup(id ?? "")}
+            label={d("chooseGroup")} placeholder={d("searchGroup")} emptyText={groups ? undefined : t("common.loading")} /></div>{d("after")}
           <LimitInput label={d("group")} limit={newLimit} onChange={setNewLimit} disabled={false} testId="discovery-agent-presence-new" />
           <Button size="sm" disabled={!newGroup || !validLimit(newLimit)} onClick={() => void putRule(newGroup, newLimit)}>{d("addRule")}</Button>
         </div>}

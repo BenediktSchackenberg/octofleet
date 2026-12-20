@@ -8173,7 +8173,8 @@
         "server": "(limit {days} days: servers)",
         "workstation": "(limit {days} days: workstations)",
         "group": "(limit {days} days: group {group})"
-      }
+      },
+      "searchGroup": "Search a group"
     },
     "pushDocsLink": "Documentation: client push guide",
     "waitingApprovalOne": "{n} installation waits for a host key approval",

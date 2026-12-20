@@ -32,7 +32,10 @@ test('agent presence: limits per kind and per group', async ({ page, request }) 
 
     // an exception for the new group: Off
     const add = page.getByTestId('discovery-agent-presence-add');
-    await add.getByRole('combobox').selectOption({ label: name });
+    // a search, not a dropdown: hundreds of groups (user 2026-12-20)
+    await add.getByPlaceholder('Search a group').fill(name);
+    await add.getByPlaceholder('Search a group').press('Enter');
+    await expect(add).toContainText(name);
     await add.getByRole('checkbox').check();
     await add.getByRole('button', { name: 'Add exception' }).click();
     const rule = page.getByTestId(`discovery-agent-presence-rule-${group.id}`);

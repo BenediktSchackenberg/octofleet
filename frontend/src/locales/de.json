@@ -8173,7 +8173,8 @@
         "server": "(Grenze {days} Tage: Server)",
         "workstation": "(Grenze {days} Tage: Arbeitsplätze)",
         "group": "(Grenze {days} Tage: Gruppe {group})"
-      }
+      },
+      "searchGroup": "Gruppe suchen"
     },
     "pushDocsLink": "Dokumentation: Client-Push-Leitfaden",
     "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels",
