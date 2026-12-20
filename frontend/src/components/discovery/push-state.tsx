@@ -76,7 +76,8 @@ export const checkHostKeysHref = (target?: string) => `${HOST_KEYS_HREF}${target
 /** A refused host key: Retry would be refused again until a host key decision changed (client_push.retry_now) */
 export const refusedKey = (job: PushJob) => job.status === "failed" && job.step === "host_key_mismatch" && !job.trust_changed;
 
-export function PushState({ job, canPush, onChanged, target, openApproval = false, openDetails = false, stateOnly = false, removed = null }: {
+export function PushState({ job, canPush, onChanged, target, openApproval = false, openDetails = false, stateOnly = false, removed = null,
+  onLinkClosed }: {
   job: PushJob; canPush: boolean; onChanged: () => void | Promise<void>; target?: string;
   /** What became of the agent this job installed (the device's newest history item): its state comes first */
   removed?: AgentRemoval | null;
@@ -87,14 +88,20 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
   stateOnly?: boolean;
   /** Open the job's Details right away (the link of a count on Trusted host keys or Client push) */
   openDetails?: boolean;
+  /** A dialog the link opened was closed: the page drops the link's parameter, so the same link opens it again */
+  onLinkClosed?: () => void;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const state = (job.status === "failed" && FAILED_STEPS.includes(job.step))
     || (job.status === "retry" && RETRY_STEPS.includes(job.step)) ? d(`push.steps.${job.step}`)
     : PUSH_STATES.includes(job.status) ? d(`push.${job.status}`) : job.status;
-  const [approving, setApproving] = useState(openApproval && job.status === "awaiting_host_key");
-  const [details, setDetails] = useState(openDetails);
+  // the link's dialog follows the URL: a link clicked on this very page opens it too (user 2026-12-20: "links to nowhere")
+  const [approvingOwn, setApproving] = useState(false);
+  const approving = approvingOwn || (openApproval && job.status === "awaiting_host_key");
+  const [detailsOwn, setDetails] = useState(false);
+  const details = detailsOwn || openDetails;
+  const closeApproval = () => { setApproving(false); if (openApproval) onLinkClosed?.(); };
   // a refused host key: Retry would be refused again until a host key decision changed - check the trusted keys first
   const refused = refusedKey(job);
   const retry = async () => {
@@ -136,12 +143,12 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
       {cancelDialog}
       <button type="button" className="block underline hover:text-foreground" onClick={() => setDetails(true)}
         data-testid="push-details">{d("push.details")}</button>
-      {details && <PushJobDetailDialog jobId={job.id} onClose={() => setDetails(false)} />}
+      {details && <PushJobDetailDialog jobId={job.id} onClose={() => { setDetails(false); if (openDetails) onLinkClosed?.(); }} />}
       {approving && job.host_fingerprint && <HostKeyDialog id={job.id} fingerprint={job.host_fingerprint} target={target}
-        onClose={() => setApproving(false)} approve={async (fingerprint) => {
+        onClose={closeApproval} approve={async (fingerprint) => {
           const result = await apiClient.richPost(`/client-push/jobs/${job.id}/approve-host-key`, { fingerprint }, { showErrorToast: false });
           if (!result.ok) return result.error ?? "";
-          setApproving(false);
+          closeApproval();
           await onChanged();
           return null;
         }} />}

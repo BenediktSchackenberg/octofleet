@@ -8134,7 +8134,7 @@
     },
     "presence": {
       "title": "Agents removed or lost",
-      "note": "An agent that is uninstalled on the device tells the server (Windows MSI, the Linux uninstall script): the node is marked \"Agent removed on the device\", not deleted, and the device shows in Discovered again. A node that has not reported for this many days while discovery still sees its device (AD logon, neighbor or probe by its MAC or address and name) is \"Agent lost\". Nothing is deleted. A device that is away - on vacation, switched off, out of the office - is not lost: discovery does not see it either. Only a device still seen on the network while its agent stays silent is.",
+      "note": "An agent that is uninstalled on the device tells the server (Windows MSI, the Linux uninstall script): the node is marked \"Agent removed on the device\", not deleted, and the device shows in Discovered again. A node that has not reported for longer than its limit while discovery still sees its device answer (AD logon, a neighbor entry in state Reachable, or a probe by its address and name - at least 30 minutes after the agent's last contact) is \"Agent lost\". Nothing is deleted. A device that is away - on vacation, switched off, out of the office - is not lost: discovery does not see it answer either.",
       "after": "Agent lost after",
       "days": "Days",
       "daysUnit": "days without contact",
@@ -8155,7 +8155,25 @@
       "seen": "Device seen",
       "reinstall": "Reinstall",
       "reinstallWith": "Reinstall with {account}",
-      "reinstallConfirm": "Install the agent again on {host} with the account {account}?"
+      "reinstallConfirm": "Install the agent again on {host} with the account {account}?",
+      "servers": "Servers",
+      "workstations": "Workstations",
+      "kindNote": "Workstations are what Windows reports as a workstation (Windows 10/11); Windows Server, domain controllers, Linux and unknown count as servers. Workstations get the longer limit for leave; for Linux desktops or devices that are silent on purpose add a group exception.",
+      "groupRules": "Exceptions per group",
+      "groupRulesNote": "A group's limit applies to its nodes and its subgroups' nodes. The nearest group with an exception wins; two at the same distance: the longer limit (Off first). Removing a group removes its exception.",
+      "group": "Group",
+      "appliesTo": "Applies to",
+      "daysValue": "{days} days",
+      "removeRule": "Remove",
+      "chooseGroup": "Choose a group",
+      "addRule": "Add exception",
+      "nodes": "{n} nodes",
+      "nodesOne": "{n} node",
+      "limit": {
+        "server": "(limit {days} days: servers)",
+        "workstation": "(limit {days} days: workstations)",
+        "group": "(limit {days} days: group {group})"
+      }
     },
     "pushDocsLink": "Documentation: client push guide",
     "waitingApprovalOne": "{n} installation waits for a host key approval",

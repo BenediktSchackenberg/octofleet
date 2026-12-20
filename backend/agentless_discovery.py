@@ -173,6 +173,9 @@ async def ensure_schema(pool):
             ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_owner text;
             -- retention (Settings -> Retention): devices not seen, probe runs by age
             CREATE INDEX IF NOT EXISTS discovery_hosts_last_seen_idx ON discovery_hosts (last_seen);
+            -- a neighbor row's last report with the entry in state Reachable (Windows Get-NetNeighbor, Linux ip neigh):
+            -- the only state that says the device answered recently; Stale/Delay/Probe do not (agent_presence)
+            ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS reachable_at timestamptz;
             CREATE INDEX IF NOT EXISTS discovery_probe_jobs_created_idx ON discovery_probe_jobs (created_at);
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_start time;
             ALTER TABLE discovery_probe_settings ADD COLUMN IF NOT EXISTS window_end time;
@@ -1519,23 +1522,27 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
                 filtered[why] = filtered.get(why, 0) + 1
                 continue
             address = ipaddress.ip_address(item.ip.strip())
-            found[normal_mac(item.mac)] = (str(address), json.dumps({"interface": item.interface,
-                                                                     "reportingNode": body.nodeId}))
+            mac = normal_mac(item.mac)
+            # Reachable by any reporting interface counts (one row per MAC)
+            reachable = (item.state or "").strip().lower() == "reachable" or (mac in found and found[mac][2])
+            found[mac] = (str(address), json.dumps({"interface": item.interface, "reportingNode": body.nodeId}), reachable)
         if found:
             # in MAC order: two reports that share MACs lock them in the same order, so they never deadlock (the
             # background writers of these rows skip rows a report holds - see discovery_classify.classify_pending)
             found = dict(sorted(found.items()))
             await conn.execute("""
-                INSERT INTO discovery_hosts (identity_key, source, mac, ip, details)
-                SELECT 'neighbor:' || n.mac, 'neighbor', n.mac, n.ip, n.details::jsonb
-                  FROM unnest($1::text[], $2::text[], $3::text[]) AS n(mac, ip, details)
+                INSERT INTO discovery_hosts (identity_key, source, mac, ip, details, reachable_at)
+                SELECT 'neighbor:' || n.mac, 'neighbor', n.mac, n.ip, n.details::jsonb, CASE WHEN n.reachable THEN now() END
+                  FROM unnest($1::text[], $2::text[], $3::text[], $4::boolean[]) AS n(mac, ip, details, reachable)
                 ON CONFLICT (identity_key) DO UPDATE SET
                     ip = EXCLUDED.ip, last_seen = now(), class_version = NULL, misses = 0, missed_at = NULL,
+                    reachable_at = COALESCE(EXCLUDED.reachable_at, discovery_hosts.reachable_at),
                     -- a new address: the PTR name of the old one goes (discovery_names looks the new one up)
                     details = CASE WHEN discovery_hosts.ip IS DISTINCT FROM EXCLUDED.ip
                                    THEN discovery_hosts.details - 'ptr' ELSE discovery_hosts.details END
                               || EXCLUDED.details
-            """, list(found), [v[0] for v in found.values()], [v[1] for v in found.values()])
+            """, list(found), [v[0] for v in found.values()], [v[1] for v in found.values()],
+                [v[2] for v in found.values()])
         saved = len(found)
         # this agent reports neighbors: a row it stops reporting counts as missed (discovery_misses)
         await conn.execute("""INSERT INTO discovery_neighbor_reporters (node_id, last_report) VALUES ($1, now())

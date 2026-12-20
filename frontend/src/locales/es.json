@@ -8134,7 +8134,7 @@
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",
-      "note": "Un agente desinstalado en el dispositivo lo comunica al servidor (MSI de Windows, script de desinstalación de Linux): el nodo se marca \"Agente eliminado en el dispositivo\", no se borra, y el dispositivo vuelve a aparecer en Descubiertos. Un nodo que no informa durante estos días mientras el descubrimiento aún ve su dispositivo (inicio de sesión AD, vecino o sondeo por su MAC o dirección y nombre) queda como \"Agente perdido\". No se borra nada. Un dispositivo ausente - de vacaciones, apagado, fuera de la oficina - no está perdido: el descubrimiento tampoco lo ve. Solo está perdido uno que se sigue viendo en la red mientras su agente calla.",
+      "note": "Un agente que se desinstala en el dispositivo avisa al servidor (MSI de Windows, el script de desinstalación de Linux): el nodo se marca como \"Agente eliminado en el dispositivo\", no se borra, y el dispositivo vuelve a aparecer en Descubiertos. Un nodo que no ha informado durante más tiempo que su límite mientras el descubrimiento aún ve responder su dispositivo (inicio de sesión en AD, una entrada de vecino en estado Reachable o un sondeo por su dirección y nombre - al menos 30 minutos después del último contacto del agente) es \"Agente perdido\". No se borra nada. Un dispositivo ausente - de vacaciones, apagado, fuera de la oficina - no está perdido: el descubrimiento tampoco lo ve responder.",
       "after": "Agente perdido tras",
       "days": "Días",
       "daysUnit": "días sin contacto",
@@ -8155,7 +8155,25 @@
       "seen": "Dispositivo visto",
       "reinstall": "Reinstalar",
       "reinstallWith": "Reinstalar con {account}",
-      "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?"
+      "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?",
+      "servers": "Servidores",
+      "workstations": "Puestos de trabajo",
+      "kindNote": "Los puestos de trabajo son lo que Windows informa como estación de trabajo (Windows 10/11); Windows Server, controladores de dominio, Linux y desconocidos cuentan como servidores. Los puestos de trabajo tienen el límite más largo por vacaciones; para escritorios Linux o dispositivos silenciosos a propósito, añada una excepción por grupo.",
+      "groupRules": "Excepciones por grupo",
+      "groupRulesNote": "El límite de un grupo se aplica a sus nodos y a los de sus subgrupos. Gana el grupo más cercano con excepción; dos a la misma distancia: el límite más largo (Desactivado primero). Al eliminar un grupo se elimina su excepción.",
+      "group": "Grupo",
+      "appliesTo": "Se aplica a",
+      "daysValue": "{days} días",
+      "removeRule": "Quitar",
+      "chooseGroup": "Elegir un grupo",
+      "addRule": "Añadir excepción",
+      "nodes": "{n} nodos",
+      "nodesOne": "{n} nodo",
+      "limit": {
+        "server": "(límite {days} días: servidores)",
+        "workstation": "(límite {days} días: puestos de trabajo)",
+        "group": "(límite {days} días: grupo {group})"
+      }
     },
     "pushDocsLink": "Documentación: guía de instalación remota",
     "waitingApprovalOne": "{n} instalación espera la aprobación de una clave de host",

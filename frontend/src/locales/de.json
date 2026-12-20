@@ -8134,7 +8134,7 @@
     },
     "presence": {
       "title": "Entfernte oder verlorene Agents",
-      "note": "Ein Agent, der auf dem Gerät deinstalliert wird, meldet das dem Server (Windows-MSI, Linux-Deinstallationsskript): Der Node wird als \"Agent auf dem Gerät entfernt\" markiert, nicht gelöscht, und das Gerät erscheint wieder unter Entdeckt. Ein Node, der sich so viele Tage nicht gemeldet hat, während die Erkennung sein Gerät noch sieht (AD-Anmeldung, Nachbar oder Probe über MAC bzw. Adresse und Namen), gilt als \"Agent verloren\". Es wird nichts gelöscht. Ein Gerät, das nicht da ist - im Urlaub, ausgeschaltet, außer Haus -, ist nicht verloren: Auch Discovery sieht es nicht. Verloren ist nur ein Gerät, das im Netz noch gesehen wird, während sein Agent schweigt.",
+      "note": "Ein Agent, der auf dem Gerät deinstalliert wird, meldet das dem Server (Windows-MSI, das Linux-Deinstallationsskript): Der Node wird als \"Agent auf dem Gerät entfernt\" markiert, nicht gelöscht, und das Gerät erscheint wieder unter Entdeckt. Ein Node, der länger als seine Grenze nichts gemeldet hat, während die Erkennung sein Gerät noch antworten sieht (AD-Anmeldung, ein Nachbar-Eintrag im Zustand Reachable oder ein Probe über Adresse und Name - mindestens 30 Minuten nach dem letzten Kontakt des Agents), gilt als \"Agent verloren\". Nichts wird gelöscht. Ein Gerät, das weg ist - im Urlaub, ausgeschaltet, nicht im Büro - ist nicht verloren: Die Erkennung sieht es dann auch nicht antworten.",
       "after": "Agent verloren nach",
       "days": "Tage",
       "daysUnit": "Tagen ohne Kontakt",
@@ -8155,7 +8155,25 @@
       "seen": "Gerät gesehen",
       "reinstall": "Neu installieren",
       "reinstallWith": "Neu installieren mit {account}",
-      "reinstallConfirm": "Den Agent auf {host} mit dem Konto {account} erneut installieren?"
+      "reinstallConfirm": "Den Agent auf {host} mit dem Konto {account} erneut installieren?",
+      "servers": "Server",
+      "workstations": "Arbeitsplätze",
+      "kindNote": "Arbeitsplätze sind, was Windows als Arbeitsstation meldet (Windows 10/11); Windows Server, Domänencontroller, Linux und Unbekannte zählen als Server. Arbeitsplätze bekommen die längere Grenze für Urlaub; für Linux-Desktops oder absichtlich stille Geräte eine Ausnahme pro Gruppe anlegen.",
+      "groupRules": "Ausnahmen pro Gruppe",
+      "groupRulesNote": "Die Grenze einer Gruppe gilt für ihre Nodes und die Nodes ihrer Untergruppen. Die nächste Gruppe mit Ausnahme gewinnt; zwei im gleichen Abstand: die längere Grenze (Aus zuerst). Wird eine Gruppe gelöscht, geht ihre Ausnahme mit.",
+      "group": "Gruppe",
+      "appliesTo": "Gilt für",
+      "daysValue": "{days} Tage",
+      "removeRule": "Entfernen",
+      "chooseGroup": "Gruppe wählen",
+      "addRule": "Ausnahme hinzufügen",
+      "nodes": "{n} Nodes",
+      "nodesOne": "{n} Node",
+      "limit": {
+        "server": "(Grenze {days} Tage: Server)",
+        "workstation": "(Grenze {days} Tage: Arbeitsplätze)",
+        "group": "(Grenze {days} Tage: Gruppe {group})"
+      }
     },
     "pushDocsLink": "Dokumentation: Client-Push-Leitfaden",
     "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels",

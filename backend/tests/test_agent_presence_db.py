@@ -63,11 +63,14 @@ class Presence(unittest.IsolatedAsyncioTestCase):
                                '[{"macAddress": "%s", "ipv4Addresses": [{"address": "%s"}]}]' % (mac, ip))
         return node
 
-    async def seen(self, source, mac, ip, last_seen="now()", ptr=None):
+    async def seen(self, source, mac, ip, last_seen="now()", ptr=None, reachable=None):
+        """A discovery row; a neighbor row was Reachable at its last report unless `reachable` says otherwise
+        (an SQL time, or "NULL": only ever Stale)"""
+        reachable = reachable or (last_seen if source == "neighbor" else "NULL")
         async with self.pool.acquire() as conn:
             return await conn.fetchval(f"""
-                INSERT INTO discovery_hosts (identity_key, source, mac, ip, last_seen, details)
-                VALUES ($1, $2, $3, $4, {last_seen}, $5::jsonb) RETURNING id""",
+                INSERT INTO discovery_hosts (identity_key, source, mac, ip, last_seen, details, reachable_at)
+                VALUES ($1, $2, $3, $4, {last_seen}, $5::jsonb, {reachable}) RETURNING id""",
                 f"{source}:{mac or ip}", source, mac, ip, '{"ptr": {"name": "%s"}}' % ptr if ptr else "{}")
 
     async def listing(self):
@@ -236,8 +239,11 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         await self.seen("neighbor", "02a700000051", "10.0.0.51")
         with self.assertLogs("agent_presence", "INFO") as logs:
             self.assertEqual(await agent_presence.mark_lost(self.pool), {"started": 1, "ended": 0, "alertFailures": 0})
-        line = next(line for line in logs.output if "agent_presence: lost" in line)
-        self.assertRegex(line, rf"lost node={node} host=srv-51 last_seen=\d{{4}}-\d\d-\d\dT\d\d:\d\dZ seen_by=neighbor$")
+        line = next(line for line in logs.output if ":lost node=" in line)
+        # the formatter names the module: the message does not again (it said "agent_presence: agent_presence: lost")
+        self.assertNotIn("agent_presence: ", line)
+        self.assertRegex(line, rf"lost node={node} host=srv-51 last_seen=\d{{4}}-\d\d-\d\dT\d\d:\d\dZ seen_by=neighbor"
+                               r" limit=3 rule=server$")
         lost = await self.audit("node.agent_lost")
         self.assertEqual([row["resource_id"] for row in lost], [str(node)])
         bell = await self.bell_rows()  # no alert rule exists: the bell has it anyway
@@ -253,7 +259,7 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
         with self.assertLogs("agent_presence", "INFO") as logs:
             self.assertEqual((await agent_presence.mark_lost(self.pool))["ended"], 1)
-        self.assertTrue(any(f"agent_presence: back node={node} host=srv-51" in line for line in logs.output))
+        self.assertTrue(any(f"agent_presence:back node={node} host=srv-51" in line for line in logs.output))
         self.assertEqual([row["resource_id"] for row in await self.audit("node.agent_back")], [str(node)])
         self.assertEqual(len(await self.bell_rows()), 1)  # the bell only says when it is lost
 
@@ -269,7 +275,7 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.bell_rows(), [])  # off
         self.assertEqual(len(await self.audit("node.agent_lost")), 1)  # still audited
         saved = await self.audit("discovery.agent_presence")
-        self.assertEqual(json.loads(saved[-1]["details"])["before"], {"lostDays": 3, "notifyBell": False})
+        self.assertEqual(json.loads(saved[-1]["details"])["before"], {"lostDays": 3, "lostDaysWorkstation": 30, "notifyBell": False})
 
         # on, with an enabled agent_lost rule: the rule's history row is the bell's entry, no second one
         await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=4, notifyBell=True), self.pool, self.user)
@@ -317,3 +323,225 @@ class Presence(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(await lost_at())
         await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=None), self.pool, self.user)  # Off
         self.assertIsNone(await lost_at())
+
+
+    # --- the limit per kind and per group, the evidence rules (user 2026-12-20: "sure it works" without 30 days) ---
+
+    async def kind(self, node, os_name, role=None):
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE nodes SET os_name = $2 WHERE id = $1", node, os_name)
+            if role is not None:
+                await conn.execute("INSERT INTO system_current (node_id, domain_role) VALUES ($1, $2)", node, role)
+
+    async def limit(self, node):
+        return (await agent_presence.node_presence(str(node), self.pool, self.user))["lostAfter"]
+
+    async def lost_set(self):
+        agent_presence._next_check = datetime.min.replace(tzinfo=timezone.utc)
+        await agent_presence.mark_lost(self.pool)
+        async with self.pool.acquire() as conn:
+            return {row["hostname"] for row in await conn.fetch("SELECT hostname FROM nodes WHERE agent_lost_at IS NOT NULL")}
+
+    async def group(self, name, parent=None):
+        async with self.pool.acquire() as conn:
+            return await conn.fetchval("INSERT INTO groups (name, parent_id) VALUES ($1, $2) RETURNING id", name, parent)
+
+    async def member(self, group, node):
+        async with self.pool.acquire() as conn:
+            await conn.execute("INSERT INTO device_groups (group_id, node_id) VALUES ($1, $2)", group, node)
+
+    async def silent(self, name, n, days, os_name=None, role=None):
+        """a node silent for `days`, its device Reachable on the network now"""
+        mac = f"02:A8:00:00:00:{n:02X}"
+        node = await self.node(name, mac, f"10.1.0.{n}", f"now() - interval '{days} days'")
+        await self.seen("neighbor", mac.replace(":", "").lower(), f"10.1.0.{n}")
+        if os_name:
+            await self.kind(node, os_name, role)
+        return node
+
+    async def test_each_kind_has_its_own_limit(self):
+        await self.silent("srv-5d", 1, 5, "Microsoft Windows Server 2025 Datacenter", "Member Server")
+        await self.silent("dc-5d", 2, 5, "Microsoft Windows Server 2025 Standard", "Primary Domain Controller")
+        await self.silent("linux-5d", 3, 5, "Ubuntu")
+        await self.silent("noos-5d", 4, 5)
+        ws20 = await self.silent("wks-20d", 5, 20, "Microsoft Windows 11 Pro", "Member Workstation")   # two weeks' leave
+        await self.silent("wks-35d", 6, 35, "Microsoft Windows 11 Pro", "Member Workstation")
+        await self.silent("wks-alone-29d", 7, 29, "Microsoft Windows 10 Pro", "Standalone Workstation")
+        await self.silent("wks-norole-20d", 8, 20, "Microsoft Windows 11 Pro")                           # before its first report
+        await self.silent("srv-norole-5d", 9, 5, "Microsoft Windows Server 2022 Standard")
+        self.assertEqual(await self.lost_set(), {"srv-5d", "dc-5d", "linux-5d", "noos-5d", "wks-35d", "srv-norole-5d"})
+        self.assertEqual(await self.limit(ws20), {"days": 30, "rule": "workstation", "group": None, "groupName": None})
+        settings = await agent_presence.get_settings(self.pool, self.user)
+        self.assertEqual((settings["lostDays"], settings["lostDaysWorkstation"]), (3, 30))
+        self.assertEqual(settings["nodes"], {"server": 5, "workstation": 4})
+        self.assertEqual(settings["lost"], 6)
+
+        # each kind on its own, Off included; a field left out is unchanged
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDaysWorkstation=14), self.pool, self.user)
+        self.assertEqual(await self.lost_set(), {"srv-5d", "dc-5d", "linux-5d", "noos-5d", "wks-35d", "srv-norole-5d",
+                                                  "wks-20d", "wks-alone-29d", "wks-norole-20d"})
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=None), self.pool, self.user)
+        self.assertEqual(await self.lost_set(), {"wks-35d", "wks-20d", "wks-alone-29d", "wks-norole-20d"})
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDaysWorkstation=None), self.pool, self.user)
+        self.assertEqual(await self.lost_set(), set())
+        self.assertEqual((await self.limit(ws20))["days"], None)
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=3, lostDaysWorkstation=30), self.pool, self.user)
+        self.assertEqual(len(await self.lost_set()), 6)
+        # a save that changes nothing writes no audit entry; the four saves above wrote one each
+        before = len(await self.audit("discovery.agent_presence"))
+        await agent_presence.put_settings(agent_presence.PresenceSettings(lostDays=3, lostDaysWorkstation=30), self.pool, self.user)
+        self.assertEqual(len(await self.audit("discovery.agent_presence")), before)
+        self.assertEqual(before, 4)
+
+    async def test_only_a_reachable_sighting_after_the_margin_counts(self):
+        # the vacation case: the notebook's MAC stays Stale in a neighbor's ARP table long after it left
+        stale = await self.node("srv-stale", "02:A9:00:00:00:01", "10.2.0.1", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a900000001", "10.2.0.1", reachable="NULL")
+        # shut down right after its last report: Reachable 10 minutes later is the same shutdown, not a lost agent
+        await self.node("srv-shutdown", "02:A9:00:00:00:02", "10.2.0.2", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a900000002", "10.2.0.2", last_seen="now()",
+                        reachable="now() - interval '5 days' + interval '10 minutes'")
+        await self.node("srv-margin", "02:A9:00:00:00:03", "10.2.0.3", "now() - interval '5 days'")
+        await self.seen("neighbor", "02a900000003", "10.2.0.3", last_seen="now()",
+                        reachable="now() - interval '5 days' + interval '31 minutes'")
+        # AD and probe follow the same margin
+        await self.node("srv-ad-early", "02:A9:00:00:00:04", "10.2.0.4", "now() - interval '5 days'")
+        async with self.pool.acquire() as conn:
+            guid = uuid.uuid4()
+            await conn.execute("UPDATE nodes SET ad_object_guid = $1 WHERE hostname = 'srv-ad-early'", str(guid))
+            await conn.execute("""INSERT INTO discovery_hosts (identity_key, source, last_seen, last_logon, details)
+                                  VALUES ($1, 'ad', now(), now() - interval '5 days' + interval '5 minutes', '{}')""", f"ad:{guid}")
+        await self.node("srv-probe", "02:A9:00:00:00:05", "10.2.0.5", "now() - interval '5 days'")
+        await self.seen("probe", None, "10.2.0.5", ptr="srv-probe.example.com")
+        self.assertEqual(await self.lost_set(), {"srv-margin", "srv-probe"})
+        self.assertFalse((await agent_presence.node_presence(str(stale), self.pool, self.user))["lost"])
+
+    async def test_a_neighbor_report_records_only_reachable_entries(self):
+        async def enabled(conn, node_id):
+            return True
+        N = agentless_discovery.Neighbor
+
+        async def report(*entries):
+            body = agentless_discovery.NeighborReport(nodeId="reporter", neighbors=[
+                N(ip=ip, mac=mac, interface="eth0", state=state, prefixLength=24) for ip, mac, state in entries])
+            with mock.patch.object(agentless_discovery, "neighbor_enabled", enabled):
+                await agentless_discovery.report_neighbors(body, db=self.pool, _user=None)
+
+        async def reachable_at():
+            async with self.pool.acquire() as conn:
+                return {row["mac"]: row["reachable_at"] for row in
+                        await conn.fetch("SELECT mac, reachable_at FROM discovery_hosts WHERE source = 'neighbor'")}
+        # Windows writes Reachable, Linux REACHABLE; Stale, Delay, Probe and no state are no proof
+        await report(("10.3.0.1", "02:AA:00:00:00:01", "Reachable"), ("10.3.0.2", "02:AA:00:00:00:02", "REACHABLE"),
+                     ("10.3.0.3", "02:AA:00:00:00:03", "Stale"), ("10.3.0.4", "02:AA:00:00:00:04", "DELAY"),
+                     ("10.3.0.5", "02:AA:00:00:00:05", "Probe"), ("10.3.0.6", "02:AA:00:00:00:06", None))
+        first = await reachable_at()
+        self.assertEqual({mac for mac, at in first.items() if at}, {"02aa00000001", "02aa00000002"})
+        # later Stale keeps the last Reachable time; a later Reachable moves it
+        await report(("10.3.0.1", "02:AA:00:00:00:01", "Stale"), ("10.3.0.3", "02:AA:00:00:00:03", "Reachable"))
+        second = await reachable_at()
+        self.assertEqual(second["02aa00000001"], first["02aa00000001"])
+        self.assertIsNotNone(second["02aa00000003"])
+        self.assertIsNone(second["02aa00000004"])
+
+    async def test_group_rules_nearest_first_then_the_longest(self):
+        office = await self.group("Office")
+        field = await self.group("Field staff", office)
+        lab = await self.group("Lab VMs")
+        short = await self.group("Short")
+        a = await self.silent("wks-field-40d", 1, 40, "Microsoft Windows 11 Pro", "Member Workstation")
+        b = await self.silent("wks-office-40d", 2, 40, "Microsoft Windows 11 Pro", "Member Workstation")
+        c = await self.silent("srv-lab-90d", 3, 90, "Ubuntu")
+        d = await self.silent("srv-two-8d", 4, 8, "Ubuntu")
+        e = await self.silent("linux-desktop-10d", 5, 10, "CachyOS Linux")
+        await self.member(field, a)
+        await self.member(office, b)
+        await self.member(lab, c)
+        await self.member(short, d)
+        await self.member(lab, d)          # two groups at the same distance: Off wins
+        for group, days in ((office, 60), (field, 45), (lab, None), (short, 7)):
+            await agent_presence.put_group_rule(group, agent_presence.GroupRule(lostDays=days), self.pool, self.user)
+        self.assertEqual(await self.lost_set(), {"linux-desktop-10d"})        # 40 < 45 and < 60; Lab off; Linux 3 days
+        self.assertEqual(await self.limit(a), {"days": 45, "rule": "group", "group": str(field), "groupName": "Field staff"})
+        self.assertEqual((await self.limit(b))["days"], 60)                      # subgroups inherit, the parent's own node too
+        self.assertEqual((await self.limit(d))["days"], None)
+        # the same distance, two limits: the longer one
+        await agent_presence.put_group_rule(lab, agent_presence.GroupRule(lostDays=30), self.pool, self.user)
+        self.assertEqual((await self.limit(d))["days"], 30)
+        self.assertEqual(await self.lost_set(), {"linux-desktop-10d", "srv-lab-90d"})
+        # without the subgroup's rule its node follows the parent's
+        await agent_presence.delete_group_rule(field, self.pool, self.user)
+        self.assertEqual(await self.limit(a), {"days": 60, "rule": "group", "group": str(office), "groupName": "Office"})
+        # a group's rule goes with the group: its nodes follow their kind again
+        async with self.pool.acquire() as conn:
+            await conn.execute("DELETE FROM device_groups WHERE group_id = $1", office)
+            await conn.execute("UPDATE groups SET parent_id = NULL WHERE parent_id = $1", office)
+            await conn.execute("DELETE FROM groups WHERE id = $1", office)
+        self.assertEqual((await self.limit(b))["rule"], "workstation")
+        self.assertIn("wks-office-40d", await self.lost_set())
+        settings = await agent_presence.get_settings(self.pool, self.user)
+        self.assertEqual([(r["name"], r["lostDays"], r["nodes"]) for r in settings["groupRules"]],
+                         [("Lab VMs", 30, 2), ("Short", 7, 0)])  # c, and d under Lab (its limit), not Short
+        with self.assertRaises(HTTPException) as unknown:
+            await agent_presence.put_group_rule(uuid.uuid4(), agent_presence.GroupRule(lostDays=5), self.pool, self.user)
+        self.assertEqual(unknown.exception.status_code, 404)
+        with self.assertRaises(HTTPException):
+            await agent_presence.delete_group_rule(field, self.pool, self.user)
+        self.assertEqual(len(await self.audit("discovery.agent_presence_group")), 6)
+
+    async def test_an_upgrade_keeps_off_and_gives_workstations_30_days(self):
+        async def upgrade_from(lost_days):
+            async with self.pool.acquire() as conn:
+                await conn.execute("ALTER TABLE agent_presence_settings DROP COLUMN lost_days_workstation")
+                await conn.execute("UPDATE agent_presence_settings SET lost_days = $1", lost_days)
+            await agent_presence.ensure_schema(self.pool)
+            async with self.pool.acquire() as conn:
+                return tuple(await conn.fetchrow("SELECT lost_days, lost_days_workstation FROM agent_presence_settings"))
+        self.assertEqual(await upgrade_from(None), (None, None))   # Off stays Off for every kind
+        self.assertEqual(await upgrade_from(7), (7, 30))
+        self.assertEqual(await upgrade_from(3), (3, 30))
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE agent_presence_settings SET lost_days_workstation = 12")
+        await agent_presence.ensure_schema(self.pool)               # a restart changes nothing
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT lost_days_workstation FROM agent_presence_settings"), 12)
+
+    async def test_ten_thousand_nodes(self):
+        """10,000 nodes, 2,000 silent for 5 days (half of them workstations), 60 nested groups with rules: the worker's
+        check, the settings page and a node page stay fast (printed; the bounds are generous for CI)"""
+        import time
+        async with self.pool.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO groups (name, parent_id) SELECT 'g' || i, NULL FROM generate_series(1, 20) i;
+                INSERT INTO groups (name, parent_id) SELECT 'g' || p.name || '-' || i, p.id FROM groups p, generate_series(1, 2) i;
+                INSERT INTO nodes (node_id, hostname, last_seen, os_name)
+                SELECT 'n' || i, 'n' || i, CASE WHEN i <= 2000 THEN now() - interval '5 days' ELSE now() END,
+                       CASE WHEN i % 2 = 0 THEN 'Microsoft Windows 11 Pro' ELSE 'Ubuntu' END
+                  FROM generate_series(1, 10000) i;
+                INSERT INTO network_current (node_id, adapters)
+                SELECT id, jsonb_build_array(jsonb_build_object('macAddress', '02:BB:' || lpad(to_hex(substr(node_id, 2)::int), 8, '0'),
+                       'ipv4Addresses', jsonb_build_array(jsonb_build_object('address', '10.9.0.1')))) FROM nodes;
+                INSERT INTO discovery_hosts (identity_key, source, mac, ip, last_seen, reachable_at, details)
+                SELECT 'neighbor:' || m, 'neighbor', m, '10.9.0.1', now(), now(), '{}'
+                  FROM (SELECT '02bb' || lpad(to_hex(i), 8, '0') AS m FROM generate_series(1, 2000) i) x;
+                INSERT INTO device_groups (group_id, node_id)
+                SELECT (SELECT id FROM groups ORDER BY name OFFSET (substr(n.node_id, 2)::int % 60) LIMIT 1), n.id FROM nodes n;
+                INSERT INTO agent_presence_group_rules (group_id, lost_days) SELECT id, 4 FROM groups WHERE parent_id IS NULL AND name < 'g15';
+                ANALYZE;""")
+        start = time.perf_counter()
+        result = await agent_presence.evaluate(self.pool)
+        worker = time.perf_counter() - start
+        start = time.perf_counter()
+        settings = await agent_presence.get_settings(self.pool, self.user)
+        page = time.perf_counter() - start
+        start = time.perf_counter()
+        await agent_presence.node_presence("n1", self.pool, self.user)
+        node = time.perf_counter() - start
+        print(f"\n10,000 nodes: check {worker * 1000:.0f} ms ({result['started']} lost), settings {page * 1000:.0f} ms, "
+              f"node page {node * 1000:.1f} ms; nodes per rule {settings['nodes']}, group rules {len(settings['groupRules'])}")
+        self.assertEqual(settings["nodes"]["server"] + settings["nodes"]["workstation"]
+                         + sum(r["nodes"] for r in settings["groupRules"]), 10000)
+        self.assertGreater(result["started"], 0)
+        self.assertLess(worker, 10)
+        self.assertLess(page, 5)
+        self.assertLess(node, 0.5)

@@ -10,52 +10,132 @@ import { Input } from "@/components/ui/input";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, LOADING, load, type Loaded } from "@/components/discovery/loaded";
+import { SELECT_FIELD } from "@/components/ui/form-field";
+import { plural } from "@/components/discovery/host-keys-block";
 
 /** Where the device was last seen alive (backend agent_presence.EVIDENCE) */
 export type Evidence = { at: string; source: "ad" | "neighbor" | "probe"; host: string };
 export type LostAgent = { node: string; nodeId: string; hostname: string; lastContact: string; lostSince: string | null;
   evidence: Evidence };
-type Settings = { lostDays: number | null; notifyBell: boolean; defaultLostDays: number; lost: number };
+type GroupRule = { group: string; name: string; lostDays: number | null; nodes: number };
+type Settings = { lostDays: number | null; lostDaysWorkstation: number | null; notifyBell: boolean; defaultLostDays: number;
+  defaultLostDaysWorkstation: number; nodes: { server: number; workstation: number }; groupRules: GroupRule[]; lost: number };
+type Limit = { days: string; off: boolean };
 
-/** Settings -> Discovery: after how many days without contact a node whose device is still seen counts as lost */
+const limitOf = (days: number | null, fallback: number): Limit => ({ days: String(days ?? fallback), off: days === null });
+const validLimit = (limit: Limit) => limit.off || (Number.isInteger(Number(limit.days)) && Number(limit.days) >= 1 && Number(limit.days) <= 365);
+const limitValue = (limit: Limit) => (limit.off ? null : Number(limit.days));
+
+/** "after [30] days [ ] Off": one limit, Off possible */
+function LimitInput({ label, limit, onChange, disabled, testId }: { label: string; limit: Limit; onChange: (limit: Limit) => void;
+  disabled: boolean; testId: string }) {
+  const { t } = useI18n();
+  const d = (key: string) => t(`discovery.presence.${key}`);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2" data-testid={testId}>
+      <Input className="h-9 w-20" type="number" min={1} max={365} value={limit.days} disabled={disabled || limit.off}
+        aria-label={label} onChange={(e) => onChange({ ...limit, days: e.target.value })} />{d("daysUnit")}
+      <label className="flex items-center gap-1"><input type="checkbox" checked={limit.off} disabled={disabled}
+        onChange={(e) => onChange({ ...limit, off: e.target.checked })} />{d("off")}</label>
+    </span>
+  );
+}
+
+/** Settings -> Discovery -> Push: after how many days without contact a node whose device is still seen counts as lost -
+ * per kind (servers, workstations) and per group (an exception for the group and its subgroups) */
 export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.presence.${key}`, vars);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [days, setDays] = useState("");
-  const [off, setOff] = useState(false);
+  const [servers, setServers] = useState<Limit>({ days: "", off: false });
+  const [workstations, setWorkstations] = useState<Limit>({ days: "", off: false });
   const [bell, setBell] = useState(true);
   const [saved, setSaved] = useState(false);
+  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
+  const [newGroup, setNewGroup] = useState("");
+  const [newLimit, setNewLimit] = useState<Limit>({ days: "45", off: false });
+  const take = useCallback((next: Settings) => {
+    setSettings(next);
+    setServers(limitOf(next.lostDays, next.defaultLostDays));
+    setWorkstations(limitOf(next.lostDaysWorkstation, next.defaultLostDaysWorkstation));
+    setBell(next.notifyBell);
+  }, []);
   useEffect(() => {
     void apiClient.richGet<Settings>("/discovery/agent-presence", { showErrorToast: false }).then((result) => {
-      if (!result.ok || !result.data) return;
-      setSettings(result.data);
-      setOff(result.data.lostDays === null);
-      setBell(result.data.notifyBell);
-      setDays(String(result.data.lostDays ?? result.data.defaultLostDays));
+      if (result.ok && result.data) take(result.data);
     });
-  }, []);
-  const value = Number(days);
-  const valid = off || (Number.isInteger(value) && value >= 1 && value <= 365);
+    void apiClient.richGet<{ groups: { id: string; name: string }[] }>("/groups", { showErrorToast: false })
+      .then((result) => setGroups(result.ok && result.data ? result.data.groups : []));
+  }, [take]);
+  const changed = <T,>(set: (value: T) => void) => (value: T) => { set(value); setSaved(false); };
   const save = async () => {
-    const answer = await apiClient.put<Settings>("/discovery/agent-presence", { lostDays: off ? null : value, notifyBell: bell });
-    if (answer) { setSettings(answer); setSaved(true); }
+    const answer = await apiClient.put<Settings>("/discovery/agent-presence",
+      { lostDays: limitValue(servers), lostDaysWorkstation: limitValue(workstations), notifyBell: bell });
+    if (answer) { take(answer); setSaved(true); }
+  };
+  const putRule = async (group: string, limit: Limit) => {
+    const answer = await apiClient.put<Settings>(`/discovery/agent-presence/groups/${group}`, { lostDays: limitValue(limit) });
+    if (answer) { take(answer); setNewGroup(""); }
+  };
+  const removeRule = async (group: string) => {
+    const answer = await apiClient.delete<Settings>(`/discovery/agent-presence/groups/${group}`);
+    if (answer) take(answer);
   };
   if (!settings) return null;
+  const ruled = new Set(settings.groupRules.map((rule) => rule.group));
+  const free = groups.filter((group) => !ruled.has(group.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const nodes = (n: number) => plural(t, "discovery.presence.nodes", n);
   return (
-    <div className="space-y-2 text-sm" data-testid="discovery-agent-presence">
+    <div className="space-y-4 text-sm" data-testid="discovery-agent-presence">
       <p className="max-w-4xl text-muted-foreground">{d("note")}</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2">{d("after")}
-          <Input className="h-9 w-20" type="number" min={1} max={365} value={days} disabled={!canEdit || off}
-            aria-label={d("days")} onChange={(e) => { setDays(e.target.value); setSaved(false); }} />{d("daysUnit")}</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={off} disabled={!canEdit}
-          onChange={(e) => { setOff(e.target.checked); setSaved(false); }} />{d("off")}</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={bell} disabled={!canEdit || off}
-          data-testid="discovery-agent-presence-bell"
-          onChange={(e) => { setBell(e.target.checked); setSaved(false); }} />{d("bell")}</label>
-        <Button size="sm" disabled={!canEdit || !valid} onClick={() => void save()}>{t("common.save")}</Button>
-        {saved && <StateText tone="good">{d("saved")}</StateText>}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="w-44 font-medium">{d("servers")}</span>{d("after")}
+          <LimitInput label={d("servers")} limit={servers} onChange={changed(setServers)} disabled={!canEdit}
+            testId="discovery-agent-presence-servers" />
+          <span className="text-muted-foreground">{nodes(settings.nodes.server)}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="w-44 font-medium">{d("workstations")}</span>{d("after")}
+          <LimitInput label={d("workstations")} limit={workstations} onChange={changed(setWorkstations)} disabled={!canEdit}
+            testId="discovery-agent-presence-workstations" />
+          <span className="text-muted-foreground">{nodes(settings.nodes.workstation)}</span>
+        </div>
+        <p className="max-w-4xl text-xs text-muted-foreground">{d("kindNote")}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1"><input type="checkbox" checked={bell} disabled={!canEdit}
+            data-testid="discovery-agent-presence-bell" onChange={(e) => changed(setBell)(e.target.checked)} />{d("bell")}</label>
+          <Button size="sm" disabled={!canEdit || !validLimit(servers) || !validLimit(workstations)} onClick={() => void save()}
+            data-testid="discovery-agent-presence-save">{t("common.save")}</Button>
+          {saved && <StateText tone="good">{d("saved")}</StateText>}
+        </div>
+      </div>
+      <div className="space-y-2" data-testid="discovery-agent-presence-groups">
+        <h4 className="font-medium">{d("groupRules")}</h4>
+        <p className="max-w-4xl text-xs text-muted-foreground">{d("groupRulesNote")}</p>
+        {settings.groupRules.length > 0 && <Table>
+          <TableHeader><TableRow>
+            <TableHead>{d("group")}</TableHead><TableHead>{d("after")}</TableHead><TableHead>{d("appliesTo")}</TableHead>
+            <TableHead className="text-right">{t("common.actions")}</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>{settings.groupRules.map((rule) => (
+            <TableRow key={rule.group} data-testid={`discovery-agent-presence-rule-${rule.group}`}>
+              <TableCell className="font-medium"><Link className="underline" href={`/groups/${rule.group}`}>{rule.name}</Link></TableCell>
+              <TableCell>{rule.lostDays === null ? d("off") : d("daysValue", { days: rule.lostDays })}</TableCell>
+              <TableCell className="text-muted-foreground">{nodes(rule.nodes)}</TableCell>
+              <TableCell className="text-right">{canEdit && <Button size="sm" variant="outline"
+                onClick={() => void removeRule(rule.group)}>{d("removeRule")}</Button>}</TableCell>
+            </TableRow>))}
+          </TableBody>
+        </Table>}
+        {canEdit && <div className="flex flex-wrap items-center gap-3" data-testid="discovery-agent-presence-add">
+          <select className={SELECT_FIELD} value={newGroup} aria-label={d("group")} onChange={(e) => setNewGroup(e.target.value)}>
+            <option value="">{d("chooseGroup")}</option>
+            {free.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select>{d("after")}
+          <LimitInput label={d("group")} limit={newLimit} onChange={setNewLimit} disabled={false} testId="discovery-agent-presence-new" />
+          <Button size="sm" disabled={!newGroup || !validLimit(newLimit)} onClick={() => void putRule(newGroup, newLimit)}>{d("addRule")}</Button>
+        </div>}
       </div>
       <p className="text-muted-foreground" data-testid="discovery-agent-presence-count">{d("count", { count: settings.lost })}</p>
     </div>
@@ -66,7 +146,8 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
 export function NodePresenceLine({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.presence.${key}`, vars);
-  const [state, setState] = useState<{ agentRemovedAt: string | null; lost: boolean; evidence: Evidence | null } | null>(null);
+  const [state, setState] = useState<{ agentRemovedAt: string | null; lost: boolean; evidence: Evidence | null;
+    lostAfter?: { days: number | null; rule: "server" | "workstation" | "group"; groupName: string | null } } | null>(null);
   useEffect(() => {
     void apiClient.richGet<typeof state>(`/nodes/${encodeURIComponent(nodeId)}/presence`, { showErrorToast: false })
       .then((result) => setState(result.ok ? result.data : null));
@@ -77,7 +158,9 @@ export function NodePresenceLine({ nodeId }: { nodeId: string }) {
       {state.agentRemovedAt
         ? <StateText tone="warn">{d("removed", { time: formatDateTime(state.agentRemovedAt) })}</StateText>
         : <><StateText tone="warn">{d("lost")}</StateText>{state.evidence && <>{" "}<span className="text-muted-foreground whitespace-nowrap">
-          {d("seenBy", { source: t(`discovered.sources.${state.evidence.source}`), time: formatDateTime(state.evidence.at) })}</span></>}</>}
+          {d("seenBy", { source: t(`discovered.sources.${state.evidence.source}`), time: formatDateTime(state.evidence.at) })}</span></>}
+          {state.lostAfter?.days != null && <>{" "}<span className="text-muted-foreground" data-testid="node-presence-limit">
+            {d(`limit.${state.lostAfter.rule}`, { days: state.lostAfter.days, group: state.lostAfter.groupName ?? "" })}</span></>}</>}
     </p>
   );
 }

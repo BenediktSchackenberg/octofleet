@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -64,6 +64,16 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
   const detailsId = params.get("job");
   const stoppedParam = params.get("stopped");
   const stopped = stoppedParam === "mismatch" || stoppedParam === "revoked" ? stoppedParam : null;
+  // a dialog opened by ?job= or ?approve= was closed: the parameter goes, so the same link opens it again
+  const router = useRouter();
+  const pathname = usePathname();
+  const dropLink = useCallback(() => {
+    const next = new URLSearchParams(params.toString());
+    next.delete("job");
+    next.delete("approve");
+    const query = next.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [params, pathname, router]);
   const [ownAccounts, setAccounts] = useState<Account[] | null>(null);
   const given = pageAccounts === undefined ? ownAccounts : pageAccounts;
   const accountsLoading = given === null;
@@ -174,7 +184,7 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
                 <TableCell>{formatDateTime(job.created_at)}</TableCell>
                 <TableCell className="max-w-96 whitespace-normal text-xs"><PushState job={job} canPush={canPush} onChanged={reload}
                   target={job.fqdn || job.hostname || job.ip || undefined} openApproval={job.id === approveId}
-                  openDetails={job.id === detailsId} /></TableCell>
+                  openDetails={job.id === detailsId} onLinkClosed={dropLink} /></TableCell>
               </TableRow>
             ))}
           </TableBody>
