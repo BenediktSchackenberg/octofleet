@@ -19,10 +19,11 @@ namespace OctofleetAgent.Service.Cluster.Run;
 /// </summary>
 public static class ClusterRunPlanner
 {
-    public const int NodeUp = 0, NodeDown = 1, NodePaused = 2;
-    public const int VmGroupType = 111;
+    // codes: Codes/MsClusterNode.cs, Codes/MsClusterResourceGroup.cs (doc URLs there)
+    public const int NodeUp = MsClusterNode.State.Up, NodeDown = MsClusterNode.State.Down, NodePaused = MsClusterNode.State.Paused;
+    public const int VmGroupType = MsClusterResourceGroup.GroupType.VirtualMachine;
     /// <summary>CLUSGROUP_TYPE ClusGroupTypeClusterUpdateAgent: the Cluster-Aware Updating clustered role</summary>
-    public const int CauGroupType = 117;
+    public const int CauGroupType = MsClusterResourceGroup.GroupType.ClusterUpdateAgent;
     public const string CauResourceType = "ClusterAwareUpdatingResource";
 
     public static NodeRunReport Evaluate(ClusterSnapshot snapshot, PretendRequest request, string localName)
@@ -123,7 +124,7 @@ public static class ClusterRunPlanner
                     "MSCluster_Node.State, NodeDrainStatus",
                     Tx.Of("check.target_not_paused.value", "{state}, drain {drain}", ("state", target.StateName), ("drain", target.DrainName ?? "-")),
                     Tx.Of("check.target_not_paused.expected", "Up, drain not in progress"),
-                    target.State == NodeUp && target.Drain != 1));
+                    target.State == NodeUp && target.Drain != MsClusterNode.NodeDrainStatus.InProgress));
         }
 
         if (s.Roles.Ok)
@@ -169,16 +170,16 @@ public static class ClusterRunPlanner
 
     public static Tx RolesOnlineTx(List<ClusterRoleItem> roles)
     {
-        var offline = roles.Where(g => !g.IsCore && g.State is not 0).Select(g => $"{Display(g)} {g.StateName}").ToList();
-        var core = roles.Where(g => g.IsCore && g.State is not 0).Select(g =>
-            g.Type == AvailableStorageType && g.Resources is { Count: 0 } && g.State == 1
+        var offline = roles.Where(g => !g.IsCore && g.State is not MsClusterResourceGroup.State.Online).Select(g => $"{Display(g)} {g.StateName}").ToList();
+        var core = roles.Where(g => g.IsCore && g.State is not MsClusterResourceGroup.State.Online).Select(g =>
+            g.Type == AvailableStorageType && g.Resources is { Count: 0 } && g.State == MsClusterResourceGroup.State.Offline
                 ? Tx.Of("check.roles_online.empty_storage", "{name} offline - holds no disk, normal", ("name", g.Name))
                 : Tx.Of("check.roles_online.core", "{name} {state} (the cluster's own group)", ("name", Display(g)), ("state", g.StateName))).ToList();
         Tx head = offline.Count == 0 ? Tx.Of("check.roles_online.all", "all online") : string.Join(", ", offline);
         return core.Count == 0 ? head : head + "; " + Tx.Join("; ", core);
     }
 
-    public const int AvailableStorageType = 2;
+    public const int AvailableStorageType = MsClusterResourceGroup.GroupType.AvailableStorage;
 
     /// <summary>An Exchange DAG is a cluster with its own maintenance order (StartDagServerMaintenance /
     /// StopDagServerMaintenance): a run refuses it. Exchange installed on the node, or a cluster without an administrative
@@ -278,7 +279,7 @@ public static class ClusterRunPlanner
             checks.Add(RunCheck.Of("pool", Tx.Of("check.pool.label", "The storage pool is Healthy"),
                 Tx.Of("check.pool.reads", "MSFT_StoragePool.HealthStatus (not primordial)"),
                 pools.Count == 0 ? Tx.Of("check.pool.none", "no pool") : string.Join(", ", pools.Select(p => $"{p.Name} {p.HealthName}")), "Healthy",
-                pools.Count > 0 && pools.All(p => p.Health == 0)));
+                pools.Count > 0 && pools.All(p => p.Health == MsftStoragePool.HealthStatus.Healthy)));
         }
         if (s.Jobs?.Ok == true)
         {
@@ -349,7 +350,7 @@ public static class ClusterRunPlanner
         foreach (var (role, move) in owned.Zip(moves))
         {
             var kind = RoleKinds.Of(role);
-            var how = role.Type == VmGroupType && role.State is not 0 ? Tx.Of("drain.vm_not_running", "moves while not running") : kind.HowText;
+            var how = role.Type == VmGroupType && role.State is not MsClusterResourceGroup.State.Online ? Tx.Of("drain.vm_not_running", "moves while not running") : kind.HowText;
             details.Add(Tx.Of("drain.detail", "{kind} {move} [{label}: {how}]", ("kind", Kind(role)), ("move", move), ("label", kind.LabelText), ("how", how)));
         }
         // VMs on the node that are no cluster role: a drain never moves them - the restart stops them by their stop action
@@ -658,10 +659,10 @@ public static class ClusterRunPlanner
         {
             int? before = null;
             var hadBefore = stateBefore != null && stateBefore.TryGetValue(role.Name, out before);
-            Tx expected = hadBefore && before != 0
+            Tx expected = hadBefore && before != MsClusterResourceGroup.State.Online
                 ? Tx.Of("check.role_state.expected_before", "not Failed (it was {state} before the drain)", ("state", StateName(before)))
                 : "Online";
-            var stateOk = role.State != 2 && role.State != 4 && (role.State == 0 || (hadBefore && before == role.State));
+            var stateOk = role.State != MsClusterResourceGroup.State.Failed && role.State != MsClusterResourceGroup.State.Pending && (role.State == MsClusterResourceGroup.State.Online || (hadBefore && before == role.State));
             checks.Add(RunCheck.Of($"role_state:{role.Name}", Tx.Of("check.role_state.label", "{role} can go back: its state", ("role", role.Name)),
                 "MSCluster_ResourceGroup.State", role.StateName, expected, stateOk));
             var resources = role.Resources;

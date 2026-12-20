@@ -194,13 +194,16 @@ public static class NodeLocal
                 "WHERE VirtualSystemType = 'Microsoft:Hyper-V:System:Realized'", new[] { "InstanceID", "AutomaticShutdownAction" }),
         };
     }
-    /// <summary>Msvm_ComputerSystem.EnabledState: 2 Enabled (running), 3 Disabled (off), 32768 Paused, 32769 Suspended
-    /// (saved), 32770 Starting, 32773 Saving, 32774 Stopping, 32776 Pausing, 32777 Resuming</summary>
-    public static readonly IReadOnlyDictionary<int, string> VmStates = new Dictionary<int, string>
-    {
-        [2] = "Running", [3] = "Off", [6] = "Off (enabled but offline)", [32768] = "Paused", [32769] = "Saved", [32770] = "Starting",
-        [32773] = "Saving", [32774] = "Stopping", [32776] = "Pausing", [32777] = "Resuming",
-    };
+    /// <summary>Msvm_ComputerSystem.EnabledState as shown (Codes/MsvmComputerSystem.cs): Hyper-V Manager's words for 2, 3
+    /// and 32769, the doc's names for the rest; an undocumented state "Unknown (n)"</summary>
+    public static readonly IReadOnlyDictionary<int, string> VmStates = MsvmComputerSystem.EnabledState.Names
+        .ToDictionary(kv => kv.Key, kv => kv.Key switch
+        {
+            MsvmComputerSystem.EnabledState.Enabled => "Running",
+            MsvmComputerSystem.EnabledState.Disabled => "Off",
+            MsvmComputerSystem.EnabledState.Suspended => "Saved",
+            _ => kv.Value,
+        });
 
     public static NodeLocalReport Build(NodeLocalInput input)
     {
@@ -378,7 +381,8 @@ public static class NodeLocal
                 continue;
             var name = Text(row, "ElementName") ?? id;
             var state = Int(row, "EnabledState");
-            var running = state is 2 or 32768 or 32770 or 32776 or 32777;
+            // C9-4: by the documented codes, fail safe - only off (3) or saved (32769) is not running
+            var running = MsvmComputerSystem.EnabledState.Running(state);
             memory.TryGetValue(id, out var m);
             var startup = Long(m, "VirtualQuantity");
             var dynamic = Bool(m, "DynamicMemoryEnabled");

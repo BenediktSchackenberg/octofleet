@@ -34,8 +34,13 @@ ClusterRoleItem Role(string name, string owner, string[]? preferred, int type = 
         ClusterInventory.GroupStates.GetValueOrDefault(state, "Unknown"), owner, preferred?.ToList(), true, null, null, 2000, new(), resources ?? new());
 StorageNodeDisks Disks(string? node, int total, int maintenance = 0, int warning = 0) =>
     new(node, total, total - warning - maintenance, warning + maintenance, 0, 0, maintenance, new());
-VirtualDiskItem Vd(string name, int health = 0, params string[] status) =>
-    new(name, health, ClusterInventory.Health.GetValueOrDefault(health, "Unknown"), status.Length == 0 ? new() { "OK" } : status.ToList(), "Mirror", null, null);
+// a virtual disk as Windows reports it: HealthStatus and the OperationalStatus codes with their names (decided by the codes)
+VirtualDiskItem Vd(string name, int health = 0, params string[] status)
+{
+    var names = status.Length == 0 ? new List<string> { "OK" } : status.ToList();
+    return new(name, health, ClusterInventory.Health.GetValueOrDefault(health, "Unknown"), names, "Mirror", null, null,
+        names.Select(n => MsftVirtualDisk.OperationalStatus.Names.Single(kv => kv.Value == n).Key).ToList());
+}
 
 // this node's own values: full language mode, memory and VMs read (the server's capacity check uses them)
 NodeLocalReport Local(params VmItem[] vms) => new()
@@ -223,12 +228,14 @@ Assert(Stops(vmUnknown, "node_memory"), "a VM whose memory is unknown: stop");
 ClusterResourceItem Res(string name, params string[] owners) => new(name, "Virtual Machine", 2, "Online") { PossibleOwners = owners.ToList() };
 var sddc = S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(
     Role("Cluster Group", "S2N3", null, 1, true, new() { Res("Cluster Name", "S2N1", "S2N2", "S2N3") }),
-    Role("SDDC Group", "S2N3", null, 9999, false, new() { Res("SDDC Management", "S2N1", "S2N2", "S2N3") }),
+    // as the lab read it: GroupType 123, a core group (C9-4: the type is pinned, not 9999)
+    Role("SDDC Group", "S2N3", null, 123, true, new() { Res("SDDC Management", "S2N1", "S2N2", "S2N3") with { Type = "SDDC Management" },
+        Res("Health", "S2N1", "S2N2", "S2N3") with { Type = "Health Service" } }),
     Role("Available Storage", "S2N3", null, 2, true, new(), state: 1),
     Role("VM3", "S2N3", new[] { "S2N1", "S2N3" }, 111, false, new() { Res("Virtual Machine VM3", "S2N1", "S2N2", "S2N3") })) });
 var back = ClusterRunPlanner.Evaluate(sddc, Req("S2N3", true), "S2N3");
 Assert(Step(back, RunSteps.Failback).Decision == RunDecisions.WouldDo
-    && Step(back, RunSteps.Failback).Details!.SequenceEqual(new[] { "core group Cluster Group would move back to S2N3", "role SDDC Group would move back to S2N3",
+    && Step(back, RunSteps.Failback).Details!.SequenceEqual(new[] { "core group Cluster Group would move back to S2N3", "core group SDDC Group would move back to S2N3",
         "core group Available Storage would move back to S2N3", "VM VM3 would move back to S2N3" }),
     "S2D-like: every role drained from the node goes back - core groups, SDDC Group, the VM; the offline Available Storage goes back offline");
 var failedRole = ClusterRunPlanner.Evaluate(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(Role("VM1", "S2N2", new[] { "S2N2" }, state: 2)) }), Req("S2N2"), "S2N2");
@@ -282,6 +289,19 @@ Assert(noBalancer.Vms!.Single() is { NeededMb: 4096, Estimated: true }, "dynamic
 var noSettings = NodeLocal.Build(new NodeLocalInput { Vms = WmiRows.Of(R(("Name", G1), ("EnabledState", (ushort)2))), MemorySettings = WmiRows.Failed("access denied") });
 Assert(noSettings.Vms == null && noSettings.VmsError!.Contains("access denied") && noSettings.FreeMb == null && noSettings.Policy.Locked == null,
     "VM memory, node memory and policy not read: unknown with the reason, never zero");
+// C9-4: VM states by the documented codes (Msvm_ComputerSystem.EnabledState) - a VM Starting (10) needs its memory (round 8
+// counted it as off), a saved one (32769) does not, an undocumented state counts as running (fail safe)
+var vmStates = NodeLocal.Build(new NodeLocalInput { Os = WmiRows.Of(R(("TotalVisibleMemorySize", 1024UL), ("FreePhysicalMemory", 512UL))),
+    Vms = WmiRows.Of(R(("Name", G1), ("ElementName", "VMSTARTING"), ("EnabledState", (ushort)10)),
+                     R(("Name", G2), ("ElementName", "VMSAVED"), ("EnabledState", (ushort)32769)),
+                     R(("Name", G3), ("ElementName", "VMODD"), ("EnabledState", (ushort)32776))),
+    MemorySettings = WmiRows.Of(R(("InstanceID", $"Microsoft:{G1}\\x"), ("VirtualQuantity", 8192UL), ("DynamicMemoryEnabled", false)),
+                                R(("InstanceID", $"Microsoft:{G2}\\x"), ("VirtualQuantity", 8192UL), ("DynamicMemoryEnabled", false)),
+                                R(("InstanceID", $"Microsoft:{G3}\\x"), ("VirtualQuantity", 2048UL), ("DynamicMemoryEnabled", false))) });
+Assert(vmStates.Vms!.Single(v => v.Name == "VMSTARTING") is { Running: true, NeededMb: 8192, StateName: "Starting" }
+       && vmStates.Vms!.Single(v => v.Name == "VMSAVED") is { Running: false, NeededMb: 0, StateName: "Saved" }
+       && vmStates.Vms!.Single(v => v.Name == "VMODD") is { Running: true, NeededMb: 2048, StateName: "Unknown (32776)" },
+    "VM states by the documented codes: Starting needs its memory, Saved none, an undocumented state counts as running");
 var noHyperV = NodeLocal.Build(new NodeLocalInput { Os = WmiRows.Of(R(("TotalVisibleMemorySize", 1024UL), ("FreePhysicalMemory", 512UL))) });
 Assert(noHyperV.Vms != null && noHyperV.Vms.Count == 0, "no Hyper-V on the node: no VM (not unknown)");
 

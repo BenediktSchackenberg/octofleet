@@ -11,6 +11,8 @@ void Assert(bool condition, string description)
 }
 // Settings -> Failover clusters: the detail switch from the live-data answer (DetailSwitchChecks.cs)
 DetailSwitchChecks.Run(Assert);
+// C9-4: every CIM/WMI code pinned to the vendor's table (CodeTableChecks.cs)
+CodeTableChecks.Run(Assert);
 
 Dictionary<string, object?> Row(params (string Key, object? Value)[] values)
 {
@@ -35,11 +37,14 @@ Assert(ClusterInventory.KeyValue(diskPath) == "{1}\\\\S2N1\\root/Microsoft/Windo
 Assert(ClusterInventory.KeyValue("garbage") == null && ClusterInventory.KeyValue(null) == null, "no key: null");
 
 // --- status names from a class definition ---
-var names = ClusterInventory.ValueNames(new[] { "0", "2", "0xD012", "53265", "..", "0xD00D" },
-                                        new[] { "Unknown", "OK", "In Maintenance Mode", "Starting Maintenance Mode", "Reserved", " " });
-Assert(names[0xD012] == "In Maintenance Mode" && names[53265] == "Starting Maintenance Mode" && names[2] == "OK",
+// the shape Windows gives (lab read, 2026-12-20): "0xDO1C" is written with a letter O - not a number, skipped (the
+// documented table names 0xD01C); a decision never depends on these names
+var names = ClusterInventory.ValueNames(new[] { "0", "2", "0xD016", "53277", "0xDO1C", "..", "0xD00D" },
+                                        new[] { "Unknown", "OK", "In Maintenance Mode", "Stopping Maintenance Mode", "Starting Maintenance Mode", "Reserved", " " });
+Assert(names[0xD016] == "In Maintenance Mode" && names[53277] == "Stopping Maintenance Mode" && names[2] == "OK",
     "ValueMap/Values: hex and decimal codes");
-Assert(!names.ContainsKey(0xD00D) && names.Count == 4, "ranges and empty names skipped");
+Assert(!names.ContainsKey(0xD00D) && !names.Values.Contains("Starting Maintenance Mode") && names.Count == 4,
+    "ranges, empty names and Windows' '0xDO1C' (letter O) skipped");
 
 // === 1: a 2-node file server cluster, preferred owners and failback ===
 var fileServer = new ClusterInventoryInput
@@ -119,7 +124,8 @@ for (var n = 0; n < 3; n++)
         var id = $"{{1}}\\\\S2N1\\root/Microsoft/Windows/Storage/Providers_v2\\SPACES_PhysicalDisk.ObjectId=\"{{aa}}:PD:{{{n}{d}}}\"";
         var maintenance = n == 2;
         disks.Add(Row(("ObjectId", id), ("FriendlyName", $"Disk {n}{d}"), ("SerialNumber", $"SN-{n}{d}"),
-            ("HealthStatus", (ushort)(maintenance ? 1 : 0)), ("OperationalStatus", maintenance ? new ushort[] { 0xD012 } : new ushort[] { 2 }),
+            // the raw read of the lab (2026-12-20, a drained node): HealthStatus 1, OperationalStatus [53270]; the others 0, [2]
+            ("HealthStatus", (ushort)(maintenance ? 1 : 0)), ("OperationalStatus", maintenance ? new ushort[] { 53270 } : new ushort[] { 2 }),
             ("Usage", (ushort)1), ("MediaType", (ushort)4), ("CannotPoolReason", new ushort[] { 2 })));
         var escaped = id.Replace("\\", "\\\\").Replace("\"", "\\\"");
         for (var k = 0; k < 3; k++)  // every disk is linked to every node; physically connected to one
@@ -153,7 +159,7 @@ var s2d = new ClusterInventoryInput
                       Row(("Name", "Volume1-Rebalance"), ("JobState", (ushort)7), ("PercentComplete", (ushort)100))),
     StatusNames = new Dictionary<string, IReadOnlyDictionary<int, string>>
     {
-        ["MSFT_PhysicalDisk.OperationalStatus"] = new Dictionary<int, string> { [2] = "OK", [0xD012] = "In Maintenance Mode" },
+        ["MSFT_PhysicalDisk.OperationalStatus"] = new Dictionary<int, string> { [2] = "OK", [0xD016] = "In Maintenance Mode" },
     },
 };
 var sd = ClusterInventory.Build(s2d);
@@ -170,7 +176,7 @@ Assert(perNode.All(g => g.Total == 4), "4 pool disks per node (physically connec
 Assert(perNode[2] is { Maintenance: 4, Warning: 4 } && perNode[0] is { Maintenance: 0, Healthy: 4 }, "S2N3's 4 disks in maintenance mode");
 Assert(perNode.All(g => g.Disks.Count == 4) && perNode[0].Disks.All(d => d.Ok) && perNode[2].Disks.All(d => !d.Ok),
     "every disk listed; Ok only when Healthy, OK and not in maintenance");
-Assert(perNode[2].Disks[0].OperationalStatus.SequenceEqual(new[] { "In Maintenance Mode" }), "the machine's own status name for 0xD012");
+Assert(perNode[2].Disks[0].OperationalStatus.SequenceEqual(new[] { "In Maintenance Mode" }), "the machine's own status name for 0xD016");
 Assert(sd.Parts["disks"].Ms == 812 + 40 + 950 && sd.Parts["disks"].Notes == null, "the query time per part: its side queries included");
 var jobs = (List<StorageJobItem>)sd.Parts["jobs"].Items!;
 Assert(jobs.Count == 1 && jobs[0] is { Name: "Volume1-Repair", StateName: "Running", Running: true, Percent: 45, BytesTotal: 220 },
@@ -181,14 +187,14 @@ Assert(((List<ClusterRoleItem>)sd.Parts["roles"].Items!).Single() is { TypeName:
     "a VM role without preferred owners: an empty list, not unknown");
 
 // without the class definition's names: the code shown as hex, and still counted as maintenance - decisions go by the
-// codes (0xD011 starting, 0xD012 in, 0xD013 stopping), never by names, which a machine may give in its own language
+// codes (0xD01C starting, 0xD016 in, 0xD01D stopping), never by names, which a machine may give in its own language
 var noNames = ClusterInventory.Build(s2d with { StatusNames = null });
 var group3 = ((List<StorageNodeDisks>)noNames.Parts["disks"].Items!)[2];
-Assert(group3.Disks[0].OperationalStatus.SequenceEqual(new[] { "0xD012" }) && group3.Maintenance == 4 && group3.InMaintenance == 4,
-    "without the class definition: the code as hex, counted as maintenance by its code");
+Assert(group3.Disks[0].OperationalStatus.SequenceEqual(new[] { "In Maintenance Mode" }) && group3.Maintenance == 4 && group3.InMaintenance == 4,
+    "without the class definition: the name from Windows' table read on the lab, counted as maintenance by its code");
 var localized = ClusterInventory.Build(s2d with { StatusNames = new Dictionary<string, IReadOnlyDictionary<int, string>>
 {
-    ["MSFT_PhysicalDisk.OperationalStatus"] = new Dictionary<int, string> { [2] = "OK", [0xD012] = "Im Wartungsmodus" },
+    ["MSFT_PhysicalDisk.OperationalStatus"] = new Dictionary<int, string> { [2] = "OK", [0xD016] = "Im Wartungsmodus" },
 } });
 Assert(((List<StorageNodeDisks>)localized.Parts["disks"].Items!)[2] is { Maintenance: 4, InMaintenance: 4 }
        && ((List<StorageNodeDisks>)localized.Parts["disks"].Items!)[0].Disks.All(d => d.Ok),
@@ -199,7 +205,15 @@ var details = ClusterInventory.Build(s2d with { StatusNames = null, PhysicalDisk
 Assert(((List<StorageNodeDisks>)details.Parts["disks"].Items!)[0].Maintenance == 0, "OperationalDetails text decides nothing");
 var starting = disks.Select(d => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(d, StringComparer.OrdinalIgnoreCase)).ToList();
 foreach (var i in new[] { 8, 9 })
-    ((Dictionary<string, object?>)starting[i])["OperationalStatus"] = new ushort[] { 0xD011 };
+    ((Dictionary<string, object?>)starting[i])["OperationalStatus"] = new ushort[] { 0xD01C };
+// round 8's wrong constants: 0xD011/0xD012/0xD013 are no MSFT_PhysicalDisk status (they are MSFT_Disk's Not Ready, No
+// Media, Offline) - a disk reporting them is not in maintenance, and not OK either
+var wrongCodes = disks.Select(d => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(d, StringComparer.OrdinalIgnoreCase)).ToList();
+foreach (var (i, code) in new[] { (8, (ushort)0xD011), (9, (ushort)0xD012), (10, (ushort)0xD013) })
+    ((Dictionary<string, object?>)wrongCodes[i])["OperationalStatus"] = new[] { code };
+var wrongGroup = ((List<StorageNodeDisks>)ClusterInventory.Build(s2d with { PhysicalDisks = new WmiRows(wrongCodes, null, 1) }).Parts["disks"].Items!)[2];
+Assert(wrongGroup is { Maintenance: 1, InMaintenance: 1 } && wrongGroup.Disks.Count(d => d.Ok) == 0,
+    "0xD011/0xD012/0xD013 are not maintenance (only the fourth disk, 53270, is)");
 var half = ((List<StorageNodeDisks>)ClusterInventory.Build(s2d with { PhysicalDisks = new WmiRows(starting, null, 1) }).Parts["disks"].Items!)[2];
 Assert(half is { Maintenance: 4, InMaintenance: 2 }, "two disks still starting maintenance: in maintenance for 'none', not for 'all'");
 

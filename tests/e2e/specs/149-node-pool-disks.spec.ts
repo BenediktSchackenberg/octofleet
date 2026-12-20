@@ -15,14 +15,14 @@ test(`node page: an S2D node's pool disks under Hardware -> Disks (${scheme})`, 
   const [na, nb] = ['a', 'b'].map((x) => `node-${x}-${tag}`);
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   const disk = (name: string, extra: object = {}) => ({ name, serial: `SER-${name.slice(-2)}`, health: 0, healthName: 'Healthy',
-    operationalStatus: ['OK'], maintenance: false, usage: 'Auto-Select', mediaType: 'SSD', bus: 'NVMe', size: 3_840_755_982_336,
+    operationalStatus: ['OK'], statusCodes: [2], maintenance: false, usage: 'Auto-Select', mediaType: 'SSD', bus: 'NVMe', size: 3_840_755_982_336,
     enclosure: null, slot: null, ...extra });
   const group = (name: string, disks: object[]) => ({ name, total: disks.length, healthy: disks.length, warning: 0, unhealthy: 0,
     unknownHealth: 0, maintenance: 0, disks });
   const parts = {
     nodes: { ok: true, items: [na, nb].map((n) => ({ name: n, state: 0, stateName: 'Up' })) },
     disks: { ok: true, items: [
-      group(na.toUpperCase(), [disk('Disk 2', { health: 1, healthName: 'Warning', operationalStatus: ['In Maintenance Mode'], maintenance: true }),
+      group(na.toUpperCase(), [disk('Disk 2', { health: 1, healthName: 'Warning', operationalStatus: ['In Maintenance Mode'], statusCodes: [53270], maintenance: true }),
                                disk('Disk 1'), disk('Disk 3', { mediaType: 'HDD', bus: 'SAS', size: 4_000_787_030_016 })]),
       group(`${nb}.example.test`, [disk('Disk 7')])] },
   };

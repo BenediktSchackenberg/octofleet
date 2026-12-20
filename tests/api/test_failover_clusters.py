@@ -98,12 +98,12 @@ def test_s2d_health_unknown_storage_part_and_list():
         "roles": {"ok": True, "items": []},
         "csvs": {"ok": True, "items": [{"name": "Cluster Virtual Disk (Volume1)", "faultState": 0, "faultStateName": "No faults",
                                         "ownerNode": host, "state": 2, "stateName": "Online"}]},
-        "pools": {"ok": True, "items": [{"name": "S2D pool", "health": 1, "healthName": "Warning", "operationalStatus": ["Degraded"]}]},
+        "pools": {"ok": True, "items": [{"name": "S2D pool", "health": 1, "healthName": "Warning", "operationalStatus": ["Degraded"], "statusCodes": [3]}]},
         "virtualDisks": {"ok": False, "error": "ManagementException: Generic failure"},
         "disks": {"ok": True, "items": [
             {"name": f"s2c-{tag}", "total": 4, "healthy": 0, "warning": 4, "unhealthy": 0, "unknownHealth": 0, "maintenance": 4,
              "disks": [{"name": "Disk 20", "health": 1, "healthName": "Warning",
-                        "operationalStatus": ["In Maintenance Mode"], "maintenance": True}]}]},
+                        "operationalStatus": ["In Maintenance Mode"], "statusCodes": [53270], "maintenance": True}]}]},
         "jobs": {"ok": True, "items": [{"name": "Volume1-Repair", "state": 4, "stateName": "Running", "running": True, "percent": 45}]},
     }
     node_id = push(host, inventory(cid, f"S2DCLU-{tag}", "2026-12-12T09:00:00Z", parts, s2d=True))
@@ -200,16 +200,18 @@ def test_guest_cluster_links_both_ways():
 
 
 def s2d_parts(host, tag, problems):
-    disks = [{"name": "Disk 1", "serial": "SER-1", "health": 0, "healthName": "Healthy", "operationalStatus": ["OK"], "maintenance": False,
+    # C9-4: the codes with the names, as the agents send them (decided by the codes: 2 OK, 53270 = 0xD016 In Maintenance
+    # Mode as the lab read it, 3 Degraded)
+    disks = [{"name": "Disk 1", "serial": "SER-1", "health": 0, "healthName": "Healthy", "operationalStatus": ["OK"], "statusCodes": [2], "maintenance": False,
               "usage": "Auto-Select", "mediaType": "HDD", "bus": "SAS", "size": 4_000_000_000_000, "enclosure": 1, "slot": 1}]
     if problems:
         disks.append({"name": "Disk 2", "serial": "SER-2", "health": 1, "healthName": "Warning",
-                      "operationalStatus": ["In Maintenance Mode"], "maintenance": True, "usage": "Auto-Select"})
+                      "operationalStatus": ["In Maintenance Mode"], "statusCodes": [53270], "maintenance": True, "usage": "Auto-Select"})
     return {
         "nodes": nodes_part([host, f"node-b-{tag}"], paused=[f"node-b-{tag}"] if problems else []),
         "roles": {"ok": True, "items": [{"name": "SDDC Group", "type": 123, "typeName": "Unknown (123)", "isCore": True, "state": 0}]},
         "virtualDisks": {"ok": True, "items": [{"name": "Volume1", "health": 1 if problems else 0, "healthName": "Warning" if problems else "Healthy",
-                                                "operationalStatus": ["Degraded"] if problems else ["OK"]}]},
+                                                "operationalStatus": ["Degraded"] if problems else ["OK"], "statusCodes": [3] if problems else [2]}]},
         "disks": {"ok": True, "items": [{"name": host, "total": len(disks), "healthy": 1, "warning": 1 if problems else 0, "unhealthy": 0,
                                          "unknownHealth": 0, "maintenance": 1 if problems else 0, "disks": disks}]},
         "jobs": {"ok": True, "items": [{"name": "Volume1-Repair", "state": 4, "stateName": "Running", "running": True, "percent": 45}]
@@ -294,7 +296,7 @@ def test_pool_disks_on_the_node_page():
     parts["disks"]["items"] += [
         {"name": f"{other.upper()}.example.test", "total": 1, "healthy": 1, "warning": 0, "unhealthy": 0, "unknownHealth": 0,
          "maintenance": 0, "disks": [{"name": "Disk 9", "serial": "SER-9", "health": 0, "healthName": "Healthy",
-                                      "operationalStatus": ["OK"], "maintenance": False, "mediaType": "SSD", "bus": "NVMe"}]},
+                                      "operationalStatus": ["OK"], "statusCodes": [2], "maintenance": False, "mediaType": "SSD", "bus": "NVMe"}]},
         {"name": None, "total": 1, "healthy": 1, "warning": 0, "unhealthy": 0, "unknownHealth": 0, "maintenance": 0, "disks": []}]
     for name in (host, other):
         r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=AGENT, timeout=30, json={

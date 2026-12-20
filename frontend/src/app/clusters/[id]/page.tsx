@@ -17,6 +17,8 @@ import {
   diskOk, formatAddress, formatBytes, healthTone, nodeTone, quietOffline, roleTone,
   type AccessPoint, type ClusterDetail, type ClusterPart, type ClusterRole, type GuestLink, type ReadinessReason, type StorageNodeDisks,
 } from "@/lib/clusters";
+import * as Resource from "@/lib/cim-codes/mscluster-resource";
+import * as SharedVolume from "@/lib/cim-codes/mscluster-shared-volume";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 
@@ -127,8 +129,8 @@ export default function ClusterPage() {
                     <TableRow key={c.name}>
                       <TableCell title={[c.resource, c.volumeName].filter(Boolean).join("\n") || undefined}>{c.name}</TableCell>
                       <TableCell>{c.ownerNode ?? "-"}</TableCell>
-                      <TableCell><StateText tone={c.state === 2 ? "good" : c.state === 4 ? "bad" : "warn"}>{c.stateName ?? "-"}</StateText></TableCell>
-                      <TableCell><StateText tone={c.faultState === 0 ? "good" : "warn"}>{c.faultStateName ?? "-"}</StateText></TableCell>
+                      <TableCell><StateText tone={c.state === Resource.ONLINE ? "good" : c.state === Resource.FAILED ? "bad" : "warn"}>{c.stateName ?? "-"}</StateText></TableCell>
+                      <TableCell><StateText tone={c.faultState === SharedVolume.NO_FAULTS ? "good" : "warn"}>{c.faultStateName ?? "-"}</StateText></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -225,7 +227,7 @@ function Access({ point, inline = false }: { point: AccessPoint; inline?: boolea
     ...point.addresses.map((a) => (
       <span key={`a-${a.address}`} data-testid="access-address" className="tabular-nums"
         title={[a.subnetMask ? t("clusters.subnetMask", { mask: a.subnetMask }) : null, a.stateName].filter(Boolean).join("\n") || undefined}>
-        {a.state !== null && a.state !== 2 ? <StateText tone="warn">{formatAddress(a)}</StateText> : formatAddress(a)}
+        {a.state !== null && a.state !== Resource.ONLINE ? <StateText tone="warn">{formatAddress(a)}</StateText> : formatAddress(a)}
         {a.ipv6 && <span className="ml-1 rounded border px-1 text-xs text-muted-foreground" data-testid="access-ipv6">{t("clusters.ipv6")}</span>}
         {a.dhcp && <span className="ml-1 rounded border px-1 text-xs text-muted-foreground" data-testid="access-dhcp">{t("clusters.dhcp")}</span>}
       </span>
@@ -290,7 +292,7 @@ function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
               <li key={x.name} title={x.model ?? undefined} data-testid="cluster-role-disk">
                 {[x.name, x.size !== null && x.size !== undefined ? formatBytes(x.size) : null,
                   x.virtualDisk ? t("clusters.sharedVhdx") : null].filter(Boolean).join(" - ")}
-                <span className="ml-1.5"><StateText tone={x.state === 2 ? "good" : x.state === 4 ? "bad" : "warn"}>{x.stateName ?? "-"}</StateText></span>
+                <span className="ml-1.5"><StateText tone={x.state === Resource.ONLINE ? "good" : x.state === Resource.FAILED ? "bad" : "warn"}>{x.stateName ?? "-"}</StateText></span>
               </li>
             ))}
           </ul>

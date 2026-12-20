@@ -58,7 +58,7 @@ public static class RoleKinds
         var resources = role.Resources ?? new List<ClusterResourceItem>();
         if (resources.Any(r => string.Equals(r.Type, SqlAgResource, StringComparison.OrdinalIgnoreCase)))
             return SqlAg;
-        if (role.IsCore || role.Type is 123 or 124)
+        if (role.IsCore || role.Type is MsClusterResourceGroup.GroupType.CoreSddc or MsClusterResourceGroup.GroupType.UserManager)
             return ClusterGroup;
         if (resources.Any(r => string.Equals(r.Type, SqlServerResource, StringComparison.OrdinalIgnoreCase)))
             return SqlFci;
