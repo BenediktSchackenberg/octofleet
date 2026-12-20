@@ -3621,7 +3621,8 @@
       "busy": "Wartet: ein anderer Knoten von Cluster {cluster} installiert gerade ({node}) - immer nur ein Knoten eines Clusters",
       "run": "Wartet: ein Clusterlauf von {cluster} ist aktiv - nur der Knoten in seinem Installationsschritt installiert",
       "runNode": "Wartet: ein Clusterlauf von {cluster} ist aktiv - dieser Auftrag ändert den Knoten und läuft nach dem Ende des Laufs (der ganze Cluster wird gehalten)",
-      "notHealthy": "Wartet: Cluster {cluster} ist nicht fehlerfrei - kein Knoten installiert, bis er es ist: {problems}"
+      "notHealthy": "Wartet: Cluster {cluster} ist nicht fehlerfrei - kein Knoten installiert, bis er es ist: {problems}",
+      "runsOnly": "Wartet: Installationen auf Cluster {cluster} laufen nur über einen Clusterlauf - sie installieren mit dem Installationsschritt des Laufs auf diesem Knoten (Lauf auf der Seite des Clusters starten)"
     },
     "node": {
       "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
@@ -8135,6 +8136,26 @@
         "one": "außerdem freigegeben, wartet nicht - dieser Lauf installiert es nicht: {updates}",
         "other": "außerdem freigegeben, warten nicht ({count}) - dieser Lauf installiert sie nicht: {updates}"
       }
+    },
+    "runsOnly": {
+      "title": "Installationen nur über Clusterläufe",
+      "on": "Ein",
+      "off": "Aus - Installationen auch in Wartungsfenstern",
+      "byDefault": "Standard für {why}",
+      "defaultOff": "Standard",
+      "setBy": "gesetzt von {by}, {time}",
+      "why": {
+        "s2d": "Storage Spaces Direct",
+        "auto": "automatische Läufe",
+        "setting": "gesetzt"
+      },
+      "switchOn": "Nur über Läufe",
+      "switchOff": "Auch außerhalb von Läufen",
+      "toDefault": "Zurück zum Standard",
+      "offPrompt": "Warum dürfen Installationen auf diesem Cluster außerhalb von Clusterläufen laufen (Wartungsfenster, erzwungene Installationen)?",
+      "saved": "Gespeichert",
+      "failed": "Konnte nicht gespeichert werden",
+      "hint": "Ein: jede Installation für einen Knoten dieses Clusters wartet, auch eine erzwungene, und läuft mit dem Installationsschritt eines Clusterlaufs auf ihrem Knoten (vorher geleert). Standardmäßig ein für S2D-Cluster und Cluster mit automatischen Läufen."
     }
   },
   "runText": {

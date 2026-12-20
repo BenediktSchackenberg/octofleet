@@ -66,6 +66,10 @@ WINDOW_CLOSED = "window_closed"  # windows apply, none is open now
 NODE_BUSY = "cluster_busy"       # a window is open, another node of the cluster is installing
 CLUSTER_RUN = "cluster_run"      # a cluster run is active (any mode): only its node at its install step installs
 CLUSTER_NOT_HEALTHY = "cluster_not_healthy"   # C8-14: a node paused/down, storage not healthy, state unknown, or a run left it changed
+RUNS_ONLY = "cluster_runs_only"  # C8-11: the cluster's installs go only through a cluster run (forced ones too)
+# C8-12: the one lock of a cluster's installs - the gate and a run's start take it, so no install is handed out between
+# a start's checks and its run (the name as the node reports it, lower case: system_current.cluster->>'name')
+LOCK_PREFIX = "octofleet-cluster-install:"
 
 # A confirmed (or automatic) cluster run of the node's cluster that is active: while it runs, the cluster's installs wait
 # except the node the run is at, during its install step (drained, storage in maintenance). One indexed query.
@@ -289,6 +293,9 @@ def _detail(cluster: dict, wait: str, windows: list, busy_node: Optional[str] = 
 # job handed out, or installs released) - a run that failed or stopped after touching a node may have left it changed.
 HEALTH_SQL = """
 SELECT c.id, c.name, c.s2d, c.parts,
+       -- C8-11: the cluster's "installs only through cluster runs" as set (on null: its default)
+       (SELECT jsonb_build_object('on', s.runs_only, 'by', s.runs_only_by, 'at', s.runs_only_at, 'reason', s.runs_only_reason)
+          FROM cluster_run_settings s WHERE s.cluster_id = c.id) AS runs_only,
        (SELECT jsonb_build_object('id', r.id, 'state', r.state, 'outcome', r.outcome, 'finished_at', r.finished_at,
                'step', r.current_step, 'cleared_at', r.hold_cleared_at,
                'nodes', (SELECT COALESCE(jsonb_agg(DISTINCT e.node) FILTER (WHERE e.node IS NOT NULL), '[]'::jsonb)
@@ -326,18 +333,20 @@ def changing_steps() -> list:
 
 
 async def cluster_hold(conn, cluster_id) -> dict:
-    """C8-14 for the cluster page: {held, problems, as_of, changedSince} - the same decision the gate makes for its
-    nodes; C8-15: as_of is the oldest part of the last read, changedSince a run's change after it (else null)"""
+    """C8-14 for the cluster page: {held, problems, as_of, changedSince, runsOnly} - the same decision the gate makes for
+    its nodes; C8-15: as_of is the oldest part of the last read, changedSince a run's change after it (else null); C8-11:
+    whether its installs go only through cluster runs (runs_only)"""
     row = await conn.fetchrow(HEALTH_BY_CLUSTER_SQL, str(cluster_id))
     if row is None:
-        return {"held": True, "problems": [{"c": "unknown", "part": "inventory"}], "as_of": None, "changedSince": None}
+        return {"held": True, "problems": [{"c": "unknown", "part": "inventory"}], "as_of": None, "changedSince": None,
+                "runsOnly": runs_only(None)}
     problems, as_of = health_problems(row["s2d"], row["parts"], row["last_run"])
     nodes_at = _at(_as_dict(_as_dict(row["parts"]).get("nodes")).get("at"))
     since = await conn.fetchrow(CHANGED_SINCE_SQL, str(cluster_id), _at(as_of) or nodes_at
                                 or datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc), changing_steps())
     changed = {"runId": str(since["run_id"]), "at": since["at"].isoformat(), "step": since["step"], "node": since["node"]} \
         if since else None
-    return {"held": bool(problems), "problems": problems[:10], "as_of": as_of, "changedSince": changed}
+    return {"held": bool(problems), "problems": problems[:10], "as_of": as_of, "changedSince": changed, "runsOnly": runs_only(row)}
 
 
 # the parts the hold reads: every cluster its nodes; S2D also its storage
@@ -463,11 +472,32 @@ def health_service_problems(roles: list) -> list:
     return bad
 
 
+def runs_only_default(s2d, auto: bool = False) -> list:
+    """C8-11 (decided 2026-12-20): why a cluster's installs go only through cluster runs when nobody set it - an S2D
+    cluster (an install outside a run restarts nothing, but drains nothing either: its storage resyncs under the
+    workload) and a cluster with automatic runs (its runs are how it gets its updates). [] - not by default."""
+    return (["s2d"] if s2d is True else []) + (["auto"] if auto else [])
+
+
+def runs_only(row) -> dict:
+    """C8-11: {on, set, default, by, at, reason} - `set` the admin's choice (None: the default), `on` what applies"""
+    setting = _as_dict(row["runs_only"]) if row is not None and row["runs_only"] is not None else {}
+    default = runs_only_default(row["s2d"] if row is not None else None, bool(setting.get("auto")))
+    chosen = setting.get("on") if isinstance(setting.get("on"), bool) else None
+    return {"on": chosen if chosen is not None else bool(default), "set": chosen, "default": default,
+            "by": setting.get("by"), "at": setting.get("at"), "reason": setting.get("reason")}
+
+
 async def health_hold(conn, node_uuid, cluster: dict) -> Optional[dict]:
-    """C8-14: the cluster's installs wait while it is not healthy (a node Paused, Down or draining, a disk in maintenance,
-    a storage job, a virtual disk not Healthy/OK, its state not known) or its last real run failed or stopped after
-    touching a node, until a read after the run shows it healthy or an admin clears it. None: healthy."""
+    """C8-11: a cluster whose installs go only through cluster runs holds every install outside a run (forced ones too):
+    the waiting install goes with the run's install step on its node. C8-14: the cluster's installs wait while it is not
+    healthy (a node Paused, Down or draining, a disk in maintenance, a storage job, a virtual disk not Healthy/OK, a
+    blocking Health Service fault, its state not known) or its last real run failed or stopped after touching a node,
+    until a read after the run shows it healthy or an admin clears it. None: may go on to the windows."""
     row = await conn.fetchrow(HEALTH_SQL, str(node_uuid))
+    if row is not None and (only := runs_only(row))["on"]:
+        return {**_detail(cluster, RUNS_ONLY, []), "cluster_id": str(row["id"]), "why": only["default"] if only["set"] is None else ["setting"],
+                "message": "installs on this cluster go only through a cluster run: start one on the cluster's page (Runs)"}
     if row is None:
         problems, as_of, cluster_id = [{"c": "unknown", "part": "inventory"}], None, None
     else:
@@ -483,10 +513,16 @@ async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]
     """None: the node may get an installation now. Else why it waits: {reason, wait, cluster, cluster_state, windows,
     busy_node}. Not a cluster node -> None. Call it inside a transaction: for a named cluster it takes the cluster's
     lock until the caller has marked the work handed out, so two nodes of a cluster polling at once never both get one.
-    forced: an admin started the install outside a window (force) - no window needed, but still one node at a time."""
+    forced: an admin started the install outside a window (force) - no window needed, but still one node at a time; held
+    like any other by a run, by C8-11 (installs only through cluster runs) and by C8-14 (not healthy)."""
     cluster = cluster_guard.as_dict(cluster)
     if not cluster_guard.blocks(cluster):
         return None
+    name = (cluster.get("name") or "").strip().lower()
+    # C8-12: the lock first - a run's start takes it too, so the run check below sees a run started before this poll and
+    # a start waits until what this poll hands out is marked (the caller's transaction ends)
+    if name:
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", LOCK_PREFIX + name)
     run = await conn.fetchrow(RUN_HOLD_SQL, str(node_uuid))
     if run is not None and not (str(run["current_node_id"]) == str(node_uuid) and run["current_step"] in ("install", "stage_install")
                                 and run["phase"] == "execute"):
@@ -506,9 +542,7 @@ async def gate(conn, node_uuid, cluster, forced: bool = False) -> Optional[dict]
         open_windows = [w for w in windows if w["open"]]
         if not open_windows:
             return _detail(cluster, WINDOW_CLOSED, windows)
-    name = (cluster.get("name") or "").strip().lower()
     if name:
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "octofleet-cluster-install:" + name)
         busy = await conn.fetchrow(BUSY_PEER_SQL, str(node_uuid), name, list(INSTALL_TYPES))
         if busy:
             return {**_detail(cluster, NODE_BUSY, open_windows, busy["hostname"]),

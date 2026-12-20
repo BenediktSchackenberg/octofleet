@@ -1,4 +1,4 @@
-import { Page, test, type APIResponse, type Route } from '@playwright/test';
+import { Page, test, type APIRequestContext, type APIResponse, type Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -117,7 +117,7 @@ export function runAlone(name: string) {
 // C8-14 (crun round 8): the gate holds every install of a cluster whose state is not known or not healthy, so a spec that
 // tests the maintenance window or "Install now" gives its fixture cluster a healthy read - every node Up and, with S2D,
 // storage healthy - in the shape the agents send (as tests/api/test_cluster_maintenance_window.py healthy_inventory)
-export function healthyClusterInventory(name: string, nodes: string[], s2d = true) {
+export function healthyClusterInventory(name: string, nodes: string[], s2d = true, id?: string) {
   const parts: Record<string, unknown> = {
     nodes: { ok: true, items: nodes.map((n) => ({ name: n, state: 0, stateName: 'Up', drain: 0 })) },
   };
@@ -131,6 +131,16 @@ export function healthyClusterInventory(name: string, nodes: string[], s2d = tru
         { name: 'Cluster Virtual Disk (ClusterPerformanceHistory)', type: 'Physical Disk', state: 2, stateName: 'Online' },
         { name: 'Health', type: 'Health Service', state: 2, stateName: 'Online' },
         { name: 'SDDC Management', type: 'SDDC Management', state: 2, stateName: 'Online' }] }] };
+    // Q1 (crun round 10): the Health Service's faults read, none
+    parts.faults = { ok: true, items: [] };
   }
-  return { name, s2d, readAt: new Date().toISOString(), parts };
+  return { ...(id ? { id } : {}), name, s2d, readAt: new Date().toISOString(), parts };
+}
+
+/** C8-11: an S2D cluster's installs go only through cluster runs by default; a spec about the maintenance windows lets
+ *  them go outside runs, as an admin would (with a reason) */
+export async function allowInstallsOutsideRuns(request: APIRequestContext, headers: Record<string, string>, clusterId: string) {
+  const res = await request.put(`${API_URL}/api/v1/clusters/${clusterId}/runs-only`, { headers,
+    data: { on: false, reason: 'E2E: this spec is about the maintenance windows' } });
+  if (!res.ok()) throw new Error(`runs-only off: ${res.status()} ${await res.text()}`);
 }

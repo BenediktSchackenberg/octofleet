@@ -3621,7 +3621,8 @@
       "busy": "Waiting: another node of cluster {cluster} is installing ({node}) - one node of a cluster at a time",
       "run": "Waiting: a cluster run of {cluster} is active - only the node at its install step installs",
       "runNode": "Waiting: a cluster run of {cluster} is active - this job changes the node and runs after the run ended (the whole cluster is held)",
-      "notHealthy": "Waiting: cluster {cluster} is not healthy - no node installs until it is: {problems}"
+      "notHealthy": "Waiting: cluster {cluster} is not healthy - no node installs until it is: {problems}",
+      "runsOnly": "Waiting: installs on cluster {cluster} go only through a cluster run - it installs with the run's install step on this node (start a run on the cluster's page)"
     },
     "node": {
       "none": "Cluster node - installs only in a maintenance window, none applies to this node",
@@ -8135,6 +8136,26 @@
         "one": "also approved, not waiting - not installed by this run: {updates}",
         "other": "also approved, not waiting ({count}) - not installed by this run: {updates}"
       }
+    },
+    "runsOnly": {
+      "title": "Installs only through cluster runs",
+      "on": "On",
+      "off": "Off - installs also go in maintenance windows",
+      "byDefault": "default for {why}",
+      "defaultOff": "default",
+      "setBy": "set by {by}, {time}",
+      "why": {
+        "s2d": "Storage Spaces Direct",
+        "auto": "automatic runs",
+        "setting": "set"
+      },
+      "switchOn": "Only through runs",
+      "switchOff": "Allow outside runs",
+      "toDefault": "Back to default",
+      "offPrompt": "Why may installs on this cluster go outside cluster runs (maintenance windows, forced installs)?",
+      "saved": "Saved",
+      "failed": "Could not save",
+      "hint": "On: every installation for a node of this cluster waits, a forced one too, and goes with a cluster run's install step on its node (drained first). Default on for S2D clusters and clusters with automatic runs."
     }
   },
   "runText": {

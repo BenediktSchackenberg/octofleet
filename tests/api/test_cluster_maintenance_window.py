@@ -40,8 +40,23 @@ def healthy_inventory(name, s2d=True, nodes=("NODE-A", "NODE-B")):
                                              "maintenance": 0, "disks": []} for n in nodes]},
             "jobs": {"ok": True, "items": []},
             # C8-8: the S2D Health Service's group as the lab read it (GroupType 123, its resources Online)
-            "roles": {"ok": True, "items": [SDDC_GROUP]}})
-    return {"name": name, "s2d": s2d, "readAt": at, "parts": parts}
+            "roles": {"ok": True, "items": [SDDC_GROUP]},
+            # Q1 (round 10): the Health Service's faults read, none
+            "faults": {"ok": True, "items": []}})
+    return {"id": str(cluster_uuid(name)), "name": name, "s2d": s2d, "readAt": at, "parts": parts}
+
+
+def cluster_uuid(name):
+    """The test cluster's reported unique Id (one per name: every node of a shared cluster reports the same)"""
+    return uuid.uuid5(uuid.NAMESPACE_URL, "octofleet-test-cluster:" + name.lower())
+
+
+def allow_outside_runs(name):
+    """C8-11: an S2D cluster's installs go only through cluster runs by default - these tests are about the windows, so
+    their cluster lets installs go outside runs (as an admin would, with a reason)"""
+    r = requests.put(f"{API_URL}/api/v1/clusters/{cluster_uuid(name)}/runs-only", headers=HEADERS, timeout=10,
+                     json={"on": False, "reason": "API test: about the maintenance windows"})
+    assert r.status_code == 200 and r.json()["on"] is False, r.text
 
 
 def cluster(name=None):
@@ -51,13 +66,15 @@ def cluster(name=None):
             "inventory": healthy_inventory(name)}
 
 
-def node(system_cluster=None, prefix="cmw", os_name=WINDOWS):
+def node(system_cluster=None, prefix="cmw", os_name=WINDOWS, allow=True):
     assert API_KEY, "INVENTORY_API_KEY must be set"
     hostname = f"{prefix}-{uuid.uuid4().hex[:8]}"
     system = {"os": os_name, **({"cluster": system_cluster} if system_cluster else {})}
     r = requests.post(f"{API_URL}/api/v1/inventory/full", headers=AGENT, timeout=30,
                       json={"hostname": hostname, "nodeId": hostname, "system": system})
     assert r.status_code == 200, r.text
+    if allow and isinstance(system_cluster, dict) and (system_cluster.get("inventory") or {}).get("s2d"):
+        allow_outside_runs(system_cluster["name"])
     r = requests.get(f"{API_URL}/api/v1/nodes/{hostname}", headers=HEADERS, timeout=10)
     assert r.status_code == 200, r.text
     return hostname, r.json()["id"]
@@ -451,3 +468,53 @@ def test_a_service_reconcile_that_installs_packages_waits(windows):
     assert job(job_id)["instances"][0]["waiting_reason"] == REASON
     windows(node_uuid)
     assert len(handed_out(hostname, job_id)) == 1
+
+
+def test_c8_11_an_s2d_clusters_installs_go_only_through_cluster_runs(windows):
+    """C8-11 (decided 2026-12-20): by default an S2D cluster's installs wait for a cluster run, in an open window and when
+    forced too, saying why; an admin lets them go outside runs only with a reason (audited), or puts it back to the
+    default"""
+    shared = cluster()
+    hostname, node_uuid = node(shared, allow=False)
+    windows(node_uuid)
+    job_id = create_job(node_uuid, "install_package", {"packageId": str(uuid.uuid4()), "versionId": str(uuid.uuid4())})
+    assert not handed_out(hostname, job_id)
+    instance = job(job_id)["instances"][0]
+    assert instance["waiting_reason"] == REASON and instance["waiting_detail"]["wait"] == "cluster_runs_only", instance
+    assert instance["waiting_detail"]["why"] == ["s2d"]
+    cid = cluster_uuid(shared["name"])
+    state = requests.get(f"{API_URL}/api/v1/clusters/{cid}/runs-only", headers=HEADERS, timeout=10).json()
+    assert (state["on"], state["set"], state["default"]) == (True, None, ["s2d"])
+    # off needs a reason
+    r = requests.put(f"{API_URL}/api/v1/clusters/{cid}/runs-only", headers=HEADERS, timeout=10, json={"on": False})
+    assert r.status_code == 422, r.text
+    allow_outside_runs(shared["name"])
+    assert handed_out(hostname, job_id)
+    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, timeout=10,
+                         params={"resource_type": "cluster_run_settings", "resource_id": str(cid)}).json()
+    assert [(e["action"], e["details"]["after"], e["details"]["reason"]) for e in audit["entries"]] == [
+        ("cluster_run.runs_only", False, "API test: about the maintenance windows")], audit
+    # back to the default: on again
+    r = requests.put(f"{API_URL}/api/v1/clusters/{cid}/runs-only", headers=HEADERS, timeout=10, json={"on": None})
+    assert r.status_code == 200 and r.json()["on"] is True and r.json()["set"] is None, r.text
+
+
+def test_q1_an_error_health_fault_holds_the_installs_a_warning_does_not(windows):
+    """Q1 (round 10): a Health Service fault of PerceivedSeverity 6 (Critical/Error) holds every install of the S2D
+    cluster, the waiting run names it; a Warning (5) does not"""
+    def fault(severity):
+        return {"name": "Microsoft.Health.FaultType.PhysicalDisk.FailedMedia", "faultId": "{f1}", "severity": severity,
+                "severityName": str(severity), "blocks": False, "reason": "-", "description": "Disk 1003", "location": None,
+                "recommendedActions": []}
+    for severity, held in ((5, False), (6, True)):
+        shared = cluster()
+        shared["inventory"]["parts"]["faults"]["items"] = [fault(severity)]
+        hostname, node_uuid = node(shared)
+        windows(node_uuid)
+        job_id = create_job(node_uuid, "install_package", {"packageId": str(uuid.uuid4()), "versionId": str(uuid.uuid4())})
+        assert bool(handed_out(hostname, job_id)) is not held, severity
+        if held:
+            detail = job(job_id)["instances"][0]["waiting_detail"]
+            assert detail["wait"] == "cluster_not_healthy", detail
+            assert detail["problems"] == [{"c": "health_faults", "count": 1,
+                                           "faults": "6: Microsoft.Health.FaultType.PhysicalDisk.FailedMedia (Disk 1003)"}], detail

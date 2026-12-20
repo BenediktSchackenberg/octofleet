@@ -38,6 +38,7 @@ import asyncpg
 import agent_wait
 import cluster_inventory
 import cluster_setting
+import cluster_window
 import patch_approval
 import run_text
 import update_settings
@@ -341,6 +342,11 @@ CREATE TABLE IF NOT EXISTS cluster_run_settings (
     kill_at timestamptz,
     updated_at timestamptz NOT NULL DEFAULT NOW()
 );
+-- C8-11: installs on the cluster only through cluster runs (null: the default - on for S2D and automatic runs); who, when, why
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only boolean;
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only_by text;
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only_at timestamptz;
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only_reason text;
 """
 
 
@@ -1313,11 +1319,23 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     The plan is fixed at the start and kept with the run."""
     # one start at a time: the related-cluster refusal reads other clusters' runs (the unique index covers one cluster only)
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:cluster-run-start'))")
+    # C8-12: the cluster's install lock (cluster_window.gate takes it before it reads for a run): no install is handed
+    # out to a node of the cluster between these checks and the run's insert - a poll waits for this transaction
+    names = await install_lock(conn, cluster_id)
     plan = await preview(conn, cluster_id, mode, accept)
     if plan is None:
         raise LookupError("cluster")
     if plan["refusals"]:
         raise Refused(plan["refusals"])
+    if mode != "pretend":
+        # an install handed out before the lock and not finished: the run would drain a node while another installs - the
+        # gate's own busy rule (BUSY_PEER_SQL: jobs, marked scripts, Auto-Fix, deployments), read under the lock
+        for name in names:
+            busy = await conn.fetchrow(cluster_window.BUSY_PEER_SQL, "00000000-0000-0000-0000-000000000000", name,
+                                       list(cluster_window.INSTALL_TYPES))
+            if busy:
+                raise Refused([{"code": "install_running", "message": f"an installation is running on {busy['hostname']}: "
+                                "a run starts when it has finished", "node": busy["hostname"]}])
     order = [{k: n.get(k) for k in ("position", "name", "nodeId", "reason", "t", "owned", "preferredOf", "tier", "fixed",
                                     "touch", "updates", "restartPending", "build")} for n in plan["order"]]
     settings = dict(plan["settings"])
@@ -1369,6 +1387,52 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
         import cluster_run_steps
         await cluster_run_steps.begin(conn, run)
     return {"id": str(run_id), "mode": mode, "state": "running", "plan": order}
+
+
+async def install_lock(conn, cluster_id) -> list:
+    """C8-12: takes the install lock of the cluster (cluster_window.LOCK_PREFIX) under every name its nodes report it
+    by and the inventory's, in one order (no deadlock between two starts); the names, lower case"""
+    rows = await conn.fetch("""
+        SELECT DISTINCT lower(btrim(x.name)) AS name FROM (
+            SELECT c.name FROM failover_clusters c WHERE c.id = $1
+            UNION ALL
+            SELECT sc.cluster->>'name' FROM failover_cluster_nodes m JOIN system_current sc ON sc.node_id = m.node_id
+             WHERE m.cluster_id = $1) x
+         WHERE COALESCE(btrim(x.name), '') <> '' ORDER BY 1
+    """, cluster_id)
+    names = [r["name"] for r in rows]
+    for name in names:
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", cluster_window.LOCK_PREFIX + name)
+    return names
+
+
+async def runs_only_state(conn, cluster_id) -> dict:
+    """C8-11: whether the cluster's installs go only through cluster runs (cluster_window.runs_only)"""
+    row = await conn.fetchrow(cluster_window.HEALTH_BY_CLUSTER_SQL, str(cluster_id))
+    return cluster_window.runs_only(row)
+
+
+async def set_runs_only(conn, cluster_id, on: Optional[bool], reason: Optional[str], username: str, user_id,
+                        ip: Optional[str]) -> dict:
+    """C8-11: sets "installs only through cluster runs" for the cluster (None: back to its default). Audited
+    (cluster_run.runs_only) with what applied before and after."""
+    before = await runs_only_state(conn, cluster_id)
+    await conn.execute("""
+        INSERT INTO cluster_run_settings (cluster_id, runs_only, runs_only_by, runs_only_at, runs_only_reason, updated_at)
+        VALUES ($1, $2, $3, NOW(), $4, NOW())
+        ON CONFLICT (cluster_id) DO UPDATE SET runs_only = EXCLUDED.runs_only, runs_only_by = EXCLUDED.runs_only_by,
+               runs_only_at = EXCLUDED.runs_only_at, runs_only_reason = EXCLUDED.runs_only_reason, updated_at = NOW()
+    """, cluster_id, on, username, reason)
+    after = await runs_only_state(conn, cluster_id)
+    await conn.execute("""
+        INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
+        VALUES ($1, 'cluster_run.runs_only', 'cluster_run_settings', $2, $3::jsonb, $4::inet)
+    """, user_id, str(cluster_id), json.dumps({"by": username, "set": on, "reason": reason, "before": before["on"], "after": after["on"],
+                                               "default": after["default"],
+                                               "outcome": f"installs {'only through cluster runs' if after['on'] else 'in maintenance windows too'}"}), ip)
+    log.warning("Cluster %s: installs only through cluster runs %s by %s (%s)%s", cluster_id, "on" if after["on"] else "off", username,
+                "default" if on is None else "set", f": {reason}" if reason else "")
+    return after
 
 
 async def dispatch(conn, run) -> None:

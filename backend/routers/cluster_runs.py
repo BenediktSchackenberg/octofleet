@@ -330,6 +330,37 @@ async def put_cluster_kill(cluster_id: str, data: dict, db: asyncpg.Pool = Depen
                                               _user_id(user), client_ip.current())
 
 
+@router.get("/api/v1/clusters/{cluster_id}/runs-only", dependencies=_read)
+async def get_runs_only(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """C8-11: whether the cluster's installs go only through cluster runs: {on, set, default, by, at, reason}"""
+    key = _uuid(cluster_id, "Cluster")
+    async with db.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+            raise not_found("Cluster", cluster_id)
+        return await cluster_run.runs_only_state(conn, key)
+
+
+@router.put("/api/v1/clusters/{cluster_id}/runs-only")
+async def put_runs_only(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
+                        user=Depends(require_user_permission("clusters:run"))):
+    """C8-11: `{"on": true|false|null, "reason": "..."}` - installs on the cluster only through cluster runs (on: every
+    install outside a run waits, forced ones too, and goes with the run's install step), or in maintenance windows too
+    (off: needs a reason); null: back to the default (on for S2D and for automatic runs). Audited (cluster_run.runs_only)."""
+    key = _uuid(cluster_id, "Cluster")
+    on = data.get("on") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or "on" not in data or not (on is None or isinstance(on, bool)):
+        return JSONResponse(status_code=422, content={"detail": "on (true, false or null) is needed"})
+    reason = (data.get("reason") if isinstance(data.get("reason"), str) else "").strip()[:500] or None
+    if on is False and not reason:
+        return JSONResponse(status_code=422, content={"detail": "a reason is needed to let installs go outside cluster runs"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+                raise not_found("Cluster", cluster_id)
+            return await cluster_run.set_runs_only(conn, key, on, reason, getattr(user, "username", None) or "system",
+                                                   _user_id(user), client_ip.current())
+
+
 @router.get("/api/v1/settings/cluster-runs/kill-switch", dependencies=_read)
 async def get_global_kill(db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:

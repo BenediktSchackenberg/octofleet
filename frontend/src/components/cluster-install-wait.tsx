@@ -23,7 +23,7 @@ export interface ClusterInstallWait {
   /** no_window: none applies to the node; window_closed: windows apply, none is open; cluster_busy: another node of
    *  the cluster installs; cluster_run: a cluster run is active (any mode) - only its node at its install step installs;
    *  cluster_run_node: a job that changes a node waits while a run of its cluster is active (R3-5: the whole cluster) */
-  wait: "no_window" | "window_closed" | "cluster_busy" | "cluster_run" | "cluster_run_node" | "cluster_not_healthy";
+  wait: "no_window" | "window_closed" | "cluster_busy" | "cluster_run" | "cluster_run_node" | "cluster_not_healthy" | "cluster_runs_only";
   /** cluster_not_healthy (C8-14): why - a node Paused/Down/draining, disks in maintenance, a storage job, a virtual
    *  disk not Healthy/OK, a part not read, or the last run failed/stopped after touching a node; as of the last read */
   problems?: ClusterHoldProblem[];
@@ -84,7 +84,9 @@ function AddWindowLink() {
 export function ClusterInstallWaitLine({ detail, compact = false }: { detail: ClusterInstallWait; compact?: boolean }) {
   const { t } = useI18n();
   const names = (detail.windows ?? []).map((w) => w.name).join(", ");
-  const text = detail.wait === "cluster_not_healthy"
+  const text = detail.wait === "cluster_runs_only"
+    ? t("clusterWindow.wait.runsOnly", { cluster: detail.cluster ?? "" })
+    : detail.wait === "cluster_not_healthy"
     ? t("clusterWindow.wait.notHealthy", { cluster: detail.cluster ?? "", problems: clusterHoldText(t, detail.problems) })
     : detail.wait === "cluster_run_node"
     ? t("clusterWindow.wait.runNode", { cluster: detail.cluster ?? "" })

@@ -6,6 +6,7 @@ and nothing is handed out after a run ended.
 
 Agents simulated: the job result goes through the route the agent calls (routers/jobs.submit_job_result); the agent's
 "start" is the endpoint's own UPDATE (main.start_job_instance)."""
+import asyncio
 import json
 import os
 import unittest
@@ -884,3 +885,95 @@ class ConfirmedRunStates(ConfirmedRunDb):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstallLock(RunDb):
+    """C8-12: a run's start and the install gate take the same lock (octofleet-cluster-install:<cluster>) - proven with
+    two connections that no install is handed out between a start's checks and its run, either way round"""
+
+    async def members(self, plan, name):
+        import cluster_guard
+        async with self.pool.acquire() as conn:
+            await conn.execute(cluster_guard.SCHEMA_COLUMN)
+            for node in plan:
+                await conn.execute("INSERT INTO system_current (node_id, cluster) VALUES ($1::uuid, $2::jsonb) "
+                                   "ON CONFLICT (node_id) DO UPDATE SET cluster = EXCLUDED.cluster", node["nodeId"],
+                                   json.dumps({"member": True, "state": "member", "name": name}))
+
+    def plan_of(self, cid, plan, name):
+        async def preview(conn, cluster_id, mode, accept=None):
+            return {"cluster": name, "refusals": [], "order": [dict(n) for n in plan], "settings": {}, "accept": {},
+                    "related": [], "hyperVState": None, "inventoryAt": None, "capacity": None, "driverOks": []}
+        return preview
+
+    async def test_a_start_holds_the_gate_until_its_run_is_in(self):
+        cid, plan = await self.cluster(2)
+        name = f"CLU-{cid.hex[:6]}"
+        await self.members(plan, name)
+        cluster = {"member": True, "state": "member", "name": name}
+        gate_seen = asyncio.Event()
+        release = asyncio.Event()
+        real_preview = self.plan_of(cid, plan, name)
+
+        async def held_preview(conn, cluster_id, mode, accept=None):
+            gate_seen.set()
+            await release.wait()   # the start holds the lock here, between its checks and its insert
+            return await real_preview(conn, cluster_id, mode, accept)
+
+        async with self.pool.acquire() as a, self.pool.acquire() as b:
+            with mock.patch.object(cr, "preview", held_preview):
+                async def start():
+                    async with a.transaction():
+                        return await cr.start(a, cid, "pretend", "admin", None, None)
+                starting = asyncio.create_task(start())
+                await asyncio.wait_for(gate_seen.wait(), 10)
+
+                async def poll():
+                    async with b.transaction():
+                        return await cluster_window.gate(b, plan[1]["nodeId"], cluster, forced=True)
+                polling = asyncio.create_task(poll())
+                await asyncio.sleep(1.0)
+                self.assertFalse(polling.done(), "the gate waits for the start's lock")
+                release.set()
+                run = await asyncio.wait_for(starting, 20)
+                detail = await asyncio.wait_for(polling, 20)
+        # the gate read after the run was in: held by it - no install between the start's checks and its run
+        self.assertEqual((detail["wait"], detail["run_id"]), (cluster_window.CLUSTER_RUN, run["id"]))
+
+    async def test_a_start_waits_for_an_install_handed_out_and_refuses(self):
+        cid, plan = await self.cluster(2)
+        name = f"CLU-{cid.hex[:6]}"
+        await self.members(plan, name)
+        cluster = {"member": True, "state": "member", "name": name}
+        job = await self.install_job(plan[1]["nodeId"])
+        async with self.pool.acquire() as a, self.pool.acquire() as b:
+            with mock.patch.object(cr, "preview", self.plan_of(cid, plan, name)):
+                tr = b.transaction()
+                await tr.start()
+                # the poll: the gate lets the (forced) install go and it is marked handed out in the same transaction
+                self.assertIsNone(await cluster_window.gate(b, plan[1]["nodeId"], cluster, forced=True))
+                await b.execute("UPDATE job_instances SET status = 'queued', started_at = NOW() WHERE id = $1::uuid", job)
+
+                async def start():
+                    async with a.transaction():
+                        return await cr.start(a, cid, "confirm", "admin", None, None)
+                starting = asyncio.create_task(start())
+                await asyncio.sleep(1.0)
+                self.assertFalse(starting.done(), "the start waits for the poll's lock")
+                await tr.commit()
+                with self.assertRaises(cr.Refused) as refused:
+                    await asyncio.wait_for(starting, 20)
+        self.assertEqual(refused.exception.refusals[0]["code"], "install_running")
+        self.assertEqual(refused.exception.refusals[0]["node"], plan[1]["name"])
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await conn.fetchval("SELECT count(*) FROM cluster_runs WHERE cluster_id = $1", cid), 0)
+
+    async def install_job(self, node_id: str) -> str:
+        async with self.pool.acquire() as conn:
+            job_id = await conn.fetchval("""
+                INSERT INTO jobs (name, target_type, target_id, command_type, command_data, created_by)
+                VALUES ('Install 7-Zip', 'device', $1::uuid, 'install_package', '{"package": "7zip"}'::jsonb, 'admin') RETURNING id
+            """, node_id)
+            return str(await conn.fetchval("""
+                INSERT INTO job_instances (job_id, node_id, status, queued_at) VALUES ($1, $2, 'pending', NOW()) RETURNING id
+            """, job_id, node_id))

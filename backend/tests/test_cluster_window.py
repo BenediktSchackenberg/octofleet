@@ -54,7 +54,10 @@ def _parts(at="2026-12-19T20:16:00+00:00", nodes=None, maintenance=(0, 0, 0), jo
     return parts
 
 
-HEALTHY = {"id": "c8d10000-0000-4000-8000-000000000001", "s2d": True, "parts": _parts(), "last_run": None}
+# C8-11: an S2D cluster's installs go only through cluster runs by default; the window tests below switched it off
+RUNS_ONLY_OFF = {"on": False, "by": "admin", "at": "2026-12-20T08:00:00+00:00", "reason": "installs in the night window"}
+HEALTHY = {"id": "c8d10000-0000-4000-8000-000000000001", "s2d": True, "parts": _parts(), "last_run": None,
+           "runs_only": RUNS_ONLY_OFF}
 
 
 class FakeConn:
@@ -155,6 +158,45 @@ class GateTests(unittest.TestCase):
         installing = {**here, "current_step": "install", "phase": "execute"}
         self.assertIsNone(gate(FakeConn([window()], run=installing), S2D))
         self.assertEqual(gate(FakeConn([window(start=time(1), end=time(4))], run=installing), S2D)["wait"], cw.WINDOW_CLOSED)
+
+    def test_c8_11_installs_only_through_cluster_runs(self):
+        """C8-11 (decided 2026-12-20): an S2D cluster (and one with automatic runs) gets installs only through cluster
+        runs by default - every install outside a run waits, a forced one too, saying why and how to get one; an admin
+        can switch it per cluster (audited, cluster_run.set_runs_only); a cluster without S2D is not held by default"""
+        default = {**HEALTHY, "runs_only": None}
+        for forced in (False, True):
+            conn = FakeConn([window()], health=default)
+            detail = asyncio.run(cw.gate(conn, NODE, S2D, forced=forced))
+            self.assertEqual((detail["wait"], detail["why"], detail.get("forced", False)), (cw.RUNS_ONLY, ["s2d"], forced))
+            self.assertIn("only through a cluster run: start one", detail["message"])
+            self.assertIsNone(conn.busy_args, "no busy check: nothing goes")
+        # set on for a cluster without S2D; the automatic runs' default (round 10, C sets `auto`)
+        self.assertEqual(gate(FakeConn([window()], health={**HEALTHY, "s2d": False, "parts": _parts(s2d=False),
+                                                           "runs_only": {"on": True, "by": "admin"}}), S2D)["why"], ["setting"])
+        self.assertEqual(cw.runs_only({**HEALTHY, "s2d": False, "runs_only": {"on": None, "auto": True}})["default"], ["auto"])
+        self.assertFalse(cw.runs_only({**HEALTHY, "s2d": False, "runs_only": None})["on"])
+        self.assertIsNone(gate(FakeConn([window()], health={**HEALTHY, "s2d": False, "parts": _parts(s2d=False), "runs_only": None}), S2D))
+        # switched off: the windows decide again
+        self.assertIsNone(gate(FakeConn([window()], health=HEALTHY), S2D))
+        # the run's own install step goes (its node, its install step) - the run is how installs go
+        run = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute"}
+        self.assertIsNone(gate(FakeConn([window()], run=run, health=default), S2D))
+
+    def test_c8_12_the_lock_comes_before_the_run_check(self):
+        """C8-12: the gate takes the cluster's install lock before it reads for a run (a start holds it until its run is
+        in): the first statement is the lock"""
+        order = []
+
+        class Watch(FakeConn):
+            async def execute(self, sql, *args):
+                order.append("lock")
+                await super().execute(sql, *args)
+
+            async def fetchrow(self, sql, *args):
+                order.append("run" if sql == cw.RUN_HOLD_SQL else "health" if sql == cw.HEALTH_SQL else "busy")
+                return await super().fetchrow(sql, *args)
+        asyncio.run(cw.gate(Watch([window()]), NODE, S2D))
+        self.assertEqual(order, ["lock", "run", "health", "busy"])
 
     def test_another_node_of_the_cluster_installs(self):
         detail = gate(FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"}), S2D)
@@ -396,8 +438,10 @@ class HoldTests(unittest.TestCase):
         self.assertEqual(detail["problems"], [{"c": "run_left", "run_id": RUN_LEFT["id"], "state": "failed", "step": "maintenance_on",
                                                "nodes": "LABN3", "at": "2026-12-19T20:22:52+00:00"}])
         self.assertEqual(detail["as_of"], "2026-12-19T20:16:00+00:00")
-        # held before any window or busy check: nothing is locked, a forced install neither goes
-        self.assertEqual(conn.locks, [])
+        # held before any window or busy check (C8-12: the cluster's lock is taken first, before the run check), a forced
+        # install neither goes
+        self.assertEqual(conn.locks, ["octofleet-cluster-install:clu-s2d"])
+        self.assertIsNone(conn.busy_args)
         forced = asyncio.run(cw.gate(FakeConn(None, health={**HEALTHY, "last_run": RUN_LEFT}), NODE, S2D, forced=True))
         self.assertEqual((forced["wait"], forced["forced"]), (cw.CLUSTER_NOT_HEALTHY, True))
 

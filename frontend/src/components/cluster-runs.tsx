@@ -188,6 +188,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
       <p className="mb-3 text-sm text-muted-foreground">{t("clusterRuns.intro")}</p>
       {kill && <KillSwitchLine t={t} scope="cluster" state={kill.cluster} global={kill.global} canEdit={canRun} onSet={setClusterKill} />}
       <ClusterInstallHoldLine t={t} clusterId={clusterId} canClear={canRun} reload={reload} />
+      <RunsOnlyLine t={t} clusterId={clusterId} canEdit={canRun} reload={reload} />
       {planMode && <PlanPanel t={t} mode={planMode} plan={plan} starting={starting} options={options} onOptions={setOptions}
         onStart={start} onClose={() => setPlanMode(null)} accept={accept} onAccept={setAccept} canOrder={canOrder}
         clusterId={clusterId} onReload={() => loadPlan(planMode)} />}
@@ -268,6 +269,54 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
       </div>
       <ClusterReadAge t={t} clusterId={clusterId} hold={hold} />
       <p className="text-xs text-muted-foreground">{t("clusterWindow.hold.hint")}</p>
+    </div>
+  );
+}
+
+/** C8-11: whether the cluster's installs go only through cluster runs (the default for S2D and automatic runs); an
+ *  admin switches it (off needs a reason) or puts it back to the default - audited */
+interface RunsOnly { on: boolean; set: boolean | null; default: string[]; by: string | null; at: string | null; reason: string | null }
+
+export function RunsOnlyLine({ t, clusterId, canEdit, reload }: { t: T; clusterId: string; canEdit: boolean; reload: unknown }) {
+  const [state, setState] = useState<RunsOnly | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    apiClient.request<RunsOnly>(`/clusters/${clusterId}/runs-only`, { showErrorToast: false })
+      .then((res) => { if (!cancelled && res.ok && res.data) setState(res.data); });
+    return () => { cancelled = true; };
+  }, [clusterId, reload, tick]);
+  if (!state) return null;
+  const put = async (on: boolean | null) => {
+    let reason: string | null = null;
+    if (on === false) {
+      const answer = window.prompt(t("clusterRuns.runsOnly.offPrompt"));
+      if (answer === null || !answer.trim()) return;
+      reason = answer.trim();
+    }
+    const res = await apiClient.request(`/clusters/${clusterId}/runs-only`, {
+      method: "PUT", body: JSON.stringify({ on, reason }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    if (res.ok) { toast.success(t("clusterRuns.runsOnly.saved")); setTick((n) => n + 1); }
+    else toast.error(t("clusterRuns.runsOnly.failed"), { description: res.error ?? undefined });
+  };
+  const why = state.set === null
+    ? state.default.length ? t("clusterRuns.runsOnly.byDefault", { why: state.default.map((w) => t(`clusterRuns.runsOnly.why.${w}`)).join(", ") }) : t("clusterRuns.runsOnly.defaultOff")
+    : t("clusterRuns.runsOnly.setBy", { by: state.by ?? "-", time: state.at ? formatDateTime(state.at) : "-" }) + (state.reason ? ` - ${state.reason}` : "");
+  return (
+    <div className="mb-3 space-y-1 text-sm" data-testid="cluster-runs-only" data-on={state.on ? "true" : "false"}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{t("clusterRuns.runsOnly.title")}:</span>
+        {state.on ? <StateText tone="good">{t("clusterRuns.runsOnly.on")}</StateText> : <span className="text-muted-foreground">{t("clusterRuns.runsOnly.off")}</span>}
+        <span className="text-xs text-muted-foreground">({why})</span>
+        {canEdit && (state.on
+          ? <Button size="sm" variant="outline" onClick={() => put(false)} data-testid="cluster-runs-only-off">{t("clusterRuns.runsOnly.switchOff")}</Button>
+          : <Button size="sm" variant="outline" onClick={() => put(true)} data-testid="cluster-runs-only-on">{t("clusterRuns.runsOnly.switchOn")}</Button>)}
+        {canEdit && state.set !== null && (
+          <Button size="sm" variant="ghost" onClick={() => put(null)} data-testid="cluster-runs-only-default">{t("clusterRuns.runsOnly.toDefault")}</Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">{t("clusterRuns.runsOnly.hint")}</p>
     </div>
   );
 }

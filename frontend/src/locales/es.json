@@ -3621,7 +3621,8 @@
       "busy": "En espera: otro nodo del clúster {cluster} está instalando ({node}) - un solo nodo del clúster a la vez",
       "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación",
       "runNode": "En espera: una ejecución de clúster de {cluster} está activa - este trabajo cambia el nodo y se ejecuta cuando la ejecución haya terminado (se retiene todo el clúster)",
-      "notHealthy": "En espera: el clúster {cluster} no está en buen estado - ningún nodo instala hasta que lo esté: {problems}"
+      "notHealthy": "En espera: el clúster {cluster} no está en buen estado - ningún nodo instala hasta que lo esté: {problems}",
+      "runsOnly": "En espera: las instalaciones en el clúster {cluster} solo van mediante una ejecución de clúster - se instala con el paso de instalación de la ejecución en este nodo (inicie una ejecución en la página del clúster)"
     },
     "node": {
       "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
@@ -8135,6 +8136,26 @@
         "one": "también aprobada, no espera - esta ejecución no la instala: {updates}",
         "other": "también aprobadas, no esperan ({count}) - esta ejecución no las instala: {updates}"
       }
+    },
+    "runsOnly": {
+      "title": "Instalaciones solo mediante ejecuciones de clúster",
+      "on": "Activado",
+      "off": "Desactivado - las instalaciones también van en ventanas de mantenimiento",
+      "byDefault": "predeterminado para {why}",
+      "defaultOff": "predeterminado",
+      "setBy": "establecido por {by}, {time}",
+      "why": {
+        "s2d": "Storage Spaces Direct",
+        "auto": "ejecuciones automáticas",
+        "setting": "establecido"
+      },
+      "switchOn": "Solo mediante ejecuciones",
+      "switchOff": "Permitir fuera de ejecuciones",
+      "toDefault": "Volver al predeterminado",
+      "offPrompt": "¿Por qué pueden las instalaciones de este clúster ir fuera de las ejecuciones de clúster (ventanas de mantenimiento, instalaciones forzadas)?",
+      "saved": "Guardado",
+      "failed": "No se pudo guardar",
+      "hint": "Activado: cada instalación para un nodo de este clúster espera, también una forzada, y va con el paso de instalación de una ejecución de clúster en su nodo (vaciado antes). Activado de forma predeterminada para clústeres S2D y clústeres con ejecuciones automáticas."
     }
   },
   "runText": {
