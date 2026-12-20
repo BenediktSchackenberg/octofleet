@@ -71,11 +71,12 @@ export default function DiscoveryPushPage() {
       <SettingsCard id="discovery-known-hosts" title={d("hostKeys.title")} icon={ShieldCheck} testId="discovery-push-known-hosts">
         <HostKeysLine />
       </SettingsCard>
-      <SettingsCard title={t("discovered.installations")} icon={History} help={t("discovered.installationsNote")} testId="discovery-push-jobs">
-        <PushJobsBlock manual testId="settings-push-jobs" accounts={accounts.data ?? (accounts.error === null ? null : [])} />
-      </SettingsCard>
+      {/* user 2026-12-20: the agent presence was too far down to find - the long installations list comes last */}
       <SettingsCard id="discovery-agent-presence" title={d("presence.title")} icon={Radar} testId="discovery-push-presence">
         <AgentPresenceSetting canEdit={canEdit} />
+      </SettingsCard>
+      <SettingsCard title={t("discovered.installations")} icon={History} help={t("discovered.installationsNote")} testId="discovery-push-jobs">
+        <PushJobsBlock manual testId="settings-push-jobs" accounts={accounts.data ?? (accounts.error === null ? null : [])} />
       </SettingsCard>
     </DiscoverySubPage>
   );
