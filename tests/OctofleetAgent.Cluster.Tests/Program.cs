@@ -513,5 +513,20 @@ Assert(bigVm0.Single(x => x.Name == "Cluster IP Address").PrefixLength == 16 && 
     "large cluster: addresses and disk models read (a storage space is not a virtual disk)");
 Assert(perBuild < 500, $"large cluster built in under 0.5 s ({perBuild:0.0} ms)");
 
+// C9-4, the lab hotfix's table (carried back, round 10): the storage codes pinned to Windows' own MSFT_PhysicalDisk
+// ValueMap in decimal as a read prints them (read on Windows Server 2025, 2026-12-20) - the test data is that table, never
+// the constant: a guessed 0xD012 stopped every S2D run after its drain. CodeTableChecks pins the same values by their hex
+// ValueMap text; both must agree.
+var windowsPhysicalDiskValueMap = new Dictionary<string, int> { ["OK"] = 2, ["Lost Communication"] = 13,
+    ["In Maintenance Mode"] = 53270, ["Starting Maintenance Mode"] = 53276, ["Stopping Maintenance Mode"] = 53277 };
+Assert(MsftPhysicalDisk.OperationalStatus.Ok == windowsPhysicalDiskValueMap["OK"]
+    && MsftPhysicalDisk.OperationalStatus.LostCommunication == windowsPhysicalDiskValueMap["Lost Communication"]
+    && MsftPhysicalDisk.OperationalStatus.InMaintenance == windowsPhysicalDiskValueMap["In Maintenance Mode"]
+    && MsftPhysicalDisk.OperationalStatus.StartingMaintenance == windowsPhysicalDiskValueMap["Starting Maintenance Mode"]
+    && MsftPhysicalDisk.OperationalStatus.StoppingMaintenance == windowsPhysicalDiskValueMap["Stopping Maintenance Mode"],
+    "the storage status codes are Windows' own MSFT_PhysicalDisk ValueMap (decimal, as read)");
+Assert(windowsPhysicalDiskValueMap.All(kv => MsftPhysicalDisk.OperationalStatus.Names[kv.Value] == kv.Key),
+    "the decimal table and the hex ValueMap name the same states");
+
 Console.WriteLine(failures == 0 ? "All cluster inventory tests passed" : $"{failures} cluster inventory test(s) FAILED");
 return failures == 0 ? 0 : 1;
