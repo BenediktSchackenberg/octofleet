@@ -9,6 +9,8 @@ import Link from "next/link";
 import { formatDateTime, formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { AlertTriangle, Lock } from "lucide-react";
+import { SearchSelect } from "@/components/search-select";
+import { useNodePick } from "@/hooks/useNodePick";
 
 export default function ActivityPage() {
   const { t } = useI18n();
@@ -17,13 +19,9 @@ export default function ActivityPage() {
   const [userData, setUserData] = useState<any>(null);
   const [hours, setHours] = useState(24);
   const [nodeFilter, setNodeFilter] = useState("");
-  const [nodes, setNodes] = useState<any[]>([]);
+  // the events carry the agent node ID; the node is chosen by search (/nodes/pick), not from the whole fleet
+  const nodePick = useNodePick(true, "node_id");
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    apiClient.get<{ nodes: any[] }>(`/nodes`, { showErrorToast: false })
-      .then(d => setNodes(Array.isArray(d) ? d : d?.nodes || [])).catch(() => {});
-  }, []);
 
   const loadData = async () => {
     setLoading(true);
@@ -66,10 +64,12 @@ export default function ActivityPage() {
       </div>
 
       <div className="flex gap-4 items-center">
-        <select className="bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-white text-sm" value={nodeFilter} onChange={e => setNodeFilter(e.target.value)}>
-          <option value="">{t("securityActivity.allNodes")}</option>
-          {nodes.map(n => <option key={n.id || n.node_id} value={n.node_id || n.name}>{n.node_id || n.name}</option>)}
-        </select>
+        <div className="w-72">
+          <SearchSelect options={nodePick.options} value={nodeFilter || null} label={t("securityActivity.node")}
+            placeholder={t("searchSelect.placeholderNodeOr", { none: t("securityActivity.allNodes") })}
+            onQuery={nodePick.search} more={nodePick.more} emptyText={nodePick.loading ? t("common.loading") : undefined}
+            onChange={(id) => { setNodeFilter(id ?? ""); nodePick.pick(id); }} />
+        </div>
         <select className="bg-zinc-800 border border-zinc-600 rounded px-3 py-2 text-white text-sm" value={hours} onChange={e => setHours(Number(e.target.value))}>
           <option value={1}>{t("securityActivity.lastHour")}</option><option value={6}>{t("securityActivity.hours", { count: 6 })}</option><option value={24}>{t("securityActivity.hours", { count: 24 })}</option><option value={72}>{t("securityActivity.days", { count: 3 })}</option><option value={168}>{t("securityActivity.days", { count: 7 })}</option>
         </select>

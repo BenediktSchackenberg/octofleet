@@ -7,6 +7,8 @@ import Link from 'next/link';
 import { ArrowLeft } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { SearchSelect } from "@/components/search-select";
+import { useNodePick } from "@/hooks/useNodePick";
 
 interface Service {
   id: string;
@@ -26,13 +28,6 @@ interface Service {
     health_status: string;
     os_name: string;
   }[];
-}
-
-interface Node {
-  id: string;
-  hostname: string;
-  os_name: string;
-  is_online: boolean;
 }
 
 interface LogEntry {
@@ -78,7 +73,6 @@ export default function ServiceDetailPage() {
   
   const [service, setService] = useState<Service | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [allNodes, setAllNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
   const [reconciling, setReconciling] = useState(false);
@@ -86,7 +80,6 @@ export default function ServiceDetailPage() {
   useEffect(() => {
     fetchService();
     fetchLogs();
-    fetchNodes();
   }, [serviceId]);
 
   const fetchService = async () => {
@@ -110,17 +103,6 @@ export default function ServiceDetailPage() {
       }
     } catch (error) {
       console.error('Failed to fetch logs:', error);
-    }
-  };
-
-  const fetchNodes = async () => {
-    try {
-      const data = await apiClient.get<{ nodes: any[] }>(`/nodes`, { showErrorToast: false });
-      if (data) {
-        setAllNodes(data.nodes || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch nodes:', error);
     }
   };
 
@@ -191,9 +173,8 @@ export default function ServiceDetailPage() {
     );
   }
 
-  // Get nodes not yet assigned
+  // the nodes already in the service are not offered again
   const assignedNodeIds = service.nodes.map(n => n.node_id);
-  const availableNodes = allNodes.filter(n => !assignedNodeIds.includes(n.id));
 
   return (
     <div className="p-6">
@@ -360,7 +341,7 @@ export default function ServiceDetailPage() {
       {showAddNodeModal && (
         <AddNodeModal
           serviceId={serviceId}
-          availableNodes={availableNodes}
+          assignedNodeIds={assignedNodeIds}
           roles={service.available_roles || ['primary']}
           onClose={() => setShowAddNodeModal(false)}
           onAdded={() => {
@@ -376,24 +357,29 @@ export default function ServiceDetailPage() {
 
 function AddNodeModal({
   serviceId,
-  availableNodes,
+  assignedNodeIds,
   roles,
   onClose,
   onAdded,
 }: {
   serviceId: string;
-  availableNodes: Node[];
+  assignedNodeIds: string[];
   roles: string[];
   onClose: () => void;
   onAdded: () => void;
 }) {
   const { t } = useI18n();
-  const [nodeId, setNodeId] = useState(availableNodes[0]?.id || '');
+  // the node is chosen by search (/nodes/pick), never from the whole fleet
+  const nodePick = useNodePick(true);
+  const options = nodePick.options.filter((o) => !assignedNodeIds.includes(o.id));
+  const allAssigned = nodePick.total !== null && nodePick.total <= assignedNodeIds.length;
+  const [nodeId, setNodeId] = useState('');
   const [role, setRole] = useState(roles[0] || 'primary');
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!nodeId) return;
     setSaving(true);
     
     try {
@@ -415,7 +401,7 @@ function AddNodeModal({
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
       <div className="bg-card rounded-lg p-6 w-full max-w-md">
         <h2 className="text-xl font-bold mb-4">{t("serviceDetail.addNodeTitle")}</h2>
-        {availableNodes.length === 0 ? (
+        {allAssigned ? (
           <div className="text-center py-8 text-muted-foreground">
             <p>{t("serviceDetail.allAssigned")}</p>
             <button onClick={onClose} className="mt-4 text-blue-400 hover:underline">{t("serviceDetail.close")}</button>
@@ -423,19 +409,11 @@ function AddNodeModal({
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-1">{t("serviceDetail.node")}</label>
-              <select
-                value={nodeId}
-                onChange={(e) => setNodeId(e.target.value)}
-                className="w-full border rounded-lg p-2"
-                required
-              >
-                {availableNodes.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.hostname} {n.is_online ? '🟢' : '⚫'}
-                  </option>
-                ))}
-              </select>
+              <span className="block text-sm font-medium mb-1">{t("serviceDetail.node")}</span>
+              <SearchSelect options={options} value={nodeId || null} label={t("serviceDetail.node")}
+                placeholder={t("searchSelect.placeholderNode")} onQuery={nodePick.search} more={nodePick.more}
+                emptyText={nodePick.loading ? t("common.loading") : undefined}
+                onChange={(id) => { setNodeId(id ?? ""); nodePick.pick(id); }} />
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">{t("serviceDetail.role")}</label>
@@ -455,7 +433,7 @@ function AddNodeModal({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || !nodeId}
                 className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
               >
                 {saving ? t('serviceDetail.adding') : t('serviceDetail.addNode')}

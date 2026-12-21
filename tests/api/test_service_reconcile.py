@@ -106,3 +106,16 @@ def test_status_report_for_unknown_node_or_service(assigned):
     assert r.status_code == 404, r.text
     r = requests.post(f"{API}/services/not-a-uuid/nodes/{hostname}/status", headers=AGENT, timeout=10, json=body)
     assert r.status_code == 404, r.text
+
+
+def test_service_detail_sends_json_fields_as_json(assigned):
+    """GET /services/{id}: the template's roles, health check and the config values are JSON, not strings
+    (the service page maps the roles in its Add node dialog)."""
+    _, node_uuid, service_id = assigned
+    r = requests.get(f"{API}/services/{service_id}", headers=HEADERS, timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["available_roles"] == ["primary"]
+    assert body["health_check"] == {}
+    assert body["config_values"] == {}
+    assert [n["node_id"] for n in body["nodes"]] == [node_uuid]

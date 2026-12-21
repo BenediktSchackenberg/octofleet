@@ -77,8 +77,9 @@ export function SearchSelect({ options, value, onChange, placeholder, label, emp
               onMouseDown={(e) => { e.preventDefault(); choose(o); }} onMouseEnter={() => setActive(i)}
               className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 ${i === active ? "bg-accent" : ""}`}>
               {o.color && <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: o.color }} aria-hidden="true" />}
-              <span className="min-w-0 flex-1 truncate" title={o.label}>{o.label}</span>
-              {o.hint && <span className="shrink-0 text-xs text-muted-foreground">{o.hint}</span>}
+              {/* the label keeps at least half the row; a long hint (an OS name) is cut first */}
+              <span className="min-w-[50%] flex-1 truncate" title={o.label}>{o.label}</span>
+              {o.hint && <span className="min-w-0 truncate text-xs text-muted-foreground" title={o.hint}>{o.hint}</span>}
               {o.id === value && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
             </li>
           ))}

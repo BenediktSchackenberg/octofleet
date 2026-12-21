@@ -3294,7 +3294,6 @@
       "group": "Grupo"
     },
     "chooseNode": "Buscar un nodo…",
-    "chooseGroup": "Elige un grupo…",
     "alreadyAssigned": "Este destino ya tiene este perfil.",
     "assign": "Asignar",
     "profilesTitle": "Perfiles ({count})",
@@ -4058,7 +4057,6 @@
     "profile": "Perfil",
     "selectProfile": "Elija un perfil",
     "group": "Grupo",
-    "selectGroup": "Elija un grupo",
     "servers": "{count} servidores",
     "saPassword": "Contraseña de SA",
     "saPasswordPlaceholder": "Contraseña segura",
@@ -4122,9 +4120,7 @@
     "targetGroup": "Grupo",
     "targetNode": "Un solo nodo",
     "group": "Grupo",
-    "selectGroup": "Seleccione un grupo...",
     "node": "Nodo",
-    "selectNode": "Seleccione un nodo...",
     "mode": "Modo",
     "modeRequired": "Obligatorio (instalación automática)",
     "modeAvailable": "Disponible (autoservicio)",
@@ -4431,7 +4427,10 @@
     "none": "No se encontró nada",
     "more": "{count} más - siga escribiendo para acotar la lista",
     "change": "Elegir otro {label}",
-    "placeholderGroup": "Buscar grupos"
+    "placeholderGroup": "Buscar grupos",
+    "placeholderGroupOr": "{none} - o buscar grupos",
+    "placeholderNode": "Buscar por nombre o ID de nodo",
+    "placeholderNodeOr": "{none} - o buscar por nombre o ID de nodo"
   },
   "groupDelete": {
     "title": "¿Eliminar el grupo \"{name}\"?",
@@ -6066,7 +6065,6 @@
     "configuration": "Configuración *",
     "selectAConfig": "Elige una configuración…",
     "group2": "Grupo *",
-    "selectAGroup": "Elige un grupo…",
     "saPassword": "Contraseña SA *",
     "passwordForTheSqlServerSa": "Contraseña de la cuenta SA de SQL Server",
     "delete": "Eliminar",
@@ -6584,6 +6582,7 @@
     "title": "Paneles de actividad",
     "exportCsv": "Exportar CSV",
     "allNodes": "Todos los nodos",
+    "node": "Nodo",
     "lastHour": "Última hora",
     "hours": "{count} horas",
     "days": "{count} días",
@@ -7416,7 +7415,6 @@
       "fields": "Ajustes propios",
       "changed": "Modificado",
       "pick": "Grupo",
-      "pickNone": "Elija un grupo...",
       "editing": "Grupo {name}"
     },
     "graceNone": "ninguno",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { KeyRound, ListChecks } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -10,9 +10,10 @@ import { formatDateTime } from "@/lib/format";
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section, StateText } from "@/components/ui/facts";
-import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -21,7 +22,7 @@ type Token = {
   currentUses: number; isActive: boolean; revokedAt: string | null; targetGroupId: string | null;
 };
 type Issued = { token: string; installCommand: string; linuxCommand: string; id: string };
-type Group = { id: string; name: string; is_dynamic: boolean };
+type Group = { id: string; name: string; parent_id: string | null; color?: string | null; is_dynamic: boolean };
 
 export default function EnrollmentPage() {
   const { t } = useI18n();
@@ -29,7 +30,8 @@ export default function EnrollmentPage() {
   const { hasPermission } = useAuth();
   const canEdit = hasPermission("settings:write");
   const [tokens, setTokens] = useState<Loaded<Token[]>>(LOADING);
-  const [groups, setGroups] = useState<Group[]>([]);
+  // all groups (a static group's path may run through dynamic ones); null while they load
+  const [groups, setGroups] = useState<Group[] | null>(null);
   const [name, setName] = useState("");
   const [expiry, setExpiry] = useState("");
   const [maxUses, setMaxUses] = useState("1");
@@ -43,8 +45,14 @@ export default function EnrollmentPage() {
   useEffect(() => {
     void reload();
     apiClient.get<{ groups: Group[] }>("/groups", { showErrorToast: false })
-      .then(result => { if (result) setGroups(result.groups.filter(g => !g.is_dynamic)); });
+      .then(result => setGroups(result?.groups ?? []));
   }, []);
+
+  // only static groups: enrollment makes the node a member
+  const groupChoices = useMemo(() => {
+    const statics = new Set((groups ?? []).filter(g => !g.is_dynamic).map(g => g.id));
+    return groupOptions(groups ?? []).filter(o => statics.has(o.id));
+  }, [groups]);
 
   const create = async () => {
     if (!name.trim()) return;
@@ -64,7 +72,7 @@ export default function EnrollmentPage() {
     if (!window.confirm(e("confirmRevoke", { name: token.name }))) return;
     if (await apiClient.delete(`/enrollment-tokens/${token.id}`)) await reload();
   };
-  const groupName = (id: string | null) => groups.find(g => g.id === id)?.name;
+  const groupName = (id: string | null) => (groups ?? []).find(g => g.id === id)?.name;
 
   return (
     <div className="p-6 space-y-6">
@@ -88,12 +96,11 @@ export default function EnrollmentPage() {
                 <Input id="enrollment-uses" type="number" min={1} value={maxUses}
                   onChange={ev => setMaxUses(ev.target.value)} />
               </FormField>
-              <FormField label={e("group")} htmlFor="enrollment-group" help={e("groupHelp")} className="w-60">
-                <select id="enrollment-group" className={`${SELECT_FIELD} w-full`} value={targetGroupId}
-                  onChange={ev => setTargetGroupId(ev.target.value)}>
-                  <option value="">{e("noGroup")}</option>
-                  {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-                </select>
+              {/* no htmlFor: the picker names itself, and a label would also catch its clear button */}
+              <FormField label={e("group")} help={e("groupHelp")} className="w-80">
+                <SearchSelect options={groupChoices} value={targetGroupId || null} onChange={id => setTargetGroupId(id ?? "")}
+                  label={e("group")} placeholder={t("searchSelect.placeholderGroupOr", { none: e("noGroup") })}
+                  emptyText={groups ? undefined : t("common.loading")} />
               </FormField>
             </div>
             <Button className="mt-2" onClick={() => void create()} disabled={busy || !name.trim()}>{e("create")}</Button>

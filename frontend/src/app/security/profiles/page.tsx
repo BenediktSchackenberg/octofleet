@@ -1,7 +1,7 @@
 "use client";
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { AlertTriangle, Plus, Edit, Trash2, Shield, Link2, Monitor, Users } from "lucide-react";
@@ -11,7 +11,7 @@ import { Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { SearchSelect, type SearchOption } from "@/components/search-select";
+import { SearchSelect, groupOptions, type SearchOption } from "@/components/search-select";
 import { formatLocalDate } from "@/lib/format";
 
 interface Profile {
@@ -40,7 +40,7 @@ interface Assignment {
 interface Node { id: string; hostname: string; node_id?: string; }
 interface PickedNode { id: string; node_id: string; hostname: string | null; os_name: string | null }
 interface PickAnswer { nodes: PickedNode[]; total: number; matched: number }
-interface Group { id: string; name: string; }
+interface Group { id: string; name: string; parent_id: string | null; color?: string | null }
 
 function parseSensors(s: unknown): Record<string, boolean> {
   if (!s) return {};
@@ -74,6 +74,7 @@ export default function MonitoringProfilesPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups), [groups]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [editProfile, setEditProfile] = useState<Profile | null>(null);
@@ -350,11 +351,9 @@ export default function MonitoringProfilesPage() {
                 <SearchSelect options={nodeHits.options} value={assignTarget || null} onChange={(id) => setAssignTarget(id ?? "")}
                   onQuery={searchNodes} more={nodeHits.more} label={t("monitoringProfiles.target.node")} placeholder={t("monitoringProfiles.chooseNode")} />
               ) : (
-                <label className="grid gap-1">{t("monitoringProfiles.target.group")}
-                  <select value={assignTarget} onChange={e => setAssignTarget(e.target.value)} required className={FIELD}>
-                    <option value="">{t("monitoringProfiles.chooseGroup")}</option>
-                    {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-                  </select></label>
+                <SearchSelect options={groupChoices} value={assignTarget || null} onChange={(id) => setAssignTarget(id ?? "")}
+                  label={t("monitoringProfiles.target.group")} placeholder={t("searchSelect.placeholderGroup")}
+                  emptyText={loading ? t("common.loading") : undefined} />
               )}
               {assignTarget && profileAssignments(showAssign.id).some(a => a.target_id === assignTarget) && (
                 <p className="flex items-center gap-2 text-amber-600 dark:text-amber-500"><AlertTriangle className="h-4 w-4" aria-hidden="true" />{t("monitoringProfiles.alreadyAssigned")}</p>
