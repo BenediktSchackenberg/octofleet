@@ -171,8 +171,6 @@ export async function clickOnTop(page: Page, button: Locator) {
   await button.click();
 }
 
-/** Answer the app's confirm dialog (components/ui/confirm-dialog.tsx) by mouse: its title must contain `title`; the
- * dialog is gone afterwards. Returns the dialog's text (title and body). */
 /** Answer the app's prompt dialog (useConfirm().prompt) by mouse: type the text, confirm; the dialog is gone afterwards */
 export async function answerPrompt(page: Page, testId: string, text: string, title?: string | RegExp) {
   const dialog = page.getByTestId(testId);
@@ -183,6 +181,8 @@ export async function answerPrompt(page: Page, testId: string, text: string, tit
   await expect(dialog).toHaveCount(0);
 }
 
+/** Answer the app's confirm dialog (components/ui/confirm-dialog.tsx) by mouse: its title must contain `title`; the
+ * dialog is gone afterwards. Returns the dialog's text (title and body). */
 export async function answerConfirm(page: Page, testId: string, confirm: boolean, title?: string | RegExp) {
   const dialog = page.getByTestId(testId);
   await expect(dialog).toBeVisible();
