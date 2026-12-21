@@ -69,6 +69,7 @@ import discovered
 import discovered_systems
 import discovery_classify
 import discovery_data
+import discovery_fingerprint
 import discovery_status
 import enrollment_tokens
 import event_counts
@@ -259,6 +260,7 @@ async def lifespan(app: FastAPI):
     await oui.ensure_schema(db_pool)
     await os_eol.ensure_schema(db_pool)
     await agentless_discovery.ensure_schema(db_pool)
+    await discovery_fingerprint.ensure_schema(db_pool)
     await client_push.ensure_schema(db_pool)
     await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
@@ -558,6 +560,7 @@ app.include_router(client_push.router)
 app.include_router(discovered.router)
 app.include_router(discovery_status.router)
 app.include_router(discovery_data.router)
+app.include_router(discovery_fingerprint.router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
 app.include_router(dashboard_router)

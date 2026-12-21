@@ -8,6 +8,7 @@ This page moved to [docs/discovery](discovery/README.md), one page per method. T
 | One row per device | [Fleet → Discovered: the list](discovery/discovered-list.md#one-row-per-device) |
 | 1. Passive neighbor discovery | [Passive neighbor discovery](discovery/neighbor.md) |
 | 2. Active subnet probe | [Active subnet probe](discovery/subnet-probe.md) |
+| Fingerprinting (active, opt-in) | [Fingerprinting (active, opt-in)](discovery/fingerprinting.md) |
 | 3. Active Directory | [Active Directory](discovery/active-directory.md) |
 | Step 1: the discovery key | [Operating discovery](discovery/operations.md#the-discovery-key) |
 | Step 2: the AD read account | [Active Directory](discovery/active-directory.md#step-2-the-ad-read-account) |

@@ -27,6 +27,9 @@ const ouiSnapshot = { enabled: true, envOff: false, source: 'snapshot', rows: 0,
 const eolSynced = { enabled: true, envOff: false, source: 'synced', rows: 288, snapshotDate: '2026-12-16',
   syncedAt: '2026-12-16T08:30:00Z', lastRunAt: '2026-12-16T08:30:00Z', lastError: null, running: false };
 const eolOverride = { product: 'ubuntu', release: '16.04', eolFrom: '2021-04-02', eoesFrom: '2028-04-30', note: 'Example contract' };
+const fingerprintSettings = { enabled: false, ports: [{ port: 443, proto: 'tcp' }, { port: 623, proto: 'udp' }], rate: 50, http: true,
+  tls: true, snmp: { configured: true, version: '2c' }, defaultPorts: [{ port: 9100, proto: 'tcp' }] };
+let fingerprintSaved: Record<string, unknown> | null = null;
 let patched: Record<string, unknown> | null = null;
 let posted: Record<string, unknown> | null = null;
 let sourcePatched: Record<string, unknown> | null = null;
@@ -75,6 +78,10 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [], total: 0 });
     if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
     if (path.endsWith('/discovery/data-sources')) return json(route, { oui: ouiSnapshot, eol: eolSynced });
+    if (path.endsWith('/discovery/fingerprint')) {
+      if (route.request().method() === 'PUT') { fingerprintSaved = route.request().postDataJSON(); return json(route, fingerprintSettings); }
+      return json(route, fingerprintSettings);
+    }
     if (path.endsWith('/discovery/eol-overrides')) return json(route, { overrides: [eolOverride], products: ['ubuntu', 'debian'] });
     if (path.endsWith('/discovery/rules')) return json(route, ruleList);
     if (path.endsWith('/discovery/ignore-rules')) return json(route, { rules: [ignoreRule] });
@@ -666,4 +673,38 @@ test('discovered: one device is "1 device", not "1 devices"', async ({ page }) =
   await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [row], total: 1 }));
   await page.goto('/discovered');
   await expect(page.getByTestId('discovered-count')).toHaveText('1 device');
+});
+
+test('discovery settings: fingerprinting is off, says it is a scan, edits ports and never shows the SNMP secret', async ({ page }) => {
+  fingerprintSaved = null;
+  await page.goto('/settings/discovery');
+  const block = page.getByTestId('discovery-fingerprint');
+  await expect(block.getByTestId('discovery-fingerprint-ids')).toContainText('this is a port scan from the Octofleet server');
+  await expect(block.getByLabel('Fingerprint probed subnets')).not.toBeChecked();
+  await expect(block.getByTestId('discovery-fingerprint-ports')).toHaveText(/443\/tcp.*623\/udp/);
+  await expect(block.getByTestId('discovery-fingerprint-snmp-state')).toHaveText('An SNMP 2c account is set.');
+  await expect(block.getByLabel('Community')).toHaveValue('');
+  await block.getByLabel('Fingerprint probed subnets').check();
+  await block.getByLabel('Add port').fill('9100');
+  await block.getByRole('button', { name: 'Add', exact: true }).click();
+  await block.getByRole('button', { name: 'Remove port 623/udp' }).click();
+  await block.getByRole('button', { name: 'Save fingerprinting' }).click();
+  await expect.poll(() => fingerprintSaved).toEqual({ enabled: true, ports: [{ port: 443, proto: 'tcp' }, { port: 9100, proto: 'tcp' }],
+    rate: 50, http: true, tls: true });
+});
+
+test('discovered: a fingerprinted row lists what answered and what failed', async ({ page }) => {
+  const fingerprinted = { ...pxeRow, key: 'host:00000000-0000-0000-0000-0000000000f9', origin: 'host', id: '00000000-0000-0000-0000-0000000000f9',
+    source: 'probe', sources: ['probe'], pxe_status: null, manufacturer: null, model: null, ip: '10.0.0.40', eol: null,
+    details: { service: 'fingerprint', fingerprint: { openPorts: ['443/tcp', '623/udp'], methods: {
+      https: { status: 'ok', title: 'Example BMC', server: 'Example-Server/1.0' },
+      tls: { status: 'ok', subject: 'CN=bmc-01.example.com, O=Example', issuer: 'CN=bmc-01.example.com, O=Example' },
+      redfish: { status: 'none', reason: 'HTTP 404' }, ipmi: { status: 'ok', ipmi: true },
+      snmp: { status: 'timeout', reason: 'no answer on 161/udp within 2 s (2 tries)' } } } } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [fingerprinted], total: 1 }));
+  await page.goto('/discovered');
+  const lines = page.getByTestId(`discovered-row-${fingerprinted.key}`).getByTestId('discovered-evidence');
+  await expect(lines).toHaveText(['Open ports: 443/tcp, 623/udp', 'HTTPS: Example BMC (Server: Example-Server/1.0)',
+    'Certificate: CN=bmc-01.example.com, O=Example (issuer: CN=bmc-01.example.com, O=Example)',
+    'IPMI: a BMC answered the presence ping', 'SNMP: no answer on 161/udp within 2 s (2 tries)']);
 });

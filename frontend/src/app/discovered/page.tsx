@@ -7,6 +7,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { EolLine, type Eol } from "@/components/discovery/eol";
+import { fingerprintLines, type Fingerprint } from "@/components/discovery/fingerprint-block";
 import { formatDate, formatNumber } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StateText } from "@/components/ui/facts";
@@ -31,7 +32,7 @@ export type DiscoveredRow = {
   last_logon: string | null; stale: boolean; ignored: boolean; pxe_status: string | null;
   manufacturer: string | null; model: string | null;
   details: { service?: string; ptr?: { status: string; name?: string; reason?: string };
-    ssh?: { status: string; banner?: string } };
+    ssh?: { status: string; banner?: string }; fingerprint?: Fingerprint };
   push: PushJob | null;
   /** the device's other rows (one row per device: discovered_merge) and the install jobs of all of them */
   members?: { origin: "host" | "pxe"; id: string; source: string; hostname: string | null; fqdn?: string | null;
@@ -184,6 +185,7 @@ function DiscoveredList() {
   // a resolver that is down is one line above the list, not a failure in every row
   const resolverDown = methods.some((m) => m.method === "ptr" && !m.ok);
   const evidence = (row: DiscoveredRow) => {
+    const fpLines = row.details?.fingerprint ? fingerprintLines(t, row.details.fingerprint) : [];
     const lines: string[] = [];
     const ptr = row.details?.ptr;
     if (ptr?.status === "name" && ptr.name) lines.push(d("evidence.ptr", { name: ptr.name }));
@@ -194,7 +196,7 @@ function DiscoveredList() {
     else if (ssh?.status === "timeout") lines.push(d("evidence.noBanner"));
     else if (ssh?.status === "reset") lines.push(d("evidence.reset"));
     else if (ssh?.status === "closed") lines.push(d("evidence.closed"));
-    return lines;
+    return [...lines, ...fpLines];
   };
   const f = filters ?? EMPTY;
   const filtered = FILTER_KEYS.some((key) => f[key]) || f.ignored || f.stale;

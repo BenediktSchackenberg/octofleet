@@ -54,6 +54,16 @@ jobs:
             docker save -o /tmp/samba-ad-image.tar "octo-samba-ad:$(cat tests/samba-ad/Dockerfile tests/samba-ad/provision.sh | sha256sum | cut -c1-12)"
           fi
 
+  # Active fingerprinting against real services: net-snmp's snmpd (v2c community, SNMPv3 users with SHA-1/SHA-256
+  # and AES) and stand-in TLS/HTTP/Redfish/RMCP services in a test container (tests/fingerprint/run.sh), with the
+  # backend's own code in the backend image. Images tagged by content, so an unchanged one is reused.
+  fingerprint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tests/fingerprint/run.sh
+
   setup-script:
     runs-on: ubuntu-latest
     timeout-minutes: 5

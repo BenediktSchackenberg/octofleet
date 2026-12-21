@@ -10,6 +10,8 @@ export const EXAMPLES = {
   cidr: "10.0.0.0/24",
   manualTarget: "srv-01.example.com",
   ou: "Workstations",
+  fingerprintPort: "8443/tcp",
+  snmpUser: "octo-read",
   eolRelease: "16.04",
   ignoreCidr: "10.50.0.0/16",
   ignorePattern: "lab-*",
