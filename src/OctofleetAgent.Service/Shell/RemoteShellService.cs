@@ -65,11 +65,11 @@ public class RemoteShellService : BackgroundService
                 else  // idle: at once when a shell is requested (long-poll), else every 5 s (5 min while the long-poll works)
                     await AgentWake.WaitAsync("shell", _problems.Delay(AgentWake.Idle(TimeSpan.FromSeconds(PollIntervalSeconds)), TimeSpan.FromMinutes(1)), stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
-            catch (Exception ex)
+            catch (Exception ex)  // also the HTTP client's timeout: logged, the loop goes on
             {
                 _logger.LogError(ex, "Error in RemoteShellService loop");
                 await Task.Delay(5000, stoppingToken);

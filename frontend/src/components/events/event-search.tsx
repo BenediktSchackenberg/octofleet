@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { DecodedPowerShell } from "@/components/decoded-powershell";
 import Link from "next/link";
 import { Check, ChevronDown, Clock, ChevronLeft, ChevronRight, ChevronRight as ChevronClosed, CircleHelp, Copy, Download, Loader2, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
+import { copyText } from "@/lib/clipboard";
 import { getAuthHeader } from "@/lib/auth-context";
 import { API_URL } from "@/lib/api-config";
 import { apiClient } from "@/lib/api-client";
@@ -582,28 +583,6 @@ export function summary(e: EventRow): string {
   if (e.type.startsWith("registry")) return [field(all, "key_path"), field(all, "value_name")].filter(Boolean).join(" \\ ");
   if (e.type.startsWith("network")) return [field(all, "local_address") && `${field(all, "local_address")}:${field(all, "local_port")}`, field(all, "remote_address") && `-> ${field(all, "remote_address")}:${field(all, "remote_port")}`, field(d, "process", "name")].filter(Boolean).join(" ");
   return "";
-}
-
-/** Copies text. navigator.clipboard needs a secure context (HTTPS or localhost); Octofleet often runs
- * on plain HTTP in a LAN, so a hidden textarea with execCommand("copy") is the fallback. */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch { /* fall back below */ }
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  let ok = false;
-  try { ok = document.execCommand("copy"); } catch { ok = false; }
-  area.remove();
-  return ok;
 }
 
 function flatten(value: unknown, prefix = ""): [string, string][] {

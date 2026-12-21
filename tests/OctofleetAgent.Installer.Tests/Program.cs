@@ -50,6 +50,24 @@ internal static class Program
         Assert(CustomActions.DeleteConfigFolderAt(octoDir, fakeProgramData).Contains("does not exist"), "a missing folder is fine");
         System.IO.Directory.Delete(fakeProgramData, true);
 
+        // --- SayGoodbye: the call service-config.json describes; nothing without a secret, URL or key ---
+        string why;
+        var call = CustomActions.GoodbyeCall.From(
+            "{\"InventoryApiUrl\":\"https://octofleet.example.com/\",\"InventoryApiKeyProtected\":\"dpapi:AAAA\",\"GoodbyeSecretProtected\":\"dpapi:BBBB\"}",
+            "SRV-01", out why);
+        Assert(call != null && call.Url == "https://octofleet.example.com/api/v1/agent/removed/win-srv-01"
+               && call.Key == "dpapi:AAAA" && call.SecretProtected == "dpapi:BBBB" && why == null,
+            "the goodbye goes to win-<computer> with the stored key and secret");
+        Assert(CustomActions.GoodbyeCall.From("{\"InventoryApiUrl\":\"https://octofleet.example.com\",\"InventoryApiKey\":\"k\"}", "SRV-01", out why) == null
+               && why.Contains("no goodbye secret"), "an agent without a goodbye secret (older agent or server) sends nothing");
+        Assert(CustomActions.GoodbyeCall.From("{\"GoodbyeSecretProtected\":\"dpapi:BBBB\",\"InventoryApiKey\":\"k\"}", "SRV-01", out why) == null
+               && why.Contains("no server"), "no server configured: nothing sent");
+        Assert(CustomActions.GoodbyeCall.From("not json", "SRV-01", out why) == null && why.Contains("not readable"),
+            "an unreadable configuration sends nothing");
+        Assert(CustomActions.Reveal("plain-key") == "plain-key" && CustomActions.Reveal("dpapi:not-base64") == null,
+            "a plain key is used as it is; an undecryptable value is none");
+        Assert(CustomActions.Goodbye("", TimeSpan.FromSeconds(1)).Contains("nothing sent"), "no configuration folder: nothing sent");
+
         // --- New install: only the passed values ---
         var created = Read(ConfigFile.Merge(null, "https://octofleet.example.com/", " key-123 ", "", "", out replaced));
         Assert(created.Count == 2 && (string)created["InventoryApiUrl"] == "https://octofleet.example.com"

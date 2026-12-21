@@ -87,6 +87,7 @@ try
     // Add our workers
     builder.Services.AddHostedService<PendingNodeRegistration>();  // Auto-registration (runs first)
     builder.Services.AddHostedService<NeighborDiscoveryService>();  // opt-in passive discovery
+    builder.Services.AddHostedService<OctofleetAgent.Service.AdDiscovery.AdDiscoveryService>();  // AD discovery node, when assigned
     builder.Services.AddHostedService<ConfigProtectionWatcher>();  // keeps C:\ProgramData\Octofleet restricted
     builder.Services.AddHostedService<NodeWorker>();
     builder.Services.AddHostedService<InventoryScheduler>();
@@ -110,6 +111,12 @@ try
     builder.Services.AddHostedService<OctofleetAgent.Service.Security.RegistryMonitorCollector>();
     builder.Services.AddHostedService<OctofleetAgent.Service.Security.LogonEventCollector>();
     builder.Services.AddHostedService<OctofleetAgent.Service.Security.ServiceChangeCollector>();
+
+    // A failing loop must not stop the agent cleanly (exit 0, no recovery restart): AgentFaultGuard ends it with
+    // exit code 1 instead, so the service's recovery actions restart it
+    builder.Services.Configure<HostOptions>(options =>
+        options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore);
+    builder.Services.AddHostedService<AgentFaultGuard>();  // last: every loop has started
 
     var host = builder.Build();
 
@@ -165,6 +172,7 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Service terminated unexpectedly");
+    Environment.ExitCode = 1;
     if (Environment.UserInteractive)
         ConsoleUI.Log("ERR", $"FATAL: {ex.Message}");
 }

@@ -14,5 +14,7 @@ export default defineConfig({
     url: 'http://127.0.0.1:3107/login',
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
+    // a LAN name for the plain-HTTP copy test (mapped to 127.0.0.1 in its browser)
+    env: { OCTOFLEET_DEV_ORIGINS: 'srv-01.example.com' },
   },
 });

@@ -1,26 +1,39 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { KeyRound, ListChecks } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
-import { copyText } from "@/lib/clipboard";
+import { CopyButton } from "@/components/ui/copy-button";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
+import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Section, StateText } from "@/components/ui/facts";
+import { FormField } from "@/components/ui/form-field";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { SearchSelect, groupOptions } from "@/components/search-select";
+import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type Token = {
   id: string; name: string; expiresAt: string | null; maxUses: number | null;
   currentUses: number; isActive: boolean; revokedAt: string | null; targetGroupId: string | null;
 };
 type Issued = { token: string; installCommand: string; linuxCommand: string; id: string };
-type Group = { id: string; name: string; is_dynamic: boolean };
+type Group = { id: string; name: string; parent_id: string | null; color?: string | null; is_dynamic: boolean };
 
 export default function EnrollmentPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
+  const e = (key: string, vars?: Record<string, string | number>) => t(`enrollment.${key}`, vars);
   const { hasPermission } = useAuth();
-  const [tokens, setTokens] = useState<Token[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
+  const canEdit = hasPermission("settings:write");
+  const [tokens, setTokens] = useState<Loaded<Token[]>>(LOADING);
+  // all groups (a static group's path may run through dynamic ones); null while they load
+  const [groups, setGroups] = useState<Group[] | null>(null);
   const [name, setName] = useState("");
   const [expiry, setExpiry] = useState("");
   const [maxUses, setMaxUses] = useState("1");
@@ -29,14 +42,19 @@ export default function EnrollmentPage() {
   const [busy, setBusy] = useState(false);
 
   const reload = async () => {
-    const result = await apiClient.get<{ tokens: Token[] }>("/enrollment-tokens");
-    if (result) setTokens(result.tokens);
+    setTokens(await load("/enrollment-tokens", (r: { tokens: Token[] }) => r.tokens));
   };
   useEffect(() => {
     void reload();
     apiClient.get<{ groups: Group[] }>("/groups", { showErrorToast: false })
-      .then(result => { if (result) setGroups(result.groups.filter(g => !g.is_dynamic)); });
+      .then(result => setGroups(result?.groups ?? []));
   }, []);
+
+  // only static groups: enrollment makes the node a member
+  const groupChoices = useMemo(() => {
+    const statics = new Set((groups ?? []).filter(g => !g.is_dynamic).map(g => g.id));
+    return groupOptions(groups ?? []).filter(o => statics.has(o.id));
+  }, [groups]);
 
   const create = async () => {
     if (!name.trim()) return;
@@ -52,35 +70,96 @@ export default function EnrollmentPage() {
       await reload();
     }
   };
-  const revoke = async (id: string) => {
-    if (await apiClient.delete(`/enrollment-tokens/${id}`)) await reload();
+  const revoke = async (token: Token) => {
+    if (!(await confirm({ title: e("confirmRevoke", { name: token.name }), confirmLabel: e("revoke"), tone: "danger",
+      testId: "enrollment-revoke-confirm" }))) return;
+    if (await apiClient.delete(`/enrollment-tokens/${token.id}`)) await reload();
   };
+  const groupName = (id: string | null) => (groups ?? []).find(g => g.id === id)?.name;
 
-  return <div className="p-6 space-y-6">
-    <PageHeader title={t("enrollment.title")} description={t("enrollment.description")} />
-    {hasPermission("settings:write") && <section className="rounded-lg border p-4 space-y-3 max-w-3xl">
-      <h2 className="font-semibold">{t("enrollment.create")}</h2>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm">{t("enrollment.name")}<input className="mt-1 w-full rounded border bg-background p-2" value={name} onChange={e => setName(e.target.value)} maxLength={255} /></label>
-        <label className="text-sm">{t("enrollment.expires")}<input className="mt-1 w-full rounded border bg-background p-2" type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
-        <label className="text-sm">{t("enrollment.maxUses")}<input className="mt-1 w-full rounded border bg-background p-2" type="number" min="1" value={maxUses} onChange={e => setMaxUses(e.target.value)} /></label>
-        <label className="text-sm">{t("enrollment.group")}<select className="mt-1 w-full rounded border bg-background p-2" value={targetGroupId} onChange={e => setTargetGroupId(e.target.value)}><option value="">{t("enrollment.noGroup")}</option>{groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+  return (
+    <div className="p-6 space-y-6">
+      {dialog}
+      <div>
+        <BackToSettings />
+        <PageHeader title={e("title")} description={e("description")} />
       </div>
-      <Button onClick={create} disabled={busy || !name.trim()}>{t("enrollment.create")}</Button>
-    </section>}
-    {issued && <section className="rounded-lg border border-amber-500 p-4 space-y-3 max-w-3xl">
-      <h2 className="font-semibold">{t("enrollment.oneTime")}</h2>
-      {([["token", issued.token], ["windows", issued.installCommand], ["linux", issued.linuxCommand]] as const).map(([label, value]) => <div key={label}>
-        <div className="flex justify-between items-center"><span className="text-sm font-medium">{label}</span><Button variant="outline" size="sm" onClick={() => void copyText(value)}>{t("enrollment.copy")}</Button></div>
-        <pre className="p-2 rounded bg-muted text-xs whitespace-pre-wrap break-all">{value}</pre>
-      </div>)}
-      <Button variant="outline" onClick={() => setIssued(null)}>{t("enrollment.dismiss")}</Button>
-    </section>}
-    <section className="space-y-2 max-w-3xl"><h2 className="font-semibold">{t("enrollment.existing")}</h2>
-      {tokens.map(token => <div key={token.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
-        <div><strong>{token.name}</strong><p className="text-muted-foreground">{token.currentUses}/{token.maxUses ?? "∞"} · {token.expiresAt ? formatDateTime(token.expiresAt) : t("enrollment.noExpiry")} · {token.isActive && !token.revokedAt ? t("enrollment.active") : t("enrollment.revoked")}</p></div>
-        {hasPermission("settings:write") && token.isActive && !token.revokedAt && <Button variant="outline" size="sm" onClick={() => void revoke(token.id)}>{t("enrollment.revoke")}</Button>}
-      </div>)}
-    </section>
-  </div>;
+      <div className="space-y-8">
+        {canEdit && (
+          <Section title={e("create")} icon={KeyRound} testId="enrollment-create">
+            <p className="mb-4 text-sm text-muted-foreground">{e("createNote")}</p>
+            <div className="flex flex-wrap gap-4">
+              <FormField label={e("name")} htmlFor="enrollment-name" required className="w-72">
+                <Input id="enrollment-name" value={name} maxLength={255} placeholder={e("ex.name")}
+                  onChange={ev => setName(ev.target.value)} />
+              </FormField>
+              <FormField label={e("expires")} htmlFor="enrollment-expires" help={e("expiresHelp")} className="w-60">
+                <Input id="enrollment-expires" type="datetime-local" value={expiry} onChange={ev => setExpiry(ev.target.value)} />
+              </FormField>
+              <FormField label={e("maxUses")} htmlFor="enrollment-uses" help={e("maxUsesHelp")} className="w-48">
+                <Input id="enrollment-uses" type="number" min={1} value={maxUses}
+                  onChange={ev => setMaxUses(ev.target.value)} />
+              </FormField>
+              {/* no htmlFor: the picker names itself, and a label would also catch its clear button */}
+              <FormField label={e("group")} help={e("groupHelp")} className="w-80">
+                <SearchSelect options={groupChoices} value={targetGroupId || null} onChange={id => setTargetGroupId(id ?? "")}
+                  label={e("group")} placeholder={t("searchSelect.placeholderGroupOr", { none: e("noGroup") })}
+                  emptyText={groups ? undefined : t("common.loading")} />
+              </FormField>
+            </div>
+            <Button className="mt-2" onClick={() => void create()} disabled={busy || !name.trim()}>{e("create")}</Button>
+          </Section>
+        )}
+
+        {issued && (
+          <section className="space-y-3 border-l-2 border-amber-500 pl-4" data-testid="enrollment-issued" role="status">
+            <h2 className="text-base font-semibold"><StateText tone="warn">{e("oneTime")}</StateText></h2>
+            {([["tokenLabel", issued.token], ["windowsCommand", issued.installCommand], ["linuxCommand", issued.linuxCommand]] as const)
+              .map(([label, value]) => (
+                <div key={label}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{e(label)}</span>
+                    <CopyButton text={value} box={`enrollment-${label}`} label={e("copy")} testId={`enrollment-copy-${label}`} />
+                  </div>
+                  <pre id={`enrollment-${label}`} className="mt-1 whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{value}</pre>
+                </div>
+              ))}
+            <Button variant="outline" onClick={() => setIssued(null)}>{e("dismiss")}</Button>
+          </section>
+        )}
+
+        <Section title={e("existing")} icon={ListChecks} testId="enrollment-tokens">
+          <p className="mb-4 text-sm text-muted-foreground">{e("existingNote")}</p>
+          <LoadedList list={tokens} empty={e("noTokens")} testId="enrollment-tokens">{(items) => (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>{e("name")}</TableHead><TableHead>{e("uses")}</TableHead>
+                <TableHead>{e("expires")}</TableHead><TableHead>{e("group")}</TableHead>
+                <TableHead>{e("state")}</TableHead>
+                <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {items.map(token => {
+                  const active = token.isActive && !token.revokedAt;
+                  return (
+                    <TableRow key={token.id} data-testid={`enrollment-token-${token.id}`}>
+                      <TableCell className="font-medium">{token.name}</TableCell>
+                      <TableCell>{token.maxUses === null ? e("usesUnlimited", { used: token.currentUses })
+                        : e("usesOf", { used: token.currentUses, max: token.maxUses })}</TableCell>
+                      <TableCell>{token.expiresAt ? formatDateTime(token.expiresAt) : <span className="text-muted-foreground">{e("noExpiry")}</span>}</TableCell>
+                      <TableCell>{groupName(token.targetGroupId) ?? <span className="text-muted-foreground">-</span>}</TableCell>
+                      <TableCell>{active ? <StateText tone="good">{e("active")}</StateText> : <span className="text-muted-foreground">{e("revoked")}</span>}</TableCell>
+                      <TableCell className="text-right">
+                        {canEdit && active && <Button variant="outline" size="sm" onClick={() => void revoke(token)}>{e("revoke")}</Button>}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}</LoadedList>
+        </Section>
+      </div>
+    </div>
+  );
 }

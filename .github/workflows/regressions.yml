@@ -17,6 +17,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: regression-tests-only
           POSTGRES_DB: regression
+          # No telemetry job: TimescaleDB starts a "Telemetry Reporter" worker in every new database, and the DB
+          # tests create one per test. While it waits on the network it ignores SIGTERM, so DROP DATABASE ... WITH
+          # (FORCE), which waits 5 s, fails with "being accessed by other users". Quoted: YAML 1.1 reads off as false.
+          TIMESCALEDB_TELEMETRY: 'off'
         ports:
           - 5432:5432
         options: >-
@@ -33,6 +37,68 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:regression-tests-only@localhost:5432/regression
           JWT_SECRET: regression-tests-only-not-a-deployment-secret
+
+  # Discovery against a real directory: a Samba AD DC (Debian's samba-ad-dc) provisioned per run with a test CA,
+  # and the backend's discovery code in the backend image (tests/samba-ad/run.sh). Its own job: it needs a Docker
+  # network with the DC as the test's DNS server, which a services: container cannot give; it runs beside the
+  # backend job (~1 min with the images cached). The DC image is cached by the hash of its files.
+  samba-ad:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/samba-ad-image.tar
+          key: samba-ad-${{ hashFiles('tests/samba-ad/Dockerfile', 'tests/samba-ad/provision.sh') }}
+      - run: if [ -f /tmp/samba-ad-image.tar ]; then docker load -q -i /tmp/samba-ad-image.tar; fi
+      - run: bash tests/samba-ad/run.sh
+      - run: |
+          if [ ! -f /tmp/samba-ad-image.tar ]; then
+            docker save -o /tmp/samba-ad-image.tar "octo-samba-ad:$(cat tests/samba-ad/Dockerfile tests/samba-ad/provision.sh | sha256sum | cut -c1-12)"
+          fi
+
+  # Active fingerprinting against real services: net-snmp's snmpd (v2c community, SNMPv3 users with SHA-1/SHA-256
+  # and AES) and stand-in TLS/HTTP/Redfish/RMCP services in a test container (tests/fingerprint/run.sh), with the
+  # backend's own code in the backend image. Images tagged by content, so an unchanged one is reused.
+  fingerprint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tests/fingerprint/run.sh
+
+  # SSH client push with keys against a real OpenSSH server (pinned Debian 13 image and package versions,
+  # tests/sshpush/run.sh): key login, from=, the staged install through the sudoers line, removing only our
+  # authorized_keys line, host key pinning, a password account from before keys.
+  sshpush:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tests/sshpush/run.sh
+
+  # AD discovery through the agent against a real directory (#610): a Samba AD DC (Debian's samba-ad-dc), the agent's
+  # AD code bound with Kerberos as a machine account from its keytab (sealed), and this checkout's backend with
+  # TimescaleDB (tests/samba-ad-agent/run.sh). Its own job: it needs a Docker network with the DC as the agent's DNS server,
+  # which a services: container cannot give. ~1 min with the images cached; they are cached by the hash of their files.
+  samba-ad-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/samba-ad-images.tar
+          key: samba-ad-agent-${{ hashFiles('tests/samba-ad-agent/Dockerfile', 'tests/samba-ad-agent/provision.sh', 'tests/samba-ad-agent/agent/Dockerfile') }}
+      - run: if [ -f /tmp/samba-ad-images.tar ]; then docker load -q -i /tmp/samba-ad-images.tar; fi
+      - run: bash tests/samba-ad-agent/run.sh test
+      - run: |
+          if [ ! -f /tmp/samba-ad-images.tar ]; then
+            docker save -o /tmp/samba-ad-images.tar \
+              "octo-samba-ad:$(cat tests/samba-ad-agent/Dockerfile tests/samba-ad-agent/provision.sh | sha256sum | cut -c1-12)" \
+              "octo-samba-ad-agent:$(sha256sum < tests/samba-ad-agent/agent/Dockerfile | cut -c1-12)"
+          fi
 
   setup-script:
     runs-on: ubuntu-latest

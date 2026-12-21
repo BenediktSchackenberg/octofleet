@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { answerConfirm } from './helpers';
 
 // Maintenance windows: English texts (the page was German only), the shared table and dialog,
 // create, deactivate and delete a window. Times without seconds, in the user's 12/24-hour setting.
@@ -24,7 +25,7 @@ test('maintenance windows: create, deactivate, delete in the shared table', asyn
   await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText('22:00 - 06:00');
   await row.getByRole('button', { name: 'Deactivate' }).click();
   await expect(row).toContainText('Inactive');
-  page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: `Delete ${name}` }).click();
+  await answerConfirm(page, 'window-delete-confirm', true, `Delete the maintenance window "${name}"?`);
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 });

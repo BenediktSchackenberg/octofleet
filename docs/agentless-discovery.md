@@ -1,80 +1,42 @@
 # Agentless discovery and client push
 
-Open **Fleet → Without agent** for machines found through Active Directory, passive neighbor
-reports or an explicit subnet probe. Open **Settings → Discovery** to configure sources and
-installation accounts. All three discovery sources and client push start disabled.
+This page moved to [docs/discovery](discovery/README.md), one page per method. The sections that were here:
 
-## Enrollment tokens
-
-**Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
-count and static target group. The raw token appears only in the creation response; the database
-stores its SHA-256 digest. Revoking it stops new registrations. The Add Device dialog can create
-a one-use token valid for one hour. The token replaces the fleet API key in the Windows and Linux
-installation commands. Agents register with `X-Enrollment-Token`, receive a one-time registration
-secret, fetch their configuration and then discard both secrets. Their agent key is protected by
-DPAPI on Windows or a root-only config file on Linux. An optional target group is assigned after
-the first inventory push.
-
-The MSI accepts `SERVER_URL=https://octofleet.example.com ENROLL_TOKEN=...`. `ENROLL_TOKEN` is a
-secure, hidden MSI property; it and its deferred custom action data are omitted from MSI logs.
-Windows client push requires a newly built MSI (v0.11.1 or later). Existing v0.11.0 packages do
-not understand this property.
-
-## Credentials and Active Directory
-
-Generate a dedicated Fernet key and set `OCTOFLEET_DISCOVERY_KEY` in `.env`, then restart the
-backend. Keep the key stable and backed up; after rotation, re-enter the stored accounts. The
-API returns account names, kinds and scopes but never returns passwords. Account creation,
-deletion, source changes, token use and push actions are audited.
-
-Add an AD read account and a source with a domain controller hostname, one base DN per line,
-search scope, optional LDAP filter, stale threshold and schedule. Preview the source before
-enabling it; the server validates the filter and reports the number of matching computers.
-The server requires LDAPS
-with a valid certificate; it combines the optional filter with `objectCategory=computer`.
-It uses paged searches, deduplicates by `objectGUID`, runs a full search daily and otherwise
-uses `uSNChanged` for deltas. The list shows `lastLogonTimestamp`, `pwdLastSet`, OS and OU.
-AD computers with either timestamp missing or beyond the stale threshold are hidden by
-default; the **Stale** option shows them for review.
-Manual **Scan now** works even if the schedule is disabled. A full scan removes AD entries no
-longer present in the selected source.
-
-## Passive and active discovery
-
-Select groups in **Passive neighbor discovery** to opt their agents in. Agents ask the server
-for the policy before reading `Get-NetNeighbor` (Windows) or `ip neigh` (Linux). Only private
-IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the group policy is
-off. The list combines these observations with AD entries and excludes known nodes by hostname,
-IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
-
-Active probing is a separate switch. An administrator must enable it and submit an RFC 1918
-IPv4 CIDR of at most 256 addresses. The server checks SSH (22) and WinRM HTTPS (5986), starts
-at most ten targets per second and records responding addresses as candidates. An open port
-does not identify the operating system or authorize installation.
-
-## Client push
-
-Client push has its own switch and requires the `nodes:push` permission. Assign a separate
-SSH or WinRM account, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
-discovered host and never returns the password. One remote install runs at a time per backend
-process; failed jobs retry hourly for up to seven days. The job list shows its step and error.
-You can also enter a hostname or IPv4 address beside the installation account to queue a
-manual target; the same account scope and known-agent checks apply.
-An administrator can request **Retry now** for a failed or delayed job; this revokes its
-previous enrollment token and starts a fresh seven-day window.
-
-For Linux, the server first shows the SSH host key fingerprint. Compare it with the target
-through a trusted channel and type it to approve. The worker pins that key, transfers the
-Linux installer, agent and systemd unit over SFTP, verifies their SHA-256 hashes on the target,
-and runs the installer as root or through passwordless `sudo -n`. The target needs `curl`, `jq`,
-`bc` and a reachable Octofleet API; the installer can install those packages where supported.
-
-For Windows, configure a valid WinRM HTTPS listener on port 5986 with a certificate matching
-the discovered hostname and an installation account with local admin rights. The server uses
-NTLM over verified TLS, downloads the locally hosted MSI on the target, verifies SHA-256, and
-accepts MSI codes 0, 3010 and 1641. Publish an enrollment-capable MSI before enabling this
-path. Each attempt receives a separate 30-minute, one-use enrollment token. Successful remote
-execution moves to **waiting for agent** until inventory confirms the device.
-
-Deployment prerequisites differ between environments. Test the AD source, SSH account and
-WinRM certificate on a small lab group before enabling broad discovery or client push.
+| Section | Now in |
+|---|---|
+| Permissions | [Operating discovery](discovery/operations.md#permissions) |
+| The Discovered list | [Fleet → Discovered: the list](discovery/discovered-list.md) |
+| One row per device | [Fleet → Discovered: the list](discovery/discovered-list.md#one-row-per-device) |
+| Devices no longer found | [Fleet → Discovered: the list](discovery/discovered-list.md#devices-no-longer-found) |
+| Names and addresses | [Names and addresses](discovery/names-and-addresses.md) |
+| 1. Passive neighbor discovery | [Passive neighbor discovery](discovery/neighbor.md) |
+| 2. Active subnet probe | [Active subnet probe](discovery/subnet-probe.md) |
+| Fingerprinting (active, opt-in) | [Fingerprinting (active, opt-in)](discovery/fingerprinting.md) |
+| 3. Active Directory | [Active Directory](discovery/active-directory.md) |
+| Active Directory through a domain-joined agent (recommended) | [Active Directory through a domain-joined agent](discovery/ad-agent.md) |
+| Step 1: the discovery key | [Operating discovery](discovery/operations.md#the-discovery-key) |
+| Step 2: the AD read account | [Active Directory](discovery/active-directory.md#step-2-the-ad-read-account) |
+| Step 3: LDAPS on the domain controllers | [LDAPS on the domain controllers](discovery/ldaps.md) |
+| Step 4: the AD source | [Active Directory](discovery/active-directory.md#step-4-the-ad-source) |
+| How a scan works | [Active Directory](discovery/active-directory.md#how-a-scan-works) |
+| Troubleshooting | [Active Directory](discovery/active-directory.md#troubleshooting) |
+| 4. Client push | [Client push](discovery/client-push.md) |
+| Which way to install agents | [Client push](discovery/client-push.md#which-way-to-install-agents) |
+| How client push works | [Client push](discovery/client-push.md#how-client-push-works) |
+| An installation account's scope | [Client push](discovery/client-push.md#an-installation-accounts-scope) |
+| What the installation account needs | [Client push](discovery/client-push.md#what-the-installation-account-needs) |
+| Using an existing automation account's key | [Client push: the installation account on the targets](discovery/client-push-account.md#using-an-existing-automation-accounts-key) |
+| The key line | [Client push: the installation account on the targets](discovery/client-push-account.md#the-key-line) |
+| from=: the addresses the targets see | [Client push: the installation account on the targets](discovery/client-push-account.md#from-the-addresses-the-targets-see) |
+| Removing access after the install | [Client push: the installation account on the targets](discovery/client-push-account.md#removing-access-after-the-install) |
+| What the sudoers line really allows | [Client push: the installation account on the targets](discovery/client-push-account.md#what-the-sudoers-line-really-allows) |
+| SSH failure messages | [Client push: failure messages](discovery/client-push-troubleshooting.md#ssh-failure-messages) |
+| Troubleshooting a push job: timeline, installer output, diagnostics, logs, audit | [Client push: timeline, diagnostics and logs](discovery/client-push-logs.md#troubleshooting-a-push-job-timeline-installer-output-diagnostics-logs-audit) |
+| When an agent is removed on the device, or stops reporting | [When an agent is removed or stops reporting](discovery/agent-removed.md#when-an-agent-is-removed-on-the-device-or-stops-reporting) |
+| Classification | [Classification](discovery/classification.md) |
+| How sure a kind is | [Classification](discovery/classification.md#how-sure-a-kind-is) |
+| Reference data | [Reference data](discovery/reference-data.md) |
+| Status and failure messages | [Status and failure messages](discovery/messages.md) |
+| Enrollment tokens | [Enrollment tokens](discovery/enrollment-tokens.md) |
+| Alert: new device without an agent | [Fleet → Discovered: the list](discovery/discovered-list.md#alert-new-device-without-an-agent) |
+| Data protection (GDPR) | [Data protection (GDPR)](discovery/data-protection.md) |

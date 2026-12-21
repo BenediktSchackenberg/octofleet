@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
+import { NodePresenceLine } from "@/components/discovery/agent-presence";
 import { useTabParam } from "@/hooks/useTabParam";
 import { Fragment, useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -56,6 +57,7 @@ import { EventSearch } from "@/components/events/event-search";
 import { jobToast } from "@/lib/job-toast";
 import { agentUpdateHint } from "@/lib/agent-update";
 import { bootInstant, formatUptime, uptimeParts } from "@/lib/uptime";
+import { NodeClusterAddresses } from "@/components/discovery/node-cluster-addresses";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -705,6 +707,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 </Link>
               )}
             </div>
+            {node && <NodePresenceLine nodeId={String(node.id)} />}
             {node && (
               <p className="mt-1 text-sm text-muted-foreground">
                 {[nodeOsName || null,
@@ -758,6 +761,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
               <div className="mt-2 flex flex-col items-start gap-1 empty:hidden" data-testid="node-header-notes">
                 <NodeRebootLines nodeId={String(node.id)} hostname={node.hostname || nodeId} />
                 <NodeClusterRunLine nodeId={String(node.id)} />
+                <NodeClusterAddresses nodeId={String(node.id)} />
               </div>
             )}
           </div>

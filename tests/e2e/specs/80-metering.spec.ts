@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { answerConfirm } from './helpers';
 
 // Software metering: line tabs kept in the URL, the shared table, a labelled form, texts via i18n.
 test('metering: tabs in the URL, catalog entry added and listed, no emoji', async ({ page }) => {
@@ -20,9 +21,9 @@ test('metering: tabs in the URL, catalog entry added and listed, no emoji', asyn
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('tab', { name: /Software catalog/ })).toHaveAttribute('aria-selected', 'true');
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('searchbox', { name: 'Search the catalog' }).fill(name);
   await page.getByRole('button', { name: `Delete ${name}` }).click();
+  await answerConfirm(page, 'catalog-delete-confirm', true, `Delete the catalog entry ${name}`);
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
   const text = await page.locator('main').innerText();
   expect(text.match(/\p{Extended_Pictographic}/gu) ?? []).toEqual([]);

@@ -2,14 +2,16 @@
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import CuManagement from './CuManagement';
 import { Database, Plus, RefreshCw, Settings2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 
 
 
@@ -75,7 +77,9 @@ interface MssqlInstance {
 interface Group {
   id: string;
   name: string;
-  memberCount?: number;
+  parent_id: string | null;
+  color?: string | null;
+  member_count?: number;
 }
 
 type TabType = 'configs' | 'assignments' | 'instances' | 'updates';
@@ -83,12 +87,14 @@ type TabType = 'configs' | 'assignments' | 'instances' | 'updates';
 export default function SqlPage() {
   const { t } = useI18n();
   const tx = (key: string, vars?: Record<string, string | number>) => t(`sqlPage.${key}`, vars);
+  const { confirm, dialog } = useConfirm();
   const router = useRouter();
   const [activeTab, setActiveTab] = useTabParam<TabType>('configs', ['configs', 'assignments', 'instances', 'updates']);
   const [configs, setConfigs] = useState<MssqlConfig[]>([]);
   const [assignments, setAssignments] = useState<MssqlAssignment[]>([]);
   const [instances, setInstances] = useState<MssqlInstance[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups, (g) => g.member_count === undefined ? undefined : t("sqlPage.membersCount", { count: g.member_count })), [groups, t]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
@@ -213,8 +219,9 @@ export default function SqlPage() {
     }
   };
 
-  const deleteConfig = async (id: string) => {
-    if (!confirm(tx('confirmDeleteConfig'))) return;
+  const deleteConfig = async (id: string, name: string) => {
+    if (!(await confirm({ title: tx('confirmDeleteConfig', { name }), confirmLabel: t('common.delete'), tone: 'danger',
+      testId: 'sql-config-delete-confirm' }))) return;
     
     const token = getToken();
     if (!token) return;
@@ -252,8 +259,9 @@ export default function SqlPage() {
     }
   };
 
-  const deleteAssignment = async (id: string) => {
-    if (!confirm(tx('confirmDeleteAssignment'))) return;
+  const deleteAssignment = async (id: string, config: string, group: string) => {
+    if (!(await confirm({ title: tx('confirmDeleteAssignment', { config, group }), confirmLabel: t('common.delete'),
+      tone: 'danger', testId: 'sql-assignment-delete-confirm' }))) return;
     
     const token = getToken();
     if (!token) return;
@@ -340,6 +348,7 @@ export default function SqlPage() {
 
   return (
     <div className="p-6">
+      {dialog}
       <PageHeader title={tx("title")} description={tx("pageDescription")} />
       <div>
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)}>
@@ -398,7 +407,7 @@ export default function SqlPage() {
                         )}
                       </div>
                       <button
-                        onClick={() => deleteConfig(config.id)}
+                        onClick={() => deleteConfig(config.id, config.name)}
                         className="text-red-400 hover:text-red-300 text-sm"
                       >
                         {tx("delete")}
@@ -514,7 +523,7 @@ export default function SqlPage() {
                               {tx("deploy")}
                             </button>
                             <button
-                              onClick={() => deleteAssignment(a.id)}
+                              onClick={() => deleteAssignment(a.id, a.configName, a.groupName)}
                               className="text-red-400 hover:text-red-300 text-sm"
                             >
                               {tx("delete")}
@@ -787,7 +796,7 @@ export default function SqlPage() {
                 <button
                   onClick={createConfig}
                   disabled={!configForm.name}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
                 >
                   {tx("createConfig")}
                 </button>
@@ -822,19 +831,10 @@ export default function SqlPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">{tx("group2")}</label>
-                  <select
-                    value={assignForm.groupId}
-                    onChange={(e) => setAssignForm({...assignForm, groupId: e.target.value})}
-                    className="w-full border rounded-md px-3 py-2"
-                  >
-                    <option value="">{tx("selectAGroup")}</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} {g.memberCount !== undefined ? `(${tx('membersCount', { count: g.memberCount })})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="block text-sm font-medium text-foreground mb-1">{tx("group2")}</span>
+                  <SearchSelect options={groupChoices} value={assignForm.groupId || null}
+                    onChange={(id) => setAssignForm({...assignForm, groupId: id ?? ""})}
+                    label={tx("group")} placeholder={t("searchSelect.placeholderGroup")} />
                 </div>
 
                 <div>
@@ -860,7 +860,7 @@ export default function SqlPage() {
                 <button
                   onClick={createAssignment}
                   disabled={!assignForm.configId || !assignForm.groupId || !assignForm.saPassword}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
                 >
                   {tx("createAssignment")}
                 </button>

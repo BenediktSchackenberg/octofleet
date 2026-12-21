@@ -50,6 +50,8 @@ jobs:
         run: bash tests/linux-agent/patch-jobs.test.sh
       - name: Test the package jobs (install, update and remove repository packages with apt, dnf, yum, pacman; removal safety)
         run: bash tests/linux-agent/package-jobs.test.sh
+      - name: Test the neighbor collection (container and virtual bridges skipped, state and prefix length sent)
+        run: bash tests/linux-agent/neighbors.test.sh
       - name: Test the retry of a failed inventory push
         run: bash tests/linux-agent/push-retry.test.sh
       - name: Test the terminal and screen poll pacing (idle request rate, session start delay)

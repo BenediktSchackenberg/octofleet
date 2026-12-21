@@ -24,12 +24,13 @@ ACTIVE_ALERTS_SQL = "SELECT COUNT(*) FROM alerts WHERE status = 'fired'"
 
 
 async def fleet_counts(conn) -> dict:
-    """Nodes in all and per status - the dashboard's node card and the executive dashboard."""
+    """Managed nodes in all and per status - the dashboard's node card and the executive dashboard."""
     row = await conn.fetchrow(f"""
         SELECT COUNT(*) AS total,
                COUNT(*) FILTER (WHERE status = 'online') AS online,
                COUNT(*) FILTER (WHERE status = 'away') AS away,
                COUNT(*) FILTER (WHERE status = 'offline') AS offline
-        FROM (SELECT {status_sql("n")} AS status FROM nodes n) s
+        FROM (SELECT {status_sql("n")} AS status FROM nodes n
+               WHERE n.agent_removed_at IS NULL) s  -- removed on the device (agent_presence): no longer managed
     """)
     return {k: row[k] for k in ("total", "online", "away", "offline")}

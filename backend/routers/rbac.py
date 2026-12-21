@@ -45,7 +45,8 @@ class ScopeCreate(BaseModel):
 # holds the same list by category). The agent's own permissions (inventory:write, jobs:poll,
 # terminal:pending) are not for roles. tests/test_permission_catalog.py keeps the list and the routes in step.
 ALL_PERMISSIONS = sorted({
-    "nodes:read", "nodes:write", "nodes:delete", "nodes:reboot", "nodes:push",
+    "nodes:read", "nodes:write", "nodes:delete", "nodes:reboot",
+    "discovery:read", "discovery:manage", "discovery:push",
     "inventory:read", "hardware:read", "vulnerabilities:read",
     "groups:read", "groups:write",
     "jobs:read", "jobs:create", "jobs:execute", "jobs:cancel",

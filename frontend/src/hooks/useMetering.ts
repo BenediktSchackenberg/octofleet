@@ -5,6 +5,7 @@ import { useTabParam } from "@/hooks/useTabParam";
 import { toast } from "sonner";
 import { apiClient, ApiResponse } from "@/lib/api-client";
 import { localeTag } from "@/lib/format";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -136,6 +137,8 @@ const METERING_TABS: readonly MeteringTab[] = ["dashboard", "catalog", "licenses
 export function useMetering(t: (key: string, vars?: Record<string, string | number>) => string) {
   // the tab is kept in the URL (?tab=), so a reload or Back opens it again
   const [activeTab, setActiveTab] = useTabParam<MeteringTab>("dashboard", METERING_TABS);
+  // the page renders `confirmDialog`
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -301,8 +304,9 @@ export function useMetering(t: (key: string, vars?: Record<string, string | numb
     } else if (res.error) { setError(res.error); }
   };
 
-  const deleteCatalog = async (id: string) => {
-    if (!confirm(t("metering.confirmDeleteCatalog"))) return;
+  const deleteCatalog = async (id: string, name: string) => {
+    if (!(await confirm({ title: t("metering.confirmDeleteCatalog", { name }), confirmLabel: t("common.delete"), tone: "danger",
+      testId: "catalog-delete-confirm" }))) return;
     const res = await api(`/catalog/${id}`, { method: "DELETE" });
     if (res.ok) { loadCatalog(); } else if (res.error) { setError(res.error); }
   };
@@ -335,8 +339,9 @@ export function useMetering(t: (key: string, vars?: Record<string, string | numb
     } else if (res.error) { setError(res.error); }
   };
 
-  const deleteLicense = async (id: string) => {
-    if (!confirm(t("metering.confirmDeleteLicense"))) return;
+  const deleteLicense = async (id: string, name: string) => {
+    if (!(await confirm({ title: t("metering.confirmDeleteLicense", { name }), confirmLabel: t("common.delete"), tone: "danger",
+      testId: "license-delete-confirm" }))) return;
     const res = await api(`/licenses/${id}`, { method: "DELETE" });
     if (res.ok) { loadLicenses(); } else if (res.error) { setError(res.error); }
   };
@@ -385,6 +390,7 @@ export function useMetering(t: (key: string, vars?: Record<string, string | numb
   };
 
   return {
+    confirmDialog,
     // Tab
     activeTab, setActiveTab,
     // State

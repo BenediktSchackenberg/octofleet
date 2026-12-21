@@ -349,7 +349,7 @@ def require_any_permission(*permissions: str):
 ROLE_PERMISSIONS = {
     "admin": ["*"],
     "operator": [
-        "nodes:read", "nodes:write", "nodes:assign", "nodes:reboot",
+        "nodes:read", "nodes:write", "nodes:assign", "nodes:reboot", "discovery:read",
         "inventory:read", "hardware:read", "vulnerabilities:read",
         "groups:read", "groups:write",
         "jobs:read", "jobs:create", "jobs:execute", "jobs:cancel",
@@ -361,13 +361,13 @@ ROLE_PERMISSIONS = {
         "reports:read", "reports:write", "query:execute"
     ],
     "viewer": [
-        "nodes:read", "groups:read", "jobs:read", "packages:read",
+        "nodes:read", "discovery:read", "groups:read", "jobs:read", "packages:read",
         "inventory:read", "hardware:read", "vulnerabilities:read",
         "deployments:read", "alerts:read", "eventlog:read",
         "compliance:read", "settings:read"
     ],
     "auditor": [
-        "eventlog:read", "compliance:read", "nodes:read",
+        "eventlog:read", "compliance:read", "nodes:read", "discovery:read",
         "inventory:read", "hardware:read", "vulnerabilities:read",
         "reports:read", "alerts:read", "jobs:read"
     ]

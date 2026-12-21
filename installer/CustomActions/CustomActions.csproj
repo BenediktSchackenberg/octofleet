@@ -25,5 +25,7 @@
     <!-- StopAgentOnRollback: the agent service and its process id (Win32_Service) -->
     <Reference Include="System.ServiceProcess" />
     <Reference Include="System.Management" />
+    <!-- SayGoodbye: DPAPI (ProtectedData) to read the agent key and the goodbye secret -->
+    <Reference Include="System.Security" />
   </ItemGroup>
 </Project>

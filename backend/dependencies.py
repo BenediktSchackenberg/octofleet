@@ -157,12 +157,12 @@ def _permissions_for_scopes(scopes: list) -> list:
         ],
         "admin": ["*"],
         "read": [
-            "nodes:read", "groups:read", "jobs:read", "packages:read",
+            "nodes:read", "discovery:read", "groups:read", "jobs:read", "packages:read",
             "deployments:read", "alerts:read", "eventlog:read",
             "compliance:read", "settings:read", "reports:read",
         ],
         "write": [
-            "nodes:read", "nodes:write", "groups:read", "groups:write",
+            "nodes:read", "nodes:write", "discovery:read", "groups:read", "groups:write",
             "jobs:read", "jobs:create", "jobs:execute", "jobs:cancel",
             "packages:read", "packages:write", "packages:deploy",
             "deployments:read", "deployments:write",
