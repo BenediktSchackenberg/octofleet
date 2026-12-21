@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.rules import RULE_FIELDS, RULE_OPERATORS, evaluate_dynamic_rule
 from app.db import group_tree, group_usage, memberships
-from auth import CurrentUser, require_user_permission
+from auth import CurrentUser, creator, require_user_permission
 from dependencies import bad_request, conflict, get_db, log_audit, not_found, verify_api_key
 
 router = APIRouter(
@@ -235,8 +235,8 @@ async def group_usage_route(group_id: str, db: asyncpg.Pool = Depends(get_db)):
 
 
 @router.delete("/groups/{group_id}")
-async def delete_group(group_id: str, request: Request, confirm: bool = False, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("groups:write"))):
+async def delete_group(group_id: str, request: Request, confirm: bool = False, user: CurrentUser = Depends(require_user_permission("groups:write")),
+                       db: asyncpg.Pool = Depends(get_db)):
     """Delete a group. A group that is used (members, sub-groups, rules, rings, assignments, jobs ...) is
     deleted only with `confirm=true`; without it the answer is 409 with the uses. Deleting cleans up:
     members removed (the nodes stay), sub-groups to the top level, Linux approval rules and
@@ -371,15 +371,16 @@ async def _resolve_nodes(conn, refs: list) -> tuple[list, list]:
     return [r["id"] for r in rows if r["id"]], [r["ref"] for r in rows if not r["id"]]
 
 
-@router.post("/groups/{group_id}/members", dependencies=[Depends(require_user_permission("groups:write"))])
-async def add_device_groups(group_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+@router.post("/groups/{group_id}/members")
+async def add_device_groups(group_id: str, data: Dict[str, Any], user: CurrentUser = Depends(require_user_permission("groups:write")),
+                            db: asyncpg.Pool = Depends(get_db)):
     """Add nodes to a group. `nodeIds`: UUIDs, node IDs or hostnames; one statement for all of them.
     A group reaches the nodes of its sub-groups, so a node is never a member twice in one branch:
     a node a sub-group already brings in is not added (`alreadyIncluded`, with the sub-groups in `via`),
     and an added node leaves the group's parents it was a member of itself (`movedFrom`: how many of
     those memberships went; rule-managed ones stay). Also `added`, `alreadyMembers`, `notFound`."""
     refs = _node_refs(data)
-    assigned_by = data.get("assignedBy") or "api"
+    assigned_by = creator(user)  # who added them: the signed-in user, never what the request says
     gid = UUID(group_id)
     async with db.acquire() as conn:
         async with conn.transaction():

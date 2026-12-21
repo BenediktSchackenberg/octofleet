@@ -8,7 +8,7 @@ import re
 import uuid as _uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 import agent_capabilities
 import agent_wait
@@ -24,7 +24,7 @@ import patch_outcomes
 import patch_withdraw
 import update_comparison
 import update_settings
-from auth import CurrentUser, require_permission, require_user_permission
+from auth import CurrentUser, creator, require_permission, require_user_permission
 from dependencies import get_pool, log_audit, sanitize_for_postgres
 from json_columns import decode_json
 from node_reboot import _reboot_required, install_state  # noqa: F401 (used below; tests import them from here)
@@ -1283,8 +1283,8 @@ async def deployment_targets(conn, data: dict) -> dict:
             "skipped": total - len(windows)}
 
 
-@router.post("/api/v1/patches/deployments", dependencies=[Depends(require_user_permission("packages:deploy"))])
-async def create_patch_deployment(data: dict, request: Request):
+@router.post("/api/v1/patches/deployments")
+async def create_patch_deployment(data: dict, user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
     """Deploy approved catalog patches to Windows nodes (see deployment_targets for the target).
     Every patch must be approved (409 otherwise, patch_approval). `all_nodes` must be explicit; with
     `expected_node_count` (what the UI's confirmation showed) a changed fleet answers 409 instead of
@@ -1306,8 +1306,7 @@ async def create_patch_deployment(data: dict, request: Request):
                 raise ValueError
         except ValueError:
             raise HTTPException(status_code=400, detail="reboot_schedule_time: future ISO 8601 with offset") from None
-    user = getattr(request.state, "user", None)
-    username = user.get("username", "system") if user else "system"
+    username = creator(user)
     async with get_pool().acquire() as conn, conn.transaction():
         kb_ids = await patch_approval.require_approved_catalog_ids(conn, patches)
         target = await deployment_targets(conn, data)
@@ -2137,14 +2136,13 @@ def _valid_uuids(ids: list) -> list:
     return valid
 
 
-@router.post("/api/v1/patches/fleet/search", dependencies=[Depends(require_user_permission("packages:deploy"))])
-async def fleet_search(data: dict, request: Request):
+@router.post("/api/v1/patches/fleet/search")
+async def fleet_search(data: dict, user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
     """An update search (patch_scan job) on each of the nodes; skipped (`busy`) while a search or
     installation runs or the node restarts after one. The node page's search options for all of them
     (`ignore_access_policy`, `include_drivers`, `compare_microsoft_update`: true), applied where they fit
     (fleet_search_options); `limited` lists each node that is searched without a ticked option, with the reason."""
-    user = getattr(request.state, "user", None)
-    username = user.get("username", "system") if user else "system"
+    username = creator(user)
     options = fleet_search_options.wanted(data)
     jobs, skipped, limited = [], [], []
     async with get_pool().acquire() as conn, conn.transaction():
@@ -2176,8 +2174,8 @@ async def fleet_search(data: dict, request: Request):
     return {"jobs": jobs, "skipped": skipped, "limited": limited}
 
 
-@router.post("/api/v1/patches/fleet/install", dependencies=[Depends(require_user_permission("packages:deploy"))])
-async def fleet_install(data: dict, request: Request):
+@router.post("/api/v1/patches/fleet/install")
+async def fleet_install(data: dict, user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
     """Install the approved updates on each of the Windows nodes (patch_install job per node). The
     server builds each payload from what it stores: the KB IDs of the node's available updates that are
     approved (and not excluded) in the patch catalog; Defender signature updates only with
@@ -2201,8 +2199,7 @@ async def fleet_install(data: dict, request: Request):
             raise HTTPException(status_code=400, detail="reboot_schedule_time: future ISO 8601 with offset") from None
     include_definitions = data.get("include_definitions") is True
     retry = data.get("retry") is True
-    user = getattr(request.state, "user", None)
-    username = user.get("username", "system") if user else "system"
+    username = creator(user)
     jobs, skipped = [], []
     async with get_pool().acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('octofleet:fleet-updates'))")

@@ -9,7 +9,7 @@ from uuid import UUID
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from auth import require_user_permission
+from auth import CurrentUser, creator, require_user_permission
 from dependencies import get_db
 
 router = APIRouter(prefix="/api/v1/content", tags=["Content Lifecycle"])
@@ -253,8 +253,9 @@ async def list_snapshots(
     return [_snap_row(r) for r in rows]
 
 
-@router.post("/repositories/{repo_id}/snapshots", dependencies=[Depends(require_user_permission("settings:write"))], status_code=201)
-async def create_snapshot(repo_id: UUID, body: dict, db: asyncpg.Pool = Depends(get_db)):
+@router.post("/repositories/{repo_id}/snapshots", status_code=201)
+async def create_snapshot(repo_id: UUID, body: dict, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                          db: asyncpg.Pool = Depends(get_db)):
     name = body.get("name")
     if not name:
         raise HTTPException(400, "name is required")
@@ -271,7 +272,7 @@ async def create_snapshot(repo_id: UUID, body: dict, db: asyncpg.Pool = Depends(
                 INSERT INTO content_snapshots (repository_id, name, description, snapshot_type, item_count, total_size, created_by)
                 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *
             """, repo_id, name, body.get("description"), body.get("snapshotType", "manual"),
-                item_count, total_size, body.get("createdBy"))
+                item_count, total_size, creator(user))
         except asyncpg.UniqueViolationError:
             raise HTTPException(409, f"Snapshot '{name}' already exists in this repo")
         # Link items
@@ -532,8 +533,9 @@ async def _do_promote(conn, env_id: UUID, snapshot_id, actor: str):
     return row
 
 
-@router.post("/environments/{env_id}/request-promotion", dependencies=[Depends(require_user_permission("settings:write"))], status_code=201)
-async def request_promotion(env_id: UUID, body: dict, db: asyncpg.Pool = Depends(get_db)):
+@router.post("/environments/{env_id}/request-promotion", status_code=201)
+async def request_promotion(env_id: UUID, body: dict, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                            db: asyncpg.Pool = Depends(get_db)):
     snapshot_id = body.get("snapshotId") or body.get("snapshot_id")
     if not snapshot_id:
         raise HTTPException(400, "snapshotId is required")
@@ -544,7 +546,7 @@ async def request_promotion(env_id: UUID, body: dict, db: asyncpg.Pool = Depends
             raise HTTPException(404, "Environment not found")
         if not await conn.fetchval("SELECT 1 FROM content_snapshots WHERE id=$1", sid):
             raise HTTPException(404, "Snapshot not found")
-        requester = body.get("requestedBy", "api")
+        requester = creator(user)
         # Check policies
         policy_pass, policy_results = await _validate_policies(conn, env_id, sid)
         enforced_failures = [r for r in policy_results if not r["passed"] and r["enforcement"] == "enforce"]
@@ -630,15 +632,16 @@ async def get_promotion_request(req_id: UUID, db: asyncpg.Pool = Depends(get_db)
     return _promo_req_row(row)
 
 
-@router.post("/promotion-requests/{req_id}/approve", dependencies=[Depends(require_user_permission("settings:write"))])
-async def approve_promotion_request(req_id: UUID, body: dict, db: asyncpg.Pool = Depends(get_db)):
+@router.post("/promotion-requests/{req_id}/approve")
+async def approve_promotion_request(req_id: UUID, body: dict, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                                    db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         req = await conn.fetchrow("SELECT * FROM content_promotion_requests WHERE id=$1", req_id)
         if not req:
             raise HTTPException(404, "Promotion request not found")
         if req["status"] != "pending":
             raise HTTPException(409, f"Request is already {req['status']}")
-        approver = body.get("approvedBy", body.get("approved_by", "api"))
+        approver = creator(user)  # who approves: the signed-in user, never a name in the body
         approvers = json.loads(req["approvers"]) if isinstance(req["approvers"], str) else (req["approvers"] or [])
         if approver in approvers:
             raise HTTPException(409, "Already approved by this user")
@@ -687,15 +690,16 @@ async def approve_promotion_request(req_id: UUID, body: dict, db: asyncpg.Pool =
                     "approvalsCollected": len(approvers), "approvalsRequired": required}
 
 
-@router.post("/promotion-requests/{req_id}/reject", dependencies=[Depends(require_user_permission("settings:write"))])
-async def reject_promotion_request(req_id: UUID, body: dict, db: asyncpg.Pool = Depends(get_db)):
+@router.post("/promotion-requests/{req_id}/reject")
+async def reject_promotion_request(req_id: UUID, body: dict, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                                   db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         req = await conn.fetchrow("SELECT * FROM content_promotion_requests WHERE id=$1", req_id)
         if not req:
             raise HTTPException(404, "Promotion request not found")
         if req["status"] != "pending":
             raise HTTPException(409, f"Request is already {req['status']}")
-        rejector = body.get("rejectedBy", body.get("rejected_by", "api"))
+        rejector = creator(user)
         updated = await conn.fetchrow("""
             UPDATE content_promotion_requests SET
                 status='rejected', rejected_by=$2, rejected_at=now(), rejection_reason=$3
