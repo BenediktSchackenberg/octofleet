@@ -129,6 +129,26 @@ sc.exe config OctofleetNodeAgent binPath="C:\Program Files\Octofleet\OctofleetAg
 
 ---
 
+## Agent Service Stopped After the Server Was Unreachable (Windows)
+
+### Symptoms
+- Nodes stop reporting; on the node, `OctofleetNodeAgent` is *Stopped* although its start type is *Automatic*
+- System log: event 7036 *The Octofleet Agent service entered the stopped state*, with no crash event (7031/7034) before it
+- Agent log (`C:\Windows\Logs\Octofleet`): *BackgroundService failed* with a `TaskCanceledException` (*HttpClient.Timeout*), then *the IHost instance is stopping*
+
+### Cause
+Agents before this fix stopped themselves when one of their background loops failed - for example when the server did
+not answer a request within its timeout. .NET then ends the service cleanly (exit code 0), and Windows runs the
+service's recovery actions (*restart after 5 s, 10 s, 30 s*) only when a service ends without reporting that it
+stopped, so nothing restarted it.
+
+Current agents keep every loop running through a timeout and retry later. When a loop still fails, the agent ends
+with exit code 1 without reporting a stop, so the recovery actions restart it within seconds.
+
+### Solution
+Start the service again (`Start-Service OctofleetNodeAgent`) and update the agent. When many nodes stopped at once,
+start them in small batches so they do not all report to the server at the same moment.
+
 ## Clean Installation
 
 If all else fails, perform a clean install:

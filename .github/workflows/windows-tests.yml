@@ -101,6 +101,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Wake.Tests -c Release
       - name: Test AD discovery (policy, Kerberos-only bind with signing and sealing, full or delta per DC, batches, error codes from the vendors' tables)
         run: dotnet run --project tests/OctofleetAgent.AdDiscovery.Tests -c Release
+      - name: Test that a failing agent loop restarts the agent and a server timeout never ends a loop
+        run: dotnet run --project tests/OctofleetAgent.FaultGuard.Tests -c Release
       - name: Test the screen helper start (its environment in the user's session, which helper to use)
         run: dotnet run --project tests/OctofleetAgent.Screen.Tests -c Release
       - name: Test the screen session link (reads for the whole session, ends on stop, bounded stop)
