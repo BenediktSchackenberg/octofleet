@@ -2463,3 +2463,21 @@ CREATE TABLE IF NOT EXISTS node_user_inventory (
   logged_on_at TIMESTAMPTZ,
   profiles_at TIMESTAMPTZ
 );
+
+-- Agentless discovery: certificates LDAPS trusts besides the image's public CAs (kind 'ca': the internal CA the
+-- domain controllers' certificates chain to; 'server': a DC's own self-signed certificate, pinned); public
+-- certificates, no secrets. The backend also creates it at startup
+-- (agentless_discovery.ensure_schema) for databases from before.
+CREATE TABLE IF NOT EXISTS discovery_trusted_certificates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  fingerprint TEXT NOT NULL UNIQUE,
+  subject TEXT NOT NULL,
+  issuer TEXT NOT NULL,
+  not_after TIMESTAMPTZ NOT NULL,
+  pem TEXT NOT NULL,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  kind TEXT NOT NULL DEFAULT 'ca',
+  names TEXT[] NOT NULL DEFAULT '{}',
+  expiry_alerted_at TIMESTAMPTZ
+);

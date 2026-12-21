@@ -1,9 +1,10 @@
 "use client";
 import { useTabParam } from "@/hooks/useTabParam";
 import { apiClient } from "@/lib/api-client";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { AlertTriangle, Plus, Edit, Trash2, Shield, Link2, Monitor, Users } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { SearchSelect, type SearchOption } from "@/components/search-select";
+import { SearchSelect, groupOptions, type SearchOption } from "@/components/search-select";
 import { formatLocalDate } from "@/lib/format";
 
 interface Profile {
@@ -40,7 +41,7 @@ interface Assignment {
 interface Node { id: string; hostname: string; node_id?: string; }
 interface PickedNode { id: string; node_id: string; hostname: string | null; os_name: string | null }
 interface PickAnswer { nodes: PickedNode[]; total: number; matched: number }
-interface Group { id: string; name: string; }
+interface Group { id: string; name: string; parent_id: string | null; color?: string | null }
 
 function parseSensors(s: unknown): Record<string, boolean> {
   if (!s) return {};
@@ -74,6 +75,7 @@ export default function MonitoringProfilesPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups), [groups]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [editProfile, setEditProfile] = useState<Profile | null>(null);
@@ -84,6 +86,7 @@ export default function MonitoringProfilesPage() {
   const [form, setForm] = useState({ name: "", description: "", sensors: {} as Record<string, boolean>, include_paths: "", exclude_paths: "", performance_seconds: "" });
   const { token } = useAuth();
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [fleetDefaults, setFleetDefaults] = useState<Record<string, boolean> | null>(null);
   const [fleetPerf, setFleetPerf] = useState<number | null>(null);
   const [fleetPerfInput, setFleetPerfInput] = useState("");
@@ -173,8 +176,9 @@ export default function MonitoringProfilesPage() {
     fetchAll();
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm(t("monitoringProfiles.confirmDelete"))) return;
+  async function handleDelete(id: string, name: string) {
+    if (!(await confirm({ title: t("monitoringProfiles.confirmDelete", { name }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "profile-delete-confirm" }))) return;
     await apiClient.delete(`/monitoring/profiles/${id}`);
     fetchAll();
   }
@@ -194,8 +198,9 @@ export default function MonitoringProfilesPage() {
     fetchAll();
   }
 
-  async function handleUnassign(id: string) {
-    if (!confirm(t("monitoringProfiles.confirmUnassign"))) return;
+  async function handleUnassign(id: string, profile: string, target: string) {
+    if (!(await confirm({ title: t("monitoringProfiles.confirmUnassign", { profile, target }), confirmLabel: t("common.remove"),
+      tone: "danger", testId: "profile-unassign-confirm" }))) return;
     await apiClient.delete(`/monitoring/assignments/${id}`);
     fetchAll();
   }
@@ -235,6 +240,7 @@ export default function MonitoringProfilesPage() {
 
   return (
     <div className="p-6 space-y-8">
+      {dialog}
       <PageHeader title={t("monitoringProfiles.title")} description={t("monitoringProfiles.description")}
         actions={<Button size="sm" variant="outline" onClick={openCreate}><Plus aria-hidden="true" />{t("monitoringProfiles.newProfile")}</Button>} />
 
@@ -350,11 +356,9 @@ export default function MonitoringProfilesPage() {
                 <SearchSelect options={nodeHits.options} value={assignTarget || null} onChange={(id) => setAssignTarget(id ?? "")}
                   onQuery={searchNodes} more={nodeHits.more} label={t("monitoringProfiles.target.node")} placeholder={t("monitoringProfiles.chooseNode")} />
               ) : (
-                <label className="grid gap-1">{t("monitoringProfiles.target.group")}
-                  <select value={assignTarget} onChange={e => setAssignTarget(e.target.value)} required className={FIELD}>
-                    <option value="">{t("monitoringProfiles.chooseGroup")}</option>
-                    {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-                  </select></label>
+                <SearchSelect options={groupChoices} value={assignTarget || null} onChange={(id) => setAssignTarget(id ?? "")}
+                  label={t("monitoringProfiles.target.group")} placeholder={t("searchSelect.placeholderGroup")}
+                  emptyText={loading ? t("common.loading") : undefined} />
               )}
               {assignTarget && profileAssignments(showAssign.id).some(a => a.target_id === assignTarget) && (
                 <p className="flex items-center gap-2 text-amber-600 dark:text-amber-500"><AlertTriangle className="h-4 w-4" aria-hidden="true" />{t("monitoringProfiles.alreadyAssigned")}</p>
@@ -415,7 +419,7 @@ export default function MonitoringProfilesPage() {
                             <Link2 aria-hidden="true" />{t("monitoringProfiles.assign")}
                           </Button>
                           <Button size="sm" variant="ghost" onClick={() => openEdit(p)} aria-label={t("monitoringProfiles.editNamed", { name: p.name })}><Edit aria-hidden="true" /></Button>
-                          <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleDelete(p.id)} aria-label={t("monitoringProfiles.deleteNamed", { name: p.name })}><Trash2 aria-hidden="true" /></Button>
+                          <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleDelete(p.id, p.name)} aria-label={t("monitoringProfiles.deleteNamed", { name: p.name })}><Trash2 aria-hidden="true" /></Button>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -454,7 +458,7 @@ export default function MonitoringProfilesPage() {
                     : <span className="text-muted-foreground">{a.status}</span>}</TableCell>
                   <TableCell>{formatLocalDate(a.created_at)}</TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleUnassign(a.id)}
+                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => handleUnassign(a.id, a.profile_name || a.profile_id.slice(0, 8), getTargetName(a.target_type, a.target_id))}
                       aria-label={t("monitoringProfiles.unassignNamed", { name: getTargetName(a.target_type, a.target_id) })}><Trash2 aria-hidden="true" /></Button>
                   </TableCell>
                 </TableRow>

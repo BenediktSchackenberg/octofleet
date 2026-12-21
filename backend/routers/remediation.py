@@ -455,7 +455,7 @@ async def get_pending_remediation_jobs(node_id: str):
                         result.append(_handout(job, node_id))
             return {"jobs": result, "count": len(result)}
 
-        window_open = (await is_in_maintenance_window(get_pool(), node_uuid)) if any(
+        window_open = (await is_in_maintenance_window(get_pool(), node_uuid, conn=conn)) if any(
             job['maintenance_window_only'] for job in jobs) else False
         result = []
         for job in jobs:

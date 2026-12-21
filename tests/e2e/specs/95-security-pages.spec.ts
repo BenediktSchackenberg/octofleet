@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, answerConfirm } from './helpers';
 
 async function english(page: import('@playwright/test').Page, path: string) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -39,8 +39,8 @@ test('behavior rules: create, list in the table, bad JSON stays in the form, del
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row).toContainText('High');
   await expect(row).toContainText('Threshold');
-  page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: `Delete ${name}` }).click();
+  await answerConfirm(page, 'security-rule-delete-confirm', true, `Delete the rule "${name}"?`);
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 
   const rules = await (await request.get(`${API_URL}/api/v1/security/rules`, { headers: await getAuthHeaders() })).json();

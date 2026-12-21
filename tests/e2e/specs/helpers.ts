@@ -1,4 +1,4 @@
-import { Page, test, type APIRequestContext, type APIResponse, type Route } from '@playwright/test';
+import { Page, expect, test, type APIRequestContext, type APIResponse, type Locator, type Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -47,14 +47,17 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
 /**
  * The real answer of a routed request and its JSON, for a route that changes it; null when the page
  * dropped the request meanwhile (a reload or a newer request of the same view cancelled it): Playwright
- * then disposes the answer ("Response has been disposed") and there is nothing left to fulfil.
+ * then disposes the answer ("Response has been disposed") and there is nothing left to fulfil. Also null
+ * when the test ended while the fetch was running: the runner closes the context with the reason
+ * "Test ended." and the fetch fails with that message ("route.fetch: Test ended."), after the test's own
+ * checks have passed. A timeout closes it with another reason and still fails the test.
  */
 export async function fetchRouted(route: Route): Promise<{ response: APIResponse; json: any } | null> {
   try {
     const response = await route.fetch();
     return { response, json: await response.json() };
   } catch (error) {
-    if (/has been disposed|has been closed/.test(String(error))) return null;
+    if (/has been disposed|has been closed|: Test ended\.$/m.test(String(error))) return null;
     throw error;
   }
 }
@@ -143,4 +146,39 @@ export async function allowInstallsOutsideRuns(request: APIRequestContext, heade
   const res = await request.put(`${API_URL}/api/v1/clusters/${clusterId}/runs-only`, { headers,
     data: { on: false, reason: 'E2E: this spec is about the maintenance windows' } });
   if (!res.ok()) throw new Error(`runs-only off: ${res.status()} ${await res.text()}`);
+}
+
+/** Fails the test on any native browser popup (window.confirm / alert / prompt): the app uses its own dialogs */
+export function noNativeDialogs(page: Page) {
+  page.on('dialog', (dialog) => {
+    void dialog.dismiss();
+    throw new Error(`native ${dialog.type()}() shown: ${dialog.message()}`);
+  });
+}
+
+/** Click an app dialog's button by mouse (no force), after checking that it is what the mouse would hit: no overlay -
+ * of its own dialog or of one opened before - lies on top of it, and the dialog lies inside its own overlay */
+export async function clickOnTop(page: Page, button: Locator) {
+  await expect(button).toBeVisible();
+  await button.click({ trial: true }); // visible, stable (the zoom-in is over), receives the pointer
+  const box = await button.boundingBox();
+  if (!box) throw new Error('the button has no box');
+  const id = await button.getAttribute('data-testid');
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('data-testid'),
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  expect(hit).toBe(id);
+  expect(await button.evaluate((b) => b.closest('[role="dialog"]')?.parentElement?.matches('.fixed.inset-0[data-state="open"]'))).toBe(true);
+  await button.click();
+}
+
+/** Answer the app's confirm dialog (components/ui/confirm-dialog.tsx) by mouse: its title must contain `title`; the
+ * dialog is gone afterwards. Returns the dialog's text (title and body). */
+export async function answerConfirm(page: Page, testId: string, confirm: boolean, title?: string | RegExp) {
+  const dialog = page.getByTestId(testId);
+  await expect(dialog).toBeVisible();
+  if (title) await expect(dialog.getByRole('heading')).toContainText(title);
+  const text = await dialog.innerText();
+  await clickOnTop(page, dialog.getByTestId(`${testId}-${confirm ? 'confirm' : 'cancel'}`));
+  await expect(dialog).toHaveCount(0);
+  return text;
 }

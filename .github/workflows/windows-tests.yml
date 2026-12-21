@@ -65,6 +65,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Patch.Tests -c Release
       - name: Test the update search policies (drivers excluded by policy, online access blocked, WSUS only)
         run: dotnet run --project tests/OctofleetAgent.SearchPolicy.Tests -c Release
+      - name: Test the neighbor filter (container and virtual bridges skipped by the server's patterns)
+        run: dotnet run --project tests/OctofleetAgent.Neighbors.Tests -c Release
       - name: Test the connection handling (transient errors, rate-limited warnings, backoff) and the security event batch uploads
         run: dotnet run --project tests/OctofleetAgent.Http.Tests -c Release
       - name: Test the spread of the scheduled inventory push
@@ -101,6 +103,10 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.SecureBoot.Tests -c Release
       - name: Test the agent wake (long-poll pacing and answers)
         run: dotnet run --project tests/OctofleetAgent.Wake.Tests -c Release
+      - name: Test AD discovery (policy, Kerberos-only bind with signing and sealing, full or delta per DC, batches, error codes from the vendors' tables)
+        run: dotnet run --project tests/OctofleetAgent.AdDiscovery.Tests -c Release
+      - name: Test that a failing agent loop restarts the agent and a server timeout never ends a loop
+        run: dotnet run --project tests/OctofleetAgent.FaultGuard.Tests -c Release
       - name: Test the screen helper start (its environment in the user's session, which helper to use)
         run: dotnet run --project tests/OctofleetAgent.Screen.Tests -c Release
       - name: Test the screen session link (reads for the whole session, ends on stop, bounded stop)

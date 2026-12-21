@@ -13,6 +13,15 @@ def issue() -> tuple[str, str]:
     return raw, digest(raw)
 
 
+def commands(base_url: str, token: str) -> dict:
+    """The install one-liners with a token: Windows (elevated PowerShell) and Linux (sudo)"""
+    return {"token": token, "serverUrl": base_url,
+            "installCommand": f"$env:OCTOFLEET_ENROLL_TOKEN='{token}'; $env:OCTOFLEET_SERVER_URL='{base_url}'; irm '{base_url}/api/v1/onboarding/install-script' | iex",
+            "linuxCommand": (f"curl -fsSL '{base_url}/api/v1/agent/releases/linux/install.sh' -o ~/octofleet-install.sh"
+                             f" && sudo bash ~/octofleet-install.sh --api-url '{base_url}' --enroll-token '{token}'"
+                             " && rm -f ~/octofleet-install.sh")}
+
+
 def digest(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 

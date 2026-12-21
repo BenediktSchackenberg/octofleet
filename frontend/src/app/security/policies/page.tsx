@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { Plus, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ const EMPTY = { name: "", description: "", severity: "medium", definition: "{}",
 
 export default function PoliciesPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [policies, setPolicies] = useState<Policy[] | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY);
@@ -50,7 +52,8 @@ export default function PoliciesPage() {
   }
 
   async function deletePolicy(p: Policy) {
-    if (!confirm(t("policiesPage.confirmDelete", { name: p.name }))) return;
+    if (!(await confirm({ title: t("policiesPage.confirmDelete", { name: p.name }), confirmLabel: t("common.delete"), tone: "danger",
+      testId: "security-policy-delete-confirm" }))) return;
     await apiClient.delete(`/security/policies/${p.id}`, { showErrorToast: false });
     fetchPolicies();
   }
@@ -59,6 +62,7 @@ export default function PoliciesPage() {
 
   return (
     <div className="p-6 space-y-10">
+      {dialog}
       <PageHeader
         title={t("policiesPage.title")}
         description={t("policiesPage.description")}

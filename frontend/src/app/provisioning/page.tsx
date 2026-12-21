@@ -8,6 +8,7 @@ import Link from "next/link";
 import { formatDateTime } from "@/lib/format";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -245,6 +246,7 @@ function NewJobDialog({ isOpen, onClose, onCreated, images, templates, t }: {
 
 export default function ProvisioningPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canRevealBootUrl = hasPermission("nodes:write"); // also creates jobs (POST /provisioning/tasks)
   const [showNewJob, setShowNewJob] = useState(false);
@@ -283,7 +285,8 @@ export default function ProvisioningPage() {
   }, []);
 
   const handleDeleteTask = async (task: ProvisioningTask) => {
-    if (!confirm(t("provisioningPage.confirmDelete", { name: task.hostname || task.mac_address }))) return;
+    if (!(await confirm({ title: t("provisioningPage.confirmDelete", { name: task.hostname || task.mac_address }),
+      confirmLabel: t("common.delete"), tone: "danger", testId: "provisioning-task-delete-confirm" }))) return;
     // the path was /api/v1 twice (the client adds it), so deleting always failed
     const res = await apiClient.request(`/provisioning/tasks/${task.id}`, { method: "DELETE", showErrorToast: false });
     if (!res.ok) setError(res.error || t("provisioningPage.deleteError"));
@@ -308,6 +311,7 @@ export default function ProvisioningPage() {
 
   return (
     <div className="p-6 space-y-8">
+      {dialog}
       <PageHeader
         title={t("provisioningPage.title")}
         description={t("provisioningPage.description")}

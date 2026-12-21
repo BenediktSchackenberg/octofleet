@@ -125,3 +125,16 @@ test('Windows keeps its Performance Logs tab and bookmark', async ({ page }) => 
   await expect(page.getByRole('button', { name: /^Logs \(/ })).toHaveClass(/border-primary/);
   await expect(page).toHaveURL(/perf=logs/);
 });
+
+test('node page: a node that holds a cluster address says so, the cluster name linked by its row UUID', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered/cluster-addresses'), (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('node') ?? '');
+    return json(route, { addresses: [{ ip: '10.0.0.25', id: '00000000-0000-0000-0000-0000000000c1', name: 'CLU-01' }] });
+  });
+  await page.goto(`/nodes/${node.id}`);
+  const line = page.getByTestId('node-cluster-addresses');
+  await expect(line).toHaveText('Also holds the failover cluster address 10.0.0.25 (CLU-01)');
+  await expect(line.getByRole('link')).toHaveAttribute('href', '/discovered?row=00000000-0000-0000-0000-0000000000c1');
+  expect(asked).toContain(node.id);
+});

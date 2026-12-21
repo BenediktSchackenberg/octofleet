@@ -31,6 +31,8 @@ Borrowed, on purpose:
 | `INLINE_ICON`, `ColorDot` (`ui/inline-icon.tsx`) | An icon in running text; a coloured dot for a state (connected, link up). Inside a `Button` or `Badge` the icon goes in without a class. |
 | `OsIcon` (`ui/os-icon.tsx`) | The OS mark: the Windows logo in the text colour, the Linux penguin. |
 | `FormField` (`ui/form-field.tsx`) | A form field: the label above it, the field as wide as its value (a port short, a URL long), help as one muted line below; the main action as the primary button, *Cancel* as outline. Example: the SQL Server profile and assignment forms (`/deployments/mssql`). |
+| `CopyButton`, `useCopy` (`ui/copy-button.tsx`) | Every *Copy*. It says *Copied* for a moment; when the browser refuses, it says "Copy failed - select the text and press Ctrl+C" and selects the text in its box. It copies with `copyText` (`lib/clipboard.ts`): Octofleet is often opened over plain HTTP, where `navigator.clipboard` does not exist, so `copyText` falls back to `execCommand("copy")`. `npm run check:clipboard` (in the lint workflow) fails on `navigator.clipboard` anywhere else. |
+| `SearchSelect` + `groupOptions` (`search-select.tsx`) | Every choice of a group (and of a node or tag in long lists): type to narrow, the group's path as label (*Office › Field staff*), never a plain `<select>` - a fleet has hundreds of groups. An optional group says what empty means in its placeholder (*No group - or search groups*). A node is chosen the same way with `useNodePick()` (`hooks/useNodePick.ts`): the server searches hostname and node ID (`/nodes/pick`, 20 at a time) - never `/nodes`, the whole fleet. `npm run check:group-pickers` fails on a dropdown that lists groups or nodes. |
 
 Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
 
@@ -67,7 +69,7 @@ A tab whose parts are long or rarely needed gets the same row of `line` tabs as 
 - **Title and one line** saying what the list shows; the one main action (*New job*) on the right.
 - **States as tabs with their counts** (`line` variant), instead of count tiles: the count is in the tab, the tab is the filter. *Failed* is red when there is one.
 - **One filter row** below: search, type, time range – kept in the URL.
-- **Search fields** are the shared `SearchInput` (`components/ui/search-input.tsx`; `ListSearch` above paged lists uses it): a magnifier on the left and, once something is typed, an **x** on the right that empties the field (Escape does the same) - the browser's own x of `type="search"` is hidden, it is barely visible in dark mode and missing in Firefox. Emptying it shows the whole list again and removes the query from the URL where the list keeps it there. A search the server runs is not filtered again in the browser.
+- **Search fields** are the shared `SearchInput` (`components/ui/search-input.tsx`; `ListSearch` above paged lists uses it): a magnifier on the left and, once something is typed, an **x** on the right that empties the field (Escape does the same) - the browser's own x of `type="search"` is hidden, it is barely visible in dark mode and missing in Firefox. Emptying it shows the whole list again and removes the query from the URL where the list keeps it there. A search the server runs is not filtered again in the browser. A text field kept in the URL (a search, a name filter) uses `useUrlText` (`hooks/useUrlText.ts`): the field keeps its own text and the URL follows 300 ms after the last key (at once on blur or Enter); never bind the field to the value read back from the URL - `router.replace` lands later and the keys typed meanwhile are lost. A URL change from outside (Back, a link) shows in the field when it does not have the focus.
 - **The shared table.** The state as coloured text with its icon (`JobStateText`), a type in words with the raw value only as a fallback, the target with its kind's icon. A row opens the object's page; no side panel that repeats it.
 - **A row that opens in place** (a job's runs) loads what only the opened row shows when it is opened - a run's *History* (time, level, message; error red, warning amber, the rest muted) - never for every row of the page, and again when the row's state changes. Server texts that are not translated yet (the history's messages) are shown as they come.
 - **Filtered by one object** (a node), the title says so (*Jobs on srv-01*) and the columns show that object's own state and result.
@@ -117,9 +119,28 @@ Octofleet has a light and a dark theme (*Light*, *Dark*, *System* in the header)
 
 The tokens are oklch colours: use them as `var(--x)`, never inside `hsl()`. `globals.css` still carries a fallback for pages written for the dark theme only (the zinc scale turned around in light mode); a restyled page does not rely on it.
 
-## Popups (job results)
+## Disabled buttons
+
+A disabled button looks disabled: grey (`bg-muted`, `text-muted-foreground`), no accent colour, no hover, cursor
+*not-allowed* - the shared `Button` does it in every variant. A paler primary (`disabled:opacity-50` on a blue or
+green button) still reads as "click me" and is not used; a hand-written `<button>` with an accent background takes
+`disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`. When the
+reason is not obvious from the form, say it next to the button (e.g. "The fingerprint does not match").
+
+## Toasts (job results)
 
 A popup (toast) can outlive the page it was started on, so the result of a node job names its node: the title starts with the node's name (*srv-01: 3 updates installed*), and the popup links to the node's page on the matching tab (by UUID) and to the job, where the full result stays. Use `jobToast` (`lib/job-toast.tsx`). A result stays 20 s; a warning or an error stays until it is closed. Short confirmations of the page's own actions (*Saved*) keep the default of 4 s and need no links.
+
+## Confirmations and messages
+
+Never a native browser popup (`window.confirm`, `alert`, `prompt`): it says "host:3000 says ...", cannot be styled or themed, has no red button for a destructive action and blocks the page. ESLint refuses them (`no-alert`, `no-restricted-globals`; `npm run lint:popups` runs in CI on the whole frontend).
+
+- **A question before an action** is the app's confirm dialog: `const { confirm, dialog } = useConfirm()` (`components/ui/confirm-dialog.tsx`), `{dialog}` rendered once in the page, `if (!(await confirm({ ... }))) return;`.
+  - The **title** names the action and its object: *Delete the maintenance window "Patch Tuesday"?*, *Reject the agent srv-01 (192.0.2.10)?* - never *Are you sure?* or *Delete this item?*. What follows from it (data deleted with the next run, runs the agent already has) is one or two sentences in the body.
+  - The confirm button says the action (*Delete*, *Revoke*, *Activate retention*), not *OK*; an action that deletes or cannot be undone has `tone: "danger"` (red).
+  - *Cancel* has the focus when it opens: Enter right after the click, Escape, the close button and a click outside all cancel. The action runs only after the confirm button.
+- **A result or an error** of the page's own action is a toast (`toast.success`, `toast.error` from `sonner`), with the server's reason as its description when there is one (`apiClient.request` / `richPost` return it in `error`).
+- **A question that needs a text** (a reason to block an update, a fingerprint typed to approve) is the same dialog with a field: `const reason = await prompt({ title, label, maxLength })` - required, as long as the server accepts, the confirm button off until the text is valid; `null` when cancelled.
 
 ## A job that is still running
 

@@ -57,7 +57,7 @@ export default function SoftwareMeteringPage() {
     saveCatalog, deleteCatalog, autoDiscover,
     saveLicense, deleteLicense,
     saveRule, testRule, deleteRule,
-    exportTrueUpCsv,
+    exportTrueUpCsv, confirmDialog,
   } = m;
 
   const licenseType = (v: string) => LICENSE_TYPES.some((x) => x.value === v) ? t(`metering.licenseTypes.${v}`) : v;
@@ -70,6 +70,7 @@ export default function SoftwareMeteringPage() {
 
   return (
     <div className="p-6 space-y-8">
+      {confirmDialog}
       <PageHeader title={t("metering.title")} description={t("metering.description")} />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -211,7 +212,7 @@ export default function SoftwareMeteringPage() {
                     <TableCell><ComplianceText status={catCompliance(c)} t={t} /></TableCell>
                     <TableCell className="text-right">
                       <Button size="sm" variant="ghost" aria-label={t("metering.editNamed", { name: catName(c) })} onClick={() => { setEditingCatalog(c); setCatalogForm({ canonical_name: catName(c), publisher: c.publisher || "", category: c.category, notes: c.notes || "" }); setShowCatalogForm(true); }}><Edit aria-hidden="true" /></Button>
-                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: catName(c) })} onClick={() => deleteCatalog(c.id)}><Trash2 aria-hidden="true" /></Button>
+                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: catName(c) })} onClick={() => deleteCatalog(c.id, catName(c))}><Trash2 aria-hidden="true" /></Button>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -271,7 +272,7 @@ export default function SoftwareMeteringPage() {
                     <TableCell className="text-muted-foreground">{l.vendor || "-"}</TableCell>
                     <TableCell className="text-muted-foreground">{l.expires_at ? formatLocalDate(l.expires_at) : "-"}</TableCell>
                     <TableCell className="text-right">
-                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: l.catalog_name || String(l.catalog_id) })} onClick={() => deleteLicense(l.id)}><Trash2 aria-hidden="true" /></Button>
+                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: l.catalog_name || String(l.catalog_id) })} onClick={() => deleteLicense(l.id, l.catalog_name || String(l.catalog_id))}><Trash2 aria-hidden="true" /></Button>
                     </TableCell>
                   </TableRow>
                 ))}

@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // dev server only: extra host names the pages may be opened under (the UI regressions open one over plain
+  // HTTP under a LAN name, where the browser has no navigator.clipboard)
+  ...(process.env.OCTOFLEET_DEV_ORIGINS ? { allowedDevOrigins: process.env.OCTOFLEET_DEV_ORIGINS.split(",") } : {}),
   typescript: {
     ignoreBuildErrors: false,
   },

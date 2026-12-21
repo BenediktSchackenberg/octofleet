@@ -37,7 +37,8 @@ export default function SettingsPage() {
       { href: "/users", icon: Users, title: t("settingsPage.links.users"), text: t("settingsPage.links.usersText") },
     ] },
     { title: t("settingsPage.groups.deployment"), links: [
-      { href: "/settings/discovery", icon: Network, title: t("discovery.settingsTitle"), text: t("discovery.settingsDescription") },
+      // discovery has its own permissions: the card only for those who may read it
+      ...(hasPermission("discovery:read") ? [{ href: "/settings/discovery", icon: Network, title: t("discovery.settingsTitle"), text: t("discovery.settingsDescription") }] : []),
       { href: "/settings/failover-clusters", icon: Network, title: t("settingsPage.links.failoverClusters"), text: t("settingsPage.links.failoverClustersText") },
       { href: "/settings/maintenance-windows", icon: Clock, title: t("settingsPage.links.maintenance"), text: t("settingsPage.links.maintenanceText") },
       { href: "/settings/provisioning", icon: Rocket, title: t("settingsPage.links.provisioning"), text: t("settingsPage.links.provisioningText") },

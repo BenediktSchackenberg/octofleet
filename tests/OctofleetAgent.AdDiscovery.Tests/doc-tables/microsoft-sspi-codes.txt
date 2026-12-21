@@ -1,0 +1,12 @@
+# Microsoft, "COM Error Codes (Security and Setup)", the SEC_E codes a failed Kerberos bind can name.
+# https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-4
+SEC_E_UNSUPPORTED_FUNCTION 0x80090302 The function requested is not supported
+SEC_E_TARGET_UNKNOWN 0x80090303 The specified target is unknown or unreachable
+SEC_E_INTERNAL_ERROR 0x80090304 The Local Security Authority cannot be contacted
+SEC_E_LOGON_DENIED 0x8009030C The logon attempt failed
+SEC_E_NO_CREDENTIALS 0x8009030E No credentials are available in the security package
+SEC_E_NO_AUTHENTICATING_AUTHORITY 0x80090311 No authority could be contacted for authentication.
+SEC_E_WRONG_PRINCIPAL 0x80090322 The target principal name is incorrect.
+SEC_E_TIME_SKEW 0x80090324 The clocks on the client and server machines are skewed.
+SEC_E_KDC_UNKNOWN_ETYPE 0x80090342 The encryption type requested is not supported by the KDC.
+SEC_E_DOWNGRADE_DETECTED 0x80090350 The system cannot contact a domain controller to service the authentication request. Please try again later.

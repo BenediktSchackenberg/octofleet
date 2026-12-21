@@ -1,7 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,9 +11,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
+import { SearchSelect, groupOptions } from "@/components/search-select";
 import { useTabParam } from "@/hooks/useTabParam";
 import { ArrowLeft, Database, Server, Play, Loader2, RefreshCw, Plus, Link2, Trash2, Layers } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 
 
@@ -43,6 +46,8 @@ interface MssqlConfig {
 interface Group {
   id: string;
   name: string;
+  parent_id: string | null;
+  color?: string | null;
   member_count: number;
 }
 
@@ -93,12 +98,14 @@ const TABS = ["assignments", "configs"] as const;
 
 export default function MssqlAssignmentsPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("settings:write");
   const statusLabel = (status: string) => (status in statusColors ? t(`mssqlDeployments.status.${status}`) : status);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [configs, setConfigs] = useState<MssqlConfig[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
+  const groupChoices = useMemo(() => groupOptions(groups, (g) => t("mssqlDeployments.servers", { count: g.member_count ?? 0 })), [groups, t]);
   const [editions, setEditions] = useState<Edition[]>([]);
   const [loading, setLoading] = useState(true);
   const [reconciling, setReconciling] = useState<string | null>(null);
@@ -171,7 +178,7 @@ export default function MssqlAssignmentsPage() {
 
   const handleCreateAssignment = async () => {
     if (!newAssignment.configId || !newAssignment.groupId || !newAssignment.saPassword) {
-      alert(t("mssqlDeployments.fillAllFields"));
+      toast.error(t("mssqlDeployments.fillAllFields"));
       return;
     }
 
@@ -192,7 +199,7 @@ export default function MssqlAssignmentsPage() {
       const data = await apiClient.post<{ nodesProcessed: number }>(`/mssql/assignments/${assignmentId}/reconcile`, {}, { showErrorToast: false });
       
       if (data) {
-        alert(t("mssqlDeployments.jobsCreated", { count: data.nodesProcessed }));
+        toast.success(t("mssqlDeployments.jobsCreated", { count: data.nodesProcessed }));
         fetchData();
         if (selectedAssignment?.id === assignmentId) {
           loadAssignmentDetail(assignmentId);
@@ -203,8 +210,9 @@ export default function MssqlAssignmentsPage() {
     }
   };
 
-  const handleDeleteAssignment = async (assignmentId: string) => {
-    if (!confirm(t("mssqlDeployments.deleteConfirm"))) return;
+  const handleDeleteAssignment = async (assignmentId: string, config: string, group: string) => {
+    if (!(await confirm({ title: t("mssqlDeployments.deleteConfirm", { config, group }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "mssql-assignment-delete-confirm" }))) return;
     
     await apiClient.delete(`/mssql/assignments/${assignmentId}`, { showErrorToast: false });
     
@@ -233,6 +241,7 @@ export default function MssqlAssignmentsPage() {
 
   return (
     <div className="p-6">
+      {dialog}
       <div className="max-w-7xl">
         <div className="mb-2">{backLink}</div>
         <PageHeader
@@ -284,16 +293,10 @@ export default function MssqlAssignmentsPage() {
                     </Select>
                   </FormField>
                   <FormField label={t("mssqlDeployments.group")} help={t("mssqlDeployments.help.group")} className="w-72">
-                    <Select value={newAssignment.groupId} onValueChange={v => setNewAssignment({...newAssignment, groupId: v})}>
-                      <SelectTrigger className="w-full" aria-label={t("mssqlDeployments.group")}><SelectValue placeholder={t("mssqlDeployments.selectGroup")} /></SelectTrigger>
-                      <SelectContent>
-                        {groups.map(g => (
-                          <SelectItem key={g.id} value={g.id}>
-                            {g.name} ({t("mssqlDeployments.servers", { count: g.member_count })})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <SearchSelect options={groupChoices} value={newAssignment.groupId || null}
+                      onChange={id => setNewAssignment({...newAssignment, groupId: id ?? ""})}
+                      label={t("mssqlDeployments.group")} placeholder={t("searchSelect.placeholderGroup")}
+                      emptyText={loading ? t("common.loading") : undefined} />
                   </FormField>
                   <FormField label={t("mssqlDeployments.saPassword")} htmlFor="mssql-sa-password" help={t("mssqlDeployments.help.saPassword")} className="w-64">
                     <Input
@@ -355,7 +358,7 @@ export default function MssqlAssignmentsPage() {
                     {t("mssqlDeployments.reconcile")}
                   </Button>
                   <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
-                    onClick={() => handleDeleteAssignment(selectedAssignment.id)}
+                    onClick={() => handleDeleteAssignment(selectedAssignment.id, selectedAssignment.configName, selectedAssignment.groupName)}
                   >
                     <Trash2 aria-hidden="true" />{t("common.delete")}
                   </Button>

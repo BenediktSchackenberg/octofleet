@@ -7,6 +7,10 @@ import Link from 'next/link';
 import { ArrowLeft } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { SearchSelect } from "@/components/search-select";
+import { useNodePick } from "@/hooks/useNodePick";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { toast } from "sonner";
 
 interface Service {
   id: string;
@@ -26,13 +30,6 @@ interface Service {
     health_status: string;
     os_name: string;
   }[];
-}
-
-interface Node {
-  id: string;
-  hostname: string;
-  os_name: string;
-  is_online: boolean;
 }
 
 interface LogEntry {
@@ -72,13 +69,13 @@ const healthLabel = (t: Translate, health: string) => (health in healthColors ? 
 
 export default function ServiceDetailPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const params = useParams();
   const router = useRouter();
   const serviceId = params.serviceId as string;
   
   const [service, setService] = useState<Service | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [allNodes, setAllNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
   const [reconciling, setReconciling] = useState(false);
@@ -86,7 +83,6 @@ export default function ServiceDetailPage() {
   useEffect(() => {
     fetchService();
     fetchLogs();
-    fetchNodes();
   }, [serviceId]);
 
   const fetchService = async () => {
@@ -113,62 +109,47 @@ export default function ServiceDetailPage() {
     }
   };
 
-  const fetchNodes = async () => {
-    try {
-      const data = await apiClient.get<{ nodes: any[] }>(`/nodes`, { showErrorToast: false });
-      if (data) {
-        setAllNodes(data.nodes || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch nodes:', error);
-    }
-  };
-
-  const handleRemoveNode = async (nodeId: string) => {
-    if (!confirm(t('serviceDetail.confirmRemoveNode'))) return;
+  const handleRemoveNode = async (nodeId: string, node: string) => {
+    if (!(await confirm({ title: t('serviceDetail.confirmRemoveNode', { node, name: service?.name ?? '' }),
+      confirmLabel: t('serviceDetail.remove'), tone: 'danger', testId: 'service-node-remove-confirm' }))) return;
     
-    try {
-      const res = await apiClient.delete(`/services/${serviceId}/nodes/${nodeId}`, { showErrorToast: false });
-      if (res) {
-        fetchService();
-        fetchLogs();
-      }
-    } catch (error) {
-      alert(t('serviceDetail.removeNodeFailed'));
+    const res = await apiClient.request(`/services/${serviceId}/nodes/${nodeId}`, { method: 'DELETE', showErrorToast: false });
+    if (res.ok) {
+      fetchService();
+      fetchLogs();
+    } else {
+      toast.error(t('serviceDetail.removeNodeFailed'), { description: res.error ?? undefined });
     }
   };
 
   const handleDeleteService = async () => {
-    if (!confirm(t('serviceDetail.confirmDelete'))) return;
+    if (!(await confirm({ title: t('serviceDetail.confirmDelete', { name: service?.name ?? '' }), body: t('serviceDetail.confirmDeleteBody'),
+      confirmLabel: t('common.delete'), tone: 'danger', testId: 'service-delete-confirm' }))) return;
     
-    try {
-      const res = await apiClient.delete(`/services/${serviceId}`, { showErrorToast: false });
-      if (res) {
-        router.push('/services');
-      }
-    } catch (error) {
-      alert(t('serviceDetail.deleteFailed'));
+    const res = await apiClient.request(`/services/${serviceId}`, { method: 'DELETE', showErrorToast: false });
+    if (res.ok) {
+      router.push('/services');
+    } else {
+      toast.error(t('serviceDetail.deleteFailed'), { description: res.error ?? undefined });
     }
   };
 
   const handleReconcile = async () => {
     if (service?.nodes.length === 0) {
-      alert(t('serviceDetail.noNodesToReconcile'));
+      toast.error(t('serviceDetail.noNodesToReconcile'));
       return;
     }
     
     setReconciling(true);
     try {
-      const data = await apiClient.post<{ jobsCreated: number }>(`/services/${serviceId}/reconcile`, {}, { showErrorToast: false });
+      const res = await apiClient.richPost<{ jobsCreated: number }>(`/services/${serviceId}/reconcile`, {}, { showErrorToast: false });
       
-      if (data) {
-        alert(t('serviceDetail.reconcileStarted', { count: data.jobsCreated }));
+      if (res.data) {
+        toast.success(t('serviceDetail.reconcileStarted', { count: res.data.jobsCreated }));
         fetchLogs();
       } else {
-        alert(t('serviceDetail.reconcileFailed'));
+        toast.error(t('serviceDetail.reconcileFailed'), { description: res.error ?? undefined });
       }
-    } catch (error) {
-      alert(t('serviceDetail.reconcileFailed'));
     } finally {
       setReconciling(false);
     }
@@ -191,12 +172,12 @@ export default function ServiceDetailPage() {
     );
   }
 
-  // Get nodes not yet assigned
+  // the nodes already in the service are not offered again
   const assignedNodeIds = service.nodes.map(n => n.node_id);
-  const availableNodes = allNodes.filter(n => !assignedNodeIds.includes(n.id));
 
   return (
     <div className="p-6">
+      {dialog}
       {/* Breadcrumb */}
       <nav className="text-sm text-muted-foreground mb-4">
         <Link href="/services" className="hover:text-blue-400">{t("nav.services")}</Link>
@@ -218,7 +199,7 @@ export default function ServiceDetailPage() {
           <button
             onClick={handleReconcile}
             disabled={reconciling || service.nodes.length === 0}
-            className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+            className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted disabled:cursor-not-allowed flex items-center"
           >
             {reconciling ? (
               <>
@@ -313,7 +294,7 @@ export default function ServiceDetailPage() {
                   <td className="p-3 text-muted-foreground text-sm">{node.os_name}</td>
                   <td className="p-3 text-right">
                     <button
-                      onClick={() => handleRemoveNode(node.node_id)}
+                      onClick={() => handleRemoveNode(node.node_id, node.hostname)}
                       className="text-red-400 hover:underline text-sm"
                     >
                       {t("serviceDetail.remove")}
@@ -360,7 +341,7 @@ export default function ServiceDetailPage() {
       {showAddNodeModal && (
         <AddNodeModal
           serviceId={serviceId}
-          availableNodes={availableNodes}
+          assignedNodeIds={assignedNodeIds}
           roles={service.available_roles || ['primary']}
           onClose={() => setShowAddNodeModal(false)}
           onAdded={() => {
@@ -376,36 +357,39 @@ export default function ServiceDetailPage() {
 
 function AddNodeModal({
   serviceId,
-  availableNodes,
+  assignedNodeIds,
   roles,
   onClose,
   onAdded,
 }: {
   serviceId: string;
-  availableNodes: Node[];
+  assignedNodeIds: string[];
   roles: string[];
   onClose: () => void;
   onAdded: () => void;
 }) {
   const { t } = useI18n();
-  const [nodeId, setNodeId] = useState(availableNodes[0]?.id || '');
+  // the node is chosen by search (/nodes/pick), never from the whole fleet
+  const nodePick = useNodePick(true);
+  const options = nodePick.options.filter((o) => !assignedNodeIds.includes(o.id));
+  const allAssigned = nodePick.total !== null && nodePick.total <= assignedNodeIds.length;
+  const [nodeId, setNodeId] = useState('');
   const [role, setRole] = useState(roles[0] || 'primary');
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!nodeId) return;
     setSaving(true);
     
     try {
-      const res = await apiClient.post(`/services/${serviceId}/nodes`, { nodeId, role }, { showErrorToast: false });
+      const res = await apiClient.richPost(`/services/${serviceId}/nodes`, { nodeId, role }, { showErrorToast: false });
       
-      if (res) {
+      if (res.ok) {
         onAdded();
       } else {
-        alert(t('serviceDetail.addNodeFailed'));
+        toast.error(t('serviceDetail.addNodeFailed'), { description: res.error ?? undefined });
       }
-    } catch (error) {
-      alert(t('serviceDetail.addNodeFailed'));
     } finally {
       setSaving(false);
     }
@@ -415,7 +399,7 @@ function AddNodeModal({
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
       <div className="bg-card rounded-lg p-6 w-full max-w-md">
         <h2 className="text-xl font-bold mb-4">{t("serviceDetail.addNodeTitle")}</h2>
-        {availableNodes.length === 0 ? (
+        {allAssigned ? (
           <div className="text-center py-8 text-muted-foreground">
             <p>{t("serviceDetail.allAssigned")}</p>
             <button onClick={onClose} className="mt-4 text-blue-400 hover:underline">{t("serviceDetail.close")}</button>
@@ -423,19 +407,11 @@ function AddNodeModal({
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-1">{t("serviceDetail.node")}</label>
-              <select
-                value={nodeId}
-                onChange={(e) => setNodeId(e.target.value)}
-                className="w-full border rounded-lg p-2"
-                required
-              >
-                {availableNodes.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.hostname} {n.is_online ? '🟢' : '⚫'}
-                  </option>
-                ))}
-              </select>
+              <span className="block text-sm font-medium mb-1">{t("serviceDetail.node")}</span>
+              <SearchSelect options={options} value={nodeId || null} label={t("serviceDetail.node")}
+                placeholder={t("searchSelect.placeholderNode")} onQuery={nodePick.search} more={nodePick.more}
+                emptyText={nodePick.loading ? t("common.loading") : undefined}
+                onChange={(id) => { setNodeId(id ?? ""); nodePick.pick(id); }} />
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">{t("serviceDetail.role")}</label>
@@ -455,8 +431,8 @@ function AddNodeModal({
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
+                disabled={saving || !nodeId}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
               >
                 {saving ? t('serviceDetail.adding') : t('serviceDetail.addNode')}
               </button>

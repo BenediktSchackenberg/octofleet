@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +38,7 @@ export function OsvCacheCard({ scanRunning, onFullScan }: { scanRunning: boolean
   const { t } = useI18n();
   const { hasPermission } = useAuth();
   const c = (key: string, params?: Record<string, string | number>) => t(`vulnerabilitiesPage.osvCache.${key}`, params);
+  const { confirm, dialog } = useConfirm();
   const canManage = hasPermission("settings:write");
   const [status, setStatus] = useState<CacheStatus | null>(null);
   const [busy, setBusy] = useState<"verify" | "clear" | null>(null);
@@ -62,7 +64,8 @@ export function OsvCacheCard({ scanRunning, onFullScan }: { scanRunning: boolean
   }
 
   async function clear() {
-    if (!window.confirm(c("confirmClear"))) return;
+    if (!(await confirm({ title: c("confirmClear"), body: c("confirmClearBody"), confirmLabel: c("clear"), tone: "danger",
+      testId: "osv-cache-clear-confirm" }))) return;
     setBusy("clear");
     try {
       const result = await apiClient.request<{ deleted: number }>("/vulnerabilities/osv-cache", { method: "DELETE", showErrorToast: false });
@@ -75,6 +78,7 @@ export function OsvCacheCard({ scanRunning, onFullScan }: { scanRunning: boolean
 
   return (
     <Card className="mt-6" data-testid="osv-cache">
+      {dialog}
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Database className="h-5 w-5" /> {c("title")}</CardTitle>
         <p className="text-sm text-muted-foreground">{c("description", { days: status?.max_age_days ?? 30 })}</p>

@@ -27,7 +27,7 @@ def _job_types(item):
 def test_defaults_are_applied_at_startup():
     items = _items(_headers())
     assert set(items) == {"security_events", "file_events", "performance_metrics", "hardware_changes", "windows_event_log",
-                          "cluster_runs"}
+                          "discovered_devices", "pxe_systems", "agent_installations", "discovery_probe_runs", "cluster_runs"}
     events = items["security_events"]
     assert events["table"] == "events_normalized"
     assert events["applied"] is True
@@ -44,6 +44,11 @@ def test_defaults_are_applied_at_startup():
     runs = items["cluster_runs"]
     assert (runs["kind"], runs["table"], runs["keep_days"], runs["compress_after_days"]) == ("rows", "cluster_runs", 90, None)
     assert runs["management_enabled"] is True and runs["jobs"] == []
+    # discovery: plain tables too, with their time index ready
+    for category, table, keep in (("discovered_devices", "discovery_hosts", 180), ("pxe_systems", "discovered_systems", 180),
+                                  ("agent_installations", "client_push_jobs", 365), ("discovery_probe_runs", "discovery_probe_jobs", 365)):
+        item = items[category]
+        assert (item["kind"], item["table"], item["keep_days"], item["index_ready"]) == ("rows", table, keep, True), item
 
 
 def test_the_event_log_is_not_compressed():

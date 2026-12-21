@@ -18,7 +18,7 @@ export LC_NUMERIC=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/config.env"
-VERSION="0.6.2-linux"
+VERSION="0.6.3-linux"
 
 # Load config
 if [[ -f "$CONFIG_FILE" ]]; then
@@ -1413,6 +1413,12 @@ EOF
     esac
 }
 
+# A node the installer has just enrolled is unknown to the server until its first inventory push.
+# install.sh leaves this file; while it is there the agent pushes the inventory at once and sends
+# live data only after it got through (no 404 on a normal first start), then removes it. Nodes
+# installed before never have it: their pushes keep the random start time.
+NEW_ENROLLMENT_FILE="${NEW_ENROLLMENT_FILE:-${SCRIPT_DIR}/new-enrollment}"
+
 # live_apply_pacing BODY: the live data answer says when to come back, as for the Windows agent:
 # {"watched": true|false, "intervalSeconds": n}. Sets LIVE_WATCHED, LIVE_SERVER_PACES and LIVE_PACE
 # (n, kept within 5-3600 s). An answer without both, one that is not JSON, or an error keeps the pace
@@ -1574,7 +1580,8 @@ push_inventory() {
         else
             info Inventory "Inventory pushed successfully"
         fi
-        push_neighbors || true
+        # the first neighbor report follows the first inventory push (the server knows the node then)
+        (( $(date +%s) >= NEIGHBOR_DUE )) && { push_neighbors || true; }
         return 0
     fi
     [[ "$http_code" =~ ^[0-9]{3}$ ]] || http_code=000
@@ -1589,13 +1596,46 @@ push_inventory() {
 
 # Passive discovery is explicitly enabled per group on the server. No neighbor table is read when
 # the policy is off, and failures never break the inventory push.
+NEIGHBOR_SKIP_DEFAULT='["docker0","br-*","veth*","virbr*","cni*","flannel*","cali*"]'
+# The next neighbor report (epoch seconds): 0 until the first inventory push, then every reportMinutes of the
+# policy (Settings -> Discovery -> Discovery schedule), checked again at each report
+NEIGHBOR_DUE=0
+
+# neighbor_interval POLICY_JSON: seconds until the next report - the policy's reportMinutes kept within 15 minutes
+# and 24 hours; one hour from an older server (no reportMinutes) or an answer that is not a number
+neighbor_interval() {
+    jq -r '(.reportMinutes | if type == "number" then ([[., 15] | max, 1440] | min | floor) else 60 end) * 60' \
+        <<<"$1" 2>/dev/null | grep -E '^[0-9]+$' || echo 3600
+}
+
+# collect_neighbors POLICY_JSON: the neighbor table as the report's list. Entries on interfaces that match the
+# policy's skipInterfaces (shell-style * and ?, case-sensitive; the defaults when an older server sends none:
+# container and virtual bridges) are left out; each entry carries its state and the prefix length of this
+# machine's own IPv4 address on that interface, so the server can drop unresolved entries and the subnet's
+# broadcast and network address.
+collect_neighbors() {
+    local policy="$1" prefixes
+    prefixes=$(ip -j -4 addr show 2>/dev/null | jq -c '[.[] | {key: .ifname, value: ([.addr_info[]? | select(.family == "inet") | .prefixlen][0])}] | from_entries' 2>/dev/null) || prefixes='{}'
+    [ -n "$prefixes" ] || prefixes='{}'
+    ip -j neigh 2>/dev/null | jq -c --argjson policy "$policy" --argjson prefixes "$prefixes" \
+        --argjson defaults "$NEIGHBOR_SKIP_DEFAULT" '
+        def glob: "^" + (gsub("(?<c>[.+^$(){}|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")) + "$";
+        (($policy.skipInterfaces // $defaults) | map(select(type == "string" and . != "") | glob)) as $skip
+        | [.[] | select(.lladdr and .dst)
+           | select(.dev as $dev | ($skip | any(. as $re | ($dev // "") | test($re))) | not)
+           | {ip: .dst, mac: .lladdr, interface: .dev, state: ((.state // [])[0] // null),
+              prefixLength: (if (.dst | test(":")) then null else $prefixes[.dev // ""] end)}][:256]'
+}
+
 push_neighbors() {
     local policy neighbors payload
+    NEIGHBOR_DUE=$(( $(date +%s) + 3600 ))  # no answer: try again in an hour
     policy=$(curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" \
         "${API_URL}/api/v1/agent/neighbors/policy/${NODE_ID}" 2>/dev/null) || return 0
+    NEIGHBOR_DUE=$(( $(date +%s) + $(neighbor_interval "$policy") ))
     jq -e '.enabled == true' >/dev/null 2>&1 <<<"$policy" || return 0
-    neighbors=$(ip -j neigh 2>/dev/null | jq -c '[.[] | select(.lladdr and .dst) |
-        {ip: .dst, mac: .lladdr, interface: .dev}][:256]') || return 0
+    neighbors=$(collect_neighbors "$policy") || return 0
+    [ -n "$neighbors" ] || return 0
     payload=$(jq -cn --arg nodeId "$NODE_ID" --argjson neighbors "$neighbors" \
         '{nodeId: $nodeId, neighbors: $neighbors}')
     curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
@@ -4946,6 +4986,31 @@ migrate_legacy_log() {
     info Agent "Logs are now one file per component in $LOG_DIR; the previous log $LOG_FILE moved there as $name.0"
 }
 
+# The node's own secret for its goodbye (agent_presence.py): claimed once from the server, kept next to the
+# configuration (root only). An uninstall sends it once: "agent removed on the device".
+GOODBYE_SECRET_FILE="${GOODBYE_SECRET_FILE:-${SCRIPT_DIR:-/opt/octofleet-agent}/goodbye.secret}"
+
+claim_goodbye_secret() {
+    [[ -s "$GOODBYE_SECRET_FILE" ]] && return 0
+    local body secret
+    body=$(curl -fsS --max-time 10 -X POST -H "X-API-Key: $API_KEY" \
+        "${API_URL}/api/v1/agent/goodbye-secret/${NODE_ID}" 2>/dev/null) || return 0  # older server, or claimed already
+    secret=$(jq -r '.secret // empty' <<<"$body" 2>/dev/null)
+    [[ -n "$secret" ]] || return 0
+    (umask 077; printf '%s\n' "$secret" > "$GOODBYE_SECRET_FILE")
+    info Agent "Goodbye secret stored: an uninstall tells the server"
+}
+
+# "Agent removed on the device": one call with the node's secret, best effort - 5 s at most, never fails. The
+# uninstall script calls it, and a package's prerm on remove (never on upgrade).
+send_goodbye() {
+    [[ -s "$GOODBYE_SECRET_FILE" ]] || return 0
+    curl -fsS --max-time 5 -o /dev/null -X POST -H "X-API-Key: $API_KEY" \
+        -H "X-Octofleet-Goodbye: $(head -n1 "$GOODBYE_SECRET_FILE")" \
+        "${API_URL}/api/v1/agent/removed/${NODE_ID}" 2>/dev/null || true
+    return 0
+}
+
 run_service() {
     show_banner
     migrate_legacy_log
@@ -4989,6 +5054,10 @@ run_service() {
     # server may not answer yet (on the Octofleet server itself its containers are still starting):
     # then the next try comes after PUSH_RETRY_INTERVAL, not after PUSH_INTERVAL.
     push_due=$(( $(date +%s) + RANDOM % 61 ))
+    if [[ -e "$NEW_ENROLLMENT_FILE" ]]; then
+        push_due=$(date +%s); live_paused=1
+        info LiveData "New node: pushing the inventory first, live data after it"
+    fi
     
     while true; do
         local now=$(date +%s)
@@ -5023,6 +5092,8 @@ run_service() {
             push_due=$(next_push_time "$push_rc" "$now" "$push_failures" "$push_first")
             if (( push_rc == 0 )); then
                 push_failures=0; push_first=0
+                rm -f "$NEW_ENROLLMENT_FILE"
+                claim_goodbye_secret
                 # the server knows the node now: live data again, at once
                 (( live_paused )) && { live_paused=0; last_live=0; }
             else
@@ -5044,6 +5115,11 @@ run_service() {
             [[ -e "$wake_dir/terminal" ]] && terminal_due=0
         fi
         
+        # Neighbor table (passive discovery) at the policy's interval, once the first inventory push went
+        if (( NEIGHBOR_DUE > 0 && now >= NEIGHBOR_DUE )); then
+            push_neighbors || true
+        fi
+
         # Poll jobs
         if (( now - last_poll >= job_every )); then
             poll_jobs || true
@@ -5288,7 +5364,7 @@ stop_file_audit() {
 
 case "${1:-service}" in
     push)
-        push_inventory
+        push_inventory && claim_goodbye_secret
         ;;
     poll)
         poll_jobs
@@ -5305,6 +5381,9 @@ case "${1:-service}" in
     logrotate)
         ensure_logrotate
         ;;
+    goodbye)
+        send_goodbye
+        ;;
     update)
         if AUTO_UPDATE=true MANUAL_UPDATE=true check_for_update; then
             echo "Octofleet Linux Agent v$VERSION is up to date"
@@ -5314,7 +5393,7 @@ case "${1:-service}" in
         fi
         ;;
     *)
-        echo "Usage: $0 {push|poll|collect|service|version|update|logrotate}"
+        echo "Usage: $0 {push|poll|collect|service|version|update|logrotate|goodbye}"
         exit 1
         ;;
 esac

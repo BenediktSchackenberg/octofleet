@@ -8,6 +8,7 @@ using System.ServiceProcess;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using System.Web.Script.Serialization;
 using WixToolset.Dtf.WindowsInstaller;
 
 namespace OctofleetAgent.Installer.CustomActions
@@ -144,6 +145,106 @@ namespace OctofleetAgent.Installer.CustomActions
             catch (Exception ex)
             {
                 return full + " not fully deleted: " + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Deferred, as SYSTEM, on a real uninstall only (REMOVE="ALL" and not the old version's removal during an
+        /// upgrade: UPGRADINGPRODUCTCODE), before DeleteConfigFolder: tells the server "agent removed on the device"
+        /// with the node's own goodbye secret (backend agent_presence.py). Best effort: one call, 5 s at most, never
+        /// fails or holds the uninstall; without a secret (an older agent, an older server) nothing is sent. Logs
+        /// what happened, never the key or the secret.
+        /// </summary>
+        [CustomAction]
+        public static ActionResult SayGoodbye(Session session)
+        {
+            try { session.Log("SayGoodbye: " + Goodbye(session["CustomActionData"], GoodbyeTimeout)); }
+            catch (Exception ex) { session.Log("SayGoodbye: nothing sent (" + ex.GetType().Name + ")"); }
+            return ActionResult.Success;
+        }
+
+        public static readonly TimeSpan GoodbyeTimeout = TimeSpan.FromSeconds(5);
+        private static readonly byte[] KeyEntropy = Encoding.UTF8.GetBytes("Octofleet agent key v1");
+        private const string ProtectedPrefix = "dpapi:";
+
+        /// <summary>The goodbye call service-config.json describes: URL and the two values to decrypt; or why none</summary>
+        public sealed class GoodbyeCall
+        {
+            public string Url;
+            public string Key;            // plain, or "dpapi:..." (AgentKeyProtection)
+            public string SecretProtected;
+
+            /// <summary>Reads the configuration (testable without a session or a server); null with the reason</summary>
+            public static GoodbyeCall From(string configJson, string machineName, out string reason)
+            {
+                Dictionary<string, object> config;
+                try { config = new JavaScriptSerializer().DeserializeObject(configJson ?? "") as Dictionary<string, object>; }
+                catch (ArgumentException) { config = null; }
+                if (config == null) { reason = "configuration not readable, nothing sent"; return null; }
+                var url = Text(config, "InventoryApiUrl");
+                var secret = Text(config, "GoodbyeSecretProtected");
+                var key = Text(config, "InventoryApiKey");
+                if (string.IsNullOrEmpty(key)) key = Text(config, "InventoryApiKeyProtected");
+                if (string.IsNullOrEmpty(url)) { reason = "no server configured, nothing sent"; return null; }
+                if (string.IsNullOrEmpty(secret)) { reason = "no goodbye secret (older agent or server), nothing sent"; return null; }
+                if (string.IsNullOrEmpty(key)) { reason = "no agent key, nothing sent"; return null; }
+                reason = null;
+                return new GoodbyeCall
+                {
+                    Url = url.TrimEnd('/') + "/api/v1/agent/removed/" + Uri.EscapeDataString("win-" + (machineName ?? "").ToLowerInvariant()),
+                    Key = key,
+                    SecretProtected = secret,
+                };
+            }
+
+            private static string Text(Dictionary<string, object> config, string name)
+            {
+                object value;
+                return config.TryGetValue(name, out value) ? value as string : null;
+            }
+        }
+
+        /// <summary>DPAPI-decrypts a "dpapi:" value as the agent's service stored it (SYSTEM's user scope); a plain value
+        /// as it is; null when it cannot</summary>
+        public static string Reveal(string value)
+        {
+            if (string.IsNullOrEmpty(value) || !value.StartsWith(ProtectedPrefix, StringComparison.Ordinal)) return value;
+            try
+            {
+                var data = System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(value.Substring(ProtectedPrefix.Length)),
+                    KeyEntropy, System.Security.Cryptography.DataProtectionScope.CurrentUser);
+                return Encoding.UTF8.GetString(data);
+            }
+            catch (Exception) { return null; }
+        }
+
+        public static string Goodbye(string configDir, TimeSpan timeout)
+        {
+            if (string.IsNullOrWhiteSpace(configDir)) return "no configuration folder, nothing sent";
+            var path = Path.Combine(configDir.Trim(), "service-config.json");
+            if (!File.Exists(path)) return "no configuration, nothing sent";
+            string reason;
+            var call = GoodbyeCall.From(File.ReadAllText(path), Environment.MachineName, out reason);
+            if (call == null) return reason;
+            var key = Reveal(call.Key);
+            var secret = Reveal(call.SecretProtected);
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(secret)) return "key or secret not readable, nothing sent";
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+                var request = System.Net.WebRequest.CreateHttp(call.Url);
+                request.Method = "POST";
+                request.Timeout = request.ReadWriteTimeout = (int)timeout.TotalMilliseconds;
+                request.ContentLength = 0;
+                request.Headers["X-API-Key"] = key;
+                request.Headers["X-Octofleet-Goodbye"] = secret;
+                using (var response = (System.Net.HttpWebResponse)request.GetResponse())
+                    return "sent, HTTP " + (int)response.StatusCode;
+            }
+            catch (System.Net.WebException ex)
+            {
+                var response = ex.Response as System.Net.HttpWebResponse;
+                return "not sent: " + (response != null ? "HTTP " + (int)response.StatusCode : ex.Status.ToString());
             }
         }
 
