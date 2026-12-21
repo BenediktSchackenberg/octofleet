@@ -33,7 +33,7 @@ To obtain a JWT token, use the login endpoint. API keys are configured via envir
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/health` | No | Basic health check |
+| GET | `/health` | No | Basic health check; `503` with the database pool's numbers when no connection is free within 5 s |
 | GET | `/api/v1/health` | No | API health check |
 | GET | `/api/v1/dashboard/summary` | User: `nodes:read` | Fleet dashboard summary; the vulnerability counts come from the vulnerability cache (`vulnerabilities.as_of`, `vulnerabilities.pending_nodes`, `vulnerabilities.scan_completed_at`); `alerts.active`: alerts with status `fired` |
 
