@@ -15,6 +15,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
+import Link from "next/link";
 
 
 
@@ -72,6 +73,9 @@ const EVENT_TYPES = [
   { value: 'vulnerability_coverage_drop', icon: '📉' },
   { value: 'vulnerability_unknown_program', icon: '❓' },
   { value: 'remediation_fix_source_behind', icon: '⏸️' },
+  { value: 'cluster_run_stopped', icon: '🛑' },
+  { value: 'cluster_run_finished', icon: '🏁' },
+  { value: 'cluster_run_waiting_for_confirmation', icon: '✋' },
   { value: 'discovery_certificate_expiring', icon: '🔐' },
   { value: 'discovery_method_failing', icon: '📡' },
   { value: 'discovery_new_device', icon: '🆕' },
@@ -399,7 +403,13 @@ export default function AlertsPage() {
                     <TableCell className="text-muted-foreground">
                       {formatDateTime(h.created_at)}
                     </TableCell>
-                    <TableCell>{eventName(h.event_type)}</TableCell>
+                    <TableCell data-testid={`alert-history-${h.event_type}`}>
+                      {/* C9-9b: the message (host, last contact, why) and the node linked by its id, as in the bell */}
+                      <div>{eventName(h.event_type)}</div>
+                      {(h.event_data?.message) && (h.event_data?.node || h.event_data?.node_id
+                        ? <Link href={`/nodes/${h.event_data.node || h.event_data.node_id}`} className="block text-xs text-muted-foreground hover:underline">{h.event_data.message}</Link>
+                        : <div className="text-xs text-muted-foreground">{h.event_data.message}</div>)}
+                    </TableCell>
                     <TableCell>{h.rule_name || '-'}</TableCell>
                     <TableCell>{h.channel_name || '-'}</TableCell>
                     <TableCell>

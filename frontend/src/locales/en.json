@@ -4277,7 +4277,10 @@
       "discovery_new_device": "Discovery: a new device without an agent was seen (off until you add a rule)",
       "client_push_host_key_waiting": "Client push: an installation waits for a host key approval (and once a day while it waits)",
       "client_push_host_key_expired": "Client push: an installation expired - host key never approved",
-      "agent_lost": "Agent lost (device on the network, agent silent)"
+      "agent_lost": "Agent lost (device on the network, agent silent)",
+      "cluster_run_stopped": "Cluster run stopped",
+      "cluster_run_finished": "Cluster run finished",
+      "cluster_run_waiting_for_confirmation": "Cluster run waits for a confirmation"
     },
     "status": {
       "sent": "Sent",
@@ -9146,7 +9149,11 @@
       "fixed_order": "The fixed node order does not name exactly the cluster's nodes: change it or clear it.",
       "staged_auto_install": "{node}: Windows Update installs by itself, or that is not known ({value}) - no staged run",
       "staged_not_an_update": "{node}: an installation waits that is no Windows update - staged runs install updates only",
-      "staged_driver": "{node}: a driver, firmware or servicing stack update waits - only on a drained node: start without staged"
+      "staged_driver": "{node}: a driver, firmware or servicing stack update waits - only on a drained node: start without staged",
+      "driver_in_auto": "{node}: drivers, firmware and unknown-kind updates install only in a confirmed run, with your OK for the node - never in an automatic run",
+      "auto_not_enabled": "Automatic runs are not switched on for this cluster ({count} of {required} successful confirmed runs).",
+      "auto_needs_confirmed_runs": "Automatic runs need {required} successful confirmed runs of this cluster; it has {count}.",
+      "staged_auto": "Staged (install first, then the rolling restarts) is for confirmed runs only"
     },
     "copyText": "Copy as text",
     "copied": "The run is in the clipboard as text",
@@ -9211,7 +9218,9 @@
       "rebalance": "Roles to their first preferred owner",
       "update_check": "Check the updates",
       "stage_install": "Install first (staged)",
-      "stage_health": "Health check after the install (staged)"
+      "stage_health": "Health check after the install (staged)",
+      "pre_script": "Pre script",
+      "post_script": "Post script"
     },
     "decisionName": {
       "would_do": "would do",
@@ -9480,7 +9489,67 @@
       "saved": "Saved",
       "failed": "Could not save",
       "hint": "On: every installation for a node of this cluster waits, a forced one too, and goes with a cluster run's install step on its node (drained first). Default on for S2D clusters and clusters with automatic runs."
-    }
+    },
+    "introSummary": "How a cluster run works",
+    "autoRun": "Automatic run",
+    "startedAutoToast": "Automatic run started",
+    "planAuto": "A confirmed run without the clicks: one node at a time, every check before every step - a failed one stops the run, leaves the node as it is and switches automatic runs off. Only nodes with something to install are touched. Inside the maintenance window only.",
+    "startAuto": "Start automatic run",
+    "autoLine": "Automatic run: no clicks - every step was checked right before it ran; the record below says what each step found before and after.",
+    "autoTitle": "Automatic runs",
+    "autoOn": "On (by {by}, {time})",
+    "autoOff": "Off",
+    "autoCount": "{count} of {required} successful confirmed runs",
+    "autoNeedsRuns": "Automatic runs can be switched on after {required} successful confirmed runs of this cluster.",
+    "autoOffReason": "Switched off by Octofleet: {reason}",
+    "autoHint": "On: when installations wait and every node's maintenance window is open, Octofleet starts an automatic run (at most every 6 hours). A stopped or failed one switches them off.",
+    "autoOnToast": "Automatic runs on",
+    "autoOffToast": "Automatic runs off",
+    "autoFailed": "Automatic runs could not be switched",
+    "scriptsTitle": "Pre and post scripts",
+    "scriptPre": "pre:",
+    "scriptPost": "post:",
+    "scriptSet": "set ({count} characters)",
+    "scriptNone": "none",
+    "scriptsHint": "PowerShell the agent runs on each node as the local system: the pre script before the node's first step, the post script after its failback (confirmed runs ask for a click first). A pre script that fails stops the run before anything on the node changes. The output is kept in the run record - do not print secrets.",
+    "scriptPreLabel": "Pre script (before each node)",
+    "scriptPostLabel": "Post script (after each node)",
+    "scriptsSaved": "Scripts saved",
+    "scriptsFailed": "The scripts could not be saved",
+    "adminTitle": "Cluster runs: automatic runs and time limits",
+    "adminRequired": "Successful confirmed runs before automatic runs",
+    "adminRequiredHint": "default {count}; counted per cluster",
+    "adminMinutes": "Minutes",
+    "adminDefault": "Default",
+    "adminHint": "Empty: the default. Applies to runs started after saving. A step that takes longer stops the run and leaves the node as it is.",
+    "adminSaved": "Cluster run settings saved",
+    "adminSaveFailed": "The cluster run settings could not be saved",
+    "timeoutName": {
+      "preview": "Check before a step",
+      "confirm": "Waiting for a click",
+      "pre_script": "Pre script",
+      "drain": "Drain",
+      "maintenance_on": "Start storage maintenance",
+      "install": "Install updates",
+      "restart": "Node back after its restart",
+      "maintenance_off": "End storage maintenance",
+      "resume": "Resume",
+      "wait_healthy": "Wait until the cluster is healthy",
+      "update_check": "Check the updates (the Windows Update scan)",
+      "failback": "Move roles back (failback)",
+      "post_script": "Post script",
+      "rebalance": "Roles to their first preferred owner"
+    },
+    "healthWaitTitle": "Wait until the cluster is healthy",
+    "healthWaitSetting": "Setting",
+    "healthWaitValue": "Value",
+    "healthWaitName": {
+      "minWaitSeconds": "Minimum wait after the node is back (seconds)",
+      "healthyReads": "Healthy reads in a row",
+      "readIntervalSeconds": "Seconds between reads",
+      "stuckMinutes": "A repair whose progress does not move for (minutes) stops the run"
+    },
+    "healthWaitHint": "For runs started afterwards. The minimum wait and the reads must fit in the time limit of the wait. A failed repair (a job suspended or failed, a disk unhealthy, a virtual disk detached or incomplete) stops the run at once."
   },
   "runText": {
     "cap.and_more": " and {count} more",
@@ -10256,7 +10325,25 @@
       "one": "{count} fault, not blocking: {faults}",
       "other": "{count} faults, not blocking: {faults}"
     },
-    "rule.done.health_faults": "Health Service faults: {value}"
+    "rule.done.health_faults": "Health Service faults: {value}",
+    "auto.off_failed": "run {run} failed: {reason}",
+    "auto.off_stopped": "run {run} stopped: {reason}",
+    "auto.started": "started automatically: installations wait for the maintenance window",
+    "steps.estimate.measured_scripts": "{duration} (longest turn measured on this cluster {measured} + {margin} + pre/post scripts {scripts})",
+    "steps.event.script_out": {
+      "one": "{step} of {node} handed out ({count} character, at most {minutes} min)",
+      "other": "{step} of {node} handed out ({count} characters, at most {minutes} min)"
+    },
+    "steps.script.action_post": "would run the cluster's post script on {node}",
+    "steps.script.action_pre": "would run the cluster's pre script on {node}",
+    "steps.script.failed": "the script failed (exit code {code}): {error}",
+    "steps.script.none": "no script",
+    "steps.script.ok": "the script ended with exit code 0",
+    "steps.script.reason": "the cluster's own script (Settings of the cluster's runs), run by the agent as a PowerShell job",
+    "steps.script.stop_post": "the post script failed on {node} ({why}); the node is back in the cluster; the run stops here",
+    "steps.script.stop_pre": "the pre script failed on {node} ({why}); nothing on the node was changed",
+    "steps.stop.window_closed": "no maintenance window of {node} is open any more: nothing is installed; the node is left as it is",
+    "steps.untouched_auto": "nothing to install and no restart pending: the node is not touched"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",

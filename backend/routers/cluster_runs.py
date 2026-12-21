@@ -2,10 +2,11 @@
 page, its timeline, the text to compare with one's own scripts, the diagnostics download, the confirmation of a step,
 the stop and the kill switches.
 
-Permissions: reading needs `inventory:read` (who may see the cluster page); starting, confirming and stopping a run and
-the cluster's kill switch need `clusters:run`, the global kill switch `settings:write`, the download of a run's cluster
-logs `clusters:run` - checked before anything else:
-a user without it gets 403, never a 409 that tells them about the cluster.
+Permissions: reading needs `inventory:read` (who may see the cluster page); starting, confirming and stopping a run, the
+cluster's kill switch and its automatic runs need `clusters:run`, as does the download of a run's cluster logs; the
+global kill switch, the run settings (confirmed runs before automatic ones, time limits) and a cluster's pre/post scripts
+`settings:write` - checked before anything else: a user without it gets 403, never a 409 that tells them about the
+cluster.
 """
 import json
 import uuid
@@ -18,6 +19,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 import client_ip
 import cluster_run
+import cluster_run_auto
 import cluster_run_logs
 import cluster_run_steps
 import cluster_window
@@ -93,6 +95,7 @@ async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_
             except cluster_run.Refused as refused:
                 cluster_run.log.info("Cluster run on %s refused for %s: %s", cluster_id, username, refused)
                 return JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
+    cluster_run_auto.flush_soon(db)
     return run
 
 
@@ -235,6 +238,7 @@ async def stop_run(run_id: str, data: Optional[dict] = None, db: asyncpg.Pool = 
                                                     client_ip.current(), (reason or "").strip()[:500] or None)
     if answer is None:
         raise not_found("Cluster run", run_id)
+    cluster_run_auto.flush_soon(db)
     return answer
 
 
@@ -274,12 +278,13 @@ async def confirm_step(run_id: str, data: dict, db: asyncpg.Pool = Depends(get_d
     async with db.acquire() as conn:
         async with conn.transaction():
             try:
-                return await cluster_run_steps.confirm(conn, key, step, position, username, _user_id(user), client_ip.current())
+                answer = await cluster_run_steps.confirm(conn, key, step, position, username, _user_id(user), client_ip.current())
             except LookupError:
                 raise not_found("Cluster run", run_id) from None
             except cluster_run.Refused as refused:
                 answer = JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
     # the refusal's audit entry is kept: the transaction above committed it
+    cluster_run_auto.flush_soon(db)
     return answer
 
 
@@ -298,7 +303,7 @@ async def get_run_settings(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
     async with db.acquire() as conn:
         if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
             raise not_found("Cluster", cluster_id)
-        return await cluster_run.kill_state(conn, key)
+        return {**await cluster_run.kill_state(conn, key), **await cluster_run_auto.cluster_state(conn, key)}
 
 
 @router.get("/api/v1/clusters/{cluster_id}/install-hold", dependencies=_read)
@@ -326,8 +331,10 @@ async def put_cluster_kill(cluster_id: str, data: dict, db: asyncpg.Pool = Depen
         async with conn.transaction():
             if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
                 raise not_found("Cluster", cluster_id)
-            return await cluster_run.set_kill(conn, key, on, reason, getattr(user, "username", None) or "system",
-                                              _user_id(user), client_ip.current())
+            answer = await cluster_run.set_kill(conn, key, on, reason, getattr(user, "username", None) or "system",
+                                                _user_id(user), client_ip.current())
+    cluster_run_auto.flush_soon(db)
+    return answer
 
 
 @router.get("/api/v1/clusters/{cluster_id}/runs-only", dependencies=_read)
@@ -377,8 +384,87 @@ async def put_global_kill(data: dict, db: asyncpg.Pool = Depends(get_db),
         return JSONResponse(status_code=422, content={"detail": "on (true or false) is needed"})
     async with db.acquire() as conn:
         async with conn.transaction():
-            return await cluster_run.set_kill(conn, None, on, reason, getattr(user, "username", None) or "system",
-                                              _user_id(user), client_ip.current())
+            answer = await cluster_run.set_kill(conn, None, on, reason, getattr(user, "username", None) or "system",
+                                                _user_id(user), client_ip.current())
+    cluster_run_auto.flush_soon(db)
+    return answer
+
+
+async def _cluster_or_404(conn, key, cluster_id: str) -> None:
+    if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+        raise not_found("Cluster", cluster_id)
+
+
+@router.put("/api/v1/clusters/{cluster_id}/auto")
+async def put_auto(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
+                   user=Depends(require_user_permission("clusters:run"))):
+    """`{"on": true}`: the cluster's automatic runs. On is refused (409 `auto_needs_confirmed_runs`, with `count` and
+    `required`) until the cluster has N successful confirmed runs (Settings -> Failover clusters). Audited
+    (cluster_run.auto, also a refusal)."""
+    key = _uuid(cluster_id, "Cluster")
+    on = data.get("on") if isinstance(data, dict) else None
+    if not isinstance(on, bool):
+        return JSONResponse(status_code=422, content={"detail": "on (true or false) is needed"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await _cluster_or_404(conn, key, cluster_id)
+            try:
+                return await cluster_run_auto.set_auto(conn, key, on, getattr(user, "username", None) or "system",
+                                                       _user_id(user), client_ip.current())
+            except cluster_run.Refused as refused:
+                answer = JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
+    return answer  # the refusal's audit entry is committed
+
+
+@router.get("/api/v1/clusters/{cluster_id}/scripts")
+async def get_scripts(cluster_id: str, db: asyncpg.Pool = Depends(get_db),
+                      user=Depends(require_user_permission("settings:write"))):
+    """The cluster's pre and post scripts (their text: only for who may change them)"""
+    key = _uuid(cluster_id, "Cluster")
+    async with db.acquire() as conn:
+        await _cluster_or_404(conn, key, cluster_id)
+        return await cluster_run_auto.get_scripts(conn, key)
+
+
+@router.put("/api/v1/clusters/{cluster_id}/scripts")
+async def put_scripts(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
+                      user=Depends(require_user_permission("settings:write"))):
+    """`{"pre": "...", "post": "..."}` (null or empty: none; at most 20,000 characters each): PowerShell the agent runs on
+    each node before its first step and after its failback in confirmed and automatic runs. Audited (cluster_run.scripts,
+    with their length and SHA-256)."""
+    key = _uuid(cluster_id, "Cluster")
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await _cluster_or_404(conn, key, cluster_id)
+            try:
+                return await cluster_run_auto.set_scripts(conn, key, data, getattr(user, "username", None) or "system",
+                                                          _user_id(user), client_ip.current())
+            except ValueError as exc:
+                answer = JSONResponse(status_code=422, content={"detail": str(exc)})
+    return answer
+
+
+@router.get("/api/v1/settings/cluster-runs", dependencies=_read)
+async def get_run_admin_settings(db: asyncpg.Pool = Depends(get_db)):
+    """Settings -> Failover clusters: `confirmedRunsRequired` (before a cluster's automatic runs may be switched on),
+    `timeouts` (the admin's, per step in minutes), `defaults`, `effectiveTimeouts`"""
+    async with db.acquire() as conn:
+        return await cluster_run_auto.load_settings(conn)
+
+
+@router.put("/api/v1/settings/cluster-runs")
+async def put_run_admin_settings(data: dict, db: asyncpg.Pool = Depends(get_db),
+                                 user=Depends(require_user_permission("settings:write"))):
+    """`{"confirmedRunsRequired": 3, "timeouts": {"drain": 30, ...}}` (1-50; 1-1440 minutes per known step; a step left
+    out keeps its default). Applies to runs started afterwards. Audited (cluster_run.settings)."""
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            try:
+                return await cluster_run_auto.save_settings(conn, data, getattr(user, "username", None) or "system",
+                                                            _user_id(user), client_ip.current())
+            except ValueError as exc:
+                answer = JSONResponse(status_code=422, content={"detail": str(exc)})
+    return answer
 
 
 @router.get("/api/v1/nodes/{node_id}/cluster-run", dependencies=_read)

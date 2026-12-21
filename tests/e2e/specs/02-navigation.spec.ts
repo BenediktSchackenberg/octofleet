@@ -30,21 +30,11 @@ test.describe('Navigation & Pages', () => {
 
   test('should navigate between pages', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    
-    if (page.url().includes('/login')) {
-      test.skip(true, 'Not authenticated');
-      return;
-    }
-    
-    // Try to find and click a navigation link
-    const navLink = page.locator('nav a, a[href="/nodes"]').first();
-    if (await navLink.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await navLink.click();
-      await page.waitForTimeout(1000);
-      // Just verify page changed or stayed (no crash)
-      expect(true).toBe(true);
-    } else {
-      test.skip(true, 'No navigation found');
-    }
+    await expect(page).not.toHaveURL(/\/login/);
+    // the sidebar is rendered after hydration: wait for its link (isVisible() does not wait - this test used to skip)
+    const nodes = page.locator('nav a[href="/nodes"]').first();
+    await expect(nodes).toBeVisible({ timeout: 15_000 });
+    await nodes.click();
+    await expect(page).toHaveURL(/\/nodes$/, { timeout: 10_000 });
   });
 });

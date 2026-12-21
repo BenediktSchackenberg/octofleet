@@ -85,16 +85,20 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('cluster-read-only')).toBeVisible();
   // the buttons open a node's disk list, plan a pretend run (which only reads) or a confirmed run (each change clicked
-  // after its plan), the cluster's kill switch and (C8-11) whether its installs go only through cluster runs (S2D: on
-  // by default) - nothing changes the cluster from this page directly
+  // after its plan), the cluster's kill switch, its automatic runs (disabled before N confirmed runs), the editor of its
+  // scripts and (C8-11) whether its installs go only through cluster runs (S2D: on by default) - nothing changes the
+  // cluster from this page directly
   await expect(page.getByTestId('cluster-disk-toggle')).toHaveCount(3);
   await expect(page.getByTestId('cluster-run-pretend')).toHaveText('Pretend run');
   await expect(page.getByTestId('cluster-run-confirm')).toHaveText('Confirmed run');
   await expect(page.getByTestId('cluster-run-kill-cluster-on')).toHaveText('Switch on');
+  await page.getByTestId('cluster-run-auto-summary').click();   // C9-5: automatic runs and scripts are expandable
+  await expect(page.getByTestId('cluster-run-auto-on')).toBeDisabled();
+  await expect(page.getByTestId('cluster-run-scripts-edit')).toBeVisible();
   await expect(page.getByTestId('cluster-runs-only')).toHaveAttribute('data-on', 'true');
   await expect(page.getByTestId('cluster-runs-only')).toContainText('default for Storage Spaces Direct');
   await expect(page.getByTestId('cluster-runs-only-off')).toHaveText('Allow outside runs');
-  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(7);
+  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(9);
 
   const nodes = page.getByTestId('cluster-nodes');
   await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page

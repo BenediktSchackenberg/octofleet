@@ -82,19 +82,22 @@ CLUSTER_RUN_NODE = "cluster_run_node"
 # the cluster as a confirmed one would and must not read it while a script restarts a service; waiting phases too), no
 # job that changes a node goes to any node of that cluster, not only to the node the run is at
 RUN_NODE_SQL = """
-SELECT r.id, r.cluster_name, r.current_step, r.current_node_id FROM cluster_runs r
+SELECT r.id, r.cluster_name, r.current_step, r.current_node_id, r.current_instance FROM cluster_runs r
   JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
  WHERE m.node_id = $1::uuid AND r.state IN ('running', 'waiting', 'stopping')
  ORDER BY r.started_at DESC LIMIT 1
 """
 
 
-async def run_node_hold(conn, node_uuid, command_type: Optional[str]) -> Optional[dict]:
-    """Why a job that changes the node waits (a run of its cluster is active), None when it may go"""
+async def run_node_hold(conn, node_uuid, command_type: Optional[str], instance_id=None) -> Optional[dict]:
+    """Why a job that changes the node waits (a run of its cluster is active), None when it may go - the run's own job
+    (its pre/post script: the run's current job instance) goes"""
     if (command_type or "run") not in NODE_CHANGING_TYPES:
         return None
     run = await conn.fetchrow(RUN_NODE_SQL, str(node_uuid))
     if run is None:
+        return None
+    if instance_id is not None and run["current_instance"] is not None and str(run["current_instance"]) == str(instance_id):
         return None
     at_node = str(run["current_node_id"]) == str(node_uuid)
     return {"reason": REASON, "wait": CLUSTER_RUN_NODE, "cluster": run["cluster_name"], "run_id": str(run["id"]),
@@ -294,7 +297,9 @@ def _detail(cluster: dict, wait: str, windows: list, busy_node: Optional[str] = 
 HEALTH_SQL = """
 SELECT c.id, c.name, c.s2d, c.parts,
        -- C8-11: the cluster's "installs only through cluster runs" as set (on null: its default)
-       (SELECT jsonb_build_object('on', s.runs_only, 'by', s.runs_only_by, 'at', s.runs_only_at, 'reason', s.runs_only_reason)
+       -- automatic runs on (cluster_run_auto): on by default too
+       (SELECT jsonb_build_object('on', s.runs_only, 'by', s.runs_only_by, 'at', s.runs_only_at, 'reason', s.runs_only_reason,
+                                  'auto', s.auto_enabled)
           FROM cluster_run_settings s WHERE s.cluster_id = c.id) AS runs_only,
        (SELECT jsonb_build_object('id', r.id, 'state', r.state, 'outcome', r.outcome, 'finished_at', r.finished_at,
                'step', r.current_step, 'cleared_at', r.hold_cleared_at,

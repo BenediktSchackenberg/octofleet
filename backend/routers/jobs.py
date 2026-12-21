@@ -14,6 +14,7 @@ import agent_capabilities
 import agent_wait
 import alert_notify
 import cluster_run
+import cluster_run_auto
 import cluster_run_logs
 import cluster_run_steps
 import cluster_window
@@ -919,13 +920,17 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
             except Exception:  # the result itself is stored; the upkeep fails the collection when it gets no answer
                 logger.exception("Cluster logs: processing the result of job instance %s failed", instance_id)
             return {"status": status, "instanceId": instance_id}
-        if job and job["command_type"] in cluster_run.JOB_TYPES:
+        # (also the cluster's pre/post script: a powershell job marked with the run)
+        script_of_run = job is not None and job["command_type"] == cluster_run_steps.SCRIPT_JOB \
+            and isinstance(cluster_run._json(job["command_data"]), dict) and "clusterRunId" in cluster_run._json(job["command_data"])
+        if job and (job["command_type"] in cluster_run.JOB_TYPES or script_of_run):
             try:
                 async with conn.transaction():
                     await cluster_run.on_job_result(conn, instance_id, success, data.get("stdout") or "",
                                                     error_message or (stderr or "")[:500] or None)
             except Exception:  # the result itself is stored; the run's upkeep fails it when it does not move on
                 logger.exception("Cluster run: processing the result of job instance %s failed", instance_id)
+            cluster_run_auto.flush_soon(db)
             return {"status": status, "instanceId": instance_id}
         try:
             if success and job and (job["name"] or "").startswith("Create VM:"):

@@ -22,8 +22,9 @@ type T = (k: string, p?: Record<string, string | number>) => string;
 export interface RunNow { last: ClusterRunSummary | null; active: ClusterRunDetail | null; loaded: boolean }
 
 export function useClusterRunNow(clusterId: string): RunNow {
-  const reload = useLiveReload();
   const [now, setNow] = useState<RunNow>({ last: null, active: null, loaded: false });
+  // every 15 s while a run is active (its step moves on), else every minute
+  const reload = useLiveReload(now.active ? 15_000 : 60_000);
   useEffect(() => {
     let cancelled = false;
     (async () => {

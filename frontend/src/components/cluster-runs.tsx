@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { AlertTriangle, FlaskConical, Link2, ListChecks, ListOrdered, OctagonX, PlayCircle, X } from "lucide-react";
+import { AlertTriangle, Bot, FileCode, FlaskConical, Link2, ListChecks, ListOrdered, OctagonX, PlayCircle, Save, X } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -15,8 +15,8 @@ import { clusterHoldText, type ClusterHoldProblem } from "@/components/cluster-i
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type GuestNodes, type KillState, type NodeCapacity,
-  type PlannedNode, type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
+import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSettings, type ClusterRunSummary, type GuestNodes, type KillState,
+  type NodeCapacity, type PlannedNode, type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
 import * as Node from "@/lib/cim-codes/mscluster-node";
 import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
 
@@ -104,7 +104,7 @@ export function GuestClusterNodes({ t, guests }: { t: T; guests: GuestNodes[] | 
  *  confirmed run (every changing step waits for a click) - the plan (order and why) and what stands in the way are
  *  shown before either starts - and the cluster's kill switch. */
 export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { hasPermission } = useAuth();
   const router = useRouter();
   const reload = useLiveReload();
@@ -118,13 +118,13 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
   const [options, setOptions] = useState<RunOptions>({ maxRetriesPerNode: 0, maxFailedNodes: 0, staged: false, stagedOnFail: "stop" });
   // the admin's OK for VMs that are no cluster role and roles that need one: sent with the start, kept with the run
   const [accept, setAccept] = useState<RunAccept>({ vms: [], roles: [], drivers: [] });
-  const [kill, setKill] = useState<{ global: KillState; cluster: KillState } | null>(null);
+  const [kill, setKill] = useState<ClusterRunSettings | null>(null);
   const [killTick, setKillTick] = useState(0);
   const planOpen = planMode !== null;
 
   useEffect(() => {
     let cancelled = false;
-    apiClient.request<{ global: KillState; cluster: KillState }>(`/clusters/${clusterId}/run-settings`, { showErrorToast: false }).then((res) => {
+    apiClient.request<ClusterRunSettings>(`/clusters/${clusterId}/run-settings`, { showErrorToast: false }).then((res) => {
       if (!cancelled && res.ok && res.data) setKill(res.data);
     });
     return () => { cancelled = true; };
@@ -154,13 +154,14 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
   const start = async () => {
     if (!planMode) return;
     setStarting(true);
-    const body = planMode === "pretend" ? { mode: planMode, accept } : { mode: planMode, accept, ...options };
+    const body = planMode === "pretend" ? { mode: planMode, accept }
+      : { mode: planMode, accept, ...options, staged: planMode === "confirm" && options.staged };
     const res = await apiClient.request<{ id: string }>(`/clusters/${clusterId}/runs`, {
       method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
     setStarting(false);
     if (res.ok && res.data) {
-      toast.success(t(planMode === "pretend" ? "clusterRuns.startedToast" : "clusterRuns.startedConfirmToast"));
+      toast.success(t(planMode === "pretend" ? "clusterRuns.startedToast" : planMode === "auto" ? "clusterRuns.startedAutoToast" : "clusterRuns.startedConfirmToast"));
       router.push(`/clusters/${clusterId}/runs/${res.data.id}`);
     } else {
       toast.error(t("clusterRuns.startFailed"), { description: res.error ?? undefined });
@@ -187,12 +188,23 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
             <Button size="sm" variant="outline" onClick={() => open("confirm")} disabled={!!active} data-testid="cluster-run-confirm">
               <ListChecks aria-hidden="true" />{t("clusterRuns.confirmRun")}
             </Button>
+            {kill?.auto.on && (
+              <Button size="sm" variant="outline" onClick={() => open("auto")} disabled={!!active} data-testid="cluster-run-auto">
+                <Bot aria-hidden="true" />{t("clusterRuns.autoRun")}
+              </Button>
+            )}
           </div>
         : undefined}>
-      <p className="mb-3 text-sm text-muted-foreground">{t("clusterRuns.intro")}</p>
+      {/* C9-5: the introduction on request (user 2026-12-20: "could also be a link or expandable") */}
+      <details className="mb-5 text-sm" data-testid="cluster-runs-intro">
+        <summary className="cursor-pointer text-primary hover:underline">{t("clusterRuns.introSummary")}</summary>
+        <p className="mt-1 text-muted-foreground">{t("clusterRuns.intro")}</p>
+      </details>
       {kill && <KillSwitchLine t={t} scope="cluster" state={kill.cluster} global={kill.global} canEdit={canRun} onSet={setClusterKill} />}
       <ClusterInstallHoldLine t={t} clusterId={clusterId} canClear={canRun} reload={reload} />
       <RunsOnlyLine t={t} clusterId={clusterId} canEdit={canRun} reload={reload} />
+      {kill && <AutoRunsBlock t={t} locale={locale} clusterId={clusterId} state={kill} canRun={canRun} canScripts={hasPermission("settings:write")}
+        onChanged={() => setKillTick((n) => n + 1)} />}
       {planMode && <PlanPanel t={t} mode={planMode} plan={plan} starting={starting} options={options} onOptions={setOptions}
         onStart={start} onClose={() => setPlanMode(null)} accept={accept} onAccept={setAccept} canOrder={canOrder}
         clusterId={clusterId} onReload={() => loadPlan(planMode)} />}
@@ -245,7 +257,7 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
   useEffect(() => {
     let cancelled = false;
     apiClient.request<ClusterHold>(`/clusters/${clusterId}/install-hold`,
-      { showErrorToast: false }).then((res) => { if (!cancelled && res.ok && res.data) setHold(res.data); });
+      { showErrorToast: false }).then((res) => { if (!cancelled && res.ok && res.data) setHold({ ...res.data, readAt: Date.now() }); });
     return () => { cancelled = true; };
   }, [clusterId, reload, tick]);
   if (!hold) return null;
@@ -264,11 +276,11 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
     else toast.error(t("clusterWindow.hold.clearFailed"), { description: res.error ?? undefined });
   };
   return (
-    <div className="mb-3 space-y-1 text-sm" role="status" data-testid="cluster-install-hold">
+    <div className="mb-5 space-y-1 text-sm" role="status" data-testid="cluster-install-hold">
       {dialog}
       <div className="flex flex-wrap items-center gap-2">
         <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-        <span className="font-medium">{t("clusterWindow.hold.title")}:</span>
+        <span className="font-medium underline decoration-dotted underline-offset-4" title={t("clusterWindow.hold.hint")}>{t("clusterWindow.hold.title")}:</span>
         <StateText tone="warn">{clusterHoldText(t, hold.problems)}</StateText>
         {left?.run_id && <Link href={`/clusters/${clusterId}/runs/${left.run_id}`} className="text-primary hover:underline">{t("clusterWindow.hold.run")}</Link>}
         {canClear && left?.run_id && (
@@ -276,7 +288,6 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
         )}
       </div>
       <ClusterReadAge t={t} clusterId={clusterId} hold={hold} />
-      <p className="text-xs text-muted-foreground">{t("clusterWindow.hold.hint")}</p>
     </div>
   );
 }
@@ -335,11 +346,13 @@ interface ClusterHold {
   held: boolean; problems: ClusterHoldProblem[]; as_of: string | null;
   /** C8-15: a real run changed the cluster after its last read */
   changedSince: { runId: string; at: string; step: string; node: string | null } | null;
+  /** when the page asked (for "x min ago") */
+  readAt?: number;
 }
 
 /** C8-15: "Cluster read as of 21:16 (11 min ago) - a run changed the cluster since (drain of NODE3, 21:22)" */
 export function ClusterReadAge({ t, clusterId, hold }: { t: T; clusterId: string; hold: ClusterHold }) {
-  const minutes = hold.as_of ? Math.max(0, Math.round((Date.now() - new Date(hold.as_of).getTime()) / 60000)) : null;
+  const minutes = hold.as_of && hold.readAt ? Math.max(0, Math.round((hold.readAt - new Date(hold.as_of).getTime()) / 60000)) : null;
   const c = hold.changedSince;
   return (
     <p className="mb-3 text-xs text-muted-foreground" data-testid="cluster-read-age" data-changed={c ? "true" : "false"}>
@@ -365,11 +378,11 @@ export function KillSwitchLine({ t, scope, state, global, canEdit, onSet }: {
     onSet(true, reason);
   };
   return (
-    <div className="mb-3 space-y-1 text-sm" data-testid={`cluster-run-kill-${scope}`} data-on={state.on ? "true" : "false"}>
+    <div className="mb-5 space-y-1 text-sm" data-testid={`cluster-run-kill-${scope}`} data-on={state.on ? "true" : "false"}>
       {dialog}
       <div className="flex flex-wrap items-center gap-2">
         <OctagonX className={`size-4 shrink-0 ${state.on ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`} aria-hidden="true" />
-        <span className="font-medium">{t(`clusterRuns.kill.${scope}`)}:</span>
+        <span className="font-medium underline decoration-dotted underline-offset-4" title={t(`clusterRuns.killHint.${scope}`)}>{t(`clusterRuns.kill.${scope}`)}:</span>
         {state.on
           ? <StateText tone="bad">{t("clusterRuns.killOn", { by: state.by ?? "-", time: state.at ? formatDateTime(state.at) : "-" })}{state.reason ? ` - ${state.reason}` : ""}</StateText>
           : <span className="text-muted-foreground">{t("clusterRuns.killOff")}</span>}
@@ -382,8 +395,93 @@ export function KillSwitchLine({ t, scope, state, global, canEdit, onSet }: {
           {t("clusterRuns.killGlobalOn", { by: global.by ?? "-" })}{global.reason ? ` - ${global.reason}` : ""}
         </p>
       )}
-      <p className="text-xs text-muted-foreground">{t(`clusterRuns.killHint.${scope}`)}</p>
     </div>
+  );
+}
+
+/** Automatic runs of the cluster: on or off (switched on only after N successful confirmed runs), and the cluster's
+ *  pre/post scripts (their text and the editor only for settings:write; others see whether they are set) */
+function AutoRunsBlock({ t, locale, clusterId, state, canRun, canScripts, onChanged }: {
+  t: T; locale: RunTextLocale; clusterId: string; state: ClusterRunSettings; canRun: boolean; canScripts: boolean; onChanged: () => void;
+}) {
+  const [scripts, setScripts] = useState<{ pre: string; post: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const enough = state.confirmedRuns >= state.confirmedRunsRequired;
+  const setAuto = async (on: boolean) => {
+    const res = await apiClient.request(`/clusters/${clusterId}/auto`, {
+      method: "PUT", body: JSON.stringify({ on }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    if (res.ok) toast.success(t(on ? "clusterRuns.autoOnToast" : "clusterRuns.autoOffToast"));
+    else toast.error(t("clusterRuns.autoFailed"), { description: res.error ?? undefined });
+    onChanged();
+  };
+  const editScripts = async () => {
+    const res = await apiClient.request<{ pre: string | null; post: string | null }>(`/clusters/${clusterId}/scripts`, { showErrorToast: false });
+    if (res.ok && res.data) setScripts({ pre: res.data.pre ?? "", post: res.data.post ?? "" });
+  };
+  const saveScripts = async () => {
+    if (!scripts) return;
+    setSaving(true);
+    const res = await apiClient.request(`/clusters/${clusterId}/scripts`, {
+      method: "PUT", body: JSON.stringify({ pre: scripts.pre || null, post: scripts.post || null }),
+      headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    setSaving(false);
+    if (res.ok) { toast.success(t("clusterRuns.scriptsSaved")); setScripts(null); onChanged(); }
+    else toast.error(t("clusterRuns.scriptsFailed"), { description: res.error ?? undefined });
+  };
+  const digest = (d: { length: number } | null) => d ? t("clusterRuns.scriptSet", { count: d.length }) : t("clusterRuns.scriptNone");
+  return (
+    <details className="mb-6 text-sm" data-testid="cluster-run-auto-block">
+      <summary className="cursor-pointer" data-testid="cluster-run-auto-summary">
+        <span className="inline-flex flex-wrap items-center gap-2 align-middle" data-testid="cluster-run-auto-state" data-on={state.auto.on ? "true" : "false"}>
+          <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="font-medium">{t("clusterRuns.autoTitle")}:</span>
+          {state.auto.on
+            ? <StateText tone="good">{t("clusterRuns.autoOn", { by: state.auto.by ?? "-", time: state.auto.at ? formatDateTime(state.auto.at) : "-" })}</StateText>
+            : <span className="text-muted-foreground">{t("clusterRuns.autoOff")}</span>}
+          <span className="text-muted-foreground" data-testid="cluster-run-auto-count">
+            {t("clusterRuns.autoCount", { count: state.confirmedRuns, required: state.confirmedRunsRequired })}
+          </span>
+          <span className="text-muted-foreground">· {t("clusterRuns.scriptsTitle")}: {t("clusterRuns.scriptPre")} {digest(state.scripts.pre)} · {t("clusterRuns.scriptPost")} {digest(state.scripts.post)}</span>
+        </span>
+      </summary>
+      {!state.auto.on && state.auto.offReason && (
+        <p className="mt-1 text-amber-700 dark:text-amber-400" data-testid="cluster-run-auto-off-reason">{t("clusterRuns.autoOffReason", { reason: fieldText(locale, state.auto, "offReason") })}</p>
+      )}
+      <div className="mt-2 space-y-2 border-l-2 border-foreground/25 pl-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {canRun && (state.auto.on
+          ? <Button size="sm" variant="outline" onClick={() => setAuto(false)} data-testid="cluster-run-auto-off">{t("clusterRuns.killSwitchOff")}</Button>
+          : <Button size="sm" variant="outline" onClick={() => setAuto(true)} disabled={!enough} data-testid="cluster-run-auto-on"
+              title={enough ? undefined : t("clusterRuns.autoNeedsRuns", { required: state.confirmedRunsRequired })}>{t("clusterRuns.killSwitchOn")}</Button>)}
+      </div>
+      {!state.auto.on && !enough && <p className="text-xs text-muted-foreground">{t("clusterRuns.autoNeedsRuns", { required: state.confirmedRunsRequired })}</p>}
+      <p className="text-xs text-muted-foreground">{t("clusterRuns.autoHint")}</p>
+      <div className="flex flex-wrap items-center gap-2" data-testid="cluster-run-scripts">
+        <FileCode className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="font-medium">{t("clusterRuns.scriptsTitle")}:</span>
+        <span className="text-muted-foreground">{t("clusterRuns.scriptPre")} {digest(state.scripts.pre)} · {t("clusterRuns.scriptPost")} {digest(state.scripts.post)}</span>
+        {canScripts && !scripts && <Button size="sm" variant="outline" onClick={editScripts} data-testid="cluster-run-scripts-edit">{t("common.edit")}</Button>}
+      </div>
+      {scripts && (
+        <div className="space-y-2 border-l-2 border-foreground/25 pl-4" data-testid="cluster-run-scripts-editor">
+          <p className="text-xs text-muted-foreground">{t("clusterRuns.scriptsHint")}</p>
+          {(["pre", "post"] as const).map((k) => (
+            <label key={k} className="block space-y-1">
+              <span className="font-medium">{t(k === "pre" ? "clusterRuns.scriptPreLabel" : "clusterRuns.scriptPostLabel")}</span>
+              <textarea value={scripts[k]} onChange={(e) => setScripts({ ...scripts, [k]: e.target.value })} rows={5} spellCheck={false}
+                maxLength={20000} className="w-full rounded-md border bg-background px-2 py-1 font-mono text-xs" data-testid={`cluster-run-script-${k}`} />
+            </label>
+          ))}
+          <div className="flex gap-2">
+            <Button size="sm" onClick={saveScripts} disabled={saving} data-testid="cluster-run-scripts-save"><Save aria-hidden="true" />{t("common.save")}</Button>
+            <Button size="sm" variant="outline" onClick={() => setScripts(null)}>{t("common.cancel")}</Button>
+          </div>
+        </div>
+      )}
+      </div>
+    </details>
   );
 }
 
@@ -486,7 +584,7 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
         <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ListOrdered className="size-4" aria-hidden="true" />{t(`clusterRuns.planTitles.${mode}`)}</h3>
         <Button size="sm" variant="ghost" onClick={onClose} aria-label={t("common.close")}><X aria-hidden="true" /></Button>
       </div>
-      <p className="text-sm text-muted-foreground">{t(mode === "pretend" ? "clusterRuns.planPretend" : "clusterRuns.planConfirm")}</p>
+      <p className="text-sm text-muted-foreground">{t(mode === "pretend" ? "clusterRuns.planPretend" : mode === "auto" ? "clusterRuns.planAuto" : "clusterRuns.planConfirm")}</p>
       {!plan ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p> : (
         <>
           {plan.inventoryAt && <p className="text-xs text-muted-foreground">{t("clusterRuns.planAsOf", { time: formatDateTime(plan.inventoryAt) })}</p>}
@@ -626,13 +724,13 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
               {number("maxRetriesPerNode", 5)}
               {number("maxFailedNodes", Math.max(0, nodes - 1))}
               <p className="text-xs text-muted-foreground">{t("clusterRuns.optionHint")}</p>
-              {/* staged: install everywhere first, then the rolling restarts - off by default */}
-              <label className="flex items-start gap-2">
+              {/* staged: install everywhere first, then the rolling restarts - off by default, confirmed runs only */}
+              {mode === "confirm" && <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-1" checked={options.staged} data-testid="cluster-run-staged"
                   onChange={(e) => onOptions({ ...options, staged: e.target.checked })} />
                 <span>{t("clusterRuns.option.staged")}<span className="block text-xs text-muted-foreground">{t("clusterRuns.option.stagedHint")}</span></span>
-              </label>
-              {options.staged && (
+              </label>}
+              {mode === "confirm" && options.staged && (
                 <label className="flex items-center gap-2">
                   <span className="w-56 text-muted-foreground">{t("clusterRuns.option.stagedOnFail")}</span>
                   <select value={options.stagedOnFail} data-testid="cluster-run-staged-on-fail"
@@ -647,7 +745,7 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
           )}
           <div className="flex gap-2">
             <Button size="sm" onClick={onStart} disabled={!plan.canStart || starting} data-testid="cluster-run-start">
-              <PlayCircle aria-hidden="true" />{starting ? t("common.loading") : t(mode === "pretend" ? "clusterRuns.startPretend" : "clusterRuns.startConfirm")}
+              <PlayCircle aria-hidden="true" />{starting ? t("common.loading") : t(mode === "pretend" ? "clusterRuns.startPretend" : mode === "auto" ? "clusterRuns.startAuto" : "clusterRuns.startConfirm")}
             </Button>
             <Button size="sm" variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           </div>

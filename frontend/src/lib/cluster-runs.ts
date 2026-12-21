@@ -193,6 +193,34 @@ export interface StopDetail { node?: string; nodeId?: string; position?: number;
 /** GET /clusters/{id}/run-settings: the kill switches */
 export interface KillState { on: boolean; reason: string | null; by: string | null; at: string | null }
 
+/** A script's length and SHA-256 (the text only through GET /clusters/{id}/scripts, for settings:write) */
+export interface ScriptDigest { length: number; sha256: string }
+
+/** GET /clusters/{id}/run-settings: kill switches, automatic runs and the scripts */
+export interface ClusterRunSettings {
+  global: KillState; cluster: KillState;
+  auto: { on: boolean; by: string | null; at: string | null; offReason: string | null; t?: RunTexts };
+  confirmedRuns: number; confirmedRunsRequired: number;
+  scripts: { pre: ScriptDigest | null; post: ScriptDigest | null; by: string | null; at: string | null };
+}
+
+/** GET /settings/cluster-runs */
+export interface RunAdminSettings {
+  confirmedRunsRequired: number; timeouts: Record<string, number>; healthWait: Record<string, number>;
+  defaults: { confirmedRunsRequired: number; timeouts: Record<string, number>; healthWait: Record<string, number> };
+  effectiveTimeouts: Record<string, number>; effectiveHealthWait: Record<string, number>;
+}
+
+/** "Wait until the cluster is healthy": its settings with their limits (as the server checks them) */
+export const HEALTH_WAIT_KEYS: { key: string; min: number; max: number }[] = [
+  { key: "minWaitSeconds", min: 0, max: 3600 }, { key: "healthyReads", min: 1, max: 20 },
+  { key: "readIntervalSeconds", min: 5, max: 600 }, { key: "stuckMinutes", min: 1, max: 600 },
+];
+
+/** The time limits in the order of a run */
+export const TIMEOUT_KEYS = ["preview", "confirm", "pre_script", "drain", "maintenance_on", "install", "restart", "maintenance_off",
+  "resume", "wait_healthy", "update_check", "failback", "post_script", "rebalance"] as const;
+
 export interface ClusterRunSummary {
   id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;
   reason: string | null; startedBy: string; startedAt: string; finishedAt: string | null; position: number | null;
@@ -242,5 +270,5 @@ export function outcomeTone(value: string | null | undefined): "good" | "bad" | 
   return undefined;
 }
 
-export const STEP_KEYS = ["precheck", "stage_install", "stage_health", "drain", "maintenance_on", "install", "restart",
-  "maintenance_off", "resume", "wait_healthy", "update_check", "failback", "rebalance"] as const;
+export const STEP_KEYS = ["precheck", "stage_install", "stage_health", "pre_script", "drain", "maintenance_on", "install", "restart",
+  "maintenance_off", "resume", "wait_healthy", "update_check", "failback", "post_script", "rebalance"] as const;

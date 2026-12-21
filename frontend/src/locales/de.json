@@ -4277,7 +4277,10 @@
       "discovery_new_device": "Discovery: ein neues Gerät ohne Agent wurde gesehen (aus, bis Sie eine Regel anlegen)",
       "client_push_host_key_waiting": "Client Push: eine Installation wartet auf die Bestätigung eines Host-Schlüssels (und einmal am Tag, solange sie wartet)",
       "client_push_host_key_expired": "Client Push: eine Installation ist abgelaufen - Host-Schlüssel nie bestätigt",
-      "agent_lost": "Agent verloren (Gerät im Netz, Agent meldet sich nicht)"
+      "agent_lost": "Agent verloren (Gerät im Netz, Agent meldet sich nicht)",
+      "cluster_run_stopped": "Clusterlauf angehalten",
+      "cluster_run_finished": "Clusterlauf beendet",
+      "cluster_run_waiting_for_confirmation": "Clusterlauf wartet auf eine Bestätigung"
     },
     "status": {
       "sent": "Gesendet",
@@ -9146,7 +9149,11 @@
       "fixed_order": "Die feste Knotenreihenfolge nennt nicht genau die Knoten des Clusters: ändern oder löschen.",
       "staged_auto_install": "{node}: Windows Update installiert selbst, oder das ist nicht bekannt ({value}) - kein gestaffelter Lauf",
       "staged_not_an_update": "{node}: eine Installation wartet, die kein Windows-Update ist - gestaffelte Läufe installieren nur Updates",
-      "staged_driver": "{node}: ein Treiber-, Firmware- oder Servicing-Stack-Update wartet - nur auf einem geleerten Knoten: ohne Staffelung starten"
+      "staged_driver": "{node}: ein Treiber-, Firmware- oder Servicing-Stack-Update wartet - nur auf einem geleerten Knoten: ohne Staffelung starten",
+      "driver_in_auto": "{node}: Treiber, Firmware und Updates unbekannter Art werden nur in einem bestätigten Lauf mit Ihrem OK für den Knoten installiert - nie in einem automatischen Lauf",
+      "auto_not_enabled": "Automatische Läufe sind für diesen Cluster nicht eingeschaltet ({count} von {required} erfolgreichen bestätigten Läufen).",
+      "auto_needs_confirmed_runs": "Automatische Läufe brauchen {required} erfolgreiche bestätigte Läufe dieses Clusters; er hat {count}.",
+      "staged_auto": "Gestaffelt (zuerst installieren, dann die rollierenden Neustarts) gibt es nur für bestätigte Läufe"
     },
     "copyText": "Als Text kopieren",
     "copied": "Der Lauf ist als Text in der Zwischenablage",
@@ -9211,7 +9218,9 @@
       "rebalance": "Rollen zum ersten bevorzugten Besitzer",
       "update_check": "Updates prüfen",
       "stage_install": "Zuerst installieren (gestaffelt)",
-      "stage_health": "Integritätsprüfung nach der Installation (gestaffelt)"
+      "stage_health": "Integritätsprüfung nach der Installation (gestaffelt)",
+      "pre_script": "Vorher-Skript",
+      "post_script": "Nachher-Skript"
     },
     "decisionName": {
       "would_do": "würde ausführen",
@@ -9480,7 +9489,67 @@
       "saved": "Gespeichert",
       "failed": "Konnte nicht gespeichert werden",
       "hint": "Ein: jede Installation für einen Knoten dieses Clusters wartet, auch eine erzwungene, und läuft mit dem Installationsschritt eines Clusterlaufs auf ihrem Knoten (vorher geleert). Standardmäßig ein für S2D-Cluster und Cluster mit automatischen Läufen."
-    }
+    },
+    "introSummary": "So funktioniert ein Cluster-Lauf",
+    "autoRun": "Automatischer Lauf",
+    "startedAutoToast": "Automatischer Lauf gestartet",
+    "planAuto": "Ein bestätigter Lauf ohne die Klicks: ein Knoten nach dem anderen, jede Prüfung vor jedem Schritt - eine fehlgeschlagene hält den Lauf an, lässt den Knoten, wie er ist, und schaltet automatische Läufe aus. Nur Knoten mit etwas zu installieren werden angefasst. Nur im Wartungsfenster.",
+    "startAuto": "Automatischen Lauf starten",
+    "autoLine": "Automatischer Lauf: keine Klicks - jeder Schritt wurde direkt vor seiner Ausführung geprüft; die Aufzeichnung unten sagt, was jeder Schritt davor und danach vorfand.",
+    "autoTitle": "Automatische Läufe",
+    "autoOn": "An (von {by}, {time})",
+    "autoOff": "Aus",
+    "autoCount": "{count} von {required} erfolgreichen bestätigten Läufen",
+    "autoNeedsRuns": "Automatische Läufe lassen sich nach {required} erfolgreichen bestätigten Läufen dieses Clusters einschalten.",
+    "autoOffReason": "Von Octofleet ausgeschaltet: {reason}",
+    "autoHint": "An: wenn Installationen warten und das Wartungsfenster jedes Knotens offen ist, startet Octofleet einen automatischen Lauf (höchstens alle 6 Stunden). Ein angehaltener oder fehlgeschlagener schaltet sie aus.",
+    "autoOnToast": "Automatische Läufe an",
+    "autoOffToast": "Automatische Läufe aus",
+    "autoFailed": "Automatische Läufe konnten nicht umgeschaltet werden",
+    "scriptsTitle": "Vorher- und Nachher-Skripte",
+    "scriptPre": "vorher:",
+    "scriptPost": "nachher:",
+    "scriptSet": "gesetzt ({count} Zeichen)",
+    "scriptNone": "keins",
+    "scriptsHint": "PowerShell, die der Agent auf jedem Knoten als lokales System ausführt: das Vorher-Skript vor dem ersten Schritt des Knotens, das Nachher-Skript nach seinem Failback (bestätigte Läufe fragen vorher nach einem Klick). Ein fehlgeschlagenes Vorher-Skript hält den Lauf an, bevor sich am Knoten etwas ändert. Die Ausgabe wird in der Aufzeichnung des Laufs gespeichert - keine Geheimnisse ausgeben.",
+    "scriptPreLabel": "Vorher-Skript (vor jedem Knoten)",
+    "scriptPostLabel": "Nachher-Skript (nach jedem Knoten)",
+    "scriptsSaved": "Skripte gespeichert",
+    "scriptsFailed": "Die Skripte konnten nicht gespeichert werden",
+    "adminTitle": "Clusterläufe: automatische Läufe und Zeitlimits",
+    "adminRequired": "Erfolgreiche bestätigte Läufe vor automatischen Läufen",
+    "adminRequiredHint": "Standard {count}; je Cluster gezählt",
+    "adminMinutes": "Minuten",
+    "adminDefault": "Standard",
+    "adminHint": "Leer: der Standard. Gilt für Läufe, die nach dem Speichern starten. Ein Schritt, der länger dauert, hält den Lauf an und lässt den Knoten, wie er ist.",
+    "adminSaved": "Einstellungen der Clusterläufe gespeichert",
+    "adminSaveFailed": "Die Einstellungen der Clusterläufe konnten nicht gespeichert werden",
+    "timeoutName": {
+      "preview": "Prüfung vor einem Schritt",
+      "confirm": "Warten auf einen Klick",
+      "pre_script": "Vorher-Skript",
+      "drain": "Ausgleichen (Drain)",
+      "maintenance_on": "Speicherwartung starten",
+      "install": "Updates installieren",
+      "restart": "Knoten nach dem Neustart zurück",
+      "maintenance_off": "Speicherwartung beenden",
+      "resume": "Fortsetzen",
+      "wait_healthy": "Warten, bis der Cluster fehlerfrei ist",
+      "update_check": "Updates prüfen (die Windows-Update-Suche)",
+      "failback": "Rollen zurückverschieben (Failback)",
+      "post_script": "Nachher-Skript",
+      "rebalance": "Rollen zum ersten bevorzugten Besitzer"
+    },
+    "healthWaitTitle": "Warten, bis der Cluster fehlerfrei ist",
+    "healthWaitSetting": "Einstellung",
+    "healthWaitValue": "Wert",
+    "healthWaitName": {
+      "minWaitSeconds": "Mindestwartezeit, nachdem der Knoten zurück ist (Sekunden)",
+      "healthyReads": "Fehlerfreie Abfragen in Folge",
+      "readIntervalSeconds": "Sekunden zwischen den Abfragen",
+      "stuckMinutes": "Eine Reparatur ohne Fortschritt seit (Minuten) stoppt den Lauf"
+    },
+    "healthWaitHint": "Für danach gestartete Läufe. Mindestwartezeit und Abfragen müssen in das Zeitlimit des Wartens passen. Eine fehlgeschlagene Reparatur (ein Job angehalten oder fehlgeschlagen, ein Datenträger fehlerhaft, ein virtueller Datenträger getrennt oder unvollständig) stoppt den Lauf sofort."
   },
   "runText": {
     "cap.and_more": " und {count} weitere",
@@ -10256,7 +10325,25 @@
       "one": "{count} Fehler, nicht blockierend: {faults}",
       "other": "{count} Fehler, nicht blockierend: {faults}"
     },
-    "rule.done.health_faults": "Fehler des Health Service: {value}"
+    "rule.done.health_faults": "Fehler des Health Service: {value}",
+    "auto.off_failed": "Lauf {run} fehlgeschlagen: {reason}",
+    "auto.off_stopped": "Lauf {run} angehalten: {reason}",
+    "auto.started": "automatisch gestartet: Installationen warten auf das Wartungsfenster",
+    "steps.estimate.measured_scripts": "{duration} (längster gemessener Durchgang auf diesem Cluster {measured} + {margin} + Vorher-/Nachher-Skripte {scripts})",
+    "steps.event.script_out": {
+      "one": "{step} von {node} ausgegeben ({count} Zeichen, höchstens {minutes} min)",
+      "other": "{step} von {node} ausgegeben ({count} Zeichen, höchstens {minutes} min)"
+    },
+    "steps.script.action_post": "würde das Nachher-Skript des Clusters auf {node} ausführen",
+    "steps.script.action_pre": "würde das Vorher-Skript des Clusters auf {node} ausführen",
+    "steps.script.failed": "das Skript ist fehlgeschlagen (Exit-Code {code}): {error}",
+    "steps.script.none": "kein Skript",
+    "steps.script.ok": "das Skript endete mit Exit-Code 0",
+    "steps.script.reason": "das eigene Skript des Clusters (Einstellungen der Clusterläufe), vom Agent als PowerShell-Auftrag ausgeführt",
+    "steps.script.stop_post": "das Nachher-Skript ist auf {node} fehlgeschlagen ({why}); der Knoten ist zurück im Cluster; der Lauf hält hier an",
+    "steps.script.stop_pre": "das Vorher-Skript ist auf {node} fehlgeschlagen ({why}); am Knoten wurde nichts geändert",
+    "steps.stop.window_closed": "kein Wartungsfenster von {node} ist mehr offen: nichts wird installiert; der Knoten bleibt, wie er ist",
+    "steps.untouched_auto": "nichts zu installieren und kein Neustart ausstehend: der Knoten wird nicht angefasst"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",

@@ -182,15 +182,39 @@ class CodesTests(unittest.TestCase):
     def test_no_plain_english_reaches_a_run_text_sink(self):
         """The run's reason (finish, stop), its events' message, a skipped step's reason: a code, never a bare string -
         a literal or f-string there would be shown in English to a German or Spanish reader"""
-        sink = re.compile(r'(?:\bmessage=|\bawait (?:cr\.)?finish\(conn, [^,]+, "[a-z]+", "[a-z_]+", |'
-                          r'\bawait stop\(conn, [^,]+, |\bawait (?:skip_node|record_skip)\(conn, run, node, |'
-                          r'\bawait wait_click\(conn, run, node, )(f?"[^"]*")')
         found = []
-        for name in ("cluster_run.py", "cluster_run_steps.py"):
-            for n, line in enumerate((BACKEND / name).read_text(encoding="utf-8").splitlines(), 1):
-                for m in sink.finditer(line):
-                    found.append(f"{name}:{n}: {m.group(1)[:80]}")
+        for name in ("cluster_run.py", "cluster_run_steps.py", "cluster_run_auto.py"):
+            found += [f"{name}:{n}: {text}" for n, text in plain_sinks((BACKEND / name).read_text(encoding="utf-8"))]
         self.assertEqual(found, [])
+
+    def test_the_sink_guard_skips_only_the_alerts(self):
+        """The alerts' English (mail, webhook) is skipped for the call it is in - not a line more"""
+        source = ('await cluster_run_auto.queue_alert(conn, run, "x", node=n,\n'
+                  '                                   message=f"Cluster run of {c} (at most {m} min)")\n'
+                  'await cr.event(conn, run_id, "x", message=f"plain {english}")\n'
+                  'await stop(conn, run, "plain", detail={})\n')
+        self.assertEqual([n for n, _ in plain_sinks(source)], [3, 4])
+
+
+SINK = re.compile(r'(?:\bmessage=|\bawait (?:cr\.)?finish\(conn, [^,]+, "[a-z]+", "[a-z_]+", |'
+                  r'\bawait stop\(conn, [^,]+, |\bawait (?:skip_node|record_skip|untouched_node)\(conn, run, node, |'
+                  r'\bawait wait_click\(conn, run, node, )(f?"[^"]*")')
+
+
+def plain_sinks(source: str) -> list:
+    """(line, text) of each literal or f-string at a run text sink; a queue_alert(...) call's lines are the alert
+    system's (its English goes to mail and webhooks, not to a run page)"""
+    found, depth = [], 0
+    for n, line in enumerate(source.splitlines(), 1):
+        if depth <= 0 and "queue_alert(" in line:
+            depth, rest = 0, line[line.index("queue_alert("):]
+        else:
+            rest = line if depth > 0 else ""
+        if rest:
+            depth += rest.count("(") - rest.count(")")
+            continue
+        found += [(n, m.group(1)[:80]) for m in SINK.finditer(line)]
+    return found
 
 
 class PluralTests(unittest.TestCase):

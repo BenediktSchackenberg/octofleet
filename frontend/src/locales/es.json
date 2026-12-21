@@ -4277,7 +4277,10 @@
       "discovery_new_device": "Detección: se vio un dispositivo nuevo sin agente (desactivado hasta que cree una regla)",
       "client_push_host_key_waiting": "Client push: una instalación espera la aprobación de una clave de host (y una vez al día mientras espera)",
       "client_push_host_key_expired": "Client push: una instalación caducó - la clave de host nunca se aprobó",
-      "agent_lost": "Agente perdido (dispositivo en la red, agente sin informar)"
+      "agent_lost": "Agente perdido (dispositivo en la red, agente sin informar)",
+      "cluster_run_stopped": "Ejecución de clúster detenida",
+      "cluster_run_finished": "Ejecución de clúster terminada",
+      "cluster_run_waiting_for_confirmation": "Ejecución de clúster espera una confirmación"
     },
     "status": {
       "sent": "Enviada",
@@ -9146,7 +9149,11 @@
       "fixed_order": "El orden fijo de nodos no nombra exactamente los nodos del clúster: cámbielo o bórrelo.",
       "staged_auto_install": "{node}: Windows Update instala por sí mismo, o no se sabe ({value}) - sin ejecución escalonada",
       "staged_not_an_update": "{node}: espera una instalación que no es una actualización de Windows - las ejecuciones escalonadas solo instalan actualizaciones",
-      "staged_driver": "{node}: espera una actualización de controlador, firmware o pila de servicio - solo en un nodo vaciado: iniciar sin escalonado"
+      "staged_driver": "{node}: espera una actualización de controlador, firmware o pila de servicio - solo en un nodo vaciado: iniciar sin escalonado",
+      "driver_in_auto": "{node}: los controladores, el firmware y las actualizaciones de tipo desconocido solo se instalan en una ejecución confirmada, con su OK para el nodo - nunca en una ejecución automática",
+      "auto_not_enabled": "Las ejecuciones automáticas no están activadas para este clúster ({count} de {required} ejecuciones confirmadas correctas).",
+      "auto_needs_confirmed_runs": "Las ejecuciones automáticas necesitan {required} ejecuciones confirmadas correctas de este clúster; tiene {count}.",
+      "staged_auto": "Escalonado (instalar primero, luego los reinicios sucesivos) es solo para ejecuciones confirmadas"
     },
     "copyText": "Copiar como texto",
     "copied": "La ejecución está en el portapapeles como texto",
@@ -9211,7 +9218,9 @@
       "rebalance": "Roles a su primer propietario preferido",
       "update_check": "Comprobar las actualizaciones",
       "stage_install": "Instalar primero (escalonado)",
-      "stage_health": "Comprobación de estado tras la instalación (escalonado)"
+      "stage_health": "Comprobación de estado tras la instalación (escalonado)",
+      "pre_script": "Script previo",
+      "post_script": "Script posterior"
     },
     "decisionName": {
       "would_do": "lo haría",
@@ -9480,7 +9489,67 @@
       "saved": "Guardado",
       "failed": "No se pudo guardar",
       "hint": "Activado: cada instalación para un nodo de este clúster espera, también una forzada, y va con el paso de instalación de una ejecución de clúster en su nodo (vaciado antes). Activado de forma predeterminada para clústeres S2D y clústeres con ejecuciones automáticas."
-    }
+    },
+    "introSummary": "Cómo funciona una ejecución de clúster",
+    "autoRun": "Ejecución automática",
+    "startedAutoToast": "Ejecución automática iniciada",
+    "planAuto": "Una ejecución confirmada sin los clics: un nodo cada vez, cada comprobación antes de cada paso - una fallida detiene la ejecución, deja el nodo como está y desactiva las ejecuciones automáticas. Solo se tocan los nodos con algo que instalar. Solo dentro de la ventana de mantenimiento.",
+    "startAuto": "Iniciar ejecución automática",
+    "autoLine": "Ejecución automática: sin clics - cada paso se comprobó justo antes de ejecutarse; el registro de abajo dice qué encontró cada paso antes y después.",
+    "autoTitle": "Ejecuciones automáticas",
+    "autoOn": "Activadas (por {by}, {time})",
+    "autoOff": "Desactivadas",
+    "autoCount": "{count} de {required} ejecuciones confirmadas correctas",
+    "autoNeedsRuns": "Las ejecuciones automáticas se pueden activar tras {required} ejecuciones confirmadas correctas de este clúster.",
+    "autoOffReason": "Desactivadas por Octofleet: {reason}",
+    "autoHint": "Activadas: cuando hay instalaciones en espera y la ventana de mantenimiento de cada nodo está abierta, Octofleet inicia una ejecución automática (como mucho cada 6 horas). Una detenida o fallida las desactiva.",
+    "autoOnToast": "Ejecuciones automáticas activadas",
+    "autoOffToast": "Ejecuciones automáticas desactivadas",
+    "autoFailed": "No se pudieron cambiar las ejecuciones automáticas",
+    "scriptsTitle": "Scripts previo y posterior",
+    "scriptPre": "previo:",
+    "scriptPost": "posterior:",
+    "scriptSet": "definido ({count} caracteres)",
+    "scriptNone": "ninguno",
+    "scriptsHint": "PowerShell que el agente ejecuta en cada nodo como sistema local: el script previo antes del primer paso del nodo, el posterior tras su conmutación por recuperación (las ejecuciones confirmadas piden antes un clic). Un script previo que falla detiene la ejecución antes de que cambie nada en el nodo. La salida se guarda en el registro de la ejecución - no imprima secretos.",
+    "scriptPreLabel": "Script previo (antes de cada nodo)",
+    "scriptPostLabel": "Script posterior (después de cada nodo)",
+    "scriptsSaved": "Scripts guardados",
+    "scriptsFailed": "No se pudieron guardar los scripts",
+    "adminTitle": "Ejecuciones de clúster: automáticas y límites de tiempo",
+    "adminRequired": "Ejecuciones confirmadas correctas antes de las automáticas",
+    "adminRequiredHint": "por defecto {count}; contadas por clúster",
+    "adminMinutes": "Minutos",
+    "adminDefault": "Por defecto",
+    "adminHint": "Vacío: el valor por defecto. Se aplica a las ejecuciones iniciadas tras guardar. Un paso que tarda más detiene la ejecución y deja el nodo como está.",
+    "adminSaved": "Ajustes de las ejecuciones de clúster guardados",
+    "adminSaveFailed": "No se pudieron guardar los ajustes de las ejecuciones de clúster",
+    "timeoutName": {
+      "preview": "Comprobación antes de un paso",
+      "confirm": "Espera de un clic",
+      "pre_script": "Script previo",
+      "drain": "Vaciar (drain)",
+      "maintenance_on": "Iniciar el mantenimiento del almacenamiento",
+      "install": "Instalar actualizaciones",
+      "restart": "Nodo de vuelta tras su reinicio",
+      "maintenance_off": "Terminar el mantenimiento del almacenamiento",
+      "resume": "Reanudar",
+      "wait_healthy": "Esperar hasta que el clúster esté en buen estado",
+      "update_check": "Comprobar las actualizaciones (la búsqueda de Windows Update)",
+      "failback": "Devolver los roles (failback)",
+      "post_script": "Script posterior",
+      "rebalance": "Roles a su primer propietario preferido"
+    },
+    "healthWaitTitle": "Esperar hasta que el clúster esté en buen estado",
+    "healthWaitSetting": "Ajuste",
+    "healthWaitValue": "Valor",
+    "healthWaitName": {
+      "minWaitSeconds": "Espera mínima tras volver el nodo (segundos)",
+      "healthyReads": "Lecturas en buen estado seguidas",
+      "readIntervalSeconds": "Segundos entre lecturas",
+      "stuckMinutes": "Una reparación sin progreso durante (minutos) detiene la ejecución"
+    },
+    "healthWaitHint": "Para las ejecuciones iniciadas después. La espera mínima y las lecturas deben caber en el límite de tiempo de la espera. Una reparación fallida (un trabajo suspendido o fallido, un disco en mal estado, un disco virtual desconectado o incompleto) detiene la ejecución de inmediato."
   },
   "runText": {
     "cap.and_more": " y {count} más",
@@ -10256,7 +10325,25 @@
       "one": "{count} error, no bloqueante: {faults}",
       "other": "{count} errores, no bloqueantes: {faults}"
     },
-    "rule.done.health_faults": "Errores del Health Service: {value}"
+    "rule.done.health_faults": "Errores del Health Service: {value}",
+    "auto.off_failed": "la ejecución {run} falló: {reason}",
+    "auto.off_stopped": "la ejecución {run} se detuvo: {reason}",
+    "auto.started": "iniciada automáticamente: las instalaciones esperan a la ventana de mantenimiento",
+    "steps.estimate.measured_scripts": "{duration} (turno más largo medido en este clúster {measured} + {margin} + scripts previo/posterior {scripts})",
+    "steps.event.script_out": {
+      "one": "{step} de {node} entregado ({count} carácter, como máximo {minutes} min)",
+      "other": "{step} de {node} entregado ({count} caracteres, como máximo {minutes} min)"
+    },
+    "steps.script.action_post": "ejecutaría el script posterior del clúster en {node}",
+    "steps.script.action_pre": "ejecutaría el script previo del clúster en {node}",
+    "steps.script.failed": "el script falló (código de salida {code}): {error}",
+    "steps.script.none": "ningún script",
+    "steps.script.ok": "el script terminó con el código de salida 0",
+    "steps.script.reason": "el script propio del clúster (configuración de las ejecuciones del clúster), ejecutado por el agente como trabajo de PowerShell",
+    "steps.script.stop_post": "el script posterior falló en {node} ({why}); el nodo ha vuelto al clúster; la ejecución se detiene aquí",
+    "steps.script.stop_pre": "el script previo falló en {node} ({why}); no se cambió nada en el nodo",
+    "steps.stop.window_closed": "ya no hay ninguna ventana de mantenimiento de {node} abierta: no se instala nada; el nodo se deja como está",
+    "steps.untouched_auto": "nada que instalar y ningún reinicio pendiente: el nodo no se toca"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",

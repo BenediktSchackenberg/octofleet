@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { getAuthHeaders, API_URL } from './helpers';
 
 // Note: Auth state from global-setup may not work reliably
 // Tests handle login inline if needed
@@ -19,91 +20,55 @@ test.describe('Authentication', () => {
     await expect(page).toHaveURL(/.*login.*/, { timeout: 10000 });
   });
 
-  test('should login with valid credentials', async ({ page }) => {
+  // The admin of the test stack (global-setup.ts). The form is rendered by React after domcontentloaded:
+  // wait for it (locator.isVisible() does not wait - these tests used to skip themselves every time)
+  const PASSWORD = process.env.TEST_PASSWORD || 'admin';
+
+  async function loginForm(page: import('@playwright/test').Page) {
     await page.goto('/login', { waitUntil: 'domcontentloaded' });
-    
-    // Wait for form elements
-    const usernameInput = page.locator('input[type="text"], input[name="username"]').first();
-    const passwordInput = page.locator('input[type="password"], input[name="password"]').first();
-    
-    // Skip if form not found (frontend not ready)
-    if (!await usernameInput.isVisible({ timeout: 5000 }).catch(() => false)) {
-      test.skip(true, 'Login form not found');
-      return;
-    }
-    
-    await usernameInput.fill('admin');
-    await passwordInput.fill('Octofleet2026!');
-    
-    const submitBtn = page.locator('button[type="submit"], button:has-text("Sign In"), button:has-text("Anmelden")').first();
-    await submitBtn.click();
-    
-    // Wait for redirect (either success or error)
-    await page.waitForTimeout(3000);
-    
-    // Just verify we're not still on login with empty error
-    // (could be on dashboard or showing login error)
-    const pageContent = await page.content();
-    expect(pageContent.length).toBeGreaterThan(100);
+    const username = page.locator('input#username');
+    await expect(username).toBeVisible({ timeout: 15_000 });
+    return { username, password: page.locator('input#password'), submit: page.locator('button[type="submit"]') };
+  }
+
+  test('should login with valid credentials', async ({ page }) => {
+    const form = await loginForm(page);
+    await form.username.fill('admin');
+    await form.password.fill(PASSWORD);
+    await form.submit.click();
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+    expect(await page.evaluate(() => localStorage.length)).toBeGreaterThan(0);
   });
 
   test('should reject invalid credentials', async ({ page }) => {
-    await page.goto('/login', { waitUntil: 'domcontentloaded' });
-    
-    const usernameInput = page.locator('input[type="text"], input[name="username"]').first();
-    const passwordInput = page.locator('input[type="password"], input[name="password"]').first();
-    
-    if (!await usernameInput.isVisible({ timeout: 5000 }).catch(() => false)) {
-      test.skip(true, 'Login form not found');
-      return;
-    }
-    
-    await usernameInput.fill('admin');
-    await passwordInput.fill('wrongpassword');
-    
-    const submitBtn = page.locator('button[type="submit"], button:has-text("Sign In"), button:has-text("Anmelden")').first();
-    await submitBtn.click();
-    
-    await page.waitForTimeout(2000);
-    
-    // Should still be on login or show error
-    const isOnLogin = page.url().includes('login');
-    expect(isOnLogin).toBe(true);
+    const form = await loginForm(page);
+    await form.username.fill('admin');
+    await form.password.fill('wrongpassword');
+    await form.submit.click();
+    // an error is shown and the user stays on the login page
+    await expect(page.locator('form div.text-red-500')).toBeVisible({ timeout: 10_000 });
+    await expect(page).toHaveURL(/\/login/);
   });
 
-  test('should logout successfully', async ({ page }) => {
-    // This test requires being logged in first
-    // Skip if we can't login
-    await page.goto('/login', { waitUntil: 'domcontentloaded' });
-    
-    const usernameInput = page.locator('input[type="text"], input[name="username"]').first();
-    if (!await usernameInput.isVisible({ timeout: 5000 }).catch(() => false)) {
-      test.skip(true, 'Cannot test logout without login form');
-      return;
-    }
-    
-    await usernameInput.fill('admin');
-    await page.locator('input[type="password"]').first().fill('Octofleet2026!');
-    await page.locator('button[type="submit"], button:has-text("Sign In")').first().click();
-    
-    await page.waitForTimeout(3000);
-    
-    // If still on login, skip logout test
-    if (page.url().includes('login')) {
-      test.skip(true, 'Could not login to test logout');
-      return;
-    }
-    
-    // Try to find logout button
-    const logoutBtn = page.locator('button:has-text("Logout"), button:has-text("Abmelden"), button:has-text("Sign Out")').first();
-    if (await logoutBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await logoutBtn.click();
-      await page.waitForTimeout(2000);
-      // Should be back on login
-      await expect(page).toHaveURL(/.*login.*/);
-    } else {
-      // No logout button visible - skip
-      test.skip(true, 'Logout button not found');
+  test('should logout successfully', async ({ page, request }) => {
+    // its own user: a logout ends every session of the account (session_version), the shared admin's too
+    const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+    const username = `e2e-logout-${Date.now()}`;
+    const password = `Logout-${Date.now()}-x9!`;
+    const created = await request.post(`${API_URL}/api/v1/users`, { headers, data: { username, password } });
+    expect(created.ok()).toBeTruthy();
+    const uid = (await created.json()).id as string;
+    try {
+      expect((await request.post(`${API_URL}/api/v1/users/${uid}/roles/viewer`, { headers })).ok()).toBeTruthy();
+      const form = await loginForm(page);
+      await form.username.fill(username);
+      await form.password.fill(password);
+      await form.submit.click();
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+      await page.getByRole('button', { name: /^(Logout|Abmelden|Cerrar sesión)$/ }).click();
+      await expect(page).toHaveURL(/\/login/, { timeout: 10_000 });
+    } finally {
+      await request.delete(`${API_URL}/api/v1/users/${uid}`, { headers });
     }
   });
 });
