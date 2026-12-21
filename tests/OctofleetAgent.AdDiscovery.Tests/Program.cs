@@ -325,6 +325,37 @@ Assert(AdErrors.Join("The object does not exist. x", "x") == "The object does no
        && AdErrors.Join("a", null) == "a", "the library's and the DC's text once each");
 Assert(AdErrors.LdapCode(12345) == "LDAP 12345", "an unknown code is shown as a number, never given a made-up name");
 
+// ---------------------------------------------------------------------------- the service loop survives failures
+// The server hanging (2026-12-21) stopped every Windows agent: the HTTP client's timeout is a TaskCanceledException,
+// the old filter `ex is not OperationCanceledException` let it out of ExecuteAsync, and StopHost ended the agent.
+{
+    using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); // accepts, never answers
+    listener.Start();
+    var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    using var slow = new HttpClient { Timeout = TimeSpan.FromMilliseconds(200) };
+    using var stop = new CancellationTokenSource();
+    var rounds = 0; var waits = new List<TimeSpan>(); var failed = new List<Exception>();
+    var loop = AdDiscoveryLoop.RunAsync(async ct =>
+        {
+            rounds++;
+            if (rounds == 1) await slow.GetAsync($"http://127.0.0.1:{port}/api/v1/agent/ad-discovery/policy/X", ct);
+            if (rounds == 2) throw new InvalidOperationException("server error");
+            stop.Cancel();
+            return TimeSpan.FromSeconds(7);
+        },
+        (wait, ct) => { waits.Add(wait); return Task.CompletedTask; },
+        ex => failed.Add(ex), stop.Token);
+    var ended = await Task.WhenAny(loop, Task.Delay(TimeSpan.FromSeconds(20))) == loop;
+    Assert(ended && loop.IsCompletedSuccessfully && rounds == 3 && failed.Count == 2 && failed[0] is TaskCanceledException
+           && waits.SequenceEqual(new[] { AdDiscoveryLoop.AfterFailure, AdDiscoveryLoop.AfterFailure, TimeSpan.FromSeconds(7) }),
+        "the loop goes on after the server's timeout (TaskCanceledException) and an error, waits 15 min after each, ends only when the agent stops");
+    using var stopNow = new CancellationTokenSource();
+    var waited = AdDiscoveryLoop.RunAsync(ct => Task.FromResult(TimeSpan.FromMinutes(1)),
+        async (wait, ct) => { stopNow.Cancel(); await Task.Delay(wait, ct); }, _ => { }, stopNow.Token);
+    var stoppedInWait = await Task.WhenAny(waited, Task.Delay(TimeSpan.FromSeconds(20))) == waited;
+    Assert(stoppedInWait && waited.IsCompletedSuccessfully, "stopping the agent during the wait ends the loop without an exception");
+}
+
 Console.WriteLine(failures == 0 ? "All AD discovery tests passed" : $"{failures} AD discovery test(s) failed");
 return failures == 0 ? 0 : 1;
 

@@ -19,20 +19,17 @@ public sealed class AdDiscoveryService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            var wait = TimeSpan.FromMinutes(15);
-            try
-            {
-                wait = await RunOnceAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogDebug("AD discovery skipped: {Message}", ex.Message);
-            }
-            await AgentWake.WaitAsync(AdPolicy.WakeKind, wait, stoppingToken);
+            await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
         }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        // a failed round (the server not answering in time included) is logged and retried; only stopping ends it
+        await AdDiscoveryLoop.RunAsync(RunOnceAsync, (wait, ct) => AgentWake.WaitAsync(AdPolicy.WakeKind, wait, ct),
+            ex => _logger.LogDebug("AD discovery skipped: {Message}", ex.Message), stoppingToken);
     }
 
     private async Task<TimeSpan> RunOnceAsync(CancellationToken ct)

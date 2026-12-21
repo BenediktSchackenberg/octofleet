@@ -19,6 +19,7 @@
     <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/LdapAdDirectory.cs" Link="LdapAdDirectory.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/AdScanRunner.cs" Link="AdScanRunner.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/AdPreviewRunner.cs" Link="AdPreviewRunner.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/AdDiscovery/AdDiscoveryLoop.cs" Link="AdDiscoveryLoop.cs" />
     <None Include="doc-tables/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
