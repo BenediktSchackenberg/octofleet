@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatNumber } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
@@ -125,6 +126,7 @@ export function IgnoreRuleEditor({ draft, onClose, onSaved }: { draft: IgnoreDra
 export function IgnoreRuleList({ rules, canEdit, onEdit, onChanged }: { rules: IgnoreRule[]; canEdit: boolean;
   onEdit: (rule: IgnoreRule) => void; onChanged: () => void }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const conditions = useConditions();
   const toggle = async (rule: IgnoreRule) => {
@@ -133,37 +135,41 @@ export function IgnoreRuleList({ rules, canEdit, onEdit, onChanged }: { rules: I
     if (await apiClient.put(`/discovery/ignore-rules/${rule.id}`, { ...body, enabled: !rule.enabled })) onChanged();
   };
   const remove = async (rule: IgnoreRule) => {
-    if (!confirm(d("ignoreRules.confirmDelete", { name: rule.name || d("ignoreRules.unnamed") }))) return;
+    if (!(await confirm({ title: d("ignoreRules.confirmDelete", { name: rule.name || d("ignoreRules.unnamed") }),
+      confirmLabel: t("common.delete"), tone: "danger", testId: "discovery-ignore-rule-delete-confirm" }))) return;
     if (await apiClient.delete(`/discovery/ignore-rules/${rule.id}`)) onChanged();
   };
   if (!rules.length) return <p className="text-sm text-muted-foreground" data-testid="discovery-ignore-rules-empty">{d("ignoreRules.none")}</p>;
   return (
-    <Table>
-      <TableHeader><TableRow>
-        <TableHead>{d("ignoreRules.name")}</TableHead><TableHead>{d("ignoreRules.conditions")}</TableHead>
-        <TableHead>{d("ignoreRules.hidesColumn")}</TableHead>
-        <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
-      </TableRow></TableHeader>
-      <TableBody>
-        {rules.map((rule) => (
-          <TableRow key={rule.id} data-testid={`discovery-ignore-rule-${rule.id}`} className={rule.enabled ? "" : "opacity-60"}>
-            <TableCell>{rule.name || d("ignoreRules.unnamed")}
-              {!rule.enabled && <div className="text-xs text-muted-foreground">{d("rules.off")}</div>}</TableCell>
-            <TableCell className="whitespace-normal">{conditions(rule)}</TableCell>
-            <TableCell data-testid="discovery-ignore-hides">{rule.enabled
-              ? <Link className="underline hover:text-foreground" href={`/discovered?view=ignored&ignore_rule=${rule.id}`}>
-                  {d(countKey("ignoreRules.hides", rule.hides ?? 0), { n: formatNumber(rule.hides ?? 0) })}</Link>
-              : <span className="text-muted-foreground">-</span>}</TableCell>
-            <TableCell className="text-right">
-              {canEdit && <div className="flex justify-end gap-2">
-                <Button size="sm" variant="outline" onClick={() => onEdit(rule)}>{d("rules.edit")}</Button>
-                <Button size="sm" variant="outline" onClick={() => void toggle(rule)}>{rule.enabled ? d("rules.switchOff") : d("rules.switchOn")}</Button>
-                <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => void remove(rule)}>{t("common.delete")}</Button>
-              </div>}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <>
+      {dialog}
+      <Table>
+        <TableHeader><TableRow>
+          <TableHead>{d("ignoreRules.name")}</TableHead><TableHead>{d("ignoreRules.conditions")}</TableHead>
+          <TableHead>{d("ignoreRules.hidesColumn")}</TableHead>
+          <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+        </TableRow></TableHeader>
+        <TableBody>
+          {rules.map((rule) => (
+            <TableRow key={rule.id} data-testid={`discovery-ignore-rule-${rule.id}`} className={rule.enabled ? "" : "opacity-60"}>
+              <TableCell>{rule.name || d("ignoreRules.unnamed")}
+                {!rule.enabled && <div className="text-xs text-muted-foreground">{d("rules.off")}</div>}</TableCell>
+              <TableCell className="whitespace-normal">{conditions(rule)}</TableCell>
+              <TableCell data-testid="discovery-ignore-hides">{rule.enabled
+                ? <Link className="underline hover:text-foreground" href={`/discovered?view=ignored&ignore_rule=${rule.id}`}>
+                    {d(countKey("ignoreRules.hides", rule.hides ?? 0), { n: formatNumber(rule.hides ?? 0) })}</Link>
+                : <span className="text-muted-foreground">-</span>}</TableCell>
+              <TableCell className="text-right">
+                {canEdit && <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => onEdit(rule)}>{d("rules.edit")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => void toggle(rule)}>{rule.enabled ? d("rules.switchOff") : d("rules.switchOn")}</Button>
+                  <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => void remove(rule)}>{t("common.delete")}</Button>
+                </div>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </>
   );
 }

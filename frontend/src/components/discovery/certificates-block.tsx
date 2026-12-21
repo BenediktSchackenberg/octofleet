@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDate } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
@@ -41,6 +42,7 @@ export function CertificatesBlock({ certificates, canEdit, onChanged, bare = fal
   certificates: Loaded<TrustedCertificate[]>; canEdit: boolean; onChanged: () => Promise<void>; bare?: boolean;
 }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [pem, setPem] = useState("");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -60,12 +62,14 @@ export function CertificatesBlock({ certificates, canEdit, onChanged, bare = fal
     await onChanged();
   };
   const remove = async (certificate: TrustedCertificate) => {
-    if (!window.confirm(d("confirmDeleteCertificate", { subject: certificate.subject }))) return;
+    if (!(await confirm({ title: d("confirmDeleteCertificate", { subject: certificate.subject }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "discovery-certificate-delete-confirm" }))) return;
     if (await apiClient.delete(`/discovery/trusted-certificates/${certificate.id}`)) await onChanged();
   };
 
   return (
     <div data-testid="discovery-certificates">
+      {dialog}
       {!bare && <h3 className={SUBHEADING}>{d("certificates")}</h3>}
       <p className="mb-2 max-w-[90ch] text-sm text-muted-foreground">{d("certificatesNote")}</p>
       {/* the three cases behind "More": the table first */}

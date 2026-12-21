@@ -1117,8 +1117,8 @@ test('discovery settings: an SSH key account shows its line and commands; a pass
   await expect(panel).toHaveCount(0);
   const old = page.getByTestId(`discovery-key-${legacy.id}`);
   await expect(old).toContainText('This account logs in with a password');
-  page.once('dialog', (dialog) => void dialog.accept());
   await old.getByRole('button', { name: 'Switch to a key' }).click();
+  await page.getByTestId('discovery-new-key-confirm-confirm').click(); // the app's dialog, not the browser's
   await expect.poll(() => rotated).toBe(true);
   // a new SSH account has no password field: it gets a key
   await expect(page.getByTestId('discovery-ssh-account-form')).toHaveCount(0);
@@ -2311,13 +2311,14 @@ test('discovered: an agent removed on the device says so on its row; a lost agen
   const line = page.getByTestId(`discovered-lost-${lost.node}`);
   await expect(line).toContainText('Agent lost: the device is on the network, its agent stopped reporting');
   await expect(line).toContainText('(seen by Neighbor');
-  let asked = '';
-  page.once('dialog', (dialog) => { asked = dialog.message(); void dialog.dismiss(); });
   await line.getByRole('button', { name: 'Reinstall' }).click();
-  await expect.poll(() => asked).toBe('Install the agent again on srv-02 with the account Linux install (octo-install)?');
+  const ask = page.getByTestId('discovered-reinstall-confirm');
+  await expect(ask.getByRole('heading')).toHaveText('Install the agent again on srv-02 with the account Linux install (octo-install)?');
+  await ask.getByTestId('discovered-reinstall-confirm-cancel').click();
+  await expect(ask).toHaveCount(0);
   expect(calls).toEqual([]);  // declined: nothing started
-  page.once('dialog', (dialog) => void dialog.accept());
   await line.getByRole('button', { name: 'Reinstall' }).click();
+  await page.getByTestId('discovered-reinstall-confirm-confirm').click();
   await expect.poll(() => calls[0]).toBe(`POST /api/v1/without-agent/${lost.evidence.host}/push `
     + '{"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh","reinstall":true}');
 });
@@ -2378,16 +2379,17 @@ test('trust on first use is off by default, says its risk and asks before it goe
     patched = route.request().postDataJSON();
     return json(route, { ...keyAccount, trustFirstUse: true });
   });
-  const confirms: string[] = [];
-  page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
   await page.goto('/settings/discovery/push');
   const setting = page.getByTestId(`discovery-first-use-${keyAccount.id}`);
   await expect(setting.getByRole('checkbox')).not.toBeChecked();
   await expect(setting).toContainText('whoever impersonates a host at the first connection gets a root push');
-  await setting.getByRole('checkbox').click(); // it shows the saved state, after the account list was read again
+  await setting.getByRole('checkbox').click();
+  const ask = page.getByTestId('discovery-first-use-confirm');
+  await expect(ask).toContainText('Whoever impersonates a host at that moment gets the agent installed as root');
+  await ask.getByTestId('discovery-first-use-confirm-confirm').click();
+  // it shows the saved state, after the account list was read again
   await expect.poll(() => patched).toEqual({ trustFirstUse: true });
   await expect(setting.getByRole('checkbox')).toBeChecked();
-  expect(confirms[0]).toContain('Whoever impersonates a host at that moment gets the agent installed as root');
 });
 
 test('waiting installations: the Discovered row follows its job to the approval, the bell and Tasks lead to the dialog', async ({ page }) => {

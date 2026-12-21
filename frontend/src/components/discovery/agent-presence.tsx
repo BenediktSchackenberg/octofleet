@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -169,6 +170,7 @@ export function NodePresenceLine({ nodeId }: { nodeId: string }) {
 /** Discovered's "Agent lost" view: the lost nodes, each with Reinstall (with the account named and confirmed) */
 export function LostAgents({ accounts, canPush }: { accounts: { id: string; name: string; username?: string }[]; canPush: boolean }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.presence.${key}`, vars);
   const [list, setList] = useState<Loaded<LostAgent[]>>(LOADING);
   const [version, setVersion] = useState(0);
@@ -179,12 +181,15 @@ export function LostAgents({ accounts, canPush }: { accounts: { id: string; name
   const [account, setAccount] = useState("");
   const chosen = accounts.find((a) => a.id === (account || (accounts.length === 1 ? accounts[0].id : "")));
   const reinstall = async (row: LostAgent) => {
-    if (!chosen || !window.confirm(d("reinstallConfirm", { host: row.hostname, account: chosen.username ? `${chosen.name} (${chosen.username})` : chosen.name }))) return;
+    if (!chosen || !(await confirm({ title: d("reinstallConfirm", { host: row.hostname,
+      account: chosen.username ? `${chosen.name} (${chosen.username})` : chosen.name }), confirmLabel: d("reinstall"),
+      testId: "discovered-reinstall-confirm" }))) return;
     if (await apiClient.post(`/without-agent/${row.evidence.host}/push`, { credentialId: chosen.id, transport: "ssh", reinstall: true }))
       await reload();
   };
   return (
     <div className="space-y-2" data-testid="discovered-lost">
+      {dialog}
       <p className="max-w-4xl text-sm text-muted-foreground">{d("lostNote")}</p>
       {canPush && accounts.length > 1 && <label className="flex items-center gap-2 text-sm">{d("account")}
         <select className="h-9 rounded-md border bg-background px-2" value={account} onChange={(e) => setAccount(e.target.value)}>

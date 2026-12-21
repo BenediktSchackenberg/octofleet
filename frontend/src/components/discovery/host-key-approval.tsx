@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -81,10 +82,12 @@ export function HostKeyDialog({ id, fingerprint, target, approve, onClose }: {
  */
 export function FirstUseSetting({ account, canEdit, onChanged }: { account: Account; canEdit: boolean; onChanged: () => Promise<void> }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const h = (key: string) => t(`discovery.hostKey.${key}`);
   const [error, setError] = useState<string | null>(null);
   const set = async (on: boolean) => {
-    if (on && !window.confirm(h("firstUseConfirm"))) return;
+    if (on && !(await confirm({ title: h("firstUse"), body: h("firstUseConfirm"), confirmLabel: t("common.confirm"), tone: "danger",
+      testId: "discovery-first-use-confirm" }))) return;
     const result = await apiClient.request(`/discovery/credentials/${account.id}`, {
       method: "PATCH", showErrorToast: false, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ trustFirstUse: on }) });
@@ -93,6 +96,7 @@ export function FirstUseSetting({ account, canEdit, onChanged }: { account: Acco
   };
   return (
     <div className="space-y-1" data-testid={`discovery-first-use-${account.id}`}>
+      {dialog}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" disabled={!canEdit} checked={!!account.trustFirstUse} onChange={(e) => void set(e.target.checked)} />
         {h("firstUse")}
