@@ -184,10 +184,6 @@ const onWide = (change: () => void) => {
 const useWide = () => useSyncExternalStore(onWide, () => window.matchMedia(WIDE).matches, () => true);
 
 export default function DiscoveredPage() {
-  return <Suspense fallback={null}><DiscoveredList /></Suspense>;
-}
-
-function DiscoveredList() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const { hasPermission } = useAuth();
