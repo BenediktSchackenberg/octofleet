@@ -58,7 +58,7 @@ Reading runs needs `inventory:read`; starting, confirming and stopping them and 
    - the fixed node order does not name exactly the cluster's nodes (a node joined or left): change it or clear it,
    - the cluster has fewer than two nodes, or another run of it is active (one run per cluster, a database constraint),
    - a run of a **related cluster** is active (see [Related clusters](#related-clusters-guest-clusters)),
-   - confirmed and automatic runs only: a node's running VMs would not fit on the other nodes, or that is unknown (see
+   - confirmed runs only: a node's running VMs would not fit on the other nodes, or that is unknown (see
      [Capacity](#capacity)); a running VM that is no cluster role, or a role that needs an OK, is not accepted (see
      [Needs your OK](#needs-your-ok)); whether Exchange is installed on a node is unknown; **no node has anything to do**.
      A pretend run starts and reports these at that node's drain (the end: *nothing to do*).
@@ -135,11 +135,11 @@ for a planned manual failover without data loss.
   needs the OK **for that node**; the plan lists them per node (*"Drivers and firmware on NODE1: KB... (driver: ...)"*).
   The OK covers exactly the updates listed at the start: one added later stops the run at that node's install, before
   anything is let through (*"... without the OK given at the start; nothing was installed"*). A staged run never
-  installs them; an automatic run is refused.
+  installs them.
 
 Tick them in the plan to accept them: the OK is sent with the start, kept with the run (its page: *Accepted at the
 start*, the text, the audit entry `cluster_run.start`). Not ticked: a pretend run stops at that node's drain (*"VM X is
-no cluster role and is not accepted (stop action: save)"*), a confirmed or automatic run does not start. Instead of
+no cluster role and is not accepted (stop action: save)"*), a confirmed run does not start. Instead of
 accepting, make the VM highly available (`Add-ClusterVirtualMachineRole`) or move it to a host outside the cluster.
 
 A VM that is no cluster role is asked for **only on a node the run may restart**. On a node that is
@@ -158,7 +158,7 @@ An Exchange database availability group is a failover cluster with its own maint
 A drain would not do that. Octofleet refuses a run (pretend runs too) when **Exchange Server is installed** on a node
 (registry `HKLM\SOFTWARE\Microsoft\ExchangeServer\v15\Setup` or `v14`) or the cluster has **no administrative access
 point** (`MSCluster_Cluster.AdministrativeAccessPoint` 0 - every DAG since Exchange 2013 SP1 is built that way). Unknown
-stops confirmed and automatic runs; a pretend run reports *"not read"* in its checks. A DAG kind of run (with
+stops confirmed runs; a pretend run reports *"not read"* in its checks. A DAG kind of run (with
 Exchange's scripts) and ConfigMgr-like orchestration groups (a group of nodes, one or a percentage at a time, with
 pre/post scripts) may come later.
 
@@ -167,8 +167,8 @@ pre/post scripts) may come later.
 A run installs on a node exactly the node's **waiting installations**: its Octofleet job runs that wait (pending,
 queued or running) of the install types - an update installation (*Install updates*, a **patch deployment**, a ring),
 a package install, update or uninstall, an install script. Nothing else: an update that is approved but has no
-waiting installation is installed by no run. The plan, the pretend run, the check before each step of a confirmed or
-automatic run, the install step and the update check after the restart all read that one list
+waiting installation is installed by no run. The plan, the pretend run, the check before each step of a confirmed
+run, the install step and the update check after the restart all read that one list
 (`cluster_run_steps.node_installs`), so they decide the same:
 
 - **The plan** (confirmed and pretend) names per node each waiting installation and where it comes from:
@@ -194,10 +194,10 @@ shown greyed as *"skipped - not touched"* - never with what it would have done: 
 would move is only under a closed *"If this node were touched (not in this run)"* on the run page, and *Copy as text*
 says *"nothing moves: the node is not touched"* instead of listing it (pretend and confirmed runs alike). Its checks are still read, and their line
 says so: *"checks only - the node is not touched: 16 checks ok"* (never *"before touching"*); a confirmed run reads the
-same checks before the node's drain and then skips it. **A failing check on a node that is not touched stops the run** (*would stop* in a pretend run, a stop in a confirmed or automatic run): a failing check on any node means the cluster is not healthy, and no node is drained then; such a node is never reported as *not touched*. A node with nothing to install but a **restart pending** (Windows Update
+same checks before the node's drain and then skips it. **A failing check on a node that is not touched stops the run** (*would stop* in a pretend run, a stop in a confirmed run): a failing check on any node means the cluster is not healthy, and no node is drained then; such a node is never reported as *not touched*. A node with nothing to install but a **restart pending** (Windows Update
 `RebootRequired` or CBS `RebootPending`; `PendingFileRenameOperations` alone does not count, it is listed) gets the
 restart only. When it is not known whether a restart is pending, nothing is assumed: the install step would stop.
-When no node has anything to do, the plan says so, a confirmed or automatic run does not start, and a pretend run ends
+When no node has anything to do, the plan says so, a confirmed run does not start, and a pretend run ends
 with *nothing to do*.
 
 **Pretend cannot change anything.** On the agent, `cluster_pretend` jobs have their own code path
@@ -277,7 +277,7 @@ the list of OS cumulative updates for the update check, no agent self-update dur
    a break must be at least the **turn estimate**. Windows that follow each other (a gap of at most 60 s, such as
    *Mon 20:00-23:59:59* and *Tue 00:00-04:00*) count as one stretch; the stretch is read in each window's own time zone
    and does not follow a daylight saving change inside it. **The estimate:** the longest node turn measured on this
-   cluster in an earlier confirmed or automatic run (from the first event of its drain to its failback's result, the
+   cluster in an earlier confirmed run (from the first event of its drain to its failback's result, the
    time the run waited for clicks left out) **plus a margin of 25 %, at least 5 minutes**; after the last node the
    rebalance's own estimate is added. **With no turn measured yet** (the first run on a cluster) the estimate is the
    **sum of the steps' time limits**: drain 30 + storage maintenance on 5 + install 180 + restart 30 + maintenance
@@ -359,7 +359,7 @@ healthy (the 3 in a row start again). Not healthy within the step's time limit (
 healthy.
 
 A repair that **runs** is waited for. A repair that **failed or is stuck** stops the run at once, with the reason, the
-node left as it is (an alert in automatic runs):
+node left as it is:
 
 | Stops at once | Read (codes, never names) |
 |---|---|
@@ -465,7 +465,7 @@ installation is tried again up to *retries per node* times; still failing, the n
 nodes than allowed stop the run there, otherwise the node goes on with its return steps (restart, maintenance off,
 resume, failback) and the run with the next node. A failed check or step always stops the run.
 
-**Time limits** (minutes): check 15, click 240, drain 30, storage maintenance on 2 (its wait for the disks: 120 s), install 180, the node
+**Time limits** (minutes): check 15, click 240, drain 30, storage maintenance on 5 (its wait for the disks: 120 s), install 180, the node
 back after its restart 30, maintenance off 10, resume 10, wait until the cluster is healthy 60, failback 30, rebalance 60. A step's
 job may take 5 minutes longer (the agent's answer).
 
@@ -683,7 +683,7 @@ refuses a second active run of a cluster; a run's mode never changes.
 | `stopping` | a stop was asked for; the run ends at the next point where it may |
 | `finished`, `stopped`, `failed` | the end: nothing moves the run any more - a result that comes later is kept on its job only |
 
-A confirmed or automatic run that ends `stopped` or `failed` gets one more job after its end: the read-only collection of its [cluster logs](#cluster-logs) - queued after the end is written, in its own savepoint; it never moves the run.
+A confirmed run that ends `stopped` or `failed` gets one more job after its end: the read-only collection of its [cluster logs](#cluster-logs) - queued after the end is written, in its own savepoint; it never moves the run.
 
 **A pretend run** (one read-only job per node, `evaluate`):
 
@@ -709,7 +709,7 @@ it there too.
 
 | State (phase) | Event | Next |
 |---|---|---|
-| `running` (`preview`: the check before a step) | the check: the step would run | `waiting` for the click (an automatic run: the step at once) |
+| `running` (`preview`: the check before a step) | the check: the step would run | `waiting` for the click |
 | `running` (`preview`) | the check: nothing to do | the step is skipped; the next step's check |
 | `running` (`preview`) | a failed check, no check, an error, a node that did not restart | `failed` (the node as it is; the commands to go on or roll back by hand) |
 | `running` (`preview`) | no answer within 15 minutes (after the restart: within the restart's 30) | `failed` |
@@ -746,7 +746,7 @@ A step whose end state Windows reached already (maintenance on, maintenance off)
 same transition as a step that ran (`running` (`execute`) -> result *done*), so a resume after a crash never runs it
 twice either. Windows does not resume a node by itself: a node Up at the resume stops the run.
 
-**A failed or stopped run holds the cluster's installs (round 8).** A confirmed or automatic run that ended *failed* or
+**A failed or stopped run holds the cluster's installs (round 8).** A confirmed run that ended *failed* or
 *stopped* after it handed out a step job or an install may have left a node drained or its disks in maintenance - the
 run never undoes anything. Until a cluster read after the run's end shows every node Up and the storage healthy, no
 node of the cluster gets an install (a forced one neither), and the waiting runs and the cluster page say why
@@ -760,8 +760,8 @@ a virtual disk not Healthy/OK, a read part missing - see *Only while the cluster
 page, Runs): on, every install for a node of the cluster waits - in an open maintenance window too, and an install an
 admin starts outside a window (*Install now*) too - with the reason *installs on cluster X go only through a cluster
 run* (`wait` `cluster_runs_only`); it installs with a run's install step on its node, drained first. **On by default
-for S2D clusters** (an install outside a run drains nothing: the storage resyncs under the workload) **and clusters with
-automatic runs** (their runs are how they get their updates); off by default for the others. Whoever has `clusters:run`
+for S2D clusters** (an install outside a run drains nothing: the storage resyncs under the workload); off by
+default for the others. Whoever has `clusters:run`
 switches it (off needs a reason) or puts it back to the default (`PUT /clusters/{id}/runs-only` with `on` true, false or
 null; audited `cluster_run.runs_only` with what applied before and after).
 
@@ -775,7 +775,7 @@ waits for it), and a start during a poll waits until the install is marked hande
 
 **A fresh cluster read after each change (round 8).** The cluster's inventory comes with each node's scheduled push,
 so the cluster page could show a read from before the run's drain. After each changing step that is *done* (drain,
-storage maintenance on/off, resume, roles back; not the restart - the node is down) and at a confirmed or automatic
+storage maintenance on/off, resume, roles back; not the restart - the node is down) and at a confirmed
 run's end, the server asks **another** node of the cluster whose agent was seen in the last 10 minutes for a fresh
 read: a read-only *inventory* job (*Cluster read (<cluster>) after drain*, created by `cluster-run`), at most one open
 per cluster, never on the node the run works on nor on the next one in its order (an agent runs one job at a time:
@@ -847,7 +847,7 @@ the server takes up to 1 MB per report).
 
 ## Cluster logs
 
-When a **confirmed or automatic run fails or stops** - a stop, a kill switch, a time limit, a check that would stop, a
+When a **confirmed run fails or stops** - a stop, a kill switch, a time limit, a check that would stop, a
 failed step - Octofleet collects the cluster's own logs of that moment, so the cause can be looked into later (Windows
 keeps the cluster log only for a while and overwrites it). Nothing is collected for pretend runs (they change nothing)
 and for runs that finished.
@@ -961,8 +961,7 @@ when convenient.
 - **Windows Cluster-Aware Updating (CAU):** `Invoke-CauScan` is the model for the pretend run (what would be installed,
   per node, without changing anything); `Get-CauReport -Detailed` for the run page (per node and step, with the results);
   CAU's own order of drain - install - restart - resume and its *wait for storage repair* on S2D. `-MaxFailedNodes` and
-  `-MaxRetriesPerNode` (same defaults: 0) are the confirmed run's options; pre/post update scripts come with the
-  automatic runs. A CAU role on the cluster
+  `-MaxRetriesPerNode` (same defaults: 0) are the confirmed run's options. A CAU role on the cluster
   blocks Octofleet's runs: two engines never run on one cluster.
 - **ConfigMgr** *software update maintenance for server groups* and **orchestration groups**: one node (or a percentage)
   at a time, an admin-defined node order (taken as the fixed order per cluster), pre/post scripts; orchestration groups
@@ -976,7 +975,6 @@ when convenient.
   own. CAU itself installs only on the drained node.
 - **Windows Admin Center** S2D maintenance flow: pause and drain, enable storage maintenance mode, and after the restart
   disable it and wait for the storage jobs before the next node.
-- **Azure Update Manager** pre/post maintenance events: the model for the alerts and the scripts of the automatic runs.
 - **Ansible** `serial: 1` with `max_fail_percentage: 0` / `any_errors_fatal`: one host at a time and stop at the first
   failure - taken as "one node offline at a time, always" and "max failed nodes 0" by default; `serial` with a list
   (`serial: [1, ...]`, the smallest batch first) as the idea behind *the least to move first*. **Puppet** has no rolling
