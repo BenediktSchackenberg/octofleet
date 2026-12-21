@@ -54,7 +54,7 @@ MODULES = {
     "routers.password_policy": "Auth",
     "cluster_run": "Cluster", "routers.cluster_runs": "Cluster", "cluster_inventory": "Cluster", "routers.clusters": "Cluster",
     "routers.inventory": "Inventory", "routers.hardware": "Inventory",
-    "job_failures": "Jobs", "job_types": "Jobs", "job_upkeep": "Jobs", "repo_module": "Jobs", "routers.jobs": "Jobs",
+    "job_failures": "Jobs", "job_types": "Jobs", "job_upkeep": "Jobs", "routers.jobs": "Jobs",
     "routers.deployments": "Jobs", "routers.packages_mgmt": "Jobs",
     "remediation": "Remediation", "routers.remediation": "Remediation",
     "routers.terminal": "RemoteTools", "screen_session": "RemoteTools", "shell_session": "RemoteTools",
