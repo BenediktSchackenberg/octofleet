@@ -123,7 +123,7 @@ def test_the_old_routes_still_answer(seen):
 def test_a_rows_install_state_is_inline(seen):
     """Install agent on a neighbor row: the row carries its newest installation (state, step) as an object."""
     r = requests.post(f"{API}/discovery/credentials", headers=HEADERS, timeout=10, json={
-        "name": f"ssh-{uuid.uuid4().hex[:8]}", "kind": "ssh", "username": "octo-install", "password": "x"})
+        "name": f"ssh-{uuid.uuid4().hex[:8]}", "kind": "ssh", "username": "octo-install"})
     if r.status_code == 503:
         pytest.skip("OCTOFLEET_DISCOVERY_KEY is not set in this stack")
     account = r.json()["id"]

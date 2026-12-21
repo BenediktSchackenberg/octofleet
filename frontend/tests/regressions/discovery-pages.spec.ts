@@ -1,4 +1,5 @@
-import { test, expect, type Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { chromium, test, expect, type Locator, type Page, type Route } from '@playwright/test';
 
 // Settings -> Discovery, Settings -> Enrollment tokens and Fleet -> Discovered in the house style (docs/UI-STYLE.md):
 // back link to Settings, sections with a heading, grey examples in the fields, empty states, and an account edit
@@ -44,6 +45,11 @@ test.beforeEach(async ({ page }) => {
   patched = null;
   posted = null;
   sourcePatched = null;
+  await mockApi(page);
+});
+
+/** The signed-in user and the API fixtures of every test (also for a page of a browser a test starts itself) */
+async function mockApi(page: import('@playwright/test').Page) {
   await page.addInitScript((account) => {
     localStorage.setItem('token', 'synthetic-review-token');
     localStorage.setItem('user', JSON.stringify(account));
@@ -88,7 +94,7 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
-});
+}
 
 const backLink = (page: import('@playwright/test').Page) =>
   page.getByRole('main').getByRole('link', { name: 'Settings', exact: true }).first();
@@ -107,13 +113,42 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
-  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Agent installations']);
+  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Which way to install agents', 'Installation accounts (SSH)', 'Trusted host keys', 'Agents removed or lost', 'Agent installations']);
+  // Linux push is no longer marked untested; Windows push stays unavailable
+  await expect(page.getByTestId('discovery-push')).not.toContainText('not yet tested');
+  await expect(page.getByTestId('discovery-push')).toContainText('Windows push is not available');
+  // the Client push section starts with which way to install agents; the account form repeats it in one line
+  const ways = page.getByTestId('discovery-install-ways');
+  await expect(ways.getByRole('heading')).toHaveText('Which way to install agents');
+  await expect(ways.getByTestId('discovery-install-ways-few')).toContainText('A few hosts, by hand');
+  await expect(ways.getByTestId('discovery-install-ways-tool')).toContainText('Ansible, Puppet, Salt, Intune, ConfigMgr, GPO or cloud-init');
+  await expect(ways.getByTestId('discovery-install-ways-push')).toContainText('Never worth preparing hosts one by one');
+  // two columns of sentences: they wrap, nothing is cut off at 1280 px
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await ways.locator('table').evaluate((table) => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
+  const firstBox = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+  expect(await firstBox('discovery-install-ways')).toBeLessThan(await firstBox('discovery-ssh-accounts'));
+  // Add sits in the section's header, next to its table; the form is a dialog, not at the page's end
+  const add = page.getByTestId('discovery-ssh-account-add');
+  expect((await add.boundingBox())!.y).toBeLessThan(await firstBox('discovery-ssh-accounts') + 40);
+  await add.click();
+  await expect(page.getByRole('dialog', { name: 'Add SSH account' })).toBeVisible();
+  const hint = page.getByTestId('discovery-ssh-account-form').getByTestId('discovery-install-ways-hint');
+  await expect(hint).toContainText('Client push pays off only when an account already exists on the targets');
+  await hint.getByRole('link', { name: 'Which way to install agents' }).click();
+  await expect(page).toHaveURL(/#discovery-install-ways$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
   await expect(page.getByTestId('discovery-ad').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
-  await expect(page.getByTestId('discovery-ad').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
-  await expect(page.getByTestId('discovery-push').getByLabel('Username')).toHaveAttribute('placeholder', 'octo-install');
+  await page.getByTestId('discovery-ad-account-add').click();
+  await expect(page.getByTestId('discovery-ad-account-form').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('discovery-ssh-account-add').click();
+  await expect(page.getByTestId('discovery-ssh-account-form').getByLabel('Username')).toHaveAttribute('placeholder', 'octofleet-push');
+  await page.keyboard.press('Escape');
   await expect(page.getByLabel('AD domain')).toHaveAttribute('placeholder', 'example.com');
   await expect(page.getByLabel('Pin one domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
   await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
@@ -207,6 +242,8 @@ const group = { id: '00000000-0000-0000-0000-0000000000c1', name: 'Branch office
 const probe = { id: '00000000-0000-0000-0000-0000000000d1', cidr: '10.0.0.0/24', status: 'done', found: 3 };
 const token = { id: '00000000-0000-0000-0000-0000000000e1', name: 'Workstations rollout', expiresAt: null, maxUses: 5,
   currentUses: 1, isActive: true, revokedAt: null, targetGroupId: null };
+const knownHost = { id: '00000000-0000-0000-0000-0000000000b9', kind: 'ca', hosts: '*.example.com', keyType: 'ssh-ed25519',
+  fingerprint: 'SHA256:CaExample', createdBy: 'admin', createdAt: '2026-12-16T20:00:00Z' };
 const job = { id: '00000000-0000-0000-0000-0000000000f2', host_id: '00000000-0000-0000-0000-0000000000f1',
   hostname: 'srv-01', fqdn: 'srv-01.example.com', ip: null, transport: 'ssh', status: 'awaiting_host_key',
   step: 'host_key_approval', attempt: 1, error: null, host_fingerprint: 'SHA256:ExampleFingerprint',
@@ -269,6 +306,7 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
     '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
     '/discovery/ignore-rules': { rules: [ignoreRule] },
+    '/client-push/host-keys/summary': { counts: { hand: 1, imported: 0, ca: 1, revoked: 0 }, trusted: 2, revoked: 0, total: 2, mismatchJobs: 0, mismatchDays: 7 },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
@@ -282,6 +320,7 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
   await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-line')).toHaveText('2 trusted host keys, 0 revoked - Manage');
   await expect(page.getByTestId(`discovery-rule-${adminRule.id}`)).toContainText('Example appliances');
   await expect(page.getByTestId(`discovery-rule-${shippedRule.id}`)).toContainText('Shipped');
   await expect(page.getByTestId(`discovery-ignore-rule-${ignoreRule.id}`)).toContainText(
@@ -350,6 +389,17 @@ test('discovered: a failed load shows the error, not "no devices"', async ({ pag
   await expect(page.getByTestId('discovered-empty')).toHaveCount(0);
 });
 
+/** The install dialog's pre-check (client_push.precheck): every chosen host can be installed, its key known */
+async function precheckOk(page: import('@playwright/test').Page, hostKey = 'known') {
+  const asked: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/precheck'), (route) => {
+    const body = route.request().postDataJSON() as { hostIds: string[]; credentialId: string };
+    asked.push(body);
+    return json(route, { hosts: body.hostIds.map((hostId) => ({ hostId, address: '10.0.0.21', ok: true, problems: [], hostKey })) });
+  });
+  return asked;
+}
+
 test('discovered: ignore a row and install with the chosen account', async ({ page }) => {
   const calls: string[] = [];
   const free = { ...row, push: null };
@@ -364,15 +414,17 @@ test('discovered: ignore a row and install with the chosen account', async ({ pa
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
     return json(route, { ok: true }, request.method() === 'POST' ? 202 : 200);
   });
+  await precheckOk(page);
   await page.goto('/discovered');
   const line = page.getByTestId(`discovered-row-${free.key}`);
   await line.getByRole('button', { name: 'Ignore' }).click();
   await expect.poll(() => calls[0]).toBe(`PATCH /api/v1/discovered/host/${free.id}/ignore {"ignored":true}`);
   await line.getByRole('button', { name: 'Install agent' }).click();
-  await line.getByLabel('Install with account').selectOption({ label: 'Second (octo-install)' });
-  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Second (octo-install).');
+  const dialog = page.getByTestId('install-dialog');
+  await dialog.getByTestId('install-dialog-account').selectOption({ label: 'Second - user octo-install - scope *.example.com' });
+  await expect(dialog.getByTestId('install-dialog-sentence')).toHaveText('Installs the agent on srv-01.example.com as Second (octo-install).');
   expect(calls).toHaveLength(1);  // chosen, not started
-  await line.getByTestId('discovered-install-chooser').getByRole('button', { name: 'Install', exact: true }).click();
+  await dialog.getByTestId('install-dialog-install').click();
   await expect.poll(() => calls[1]).toBe(
     `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a3","transport":"ssh"}`);
 });
@@ -555,13 +607,19 @@ test('discovered: the OU column shows the OU path with the full DN on hover; tex
 
 
 test('one row per device: the other rows are listed as members, and the install history of all of them', async ({ page }) => {
-  const device = { ...row, source: 'manual', sources: ['manual', 'neighbor', 'probe'], push: null,
+  // installed twice, the agent removed after each: the state is the newest removal, the earlier install is folded
+  const newest = { id: '00000000-0000-0000-0000-0000000000f8', status: 'succeeded', step: 'agent_online', createdAt: '2026-12-17T13:30:00Z',
+    updatedAt: '2026-12-17T13:32:00Z', error: null, removed: { at: '2026-12-17T13:40:00Z', how: 'removed_on_device' } };
+  const device = { ...row, source: 'manual', sources: ['manual', 'neighbor', 'probe'],
+    push: { id: newest.id, status: 'succeeded', step: 'agent_online', attempt: 1, error: null, host_fingerprint: null,
+      transport: 'ssh', updated_at: newest.updatedAt },
+    agent_removed: { at: '2026-12-17T13:40:00Z', node: '00000000-0000-0000-0000-0000000000f9', hostname: 'srv-01' },
     members: [
       { origin: 'host', id: '00000000-0000-0000-0000-0000000000f5', source: 'neighbor', hostname: null, ip: '10.0.0.21',
         mac: '02a7000000f5', ignored: true },
       { origin: 'host', id: '00000000-0000-0000-0000-0000000000f6', source: 'probe', hostname: null, ip: '10.0.0.21', mac: null,
         ignored: false }],
-    history: [
+    history: [newest,
       { id: '00000000-0000-0000-0000-0000000000f7', status: 'succeeded', step: 'agent_online', createdAt: '2026-12-16T20:03:00Z',
         updatedAt: '2026-12-16T20:05:00Z', error: null, removed: { at: '2026-12-17T08:00:00Z', how: 'node_deleted' } }] };
   await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [device], total: 1 }));
@@ -570,7 +628,15 @@ test('one row per device: the other rows are listed as members, and the install 
   await expect(shown.getByTestId('discovered-source-badge')).toHaveText(['Manual', 'Neighbor', 'Probe']);
   await expect(shown.getByTestId('discovered-member')).toHaveText([
     'Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:f5 - ignored there', 'Also seen by Probe: 10.0.0.21']);
-  await expect(shown.getByTestId('discovered-push-history')).toHaveText(/^Installed .+ - agent removed .+ \(node deleted\)$/);
+  // the latest state first: the removal, the install under it - and said once (not again under the name)
+  await expect(shown.getByTestId('push-state-text')).toHaveText(/^Agent removed on the device .+$/);
+  await expect(shown.getByTestId('discovered-agent-removed')).toHaveCount(0);
+  const history = shown.getByTestId('discovered-push-history');
+  await expect(history.locator('summary')).toHaveText('1 earlier install');
+  await expect(history.locator('summary')).toHaveAttribute('title', /^Installed .+ - agent removed .+ \(node deleted\)$/);
+  await expect(history.locator('li')).toBeHidden();
+  await history.locator('summary').click();
+  await expect(history.locator('li')).toHaveText([/^Installed .+ - agent removed .+ \(node deleted\)$/]);
   await expect(page.locator('[data-testid^="discovered-row-"]')).toHaveCount(1);
 });
 
@@ -645,26 +711,31 @@ test('discovered: one account still asks - the accounts are read again when Inst
     if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
     return json(route, { ok: true }, 202);
   });
+  await precheckOk(page);
   await page.goto('/discovered');
   const line = page.getByTestId(`discovered-row-${free.key}`);
   await expect(line.getByRole('button', { name: 'Install agent' })).toBeVisible();
   const reads = credentialReads;
-  // an account added in another tab after the page loaded: the chooser has it, and asks which one
+  // an account added in another tab after the page loaded: the dialog has it, and asks which one
   accounts = [sshAccount, { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a4', name: 'Added later', username: 'svc-octofleet' }];
   await line.getByRole('button', { name: 'Install agent' }).click();
   await expect.poll(() => credentialReads).toBe(reads + 1);
-  const chooser = line.getByTestId('discovered-install-chooser');
-  await expect(chooser.getByRole('button', { name: 'Install', exact: true })).toBeDisabled();
-  await expect(line.getByLabel('Install with account').locator('option')).toHaveText(
-    ['Install with account', 'Linux install (octo-install)', 'Added later (svc-octofleet)']);
-  await chooser.getByRole('button', { name: 'Cancel' }).click();
+  const dialog = page.getByTestId('install-dialog');
+  await expect(dialog.getByTestId('install-dialog-install')).toBeDisabled();
+  await expect(dialog.getByTestId('install-dialog-account').locator('option')).toHaveText(
+    ['Choose an account', 'Linux install - user octo-install - scope *.example.com',
+      'Added later - user svc-octofleet - scope *.example.com']);
+  await dialog.getByRole('button', { name: 'Cancel' }).first().click();
   expect(calls).toEqual([]);
   // with one account: named and confirmed, never started by the first click
   accounts = [sshAccount];
   await line.getByRole('button', { name: 'Install agent' }).click();
-  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Linux install (octo-install).');
+  await expect(dialog.getByTestId('install-dialog-sentence')).toHaveText('Installs the agent on srv-01.example.com as Linux install (octo-install).');
+  await expect(dialog.getByTestId('install-dialog-host')).toContainText('10.0.0.21');
+  await expect(dialog.getByTestId('install-dialog-host')).toContainText('02:a7:00:00:00:f1');
+  await expect(dialog.getByTestId('install-dialog-check')).toHaveText('The SSH host key is known: the install starts without a question.');
   expect(calls).toEqual([]);
-  await chooser.getByRole('button', { name: 'Install', exact: true }).click();
+  await dialog.getByTestId('install-dialog-install').click();
   await expect.poll(() => calls[0]).toBe(
     `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh"}`);
 });
@@ -707,4 +778,1080 @@ test('discovered: a fingerprinted row lists what answered and what failed', asyn
   await expect(lines).toHaveText(['Open ports: 443/tcp, 623/udp', 'HTTPS: Example BMC (Server: Example-Server/1.0)',
     'Certificate: CN=bmc-01.example.com, O=Example (issuer: CN=bmc-01.example.com, O=Example)',
     'IPMI: a BMC answered the presence ping', 'SNMP: no answer on 161/udp within 2 s (2 tries)']);
+});
+
+test('discovery settings: an SSH key account shows its line and commands; a password account is asked to switch', async ({ page }) => {
+  const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Linux push key', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['192.0.2.10'], removeAfterInstall: true,
+    keyLine: 'from="192.0.2.10",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a3',
+    setupCommand: 'id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push',
+    previousKeyLine: 'from="192.0.2.10",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAAC3Old octofleet-push-00000000-0000-0000-0000-0000000000a3' };
+  const legacy = { ...sshAccount, auth: 'password' };
+  let patched: unknown = null;
+  let rotated = false;
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') { patched = request.postDataJSON(); return json(route, keyAccount); }
+    if (request.method() === 'POST' && request.url().endsWith('/key')) { rotated = true; return json(route, keyAccount); }
+    return json(route, { credentials: [keyAccount, legacy], outboundAddresses: ['192.0.2.10'] });
+  });
+  await page.goto('/settings/discovery');
+  const panel = page.getByTestId(`discovery-key-${keyAccount.id}`);
+  await expect(panel.getByTestId(`discovery-key-line-${keyAccount.id}`)).toHaveText(keyAccount.keyLine);
+  await expect(panel.getByTestId(`discovery-key-setup-${keyAccount.id}`)).toContainText('useradd');
+  await expect(panel.getByTestId(`discovery-key-previous-line-${keyAccount.id}`)).toHaveText(keyAccount.previousKeyLine);
+  await expect(panel.getByLabel('Remove access after install')).toBeChecked();
+  await panel.getByLabel('from= (addresses the targets see)').fill('192.0.2.10, 198.51.100.0/24');
+  await panel.getByRole('button', { name: 'Save from=' }).click();
+  await expect.poll(() => patched).toEqual({ keyFrom: ['192.0.2.10', '198.51.100.0/24'] });
+  await expect(page.getByTestId(`discovery-account-${legacy.id}`).getByTestId('discovery-account-login')).toHaveText('Password - switch to a key');
+  // one account's commands at a time, picked by name and user: the other account's block is not on the page
+  await expect(page.getByTestId(`discovery-key-${legacy.id}`)).toHaveCount(0);
+  await expect(page.getByTestId('discovery-key-account').locator('option')).toHaveText(
+    ['Linux push key (user octofleet-push)', 'Linux install (user octo-install)']);
+  await page.getByTestId('discovery-key-account').selectOption(legacy.id);
+  await expect(panel).toHaveCount(0);
+  const old = page.getByTestId(`discovery-key-${legacy.id}`);
+  await expect(old).toContainText('This account logs in with a password');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await old.getByRole('button', { name: 'Switch to a key' }).click();
+  await expect.poll(() => rotated).toBe(true);
+  // a new SSH account has no password field: it gets a key
+  await page.getByTestId('discovery-ssh-account-add').click();
+  const form = page.getByTestId('discovery-ssh-account-form');
+  await expect(form.getByLabel('Password')).toHaveCount(0);
+  await expect(form).toContainText('A new SSH account gets its own Ed25519 key pair');
+});
+
+test('client push with an existing automation key: imported once, shown by fingerprint only, never removed, replaceable', async ({ page }) => {
+  const imported = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a6', name: 'Automation', username: 'octo-automation',
+    auth: 'imported', keyType: 'ssh-ed25519', keyFingerprint: 'SHA256:AutomationExample', scope: null, scopeMissing: true,
+    removeAfterInstall: false };
+  const posts: { url: string; body: unknown }[] = [];
+  let accounts: unknown[] = [];
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST' || request.method() === 'PUT') {
+      posts.push({ url: request.url(), body: request.postDataJSON() });
+      accounts = [imported];
+      return json(route, imported, 201);
+    }
+    return json(route, { credentials: accounts, outboundAddresses: [] });
+  });
+  await page.goto('/settings/discovery');
+  await page.getByTestId('discovery-ssh-account-add').click();
+  const form = page.getByTestId('discovery-ssh-account-form');
+  await form.locator('#discovery-ssh-account-name').fill('Automation');
+  await form.locator('#discovery-ssh-account-user').fill('octo-automation');
+  await form.getByTestId('discovery-ssh-key-source-imported').check();
+  await expect(form.getByTestId('discovery-ssh-import-trust')).toHaveText(
+    "Octofleet then holds a key that is root on those hosts - the same trust as ConfigMgr's client push account. Limit it with a scope.");
+  await expect(form.getByTestId('discovery-ssh-import-no-scope')).toBeVisible();
+  const add = form.getByRole('button', { name: 'Add SSH account' });
+  await expect(add).toBeDisabled();
+  await form.getByLabel('Private key').fill('example private key file (the page passes it on unread)');
+  await form.getByLabel('Passphrase').fill('example-passphrase');
+  await form.locator('#discovery-ssh-account-scope').fill('*.example.com');
+  await expect(form.getByTestId('discovery-ssh-import-no-scope')).toHaveCount(0);
+  await add.click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].url).toMatch(/\/discovery\/credentials\/imported-key$/);
+  expect(posts[0].body).toEqual({ name: 'Automation', username: 'octo-automation', scope: '*.example.com',
+    privateKey: 'example private key file (the page passes it on unread)', passphrase: 'example-passphrase' });
+  // the form is empty again: the key is not kept in the page
+  await expect(form.getByLabel('Private key')).toHaveCount(0);
+  await expect(page.getByTestId(`discovery-account-${imported.id}`).getByTestId('discovery-account-login')).toHaveText('Imported key');
+  const panel = page.getByTestId(`discovery-key-${imported.id}`);
+  await expect(panel.getByTestId(`discovery-imported-key-${imported.id}`)).toHaveText(
+    'Imported ssh-ed25519 key SHA256:AutomationExample - the key itself is never shown.');
+  await expect(panel.getByTestId(`discovery-imported-no-scope-${imported.id}`)).toBeVisible();
+  await expect(panel.getByTestId(`discovery-imported-kept-${imported.id}`)).toContainText('Octofleet never removes it after an install');
+  await expect(panel.getByLabel('Remove access after install')).toHaveCount(0);
+  await panel.getByTestId(`discovery-imported-replace-${imported.id}`).click();
+  await panel.getByLabel('Private key').fill('example replacement key file');
+  await panel.getByRole('button', { name: 'Save new key' }).click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].url).toMatch(new RegExp(`/discovery/credentials/${imported.id}/imported-key$`));
+  expect(posts[1].body).toEqual({ privateKey: 'example replacement key file' });
+  await expect(panel).toContainText('Key replaced; the old one is deleted.');
+});
+
+test('client push from=: never the container address - Test shows what the target sees and offers it; Save from= says Saved', async ({ page }) => {
+  const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a5', name: 'Linux push key', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['172.18.0.2'], fromInContainer: ['172.18.0.2'], removeAfterInstall: true,
+    keyLine: 'from="172.18.0.2",no-agent-forwarding ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a5',
+    setupCommand: 'id octofleet-push' };
+  const patches: unknown[] = [];
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') { patches.push(request.postDataJSON()); return json(route, keyAccount); }
+    if (request.url().endsWith('/test')) return json(route, { ok: true, seenFrom: '203.0.113.5', seenFromAllowed: false });
+    return json(route, { credentials: [keyAccount], outboundAddresses: [] });
+  });
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`discovery-key-container-from-${keyAccount.id}`)).toContainText(
+    "from= names 172.18.0.2 - an address of the backend container's own network");
+  await page.getByLabel('Test against (host)').last().fill('srv-01.example.com');
+  await page.getByTestId(`discovery-account-${keyAccount.id}`).getByRole('button', { name: 'Test' }).click();
+  const offer = page.getByTestId('discovery-ssh-seen-from');
+  await expect(offer).toContainText('The target sees this server as 203.0.113.5 - use it for from=?');
+  await offer.getByRole('button', { name: 'Use it' }).click();
+  await expect.poll(() => patches[0]).toEqual({ keyFrom: ['203.0.113.5'] });
+  await expect(page.getByTestId('discovery-ssh-test-result')).toContainText('from= now allows 203.0.113.5');
+  const panel = page.getByTestId(`discovery-key-${keyAccount.id}`);
+  await panel.getByLabel('from= (addresses the targets see)').fill('203.0.113.5, 198.51.100.0/24');
+  await panel.getByRole('button', { name: 'Save from=' }).click();
+  await expect(panel.getByTestId(`discovery-key-from-saved-${keyAccount.id}`)).toHaveText('Saved. Update the key line on the targets.');
+});
+
+test('client push scope: the field says what it takes, a bad entry is named; Test confirms from= when it matches', async ({ page }) => {
+  const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a6', name: 'Linux push key', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['192.0.2.4'], fromInContainer: [], removeAfterInstall: true, scope: '192.0.2.96, *.example.com',
+    keyLine: 'from="192.0.2.4",no-agent-forwarding ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a6',
+    setupCommand: 'id octofleet-push' };
+  const tested: unknown[] = [];
+  await page.route((url) => url.pathname.includes('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    if (request.url().endsWith('/test')) {
+      tested.push(request.postDataJSON());
+      return json(route, { ok: true, address: '192.0.2.96', seenFrom: '192.0.2.4', seenFromAllowed: true, fromSet: true });
+    }
+    if (request.method() === 'PATCH') return json(route, { detail: "scope: 'srv_01' is not an IP address, network, domain or OU (e.g. ...)" }, 400);
+    return json(route, { credentials: [keyAccount], outboundAddresses: [] });
+  });
+  await page.goto('/settings/discovery');
+  const account = page.getByTestId(`discovery-account-${keyAccount.id}`);
+  await expect(account).toContainText('192.0.2.96, *.example.com');  // a single host without /32
+  await page.getByLabel('Test against (host)').last().fill('srv-push-01');
+  await account.getByRole('button', { name: 'Test' }).click();
+  await expect(page.getByTestId('discovery-ssh-test-result')).toHaveText(
+    'Linux push key: Connection succeeded - the target sees this server as 192.0.2.4 (matches from=)');
+  await expect(page.getByTestId('discovery-ssh-seen-from')).toHaveCount(0);
+  expect(tested).toEqual([{ target: 'srv-push-01' }]);
+  await account.getByRole('button', { name: 'Edit' }).click();
+  const scope = page.getByLabel('Scope: IP addresses, networks, domains or an OU');
+  await expect(scope).toHaveValue('192.0.2.96, *.example.com');
+  await expect(page.getByText(/several entries comma-separated, e\.g\. 192\.0\.2\.96, 192\.0\.2\.0\/24, \*\.example\.com, ou:OU=Servers/))
+    .toBeVisible();
+  await scope.fill('192.0.2.96, srv_01');
+  await page.getByRole('button', { name: 'Save account' }).click();
+  await expect(page.getByText("scope: 'srv_01' is not an IP address")).toBeVisible();
+});
+
+test('copy over plain HTTP: the SSH key line copies without navigator.clipboard, a failed copy says so and selects the text', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'maps a LAN name with a Chromium switch');
+  // a LAN name, not localhost: the page is not a secure context and has no navigator.clipboard
+  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP srv-01.example.com 127.0.0.1'] });
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await mockApi(page);
+    const keyAccount = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a4', name: 'Linux push key', username: 'octofleet-push',
+      auth: 'key', keyFrom: ['192.0.2.10'], removeAfterInstall: true,
+      keyLine: 'from="192.0.2.10" ssh-ed25519 AAAAC3Example octofleet-push-00000000-0000-0000-0000-0000000000a4',
+      setupCommand: 'id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push' };
+    await page.route((url) => url.pathname.includes('/discovery/credentials'), (route) =>
+      json(route, { credentials: [keyAccount], outboundAddresses: ['192.0.2.10'] }));
+    await page.goto('http://srv-01.example.com:3107/settings/discovery');
+    expect(await page.evaluate(() => [window.isSecureContext, 'clipboard' in navigator])).toEqual([false, false]);
+    const copy = page.getByTestId(`discovery-key-line-${keyAccount.id}-copy`);
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    // what the fallback put on the clipboard, read from a secure page of the same browser
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:3107' });
+    const reader = await context.newPage();
+    await reader.goto('http://127.0.0.1:3107/login');
+    expect(await reader.evaluate(() => navigator.clipboard.readText())).toBe(keyAccount.keyLine);
+    await reader.close();
+
+    // a browser that refuses both ways: the button says why, and the text is selected for Ctrl+C
+    await page.evaluate(() => { document.execCommand = () => false; });
+    await page.getByTestId(`discovery-key-setup-${keyAccount.id}-copy`).click();
+    await expect(page.getByTestId(`discovery-key-setup-${keyAccount.id}-copy-failed`)).toHaveText('Copy failed - select the text and press Ctrl+C');
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(keyAccount.setupCommand);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('agent installations: a new account is offered at once, Install says what is missing, the list follows a running job', async ({ page }) => {
+  let accounts: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), async (route) => {
+    if (route.request().method() === 'POST') {
+      const created = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a6', name: 'New installer', auth: 'key', keyFrom: [] };
+      accounts = [created];
+      return json(route, created, 201);
+    }
+    return json(route, { credentials: accounts, outboundAddresses: [] });
+  });
+  // the job moves on while the page stays open: queued -> waiting for a host key -> waiting for the agent -> installed
+  const states = [{ status: 'queued', step: 'queued' }, { status: 'awaiting_host_key', step: 'host_key_approval' },
+    { status: 'waiting_for_agent', step: 'waiting_for_agent' }, { status: 'succeeded', step: 'agent_online' }];
+  let polls = 0;
+  let stage = 0;
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => {
+    polls += 1;
+    return json(route, { jobs: [{ ...job, ...states[stage], updated_at: `2026-12-15T08:0${stage}:00Z` }] });
+  });
+  await page.goto('/settings/discovery');
+  const jobs = page.getByTestId('discovery-push-jobs');
+  await expect(jobs.getByText('Add an SSH account', { exact: false })).toBeVisible();
+  await expect(jobs.getByTestId('settings-push-jobs-missing')).toHaveText('Pick an installation account and a host');
+  // the state in words only; the internal step on hover
+  const state = page.getByTestId(`push-state-${job.id}`).getByTestId('push-state-text');
+  await expect(state).toHaveText('Queued');
+  await expect(state).toHaveAttribute('title', 'queued');
+  stage = 1;
+  await expect(state).toHaveText('Host key needs approval', { timeout: 8000 });
+  await expect(state).not.toContainText('host_key_approval');
+  await expect(jobs.getByTestId('settings-push-jobs-waiting')).toContainText('1 installation waits for a host key approval');
+  await expect(page.getByTestId(`push-job-${job.id}`)).toHaveClass(/bg-amber/);
+  // an account added on the page is in the picker without a reload
+  // (the form opens with its Add button where it is closed)
+  if (await page.getByTestId('discovery-ssh-account-add').count()) await page.getByTestId('discovery-ssh-account-add').click();
+  const form = page.getByTestId('discovery-ssh-account-form');
+  await form.locator('#discovery-ssh-account-name').fill('New installer');
+  await form.locator('#discovery-ssh-account-user').fill('octofleet-push');
+  await form.getByRole('button', { name: 'Add SSH account' }).click();
+  await expect(jobs.getByLabel('Installation account')).toContainText('New installer');
+  await expect(jobs.getByText('Add an SSH account', { exact: false })).toHaveCount(0);
+  await jobs.getByLabel('Installation account').selectOption({ label: 'New installer' });
+  await expect(jobs.getByTestId('settings-push-jobs-missing')).toHaveText('Enter a host');
+  await jobs.getByLabel('Install on (host)').fill('srv-02.example.com');
+  await expect(jobs.getByTestId('settings-push-jobs-missing')).toHaveCount(0);
+  await expect(jobs.getByRole('button', { name: 'Install agent', exact: true })).toBeEnabled();
+  // it keeps following the job until it is final, then stops
+  stage = 2;
+  await expect(state).toHaveText('Waiting for the agent', { timeout: 15000 });
+  stage = 3;
+  await expect(state).toHaveText('Installed', { timeout: 15000 });
+  const settled = polls;
+  await page.waitForTimeout(4000);
+  expect(polls).toBe(settled);
+});
+
+test('the host key is approved in a dialog: the fingerprint typed from the target, exactly; the command to show it', async ({ page }) => {
+  let approved: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));
+  await page.route((url) => url.pathname.endsWith('/approve-host-key'), (route) => {
+    approved = route.request().postDataJSON();
+    return json(route, { status: 'queued' });
+  });
+  let prompted = false;
+  page.on('dialog', (dialog) => { prompted = true; void dialog.dismiss(); });
+  await page.goto('/settings/discovery');
+  await page.getByTestId(`push-state-${job.id}`).getByTestId('push-approve-host-key').click();
+  const dialog = page.getByTestId('push-host-key-dialog');
+  await expect(dialog.getByRole('heading')).toHaveText('Approve the SSH host key of srv-01.example.com');
+  await expect(dialog.getByTestId('push-host-key-received')).toHaveText('SHA256:ExampleFingerprint');
+  await expect(dialog).toContainText('Copy the fingerprint from the target (console or an existing session), not from this page:');
+  await expect(dialog).toContainText('ssh-keygen -lf');
+  const approve = dialog.getByTestId('push-host-key-approve');
+  await expect(approve).toBeDisabled();
+  await dialog.getByTestId('push-host-key-input').fill('SHA256:ExampleFingerprinX');
+  await expect(dialog.getByTestId('push-host-key-mismatch')).toBeVisible();
+  await expect(approve).toBeDisabled();
+  await dialog.getByTestId('push-host-key-input').fill('SHA256:ExampleFingerprint');
+  await approve.click();
+  await expect.poll(() => approved).toEqual({ fingerprint: 'SHA256:ExampleFingerprint' });
+  await expect(dialog).toHaveCount(0);
+  expect(prompted).toBe(false); // no browser prompt
+});
+
+test('known hosts: lines are imported on Trusted host keys, waiting jobs approved from them on Client push', async ({ page }) => {
+  let imported: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/client-push/known-hosts'), (route) => {
+    imported = route.request().postDataJSON();
+    return json(route, { added: { host: 2, ca: 1, revoked: 0 }, alreadyKnown: 0, skippedCount: 1,
+      skipped: ['line 4: unsupported key type ssh-dss'] });
+  });
+  let listed = 0;
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) => {
+    listed += 1;
+    return json(route, { total: imported ? 1 : 0, keyTypes: ['ssh-ed25519'], rows: imported ? [hostKeyRow({ key: 'group:' + knownHost.id,
+      kind: 'ca', source: 'ca', sources: ['ca'], aliases: ['*.example.com'], fingerprint: 'SHA256:CaExample' })] : [] });
+  });
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));
+  let approvedKnown = false;
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs/approve-known'), (route) => {
+    approvedKnown = true;
+    return json(route, { approved: 1, refused: 0, queued: 0, waiting: 0 });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  await expect(page.getByTestId('discovery-host-keys-empty')).toHaveText(/every new host key needs an approval by hand/);
+  const block = page.getByTestId('discovery-known-hosts-import');
+  await expect(block.getByTestId('discovery-known-hosts-form')).toHaveCount(0);
+  await block.getByTestId('discovery-known-hosts-add').click();
+  const lines = 'srv-01.example.com,10.0.0.21 ssh-ed25519 AAAAC3Host\n@cert-authority *.example.com ssh-ed25519 AAAAC3Ca';
+  await block.getByLabel('known_hosts lines').fill(lines);
+  await block.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect.poll(() => imported).toEqual({ text: lines });
+  await expect(block.getByTestId('discovery-known-hosts-result')).toContainText(
+    'Imported: 2 host keys, 1 host CA, 0 revoked; 0 already known, 1 line skipped.');
+  await expect(block.getByTestId('discovery-known-hosts-result')).toContainText('line 4: unsupported key type ssh-dss');
+  await expect(page.getByTestId(`discovery-host-key-group:${knownHost.id}`)).toContainText('Host CA'); // the list was read again
+  expect(listed).toBeGreaterThan(1);
+  await page.goto('/settings/discovery');
+  const jobs = page.getByTestId('discovery-push-jobs');
+  await jobs.getByTestId('settings-push-jobs-approve-known').click();
+  await expect.poll(() => approvedKnown).toBe(true);
+  await expect(jobs.getByTestId('settings-push-jobs-approve-known-result')).toHaveText(
+    '1 approved, 0 stopped (key mismatch), 0 queued for a certificate check, 0 still waiting');
+});
+
+const hostKeyRow = (over: Record<string, unknown>) => ({ key: 'group:00000000-0000-0000-0000-0000000000c1', kind: 'host', pinned: true,
+  source: 'hand', sources: ['hand'], aliases: ['srv-01.example.com'], keyType: 'ssh-ed25519', fingerprint: 'SHA256:HandExample',
+  by: 'admin', users: ['admin'], decisions: [{ source: 'hand', origin: 'push', host: 'srv-01.example.com', by: 'admin', at: '2026-12-16T20:00:00Z', pinned: true }],
+  at: '2026-12-16T20:00:00Z', lastUsedAt: null, lastPushAt: null, lastTestAt: null, former: null, ...over });
+
+test('trusted host keys: one paged list of every decision, searched on the server, Forget and Revoke one or many', async ({ page }) => {
+  const rows = [hostKeyRow({}),
+    hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000c2', aliases: ['2001:db8:10:20:30:40:50:60'], fingerprint: 'SHA256:V6Example',
+      by: 'operator', users: ['operator'], lastUsedAt: '2026-12-17T08:00:00Z' }),
+    hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000c3', pinned: false, source: 'imported', sources: ['imported'],
+      aliases: ['|1|c2FsdA==|aGFzaA=='], fingerprint: 'SHA256:HashedExample' }),
+    hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000c4', kind: 'revoked', pinned: false, source: 'revoked', sources: ['revoked'],
+      aliases: ['*'], fingerprint: 'SHA256:RevokedExample' })];
+  const queries: URLSearchParams[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const search = query.get('search') ?? '';
+    const found = rows.filter((row) => (!search || JSON.stringify(row).includes(search)) && (!query.get('source') || row.source === query.get('source')));
+    return json(route, { total: 120, keyTypes: ['ssh-ed25519'], rows: found });
+  });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 2, imported: 1, ca: 1, revoked: 1 }, trusted: 4, revoked: 1, total: 5, mismatchJobs: 3, revokedJobs: 1,
+      mismatchDays: 7 }));
+  const actions: { path: string; body: unknown }[] = [];
+  await page.route((url) => /\/client-push\/host-keys\/(forget|revoke)$/.test(url.pathname), (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    actions.push({ path, body: route.request().postDataJSON() });
+    return json(route, path === 'forget' ? { forgotten: 2 } : { revoked: 1 });
+  });
+  const native: string[] = []; // the browser's own confirm is never used
+  page.on('dialog', (dialog) => { native.push(dialog.message()); void dialog.dismiss(); });
+
+  // Client push keeps one line; it leads to the page
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('4 trusted host keys, 1 revoked - Manage');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('3 jobs stopped by a key mismatch in the last 7 days');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('1 job stopped by a revoked key in the last 7 days');
+  await page.getByTestId('discovery-host-keys-line').getByRole('link', { name: 'Manage' }).click();
+  await expect(page).toHaveURL(/\/settings\/discovery\/host-keys$/);
+  await expect(page.getByRole('heading', { name: 'Trusted host keys' })).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-counts')).toHaveText(
+    '2 approved by hand, 1 imported, 1 host CA, 1 revoked - 3 jobs stopped by a key mismatch in the last 7 days'
+    + ' - 1 job stopped by a revoked key in the last 7 days');
+
+  // every source in one table; an IPv6 host; a hashed name stays hidden; the fingerprint is copyable
+  const table = page.getByTestId('discovery-host-keys');
+  await expect(table.getByTestId('discovery-host-key-source')).toHaveText(['Approved by hand', 'Approved by hand', 'Imported', 'Revoked']);
+  await expect(page.getByTestId(`discovery-host-key-${rows[1].key}`)).toContainText('2001:db8:10:20:30:40:50:60');
+  await expect(page.getByTestId(`discovery-host-key-${rows[2].key}`)).toContainText('(hashed host name)');
+  await expect(page.getByRole('button', { name: 'Copy the fingerprint of srv-01.example.com' })).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('120 entries');
+  expect(queries.at(-1)?.get('limit')).toBe('50');
+  await page.getByTestId('discovery-host-keys').getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(() => queries.at(-1)?.get('offset')).toBe('50');
+
+  // search and filter go to the server, from the first page
+  await page.getByTestId('discovery-host-keys-search').fill('2001:db8:10');
+  await expect.poll(() => queries.at(-1)?.get('search')).toBe('2001:db8:10');
+  expect(queries.at(-1)?.get('offset')).toBe('0');
+  await expect(table.getByTestId('discovery-host-key-source')).toHaveCount(1);
+  await page.getByTestId('discovery-host-keys-search').fill('');
+  await page.getByTestId('discovery-host-keys-source').selectOption('revoked');
+  await expect.poll(() => queries.at(-1)?.get('source')).toBe('revoked');
+  await page.getByTestId('discovery-host-keys-source').selectOption('');
+  await page.getByLabel('Sort').selectOption('last_used');
+  await expect.poll(() => queries.at(-1)?.get('sort')).toBe('last_used');
+
+  // one row: Revoke, after the app's confirm that names the host and the fingerprint; Cancel sends nothing
+  const confirm = page.getByTestId('discovery-host-keys-confirm');
+  await page.getByTestId(`discovery-host-key-${rows[0].key}`).getByRole('button', { name: 'Revoke' }).click();
+  await expect(confirm.getByRole('heading')).toHaveText('Revoke the host key of srv-01.example.com?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries')).toHaveText('srv-01.example.comssh-ed25519 SHA256:HandExample');
+  await expect(confirm).toContainText('for every other host that has the same key');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-cancel')).toBeFocused(); // Enter does not revoke
+  await confirm.getByTestId('discovery-host-keys-confirm-cancel').click();
+  await expect(confirm).toHaveCount(0);
+  expect(actions).toEqual([]);
+  await page.getByTestId(`discovery-host-key-${rows[0].key}`).getByRole('button', { name: 'Revoke' }).click();
+  await confirm.getByRole('button', { name: 'Revoke' }).click();
+  await expect.poll(() => actions).toEqual([{ path: 'revoke', body: { keys: [rows[0].key] } }]);
+  await expect(page.getByTestId('discovery-host-keys-result')).toHaveText('1 key revoked');
+  await expect(page.getByTestId(`discovery-host-key-${rows[3].key}`).getByRole('button', { name: 'Revoke' })).toHaveCount(0);
+
+  // many: choose two, Forget names the count
+  await page.getByLabel('Choose srv-01.example.com').check();
+  await page.getByLabel('Choose 2001:db8:10:20:30:40:50:60').check();
+  const bulk = page.getByTestId('discovery-host-keys-bulk');
+  await expect(bulk).toContainText('2 chosen');
+  await bulk.getByRole('button', { name: 'Forget' }).click();
+  await expect(confirm.getByRole('heading')).toHaveText('Forget 2 host keys?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries').locator('li')).toHaveText([
+    'srv-01.example.comssh-ed25519 SHA256:HandExample', '2001:db8:10:20:30:40:50:60ssh-ed25519 SHA256:V6Example']);
+  await confirm.getByRole('button', { name: 'Forget' }).click();
+  await expect.poll(() => actions.at(-1)).toEqual({ path: 'forget', body: { keys: [rows[0].key, rows[1].key] } });
+  await expect(page.getByTestId('discovery-host-keys-result')).toHaveText('2 entries forgotten');
+  await expect(bulk).toHaveCount(0);
+  // a revoked entry: Forget takes the revocation back
+  await page.getByTestId(`discovery-host-key-${rows[3].key}`).getByRole('button', { name: 'Forget' }).click();
+  await expect(confirm.getByRole('heading')).toHaveText('Take back the revocation of SHA256:RevokedExample?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries')).toContainText('Revoked everywhere (*)'); // no record
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  expect(native).toEqual([]);
+});
+
+test('trusted host keys: one entry per key and host, its names and addresses listed, Forget sends the entry', async ({ page }) => {
+  const entry = hostKeyRow({ aliases: ['srv-01', 'srv-01.example.com', '192.0.2.96'], sources: ['hand', 'imported'], users: ['admin', 'operator'],
+    decisions: [{ source: 'hand', host: 'srv-01', by: 'admin', at: '2026-12-16T20:00:00Z', pinned: true },
+      { source: 'hand', host: 'srv-01.example.com', by: 'operator', at: '2026-12-16T20:05:00Z', pinned: true },
+      { source: 'imported', host: '192.0.2.96', by: 'admin', at: '2026-12-16T19:00:00Z', pinned: false }] });
+  const searches: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) => {
+    searches.push(new URL(route.request().url()).searchParams.get('search') ?? '');
+    return json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [entry] });
+  });
+  let sent: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/forget'), (route) => {
+    sent = route.request().postDataJSON();
+    return json(route, { forgotten: 1 });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  const row = page.getByTestId(`discovery-host-key-${entry.key}`);
+  await expect(row.getByTestId('discovery-host-key-hosts')).toHaveText('srv-01srv-01.example.com, 192.0.2.96');
+  await expect(row.getByTestId('discovery-host-key-source')).toContainText('Approved by hand, Imported');
+  await expect(row).toContainText('admin, operator');
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('1 entry');
+  await page.getByTestId('discovery-host-keys-search').fill('192.0.2.96');
+  await expect.poll(() => searches.at(-1)).toBe('192.0.2.96');
+  await row.getByRole('button', { name: 'Forget' }).click();
+  const confirm = page.getByTestId('discovery-host-keys-confirm');
+  await expect(confirm.getByRole('heading')).toHaveText('Forget the host key of srv-01?');
+  await expect(confirm.getByTestId('discovery-host-keys-confirm-entries')).toContainText('srv-01, srv-01.example.com, 192.0.2.96');
+  await confirm.getByRole('button', { name: 'Forget' }).click();
+  await expect.poll(() => sent).toEqual({ keys: [entry.key] });
+});
+
+test('trusted host keys: each decision says whether a Test or a push pinned it; last push and last test apart', async ({ page }) => {
+  const entry = hostKeyRow({ aliases: ['srv-01', '192.0.2.96'], sources: ['first_use', 'imported'], users: ['admin'],
+    lastUsedAt: '2026-12-17T09:00:00Z', lastPushAt: '2026-12-17T09:00:00Z', lastTestAt: '2026-12-17T08:00:00Z',
+    decisions: [{ source: 'first_use', origin: 'test', host: 'srv-01', by: null, at: '2026-12-16T20:00:00Z', pinned: true },
+      { source: 'imported', origin: 'import', host: '192.0.2.96', by: 'admin', at: '2026-12-16T19:00:00Z', pinned: false },
+      // a name trusted by its address's pin: no "Approved by hand, pinned by a Test" for it
+      { source: 'first_use', origin: 'address', address: '192.0.2.96', host: 'srv-01.example.com', by: null, at: '2026-12-16T21:00:00Z', pinned: true }] });
+  const unused = hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000c9', aliases: ['srv-09.example.com'] });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 2, keyTypes: ['ssh-ed25519'], rows: [entry, unused] }));
+  await page.goto('/settings/discovery/host-keys');
+  const row = page.getByTestId(`discovery-host-key-${entry.key}`);
+  await expect(row.getByTestId('discovery-host-key-decisions').locator('li')).toHaveText([
+    'srv-01: Approved automatically (first use), pinned by a Test', '192.0.2.96: Imported, imported line (admin)',
+    'srv-01.example.com: trusted via the pin of 192.0.2.96']);
+  await expect(page.getByTestId(`discovery-host-key-${unused.key}`).getByTestId('discovery-host-key-decisions'))
+    .toHaveText('srv-01.example.com: Approved by hand, pinned by a push (admin)');
+  await expect(row.getByTestId('discovery-host-key-used')).toContainText('Last push: ');
+  await expect(row.getByTestId('discovery-host-key-used')).toContainText('Last test: ');
+  await expect(page.getByTestId(`discovery-host-key-${unused.key}`).getByTestId('discovery-host-key-used')).toHaveText('never');
+  await expect(page.getByLabel('Sort').locator('option[value="last_used"]')).toHaveText('Last used (push or Test)');
+});
+
+test('trusted host keys: a revoked key keeps the hosts it was trusted for and who trusted it, for the record', async ({ page }) => {
+  const revoked = hostKeyRow({ key: 'group:00000000-0000-0000-0000-0000000000ca', kind: 'revoked', pinned: false, source: 'revoked',
+    sources: ['revoked'], aliases: ['*'], users: ['operator'], fingerprint: 'SHA256:RevokedExample', decisions: [],
+    former: { hosts: ['srv-01', '192.0.2.96'], trustedBy: [{ source: 'imported', by: 'admin' }, { source: 'first_use', by: null }] } });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [revoked] }));
+  await page.goto('/settings/discovery/host-keys');
+  const record = page.getByTestId(`discovery-host-key-${revoked.key}`).getByTestId('discovery-host-key-former');
+  await expect(record).toContainText('Was trusted for srv-01, 192.0.2.96');
+  await expect(record).toContainText('imported by admin, approved on first use; revoked by operator at ');
+  await expect(page.getByTestId(`discovery-host-key-${revoked.key}`).getByTestId('discovery-host-key-source')).toHaveText('Revoked');
+  // its Forget dialog names the hosts it was trusted for, not "*"
+  await page.getByTestId(`discovery-host-key-${revoked.key}`).getByRole('button', { name: 'Forget' }).click();
+  await expect(page.getByTestId('discovery-host-keys-confirm-entries')).toContainText(
+    'Revoked everywhere - was trusted for srv-01, 192.0.2.96');
+  await expect(page.getByTestId('discovery-host-keys-confirm-entries')).not.toContainText('*');
+});
+
+test('client push: a revoked key is not counted as trusted; a host with an agent is named in the form, its node linked', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 0, imported: 0, ca: 0, revoked: 1 }, trusted: 0, revoked: 1, total: 1, mismatchJobs: 1, mismatchDays: 7 }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/credentials'), (route) =>
+    json(route, { credentials: [sshAccount], outboundAddresses: [] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [] }));
+  const nodeId = '00000000-0000-0000-0000-0000000000d1';
+  let sent: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/client-push/manual'), (route) => {
+    sent = route.request().postDataJSON();
+    return json(route, { detail: { code: 'has_agent', message: '192.0.2.96 already has an agent: srv-01', target: '192.0.2.96',
+      node: { id: nodeId, hostname: 'srv-01' } } }, 409);
+  });
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('0 trusted host keys, 1 revoked - Manage');
+  await expect(page.getByTestId('discovery-host-keys-line')).toContainText('1 job stopped by a key mismatch in the last 7 days');
+  const jobs = page.getByTestId('discovery-push-jobs');
+  await jobs.getByLabel('Installation account').selectOption({ label: sshAccount.name });
+  await jobs.getByLabel('Install on (host)').fill('192.0.2.96');
+  await jobs.getByRole('button', { name: 'Install agent', exact: true }).click();
+  await expect.poll(() => sent).toEqual({ credentialId: sshAccount.id, transport: 'ssh', target: '192.0.2.96' });
+  const refused = jobs.getByTestId('settings-push-jobs-refused');
+  await expect(refused).toHaveText('192.0.2.96 already has an agent: srv-01');
+  await expect(refused.getByRole('link', { name: 'srv-01' })).toHaveAttribute('href', `/nodes/${nodeId}`);
+  await expect(page.getByText('API error')).toHaveCount(0); // no generic toast
+});
+
+test('trusted host keys: read-only for a user without nodes:push', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/auth/me'), (route) => json(route, { ...user, is_superuser: false, roles: ['viewer'] }));
+  await page.route((url) => url.pathname.endsWith('/auth/permissions'), (route) => json(route, { permissions: ['settings:read'] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [hostKeyRow({})] }));
+  await page.goto('/settings/discovery/host-keys');
+  await expect(page.getByTestId('discovery-host-key-source')).toHaveText('Approved by hand');
+  await expect(page.getByRole('button', { name: 'Forget' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-known-hosts-add')).toHaveCount(0);
+});
+
+test('the amber counts of jobs a host key stopped are links: one job opens its Details, several the filtered list', async ({ page }) => {
+  const stoppedJob = { ...job, status: 'failed', step: 'host_key_mismatch', error: 'The SSH host key of srv-01.example.com was refused' };
+  const other = { ...stoppedJob, id: '00000000-0000-0000-0000-0000000000f9', fqdn: 'srv-02.example.com', hostname: 'srv-02' };
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 1, imported: 0, ca: 0, revoked: 0 }, trusted: 1, revoked: 0, total: 1, mismatchJobs: 1, revokedJobs: 4,
+      mismatchDays: 7, stoppedJobs: [{ id: stoppedJob.id, reason: 'mismatch', target: 'srv-01.example.com' },
+        { id: other.id, reason: 'revoked', target: 'srv-02.example.com' }] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 0, keyTypes: [], rows: [] }));
+  const lists: string[] = [];
+  await page.route((url) => url.pathname.includes('/client-push/jobs'), (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith(`/client-push/jobs/${stoppedJob.id}`)) return json(route, { ...stoppedJob, target: 'srv-01.example.com',
+      account: { id: sshAccount.id, name: sshAccount.name }, install_output: null, install_exit_code: null, steps: [] });
+    lists.push(url.searchParams.get('stopped') ?? '');
+    return json(route, { jobs: url.searchParams.get('stopped') === 'revoked' ? [other] : [stoppedJob, other] });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  const mismatch = page.getByTestId('discovery-host-keys-counts').getByTestId('discovery-host-keys-mismatchJobs');
+  // one job: named, a link to its Details; more jobs than named: the count, a link to the filtered list
+  await expect(mismatch).toHaveText(' - 1 job stopped by a key mismatch on srv-01.example.com in the last 7 days');
+  await expect(mismatch.getByRole('link')).toHaveAttribute('href', `/settings/discovery?job=${stoppedJob.id}#discovery-push`);
+  const revoked = page.getByTestId('discovery-host-keys-counts').getByTestId('discovery-host-keys-revokedJobs');
+  await expect(revoked).toHaveText(' - 4 jobs stopped by a revoked key in the last 7 days');
+  await expect(revoked.getByRole('link')).toHaveAttribute('href', '/settings/discovery?stopped=revoked#discovery-push');
+  await mismatch.getByRole('link').click();
+  await expect(page.getByTestId('push-job-detail')).toBeVisible();
+  await expect(page.getByTestId('push-job-detail').getByRole('heading', { name: 'Installation on srv-01.example.com' })).toBeVisible();
+  await page.goto('/settings/discovery?stopped=revoked#discovery-push');
+  await expect(page.getByTestId('settings-push-jobs-stopped-filter')).toContainText('Only the installations a revoked key stopped');
+  await expect(page.getByTestId(`push-job-${other.id}`)).toBeVisible();
+  await expect(page.getByTestId(`push-job-${stoppedJob.id}`)).toHaveCount(0);
+  expect(lists).toContain('revoked');
+  await page.getByTestId('settings-push-jobs-stopped-filter').getByRole('link', { name: 'Show all installations' }).click();
+  await expect(page.getByTestId(`push-job-${stoppedJob.id}`)).toBeVisible();
+  await expect(page.getByTestId('settings-push-jobs-stopped-filter')).toHaveCount(0);
+});
+
+test('trusted host keys: Loading until the answer arrives - never "0 entries" before it', async ({ page }) => {
+  let release: () => void = () => {};
+  const answered = new Promise<void>((resolve) => { release = resolve; });
+  const searches: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), async (route) => {
+    const search = new URL(route.request().url()).searchParams.get('search') ?? '';
+    searches.push(search);
+    if (search === '') await answered;
+    return json(route, { total: search ? 0 : 1, keyTypes: ['ssh-ed25519'], rows: search ? [] : [hostKeyRow({})] });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  await expect(page.getByTestId('discovery-host-keys-loading')).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveCount(0);
+  await expect(page.getByTestId('discovery-host-keys-empty')).toHaveCount(0);
+  release();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('1 entry');
+  // another search: its own answer decides (no match), not the old rows
+  await page.getByTestId('discovery-host-keys-search').fill('no-such-host');
+  await expect(page.getByTestId('discovery-host-keys-empty')).toBeVisible();
+  await expect(page.getByTestId('discovery-host-keys-count')).toHaveText('0 entries');
+});
+
+test('a push job shows that access was removed, or why not', async ({ page }) => {
+  const removed = { ...job, status: 'succeeded', step: 'access_removed', access_removal: 'removed', access_error: null };
+  const failed = { ...job, id: '00000000-0000-0000-0000-0000000000f4', status: 'succeeded', step: 'access_removal_failed',
+    access_removal: 'failed', access_error: 'Access was not removed: SSH key login to srv-02 was refused' };
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [removed, failed] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`push-state-${removed.id}`).getByTestId('push-access')).toHaveText('Access removed: the key line is gone from the target');
+  await expect(page.getByTestId(`push-state-${failed.id}`).getByTestId('push-access')).toHaveText(failed.access_error);
+});
+
+test('an account Test that meets an unapproved host key offers the approval dialog, then goes on', async ({ page }) => {
+  const keyAccount = { ...sshAccount, auth: 'key', keyFrom: ['192.0.2.4'], trustFirstUse: false };
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [keyAccount] }));
+  const tests: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${keyAccount.id}/test`), (route) => {
+    tests.push(route.request().postDataJSON());
+    return json(route, tests.length === 1
+      ? { ok: false, error: 'The SSH host key of srv-01.example.com has not been approved yet',
+        hostKey: { target: 'srv-01.example.com', address: '10.0.0.21', fingerprint: 'SHA256:ExampleFingerprint' } }
+      : { ok: true, address: '10.0.0.21', seenFrom: '192.0.2.4', seenFromAllowed: true, fromSet: true });
+  });
+  let approved: unknown = null;
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${keyAccount.id}/approve-host-key`), (route) => {
+    approved = route.request().postDataJSON();
+    return json(route, { approved: true, fingerprint: 'SHA256:ExampleFingerprint' });
+  });
+  await page.goto('/settings/discovery');
+  await page.getByLabel('Test against').fill('srv-01.example.com');
+  await page.getByTestId(`discovery-account-${keyAccount.id}`).getByRole('button', { name: 'Test' }).click();
+  await expect(page.getByTestId('discovery-ssh-test-result')).toContainText('has not been approved yet');
+  const offer = page.getByTestId('discovery-ssh-test-host-key');
+  await expect(offer).toContainText('The target presented the host key SHA256:ExampleFingerprint');
+  await offer.getByTestId('discovery-ssh-test-approve').click();
+  const dialog = page.getByTestId('push-host-key-dialog');
+  await expect(dialog.getByRole('heading')).toHaveText('Approve the SSH host key of srv-01.example.com');
+  // a disabled Approve looks disabled: grey, not a paler blue, and says not-allowed
+  const approve = dialog.getByTestId('push-host-key-approve');
+  await expect(approve).toBeDisabled();
+  await expect(approve).toHaveCSS('cursor', 'not-allowed');
+  const grey = await approve.evaluate((button) => getComputedStyle(button).backgroundColor);
+  await dialog.getByTestId('push-host-key-input').fill('SHA256:ExampleFingerprint');
+  await expect(approve).toBeEnabled();
+  expect(await approve.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe(grey);
+  await approve.click();
+  await expect.poll(() => approved).toEqual({ target: 'srv-01.example.com', fingerprint: 'SHA256:ExampleFingerprint' });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('discovery-ssh-test-result')).toContainText('Linux install: Connection succeeded'); // the Test went on
+  expect(tests).toHaveLength(2);
+  await expect(offer).toHaveCount(0);
+});
+
+test('trust on first use is off by default, says its risk and asks before it goes on', async ({ page }) => {
+  const keyAccount = { ...sshAccount, auth: 'key', keyFrom: ['192.0.2.4'], trustFirstUse: false };
+  let patched: { trustFirstUse?: boolean } | null = null;
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) =>
+    json(route, { credentials: [{ ...keyAccount, trustFirstUse: !!patched?.trustFirstUse }] }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${keyAccount.id}`), (route) => {
+    patched = route.request().postDataJSON();
+    return json(route, { ...keyAccount, trustFirstUse: true });
+  });
+  const confirms: string[] = [];
+  page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
+  await page.goto('/settings/discovery');
+  const setting = page.getByTestId(`discovery-first-use-${keyAccount.id}`);
+  await expect(setting.getByRole('checkbox')).not.toBeChecked();
+  await expect(setting).toContainText('whoever impersonates a host at the first connection gets a root push');
+  await setting.getByRole('checkbox').click(); // it shows the saved state, after the account list was read again
+  await expect.poll(() => patched).toEqual({ trustFirstUse: true });
+  await expect(setting.getByRole('checkbox')).toBeChecked();
+  expect(confirms[0]).toContain('Whoever impersonates a host at that moment gets the agent installed as root');
+});
+
+test('waiting installations: the Discovered row follows its job to the approval, the bell and Tasks lead to the dialog', async ({ page }) => {
+  let stage = 0;
+  const queued = { ...job, status: 'queued', step: 'queued', host_fingerprint: null };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) =>
+    json(route, { rows: [{ ...row, push: stage === 0 ? queued : job }], total: 1 }));
+  await page.route((url) => url.pathname.endsWith('/client-push/waiting'), (route) =>
+    json(route, { count: 2, jobs: [{ id: job.id, target: 'srv-01.example.com', fingerprint: job.host_fingerprint, since: job.updated_at },
+      { id: '00000000-0000-0000-0000-0000000000f9', target: 'srv-02.example.com', fingerprint: 'SHA256:Other', since: job.updated_at }] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await expect(state.getByTestId('push-state-text')).toHaveText('Queued');
+  stage = 1; // the worker read the key: the row says so without a reload of the page
+  await expect(state.getByTestId('push-state-text')).toHaveText('Host key needs approval', { timeout: 15000 });
+  await expect(state).toContainText('SHA256:ExampleFingerprint');
+  await expect(state.getByTestId('push-approve-host-key')).toBeVisible();
+
+  // the bell: one entry, to the oldest job's approval dialog
+  await page.getByRole('button').filter({ has: page.locator('svg.lucide-bell') }).first().click();
+  const entry = page.getByTestId('notifications-host-key-waiting');
+  await expect(entry).toHaveText('2 installations wait for a host key approval');
+  await entry.click();
+  await expect(page).toHaveURL(new RegExp(`/settings/discovery\\?approve=${job.id}#discovery-push$`));
+  await expect(page.getByTestId('push-host-key-dialog')).toBeVisible();
+
+  // Tasks: the same entry
+  await page.goto('/tasks');
+  const task = page.getByRole('link', { name: 'Host key approval' });
+  await expect(task).toHaveAttribute('href', `/settings/discovery?approve=${job.id}#discovery-push`);
+  await expect(page.getByText('srv-01.example.com, srv-02.example.com')).toBeVisible();
+});
+
+test('a job that was never approved reads "Expired: host key never approved"', async ({ page }) => {
+  const expired = { ...job, status: 'failed', step: 'host_key_expired', error: 'Expired: the host key was never approved' };
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [expired] }));
+  await page.goto('/settings/discovery');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await expect(state.getByTestId('push-state-text')).toHaveText('Expired: host key never approved');
+  await expect(state.getByTestId('push-approve-host-key')).toHaveCount(0);
+});
+
+test('discovered: an agent removed on the device says so on its row; a lost agent is reinstalled after a confirm', async ({ page }) => {
+  const calls: string[] = [];
+  const removed = { ...row, push: null, agent_removed: { at: '2026-12-17T08:00:00Z', node: '00000000-0000-0000-0000-0000000000e1',
+    hostname: 'srv-01' } };
+  const lost = { node: '00000000-0000-0000-0000-0000000000e2', nodeId: 'srv-02', hostname: 'srv-02',
+    lastContact: '2026-12-12T08:00:00Z', lostSince: '2026-12-15T08:00:00Z',
+    evidence: { at: '2026-12-17T07:00:00Z', source: 'neighbor', host: '00000000-0000-0000-0000-0000000000e3' } };
+  await page.route((url) => url.pathname.includes('/api/v1/discovered') || url.pathname.includes('/push')
+    || url.pathname.endsWith('/discovery/credentials') || url.pathname.endsWith('/discovery/lost-agents'), async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [sshAccount] });
+    if (path.endsWith('/discovery/lost-agents')) return json(route, { total: 1, rows: [lost] });
+    if (request.method() !== 'GET') calls.push(`${request.method()} ${path} ${request.postData() ?? ''}`);
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [removed], total: 1 });
+    return json(route, { ok: true }, 202);
+  });
+  await page.goto('/discovered');
+  await expect(page.getByTestId(`discovered-row-${removed.key}`).getByTestId('discovered-agent-removed'))
+    .toHaveText(/^Agent removed on the device /);
+  const filter = page.getByTestId('discovered-lost-filter');
+  await expect(filter).toHaveText('Agent lost (1)');
+  await filter.getByRole('checkbox').click();
+  const line = page.getByTestId(`discovered-lost-${lost.node}`);
+  await expect(line).toContainText('Agent lost: the device is on the network, its agent stopped reporting');
+  await expect(line).toContainText('(seen by Neighbor');
+  let asked = '';
+  page.once('dialog', (dialog) => { asked = dialog.message(); void dialog.dismiss(); });
+  await line.getByRole('button', { name: 'Reinstall' }).click();
+  await expect.poll(() => asked).toBe('Install the agent again on srv-02 with the account Linux install (octo-install)?');
+  expect(calls).toEqual([]);  // declined: nothing started
+  page.once('dialog', (dialog) => void dialog.accept());
+  await line.getByRole('button', { name: 'Reinstall' }).click();
+  await expect.poll(() => calls[0]).toBe(`POST /api/v1/without-agent/${lost.evidence.host}/push `
+    + '{"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh","reinstall":true}');
+});
+
+test('discovery settings: lost-agent detection after 3 days by default, can be switched off', async ({ page }) => {
+  let saved: unknown = null;
+  await page.route((url) => url.pathname.endsWith('/discovery/agent-presence'), async (route) => {
+    if (route.request().method() === 'PUT') {
+      saved = route.request().postDataJSON();
+      return json(route, { lostDays: null, notifyBell: true, defaultLostDays: 3, lost: 0 });
+    }
+    return json(route, { lostDays: 3, notifyBell: true, defaultLostDays: 3, lost: 2 });
+  });
+  await page.goto('/settings/discovery');
+  const block = page.getByTestId('discovery-agent-presence');
+  await expect(block.getByLabel('Days')).toHaveValue('3');
+  // away is not lost: the help says only a device still seen on the network while its agent is silent counts
+  await expect(block).toContainText('A device that is away - on vacation, switched off, out of the office - is not lost');
+  await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 2');
+  await block.getByRole('checkbox', { name: 'Off' }).click();
+  await expect(block.getByLabel('Days')).toBeDisabled();
+  await block.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved).toEqual({ lostDays: null, notifyBell: true });
+  await expect(block.getByTestId('discovery-agent-presence-count')).toHaveText('Lost now: 0');
+  // the bell notification (L1) is on by default and can be switched off with the days
+  await block.getByRole('checkbox', { name: 'Off' }).click();
+  await expect(block.getByTestId('discovery-agent-presence-bell')).toBeChecked();
+  await block.getByTestId('discovery-agent-presence-bell').click();
+  await block.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved).toEqual({ lostDays: 3, notifyBell: false });
+});
+
+test('a lost agent shows in the bell with its whole message and links its node (L1, no alert rule needed)', async ({ page }) => {
+  const node = '00000000-0000-0000-0000-0000000000c1';
+  const message = 'Agent lost: srv-05.example.com is on the network, its agent stopped reporting (last contact 2026-12-14 08:05 UTC)';
+  await page.route((url) => url.pathname.endsWith('/api/v1/alert-history'), (route) => json(route, [
+    { id: '00000000-0000-0000-0000-0000000000c2', rule_id: null, channel_id: null, event_type: 'agent_lost', status: 'sent',
+      event_data: { message, hostname: 'srv-05.example.com', node, bell: true }, created_at: new Date(Date.now() - 5 * 60000).toISOString() },
+  ]));
+  await page.goto('/settings/discovery');
+  await page.getByTestId('notifications-bell').click();
+  const item = page.getByTestId('notification-agent_lost');
+  await expect(item).toContainText(message);  // not "agent_lost", and not cut
+  await expect(item).toContainText('5 min');
+  await expect(item.getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
+});
+
+test('a refused host key offers Check host keys, not a retry that fails again; Retry comes back after a decision', async ({ page }) => {
+  const refused = { ...row, push: { ...job, status: 'failed', step: 'host_key_mismatch', error: 'The host key does not match',
+    trust_changed: false } };
+  let current = refused;
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [current], total: 1 }));
+  const queries: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) => {
+    queries.push(new URL(route.request().url()).searchParams.get('search') ?? '');
+    return json(route, { total: 0, keyTypes: [], rows: [] });
+  });
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/summary'), (route) =>
+    json(route, { counts: { hand: 0, imported: 0, ca: 0, revoked: 0 }, total: 0, mismatchJobs: 1, mismatchDays: 7 }));
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await expect(state.getByTestId('push-check-host-keys')).toHaveText(/^Check host keys/);
+  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
+  await expect(state.getByTestId('push-check-host-keys')).toHaveAttribute('href', '/settings/discovery/host-keys?search=srv-01.example.com');
+  current = { ...refused, push: { ...refused.push, trust_changed: true } };
+  await page.reload();
+  await expect(state.getByRole('button', { name: 'Retry now' })).toBeVisible();
+  await expect(state.getByTestId('push-check-host-keys')).toHaveCount(0);
+  await page.goto('/settings/discovery/host-keys?search=srv-01.example.com');
+  await expect(page.getByTestId('discovery-host-keys-search')).toHaveValue('srv-01.example.com');
+  await expect.poll(() => queries.at(-1)).toBe('srv-01.example.com');
+});
+
+test('a push job opens its timeline from the job list and from the Discovered row; lists never read it', async ({ page }) => {
+  const failed = { ...job, status: 'retry', step: 'retry', attempt: 1, error: 'SSH installation failed with exit code 1: sudo: a password is required' };
+  // R6-1: a long host key and a long error are shown in full (wrapped), never cut with "..."
+  const fingerprint = `SHA256:${'Zy9Xw8Vu7Ts6'.repeat(4)}Qr5Po4Nm3Lk2`;
+  const longError = `SSH installation failed with exit code 1: ${'the installer could not write /opt/octofleet-agent/state, '.repeat(4)}sudo: a password is required`;
+  const detail = { ...failed, error: longError, host_fingerprint: fingerprint, target: 'srv-01.example.com', next_attempt_at: '2026-12-15T09:06:00Z', deadline_at: '2026-12-22T08:05:00Z',
+    account: { id: sshAccount.id, name: sshAccount.name },
+    install_output: 'Installing agent to /opt/octofleet-agent...\nsudo: a password is required', install_exit_code: 1,
+    steps: [
+      { attempt: 1, step: 'queued', startedAt: '2026-12-15T08:05:00Z', durationMs: null, result: 'ok', detail: 'SSH to srv-01.example.com with the account Linux install' },
+      { attempt: 1, step: 'host_key_decision', startedAt: '2026-12-15T08:05:02Z', durationMs: 12, result: 'ok', detail: 'via pinned' },
+      { attempt: 1, step: 'installed', startedAt: '2026-12-15T08:05:03Z', durationMs: 4200, result: 'failed', detail: failed.error },
+      { attempt: 1, step: 'retried', startedAt: '2026-12-15T08:05:08Z', durationMs: null, result: 'retry', detail: 'next attempt in an hour' },
+      // one long word (a fingerprint, a path): wraps in its cell, the dialog never scrolls sideways
+      { attempt: 1, step: 'host_key_read', startedAt: '2026-12-15T08:05:09Z', durationMs: 30, result: 'ok',
+        detail: `192.0.2.21 presented SHA256:${'Ab1Cd2Ef3Gh4'.repeat(12)}/home/octofleet-push/octofleet-stage/install.sh` },
+    ] };
+  const reads: string[] = [];
+  await page.route((url) => url.pathname.includes('/client-push/jobs'), (route) => {
+    const path = new URL(route.request().url()).pathname;
+    reads.push(path);
+    return path.endsWith(`/client-push/jobs/${job.id}`) ? json(route, detail) : json(route, { jobs: [failed] });
+  });
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) =>
+    json(route, { rows: [{ ...row, push: failed }], total: 1 }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`push-state-${job.id}`)).toBeVisible();
+  expect(reads.filter((path) => path.endsWith(job.id))).toEqual([]);
+  await page.getByTestId(`push-state-${job.id}`).getByTestId('push-details').click();
+  const dialog = page.getByTestId('push-job-detail');
+  await expect(dialog.getByRole('heading', { name: 'Installation on srv-01.example.com' })).toBeVisible();
+  await expect(dialog).toContainText('Linux install');
+  await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('Host key decision');
+  await expect(dialog.getByTestId('push-step-host_key_decision')).toContainText('via pinned');
+  await expect(dialog.getByTestId('push-step-installed')).toContainText('4.2 s');
+  await expect(dialog.getByTestId('push-step-host_key_read')).toContainText('presented SHA256:');
+  const sideways = await dialog.evaluate((el) => [el, ...el.querySelectorAll('[data-slot="table-container"]')]
+    .filter((box) => box.scrollWidth > box.clientWidth + 1).length);
+  expect(sideways).toBe(0);
+  // the fingerprint and the error: every character visible (no "...", no clipping), the dialog still not sideways
+  await expect(dialog.getByTestId('push-job-fingerprint')).toHaveText(fingerprint);
+  await expect(dialog.getByTestId('push-job-error')).toHaveText(longError);
+  for (const id of ['push-job-fingerprint', 'push-job-error']) {
+    const cut = await dialog.getByTestId(id).evaluate((el) => {
+      const cell = el.closest('dd')!;
+      return { clipped: cell.scrollWidth > cell.clientWidth + 1, ellipsis: getComputedStyle(cell).textOverflow === 'ellipsis',
+        nowrap: getComputedStyle(cell).whiteSpace === 'nowrap' };
+    });
+    expect(cut).toEqual({ clipped: false, ellipsis: false, nowrap: false });
+  }
+  // R6-11: Copy next to both, the same control as on Trusted host keys; the clipboard gets the whole text
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  for (const [id, text] of [['push-job-fingerprint', fingerprint], ['push-job-error', longError]]) {
+    await dialog.getByTestId(`${id}-copy`).click();
+    await expect(dialog.getByTestId(`${id}-copy`)).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  }
+  await expect(dialog.getByTestId('push-job-fingerprint-copy')).toHaveAttribute('aria-label', 'Copy the host key fingerprint');
+  await expect(dialog.getByTestId('push-step-installed')).toContainText('sudo: a password is required');
+  await expect(dialog.getByTestId('push-job-output')).toContainText('exit code 1');
+  await expect(dialog.getByTestId('push-job-output').locator('pre')).toHaveText('Installing agent to /opt/octofleet-agent...\nsudo: a password is required');
+  const diagnostics = { about: 'Octofleet client push diagnostics', job: { id: job.id }, timeline: detail.steps };
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${job.id}/diagnostics`), (route) => json(route, diagnostics));
+  const download = page.waitForEvent('download');
+  await dialog.getByTestId('push-job-diagnostics').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(`client-push-${job.id}.json`);
+  const saved = readFileSync(await file.path(), 'utf8');
+  expect(JSON.parse(saved)).toEqual(diagnostics);
+  await dialog.getByRole('button', { name: 'Close' }).first().click();
+  await expect(dialog).toHaveCount(0);
+  await page.goto('/discovered');
+  await page.getByTestId(`discovered-row-${row.key}`).getByTestId('push-details').click();
+  await expect(page.getByTestId('push-job-detail').getByTestId('push-step-retried')).toContainText('Retry');
+});
+
+test('Cancel install: an open install is cancelled after the app confirm naming the host; a cancelled job offers no Retry', async ({ page }) => {
+  const waiting = { ...row, push: { ...job } };
+  let current: object = waiting;
+  const calls: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [current], total: 1 }));
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${job.id}/cancel`), (route) => {
+    calls.push(route.request().method());
+    current = { ...waiting, push: { ...job, status: 'cancelled', step: 'cancelled', error: 'Cancelled by admin' } };
+    return json(route, { id: job.id, status: 'cancelled' });
+  });
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${job.id}`);
+  await state.getByTestId('push-cancel').click();
+  const confirm = page.getByTestId('push-cancel-confirm');
+  await expect(confirm).toContainText('Cancel the install on srv-01.example.com?');
+  await expect(confirm).toContainText('its one-use enrollment token revoked');
+  await confirm.getByTestId('push-cancel-confirm-cancel').click();
+  expect(calls).toEqual([]);  // declined: nothing sent
+  await state.getByTestId('push-cancel').click();
+  await confirm.getByTestId('push-cancel-confirm-confirm').click();
+  await expect.poll(() => calls).toEqual(['POST']);
+  await expect(state.getByTestId('push-state-text')).toHaveText('Cancelled');
+  // a deliberate cancel is not shown as an error: its reason is not red
+  await expect(state.getByTestId('push-state-error')).toHaveText('Cancelled by admin');
+  await expect(state.getByTestId('push-state-error').locator('span')).not.toHaveClass(/text-red/);
+  await expect(state.getByTestId('push-cancel')).toHaveCount(0);
+  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
+});
+
+test('deleting an installation account names its open installs; a failed job whose account is gone offers no Retry', async ({ page }) => {
+  const orphan = { ...job, id: '00000000-0000-0000-0000-0000000000f5', status: 'failed', step: 'credential_missing',
+    error: 'Installation credential is missing', account_gone: true };
+  let deleted = false;
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [orphan] }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}/open-jobs`), (route) => json(route, { openJobs: 2 }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}`), (route) => {
+    deleted = route.request().method() === 'DELETE';
+    return json(route, { status: 'deleted', cancelledJobs: 2 });
+  });
+  await page.goto('/settings/discovery');
+  const state = page.getByTestId(`push-state-${orphan.id}`);
+  await expect(state.getByTestId('push-account-gone')).toHaveText(/installation account was deleted: install again with another account/);
+  await expect(state.getByRole('button', { name: 'Retry now' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete Linux install' }).click();
+  const confirm = page.getByTestId('discovery-account-delete-confirm');
+  await expect(confirm).toContainText('Delete the account Linux install?');
+  await expect(confirm).toContainText('It cancels its 2 open installs');
+  await confirm.getByTestId('discovery-account-delete-confirm-confirm').click();
+  await expect.poll(() => deleted).toBe(true);
+});
+
+test('install dialog: outside the scope it says so and Install stays off; an unknown host key waits for an approval', async ({ page }) => {
+  const free = { ...row, push: null };
+  let answer: object = { hostId: free.id, address: null, ok: false, hostKey: null,
+    problems: [{ code: 'outside_scope', text: 'srv-01.example.com is outside the scope', scope: 'example.org' }] };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [free], total: 1 }));
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/precheck'), (route) => json(route, { hosts: [answer] }));
+  await page.goto('/discovered');
+  await page.getByTestId(`discovered-row-${free.key}`).getByRole('button', { name: 'Install agent' }).click();
+  const dialog = page.getByTestId('install-dialog');
+  await expect(dialog.getByTestId('install-dialog-check')).toHaveText("Outside the account's scope (example.org).");
+  await expect(dialog.getByTestId('install-dialog-install')).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).first().click();
+  answer = { hostId: free.id, address: '10.0.0.21', ok: true, problems: [], hostKey: 'approval' };
+  await page.getByTestId(`discovered-row-${free.key}`).getByRole('button', { name: 'Install agent' }).click();
+  await expect(dialog.getByTestId('install-dialog-check')).toContainText('the install waits until you approve it');
+  await expect(dialog.getByTestId('install-dialog-install')).toBeEnabled();
+});
+
+/** Click an app dialog's button by mouse (no force), after checking that it is what the mouse would hit: no overlay -
+ * of its own dialog or of one opened before - lies on top of it */
+async function clickOnTop(page: Page, button: Locator) {
+  await expect(button).toBeVisible();
+  await button.click({ trial: true }); // visible, stable (the dialog's zoom-in is over), receives the pointer
+  const box = await button.boundingBox();
+  if (!box) throw new Error('no box');
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('data-testid'),
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  expect(hit).toBe(await button.getAttribute('data-testid'));
+  // and it stays so: the dialog lies inside its own overlay (one portal) - an overlay beside it in <body> could be
+  // mounted after it and cover it (the click then only closed the dialog), whatever the timing
+  expect(await button.evaluate((b) => b.closest('[role="dialog"]')?.parentElement?.matches('.fixed.inset-0[data-state="open"]'))).toBe(true);
+  await button.click();
+}
+
+test('every app confirm takes a mouse click on its button, also after other dialogs were opened and closed', async ({ page }) => {
+  // Settings -> Discovery: the account form opened and closed twice, a job's Details opened and closed - then Delete
+  const open = { ...job, status: 'retry', step: 'retry' };
+  const deletes: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) => json(route, { credentials: [sshAccount] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [open] }));
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${open.id}`), (route) => json(route, { ...open, target: 'srv-01.example.com',
+    account: { id: sshAccount.id, name: sshAccount.name }, install_output: null, install_exit_code: null, steps: [] }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}/open-jobs`), (route) => json(route, { openJobs: 0 }));
+  await page.route((url) => url.pathname.endsWith(`/discovery/credentials/${sshAccount.id}`), (route) => {
+    deletes.push(route.request().method());
+    return json(route, { status: 'deleted', cancelledJobs: 0 });
+  });
+  await page.goto('/settings/discovery');
+  for (let round = 0; round < 2; round += 1) {
+    await page.getByTestId('discovery-ssh-account-add').click();
+    await expect(page.getByTestId('discovery-ssh-account-form')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('discovery-ssh-account-form')).toHaveCount(0);
+  }
+  await page.getByTestId(`push-state-${open.id}`).getByTestId('push-details').click();
+  await expect(page.getByTestId('push-job-detail')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('push-job-detail')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete Linux install' }).click();
+  await clickOnTop(page, page.getByTestId('discovery-account-delete-confirm-confirm'));
+  await expect.poll(() => deletes).toEqual(['DELETE']);
+
+  // Discovered: Cancel install declined once, the job's Details opened and closed - then Cancel install
+  const cancels: string[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [{ ...row, push: open }], total: 1 }));
+  await page.route((url) => url.pathname.endsWith(`/client-push/jobs/${open.id}/cancel`), (route) => {
+    cancels.push(route.request().method());
+    return json(route, { id: open.id, status: 'cancelled' });
+  });
+  await page.goto('/discovered');
+  const state = page.getByTestId(`push-state-${open.id}`);
+  await state.getByTestId('push-cancel').click();
+  await clickOnTop(page, page.getByTestId('push-cancel-confirm-cancel'));
+  await state.getByTestId('push-details').click();
+  await expect(page.getByTestId('push-job-detail')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await state.getByTestId('push-cancel').click();
+  await clickOnTop(page, page.getByTestId('push-cancel-confirm-confirm'));
+  await expect.poll(() => cancels).toEqual(['POST']);
+
+  // Trusted host keys: Revoke's confirm opened and declined - then Forget
+  const entry = hostKeyRow({ aliases: ['srv-01', '192.0.2.96'] });
+  const forgets: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys'), (route) =>
+    json(route, { total: 1, keyTypes: ['ssh-ed25519'], rows: [entry] }));
+  await page.route((url) => url.pathname.endsWith('/client-push/host-keys/forget'), (route) => {
+    forgets.push(route.request().postDataJSON());
+    return json(route, { forgotten: 1 });
+  });
+  await page.goto('/settings/discovery/host-keys');
+  const keyRow = page.getByTestId(`discovery-host-key-${entry.key}`);
+  await keyRow.getByRole('button', { name: 'Revoke' }).click();
+  await clickOnTop(page, page.getByTestId('discovery-host-keys-confirm-cancel'));
+  await keyRow.getByRole('button', { name: 'Forget' }).click();
+  await clickOnTop(page, page.getByTestId('discovery-host-keys-confirm-confirm'));
+  await expect.poll(() => forgets).toEqual([{ keys: [entry.key] }]);
+});
+
+test('the sudoers file is per user: an account says which other accounts with its user share it', async ({ page }) => {
+  const line = (id: string) => `ssh-ed25519 AAAAC3Example octofleet-push-${id}`;
+  const first = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000b1', name: 'Site A', username: 'octofleet-push',
+    auth: 'key', keyFrom: ['192.0.2.10'], keyLine: line('00000000-0000-0000-0000-0000000000b1'), setupCommand: 'useradd octofleet-push' };
+  const second = { ...first, id: '00000000-0000-0000-0000-0000000000b2', name: 'Site B', keyLine: line('00000000-0000-0000-0000-0000000000b2') };
+  const other = { ...first, id: '00000000-0000-0000-0000-0000000000b3', name: 'Lab', username: 'svc-lab', keyLine: line('00000000-0000-0000-0000-0000000000b3') };
+  await page.route((url) => url.pathname.endsWith('/discovery/credentials'), (route) =>
+    json(route, { credentials: [first, second, other], outboundAddresses: [] }));
+  await page.goto('/settings/discovery');
+  const sudoers = page.getByTestId(`discovery-key-sudoers-${first.id}`);
+  await expect(sudoers).toContainText('The sudoers line goes to /etc/sudoers.d/octofleet-push - one file per user name, not per account');
+  await expect(sudoers).toContainText('Also uses it: Site B.');
+  await page.getByTestId('discovery-key-account').selectOption(other.id);
+  await expect(page.getByTestId(`discovery-key-line-${other.id}`)).toHaveText(other.keyLine);
+  await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).toContainText('/etc/sudoers.d/svc-lab');
+  await expect(page.getByTestId(`discovery-key-sudoers-${other.id}`)).not.toContainText('Also uses it');
+});
+
+test('R6-9: the install form says Loading accounts until they arrive, then offers them', async ({ page }) => {
+  const second = { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Linux install 2' };
+  const release = await holdBack(page, { '/discovery/credentials': { credentials: [sshAccount, second] } });
+  await page.goto('/settings/discovery');
+  const select = page.locator('#settings-push-jobs-account');
+  await expect(select).toBeVisible();
+  await expect(select).toBeDisabled();
+  await expect(select.locator('option')).toHaveText(['Loading accounts']);
+  release();
+  await expect(select).toBeEnabled();
+  await expect(select.locator('option')).toHaveText(['Select account', 'Linux install', 'Linux install 2']);
+  await select.selectOption({ label: 'Linux install 2' });
+  await expect(select).toHaveValue(second.id);
 });

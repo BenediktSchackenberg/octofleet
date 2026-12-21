@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, ListChecks } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
-import { copyText } from "@/lib/clipboard";
+import { CopyButton } from "@/components/ui/copy-button";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
@@ -108,9 +108,9 @@ export default function EnrollmentPage() {
                 <div key={label}>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{e(label)}</span>
-                    <Button variant="outline" size="sm" onClick={() => void copyText(value)}>{e("copy")}</Button>
+                    <CopyButton text={value} box={`enrollment-${label}`} label={e("copy")} testId={`enrollment-copy-${label}`} />
                   </div>
-                  <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{value}</pre>
+                  <pre id={`enrollment-${label}`} className="mt-1 whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{value}</pre>
                 </div>
               ))}
             <Button variant="outline" onClick={() => setIssued(null)}>{e("dismiss")}</Button>

@@ -52,7 +52,7 @@ MEDIA_TYPES = {
 }
 
 LINUX_AGENT_DIR = Path(os.getenv("LINUX_AGENT_DIR", "/app/static/linux-agent"))
-LINUX_AGENT_FILES = ("agent.sh", "octofleet-agent.service", "install.sh")
+LINUX_AGENT_FILES = ("agent.sh", "octofleet-agent.service", "install.sh", "uninstall.sh")
 LINUX_VERSION = re.compile(r'^VERSION="([^"]+)"', re.MULTILINE)
 
 
@@ -283,12 +283,17 @@ async def get_latest_linux_agent(request: Request):
     service = LINUX_AGENT_DIR / "octofleet-agent.service"
     if service.is_file():
         release["service_sha256"] = hashlib.sha256(service.read_bytes()).hexdigest()
+    # install.sh puts the uninstaller next to the agent (/opt/octofleet-agent/uninstall.sh), checked like the others
+    uninstall = LINUX_AGENT_DIR / "uninstall.sh"
+    if uninstall.is_file():
+        release["uninstall_url"] = f"{base}/uninstall.sh"
+        release["uninstall_sha256"] = hashlib.sha256(uninstall.read_bytes()).hexdigest()
     return release
 
 
 @router.get("/linux/{filename}")
 async def download_linux_agent_file(filename: str):
-    """Download agent.sh, its systemd unit or install.sh (which then installs from this server)."""
+    """Download agent.sh, its systemd unit, install.sh (which then installs from this server) or uninstall.sh."""
     path = LINUX_AGENT_DIR / filename
     if filename not in LINUX_AGENT_FILES or not path.is_file():
         raise HTTPException(status_code=404, detail="Linux agent file not found")

@@ -197,10 +197,24 @@
     <SetProperty Id="DeleteConfigFolder" Value="[CONFIGDIR]" Before="DeleteConfigFolder" Sequence="execute"
                  Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT KEEP_CONFIG" />
 
+    <!-- A real uninstall (not the old version's removal during an upgrade: UPGRADINGPRODUCTCODE) tells the server
+         "agent removed on the device" with the node's own goodbye secret, before DeleteConfigFolder removes it.
+         Best effort: 5 s at most, Return="ignore" - it never fails or holds the uninstall. -->
+    <CustomAction Id="SayGoodbye"
+                  BinaryRef="CustomActionsDll"
+                  DllEntry="SayGoodbye"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <SetProperty Id="SayGoodbye" Value="[CONFIGDIR]" Before="SayGoodbye" Sequence="execute"
+                 Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+
     <InstallExecuteSequence>
       <Custom Action="PrepareWriteConfigFile" Before="WriteConfigFile" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="WriteConfigFile" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="StopAgentOnRollback" After="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="SayGoodbye" Before="DeleteConfigFolder"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="DeleteConfigFolder" Before="InstallFinalize"
               Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT KEEP_CONFIG" />
     </InstallExecuteSequence>

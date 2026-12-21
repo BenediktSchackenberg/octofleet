@@ -15,6 +15,9 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
 import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
+import { HostKeysLine } from "@/components/discovery/host-keys-block";
+import { AgentPresenceSetting } from "@/components/discovery/agent-presence";
+import { InstallWays } from "@/components/discovery/install-ways";
 import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
 import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
@@ -217,8 +220,8 @@ export default function DiscoverySettingsPage() {
         </Section>
 
         <Section title={d("clientPush")} icon={Send} testId="discovery-push">
+          <div className="mb-6"><InstallWays /></div>
           <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("pushNote")}</p>
-          <p className="mb-2 max-w-4xl text-sm text-muted-foreground" data-testid="discovery-push-experimental">{d("pushExperimental")}</p>
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("windowsPushOff")}</p>
           {push.error !== null
             ? <p role="alert" className="text-sm"><StateText tone="bad">{d("loadFailed", { error: push.error })}</StateText></p>
@@ -227,12 +230,22 @@ export default function DiscoverySettingsPage() {
                 onChange={(e) => void setPush(e.target.checked)} />{d("pushEnabled")}
             </label>}
           <div className="mt-8">
-            <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit} onChanged={reload} />
+            <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit}
+              canImport={hasPermission("nodes:push")} onChanged={reload} />
+          </div>
+          <div className="mt-10" id="discovery-known-hosts">
+            <h3 className={SUBHEADING}>{t("discovery.hostKeys.title")}</h3>
+            <HostKeysLine />
+          </div>
+          <div className="mt-10" id="discovery-agent-presence">
+            <h3 className={SUBHEADING}>{t("discovery.presence.title")}</h3>
+            <AgentPresenceSetting canEdit={canEdit} />
           </div>
           <div className="mt-10" data-testid="discovery-push-jobs">
             <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>
             <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.installationsNote")}</p>
-            <PushJobsBlock manual testId="settings-push-jobs" />
+            <PushJobsBlock manual testId="settings-push-jobs"
+              accounts={accounts.data ?? (accounts.error === null ? null : [])} />
           </div>
         </Section>
       </div>

@@ -6,7 +6,8 @@
 # Run this by hand, as root, on machines the console can no longer reach; then delete the
 # node in the console.
 #
-#   sudo ./uninstall.sh
+#   sudo ./uninstall.sh              (tells the server: "Agent removed on the device")
+#   sudo ./uninstall.sh --no-goodbye (does not)
 #
 set -euo pipefail
 
@@ -23,6 +24,12 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
+# Tell the server first (the node is marked "Agent removed on the device", not deleted): one call, 5 s at most,
+# never stops the uninstall. Skipped with --no-goodbye, as a package upgrade's prerm does.
+if [[ "${1:-}" != "--no-goodbye" && -x "$INSTALL_DIR/agent.sh" ]]; then
+    "$INSTALL_DIR/agent.sh" goodbye >/dev/null 2>&1 || true
+fi
+
 if command -v systemctl &>/dev/null; then
     systemctl disable --now "$SERVICE_NAME" 2>/dev/null || true
     rm -f "$SERVICE_FILE"
@@ -37,4 +44,4 @@ if grep -qF "# octofleet-agent: managed" "$LOGROTATE_FILE" 2>/dev/null; then
     rm -f "$LOGROTATE_FILE"
 fi
 
-echo "Octofleet agent removed. Delete the node in the Octofleet console if it is still listed."
+echo "Octofleet agent removed. The console marks the node \"Agent removed on the device\"; delete it there if you no longer need it."

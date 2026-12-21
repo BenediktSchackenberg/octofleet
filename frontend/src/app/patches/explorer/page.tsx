@@ -1222,7 +1222,7 @@ export default function PatchExplorerPage() {
               <div className="flex justify-end gap-3">
                 <button onClick={() => setShowDeploy(false)} className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors">{t("common.cancel")}</button>
                 <button onClick={handleDeploy} disabled={deploying}
-                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
                 >
                   {deploying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
                   {t("patchExplorer.deploy")}

@@ -14,8 +14,18 @@ from starlette.requests import Request
 
 import agentless_discovery
 import client_push
+import discovery_classify
+import discovery_fingerprint
+import discovery_status
 import enrollment_tokens
+import os_eol
+import oui
 import pending_registration
+import push_host_keys
+import push_keys
+import push_scope
+import push_trust
+import push_waiting
 from auth import CurrentUser
 from routers import nodes
 
@@ -45,8 +55,10 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
             """)
         await pending_registration.ensure_schema(pool)
         await enrollment_tokens.ensure_schema(pool)
-        await agentless_discovery.ensure_schema(pool)
-        await client_push.ensure_schema(pool)
+        # the discovery schema steps in main.py's order
+        for module in (discovery_status, oui, os_eol, agentless_discovery, discovery_fingerprint, client_push, push_keys,
+                       push_trust, push_host_keys, push_waiting, discovery_classify):
+            await module.ensure_schema(pool)
         raw, digest = enrollment_tokens.issue()
         async with pool.acquire() as conn:
             await conn.execute("INSERT INTO enrollment_tokens (token, name, max_uses) VALUES ($1, 'test', 1)", digest)
@@ -91,21 +103,27 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 
         monkeypatch.setenv("OCTOFLEET_DISCOVERY_KEY", Fernet.generate_key().decode())
         user = CurrentUser(str(uuid4()), "test-admin", ["settings:write", "settings:read"])
+        with pytest.raises(HTTPException) as with_password:
+            await agentless_discovery.create_credential(
+                agentless_discovery.CredentialCreate(name="lab-ssh", kind="ssh", username="installer",
+                                                     password="private-test-password"), pool, user)
+        assert with_password.value.status_code == 400  # new SSH accounts are key-only
         created = await agentless_discovery.create_credential(
             agentless_discovery.CredentialCreate(name="lab-ssh", kind="ssh",
-                username="installer", password="private-test-password", scope="*.example.test"),
+                username="installer", scope="*.example.test", keyFrom=["192.0.2.10"]),
             pool, user)
+        assert created["auth"] == "key" and created["keyLine"].startswith('from="192.0.2.10",no-agent-forwarding')
         listed = await agentless_discovery.list_credentials(pool, user)
         assert any(c["id"] == created["id"] for c in listed["credentials"])
-        assert "private-test-password" not in str(listed)
         async with pool.acquire() as conn:
             stored = await conn.fetchval("SELECT secret FROM discovery_credentials WHERE id = $1", UUID(created["id"]))
-        assert bytes(stored) != b"private-test-password"
-        assert agentless_discovery.cipher().decrypt(bytes(stored)) == b"private-test-password"
+        private = agentless_discovery.cipher().decrypt(bytes(stored))
+        assert private.startswith(b"-----BEGIN OPENSSH PRIVATE KEY-----") and b"OPENSSH PRIVATE" not in bytes(stored)
+        assert "PRIVATE KEY" not in str(listed) and "PRIVATE KEY" not in str(created)
 
         ad_credential = await agentless_discovery.create_credential(
             agentless_discovery.CredentialCreate(name="lab-ad", kind="ad",
-                username="reader", password="ad-test-password"), pool, user)
+                username="reader@example.test", password="ad-test-password"), pool, user)
         ad_source = await agentless_discovery.create_source(
             agentless_discovery.SourceCreate(name="lab", host="dc.example.test",
                 credentialId=UUID(ad_credential["id"]), baseDns=["DC=example,DC=test"]), pool, user)
@@ -154,14 +172,14 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 
         probe_id = uuid4()
         async with pool.acquire() as conn:
-            await conn.execute("INSERT INTO discovery_probe_jobs (id, cidr, status) VALUES ($1, '192.168.10.8/30', 'running')", probe_id)
-        monkeypatch.setattr(agentless_discovery, "probe_address",
-                            lambda address: asyncio.sleep(0, result="ssh" if address.endswith(".9") else None))
-        await agentless_discovery.run_probe(pool, probe_id, "192.168.10.8/30")
+            await conn.execute("INSERT INTO discovery_probe_jobs (id, cidr, status) VALUES ($1, '10.77.10.8/30', 'running')", probe_id)
+        async def fake_probe(address):  # probe_address is run_probe's default argument: passed, not patched
+            return ("ssh", {}) if address.endswith(".9") else None
+        await agentless_discovery.run_probe(pool, probe_id, "10.77.10.8/30", resolve="no_resolver", probe=fake_probe)
         async with pool.acquire() as conn:
             probe = await conn.fetchrow("SELECT status, found FROM discovery_probe_jobs WHERE id = $1", probe_id)
             assert probe["status"] == "completed" and probe["found"] == 1
-            assert await conn.fetchval("SELECT 1 FROM discovery_hosts WHERE identity_key = 'probe:192.168.10.9'") == 1
+            assert await conn.fetchval("SELECT 1 FROM discovery_hosts WHERE identity_key = 'probe:10.77.10.9'") == 1
 
         group_id = uuid4()
         group_host = "group-agent-" + uuid4().hex[:8]
@@ -205,7 +223,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
             assert state["status"] == "awaiting_host_key", dict(state)
         await client_push.approve_host_key(job_id, client_push.HostKeyApproval(fingerprint="SHA256:TEST"), pool, user)
         captured = []
-        monkeypatch.setattr(client_push, "run_ssh", lambda *args: captured.append(args[-1]))
+        monkeypatch.setattr(client_push, "run_ssh", lambda *args, **_: captured.append(args[-1]))
         await client_push.process_job(pool, job_id)
         assert len(captured) == 1
         async with pool.acquire() as conn:
@@ -236,11 +254,6 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 def test_normalization_and_scope():
     assert agentless_discovery.normal_mac("AA-BB-CC-01-02-03") == "aabbcc010203"
     assert agentless_discovery.normal_mac("00:00:00:00:00:00") is None
-    assert client_push.in_scope("pc.example.com", "*.example.com")
-    assert not client_push.in_scope("pc.evil-example.com", "*.example.com")
-    assert client_push.in_scope("192.168.10.5", "192.168.10.0/24")
-    assert not client_push.in_scope("192.168.11.5", "192.168.10.0/24")
-    assert client_push.in_scope("pc.example.com", "ou:OU=Servers,DC=example,DC=com",
-                                "CN=PC,OU=Servers,DC=example,DC=com")
-    assert not client_push.in_scope("pc.example.com", "ou:OU=Servers,DC=example,DC=com",
-                                    "CN=PC,OU=Clients,DC=example,DC=com")
+    # the scope check itself: tests/test_push_scope.py
+    assert push_scope.check("*.example.com", "pc.example.com", ["10.0.0.5"]).address == "10.0.0.5"
+    assert push_scope.check("*.example.com", "pc.evil-example.com", ["10.0.0.5"]).error

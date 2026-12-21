@@ -19,6 +19,8 @@ import discovery_classify
 import discovery_status
 import os_eol
 import oui
+import push_keys
+import push_trust
 from auth import CurrentUser
 
 
@@ -31,7 +33,7 @@ class DeviceRows(unittest.IsolatedAsyncioTestCase):
         self.pool = await asyncpg.create_pool(os.environ["TEST_DATABASE_URL"], database=self.name, min_size=1, max_size=4)
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
-        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, discovered, discovered_systems,
+        for module in (discovery_status, oui, os_eol, agentless_discovery, client_push, push_keys, push_trust, discovered, discovered_systems,
                        discovery_classify):
             await module.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
@@ -135,6 +137,25 @@ class DeviceRows(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await discovered_merge.name_at(conn, "10.0.0.41"), "mon-01.example.com")
             self.assertIsNone(await discovered_merge.name_at(conn, "10.0.0.99"))
             self.assertIsNone(await discovered_merge.name_at(conn, None))
+
+    async def test_history_puts_each_removal_at_its_install(self):
+        # installed, removed on the device (the agent's goodbye), installed again, removed again: each install lists
+        # the first removal after it - not the newest removal for every install
+        host = await self.host("manual", "srv-06", None, None, None, "10.0.0.26")
+        node = uuid.uuid4()
+        async with self.pool.acquire() as conn:
+            for created, done in (("2026-12-17 10:00+01", "2026-12-17 10:05+01"), ("2026-12-17 14:30+01", "2026-12-17 14:35+01"),
+                                  ("2026-12-17 15:00+01", "2026-12-17 15:05+01")):
+                await conn.execute("""INSERT INTO client_push_jobs (host_id, transport, server_url, status, step, node_id,
+                                             created_at, updated_at)
+                                      VALUES ($1, 'ssh', 'https://octofleet.example.com', 'succeeded', 'agent_online', $2,
+                                              $3::text::timestamptz, $4::text::timestamptz)""", host, node, created, done)
+            for at in ("2026-12-17 14:10+01", "2026-12-17 14:40+01"):
+                await conn.execute("""INSERT INTO audit_log (action, resource_type, resource_id, details, "timestamp")
+                                      VALUES ('node.agent_removed', 'node', $1, '{}', $2::text::timestamptz)""", str(node), at)
+        history = self.device(await self.listing(), "10.0.0.26")["history"]
+        self.assertEqual([(item["removed"] or {}).get("how") for item in history], [None, "removed_on_device", "removed_on_device"])
+        self.assertEqual([item["removed"]["at"][11:16] for item in history[1:]], ["13:40", "13:10"])  # UTC
 
     async def test_ignoring_the_device_ignores_every_member_and_history_shows_each(self):
         lead = await self.host("manual", "srv-05", "srv-05", "srv-05.example.com", None, "10.0.0.25")

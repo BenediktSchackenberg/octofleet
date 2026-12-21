@@ -1,6 +1,8 @@
 """Opt-in AD and passive neighbor discovery for machines without an agent."""
 
 import asyncio
+import base64
+import hashlib
 import ipaddress
 import json
 import os
@@ -18,6 +20,9 @@ import discovery_evidence
 import discovery_fingerprint
 import discovery_status
 import discovery_trust
+import push_keys
+import push_log
+import push_scope
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -145,19 +150,65 @@ def check_ad_username(username: str) -> None:
 
 
 class CredentialCreate(BaseModel):
+    """An AD account has a password; a new SSH account gets a key pair instead (no password)."""
     name: str = Field(min_length=1, max_length=255)
     kind: str = Field(pattern="^(ad|ssh|winrm)$")
     username: str = Field(min_length=1, max_length=255)
-    password: str = Field(min_length=1)
-    scope: str | None = Field(default=None, max_length=255)
+    password: str | None = None
+    scope: str | None = Field(default=None, max_length=1000)
+    keyFrom: list[str] | None = None
+    removeAfterInstall: bool = True
+
+
+def checked_scope(value: str | None) -> str | None:
+    """A new scope as stored: its entries validated and normalized (push_scope), a 400 naming the bad entry"""
+    try:
+        return push_scope.normalize(value)
+    except ValueError as error:
+        raise HTTPException(400, f"scope: {error}") from None
+
+
+NEW_SSH_PASSWORD = ("New SSH accounts use a key: leave the password empty, then put the key line the account shows "
+                    "on the targets")
+
+
+def credential_out(row) -> dict:
+    """An account as the API shows it: never its password or private key. A key account carries its
+    authorized_keys line, the line of the key it replaced (until dismissed) and the commands for a target."""
+    out = {key: row[key] for key in ("name", "kind", "username", "scope", "created_by", "created_at")}
+    out["scope"] = push_scope.display(row["scope"])  # a single host without /32
+    out["id"] = str(row["id"])
+    if row["kind"] == "ssh":
+        out["auth"] = row["auth"]
+        out["removeAfterInstall"] = row["remove_after_install"]
+        out["trustFirstUse"] = row["trust_first_use"]
+        if row["auth"] == "imported" and row["public_key"]:
+            # an existing automation account's key: what it is, never the key; its line is the shop's own
+            blob = base64.b64decode(row["public_key"].split()[1])
+            out.update(keyType=row["public_key"].split()[0], keyCreatedAt=row["key_created_at"],
+                       keyFingerprint="SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("="),
+                       scopeMissing=not row["scope"])
+        if row["auth"] == "key" and row["public_key"]:
+            line = push_keys.authorized_line(row["public_key"], row["id"], row["key_from"])
+            # from= entries in the backend container's own networks: the targets never see those addresses
+            out["fromInContainer"] = push_keys.container_entries(row["key_from"], push_keys.container_networks())
+            out.update(keyFrom=row["key_from"] or [], keyLine=line, keyCreatedAt=row["key_created_at"],
+                       setupCommand=push_keys.setup_command(line),
+                       previousKeyLine=push_keys.authorized_line(row["previous_public_key"], row["id"], row["key_from"])
+                       if row["previous_public_key"] else None)
+    return out
+
+
+CREDENTIAL_COLUMNS = ("id, name, kind, username, scope, created_by, created_at, auth, public_key, previous_public_key, "
+                      "key_from, key_created_at, remove_after_install, trust_first_use")
 
 
 @router.get("/discovery/credentials")
 async def list_credentials(db: asyncpg.Pool = Depends(get_db),
                            _user: CurrentUser = Depends(require_user_permission("settings:read"))):
     async with db.acquire() as conn:
-        rows = await conn.fetch("SELECT id, name, kind, username, scope, created_by, created_at FROM discovery_credentials ORDER BY name")
-    return {"credentials": [{**dict(row), "id": str(row["id"])} for row in rows]}
+        rows = await conn.fetch(f"SELECT {CREDENTIAL_COLUMNS} FROM discovery_credentials ORDER BY name")
+    return {"credentials": [credential_out(row) for row in rows], "outboundAddresses": push_keys.outbound_addresses()}
 
 
 @router.post("/discovery/credentials", status_code=201)
@@ -167,20 +218,109 @@ async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(g
         # Windows client push would need NTLM (not supported) until it uses Kerberos
         raise HTTPException(400, "WinRM accounts cannot be added: Windows client push is not available "
                                  "because it would need NTLM, which Octofleet does not support")
+    public_key, key_from = None, None
     if body.kind == "ad":
         try:
             check_ad_username(body.username)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
-    secret = cipher().encrypt(body.password.encode("utf-8"))
+        if not body.password:
+            raise HTTPException(400, "An AD account needs its password")
+        secret = cipher().encrypt(body.password.encode("utf-8"))
+    else:
+        if body.password:
+            raise HTTPException(400, NEW_SSH_PASSWORD)
+        try:
+            key_from = push_keys.check_from(body.keyFrom if body.keyFrom is not None else push_keys.outbound_addresses())
+        except ValueError as error:
+            raise HTTPException(400, f"from=: {error}") from None
+        private, public_key = push_keys.generate()
+        secret = cipher().encrypt(private)
+    scope = checked_scope(body.scope)
     async with db.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow("""
-            INSERT INTO discovery_credentials (name, kind, username, secret, scope, created_by)
-            VALUES ($1, $2, $3, $4, $5, $6) RETURNING id
-        """, body.name, body.kind, body.username, secret, body.scope, user.username)
+        row = await conn.fetchrow(f"""
+            INSERT INTO discovery_credentials (name, kind, username, secret, scope, created_by, auth, public_key,
+                                               key_from, key_created_at, remove_after_install)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $8::text IS NULL THEN NULL ELSE now() END, $10)
+            RETURNING {CREDENTIAL_COLUMNS}
+        """, body.name, body.kind, body.username, secret, scope, user.username,
+            "key" if public_key else "password", public_key, key_from, body.removeAfterInstall)
         await log_audit(conn, user.id, "discovery_credential.create", "discovery_credential", str(row["id"]),
-                        {"kind": body.kind, "name": body.name})
-    return {"id": str(row["id"]), "name": body.name, "kind": body.kind}
+                        {"kind": body.kind, "name": body.name, **({"auth": "key", "from": key_from} if public_key else {})})
+    return credential_out(row)
+
+
+class ImportedKey(BaseModel):
+    """An existing automation account's private key (OpenSSH or PEM; Ed25519, ECDSA, RSA >= 3072 bits)."""
+    privateKey: str = Field(min_length=1, max_length=20000)
+    passphrase: str | None = Field(default=None, max_length=1024)
+
+
+class ImportedKeyCreate(ImportedKey):
+    name: str = Field(min_length=1, max_length=255)
+    username: str = Field(min_length=1, max_length=255)
+    scope: str | None = Field(default=None, max_length=1000)
+
+
+def check_imported(body: ImportedKey) -> tuple[bytes, bytes | None, str, dict]:
+    """The uploaded key, encrypted, with its passphrase (encrypted, if any), public key line and description; a
+    400 in words when it is not usable. Neither the key nor the passphrase is ever logged or returned."""
+    data = body.privateKey.encode("utf-8")
+    passphrase = body.passphrase.encode("utf-8") if body.passphrase else None
+    try:
+        key = push_keys.load_private(data, passphrase)
+    except push_keys.KeyProblem as error:
+        raise HTTPException(400, f"The private key cannot be used: {error}") from None
+    described = push_keys.describe(key)
+    return (cipher().encrypt(data), cipher().encrypt(passphrase) if passphrase else None,
+            described["publicKey"], described)
+
+
+def audit_key(described: dict) -> dict:
+    return {"auth": "imported", "keyType": described["keyType"], "keyBits": described["keyBits"],
+            "fingerprint": described["fingerprint"]}
+
+
+@router.post("/discovery/credentials/imported-key", status_code=201)
+async def import_key(body: ImportedKeyCreate, db: asyncpg.Pool = Depends(get_db),
+                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """An installation account with an existing automation account's key (e.g. the one Ansible logs in with): it is
+    already on the targets, so nothing is set up there - and Octofleet now holds a key that is root on them. Its
+    line is never removed after an install."""
+    secret, passphrase, public_key, described = check_imported(body)
+    scope = checked_scope(body.scope)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow(f"""
+            INSERT INTO discovery_credentials (name, kind, username, secret, scope, created_by, auth, public_key,
+                                               key_passphrase, key_created_at, remove_after_install)
+            VALUES ($1, 'ssh', $2, $3, $4, $5, 'imported', $6, $7, now(), false)
+            RETURNING {CREDENTIAL_COLUMNS}
+        """, body.name, body.username, secret, scope, user.username, public_key, passphrase)
+        await log_audit(conn, user.id, "discovery_credential.import_key", "discovery_credential", str(row["id"]),
+                        {"name": body.name, "scope": scope, **audit_key(described)})
+    return credential_out(row)
+
+
+@router.put("/discovery/credentials/{credential_id}/imported-key")
+async def replace_imported_key(credential_id: UUID, body: ImportedKey, db: asyncpg.Pool = Depends(get_db),
+                               user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+    """The automation account's key was rotated: replace the stored one (the old one is gone at once)."""
+    secret, passphrase, public_key, described = check_imported(body)
+    async with db.acquire() as conn, conn.transaction():
+        current = await conn.fetchrow("SELECT auth, public_key FROM discovery_credentials WHERE id = $1 FOR UPDATE", credential_id)
+        if current is None:
+            raise HTTPException(404, "Credential not found")
+        if current["auth"] != "imported":
+            raise HTTPException(400, "Only an account with an imported key takes a replacement key")
+        row = await conn.fetchrow(f"""
+            UPDATE discovery_credentials SET secret = $2, key_passphrase = $3, public_key = $4, key_created_at = now()
+             WHERE id = $1 RETURNING {CREDENTIAL_COLUMNS}
+        """, credential_id, secret, passphrase, public_key)
+        old = base64.b64decode(current["public_key"].split()[1])
+        await log_audit(conn, user.id, "discovery_credential.replace_key", "discovery_credential", str(credential_id),
+                        {**audit_key(described), "previousFingerprint":
+                         "SHA256:" + base64.b64encode(hashlib.sha256(old).digest()).decode().rstrip("=")})
+    return credential_out(row)
 
 
 class CredentialUpdate(BaseModel):
@@ -188,7 +328,11 @@ class CredentialUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     username: str | None = Field(default=None, min_length=1, max_length=255)
     password: str | None = None
-    scope: str | None = Field(default=None, max_length=255)
+    scope: str | None = Field(default=None, max_length=1000)
+    keyFrom: list[str] | None = None
+    removeAfterInstall: bool | None = None
+    # trust on first use: off by default; turning it on is a trust decision (nodes:push)
+    trustFirstUse: bool | None = None
 
 
 @router.patch("/discovery/credentials/{credential_id}")
@@ -197,10 +341,33 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
     fields = body.model_fields_set
     new_password = body.password if body.password else None
     async with db.acquire() as conn, conn.transaction():
-        current = await conn.fetchrow("SELECT kind, name, username, scope FROM discovery_credentials WHERE id = $1 FOR UPDATE",
-                                      credential_id)
+        current = await conn.fetchrow("""SELECT kind, name, username, scope, auth, key_from, remove_after_install,
+                                                  trust_first_use
+                                           FROM discovery_credentials WHERE id = $1 FOR UPDATE""", credential_id)
         if current is None:
             raise HTTPException(404, "Credential not found")
+        if current["auth"] == "imported":
+            if new_password:
+                raise HTTPException(400, "This account uses an imported key; it does not take a password")
+            if body.removeAfterInstall:
+                raise HTTPException(400, "An imported key's line belongs to its automation account: Octofleet never removes it")
+            if not user.has_permission("nodes:push"):
+                raise HTTPException(403, "Permission denied: nodes:push")
+        if new_password and current["auth"] == "key":
+            raise HTTPException(400, "This account uses a key; it does not take a password")
+        key_from = current["key_from"]
+        if "keyFrom" in fields and current["auth"] == "key":
+            try:
+                key_from = push_keys.check_from(body.keyFrom)
+            except ValueError as error:
+                raise HTTPException(400, f"from=: {error}") from None
+        remove_after = current["remove_after_install"] if body.removeAfterInstall is None else body.removeAfterInstall
+        first_use = current["trust_first_use"] if body.trustFirstUse is None else body.trustFirstUse
+        if first_use and not current["trust_first_use"]:
+            if current["kind"] != "ssh":
+                raise HTTPException(400, "Trust on first use is for SSH installation accounts")
+            if not user.has_permission("nodes:push"):
+                raise HTTPException(403, "Permission denied: nodes:push")
         username = body.username if "username" in fields and body.username else current["username"]
         if current["kind"] == "ad":
             try:
@@ -209,28 +376,92 @@ async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asy
                 raise HTTPException(400, str(error)) from None
         secret = cipher().encrypt(new_password.encode("utf-8")) if new_password else None
         name = body.name if "name" in fields and body.name else current["name"]
-        scope = (body.scope or None) if "scope" in fields else current["scope"]
-        await conn.execute("""
-            UPDATE discovery_credentials SET name = $2, username = $3, scope = $4, secret = COALESCE($5, secret)
-             WHERE id = $1
-        """, credential_id, name, username, scope, secret)
-        changes = {key: value for key, value in (("name", name), ("username", username), ("scope", scope))
+        scope = checked_scope(body.scope) if "scope" in fields else current["scope"]
+        row = await conn.fetchrow(f"""
+            UPDATE discovery_credentials SET name = $2, username = $3, scope = $4, secret = COALESCE($5, secret),
+                   key_from = $6, remove_after_install = $7, trust_first_use = $8
+             WHERE id = $1 RETURNING {CREDENTIAL_COLUMNS}
+        """, credential_id, name, username, scope, secret, key_from, remove_after, first_use)
+        changes = {key: value for key, value in (("name", name), ("username", username), ("scope", scope),
+                                                 ("key_from", key_from), ("remove_after_install", remove_after),
+                                                 ("trust_first_use", first_use))
                    if value != current[key]}
         # the password itself is never logged, only that it changed
         await log_audit(conn, user.id, "discovery_credential.update", "discovery_credential", str(credential_id),
                         {**changes, "passwordChanged": secret is not None})
-    return {"id": str(credential_id), "name": name, "kind": current["kind"], "username": username, "scope": scope}
+    return credential_out(row)
+
+
+@router.post("/discovery/credentials/{credential_id}/key")
+async def new_key(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                  user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """A new key pair for an SSH account: rotates a key account (the old line is shown until dismissed, to be
+    removed from the targets), or switches a password account to a key (the password is dropped)."""
+    private, public = push_keys.generate()
+    async with db.acquire() as conn, conn.transaction():
+        current = await conn.fetchrow("SELECT kind, auth, public_key, key_from FROM discovery_credentials WHERE id = $1 FOR UPDATE",
+                                      credential_id)
+        if current is None:
+            raise HTTPException(404, "Credential not found")
+        if current["kind"] != "ssh":
+            raise HTTPException(400, "Only SSH accounts have keys")
+        if current["auth"] == "imported":
+            raise HTTPException(400, "This account uses an imported key: replace it with the automation account's new key")
+        switching = current["auth"] != "key"
+        key_from = current["key_from"] if not switching else push_keys.outbound_addresses()
+        row = await conn.fetchrow(f"""
+            UPDATE discovery_credentials SET auth = 'key', secret = $2, public_key = $3, previous_public_key = $4,
+                   key_from = $5, key_created_at = now()
+             WHERE id = $1 RETURNING {CREDENTIAL_COLUMNS}
+        """, credential_id, cipher().encrypt(private), public, None if switching else current["public_key"], key_from)
+        await log_audit(conn, user.id, "discovery_credential.key", "discovery_credential", str(credential_id),
+                        {"action": "switch_to_key" if switching else "rotate"})
+    return credential_out(row)
+
+
+@router.delete("/discovery/credentials/{credential_id}/previous-key")
+async def dismiss_previous_key(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                               user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """The old line of a rotated key is removed from the targets: stop showing it."""
+    async with db.acquire() as conn:
+        row = await conn.fetchrow(f"""UPDATE discovery_credentials SET previous_public_key = NULL WHERE id = $1
+                                      RETURNING {CREDENTIAL_COLUMNS}""", credential_id)
+        if row is None:
+            raise HTTPException(404, "Credential not found")
+    return credential_out(row)
 
 
 @router.delete("/discovery/credentials/{credential_id}")
 async def delete_credential(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
     async with db.acquire() as conn, conn.transaction():
-        result = await conn.execute("DELETE FROM discovery_credentials WHERE id = $1", credential_id)
-        if result == "DELETE 0":
+        account = await conn.fetchrow("SELECT auth, name, kind FROM discovery_credentials WHERE id = $1 FOR UPDATE",
+                                      credential_id)
+        if account is None:
             raise HTTPException(404, "Credential not found")
-        await log_audit(conn, user.id, "discovery_credential.delete", "discovery_credential", str(credential_id))
-    return {"status": "deleted"}
+        auth = account["auth"]
+        if auth == "imported" and not user.has_permission("nodes:push"):
+            raise HTTPException(403, "Permission denied: nodes:push")
+        # its open installs end with it: a job left waiting for a host key would offer Approve for an account that is
+        # gone (credential_id is SET NULL), so they are cancelled - with their tokens, each audited
+        cancelled = await push_log.cancel_jobs(conn, "credential_id = $1", [credential_id],
+                                               "Cancelled: its installation account was deleted", user.id)
+        await conn.execute("DELETE FROM discovery_credentials WHERE id = $1", credential_id)
+        # which account it was (by its name: the id alone names nothing once it is gone) and what its deletion ended
+        await log_audit(conn, user.id, "discovery_credential.delete", "discovery_credential", str(credential_id),
+                        {"name": account["name"], "kind": account["kind"],
+                         **({"auth": auth} if auth == "imported" else {}), "cancelledJobs": cancelled})
+    return {"status": "deleted", "cancelledJobs": cancelled}
+
+
+@router.get("/discovery/credentials/{credential_id}/open-jobs")
+async def credential_open_jobs(credential_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                               _user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """How many open installs use the account: Delete names them before it cancels them"""
+    async with db.acquire() as conn:
+        count = await conn.fetchval(f"SELECT count(*) FROM client_push_jobs WHERE credential_id = $1 "
+                                    f"AND status IN {push_log.OPEN_STATES}", credential_id)
+    return {"openJobs": count}
 
 
 CERTIFICATE_COLUMNS = "id, kind, subject, issuer, names, not_after, fingerprint, created_by, created_at"

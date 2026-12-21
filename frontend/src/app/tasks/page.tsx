@@ -15,6 +15,7 @@ import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { useTabParam } from "@/hooks/useTabParam";
 import { JOB_FAILURES_PATH, withinTaskWindow } from "@/lib/tasks";
+import { approveHref } from "@/components/discovery/host-key-approval";
 
 /** The Tasks page (docs/UI-STYLE.md): what someone has to act on - agents waiting for approval, failed
  *  jobs, failed remediations, alerts that could not be sent - as one list with state tabs. The fleet's
@@ -106,11 +107,11 @@ function jobTypeLabel(t: T, f: JobFailure): string {
   return label === key ? f.job_name || f.command_type : label;
 }
 
-async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskItem[]; state: FleetState; resolvedJobs: number }> {
+async function fetchTasks(t: T, showResolved: boolean, canPush = false): Promise<{ tasks: TaskItem[]; state: FleetState; resolvedJobs: number }> {
   const tasks: TaskItem[] = [];
   const quiet = { showErrorToast: false };
 
-  const [pending, jobs, vulnSummary, vulnNodes, remediation, findings, nodeCounts, alerts] = await Promise.allSettled([
+  const [pending, jobs, vulnSummary, vulnNodes, remediation, findings, nodeCounts, alerts, waitingKeys] = await Promise.allSettled([
     apiClient.get<{ pending: { id: string; hostname?: string; ipAddress?: string; agentVersion?: string; createdAt?: string }[] }>("/pending-nodes", quiet),
     apiClient.get<{ failures: JobFailure[]; total: number; resolved: number }>(
       `${JOB_FAILURES_PATH}&limit=100${showResolved ? "&include_resolved=true" : ""}`, quiet),
@@ -121,6 +122,9 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
     // the counts only (node_status.py, as the dashboard and the Nodes list), not the whole node list
     apiClient.get<{ counts?: { offline?: number } }>("/dashboard/summary", quiet),
     apiClient.get<{ id: string; rule_name?: string; channel_name?: string; event_type?: string; status?: string; error_message?: string; created_at?: string }[]>("/alert-history?limit=50", quiet),
+    // installations waiting for a host key approval: only for who may approve them
+    canPush ? apiClient.get<{ count: number; jobs: { id: string; target: string; fingerprint: string; since: string }[] }>("/client-push/waiting", quiet)
+      : Promise.resolve(null),
   ]);
   const value = <V,>(r: PromiseSettledResult<V>): V | null => (r.status === "fulfilled" ? r.value : null);
 
@@ -133,6 +137,19 @@ async function fetchTasks(t: T, showResolved: boolean): Promise<{ tasks: TaskIte
       description: [p.ipAddress, p.agentVersion && t("tasksPage.agentVersion", { version: p.agentVersion })].filter(Boolean).join(" · "),
       at: p.createdAt ?? null,
       pending: { id: p.id, hostname: p.hostname || p.id, ipAddress: p.ipAddress },
+    });
+  }
+
+  // Installations that wait for a host key approval: one entry, to the oldest job's approval dialog
+  const waiting = value(waitingKeys);
+  if (waiting?.count && waiting.jobs[0]) {
+    const oldest = waiting.jobs[0];
+    tasks.push({
+      id: "host-key-waiting", type: "approval", label: t("tasksPage.types.hostKeyApproval"), link: approveHref(oldest.id),
+      object: waiting.count === 1 ? oldest.target : t("discovery.hostKey.waiting", { n: waiting.count }),
+      state: t("tasksPage.status.waitingApproval"), tone: "warn",
+      description: waiting.jobs.slice(0, 3).map((job) => job.target).join(", ") + (waiting.count > 3 ? " ..." : ""),
+      at: oldest.since,
     });
   }
 
@@ -210,20 +227,21 @@ export default function TasksPage() {
   const [resolvedJobs, setResolvedJobs] = useState(0);
   const { hasPermission } = useAuth();
   const canApprove = hasPermission("nodes:write");
+  const canPush = hasPermission("nodes:push");
   /** The pending agent being approved or rejected */
   const [acting, setActing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await fetchTasks(t, showResolved);
+      const result = await fetchTasks(t, showResolved, canPush);
       setTasks(result.tasks);
       setState(result.state);
       setResolvedJobs(result.resolvedJobs);
     } finally {
       setLoading(false);
     }
-  }, [t, showResolved]);
+  }, [t, showResolved, canPush]);
 
   useEffect(() => {
     load();

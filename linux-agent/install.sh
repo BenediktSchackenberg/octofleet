@@ -22,6 +22,18 @@
 
 set -euo pipefail
 
+# >>> install-group
+# A stop (SIGTERM: client push at its time limit, passed on by sudo) ends the whole install - also a download or a
+# package manager it waits for - not only this script: bash defers its traps while a command runs, and sudo passes
+# the signal to this script alone. So, run from a file without a terminal, the install runs under GNU timeout with
+# no time limit: in a process group of its own, which timeout sends a SIGTERM it gets on to (SIGKILL 10 s later).
+# With a terminal it stays in the foreground group (Ctrl+C keeps working).
+if [ -z "${OCTOFLEET_INSTALL_GROUP:-}" ] && [ ! -t 0 ] && [ -f "$0" ] && command -v timeout >/dev/null 2>&1; then
+    export OCTOFLEET_INSTALL_GROUP=1
+    exec timeout --kill-after=10 0 "${BASH:-bash}" "$0" "$@"
+fi
+# <<< install-group
+
 INSTALL_DIR="/opt/octofleet-agent"
 SERVICE_NAME="octofleet-agent"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
@@ -183,17 +195,25 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/agent.sh" && -f "$SCRIPT_DIR/octofleet-agent.service" ]]; then
     echo "Using agent files from $SCRIPT_DIR"
     cp "$SCRIPT_DIR/agent.sh" "$SCRIPT_DIR/octofleet-agent.service" "$TMP_DIR/"
+    if [[ -f "$SCRIPT_DIR/uninstall.sh" ]]; then cp "$SCRIPT_DIR/uninstall.sh" "$TMP_DIR/"; fi
 elif release=$(curl -fsS --max-time 15 "$API_URL/api/v1/agent/releases/linux/latest" 2>/dev/null); then
     # The server offers an agent: from here on, any failure stops the install
     # instead of silently switching to GitHub.
     server_files="$API_URL/api/v1/agent/releases/linux"
-    for file in agent.sh octofleet-agent.service; do
+    files=(agent.sh octofleet-agent.service)
+    checks=("agent.sh:sha256" "octofleet-agent.service:service_sha256")
+    # uninstall.sh: from servers that offer it (older servers do not list it; the install goes on without it)
+    if [[ -n "$(jq -r '.uninstall_sha256 // empty' <<< "$release")" ]]; then
+        files+=(uninstall.sh)
+        checks+=("uninstall.sh:uninstall_sha256")
+    fi
+    for file in "${files[@]}"; do
         if ! curl -fsS --max-time 120 "$server_files/$file" -o "$TMP_DIR/$file"; then
             echo "$S_ERR Download of $file from the Octofleet server failed" >&2
             exit 1
         fi
     done
-    for check in "agent.sh:sha256" "octofleet-agent.service:service_sha256"; do
+    for check in "${checks[@]}"; do
         file="${check%%:*}"
         expected=$(jq -r --arg key "${check#*:}" '.[$key] // empty' <<< "$release")
         actual=$(sha256sum "$TMP_DIR/$file" | cut -d' ' -f1)
@@ -207,14 +227,24 @@ else
     echo "Downloading agent files from GitHub ($REF)..."
     curl -fsSL "$REPO_RAW/$REF/linux-agent/agent.sh" -o "$TMP_DIR/agent.sh"
     curl -fsSL "$REPO_RAW/$REF/linux-agent/octofleet-agent.service" -o "$TMP_DIR/octofleet-agent.service"
+    curl -fsSL "$REPO_RAW/$REF/linux-agent/uninstall.sh" -o "$TMP_DIR/uninstall.sh" || rm -f "$TMP_DIR/uninstall.sh"
 fi
 bash -n "$TMP_DIR/agent.sh"
+if [[ -f "$TMP_DIR/uninstall.sh" ]]; then bash -n "$TMP_DIR/uninstall.sh"; fi
 
 echo "Installing agent to $INSTALL_DIR..."
 install -d -m 700 "$INSTALL_DIR"
 # Remove the embedded Python agent installed by earlier versions of this script
 rm -rf "$INSTALL_DIR/venv" "$INSTALL_DIR/agent.py"
 install -m 755 "$TMP_DIR/agent.sh" "$INSTALL_DIR/agent.sh"
+# the uninstaller next to the agent: removing the agent needs no copy from the repository
+# (sudo /opt/octofleet-agent/uninstall.sh - it tells the server "Agent removed on the device")
+if [[ -f "$TMP_DIR/uninstall.sh" ]]; then install -m 700 "$TMP_DIR/uninstall.sh" "$INSTALL_DIR/uninstall.sh"; fi
+# A new enrollment: the server knows the node only after its first inventory push, so the agent
+# pushes that first and starts live data after it (agent.sh, NEW_ENROLLMENT_FILE)
+if [[ -n "$ENROLLMENT_PENDING_ID" ]]; then
+    (umask 077; : > "$INSTALL_DIR/new-enrollment")
+fi
 
 # config.env contains the API key: readable by root only. agent.sh sources it and the
 # unit reads it as EnvironmentFile; %q quotes each value so that both read it back
@@ -261,6 +291,9 @@ echo "Commands:"
 echo "  sudo systemctl status $SERVICE_NAME"
 echo "  sudo journalctl -u $SERVICE_NAME -f"
 echo "  sudo tail -f /var/log/octofleet-agent/Agent.log      (one log per component: /var/log/octofleet-agent/*.log)"
+if [[ -f "$INSTALL_DIR/uninstall.sh" ]]; then
+    echo "  sudo $INSTALL_DIR/uninstall.sh                (removes the agent and tells the server)"
+fi
 }
 
 main "$@"

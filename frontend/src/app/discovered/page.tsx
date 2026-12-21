@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { EolLine, type Eol } from "@/components/discovery/eol";
 import { fingerprintLines, type Fingerprint } from "@/components/discovery/fingerprint-block";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StateText } from "@/components/ui/facts";
 import { SELECT_FIELD } from "@/components/ui/form-field";
@@ -19,7 +19,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ouPath } from "@/components/discovery/ou";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
-import { PushHistory, PushState, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
+import { LostAgents, useLostCount } from "@/components/discovery/agent-presence";
+import { InstallDialog } from "@/components/discovery/install-dialog";
+import { PushHistory, PushState, usePushPolling, type PushHistoryItem, type PushJob } from "@/components/discovery/push-state";
 import { MethodFailures, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
 import { OS_FAMILIES, TYPES } from "@/components/discovery/kinds";
 import { useListVersion } from "@/components/discovery/list-version";
@@ -39,6 +41,8 @@ export type DiscoveredRow = {
     ip: string | null; mac: string | null; ignored: boolean; status?: string }[];
   member_ignored?: boolean;
   history?: PushHistoryItem[];
+  /** the node whose agent was removed on this device (its uninstall said goodbye) */
+  agent_removed?: { at: string; node: string; hostname: string } | null;
   vendor: { vendor?: string; local?: boolean } | null;
   ignored_rule: { id: string; name: string } | null;
   eol: Eol | null;
@@ -136,6 +140,8 @@ function DiscoveredList() {
   // an agent registered, a node was deleted, a new device: "The list changed" (a cheap check, not the list)
   const listVersion = useListVersion(reload);
   useEffect(() => { versionLoaded.current = listVersion.loaded; }, [listVersion.loaded]);
+  // a queued install moves on its own (running, waiting for a host key approval ...): the rows follow it
+  usePushPolling((rows.data ?? []).map((row) => row.push), reload);
 
   const readAccounts = () => load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"));
   const loadAccounts = async () => setAccounts((await readAccounts()).data ?? []);
@@ -144,6 +150,9 @@ function DiscoveredList() {
     void load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"))
       .then((list) => setAccounts(list.data ?? []));
   }, [canPush]);
+
+  const lostCount = useLostCount();
+  const [showLost, setShowLost] = useState(false);
 
   const update = (change: Partial<Filters>) => {
     const next = { ...(filters ?? EMPTY), ...change };
@@ -163,15 +172,12 @@ function DiscoveredList() {
   const provision = async (row: DiscoveredRow) => {
     if (await apiClient.patch(`/discovered-systems/${row.id}`, { status: "pending" })) await reload();
   };
-  const install = async (row: DiscoveredRow, accountId: string) => {
-    setChoosing(null);
-    if (await apiClient.post(`/without-agent/${row.id}/push`, { credentialId: accountId, transport: "ssh" })) await reload();
-  };
   // Install agent never starts at once: the accounts are read again (one added or deleted since the page loaded), the
-  // chooser names the account and the host, and only its Install button starts the push
-  const startInstall = (row: DiscoveredRow) => {
+  // dialog names the host (name, IP, MAC) and the account, the server checks scope and host key first, and only its
+  // Install button starts the push
+  const startInstall = async (row: DiscoveredRow) => {
+    await loadAccounts();
     setChoosing(row.key);
-    void loadAccounts();
   };
   const isWindows = (row: DiscoveredRow) => !!row.os_name?.toLowerCase().includes("windows") || row.details?.service === "winrm";
   const canInstall = (row: DiscoveredRow) => canPush && row.origin === "host" && !row.ignored && !isWindows(row)
@@ -238,10 +244,14 @@ function DiscoveredList() {
           onChange={(ev) => update({ stale: ev.target.checked })} />{d("showStale")}</label>
         {filtered && <button type="button" className="text-sm text-muted-foreground underline hover:text-foreground"
           onClick={() => update(EMPTY)}>{d("resetFilters")}</button>}
+        {lostCount !== null && lostCount > 0 && <label className="flex items-center gap-1 text-sm" data-testid="discovered-lost-filter">
+          <input type="checkbox" checked={showLost} onChange={(ev) => setShowLost(ev.target.checked)} />
+          {t("discovery.presence.filter", { count: lostCount })}</label>}
         <Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button>
       </div>
       {listVersion.changed && <p className="flex items-center gap-3 text-sm" role="status" data-testid="discovered-changed">
         {d("listChanged")}<Button size="sm" variant="outline" onClick={() => void reload()}>{t("common.refresh")}</Button></p>}
+      {showLost && <LostAgents accounts={accounts} canPush={canPush} />}
       <MethodFailures list={methods} />
       {canPush && accounts.length === 0 &&
         <p className="text-sm text-muted-foreground" data-testid="discovered-no-account">{d("noInstallAccount")}</p>}
@@ -262,6 +272,9 @@ function DiscoveredList() {
                     {row.ignored_rule ? d("ignoredByRule", { name: row.ignored_rule.name || d("ignoreRules.unnamed") }) : d("ignored")}</span>}
                   {(row.manufacturer || row.model) &&
                     <div className="text-xs text-muted-foreground">{[row.manufacturer, row.model].filter(Boolean).join(" ")}</div>}
+                  {/* the removal is the install state's first line when the device's newest install is the agent removed */}
+                  {row.agent_removed && !(row.push?.status === "succeeded" && row.history?.[0]?.removed) && <div className="text-xs" data-testid="discovered-agent-removed">
+                    <StateText tone="warn">{t("discovery.presence.removed", { time: formatDateTime(row.agent_removed.at) })}</StateText></div>}
                   {evidence(row).map((line) => <div key={line} className="break-all font-normal text-xs text-muted-foreground"
                     data-testid="discovered-evidence">{line}</div>)}
                   {(row.members ?? []).map((member) => <div key={`${member.origin}:${member.id}`} data-testid="discovered-member"
@@ -294,15 +307,13 @@ function DiscoveredList() {
                   {row.first_seen && <div className="text-muted-foreground">{d("firstSeen", { date: formatDate(row.first_seen) })}</div>}
                 </TableCell>
                 <TableCell className="max-w-80 whitespace-normal text-xs">
-                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} /> : <span className="text-muted-foreground">-</span>}
+                  {row.push ? <PushState job={row.push} canPush={canPush} onChanged={reload} target={name(row)}
+                    removed={row.history?.[0]?.id === row.push.id ? row.history[0].removed : null} /> : <span className="text-muted-foreground">-</span>}
                   {row.history && <PushHistory items={row.history} />}
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
-                    {canInstall(row) && (choosing === row.key
-                      ? <InstallChooser host={name(row)} accounts={accounts} onCancel={() => setChoosing(null)}
-                          onInstall={(accountId) => void install(row, accountId)} />
-                      : <Button size="sm" onClick={() => startInstall(row)}>{d("install")}</Button>)}
+                    {canInstall(row) && <Button size="sm" onClick={() => void startInstall(row)}>{d("install")}</Button>}
                     {canWrite && row.origin === "pxe" && row.pxe_status === "discovered" &&
                       <Button size="sm" variant="outline" onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button>}
                     {canWrite && !row.ignored_rule && <Button size="sm" variant="outline" onClick={() => void ignore(row)}>
@@ -316,6 +327,11 @@ function DiscoveredList() {
           </TableBody>
         </Table>
       )}</LoadedList>
+      {(() => {
+        const row = choosing ? (rows.data ?? []).find((r) => r.key === choosing) : undefined;
+        return row && <InstallDialog hosts={[{ id: row.id, name: name(row), ip: row.ip, mac: row.mac }]} accounts={accounts}
+          onClose={() => setChoosing(null)} onDone={reload} />;
+      })()}
       <div className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground" data-testid="discovered-count">{d(countKey("count", total), { count: formatNumber(total) })}</span>
         <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t("discovery.previous")}</Button>
@@ -326,33 +342,6 @@ function DiscoveredList() {
 }
 
 /** Kind, confidence and the evidence that decided it; an unknown row: "Add rule from this" with its evidence */
-/** Which account installs on which host - named before anything starts; Install is the confirmation */
-function InstallChooser({ host, accounts, onInstall, onCancel }: {
-  host: string; accounts: Account[]; onInstall: (accountId: string) => void; onCancel: () => void;
-}) {
-  const { t } = useI18n();
-  const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
-  const [picked, setPicked] = useState("");
-  const chosen = accounts.find((a) => a.id === picked) ?? (accounts.length === 1 ? accounts[0] : undefined);
-  return (
-    <div className="flex max-w-80 flex-col items-end gap-1.5 text-left" data-testid="discovered-install-chooser">
-      {accounts.length > 1 && <select aria-label={d("installWith")} className={SELECT_FIELD} value={picked}
-        onChange={(ev) => setPicked(ev.target.value)}>
-        <option value="">{d("installWith")}</option>
-        {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.username ? ` (${a.username})` : ""}</option>)}
-      </select>}
-      {chosen
-        ? <p className="text-xs" data-testid="discovered-install-confirm">{d("installConfirm", { host,
-          account: chosen.username ? `${chosen.name} (${chosen.username})` : chosen.name })}</p>
-        : accounts.length === 0 && <p className="text-xs text-muted-foreground">{d("noInstallAccount")}</p>}
-      <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={onCancel}>{t("common.cancel")}</Button>
-        <Button size="sm" disabled={!chosen} onClick={() => chosen && onInstall(chosen.id)}>{d("installNow")}</Button>
-      </div>
-    </div>
-  );
-}
-
 function KindCell({ row }: { row: DiscoveredRow }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);

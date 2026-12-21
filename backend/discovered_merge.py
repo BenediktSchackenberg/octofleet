@@ -22,18 +22,22 @@ indexed lookup per row for the rows of a page; which rows are covered is one set
 """
 from __future__ import annotations
 
+import push_host_keys
+
 IP_WINDOW_DAYS = 7
 MEMBERS_MAX = 20
-HISTORY_MAX = 5
+HISTORY_MAX = 10
 
 SCHEMA = (
     "CREATE INDEX IF NOT EXISTS discovery_hosts_fqdn_idx ON discovery_hosts (lower(fqdn)) WHERE fqdn IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS discovery_hosts_ptr_lower_idx ON discovery_hosts (lower(details->'ptr'->>'name'))"
     " WHERE details->'ptr'->>'name' IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS client_push_jobs_node_idx ON client_push_jobs (node_id) WHERE node_id IS NOT NULL",
-    # the node deletions and uninstalls of the audit log by node, for that line (a few rows of a large table)
-    """CREATE INDEX IF NOT EXISTS audit_log_node_removed_idx ON audit_log (resource_id, "timestamp")
-        WHERE action IN ('node.deleted', 'node.uninstalled')""",
+    # the node deletions, uninstalls and goodbyes of the audit log by node, for that line (a few rows of a large
+    # table); it replaces the index without the goodbyes
+    """CREATE INDEX IF NOT EXISTS audit_log_agent_gone_idx ON audit_log (resource_id, "timestamp")
+        WHERE action IN ('node.deleted', 'node.uninstalled', 'node.agent_removed')""",
+    "DROP INDEX IF EXISTS audit_log_node_removed_idx",
 )
 
 
@@ -120,19 +124,22 @@ PXE_MEMBERS_OF = """(
      WHERE r.origin = 'host' AND lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g')) IN (
             SELECT h.mac FROM discovery_hosts h WHERE h.id = ANY(r.member_ids) AND h.mac IS NOT NULL))"""
 
-# the install jobs of every member, newest first, each with what became of its agent: removed on the device or the
-# node deleted (the node it ended in, client_push_jobs.node_id, and the audit of that node)
+# the install jobs of every member, newest first, each with what became of its agent: the first removal of the node it
+# ended in (client_push_jobs.node_id) after the job - the agent's goodbye (removed on the device), an uninstall from
+# the console or the node deleted - so a device installed, removed and installed again lists each removal at its job
 HISTORY_OF = f"""(
     SELECT jsonb_agg(item ORDER BY item->>'createdAt' DESC) FROM (
         SELECT jsonb_build_object('id', j.id, 'status', j.status, 'step', j.step, 'createdAt', j.created_at,
                                   'updatedAt', j.updated_at, 'error', j.error, 'hostId', j.host_id,
                                   'removed', (SELECT jsonb_build_object('at', a."timestamp",
                                                      'how', CASE a.action WHEN 'node.deleted' THEN 'node_deleted'
+                                                                          WHEN 'node.agent_removed' THEN 'removed_on_device'
                                                                           ELSE 'uninstalled' END)
                                                 FROM audit_log a
                                                WHERE j.node_id IS NOT NULL AND a.resource_id = j.node_id::text
-                                                 AND a.action IN ('node.deleted', 'node.uninstalled')
-                                               ORDER BY a."timestamp" DESC LIMIT 1)) AS item
+                                                 AND a.action IN ('node.deleted', 'node.uninstalled', 'node.agent_removed')
+                                                 AND a."timestamp" > j.created_at
+                                               ORDER BY a."timestamp" LIMIT 1)) AS item
           FROM client_push_jobs j WHERE j.host_id = ANY(r.member_ids)
          ORDER BY j.created_at DESC LIMIT {HISTORY_MAX}) jobs)"""
 
@@ -140,7 +147,12 @@ HISTORY_OF = f"""(
 PUSH_OF = """(
     SELECT jsonb_build_object('id', j.id, 'status', j.status, 'step', j.step, 'attempt', j.attempt,
                               'error', j.error, 'host_fingerprint', j.host_fingerprint, 'transport', j.transport,
-                              'updated_at', j.updated_at, 'host_id', j.host_id)
+                              'updated_at', j.updated_at, 'host_id', j.host_id, 'access_removal', j.access_removal,
+                              'access_error', j.access_error,
+                              -- its installation account was deleted: Install agent (another account), not Retry
+                              'account_gone', j.credential_id IS NULL,
+                              -- a host key refusal: a retry passes the check now (the current trust state)
+                              'trust_changed', """ + push_host_keys.trust_changed_sql("j") + """)
       FROM client_push_jobs j WHERE j.host_id = ANY(r.member_ids) ORDER BY j.created_at DESC LIMIT 1)"""
 
 

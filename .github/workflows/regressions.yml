@@ -64,6 +64,16 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash tests/fingerprint/run.sh
 
+  # SSH client push with keys against a real OpenSSH server (pinned Debian 13 image and package versions,
+  # tests/sshpush/run.sh): key login, from=, the staged install through the sudoers line, removing only our
+  # authorized_keys line, host key pinning, a password account from before keys.
+  sshpush:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tests/sshpush/run.sh
+
   setup-script:
     runs-on: ubuntu-latest
     timeout-minutes: 5

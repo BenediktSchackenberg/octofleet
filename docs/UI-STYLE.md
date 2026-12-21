@@ -31,6 +31,7 @@ Borrowed, on purpose:
 | `INLINE_ICON`, `ColorDot` (`ui/inline-icon.tsx`) | An icon in running text; a coloured dot for a state (connected, link up). Inside a `Button` or `Badge` the icon goes in without a class. |
 | `OsIcon` (`ui/os-icon.tsx`) | The OS mark: the Windows logo in the text colour, the Linux penguin. |
 | `FormField` (`ui/form-field.tsx`) | A form field: the label above it, the field as wide as its value (a port short, a URL long), help as one muted line below; the main action as the primary button, *Cancel* as outline. Example: the SQL Server profile and assignment forms (`/deployments/mssql`). |
+| `CopyButton`, `useCopy` (`ui/copy-button.tsx`) | Every *Copy*. It says *Copied* for a moment; when the browser refuses, it says "Copy failed - select the text and press Ctrl+C" and selects the text in its box. It copies with `copyText` (`lib/clipboard.ts`): Octofleet is often opened over plain HTTP, where `navigator.clipboard` does not exist, so `copyText` falls back to `execCommand("copy")`. `npm run check:clipboard` (in the lint workflow) fails on `navigator.clipboard` anywhere else. |
 
 Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
 
@@ -116,6 +117,14 @@ Octofleet has a light and a dark theme (*Light*, *Dark*, *System* in the header)
 | Chart tooltips | `chartTooltip` from `lib/chart-theme.ts` on every recharts `<Tooltip>` |
 
 The tokens are oklch colours: use them as `var(--x)`, never inside `hsl()`. `globals.css` still carries a fallback for pages written for the dark theme only (the zinc scale turned around in light mode); a restyled page does not rely on it.
+
+## Disabled buttons
+
+A disabled button looks disabled: grey (`bg-muted`, `text-muted-foreground`), no accent colour, no hover, cursor
+*not-allowed* - the shared `Button` does it in every variant. A paler primary (`disabled:opacity-50` on a blue or
+green button) still reads as "click me" and is not used; a hand-written `<button>` with an accent background takes
+`disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`. When the
+reason is not obvious from the form, say it next to the button (e.g. "The fingerprint does not match").
 
 ## Popups (job results)
 

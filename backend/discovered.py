@@ -66,18 +66,22 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
         await conn.execute("CREATE INDEX IF NOT EXISTS discovery_hosts_first_seen_idx ON discovery_hosts (first_seen)")
         await conn.execute("CREATE INDEX IF NOT EXISTS discovery_hosts_ignored_idx ON discovery_hosts (id) WHERE ignored")
         await discovered_merge.ensure_schema(conn)
+        # read by AGENTS (agent_presence owns it; whichever schema runs first adds it)
+        await conn.execute("ALTER TABLE nodes ADD COLUMN IF NOT EXISTS agent_removed_at timestamptz")
 
 
 # What the fleet's agents are, read once per request (not per row): their AD object GUIDs, names, and the MACs and
 # IPv4 addresses of their adapters. A row matching any of them is a device with an agent and is left out (hash
 # anti-joins: 10,000 nodes with a few adapters each are some 30,000 entries).
 AGENTS = """
-    agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes WHERE ad_object_guid IS NOT NULL),
+    -- an agent removed on the device (agent_presence) is no agent: the device is listed again
+    agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes
+                                 WHERE ad_object_guid IS NOT NULL AND agent_removed_at IS NULL),
     agent_name AS MATERIALIZED (
-        SELECT lower(hostname) AS v FROM nodes WHERE hostname IS NOT NULL
-        UNION SELECT lower(node_id) FROM nodes WHERE node_id IS NOT NULL),
+        SELECT lower(hostname) AS v FROM nodes WHERE hostname IS NOT NULL AND agent_removed_at IS NULL
+        UNION SELECT lower(node_id) FROM nodes WHERE node_id IS NOT NULL AND agent_removed_at IS NULL),
     agent_adapter AS MATERIALIZED (
-        SELECT a FROM network_current nc,
+        SELECT a FROM network_current nc JOIN nodes n ON n.id = nc.node_id AND n.agent_removed_at IS NULL,
           LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a),
     agent_mac AS MATERIALIZED (
         SELECT DISTINCT regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') AS v FROM agent_adapter),
@@ -190,8 +194,35 @@ SOURCES_OF = """(
         UNION ALL SELECT h.source FROM discovery_hosts h WHERE h.id = ANY(r.member_ids)
         UNION ALL SELECT 'pxe' FROM pxe_mac WHERE v IN (SELECT h.mac FROM discovery_hosts h WHERE h.id = ANY(r.member_ids))
     ) found)"""
+# "Agent removed on the device": a node whose agent said goodbye, matched by the keys of every row of the device (the
+# lead may be a manual row with an address only, while its neighbor member has the MAC and its probe member the PTR
+# name): a name (host name, FQDN or PTR name, short or full), a MAC of the node's adapters, or an address of an adapter
+# whose MAC does not contradict the row's. Only nodes with agent_removed_at (a partial index) are looked at.
+REMOVED_OF = """(
+    SELECT jsonb_build_object('at', n.agent_removed_at, 'node', n.id, 'hostname', n.hostname) FROM nodes n
+     WHERE n.agent_removed_at IS NOT NULL AND EXISTS (
+        SELECT 1 FROM (SELECT r.hostname, r.fqdn, r.mac, r.ip, r.details->'ptr'->>'name' AS ptr
+                       UNION ALL
+                       SELECT m.hostname, m.fqdn, m.mac, m.ip, m.details->'ptr'->>'name' FROM discovery_hosts m
+                        WHERE m.id = ANY(r.member_ids) AND m.id <> r.id) k
+         WHERE lower(n.hostname) IN (lower(k.hostname), lower(k.fqdn), lower(split_part(k.fqdn, '.', 1)),
+                                     lower(k.ptr), lower(split_part(k.ptr, '.', 1)))
+            OR ((k.mac IS NOT NULL OR k.ip IS NOT NULL) AND EXISTS (
+                SELECT 1 FROM network_current nc,
+                  LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a
+                 WHERE nc.node_id = n.id
+                   AND (regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac
+                        OR (k.ip IS NOT NULL
+                            AND (k.mac IS NULL OR a->>'macAddress' IS NULL
+                                 OR regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') = k.mac)
+                            AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array'
+                                                                             THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr
+                                         WHERE addr->>'address' = k.ip))))))
+     ORDER BY n.agent_removed_at DESC LIMIT 1)"""
+
 DEVICE = (f"{SOURCES_OF} AS sources, {discovered_merge.PUSH_OF} AS push, {discovered_merge.MEMBERS_OF} AS members,"
-          f" {discovered_merge.PXE_MEMBERS_OF} AS pxe_members, {discovered_merge.HISTORY_OF} AS history")
+          f" {discovered_merge.PXE_MEMBERS_OF} AS pxe_members, {discovered_merge.HISTORY_OF} AS history,"
+          f" {REMOVED_OF} AS agent_removed")
 
 
 def bind(sql: str, values: dict) -> tuple[str, list]:
@@ -225,6 +256,7 @@ def row_out(row) -> dict:
     out["history"] = _json(row["history"]) or []
     # the ignore state of any member shows on the device's row
     out["member_ignored"] = any(member.get("ignored") for member in out["members"])
+    out["agent_removed"] = _json(row["agent_removed"])
     out["classification"] = _json(row["classification"])
     out["ignored_rule"] = _json(row["ignored_rule"])
     # the MAC's vendor from the IEEE registry (in memory), or {"local": true} for a randomised/virtual MAC
@@ -245,6 +277,7 @@ VERSION = """
     SELECT concat_ws(':', (SELECT count(*) FROM nodes), (SELECT max(first_seen) FROM nodes),
                      (SELECT count(*) FROM discovery_hosts), (SELECT max(first_seen) FROM discovery_hosts),
                      (SELECT count(*) FROM discovery_hosts WHERE ignored),
+                     (SELECT count(*) FILTER (WHERE agent_removed_at IS NOT NULL) FROM nodes),
                      CASE WHEN to_regclass('public.discovered_systems') IS NOT NULL
                           THEN (SELECT count(*) FROM discovered_systems) END)"""
 

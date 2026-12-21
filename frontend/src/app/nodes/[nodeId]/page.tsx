@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable react/jsx-key -- fact rows are [label, value] tuples, not lists: Facts renders each value once in its own row */
 
+import { NodePresenceLine } from "@/components/discovery/agent-presence";
 import { useTabParam } from "@/hooks/useTabParam";
 import { Fragment, useState, useEffect, useRef, useSyncExternalStore, useMemo } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -704,6 +705,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                 </Link>
               )}
             </div>
+            {node && <NodePresenceLine nodeId={String(node.id)} />}
             {node && (
               <p className="mt-1 text-sm text-muted-foreground">
                 {[nodeOsName || null,
