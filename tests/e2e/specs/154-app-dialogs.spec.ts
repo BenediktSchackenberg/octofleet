@@ -148,7 +148,7 @@ test('Users: Delete names the user; Cancel keeps it, the red button deletes it -
   expect(JSON.stringify(users)).not.toContain(username);
 });
 
-test('Discovered systems: Delete names the MAC; Escape and Cancel keep it, the red button removes it', async ({ page, request }) => {
+test('Discovered (PXE registry): Delete names the MAC; Escape and Cancel keep it, the red button removes it', async ({ page, request }) => {
   const hex = () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0').toUpperCase();
   const mac = `02:D1:${hex()}:${hex()}:${hex()}:01`;
   const hostname = `e2e-dlg-pxe-${mac.replace(/:/g, '').toLowerCase()}`;
@@ -156,20 +156,25 @@ test('Discovered systems: Delete names the MAC; Escape and Cancel keep it, the r
     data: { mac_address: mac, hostname, boot_mode: 'UEFI', manufacturer: 'Contoso', model: 'Test Box' },
   })).ok()).toBeTruthy();
   await english(page);
-  await page.goto('/discovered-systems', { waitUntil: 'domcontentloaded' });
-  const row = page.getByRole('row', { name: new RegExp(hostname) });
+  // Fleet -> Discovered, the PXE registry's rows (the old Discovered systems page leads here)
+  await page.goto(`/discovered?source=pxe&search=${hostname}`, { waitUntil: 'domcontentloaded' });
+  const row = page.getByTestId(/^discovered-row-/).filter({ hasText: hostname });
   await expect(row).toHaveCount(1);
-  const title = `Remove ${mac} from the list of discovered systems?`;
+  const title = new RegExp(`^Remove ${mac} from the PXE registry\\?`, 'i');
+  const askDelete = async () => {
+    await row.getByTestId('discovered-more').click();
+    await page.getByTestId('discovered-menu-delete').click();
+  };
 
-  await row.getByRole('button', { name: 'Delete' }).click();
+  await askDelete();
   const dialog = await opened(page, 'discovered-delete-confirm', title, true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await row.getByRole('button', { name: 'Delete' }).click();
+  await askDelete();
   await answerConfirm(page, 'discovered-delete-confirm', false);
   await expect(row).toHaveCount(1);
 
-  await row.getByRole('button', { name: 'Delete' }).click();
+  await askDelete();
   await clickOnTop(page, page.getByTestId('discovered-delete-confirm-confirm'));
   await expect(row).toHaveCount(0);
   const headers = await getAuthHeaders();
