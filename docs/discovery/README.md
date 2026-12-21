@@ -8,7 +8,7 @@ agent on them. Every method starts switched off and is set up under **Settings â
 | [Passive neighbor discovery](neighbor.md) | devices in the agents' neighbor (ARP) tables | nothing | select groups |
 | [Active subnet probe](subnet-probe.md) | addresses that answer on SSH or WinRM HTTPS | nothing | switch on, queue a subnet |
 | [Fingerprinting](fingerprinting.md) | printers, BMCs, hypervisors, storage, web pages | the probe | switch on |
-| [Active Directory](active-directory.md) | computer objects in AD | the discovery key, a read account, [LDAPS](ldaps.md) | add a source |
+| [Active Directory](active-directory.md) | computer objects in AD | a domain-joined Windows node with the agent ([recommended](ad-agent.md)), or the discovery key, a read account and [LDAPS](ldaps.md) | add a source |
 | [Client push](client-push.md) | - (installs the Linux agent on what was found) | the discovery key, an SSH account on the targets | switch on, add an account |
 
 Each method's page starts with a quick start; troubleshooting and how to undo it are at its end.

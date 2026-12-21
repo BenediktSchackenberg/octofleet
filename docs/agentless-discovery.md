@@ -13,6 +13,7 @@ This page moved to [docs/discovery](discovery/README.md), one page per method. T
 | 2. Active subnet probe | [Active subnet probe](discovery/subnet-probe.md) |
 | Fingerprinting (active, opt-in) | [Fingerprinting (active, opt-in)](discovery/fingerprinting.md) |
 | 3. Active Directory | [Active Directory](discovery/active-directory.md) |
+| Active Directory through a domain-joined agent (recommended) | [Active Directory through a domain-joined agent](discovery/ad-agent.md) |
 | Step 1: the discovery key | [Operating discovery](discovery/operations.md#the-discovery-key) |
 | Step 2: the AD read account | [Active Directory](discovery/active-directory.md#step-2-the-ad-read-account) |
 | Step 3: LDAPS on the domain controllers | [LDAPS on the domain controllers](discovery/ldaps.md) |

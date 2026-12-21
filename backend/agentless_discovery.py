@@ -198,6 +198,9 @@ async def ensure_schema(pool):
         await conn.execute("UPDATE discovery_probe_jobs SET status = 'queued' WHERE status = 'running' AND owner IS NULL")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS scan_requested boolean NOT NULL DEFAULT false")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_started_at timestamptz")
+        # ldap: this server reads AD over LDAPS; agent: a domain-joined agent reads it (ad_agent_discovery). Here, as
+        # the LDAPS worker and release_stuck_scans pick only 'ldap' sources.
+        await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'ldap'")
         # a source names its domain (DCs from DNS SRV) or pins one DC (host); sources from v0.12.0 have a host.
         # last_dc: the DC that answered last; usn_dc: the DC usn_cursor belongs to (uSNChanged is per DC)
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS domain text")
@@ -773,7 +776,7 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
 
 @router.get("/discovery/sources/{source_id}/delete-impact")
 async def source_delete_impact(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                               _user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                               _user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """For the confirmation: how many discovered entries deleting the source removes, and how many stay."""
     async with db.acquire() as conn:
         if not await conn.fetchval("SELECT 1 FROM discovery_sources WHERE id = $1", source_id):
@@ -817,6 +820,8 @@ SOURCE_COLUMNS = {"name": "name", "domain": "domain", "host": "host", "port": "p
                   "baseDns": "base_dns", "searchScope": "search_scope", "enabled": "enabled",
                   "scheduleMinutes": "schedule_minutes", "staleDays": "stale_days", "ldapFilter": "ldap_filter"}
 RESETS_CURSOR = {"domain", "host", "port", "baseDns", "searchScope", "ldapFilter"}
+# the LDAPS fields an agent-mode source does not have
+AGENT_MODE_UNSET = {"domain", "host", "port", "credentialId"}
 
 
 def audit_value(value):
@@ -842,6 +847,10 @@ async def update_source(source_id: UUID, body: SourceUpdate,
         old = await conn.fetchrow("SELECT * FROM discovery_sources WHERE id = $1 FOR UPDATE", source_id)
         if not old:
             raise HTTPException(404, "Source not found")
+        if old["mode"] == "agent" and AGENT_MODE_UNSET & sent:
+            # a source read by a domain-joined agent has no DC, port or account (ad_agent_discovery)
+            raise HTTPException(400, "An agent-mode source has no domain controller, port or account: edit it "
+                                     "under Through a domain-joined agent")
         if {"domain", "host"} & sent:
             target = SourceCreate.model_construct(domain=body.domain if "domain" in sent else old["domain"],
                                                   host=body.host if "host" in sent else old["host"])
@@ -1097,6 +1106,25 @@ async def request_scan(source_id: UUID, db: asyncpg.Pool = Depends(get_db),
     return {"status": "queued"}
 
 
+# ad_agent_discovery.WAKE_KIND (that module imports this one)
+AD_AGENT_WAKE_KIND = "ad-discovery"
+
+
+async def wake_agent_source(conn, source_id: UUID) -> int:
+    """The nodes of an enabled agent-mode source ask for their policy now (Scan now, save, edit, enable) instead
+    of at their next poll, which is 15 minutes on a node that was no discovery node yet. Nothing for an LDAPS or a
+    disabled source. Call after the change is committed. Returns how many nodes were woken."""
+    rows = await conn.fetch("""
+        SELECT n.id::text AS id, n.node_id, n.hostname
+          FROM discovery_source_nodes sn JOIN nodes n ON n.id = sn.node_id
+          JOIN discovery_sources s ON s.id = sn.source_id
+         WHERE sn.source_id = $1 AND s.mode = 'agent' AND s.enabled
+    """, source_id)
+    for row in rows:
+        agent_wait.notify([row["id"], row["node_id"], row["hostname"]], AD_AGENT_WAKE_KIND)
+    return len(rows)
+
+
 AD_BATCH = 2000
 
 
@@ -1111,16 +1139,16 @@ async def save_ad_records(conn, source_id: UUID, records: list[dict]) -> int:
         INSERT INTO discovery_hosts
             (identity_key, source, source_id, source_ids, object_guid, hostname, fqdn, os_name, ou, last_logon,
              pwd_last_set, disabled, details)
-        SELECT 'ad:' || r.guid, 'ad', $1, ARRAY[$1]::uuid[], r.guid, r.hostname, r.fqdn, r.os, r.ou, r.last_logon,
-               r.pwd_last_set, r.disabled, r.details::jsonb
+        SELECT 'ad:' || r.guid, 'ad', $1, ARRAY[$1]::uuid[], r.guid, r.hostname, r.fqdn, r.os, r.ou, r.last_logon, r.pwd_last_set,
+               r.disabled, r.details::jsonb
           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::timestamptz[],
                       $9::text[], $10::boolean[]) AS r(guid, hostname, fqdn, os, ou, last_logon, pwd_last_set, details,
                                                        disabled)
         ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
-            source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
-            -- every AD source that saw the entry (deleting a source removes only what no other source found)
+            -- every AD source that saw it (deleting a source removes only what no other source or method found)
             source_ids = CASE WHEN EXCLUDED.source_id = ANY(discovery_hosts.source_ids) THEN discovery_hosts.source_ids
                               ELSE array_append(COALESCE(discovery_hosts.source_ids, '{}'), EXCLUDED.source_id) END,
+            source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
             fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
             last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set, disabled = EXCLUDED.disabled,
             -- what the scan reads replaces its own keys; what other steps added (the DNS lookup) stays
@@ -1145,25 +1173,6 @@ async def save_ad_records(conn, source_id: UUID, records: list[dict]) -> int:
          WHERE r.fqdn IS NOT NULL AND n.ad_object_guid IS NULL AND lower(n.hostname) = lower(r.fqdn)
     """, [r["guid"] for r in records], [r["fqdn"] for r in records])
     return added
-
-
-# ad_agent_discovery.WAKE_KIND (that module imports this one)
-AD_AGENT_WAKE_KIND = "ad-discovery"
-
-
-async def wake_agent_source(conn, source_id: UUID) -> int:
-    """The nodes of an enabled agent-mode source ask for their policy now (Scan now, save, edit, enable) instead
-    of at their next poll, which is 15 minutes on a node that was no discovery node yet. Nothing for an LDAPS or a
-    disabled source. Call after the change is committed. Returns how many nodes were woken."""
-    rows = await conn.fetch("""
-        SELECT n.id::text AS id, n.node_id, n.hostname
-          FROM discovery_source_nodes sn JOIN nodes n ON n.id = sn.node_id
-          JOIN discovery_sources s ON s.id = sn.source_id
-         WHERE sn.source_id = $1 AND s.mode = 'agent' AND s.enabled
-    """, source_id)
-    for row in rows:
-        agent_wait.notify([row["id"], row["node_id"], row["hostname"]], AD_AGENT_WAKE_KIND)
-    return len(rows)
 
 
 async def scan_source(pool, source_id: UUID):

@@ -1,6 +1,6 @@
 import { test, expect, type Route } from '@playwright/test';
 
-// Settings > Discovery, AD through a domain-joined agent (#610): the node picker searches on the server (at most
+// Settings > Discovery > Active Directory, AD through a domain-joined agent (#610): the node picker searches on the server (at most
 // 50 per answer), the form has no account or password field, saving sends only nodes and query settings, and the
 // source row shows its nodes, the last scan and a readable error. Every API answer is a fixture.
 
@@ -34,6 +34,8 @@ test('agent-mode AD source: server-side node search, no password fields, readabl
     if (path.endsWith('/auth/permissions')) return json(route, { permissions: ['*'] });
     if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [] });
     if (path.endsWith('/discovery/sources')) return json(route, { sources: [agentSource, ldapSource] });
+    if (path.endsWith('/discovery/trusted-certificates')) return json(route, { certificates: [] });
+    if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
     if (path.endsWith('/discovery/agent-sources') && route.request().method() === 'POST') {
       created.push(route.request().postDataJSON());
       return json(route, { id: 'a2' }, 201);
@@ -57,9 +59,14 @@ test('agent-mode AD source: server-side node search, no password fields, readabl
     return json(route, {});
   });
 
-  await page.goto('/settings/discovery');
-  const block = page.getByTestId('agent-sources');
-  await expect(block.getByText('Through a domain-joined agent')).toBeVisible();
+  await page.goto('/settings/discovery/ad');
+  // the agent card comes first, the LDAPS card (optional) after it
+  const block = page.getByTestId('discovery-ad-agent');
+  await expect(block.getByRole('heading', { level: 2 })).toHaveText('Through a domain-joined agent · recommended');
+  const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+  expect(await top('discovery-ad-agent')).toBeLessThan(await top('discovery-ad-sources'));
+  await expect(page.getByTestId('discovery-ad-sources').getByText('ldaps.contoso.test')).toBeVisible();
+  await expect(page.getByTestId('discovery-ad-sources').getByText('contoso.test', { exact: true })).toHaveCount(0);
 
   // the source row: its nodes with their roles, the last scan, the error with its kind; the LDAPS source is not here
   const row = block.getByTestId('agent-source-a1');
@@ -69,7 +76,9 @@ test('agent-mode AD source: server-side node search, no password fields, readabl
   await expect(row.getByRole('status')).toContainText('Kerberos failed: Kerberos authentication with the computer account failed');
   await expect(block.getByText('ldaps.contoso.test')).toHaveCount(0);
 
-  // the form: no account, password or DC field
+  // the form stays closed until "New source"; it has no account, password or DC field
+  await expect(page.getByTestId('agent-source-form')).toHaveCount(0);
+  await block.getByTestId('agent-source-add').click();
   const form = page.getByTestId('agent-source-form');
   await expect(form.locator('input[type=password]')).toHaveCount(0);
   await expect(form.getByLabel(/password|account|domain controller/i)).toHaveCount(0);
@@ -112,6 +121,8 @@ async function settingsPage(page: import('@playwright/test').Page, handle: (path
     if (path.endsWith('/auth/permissions')) return json(route, { permissions: ['*'] });
     if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [] });
     if (path.endsWith('/discovery/sources')) return json(route, { sources: [agentSource, ldapSource] });
+    if (path.endsWith('/discovery/trusted-certificates')) return json(route, { certificates: [] });  // the LDAPS card of the same page
+    if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
     if (path.endsWith('/discovery/agent-nodes')) return json(route, { nodes: candidates, matched: 3 });
     if (path.endsWith('/alerts') || path.endsWith('/alert-history')) return json(route, []);
     if (path.endsWith('/groups')) return json(route, { groups: [] });
@@ -120,7 +131,7 @@ async function settingsPage(page: import('@playwright/test').Page, handle: (path
     if (path.endsWith('/client-push/settings')) return json(route, { enabled: false });
     return json(route, {});
   });
-  await page.goto('/settings/discovery');
+  await page.goto('/settings/discovery/ad');  // the AD sources have their own page
 }
 
 const status = (extra: object) => ({ sources: [{
@@ -150,6 +161,7 @@ test('agent-mode preview: runs on the first online node without saving, waiting 
     if (path.endsWith('/discovery/agent-sources') && route.request().method() === 'GET') { await json(route, status({})); return true; }
     return false;
   });
+  await page.getByTestId('agent-source-add').click();  // the form opens from "New source"
   const form = page.getByTestId('agent-source-form');
   const start = form.getByTestId('agent-preview-start');
   await expect(start).toBeDisabled();  // nodes and a base DN first
@@ -182,6 +194,7 @@ test('agent-mode preview: a refusal and an expired request say why', async ({ pa
     if (path.endsWith('/discovery/agent-sources') && route.request().method() === 'GET') { await json(route, status({})); return true; }
     return false;
   });
+  await page.getByTestId('agent-source-add').click();  // the form opens from "New source"
   const form = page.getByTestId('agent-source-form');
   await form.getByTestId('agent-node-option').filter({ hasText: 'ws-b' }).click();
   await form.getByLabel(/^Base DNs/).fill('OU=Workstations,DC=contoso,DC=test');
@@ -230,6 +243,6 @@ test('deleting a source says how many discovered entries go with it (agent and L
   await page.getByTestId('delete-source-confirm').click();
   await expect.poll(() => deleted).toEqual(['/api/v1/discovery/sources/a1']);
   // the LDAPS source the same way
-  await page.getByText('ldaps.contoso.test').locator('xpath=ancestor::div[contains(@class,"justify-between")][1]').getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete ldaps.contoso.test' }).click();  // an icon button with its label
   await expect(page.getByTestId('delete-source-dialog')).toContainText('Discovered entries removed (found only by this source): 0.');
 });

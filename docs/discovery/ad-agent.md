@@ -1,10 +1,12 @@
 # Active Directory discovery through a domain-joined agent
 
+[Discovery](README.md) › [Active Directory](active-directory.md) › Through a domain-joined agent
+
 The recommended way to find the computers of an Active Directory domain that have no Octofleet agent yet.
 One or two Windows nodes that are already domain members read AD with their own computer account; the
 server stores no AD account, no password and no certificate. Server-side LDAPS stays available as an
 optional mode for sites that can give the server a trusted CA (see
-[Agentless discovery](../agentless-discovery.md#credentials-and-active-directory)).
+[Active Directory: server-side LDAPS](active-directory.md#quick-start)).
 
 ## Requirements
 
@@ -15,7 +17,7 @@ optional mode for sites that can give the server a trusted CA (see
 - The computer accounts need read access to the attributes below on computer objects under the base DNs.
   The default access of a domain computer was enough in the Samba AD test; if your domain restricts reading
   computer objects, grant the discovery nodes (or a group that contains them) **Read** on these attributes.
-- The `settings:write` permission to add or change a source; `nodes:read` to see sources and results.
+- The `discovery:manage` permission to add or change a source; `discovery:read` to see sources and results.
 
 ## Setup
 
@@ -120,7 +122,7 @@ the code with its documented name.
 - **Preview:** the request lives 2 minutes in a table that is not written to the database's WAL (so not to
   replicas or WAL archives); the node's answer (count, DC, at most 50 rows of name, DNS name, OS and DN) is deleted
   when the admin who asked reads it, or one minute after the request expired. Only that admin can read it.
-- **Access:** `nodes:read` to see sources and results, `settings:write` to change them or run a preview. Creating,
+- **Access:** `discovery:read` to see sources and results, `discovery:manage` to change them or run a preview. Creating,
   changing and deleting a source (with the number of entries removed and kept), every preview (nodes; then the
   count and DC) and every finished scan are recorded in the audit log (full or not, counts, batches, DC), without
   object data.
@@ -130,7 +132,7 @@ the code with its documented name.
 ## Installing the agent on discovered Windows computers
 
 Use a **Group Policy** software installation or startup script with the MSI and an enrollment token (see
-[Agentless discovery](../agentless-discovery.md#enrollment-tokens)); this is the supported route for Windows
+[Enrollment tokens](enrollment-tokens.md)); this is the supported route for Windows
 clients for now. Windows client push over WinRM stays disabled until it uses Kerberos and has been tested
 against a real domain.
 

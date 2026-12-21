@@ -32,7 +32,7 @@ the first rows to /agent/ad-discovery/preview-result; the admin's next read retu
 
 Data protection: only computer objects (name, DNS name, OS, lastLogonTimestamp, pwdLastSet, objectGUID,
 uSNChanged, OU); retention as in the LDAPS mode (stale threshold, removal on a full scan); source changes need
-settings:write and are audited; nothing about a scan is logged with object data.
+discovery:manage (as LDAPS sources) and are audited; nothing about a scan is logged with object data.
 """
 
 import hashlib
@@ -48,6 +48,7 @@ from pydantic import BaseModel, Field
 
 import agent_wait
 import agentless_discovery
+import discovery_classify
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 from node_status import ONLINE_MINUTES
@@ -92,12 +93,14 @@ async def ensure_schema(pool):
     async with pool.acquire() as conn:
         await conn.execute("""
             ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'ldap';
-            -- an agent source has no DC host; every existing row keeps its host
+            -- an agent source has no DC host and no domain; every existing row keeps both
             ALTER TABLE discovery_sources ALTER COLUMN host DROP NOT NULL;
+            ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS domain text;
+            -- an LDAPS source names its domain (DCs from DNS SRV) or pins a DC (host), as validate_source_target asks
             DO $$ BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'discovery_sources_mode_check') THEN
                     ALTER TABLE discovery_sources ADD CONSTRAINT discovery_sources_mode_check
-                        CHECK (mode IN ('ldap', 'agent') AND (mode = 'agent' OR host IS NOT NULL));
+                        CHECK (mode IN ('ldap', 'agent') AND (mode = 'agent' OR host IS NOT NULL OR domain IS NOT NULL));
                 END IF;
             END $$;
             CREATE TABLE IF NOT EXISTS discovery_source_nodes (
@@ -410,8 +413,12 @@ def record_rows(objects: list[AdObject]) -> list[tuple]:
 
 
 async def upsert_objects(conn, source_id: UUID, objects: list[AdObject]) -> int:
-    """Set-based upsert of one batch (one statement for the hosts, one for the node links), the same columns and
-    identity key ("ad:" + objectGUID) as the LDAPS mode."""
+    """Set-based upsert of one batch (one statement for the hosts, two for the node links), the same columns,
+    identity key ("ad:" + objectGUID) and rules as the LDAPS mode (agentless_discovery.save_ad_records): what the
+    scan reads replaces its own keys in details, what other steps added (the DNS lookup) stays; a changed row is
+    classified again; a node gets the objectGUID of the computer with its full DNS name (a short name is not unique
+    across domains). `disabled` is not read in agent mode (userAccountControl is not among its attributes): a new
+    row is not disabled, an existing row keeps its value."""
     rows = record_rows(objects)
     if not rows:
         return 0
@@ -423,18 +430,25 @@ async def upsert_objects(conn, source_id: UUID, objects: list[AdObject]) -> int:
         SELECT 'ad:' || g, 'ad', $1, ARRAY[$1]::uuid[], g, h, f, o, ou, ll, pls, d::jsonb
           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[],
                       $8::timestamptz[], $9::text[]) AS t(g, h, f, o, ou, ll, pls, d)
-        ON CONFLICT (identity_key) DO UPDATE SET
+        ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
             source_ids = CASE WHEN EXCLUDED.source_id = ANY(discovery_hosts.source_ids) THEN discovery_hosts.source_ids
                               ELSE array_append(COALESCE(discovery_hosts.source_ids, '{}'), EXCLUDED.source_id) END,
             source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname, fqdn = EXCLUDED.fqdn,
             os_name = EXCLUDED.os_name, ou = EXCLUDED.ou, last_logon = EXCLUDED.last_logon,
-            pwd_last_set = EXCLUDED.pwd_last_set, details = EXCLUDED.details, last_seen = now()
+            pwd_last_set = EXCLUDED.pwd_last_set, details = discovery_hosts.details || EXCLUDED.details,
+            last_seen = now()
     """, source_id, *[list(c) for c in columns])
     await conn.execute("""
         UPDATE nodes n SET ad_object_guid = t.g
-          FROM unnest($1::text[], $2::text[]) AS t(g, h)
-         WHERE n.ad_object_guid IS NULL AND t.h IS NOT NULL AND lower(n.hostname) = lower(t.h)
-    """, list(columns[0]), list(columns[1]))
+          FROM unnest($1::text[], $2::text[]) AS t(g, f), system_current sc
+         WHERE t.f IS NOT NULL AND n.ad_object_guid IS NULL AND sc.node_id = n.id
+           AND lower(n.hostname || '.' || COALESCE(NULLIF(sc.domain, ''), n.domain)) = lower(t.f)
+    """, list(columns[0]), list(columns[2]))
+    await conn.execute("""
+        UPDATE nodes n SET ad_object_guid = t.g
+          FROM unnest($1::text[], $2::text[]) AS t(g, f)
+         WHERE t.f IS NOT NULL AND n.ad_object_guid IS NULL AND lower(n.hostname) = lower(t.f)
+    """, list(columns[0]), list(columns[2]))
     return len(rows)
 
 
@@ -480,6 +494,7 @@ async def ingest_batch(body: Batch, db: asyncpg.Pool = Depends(get_db),
         """, body.sourceId, LEASE_SECONDS)
         if body.final:
             await finish_scan(conn, body)
+    discovery_classify.wake()  # the stored rows are classified (kind, OS family) as after an LDAPS scan
     return {"acked": body.seq, "duplicate": False, "done": body.final}
 
 
@@ -646,7 +661,7 @@ async def set_nodes(conn, source_id: UUID, node_ids: list[UUID]) -> None:
 @router.get("/discovery/agent-nodes")
 async def candidate_nodes(q: str | None = None, limit: int = Query(20, ge=1, le=NODE_PICK_MAX),
                           db: asyncpg.Pool = Depends(get_db),
-                          _user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                          _user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """Domain-joined Windows nodes for the discovery node picker, searched on the server (at most 50 per answer,
     never the whole fleet): hostname or node ID contains every word of `q`."""
     from routers.nodes import pick_words
@@ -669,7 +684,7 @@ async def candidate_nodes(q: str | None = None, limit: int = Query(20, ge=1, le=
 
 @router.post("/discovery/agent-sources", status_code=201)
 async def create_agent_source(body: AgentSourceCreate, db: asyncpg.Pool = Depends(get_db),
-                              user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                              user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     agentless_discovery.validate_ldap_filter(body.ldapFilter)
     base_dns = check_base_dns(body.baseDns)
     async with db.acquire() as conn, conn.transaction():
@@ -692,7 +707,7 @@ async def create_agent_source(body: AgentSourceCreate, db: asyncpg.Pool = Depend
 
 @router.patch("/discovery/agent-sources/{source_id}")
 async def update_agent_source(source_id: UUID, body: AgentSourceUpdate, db: asyncpg.Pool = Depends(get_db),
-                              user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                              user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """Edit an agent source. A change of what is read (base DNs, scope, filter) makes the next scan full, so
     objects outside the new scope are removed; new nodes make it full through the failover rule."""
     fields = body.model_fields_set
@@ -727,7 +742,7 @@ async def update_agent_source(source_id: UUID, body: AgentSourceUpdate, db: asyn
 
 @router.get("/discovery/agent-sources")
 async def list_agent_sources(db: asyncpg.Pool = Depends(get_db),
-                             _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                             _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """Per agent source: its nodes (position, online), the node running a scan, the cursor's DC and the last
     scan. Never the lease token."""
     async with db.acquire() as conn:
@@ -818,7 +833,7 @@ async def node_poll_seconds(conn, node_id: UUID) -> int:
 
 @router.post("/discovery/agent-sources/preview", status_code=202)
 async def request_preview(body: AgentPreviewRequest, db: asyncpg.Pool = Depends(get_db),
-                          user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                          user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """Asks the first online chosen node to run the query once, without saving the source. One open preview per
     source (or new source) and admin: a new one replaces the last. It is answered within PREVIEW_SECONDS or dropped."""
     agentless_discovery.validate_ldap_filter(body.ldapFilter)
@@ -935,7 +950,7 @@ async def preview_result(body: PreviewResult, db: asyncpg.Pool = Depends(get_db)
 
 @router.get("/discovery/agent-sources/preview/{preview_id}")
 async def read_preview(preview_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """The admin's own preview: waiting (for which node, how often it asks), running, the result (then deleted - the
     rows are never kept beyond this read) or expired (no answer in time; deleted too)."""
     async with db.acquire() as conn, conn.transaction():

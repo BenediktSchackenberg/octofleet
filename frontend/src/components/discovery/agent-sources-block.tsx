@@ -8,13 +8,14 @@ import { Button } from "@/components/ui/button";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AddButton } from "./add-button";
 import { AgentPreview } from "@/components/discovery/agent-preview";
 import { DeleteSourceDialog } from "@/components/discovery/delete-source-dialog";
 
-/** An AD source as /discovery/sources lists it (the fields this block shows or edits) */
+/** An AD source as /discovery/sources lists it (the fields this block shows or edits; optional as in sources-block's Source) */
 export type DiscoverySource = {
-  id: string; name: string; mode?: string; base_dns: string[]; enabled: boolean; search_scope: string;
-  ldap_filter: string | null; schedule_minutes: number; stale_days: number;
+  id: string; name: string; mode?: string; base_dns: string[]; enabled: boolean; search_scope?: string;
+  ldap_filter?: string | null; schedule_minutes?: number; stale_days?: number;
   last_run_at: string | null; last_error: string | null; running: boolean;
 };
 type AgentNode = { id: string; hostname: string; position: number; online: boolean };
@@ -33,11 +34,16 @@ const ERROR_KINDS = ["no_domain", "dc_unreachable", "kerberos_failed", "ldap_err
 /**
  * AD discovery through a domain-joined agent (#610): the recommended mode. One or two discovery nodes read AD with
  * their computer account (Kerberos, signed and sealed); no account, password or certificate. The node picker searches
- * on the server (at most 50 per answer). Changes need settings:write; the server audits them.
+ * on the server (at most 50 per answer). Changes need discovery:manage (canEdit); the server audits them. The form stays
+ * closed until "New source" or Edit (as every "Add ..." form of Settings -> Discovery). bare: inside a SettingsCard,
+ * which shows the title and the note.
  */
-export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySource[]; onChange: () => Promise<void> }) {
+export function AgentSourcesBlock({ sources, onChange, canEdit = true, bare = false }: {
+  sources: DiscoverySource[]; onChange: () => Promise<void>; canEdit?: boolean; bare?: boolean;
+}) {
   const { t } = useI18n();
   const agentSources = sources.filter(s => s.mode === "agent");
+  const [formOpen, setFormOpen] = useState(false);
   const [status, setStatus] = useState<Record<string, AgentStatus>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -56,14 +62,15 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
   // the agent mode's state per source (nodes, cursor, last scan), again whenever the page reloads the sources
   useEffect(() => {
     let live = true;
-    void apiClient.get<{ sources: AgentStatus[] }>("/discovery/agent-sources").then(result => {
-      if (live && result) setStatus(Object.fromEntries(result.sources.map(s => [s.id, s])));
+    void apiClient.get<{ sources?: AgentStatus[] }>("/discovery/agent-sources", { showErrorToast: false }).then(result => {
+      if (live && result) setStatus(Object.fromEntries((result.sources ?? []).map(s => [s.id, s])));
     });
     return () => { live = false; };
   }, [sources]);
 
-  // the node search runs on the server, a moment after typing stops
+  // the node search runs on the server, a moment after typing stops (only while the form is open)
   useEffect(() => {
+    if (!formOpen) return;
     const timer = setTimeout(async () => {
       const result = await apiClient.get<{ nodes: Candidate[]; matched: number }>(
         `/discovery/agent-nodes?limit=20&q=${encodeURIComponent(query)}`, { showErrorToast: false });
@@ -71,16 +78,16 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
       setMatched(result?.matched ?? 0);
     }, 250);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, formOpen]);
 
   const reset = () => {
-    setEditing(null); setName(""); setNodes([]); setQuery(""); setBaseDns(""); setLdapFilter("");
+    setFormOpen(false); setEditing(null); setName(""); setNodes([]); setQuery(""); setBaseDns(""); setLdapFilter("");
     setSearchScope("subtree"); setScheduleMinutes("60"); setStaleDays("90"); setEnabled(false);
   };
   const edit = (source: DiscoverySource) => {
-    setEditing(source.id); setName(source.name); setBaseDns(source.base_dns.join("\n"));
-    setLdapFilter(source.ldap_filter ?? ""); setSearchScope(source.search_scope);
-    setScheduleMinutes(String(source.schedule_minutes)); setStaleDays(String(source.stale_days));
+    setFormOpen(true); setEditing(source.id); setName(source.name); setBaseDns(source.base_dns.join("\n"));
+    setLdapFilter(source.ldap_filter ?? ""); setSearchScope(source.search_scope ?? "subtree");
+    setScheduleMinutes(String(source.schedule_minutes ?? 60)); setStaleDays(String(source.stale_days ?? 90));
     setEnabled(source.enabled);
     setNodes((status[source.id]?.nodes ?? []).map(n => ({ id: n.id, hostname: n.hostname })));
   };
@@ -110,17 +117,17 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
   const pickedIds = new Set(nodes.map(n => n.id));
 
   return <div className="space-y-4" data-testid="agent-sources">
-    <div>
+    {!bare && <div>
       <h3 className="text-sm font-semibold">{t("discoveryAgent.title")} <span className="font-normal text-muted-foreground">· {t("discoveryAgent.recommended")}</span></h3>
       <p className="text-sm text-muted-foreground">{t("discoveryAgent.note")}</p>
-    </div>
+    </div>}
 
     {agentSources.length > 0 && <Table>
       <TableHeader><TableRow>
         <TableHead>{t("discovery.name")}</TableHead>
         <TableHead>{t("discoveryAgent.nodes")}</TableHead>
         <TableHead>{t("discoveryAgent.lastScan")}</TableHead>
-        <TableHead className="text-right"><span className="sr-only">{t("discoveryAgent.actions")}</span></TableHead>
+        {canEdit && <TableHead className="text-right"><span className="sr-only">{t("discoveryAgent.actions")}</span></TableHead>}
       </TableRow></TableHeader>
       <TableBody>
         {agentSources.map(s => {
@@ -155,20 +162,21 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
                   </div>}
                 </> : <span className="text-muted-foreground">{t("discovery.never")}</span>}
             </TableCell>
-            <TableCell className="align-top">
+            {canEdit && <TableCell className="align-top">
               <div className="flex flex-wrap justify-end gap-2">
                 <Button size="sm" variant="outline" onClick={() => edit(s)}>{t("discoveryAgent.edit")}</Button>
                 <Button size="sm" variant="outline" onClick={() => void act(apiClient.patch(`/discovery/sources/${s.id}`, { enabled: !s.enabled }))}>{s.enabled ? t("discovery.disable") : t("discovery.enable")}</Button>
                 <Button size="sm" variant="outline" onClick={() => void act(apiClient.post(`/discovery/sources/${s.id}/scan`, {}))}>{t("discovery.scan")}</Button>
-                <Button size="sm" variant="outline" className="text-red-600 dark:text-red-400" onClick={() => setDeleting(s)} data-testid="agent-source-delete">{t("discovery.delete")}</Button>
+                <Button size="sm" variant="outline" className="text-red-600 dark:text-red-400" onClick={() => setDeleting(s)} data-testid="agent-source-delete">{t("common.delete")}</Button>
               </div>
-            </TableCell>
+            </TableCell>}
           </TableRow>;
         })}
       </TableBody>
     </Table>}
 
-    <div className="space-y-3" data-testid="agent-source-form">
+    {canEdit && !formOpen && <AddButton label={t("discoveryAgent.addSource")} onClick={() => setFormOpen(true)} testId="agent-source-add" />}
+    {canEdit && formOpen && <div className="space-y-3" data-testid="agent-source-form">
       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{editing ? t("discoveryAgent.editSource") : t("discoveryAgent.addSource")}</h4>
       <div className="grid gap-3 md:grid-cols-2">
         <FormField label={t("discovery.name")} htmlFor="agent-source-name" required>
@@ -219,9 +227,9 @@ export function AgentSourcesBlock({ sources, onChange }: { sources: DiscoverySou
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{t("discovery.enabled")}</label>
       <div className="flex gap-2">
         <Button disabled={!name || nodes.length === 0 || !baseDns.trim()} onClick={() => void save()} data-testid="agent-source-save">{editing ? t("discoveryAgent.save") : t("discovery.addSource")}</Button>
-        {editing && <Button variant="outline" onClick={reset}>{t("discoveryAgent.cancel")}</Button>}
+        <Button variant="outline" onClick={reset}>{t("discoveryAgent.cancel")}</Button>
       </div>
-    </div>
+    </div>}
     {deleting && <DeleteSourceDialog key={deleting.id} source={deleting} onClose={() => setDeleting(null)} onDeleted={onChange} />}
   </div>;
 }

@@ -16,11 +16,12 @@ from fastapi import HTTPException
 import ad_agent_discovery as ad
 import agent_wait
 import agentless_discovery
+import discovery_classify
 from auth import CurrentUser
 
 BACKEND = Path(__file__).parents[1]
 AGENT = CurrentUser("system", "system", ["inventory:write"])
-ADMIN = CurrentUser(str(uuid.uuid4()), "test-admin", ["settings:write", "settings:read", "nodes:read"])
+ADMIN = CurrentUser(str(uuid.uuid4()), "test-admin", ["discovery:manage", "discovery:read"])
 DC1 = {"name": "dc1.contoso.test", "invocationId": "6f1e9c2a-0b7d-4e55-9a51-1c2d3e4f5a6b", "highestCommittedUsn": 5000}
 DC2 = {"name": "dc2.contoso.test", "invocationId": "0a0b0c0d-1111-2222-3333-444455556666", "highestCommittedUsn": 9000}
 
@@ -61,9 +62,10 @@ class Db(unittest.IsolatedAsyncioTestCase):
         if self.schema == "current":  # the admin of the audit rows (audit_log.user_id references users)
             await self.pool.execute("INSERT INTO users (id, username, password_hash) VALUES ($1, 'test-admin', 'x') "
                                     "ON CONFLICT DO NOTHING", uuid.UUID(ADMIN.id))
-        for _ in range(2):  # startup runs it on every start
+        for _ in range(2):  # startup runs it on every start, in this order (main.lifespan)
             await agentless_discovery.ensure_schema(self.pool)
             await ad.ensure_schema(self.pool)
+            await discovery_classify.ensure_schema(self.pool)
 
     async def node(self, hostname: str, online: bool = True, joined: bool = True) -> uuid.UUID:
         seen = datetime.now(timezone.utc) - (timedelta(seconds=10) if online else timedelta(hours=2))
@@ -272,13 +274,59 @@ class AgentDiscovery(Db):
         self.assertIn("nothing was removed", error)
 
     async def test_duplicate_guid_in_a_batch_and_node_link(self):
-        await self.pool.execute("INSERT INTO nodes (node_id, hostname) VALUES ('PC-00007', 'pc-00007')")
+        # the node of that computer (same name in the same DNS domain) gets its objectGUID; a node with the same short
+        # name in another domain does not (agentless_discovery.save_ad_records: a short name is not unique)
+        for node_id, domain in (("PC-00007", "contoso.test"), ("PC-00007-OTHER", "fabrikam.test")):
+            row = await self.pool.fetchval("INSERT INTO nodes (node_id, hostname) VALUES ($1, 'pc-00007') RETURNING id",
+                                           node_id)
+            await self.pool.execute("INSERT INTO system_current (node_id, domain) VALUES ($1, $2)", row, domain)
         await self.full_scan(objects=[computer(7, usn=1), computer(7, usn=2)])
         rows = await self.hosts()
         self.assertEqual(len(rows), 1)
         self.assertIn('"usnChanged": 2', rows[0]["details"])
         self.assertEqual(await self.pool.fetchval("SELECT ad_object_guid FROM nodes WHERE node_id = 'PC-00007'"),
                          rows[0]["object_guid"])
+        self.assertIsNone(await self.pool.fetchval("SELECT ad_object_guid FROM nodes WHERE node_id = 'PC-00007-OTHER'"))
+
+    async def test_rows_keep_what_other_steps_added_and_are_classified_again(self):
+        # as an LDAPS scan: the DNS lookup's result in details stays, the row is classified again (class_version)
+        await self.full_scan()
+        await self.pool.execute("""UPDATE discovery_hosts SET details = details || '{"dns": {"status": "ok"}}',
+                                   class_version = 3 WHERE source_id = $1""", self.source)
+        await self.make_due()
+        await self.full_scan(objects=[computer(i, usn=200) for i in range(3)])
+        for row in await self.hosts():
+            self.assertIn('"dns": {"status": "ok"}', row["details"])
+            self.assertIn('"usnChanged": 200', row["details"])
+            self.assertIsNone(row["class_version"])
+            self.assertFalse(row["disabled"])
+
+    async def test_ldaps_worker_and_stuck_scan_release_leave_agent_sources_alone(self):
+        # an agent scan holds running = true for its lease; the LDAPS side never picks it up or ends it
+        await self.pool.execute("UPDATE discovery_sources SET running = true, scan_requested = true, "
+                                "running_started_at = now() - interval '5 hours' WHERE id = $1", self.source)
+        async with self.pool.acquire() as conn:
+            self.assertEqual(await agentless_discovery.release_stuck_scans(conn), [])
+        source = await self.pool.fetchrow("SELECT running, last_error FROM discovery_sources WHERE id = $1", self.source)
+        self.assertEqual((source["running"], source["last_error"]), (True, None))
+
+    async def test_ldaps_routes_on_an_agent_source(self):
+        # listed with its mode (the UI shows it in the agent card only); the LDAPS fields cannot be set on it;
+        # enable/disable, base DNs and Scan now through the shared source routes still work
+        listed = (await agentless_discovery.list_sources(self.pool, ADMIN))["sources"]
+        self.assertEqual([(s["id"], s["mode"]) for s in listed], [(str(self.source), "agent")])
+        for field, value in (("host", "dc1.contoso.test"), ("domain", "contoso.test"), ("port", 636),
+                             ("credentialId", uuid.uuid4())):
+            with self.assertRaises(HTTPException) as refused:
+                await agentless_discovery.update_source(
+                    self.source, agentless_discovery.SourceUpdate(**{field: value}), self.pool, ADMIN)
+            self.assertEqual(refused.exception.status_code, 400, field)
+        await agentless_discovery.update_source(self.source, agentless_discovery.SourceUpdate(enabled=False),
+                                                self.pool, ADMIN)
+        await agentless_discovery.request_scan(self.source, self.pool, ADMIN)
+        source = await self.pool.fetchrow("SELECT * FROM discovery_sources WHERE id = $1", self.source)
+        self.assertEqual((source["enabled"], source["scan_requested"], source["host"], source["domain"], source["mode"]),
+                         (False, True, None, None, "agent"))
 
     # ------------------------------------------------------------------------------------------------ errors
 
@@ -531,7 +579,7 @@ class AgentDiscovery(Db):
         with self.assertRaises(HTTPException):
             await ad.read_preview(uuid.UUID(first["id"]), self.pool, ADMIN)
         await ad.request_preview(self.preview_body(sourceId=self.source), self.pool, ADMIN)
-        other = CurrentUser(str(uuid.uuid4()), "other-admin", ["settings:write"])
+        other = CurrentUser(str(uuid.uuid4()), "other-admin", ["discovery:manage"])
         await self.pool.execute("INSERT INTO users (id, username, password_hash) VALUES ($1, 'other-admin', 'x')",
                                 uuid.UUID(other.id))
         await ad.request_preview(self.preview_body(), self.pool, other)
@@ -694,38 +742,57 @@ class AgentDiscovery(Db):
         self.assertEqual(([str(x) for x in rows["PC-00001"]["source_ids"]], str(rows["PC-00001"]["source_id"])),
                          ([other["id"]], other["id"]), "the other source still has it: only the link goes")
 
-V0_12_1_SOURCE = """
+
+EXISTING_SOURCES = """
     INSERT INTO discovery_credentials (id, name, kind, username, secret)
         VALUES ('00000000-0000-0000-0000-0000000000c1', 'reader', 'ad', 'reader@contoso.test', '\\x00');
+    -- v0.12.1: a source pins its DC (host)
     INSERT INTO discovery_sources (id, name, host, port, credential_id, base_dns, enabled, usn_cursor, last_full_at)
         VALUES ('00000000-0000-0000-0000-0000000000a1', 'ldaps', 'dc1.contoso.test', 636,
                 '00000000-0000-0000-0000-0000000000c1', ARRAY['DC=contoso,DC=test'], true, 4242, now());
+    -- later: a source names its domain only (DCs from DNS SRV), host NULL - as on a live server
+    INSERT INTO discovery_sources (id, name, host, domain, port, credential_id, base_dns, enabled, usn_cursor, usn_dc,
+                                   last_full_at)
+        VALUES ('00000000-0000-0000-0000-0000000000a2', 'by domain', NULL, 'fabrikam.test', 636,
+                '00000000-0000-0000-0000-0000000000c1', ARRAY['DC=fabrikam,DC=test'], true, 777, 'dc2.fabrikam.test',
+                now());
     INSERT INTO discovery_hosts (identity_key, source, source_id, object_guid, hostname)
-        VALUES ('ad:g1', 'ad', '00000000-0000-0000-0000-0000000000a1', 'g1', 'PC-1');
+        VALUES ('ad:g1', 'ad', '00000000-0000-0000-0000-0000000000a1', 'g1', 'PC-1'),
+               ('ad:g2', 'ad', '00000000-0000-0000-0000-0000000000a2', 'g2', 'PC-2');
 """
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
-class UpgradeFromV0121(Db):
-    async def test_existing_ldaps_source_keeps_its_mode_and_data(self):
-        # v0.12.1's discovery tables are agentless_discovery.ensure_schema as of v0.12.1 without source_ids
+class UpgradeExistingLdapsSources(Db):
+    async def test_existing_ldaps_sources_keep_their_mode_target_and_cursor(self):
+        # the discovery tables of a server before the agent mode: this branch's agentless schema without `mode`
         await agentless_discovery.ensure_schema(self.pool)
-        await self.pool.execute("ALTER TABLE discovery_hosts DROP COLUMN source_ids")  # added after v0.12.1
-        await self.pool.execute(V0_12_1_SOURCE)
-        before = dict(await self.pool.fetchrow("SELECT * FROM discovery_sources"))
-        for _ in range(2):  # startup runs both on every start
+        await self.pool.execute("ALTER TABLE discovery_sources DROP COLUMN mode")
+        await self.pool.execute("ALTER TABLE discovery_hosts DROP COLUMN source_ids")  # added with the agent mode
+        await self.pool.execute(EXISTING_SOURCES)
+        before = [dict(r) for r in await self.pool.fetch("SELECT * FROM discovery_sources ORDER BY id")]
+        for _ in range(2):  # the upgrade start, then a second start: a no-op
             await agentless_discovery.ensure_schema(self.pool)
             await ad.ensure_schema(self.pool)
-        self.assertEqual(await self.pool.fetchval("SELECT source_ids::text FROM discovery_hosts"),
-                         "{00000000-0000-0000-0000-0000000000a1}", "filled from source_id once")
-        after = dict(await self.pool.fetchrow("SELECT * FROM discovery_sources"))
-        self.assertEqual(after.pop("mode"), "ldap")
+        after = [dict(r) for r in await self.pool.fetch("SELECT * FROM discovery_sources ORDER BY id")]
+        self.assertEqual([row.pop("mode") for row in after], ["ldap", "ldap"])
         self.assertEqual(after, before)
-        self.assertEqual(await self.pool.fetchval("SELECT count(*) FROM discovery_hosts"), 1)
+        self.assertEqual(await self.pool.fetchval("SELECT count(*) FROM discovery_hosts"), 2)
+        self.assertEqual([r["source_ids"] for r in await self.pool.fetch(
+            "SELECT source_ids::text FROM discovery_hosts ORDER BY identity_key")],
+            ["{00000000-0000-0000-0000-0000000000a1}", "{00000000-0000-0000-0000-0000000000a2}"],
+            "filled from source_id once")
+        # an LDAPS source needs its domain or a pinned DC; only an agent source has neither
         with self.assertRaises(asyncpg.CheckViolationError):
-            await self.pool.execute("UPDATE discovery_sources SET host = NULL")
+            await self.pool.execute("UPDATE discovery_sources SET host = NULL "
+                                    "WHERE id = '00000000-0000-0000-0000-0000000000a1'")
+        with self.assertRaises(asyncpg.CheckViolationError):
+            await self.pool.execute("UPDATE discovery_sources SET domain = NULL "
+                                    "WHERE id = '00000000-0000-0000-0000-0000000000a2'")
         with self.assertRaises(asyncpg.CheckViolationError):
             await self.pool.execute("UPDATE discovery_sources SET mode = 'other'")
+        await self.pool.execute("UPDATE discovery_sources SET mode = 'agent', host = NULL, domain = NULL "
+                                "WHERE id = '00000000-0000-0000-0000-0000000000a2'")
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")

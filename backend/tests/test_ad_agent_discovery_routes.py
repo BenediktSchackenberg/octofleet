@@ -1,7 +1,7 @@
 """Who may call the agent-mode AD discovery routes (ad_agent_discovery.py): creating or editing an agent source and
-searching discovery nodes need a user with settings:write (the discovery manage permission, as for LDAPS sources);
-the shared agent key never; a preview, its result and the delete impact the same; the agent routes (policy, batches,
-failure, preview result) need inventory:write, which the agent key
+searching discovery nodes need a user with discovery:manage (as for LDAPS sources), listing them discovery:read;
+the shared agent key never; a preview, its result and the delete impact need discovery:manage; the agent routes
+(policy, batches, failure, preview result) need inventory:write, which the agent key
 has and a viewer has not."""
 import unittest
 from uuid import uuid4
@@ -14,14 +14,14 @@ from main import app
 
 ID = "00000000-0000-0000-0000-000000000000"
 ADMIN_ROUTES = (
-    ("POST", "/api/v1/discovery/agent-sources", "settings:write"),
-    ("PATCH", f"/api/v1/discovery/agent-sources/{ID}", "settings:write"),
-    ("GET", "/api/v1/discovery/agent-nodes?q=ws", "settings:write"),
-    ("GET", "/api/v1/discovery/agent-sources", "nodes:read"),
-    ("POST", "/api/v1/discovery/agent-sources/preview", "settings:write"),
-    ("GET", f"/api/v1/discovery/agent-sources/preview/{ID}", "settings:write"),
-    ("GET", f"/api/v1/discovery/sources/{ID}/delete-impact", "settings:write"),
-    ("DELETE", f"/api/v1/discovery/sources/{ID}", "settings:write"),
+    ("POST", "/api/v1/discovery/agent-sources", "discovery:manage"),
+    ("PATCH", f"/api/v1/discovery/agent-sources/{ID}", "discovery:manage"),
+    ("GET", "/api/v1/discovery/agent-nodes?q=ws", "discovery:manage"),
+    ("GET", "/api/v1/discovery/agent-sources", "discovery:read"),
+    ("POST", "/api/v1/discovery/agent-sources/preview", "discovery:manage"),
+    ("GET", f"/api/v1/discovery/agent-sources/preview/{ID}", "discovery:manage"),
+    ("GET", f"/api/v1/discovery/sources/{ID}/delete-impact", "discovery:manage"),
+    ("DELETE", f"/api/v1/discovery/sources/{ID}", "discovery:manage"),
 )
 AGENT_ROUTES = (
     ("GET", "/api/v1/agent/ad-discovery/policy/WS-A"),
