@@ -111,6 +111,12 @@ try
     builder.Services.AddHostedService<OctofleetAgent.Service.Security.LogonEventCollector>();
     builder.Services.AddHostedService<OctofleetAgent.Service.Security.ServiceChangeCollector>();
 
+    // A failing loop must not stop the agent cleanly (exit 0, no recovery restart): AgentFaultGuard ends it with
+    // exit code 1 instead, so the service's recovery actions restart it
+    builder.Services.Configure<HostOptions>(options =>
+        options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore);
+    builder.Services.AddHostedService<AgentFaultGuard>();  // last: every loop has started
+
     var host = builder.Build();
 
     // Start keyboard handler in interactive mode
@@ -165,6 +171,7 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Service terminated unexpectedly");
+    Environment.ExitCode = 1;
     if (Environment.UserInteractive)
         ConsoleUI.Log("ERR", $"FATAL: {ex.Message}");
 }

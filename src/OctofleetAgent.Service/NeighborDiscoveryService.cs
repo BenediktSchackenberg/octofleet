@@ -18,7 +18,7 @@ public sealed class NeighborDiscoveryService : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await ReportAsync(stoppingToken); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)  // also the HTTP client's timeout
             {
                 _logger.LogDebug("Passive discovery skipped: {Message}", ex.Message);
             }

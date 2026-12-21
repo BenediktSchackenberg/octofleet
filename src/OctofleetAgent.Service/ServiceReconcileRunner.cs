@@ -123,7 +123,7 @@ public static class ServiceReconcileRunner
             await ReportAsync(plan, baseUrl, http, logger, false, "unhealthy", "Time limit reached", ct);
             return Result(output, errors, 1);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)  // a time-limit OperationCanceledException is caught above
         {
             errors.AppendLine($"Reconciliation error: {ex.Message}");
             await ReportAsync(plan, baseUrl, http, logger, false, "unhealthy", $"Reconciliation error: {ex.Message}", ct);
