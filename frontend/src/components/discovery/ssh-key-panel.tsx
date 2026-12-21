@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { StateText } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -115,13 +116,14 @@ export function SshKeyPanel({ account, canEdit, onChanged, sameUser = [] }: {
   sameUser?: string[];
 }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.key.${key}`, vars);
   const [from, setFrom] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const newKey = async (confirmText: string) => {
-    if (!window.confirm(confirmText)) return;
+  const newKey = async (confirmText: string, confirmLabel: string) => {
+    if (!(await confirm({ title: confirmText, confirmLabel, testId: "discovery-new-key-confirm" }))) return;
     const result = await apiClient.richPost(`/discovery/credentials/${account.id}/key`, {}, { showErrorToast: false });
     if (!result.ok) { setError(result.error); return; }
     await onChanged();
@@ -146,15 +148,17 @@ export function SshKeyPanel({ account, canEdit, onChanged, sameUser = [] }: {
   if (account.auth !== "key") {
     return (
       <div className="space-y-2 rounded border p-3" data-testid={`discovery-key-${account.id}`}>
+        {dialog}
         <div className="text-sm font-medium">{account.name}</div>
         <p className="text-sm"><StateText tone="warn">{d("passwordWarning")}</StateText></p>
-        {canEdit && <Button size="sm" onClick={() => void newKey(d("confirmSwitch", { name: account.name }))}>{d("switch")}</Button>}
+        {canEdit && <Button size="sm" onClick={() => void newKey(d("confirmSwitch", { name: account.name }), d("switch"))}>{d("switch")}</Button>}
         {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
       </div>
     );
   }
   return (
     <div className="space-y-3 rounded border p-3" data-testid={`discovery-key-${account.id}`}>
+      {dialog}
       <div className="text-sm font-medium">{account.name}</div>
       {account.keyLine && <CopyBlock text={account.keyLine} label={d("line")} testId={`discovery-key-line-${account.id}`} />}
       {!account.keyFrom?.length && <p className="text-sm" data-testid={`discovery-key-no-from-${account.id}`}>
@@ -183,7 +187,7 @@ export function SshKeyPanel({ account, canEdit, onChanged, sameUser = [] }: {
           onChange={(e) => void patch({ removeAfterInstall: e.target.checked })} />{d("removeAfter")}
       </label>
       <p className="max-w-4xl text-sm text-muted-foreground">{d("removeAfterHelp")}</p>
-      {canEdit && <Button size="sm" variant="outline" onClick={() => void newKey(d("confirmRotate", { name: account.name }))}>{d("rotate")}</Button>}
+      {canEdit && <Button size="sm" variant="outline" onClick={() => void newKey(d("confirmRotate", { name: account.name }), d("rotate"))}>{d("rotate")}</Button>}
       {account.previousKeyLine && (
         <div className="space-y-2" data-testid={`discovery-key-previous-${account.id}`}>
           <p className="text-sm"><StateText tone="warn">{d("previousNote")}</StateText></p>

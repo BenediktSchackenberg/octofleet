@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api-client";
 import { CopyButton } from "@/components/ui/copy-button";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -26,6 +27,7 @@ type Group = { id: string; name: string; parent_id: string | null; color?: strin
 
 export default function EnrollmentPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const e = (key: string, vars?: Record<string, string | number>) => t(`enrollment.${key}`, vars);
   const { hasPermission } = useAuth();
   const canEdit = hasPermission("settings:write");
@@ -69,13 +71,15 @@ export default function EnrollmentPage() {
     }
   };
   const revoke = async (token: Token) => {
-    if (!window.confirm(e("confirmRevoke", { name: token.name }))) return;
+    if (!(await confirm({ title: e("confirmRevoke", { name: token.name }), confirmLabel: e("revoke"), tone: "danger",
+      testId: "enrollment-revoke-confirm" }))) return;
     if (await apiClient.delete(`/enrollment-tokens/${token.id}`)) await reload();
   };
   const groupName = (id: string | null) => (groups ?? []).find(g => g.id === id)?.name;
 
   return (
     <div className="p-6 space-y-6">
+      {dialog}
       <div>
         <BackToSettings />
         <PageHeader title={e("title")} description={e("description")} />

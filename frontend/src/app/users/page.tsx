@@ -23,6 +23,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Shield, Users, ScrollText, Lock, Unlock, Plus, Pencil, Trash2, Filter, User as UserIcon, Eye, X } from "lucide-react";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { PasswordRuleList } from "@/components/PasswordRuleList";
 import { checkPassword, firstBrokenRule, translatePasswordError, usePasswordRules } from "@/lib/password-rules";
@@ -209,6 +210,7 @@ export default function UsersPage() {
 
 function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; refresh: () => void }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("users:write");
   const [showCreate, setShowCreate] = useState(false);
@@ -244,8 +246,9 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
     }
   }
 
-  async function deleteUser(userId: string) {
-    if (!confirm(t("users.deleteConfirm"))) return;
+  async function deleteUser(userId: string, name: string) {
+    if (!(await confirm({ title: t("users.deleteConfirm", { name }), confirmLabel: t("common.delete"), tone: "danger",
+      testId: "user-delete-confirm" }))) return;
     const res = await apiClient.delete(`/users/${userId}`);
     if (res) { toast.success(t("users.userDeleted")); refresh(); }
   }
@@ -270,6 +273,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
 
   return (
     <>
+      {dialog}
       {/* Toolbar */}
       <div className="flex items-center justify-between mb-4">
         <SearchInput value={search} onChange={setSearch} label={t("common.search")} className="w-64" testId="users-search" />
@@ -354,7 +358,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
                     <Button variant="ghost" size="sm" asChild title={t("audit.actionsByUser")}>
                       <Link href={`/audit?user=${user.id}`}><ScrollText className="h-4 w-4" /></Link>
                     </Button>
-                    {canWrite && <Button variant="ghost" size="sm" onClick={() => deleteUser(user.id)} className="text-red-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></Button>}
+                    {canWrite && <Button variant="ghost" size="sm" onClick={() => deleteUser(user.id, user.username)} aria-label={t("users.deleteUser", { name: user.username })} className="text-red-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></Button>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -489,6 +493,7 @@ function UserDetailPanel({ user, roles, refresh, assignRole, removeRole }: {
 
 function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("roles:write");
   const [showCreate, setShowCreate] = useState(false);
@@ -529,14 +534,16 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
     }
   }
 
-  async function deleteRole(roleId: string) {
-    if (!confirm(t("users.roleEditor.deleteConfirm"))) return;
+  async function deleteRole(roleId: string, name: string) {
+    if (!(await confirm({ title: t("users.roleEditor.deleteConfirm", { name }), confirmLabel: t("common.delete"), tone: "danger",
+      testId: "role-delete-confirm" }))) return;
     const res = await apiClient.delete(`/roles/${roleId}`);
     if (res) { toast.success(t("users.roleEditor.roleDeleted")); refresh(); }
   }
 
   return (
     <>
+      {dialog}
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm text-muted-foreground">{t(roles.length === 1 ? "users.roleEditor.countOne" : "users.roleEditor.count", { count: formatNumber(roles.length) })}</p>
         {canWrite && <Dialog open={showCreate} onOpenChange={setShowCreate}>
@@ -574,7 +581,7 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
                 <div className="flex items-center gap-2">
                   {role.isSystem && <Badge variant="outline">{t("users.roleEditor.system")}</Badge>}
                   {canWrite && !role.isSystem && (
-                    <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); deleteRole(role.id); }} aria-label={t("users.roleEditor.deleteRole")} className="text-red-500 hover:text-red-400">
+                    <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); deleteRole(role.id, role.name); }} aria-label={t("users.roleEditor.deleteRole")} className="text-red-500 hover:text-red-400">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   )}

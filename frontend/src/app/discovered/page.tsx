@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { EolLine, type Eol } from "@/components/discovery/eol";
 import { fingerprintLines, type Fingerprint } from "@/components/discovery/fingerprint-block";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
@@ -185,6 +186,7 @@ const useWide = () => useSyncExternalStore(onWide, () => window.matchMedia(WIDE)
 
 export default function DiscoveredPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const { hasPermission } = useAuth();
   const router = useRouter();
@@ -366,7 +368,8 @@ export default function DiscoveredPage() {
     return ruleHref(row.id, raw);
   };
   const remove = async (row: DiscoveredRow) => {
-    if (!confirm(t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }))) return;
+    if (!(await confirm({ title: t("discoveredPage.confirmDelete", { mac: row.mac ? formatMac(row.mac) : row.id }),
+      confirmLabel: t("common.delete"), tone: "danger", testId: "discovered-delete-confirm" }))) return;
     if (await apiClient.delete(`/discovered-systems/${row.id}`)) reload();
   };
   // a resolver that is down is one line above the list, not a failure in every row
@@ -448,6 +451,7 @@ export default function DiscoveredPage() {
 
   return (
     <div className="p-6 space-y-6">
+      {dialog}
       <PageHeader title={d("title")} description={d("description")}
         actions={hasPermission("discovery:read") ? <>
           <Button size="sm" variant="outline" disabled={exporting} data-testid="discovered-export" onClick={() => void exportCsv()}>

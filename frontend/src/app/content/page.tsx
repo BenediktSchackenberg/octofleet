@@ -47,6 +47,7 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { translate } from "@/lib/i18n-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { OsIcon } from "@/components/ui/os-icon";
@@ -250,6 +251,8 @@ type TabId = "pipeline" | "repositories" | "snapshots" | "items" | "approvals" |
 export default function ContentLifecyclePage() {
   const { t } = useI18n();
   const tx = (key: string, vars?: Record<string, string | number>) => t(`contentPage.${key}`, vars);
+  const { confirm, dialog } = useConfirm();
+  const ask = (title: string, confirmLabel: string, testId: string) => confirm({ title, confirmLabel, tone: "danger", testId });
   const [activeTab, setActiveTab] = useTabParam<TabId>("pipeline", ["pipeline", "repositories", "snapshots", "items", "approvals", "policies", "auditlog"]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -452,8 +455,8 @@ export default function ContentLifecyclePage() {
     } catch (e: any) { setError(e.message); }
   };
 
-  const deleteRepo = async (id: string) => {
-    if (!confirm(tx("confirmDeleteRepo"))) return;
+  const deleteRepo = async (id: string, name: string) => {
+    if (!(await ask(tx("confirmDeleteRepo", { name }), t("common.delete"), "repository-delete-confirm"))) return;
     try { await api(`/repositories/${id}`, { method: "DELETE" }); loadRepos(); setSelectedRepo(null); } catch (e: any) { setError(e.message); }
   };
 
@@ -488,8 +491,8 @@ export default function ContentLifecyclePage() {
     } catch (e: any) { setError(e.message); }
   };
 
-  const deleteSnapshot = async (id: string) => {
-    if (!confirm(tx("confirmDeleteSnapshot"))) return;
+  const deleteSnapshot = async (id: string, name: string) => {
+    if (!(await ask(tx("confirmDeleteSnapshot", { name }), t("common.delete"), "snapshot-delete-confirm"))) return;
     try { await api(`/snapshots/${id}`, { method: "DELETE" }); loadSnapshots(); } catch (e: any) { setError(e.message); }
   };
 
@@ -511,8 +514,8 @@ export default function ContentLifecyclePage() {
     } catch (e: any) { setError(e.message); }
   };
 
-  const rollback = async (envId: string) => {
-    if (!confirm(tx("confirmRollback"))) return;
+  const rollback = async (envId: string, name: string) => {
+    if (!(await ask(tx("confirmRollback", { name }), tx("rollback"), "rollback-confirm"))) return;
     try { await api(`/environments/${envId}/rollback`, { method: "POST" }); loadDashboard(); } catch (e: any) { setError(e.message); }
   };
 
@@ -572,8 +575,8 @@ export default function ContentLifecyclePage() {
     } catch (e: any) { setError(e.message); }
   };
 
-  const deletePolicy = async (id: string) => {
-    if (!confirm(tx("confirmDeletePolicy"))) return;
+  const deletePolicy = async (id: string, name: string) => {
+    if (!(await ask(tx("confirmDeletePolicy", { name }), t("common.delete"), "policy-delete-confirm"))) return;
     try { await api(`/policies/${id}`, { method: "DELETE" }); loadPolicies(); } catch (e: any) { setError(e.message); }
   };
 
@@ -620,6 +623,7 @@ export default function ContentLifecyclePage() {
 
   return (
     <div className="p-6">
+      {dialog}
       <div>
         <PageHeader title={tx("title")} description={tx("pageDescription")} />
 
@@ -707,7 +711,7 @@ export default function ContentLifecyclePage() {
                               </div>
                             )}
                             <div className="flex items-center gap-2 mt-2">
-                              <button onClick={() => rollback(env.id)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-amber-400">
+                              <button onClick={() => rollback(env.id, env.name)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-amber-400">
                                 <RotateCcw className="h-3 w-3" /> {tx("rollback")}
                               </button>
                               {env.activeSnapshotId && (
@@ -902,7 +906,7 @@ export default function ContentLifecyclePage() {
                               <FolderSync className="h-4 w-4" />
                             </button>
                           )}
-                          <button onClick={(e) => { e.stopPropagation(); deleteRepo(r.id); }} className="text-muted-foreground hover:text-red-400 p-1">
+                          <button onClick={(e) => { e.stopPropagation(); deleteRepo(r.id, r.name); }} className="text-muted-foreground hover:text-red-400 p-1">
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
@@ -1093,7 +1097,7 @@ export default function ContentLifecyclePage() {
                       <Camera className="h-4 w-4 text-violet-400" />
                       <span className="font-medium">{s.name}</span>
                     </div>
-                    <button onClick={() => deleteSnapshot(s.id)} className="text-muted-foreground/70 hover:text-red-400 p-1">
+                    <button onClick={() => deleteSnapshot(s.id, s.name)} className="text-muted-foreground/70 hover:text-red-400 p-1">
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -1355,7 +1359,7 @@ export default function ContentLifecyclePage() {
                         >
                           <Plus className="h-4 w-4" />
                         </button>
-                        <button onClick={() => deletePolicy(policy.id)} className="text-muted-foreground hover:text-red-400 p-1">
+                        <button onClick={() => deletePolicy(policy.id, policy.name)} className="text-muted-foreground hover:text-red-400 p-1">
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>

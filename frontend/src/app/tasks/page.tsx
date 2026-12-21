@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { FactGroup, StateText } from "@/components/ui/facts";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
 import { useTabParam } from "@/hooks/useTabParam";
 import { JOB_FAILURES_PATH, withinTaskWindow } from "@/lib/tasks";
@@ -218,6 +219,7 @@ async function fetchTasks(t: T, showResolved: boolean, canPush = false): Promise
 
 export default function TasksPage() {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const router = useRouter();
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [state, setState] = useState<FleetState | null>(null);
@@ -252,7 +254,11 @@ export default function TasksPage() {
   // Approve or reject a waiting agent here (same routes as the Nodes page), then reload the list
   const decide = async (pending: NonNullable<TaskItem["pending"]>, approve: boolean) => {
     const who = pending.ipAddress ? `${pending.hostname} (${pending.ipAddress})` : pending.hostname;
-    if (!confirm(t(approve ? "tasksPage.approveConfirm" : "tasksPage.rejectConfirm", { agent: who }))) return;
+    if (!(await confirm(approve
+      ? { title: t("tasksPage.approveConfirm", { agent: who }), body: t("tasksPage.approveConfirmBody"),
+        confirmLabel: t("tasksPage.approve"), testId: "pending-approve-confirm" }
+      : { title: t("tasksPage.rejectConfirm", { agent: who }), body: t("tasksPage.rejectConfirmBody"),
+        confirmLabel: t("tasksPage.reject"), tone: "danger", testId: "pending-reject-confirm" }))) return;
     setActing(pending.id);
     try {
       if (approve) await apiClient.post(`/pending-nodes/${pending.id}/approve`, {});
@@ -278,6 +284,7 @@ export default function TasksPage() {
 
   return (
     <div className="min-h-screen bg-background p-6">
+      {dialog}
       <div className="max-w-7xl space-y-8">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">

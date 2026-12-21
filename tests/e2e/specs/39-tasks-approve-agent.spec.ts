@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, getAuthHeaders, answerConfirm, noNativeDialogs } from './helpers';
 
 // An agent waiting for approval can be approved or rejected right in its Tasks row (after a
 // confirmation that names it); "Open" leads to the Nodes page, where the pending section is.
@@ -25,21 +25,19 @@ test('Tasks page: approve and reject waiting agents in the row', async ({ page, 
   await expect(row(toApprove)).toHaveCount(1);
   await expect(row(toApprove).getByRole('link', { name: 'Agent approval' })).toHaveAttribute('href', '/nodes');
 
-  // the confirmation names the agent; dismissing it changes nothing
-  let message = '';
-  page.once('dialog', (d) => { message = d.message(); d.dismiss(); });
+  // the app's confirmation (no native popup) names the agent; cancelling it changes nothing
+  noNativeDialogs(page);
   await row(toReject).getByRole('button', { name: 'Reject' }).click();
-  await expect.poll(() => message).toContain(toReject);
+  await answerConfirm(page, 'pending-reject-confirm', false, `Reject the agent ${toReject}`);
   await expect(row(toReject)).toHaveCount(1);
 
-  page.once('dialog', (d) => d.accept());
   await row(toReject).getByRole('button', { name: 'Reject' }).click();
+  await answerConfirm(page, 'pending-reject-confirm', true, `Reject the agent ${toReject}`);
   await expect(row(toReject)).toHaveCount(0);
 
-  page.once('dialog', (d) => { message = d.message(); d.accept(); });
   await row(toApprove).getByRole('button', { name: 'Approve' }).click();
+  await answerConfirm(page, 'pending-approve-confirm', true, `Approve the agent ${toApprove}`);
   await expect(row(toApprove)).toHaveCount(0);
-  expect(message).toContain(toApprove);
 
   // both left the pending list: one approved, one rejected
   const headers = await getAuthHeaders();

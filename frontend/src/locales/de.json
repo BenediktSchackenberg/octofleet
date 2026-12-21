@@ -33,7 +33,8 @@
     "info": "Info",
     "copy": "Kopieren",
     "copied": "Kopiert",
-    "copyFailed": "Kopieren fehlgeschlagen - Text markieren und Strg+C drücken"
+    "copyFailed": "Kopieren fehlgeschlagen - Text markieren und Strg+C drücken",
+    "remove": "Entfernen"
   },
   "account": {
     "changePassword": "Passwort ändern",
@@ -699,7 +700,6 @@
     "registered": "Registriert {time}",
     "approve": "Genehmigen",
     "reject": "Ablehnen",
-    "rejectConfirm": "Node wirklich ablehnen?",
     "listView": "Listenansicht",
     "gridView": "Kachelansicht",
     "onlyProblems": "Nur Probleme ({count})",
@@ -905,7 +905,7 @@
     "title": "Benutzer",
     "createUser": "Benutzer erstellen",
     "editUser": "Benutzer bearbeiten",
-    "deleteUser": "Benutzer löschen",
+    "deleteUser": "{name} löschen",
     "username": "Benutzername",
     "displayName": "Anzeigename",
     "email": "E-Mail",
@@ -913,7 +913,7 @@
     "assignRole": "Rolle zuweisen",
     "removeRole": "Rolle entfernen",
     "noUsers": "Keine Benutzer gefunden",
-    "deleteConfirm": "Benutzer wirklich löschen?",
+    "deleteConfirm": "Den Benutzer {name} löschen?",
     "pageTitle": "Zugriffsverwaltung",
     "pageSubtitle": "Benutzer, Rollen & Berechtigungen, Audit-Log",
     "userCreated": "Benutzer erstellt",
@@ -945,7 +945,7 @@
       "roleCreated": "Rolle erstellt",
       "roleUpdated": "Rolle aktualisiert",
       "roleDeleted": "Rolle gelöscht",
-      "deleteConfirm": "Diese Rolle löschen?",
+      "deleteConfirm": "Die Rolle {name} löschen?",
       "deleteRole": "Rolle löschen",
       "countOne": "{count} Rolle",
       "count": "{count} Rollen",
@@ -972,7 +972,7 @@
     "subtitle": "API-Zugriffstoken verwalten",
     "createFailed": "Der API-Schlüssel konnte nicht erstellt werden.",
     "createFailedConsole": "Der API-Schlüssel konnte nicht erstellt werden. Details stehen in der Browser-Konsole.",
-    "revokeConfirm": "Diesen API-Schlüssel widerrufen?",
+    "revokeConfirm": "Den API-Schlüssel {name} widerrufen?",
     "saveNowTitle": "Speichere deinen API-Schlüssel jetzt!",
     "saveNowHint": "Dieser Schlüssel wird nur einmal angezeigt. Kopiere ihn jetzt und bewahre ihn sicher auf.",
     "savedConfirm": "Ich habe den Schlüssel gespeichert",
@@ -1090,12 +1090,13 @@
       "verify": "Prüfen (50 zufällige)",
       "fullScan": "Vollständiger Scan ohne Cache",
       "clear": "Cache leeren",
-      "confirmClear": "OSV-Cache leeren? Der nächste Scan lädt alle Meldungen neu herunter.",
+      "confirmClear": "OSV-Cache leeren?",
       "cleared": "{count} Meldungen aus dem Cache gelöscht",
       "verified": "{checked} geprüft, {changed} korrigiert",
       "verifyResult": "Letzte Prüfung: {checked} geprüft, {same} unverändert, {changed} korrigiert, {failed} nicht erreichbar",
       "error": "Die Cache-Aktion ist fehlgeschlagen",
-      "lastRebuilt": "Zuletzt neu aufgebaut"
+      "lastRebuilt": "Zuletzt neu aufgebaut",
+      "confirmClearBody": "Der nächste Scan lädt alle Meldungen neu herunter."
     },
     "osvColumn": "OSV-Meldungen",
     "osvCounts": "{downloaded} geladen · {cached} aus dem Cache",
@@ -2809,17 +2810,18 @@
     },
     "detail": {
       "cancel": "Job abbrechen",
-      "confirmCancel": "Diesen Job abbrechen? Läufe, die der Agent noch nicht abgeholt hat, werden abgebrochen. Läufe, die er schon hat - wartend beim Agenten oder laufend -, werden als abgebrochen markiert, der Server kann sie aber nicht stoppen: Der Agent kann sie noch ausführen, sein Ergebnis ersetzt dann den Abbruch.",
+      "confirmCancel": "Den Job {name} abbrechen?",
       "cancelled": "Job abgebrochen: {count} Läufe",
       "cancelledOne": "Job abgebrochen: 1 Lauf",
       "cancelledAtAgent": "Job abgebrochen: {count} Läufe, davon {agent} schon beim Agenten",
       "cancelledAtAgentOne": "Job abgebrochen: 1 Lauf, schon beim Agenten",
       "cancelledAtAgentHint": "Der Agent kann noch ausführen, was er schon hat; sein Ergebnis ersetzt dann den Abbruch.",
       "delete": "Löschen",
-      "confirmDelete": "Diesen Job endgültig löschen?",
+      "confirmDelete": "Den Job {name} endgültig löschen?",
       "retry": "Wiederholen",
       "retryFailed": "Wiederholen fehlgeschlagen.",
-      "exitCode": "Exit-Code"
+      "exitCode": "Exit-Code",
+      "confirmCancelBody": "Läufe, die der Agent noch nicht abgeholt hat, werden abgebrochen. Läufe, die er schon hat - wartend beim Agenten oder laufend -, werden als abgebrochen markiert, der Server kann sie aber nicht stoppen: Der Agent kann sie noch ausführen, sein Ergebnis ersetzt dann den Abbruch."
     },
     "forNodeTitle": "Jobs auf",
     "forNodeHint": "Status und Ergebnis beziehen sich auf den Lauf jedes Jobs auf diesem Node.",
@@ -2898,8 +2900,8 @@
     "window": "Fehlgeschlagene Jobs, Behebungen und Alarm-Zustellungen der letzten 7 Tage. Ein fehlgeschlagener Job ist ein Eintrag pro Node und Job-Typ und verschwindet, sobald ein späterer Lauf auf diesem Node erfolgreich ist.",
     "approve": "Genehmigen",
     "reject": "Ablehnen",
-    "approveConfirm": "Agent {agent} genehmigen? Er wird ein verwalteter Node und erhält den Agent-Schlüssel.",
-    "rejectConfirm": "Agent {agent} ablehnen? Er wird nicht aufgenommen; er kann sich später erneut registrieren.",
+    "approveConfirm": "Agent {agent} genehmigen?",
+    "rejectConfirm": "Agent {agent} ablehnen?",
     "agentVersion": "Agent {version}",
     "status": {
       "waitingApproval": "Wartet auf Freigabe",
@@ -2963,7 +2965,9 @@
       "findingsOpen": "{count} offen",
       "offlineNodes": "{count} seit über einer Stunde ohne Kontakt",
       "scanned": "Zustände, keine Aufgaben: Sie verschwinden, wenn die Nodes behoben sind. Schwachstellen aus dem Scan vom {time}."
-    }
+    },
+    "approveConfirmBody": "Er wird ein verwalteter Node und erhält den Agent-Schlüssel.",
+    "rejectConfirmBody": "Er wird nicht aufgenommen; er kann sich später erneut registrieren."
   },
   "jobDetail": {
     "showRaw": "Rohdaten anzeigen",
@@ -3158,7 +3162,7 @@
   "retentionPage": {
     "activate": "Aufbewahrung aktivieren",
     "activationRequired": "Upgrade-Schutz: Bestehende Datenbankregeln bleiben unverändert. Prüfe diese Einstellungen und aktiviere sie ausdrücklich.",
-    "activateConfirm": "Aufbewahrung für {name} ({days} Tage) aktivieren? Dies ersetzt bestehende Datenbankregeln. Ältere Daten können beim nächsten Lauf unwiderruflich gelöscht werden.",
+    "activateConfirm": "Aufbewahrung für {name} ({days} Tage) aktivieren?",
     "title": "Aufbewahrung & Datenlebenszyklus",
     "subtitle": "Wie lange Zeitreihendaten aufbewahrt und wann sie komprimiert werden",
     "keepHelp": "ältere Daten werden täglich gelöscht, jeweils ein ganzer Tag (Chunk)",
@@ -3169,8 +3173,8 @@
     "legalHoldOff": "Legal Hold aus",
     "saving": "Speichern...",
     "saved": "{name}: Einstellungen übernommen",
-    "releaseHoldConfirm": "Legal Hold für {name} aufheben? Daten älter als {days} Tage werden beim nächsten täglichen Lauf gelöscht.",
-    "shortenConfirm": "{name} nur noch {days} Tage aufbewahren? Ältere Daten werden beim nächsten täglichen Lauf gelöscht und lassen sich nicht wiederherstellen.",
+    "releaseHoldConfirm": "Legal Hold für {name} aufheben?",
+    "shortenConfirm": "{name} nur noch {days} Tage aufbewahren?",
     "notApplied": "Nicht angewendet: {table} ist keine TimescaleDB-Hypertable.",
     "holdActive": "Legal Hold: Es werden keine Daten gelöscht.",
     "jobLine": "{type} (Job {id}): nächster Lauf {next}, {last}",
@@ -3242,7 +3246,11 @@
         "title": "Subnetz-Probe-Läufe",
         "description": "Fertige, fehlgeschlagene, abgebrochene oder gestoppte Subnetz-Probes mit ihren Zahlen - Discovery-Einstellungen"
       }
-    }
+    },
+    "activateConfirmBody": "Dies ersetzt bestehende Datenbankregeln. Ältere Daten können beim nächsten Lauf unwiderruflich gelöscht werden.",
+    "shortenConfirmBody": "Ältere Daten werden beim nächsten täglichen Lauf gelöscht und lassen sich nicht wiederherstellen.",
+    "releaseHoldConfirmBody": "Daten älter als {days} Tage werden beim nächsten täglichen Lauf gelöscht.",
+    "releaseHold": "Legal Hold aufheben"
   },
   "monitoringProfiles": {
     "networkConnections": "Netzwerkverbindungen (Auf-/Abbau)",
@@ -3266,8 +3274,8 @@
     "description": "Welche Sensoren auf welchen Nodes laufen und wie oft sie melden.",
     "newProfile": "Neues Profil",
     "editProfile": "Profil bearbeiten",
-    "confirmDelete": "Dieses Profil löschen?",
-    "confirmUnassign": "Diese Zuweisung entfernen?",
+    "confirmDelete": "Das Überwachungsprofil {name} löschen?",
+    "confirmUnassign": "Das Profil {profile} von {target} entfernen?",
     "tabs": {
       "profiles": "Profile",
       "assignments": "Zuweisungen"
@@ -3837,7 +3845,7 @@
       "renameFollows": "Die Regeln von {count} dynamischen Gruppen folgen dem neuen Namen.",
       "usage": "{nodes} Nodes, {groups} dynamische Gruppen, {jobs} Jobs",
       "confirmDelete": "Tag {name} löschen?",
-      "confirmDeleteUsed": "Tag {name} löschen? Es wird verwendet von {usage}. Die Nodes verlieren das Tag, und dynamische Gruppen, die es prüfen, verlieren diese Mitglieder bei ihrer nächsten Auswertung.",
+      "confirmDeleteUsed": "Es wird verwendet von {usage}. Die Nodes verlieren das Tag, und dynamische Gruppen, die es prüfen, verlieren diese Mitglieder bei ihrer nächsten Auswertung.",
       "search": "Tags durchsuchen",
       "noMatch": "Kein Tag passt zur Suche."
     },
@@ -3948,7 +3956,6 @@
     "submitOne": "{count} Gerät hinzufügen",
     "failed": "Fehler: {error}",
     "unknownError": "Unbekannter Fehler",
-    "networkError": "Netzwerkfehler: {error}",
     "selected": "ausgewählt"
   },
   "deploymentsPage": {
@@ -4009,7 +4016,7 @@
     }
   },
   "deploymentDetail": {
-    "deleteConfirm": "Deployment wirklich löschen?",
+    "deleteConfirm": "Das Deployment {name} löschen?",
     "notFound": "Deployment nicht gefunden",
     "pause": "Pausieren",
     "resume": "Fortsetzen",
@@ -4049,7 +4056,7 @@
     "description": "Profile erstellen und Gruppen zuweisen",
     "fillAllFields": "Bitte alle Felder ausfüllen.",
     "jobsCreated": "{count} Jobs erstellt.",
-    "deleteConfirm": "Zuweisung wirklich löschen?",
+    "deleteConfirm": "Die Zuweisung von {config} an {group} löschen?",
     "tabAssignments": "Zuweisungen",
     "tabProfiles": "Profile",
     "newAssignment": "Neue Zuweisung",
@@ -4146,8 +4153,8 @@
   },
   "alertsPage": {
     "title": "Alarme",
-    "deleteChannelConfirm": "Diesen Kanal löschen?",
-    "deleteRuleConfirm": "Diese Regel löschen?",
+    "deleteChannelConfirm": "Den Kanal {name} löschen?",
+    "deleteRuleConfirm": "Die Alarmregel {name} löschen?",
     "testSent": "Testnachricht gesendet.",
     "testFailed": "Die Testnachricht konnte nicht gesendet werden.",
     "channels": "Kanäle",
@@ -5375,8 +5382,8 @@
     "title": "Software-Nutzung und Lizenzen",
     "description": "Was installiert ist und genutzt wird, welche Lizenzen vorhanden sind und wo sich sparen lässt.",
     "loadError": "Die Übersicht konnte nicht geladen werden.",
-    "confirmDeleteCatalog": "Diesen Katalogeintrag mit seinen Lizenzen und Regeln löschen?",
-    "confirmDeleteLicense": "Diese Lizenz löschen?",
+    "confirmDeleteCatalog": "Den Katalogeintrag {name} mit seinen Lizenzen und Regeln löschen?",
+    "confirmDeleteLicense": "Die Lizenz für {name} löschen?",
     "discovered": "{count} neue Anwendungen in den Katalog übernommen.",
     "tabs": {
       "dashboard": "Übersicht",
@@ -5994,10 +6001,10 @@
     "title": "Inhalts-Lebenszyklus",
     "never": "nie",
     "repoGeneric": "Allgemein",
-    "confirmDeleteRepo": "Dieses Repository mit seinem ganzen Inhalt löschen?",
-    "confirmDeleteSnapshot": "Diesen Snapshot löschen?",
-    "confirmRollback": "Auf den vorherigen Snapshot zurückrollen?",
-    "confirmDeletePolicy": "Diese Richtlinie löschen?",
+    "confirmDeleteRepo": "Das Repository {name} mit seinem ganzen Inhalt löschen?",
+    "confirmDeleteSnapshot": "Den Snapshot {name} löschen?",
+    "confirmRollback": "{name} auf den vorherigen Snapshot zurückrollen?",
+    "confirmDeletePolicy": "Die Richtlinie {name} löschen?",
     "tabs": {
       "pipeline": "Umgebungen",
       "repositories": "Repositories",
@@ -6076,10 +6083,10 @@
     "createConfig": "Konfiguration erstellen",
     "createAssignment": "Zuweisung erstellen",
     "loadError": "Die SQL-Server-Daten konnten nicht geladen werden.",
-    "confirmDeleteConfig": "Diese SQL-Server-Konfiguration löschen?",
+    "confirmDeleteConfig": "Die SQL-Server-Konfiguration {name} löschen?",
     "deleteError": "Konnte nicht gelöscht werden.",
     "assignError": "Die Zuweisung konnte nicht erstellt werden.",
-    "confirmDeleteAssignment": "Diese Zuweisung löschen?",
+    "confirmDeleteAssignment": "Die Zuweisung von {config} an {group} löschen?",
     "reconciled": "Erneut geprüft: {count} Jobs erstellt.",
     "reconcileError": "Die Prüfung konnte nicht starten.",
     "newConfig": "Neue Konfiguration",
@@ -6168,7 +6175,7 @@
       "approveFailed": "Konnte nicht freigegeben werden.",
       "blockFailed": "Konnte nicht gesperrt werden.",
       "addFailed": "Das Update konnte nicht hinzugefügt werden.",
-      "confirmPatchAll": "Update-Jobs für alle veralteten Instanzen erstellen?",
+      "confirmPatchAll": "Update-Jobs für alle {count} veralteten Instanzen erstellen?",
       "patchJobs": "{count} Update-Jobs erstellt.",
       "patchFailed": "Die Update-Jobs konnten nicht erstellt werden.",
       "catalog": "Kumulative Updates",
@@ -6181,7 +6188,8 @@
       "ringPilot": "Pilot",
       "ringAll": "Alle",
       "block": "Sperren",
-      "outdatedInstances": "Veraltete Instanzen"
+      "outdatedInstances": "Veraltete Instanzen",
+      "blockTitle": "SQL Server {version} CU{cu} sperren?"
     }
   },
   "maintenancePage": {
@@ -6307,9 +6315,9 @@
     "setupFailed": "Einrichtung fehlgeschlagen: {error}",
     "nfsRequired": "Serverpfad und Mount-Ziel sind Pflichtfelder",
     "mountFailed": "Einhängen fehlgeschlagen: {error}",
-    "unmountConfirm": "{target} aushängen?",
+    "unmountConfirm": "Die NFS-Freigabe {target} aushängen?",
     "unmountFailed": "Aushängen fehlgeschlagen: {error}",
-    "deleteConfirm": "Image \"{name}\" löschen?",
+    "deleteConfirm": "Das Image \"{name}\" löschen?",
     "deleteFailed": "Löschen fehlgeschlagen",
     "scan": "Scannen",
     "isoHint": "ISOs sollten auf einer NFS-Freigabe liegen, die unter diesem Pfad eingehängt ist. Gefundene ISOs erscheinen unten.",
@@ -6334,7 +6342,8 @@
     "mountTarget": "Mount-Ziel",
     "addToFstab": "In {file} eintragen (bleibt nach Neustarts erhalten)",
     "mount": "Einhängen",
-    "noIsosDefault": "Keine ISO-Dateien im eingestellten ISO-Ordner gefunden"
+    "noIsosDefault": "Keine ISO-Dateien im eingestellten ISO-Ordner gefunden",
+    "unmount": "Aushängen"
   },
   "patchDeploymentDetail": {
     "notFound": "Bereitstellung nicht gefunden.",
@@ -6552,7 +6561,7 @@
     "cacheFile": "Datei zwischenspeichern",
     "uploadFailed": "Hochladen fehlgeschlagen: {error}",
     "cacheFailed": "Zwischenspeichern fehlgeschlagen: {error}",
-    "deleteConfirm": "{name} löschen?",
+    "deleteConfirm": "Die Datei {name} löschen?",
     "deleteFailed": "Die Datei konnte nicht gelöscht werden."
   },
   "timeline": {
@@ -6612,9 +6621,9 @@
     }
   },
   "serviceDetail": {
-    "confirmRemoveNode": "Diesen Node aus dem Service entfernen?",
+    "confirmRemoveNode": "{node} aus dem Service {name} entfernen?",
     "removeNodeFailed": "Der Node konnte nicht entfernt werden.",
-    "confirmDelete": "Diesen Service löschen? Das kann nicht rückgängig gemacht werden.",
+    "confirmDelete": "Den Service {name} löschen?",
     "deleteFailed": "Der Service konnte nicht gelöscht werden.",
     "noNodesToReconcile": "Diesem Service sind keine Nodes zugewiesen.",
     "reconcileStarted": "Abgleich gestartet - erstellte Jobs: {count}",
@@ -6660,7 +6669,8 @@
       "healthy": "Gesund",
       "unhealthy": "Fehlerhaft",
       "unknown": "Unbekannt"
-    }
+    },
+    "confirmDeleteBody": "Das kann nicht rückgängig gemacht werden."
   },
   "backupAmpel": {
     "title": "Backup-Ampel",
@@ -7257,7 +7267,7 @@
     "deactivate": "Ausschalten",
     "editNamed": "{name} bearbeiten",
     "deleteNamed": "{name} löschen",
-    "confirmDelete": "Die Mitigation \"{name}\" löschen? Ihre CVEs sind auf den betroffenen Nodes wieder offen.",
+    "confirmDelete": "Die Mitigation \"{name}\" löschen?",
     "fromMicrosoft": "Microsoft (Exchange Emergency Mitigation)",
     "fromAdmin": "Angelegt von {name}",
     "source": "Quelle",
@@ -7289,7 +7299,8 @@
     "actionValue": "Aktionswert",
     "conditions": "Bedingungen",
     "conditionsHint": "Eine pro Zeile: Eingabe und Muster, \"!\" vor der Eingabe für eine negierte Bedingung. Die Vorbedingung der Regel zählt mit.",
-    "note": "Notiz"
+    "note": "Notiz",
+    "confirmDeleteBody": "Ihre CVEs sind auf den betroffenen Nodes wieder offen."
   },
   "autoFixSkip": {
     "noNewer": "winget bietet nichts Neueres als {version}",
@@ -8183,7 +8194,8 @@
       "noOpenJobs": "Keine Installation damit ist offen. Abgeschlossene Installationen behalten ihren Verlauf.",
       "openJobsOne": "Es bricht seine 1 offene Installation ab (eingereiht, wartend oder laufend); ihr Anmeldetoken wird widerrufen.",
       "openJobs": "Es bricht seine {n} offenen Installationen ab (eingereiht, wartend oder laufend); ihre Anmeldetokens werden widerrufen."
-    }
+    },
+    "trustHostKeyTitle": "Den SSH-Hostschlüssel von {host} freigeben?"
   },
   "discovered": {
     "title": "Entdeckt",

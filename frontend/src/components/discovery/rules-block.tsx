@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { StateText } from "@/components/ui/facts";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -149,6 +150,7 @@ export function RuleGroups({ rules, canEdit, search, onOpen, onChanged }: {
   rules: Rule[]; canEdit: boolean; search: string; onOpen: (rule: Rule) => void; onChanged: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const groups = useMemo(() => {
     const out = new Map<string, Rule[]>();
@@ -159,12 +161,14 @@ export function RuleGroups({ rules, canEdit, search, onOpen, onChanged }: {
     if (await apiClient.patch(`/discovery/rules/${rule.id}`, { enabled: !rule.enabled })) await onChanged();
   };
   const remove = async (rule: Rule) => {
-    if (!confirm(d("rules.confirmDelete", { name: rule.name || rule.pattern }))) return;
+    if (!(await confirm({ title: d("rules.confirmDelete", { name: rule.name || rule.pattern }), confirmLabel: t("common.delete"),
+      tone: "danger", testId: "discovery-rule-delete-confirm" }))) return;
     if (await apiClient.delete(`/discovery/rules/${rule.id}`)) await onChanged();
   };
   if (!rules.length) return <p className="text-sm text-muted-foreground" data-testid="discovery-rules-empty">{d("rules.none")}</p>;
   return (
     <div className="space-y-3">
+      {dialog}
       {groups.map(([type, list]) => (
         // a new search or filter unfolds the groups again (key), a group folded by hand stays folded until then
         <details key={`${type}:${search}`} open={Boolean(search) || list.some((r) => r.origin === "admin")} className="rounded-md border"
