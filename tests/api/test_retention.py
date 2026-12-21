@@ -27,7 +27,7 @@ def _job_types(item):
 def test_defaults_are_applied_at_startup():
     items = _items(_headers())
     assert set(items) == {"security_events", "file_events", "performance_metrics", "hardware_changes", "windows_event_log",
-                          "discovered_devices", "pxe_systems", "agent_installations", "discovery_probe_runs"}
+                          "discovered_devices", "pxe_systems", "agent_installations", "discovery_probe_runs", "cluster_runs"}
     events = items["security_events"]
     assert events["table"] == "events_normalized"
     assert events["applied"] is True
@@ -40,6 +40,10 @@ def test_defaults_are_applied_at_startup():
     assert (eventlog["kind"], eventlog["table"], eventlog["keep_days"]) == ("rows", "eventlog_entries", 90)
     assert eventlog["management_enabled"] is True and eventlog["applied"] is True
     assert eventlog["compress_after_days"] is None and eventlog["jobs"] == []
+    # cluster runs with their timeline: a plain table too, runs that ended leave after 90 days
+    runs = items["cluster_runs"]
+    assert (runs["kind"], runs["table"], runs["keep_days"], runs["compress_after_days"]) == ("rows", "cluster_runs", 90, None)
+    assert runs["management_enabled"] is True and runs["jobs"] == []
     # discovery: plain tables too, with their time index ready
     for category, table, keep in (("discovered_devices", "discovery_hosts", 180), ("pxe_systems", "discovered_systems", 180),
                                   ("agent_installations", "client_push_jobs", 365), ("discovery_probe_runs", "discovery_probe_jobs", 365)):

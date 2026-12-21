@@ -1,0 +1,166 @@
+/** Cluster-aware runs (GET /api/v1/clusters/{id}/run-plan, /runs, /api/v1/cluster-runs/{id}[/timeline|/text|/diagnostics]).
+ *  C7-1: an item's `t` holds its texts as codes (lib/run-text.ts renders them in the reader's language). */
+import type { RunTexts } from "@/lib/run-text";
+
+export type RunMode = "pretend" | "confirm" | "auto";
+export type RunState = "running" | "waiting" | "stopping" | "finished" | "stopped" | "failed";
+
+/** One node in the planned order, with why it is there */
+export interface PlannedNode {
+  position: number;
+  name: string;
+  nodeId?: string | null;
+  reason: string;
+  t?: RunTexts;
+  owned?: string[];
+  preferredOf?: string[];
+  tier?: number;
+  state?: number | null;
+  stateName?: string | null;
+  /** the node's roles by kind (VM, File Server, ...) */
+  kinds?: { label: string; count: number; t?: RunTexts }[];
+  /** set by an admin's fixed order for the cluster */
+  fixed?: boolean;
+  /** what a run does with the node: install, restart only, not touched (nothing to install, no restart pending), unknown */
+  touch?: "install" | "restart_only" | "untouched" | "unknown";
+  /** whether the run may restart the node: false only when known not to (not touched, values fresh) */
+  restarts?: boolean;
+  updates?: string[] | null;
+  restartPending?: boolean | null;
+  build?: string | null;
+}
+
+/** Why a run may not start: code (texts in the locales: clusterRuns.refusal.<code>), message (English, from the server) */
+export interface Refusal { code: string; message: string; node?: string; runId?: string; t?: RunTexts; [key: string]: unknown }
+
+/** A cluster that runs on this one (guest: its nodes are VMs here) or this one on it (host) */
+export interface RelatedCluster {
+  relation: "guest" | "host"; clusterId: string; name: string | null; nodes: string[] | null; note?: string;
+  /** a guest cluster's nodes that move live during the run (their host is drained) and those that do not (C6-2);
+   *  both missing: a run stored before round 6 (every node moves) */
+  moving?: string[]; staying?: string[]; hosts?: Record<string, string | null>;
+  activeRun?: { id: string; mode: RunMode; state: RunState } | null;
+}
+
+/** Whether a node's running VMs fit on the others when it is drained (true fits, false does not, null unknown) */
+export interface NodeCapacity {
+  node: string; ok: boolean | null; value: string; t?: RunTexts;
+  /** where each running VM role would go (the click on the capacity) */
+  moves?: { vm: string; mb: number; to: string | null; estimated?: boolean }[];
+  /** the free memory each other node keeps after taking them */
+  keeps?: { node: string; freeMb: number }[];
+  /** running VMs that are no cluster role: not moved, down with the restart */
+  down?: { vm: string; stopAction: string; mb: number | null }[];
+}
+
+/** A kind of role and how it moves when its node is drained */
+export interface RoleType {
+  key: string; label: string; move: string; how: string; checks: string; needsOk: boolean; count: number; roles: string[];
+  t?: RunTexts;
+}
+
+/** A running VM that is no cluster role: the restart stops it (its stop action). `affected` false: its node is known not
+ *  to restart (nothing to install, no restart pending) - no OK is needed; missing (an older server): affected */
+export interface LocalVm {
+  node: string; vm: string; stopAction: number | null; stopActionName: string; mb: number | null;
+  affected?: boolean; note?: string | null;
+}
+
+/** The admin's OK given at the start: "node/vm" (short node name, lower case) and role names (lower case) */
+export interface RunAccept { vms: string[]; roles: string[] }
+
+/** Q2: a role that needs the admin's OK and what this run can do to it: drained - its node may be drained (it moves off
+ *  and back); rebalance - its node is not touched, the last step would move it to `first`; stays - no step moves it */
+export interface RoleOk {
+  role: string; kind: string; how: string; owner: string; fate: "drained" | "rebalance" | "stays"; first: string | null; accept: string;
+  t?: RunTexts;
+}
+
+export interface RunPlan {
+  clusterId: string; cluster: string | null; s2d: boolean | null; mode: RunMode;
+  order: PlannedNode[]; refusals: Refusal[]; canStart: boolean;
+  activeRun: { id: string; mode: RunMode; state: RunState; startedAt: string; startedBy: string } | null;
+  inventoryAt: string | null;
+  settings: { nodeMinutes: number; maintenanceWaitSeconds: number; healthWaitMinutes: number };
+  related: RelatedCluster[]; capacity: NodeCapacity[];
+  hyperV?: boolean; hyperVState?: "yes" | "no" | "unknown"; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; fixedOrder?: string[] | null;
+  /** missing: a server before round 7 (the roles are listed by kind) */
+  roleOks?: RoleOk[];
+  nothingToDo?: boolean;
+}
+
+/** The key the server expects for a VM's OK: short node name / VM name, lower case */
+export function acceptKey(node: string, vm: string): string {
+  return `${node.split(".")[0].toLowerCase()}/${vm.trim().toLowerCase()}`;
+}
+
+export interface RunCheck { id: string; label: string; reads: string; value: string; expected: string; ok: boolean | null; t?: RunTexts }
+
+export interface RunStep {
+  step: string; attempt?: number; at?: string;
+  action?: string; command?: string | null; checks?: RunCheck[]; decision?: string; reason?: string; details?: string[] | null;
+  /** the node is not touched (nothing to install, no restart pending): the step is skipped */
+  untouched?: boolean | null;
+  t?: RunTexts;
+  /** C6-3: what the skipped step would move were the node touched (drain moves, failback) - shown collapsed */
+  ifTouched?: { details?: string[] | null; checks?: RunCheck[] | null; t?: RunTexts } | null;
+}
+
+export interface NodeReport {
+  at: string; result: string; message: string; durationMs: number | null; t?: RunTexts;
+  detail: { readAt?: string; readMs?: number; planMs?: number; cpuMs?: number; partMs?: Record<string, number>;
+            /** the agent's CPU time as shown ("<16 ms" below one Windows clock tick); untouched: not touched at all */
+            cpuText?: string; untouched?: boolean | null;
+            /** C5-4: the read's own queries' CPU (cpuText counts the whole agent process) and each query's cost */
+            queryCpuMs?: number | null; queryCpuText?: string | null;
+            queries?: { query: string; rows: number | null; ms: number | null; cpuMs: number | null; error: string | null }[] | null;
+            agentVersion?: string | null; stopStep?: string | null; stopReason?: string | null; t?: RunTexts };
+}
+
+export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[] }
+
+export interface ClusterRunSummary {
+  id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;
+  reason: string | null; startedBy: string; startedAt: string; finishedAt: string | null; position: number | null;
+  stopRequestedAt: string | null; stopRequestedBy: string | null; nodes?: number;
+  /** the reason's code (null: English only) */
+  t?: RunTexts;
+}
+
+export interface ClusterRun extends ClusterRunSummary {
+  s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
+  stepDeadline: string | null; stopReason: string | null;
+  wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts }[];
+  settings: Record<string, number> & { related?: RelatedCluster[]; accept?: RunAccept };
+}
+
+export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
+
+export interface TimelineEvent {
+  id: number; at: string; nodeId: string | null; node: string | null; position: number | null; step: string | null;
+  attempt: number; kind: string; result: string | null; message: string | null; durationMs: number | null; by: string | null;
+  t?: RunTexts;
+}
+
+/** ok / failed / unknown as a tone: unknown is never fine */
+export function fitTone(ok: boolean | null | undefined): "good" | "bad" | "warn" {
+  return ok === true ? "good" : ok === false ? "bad" : "warn";
+}
+
+export const ACTIVE: RunState[] = ["running", "waiting", "stopping"];
+
+export function isActive(state: RunState | string | null | undefined): boolean {
+  return ACTIVE.includes(state as RunState);
+}
+
+/** The colour of a run's end or a step's decision: green fine, amber would stop / stopped, red failed */
+export function outcomeTone(value: string | null | undefined): "good" | "bad" | "warn" | undefined {
+  if (!value) return undefined;
+  if (["would_complete", "would_do", "completed", "ok", "finished", "nothing_to_do"].includes(value)) return "good";
+  if (["failed", "timeout"].includes(value)) return "bad";
+  if (["would_stop", "stopped", "stopping"].includes(value)) return "warn";
+  return undefined;
+}
+
+export const STEP_KEYS = ["precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume",
+  "wait_healthy", "update_check", "failback", "rebalance"] as const;

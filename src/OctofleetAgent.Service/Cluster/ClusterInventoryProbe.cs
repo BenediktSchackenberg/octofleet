@@ -7,7 +7,7 @@ namespace OctofleetAgent.Service.Cluster;
 /// <summary>
 /// Reads the failover cluster's inventory (ClusterInventory) - read-only: WMI queries only (SELECT on root/MSCluster and
 /// root/Microsoft/Windows/Storage, plus the storage classes' definitions for their status names), one registry value; no
-/// PowerShell process, no method call. Runs only on a cluster member, with the system inventory (no timer of its own).
+/// PowerShell process, no method call. (ReadLocal, a run's own read of this node, adds one read-only PowerShell: Q5.) Runs only on a cluster member, with the system inventory (no timer of its own).
 ///
 /// Every query has its own time limit (<see cref="QueryTimeout"/>): a query that fails or does not answer in time makes its
 /// part unknown with the reason; the others are still read. The storage queries run only when S2D is enabled.
@@ -18,6 +18,9 @@ public static class ClusterInventoryProbe
 
     /// <summary>Per query; WMI's own timeout is the same, the outer wait catches a provider that never answers</summary>
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>Q5: the PowerShell that reads the language mode and the AppLocker policy (the node's own values, a run's read)</summary>
+    public static readonly TimeSpan PolicyReadTimeout = TimeSpan.FromSeconds(30);
     /// <summary>For all queries together: the system inventory it goes with has a 3 minute limit (InventoryCollector), so
     /// the queries after this are not made and their parts are unknown ("not read: time budget used up")</summary>
     public static readonly TimeSpan Budget = TimeSpan.FromSeconds(90);
@@ -36,7 +39,7 @@ public static class ClusterInventoryProbe
         var cpu = Process.GetCurrentProcess().TotalProcessorTime;
         WmiRows Query(ManagementScope scope, string query, params string[] properties) =>
             watch.Elapsed >= Budget
-                ? WmiRows.Failed($"not read: the cluster inventory's time budget ({Budget.TotalSeconds:0} s) was used up")
+                ? WmiRows.Failed($"not read: the cluster inventory's time budget ({CpuTime.Seconds(Budget)}) was used up after {CpuTime.Seconds(watch.Elapsed)}")
                 : QueryOnce(scope, query, Min(QueryTimeout, Budget - watch.Elapsed), properties);
         var cluster = new ManagementScope(@"\\.\root\MSCluster", new ConnectionOptions
         {
@@ -60,6 +63,8 @@ public static class ClusterInventoryProbe
             Resources = Query(cluster, "SELECT * FROM MSCluster_Resource", "Name", "Type", "State", "OwnerNode", "IsClusterSharedVolume",
                 "PrivateProperties"),
             GroupResources = Query(cluster, "SELECT * FROM MSCluster_ResourceGroupToResource", "GroupComponent", "PartComponent"),
+            // the nodes each resource may run on: a role goes back to a node only when all its resources may run there
+            PossibleOwners = Query(cluster, "SELECT * FROM MSCluster_ResourceToPossibleOwner", "GroupComponent", "PartComponent"),
             Csvs = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolume", "__RELPATH", "Name", "VolumeName", "FaultState", "BackupState"),
             // the CSV's resource (its owner node and state): the CSV's Name is its path, not the resource's name
             CsvResources = Query(cluster, "SELECT * FROM MSCluster_ClusterSharedVolumeToResource", Refs),
@@ -123,10 +128,144 @@ public static class ClusterInventoryProbe
         var report = ClusterInventory.Build(input);
         var cpuMs = (Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds;
         var failed = report.Parts.Where(p => !p.Value.Ok).Select(p => $"{p.Key}: {p.Value.Error}").ToList();
-        Log.Information("Failover cluster inventory read in {Ms} ms (agent CPU {Cpu:0} ms): {Parts}{Failed}",
-            watch.ElapsedMilliseconds, cpuMs, string.Join(", ", report.Parts.Select(p => $"{p.Key} {p.Value.Ms} ms")),
+        Log.Information("Failover cluster inventory read in {Ms} ms (agent CPU {Cpu}): {Parts}{Failed}",
+            watch.ElapsedMilliseconds, CpuTime.Text(cpuMs), string.Join(", ", report.Parts.Select(p => $"{p.Key} {p.Value.Ms} ms")),
             failed.Count > 0 ? "; unknown: " + string.Join("; ", failed) : "");
         return report;
+    }
+
+    /// <summary>What only this node can tell (NodeLocal): its memory, its Hyper-V VMs with their memory, the PowerShell
+    /// lockdown values - WMI SELECTs, registry values and one read-only PowerShell (the language mode and AppLocker policy,
+    /// Q5), each with its time limit; never throws</summary>
+    public static NodeLocalReport? ReadLocal()
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+        var cimv2 = new ManagementScope(@"\\.\root\cimv2", new ConnectionOptions { Timeout = QueryTimeout });
+        var input = new NodeLocalInput
+        {
+            ReadAt = DateTimeOffset.UtcNow,
+            Os = QueryOnce(cimv2, "SELECT TotalVisibleMemorySize, FreePhysicalMemory FROM Win32_OperatingSystem", QueryTimeout,
+                new[] { "TotalVisibleMemorySize", "FreePhysicalMemory" }),
+        };
+        var virtualization = new ManagementScope(@"\\.\root\virtualization\v2", new ConnectionOptions { Timeout = QueryTimeout });
+        // Hyper-V installed: its management service exists (a registry key); no Hyper-V = no Msvm query (NodeLocal.WithHyperV)
+        var hyperV = NodeLocal.HyperVInstalled(() =>
+        {
+            using var vmms = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\vmms");
+            return vmms != null;
+        });
+        input = NodeLocal.WithHyperV(input, hyperV, (scope, wql, properties) =>
+            QueryOnce(scope == NodeLocal.VirtualizationScope ? virtualization : cimv2, wql, QueryTimeout, properties));
+        // SELECT *: AdministrativeAccessPoint does not exist before Windows Server 2012 R2 (a query naming it would fail)
+        var cluster = QueryOnce(new ManagementScope(@"\\.\root\MSCluster", new ConnectionOptions
+            {
+                Timeout = QueryTimeout, Authentication = AuthenticationLevel.PacketPrivacy, Impersonation = ImpersonationLevel.Impersonate,
+            }), "SELECT * FROM MSCluster_Cluster", QueryTimeout, new[] { "AdministrativeAccessPoint" });
+        if (cluster.Ok && cluster.Rows!.FirstOrDefault()?.GetValueOrDefault("AdministrativeAccessPoint") is IConvertible aap)
+        {
+            try { input = input with { AccessPoint = aap.ToInt32(System.Globalization.CultureInfo.InvariantCulture) }; }
+            catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { }
+        }
+        try
+        {
+            input = input with { Registry = ReadRegistry() };
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException
+                                   or FormatException or InvalidCastException or OverflowException)
+        {
+            input = input with { RegistryError = $"{ex.GetType().Name}: {ex.Message}" };
+        }
+        input = ReadWuaSetting(input);
+        // Q5 (round 10): documented values only - the language mode the run's PowerShell gets and AppLocker's effective
+        // policy as XML, read by one PowerShell started like the run's commands (NodeLocal.PolicyReadScript, read-only);
+        // WDAC from Win32_DeviceGuard. No __PSLockdownPolicy, no SrpV2 registry number (neither is documented).
+        var guard = QueryOnce(new ManagementScope(@"\\.\root\Microsoft\Windows\DeviceGuard", new ConnectionOptions { Timeout = QueryTimeout }),
+            "SELECT UsermodeCodeIntegrityPolicyEnforcementStatus FROM Win32_DeviceGuard", QueryTimeout,
+            new[] { "UsermodeCodeIntegrityPolicyEnforcementStatus" });
+        var guardValue = guard.Ok ? guard.Rows!.FirstOrDefault()?.GetValueOrDefault("UsermodeCodeIntegrityPolicyEnforcementStatus") : null;
+        try
+        {
+            // Device Guard not available on this edition: no WDAC enforcement to report
+            input = input with { UserModeCodeIntegrity = guardValue == null ? null : Convert.ToInt32(guardValue, System.Globalization.CultureInfo.InvariantCulture) };
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { }
+        try
+        {
+            var run = ReadOnlyCalls.PowerShellPolicy(PolicyReadTimeout);
+            var (mode, xml, error) = run == null ? (null, null, "PowerShell did not start") : NodeLocal.ParsePolicyRead(run.Stdout, run.Stderr, run.ExitCode);
+            input = input with { PolicyRead = mode != null && xml != null, LanguageMode = mode, AppLockerXml = xml, PolicyError = error };
+        }
+        catch (Exception ex) when (ex is TimeoutException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            input = input with { PolicyRead = false, PolicyError = $"{ex.GetType().Name}: {ex.Message}" };
+        }
+        return NodeLocal.Build(input);
+    }
+
+    /// <summary>Q4: Windows Update's own setting, read only (IAutomaticUpdatesSettings.NotificationLevel - a property read,
+    /// nothing is changed or saved), measured like a query (local WUA AutoUpdate.Settings)</summary>
+    private static NodeLocalInput ReadWuaSetting(NodeLocalInput input)
+    {
+        var watch = Stopwatch.StartNew();
+        var start = ThreadCpu.CurrentMs();
+        int? level = null;
+        string? error = null;
+        try
+        {
+            var type = Type.GetTypeFromProgID("Microsoft.Update.AutoUpdate");
+            if (type == null)
+                error = "Microsoft.Update.AutoUpdate not available";
+            else
+            {
+                dynamic? au = Activator.CreateInstance(type);
+                level = au == null ? null : (int)au.Settings.NotificationLevel;
+                if (au == null)
+                    error = "Microsoft.Update.AutoUpdate could not be created";
+            }
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException or UnauthorizedAccessException
+                                   or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TypeLoadException)
+        {
+            error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+        var end = ThreadCpu.CurrentMs();
+        QueryCosts.Add(new QueryCost("local WUA AutoUpdate.Settings", level == null ? 0 : 1, watch.ElapsedMilliseconds,
+            start is { } a && end is { } b ? Math.Max(0, b - a) : null, error));
+        return input with { WuaNotificationLevel = level, WuaError = error };
+    }
+
+    /// <summary>The registry values of NodeLocal: build, a pending restart, Windows Update's source and policy, Exchange
+    /// (values only - nothing is written)</summary>
+    private static NodeRegistry ReadRegistry()
+    {
+        var hklm = Registry.LocalMachine;
+        static int? Dword(RegistryKey? key, string name) => key?.GetValue(name) is int i ? i : null;
+        using var version = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        using var wuReboot = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
+        using var cbs = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
+        using var session = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager");
+        using var wu = hklm.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate");
+        using var au = hklm.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU");
+        using var ex15 = hklm.OpenSubKey(@"SOFTWARE\Microsoft\ExchangeServer\v15\Setup");
+        using var ex14 = hklm.OpenSubKey(@"SOFTWARE\Microsoft\ExchangeServer\v14\Setup");
+        return new NodeRegistry
+        {
+            CurrentBuildNumber = version?.GetValue("CurrentBuildNumber") as string,
+            Ubr = Dword(version, "UBR"),
+            WuRebootRequired = wuReboot != null,
+            CbsRebootPending = cbs != null,
+            PendingFileRename = session?.GetValue("PendingFileRenameOperations") is string[] { Length: > 0 },
+            WuServer = wu?.GetValue("WUServer") as string,
+            UseWuServer = Dword(au, "UseWUServer"),
+            NoAutoUpdate = Dword(au, "NoAutoUpdate"),
+            AuOptions = Dword(au, "AUOptions"),
+            ScheduledInstallDay = Dword(au, "ScheduledInstallDay"),
+            ScheduledInstallTime = Dword(au, "ScheduledInstallTime"),
+            NoAutoRebootWithLoggedOnUsers = Dword(au, "NoAutoRebootWithLoggedOnUsers"),
+            AlwaysAutoRebootAtScheduledTime = Dword(au, "AlwaysAutoRebootAtScheduledTime"),
+            Exchange = ex15 != null || ex14 != null,
+        };
     }
 
     /// <summary>HKLM\Cluster ClusterInstanceID: the cluster's unique Id when MSCluster_Cluster has no Id</summary>
@@ -149,24 +288,43 @@ public static class ClusterInventoryProbe
     private static WmiRows QueryOnce(ManagementScope scope, string query, TimeSpan limit, string[] properties)
     {
         var watch = Stopwatch.StartNew();
-        var task = Task.Run(() => Rows(scope, query, limit, properties));
+        // the CPU time of the thread that runs the query (the process's counts every thread of the agent): QueryCosts
+        double? cpu = null;
+        var task = Task.Run(() =>
+        {
+            var start = ThreadCpu.CurrentMs();
+            try
+            {
+                return Rows(scope, query, limit, properties);
+            }
+            finally
+            {
+                var end = ThreadCpu.CurrentMs();
+                cpu = start is { } a && end is { } b ? Math.Max(0, b - a) : null;
+            }
+        });
+        WmiRows result;
         try
         {
             // WMI's own timeout applies per object read; this wait bounds the whole query
             if (!task.Wait(limit))
             {
                 _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                return WmiRows.Failed($"timed out after {limit.TotalSeconds:0} s", watch.ElapsedMilliseconds);
+                result = WmiRows.Failed($"timed out after {CpuTime.Seconds(watch.Elapsed)} (time limit {CpuTime.Seconds(limit)})", watch.ElapsedMilliseconds);
             }
-            return new WmiRows(task.Result, null, watch.ElapsedMilliseconds);
+            else
+                result = new WmiRows(task.Result, null, watch.ElapsedMilliseconds);
         }
         catch (AggregateException ex)
         {
             var inner = ex.InnerException ?? ex;
             var error = inner is ManagementException { ErrorCode: ManagementStatus.Timedout }
-                ? $"timed out after {limit.TotalSeconds:0} s" : $"{inner.GetType().Name}: {inner.Message}";
-            return WmiRows.Failed(error, watch.ElapsedMilliseconds);
+                ? $"timed out after {CpuTime.Seconds(watch.Elapsed)} (time limit {CpuTime.Seconds(limit)})" : $"{inner.GetType().Name}: {inner.Message}";
+            result = WmiRows.Failed(error, watch.ElapsedMilliseconds);
         }
+        // a query still running (timed out) has no CPU time yet: not measured
+        QueryCosts.Add(new QueryCost(QueryCosts.Name(query), result.Rows?.Count ?? 0, result.Ms, task.IsCompleted ? cpu : null, result.Error));
+        return result;
     }
 
     private static List<IReadOnlyDictionary<string, object?>> Rows(ManagementScope scope, string query, TimeSpan limit, string[] properties)

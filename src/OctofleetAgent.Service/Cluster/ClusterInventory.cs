@@ -58,6 +58,8 @@ public sealed record ClusterResourceItem(string Name, string? Type, int? State, 
     /// whether that is a Hyper-V virtual disk ("Msft Virtual Disk": inside a guest cluster, a shared VHDX)</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Model { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? VirtualDisk { get; init; }
+    /// <summary>The nodes this resource may run on (MSCluster_ResourceToPossibleOwner); null: not read</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? PossibleOwners { get; init; }
 }
 
 public sealed record ClusterRoleItem(
@@ -78,19 +80,34 @@ public sealed record StoragePoolItem(string Name, int? Health, string HealthName
     long? Size, long? Allocated);
 
 public sealed record VirtualDiskItem(string Name, int? Health, string HealthName, List<string> OperationalStatus, string? Resiliency,
-    long? Size, long? Footprint);
+    long? Size, long? Footprint, List<int>? StatusCodes = null)
+{
+    /// <summary>Healthy and only OK - decided by the codes (HealthStatus 0, OperationalStatus 2: Codes/MsftVirtualDisk.cs),
+    /// never by the names, which a machine gives in its own language; without codes not OK (unknown is never healthy)</summary>
+    public bool Ok => Health == MsftVirtualDisk.HealthStatus.Healthy
+        && StatusCodes is { Count: 1 } codes && codes[0] == MsftVirtualDisk.OperationalStatus.Ok;
+}
 
 public sealed record PhysicalDiskItem(string Name, string? Serial, int? Health, string HealthName, List<string> OperationalStatus,
-    string? Usage, string? MediaType, bool Maintenance, string? Bus = null, long? Size = null, int? Enclosure = null, int? Slot = null)
+    string? Usage, string? MediaType, bool Maintenance, string? Bus = null, long? Size = null, int? Enclosure = null, int? Slot = null,
+    List<int>? StatusCodes = null, bool InMaintenance = false)
 {
-    /// <summary>Healthy and only OK: what a disk should be; every other disk is listed first</summary>
-    public bool Ok => Health == 0 && OperationalStatus.Count == 1 && OperationalStatus[0] == "OK" && !Maintenance;
+    /// <summary>Healthy and only OK: what a disk should be; every other disk is listed first. By the codes (HealthStatus 0,
+    /// OperationalStatus 2: Codes/MsftPhysicalDisk.cs), never by the names; without codes not OK</summary>
+    public bool Ok => Health == MsftPhysicalDisk.HealthStatus.Healthy && !Maintenance
+        && StatusCodes is { Count: 1 } codes && codes[0] == MsftPhysicalDisk.OperationalStatus.Ok;
 }
 
 /// <summary>The pool's disks of one storage node (Name null: disks no node could be told for): the counts and every disk,
-/// those not Healthy and OK (or in maintenance) first. S2D has at most 416 disks per pool, so the list stays small.</summary>
+/// those not Healthy and OK (or in maintenance) first. S2D has at most 416 disks per pool, so the list stays small.
+/// Maintenance: disks starting, in or stopping maintenance (decides "none in maintenance"); InMaintenance: disks fully In
+/// Maintenance Mode (decides "all in maintenance") - so a disk on its way in or out never counts for either wrongly.</summary>
 public sealed record StorageNodeDisks(string? Name, int Total, int Healthy, int Warning, int Unhealthy, int UnknownHealth,
-    int Maintenance, List<PhysicalDiskItem> Disks);
+    int Maintenance, List<PhysicalDiskItem> Disks, int? InMaintenanceCount = null)
+{
+    /// <summary>Disks fully In Maintenance Mode (fakes without the count: Maintenance)</summary>
+    public int InMaintenance => InMaintenanceCount ?? Maintenance;
+}
 
 public sealed record StorageJobItem(string Name, int? State, string StateName, bool Running, int? Percent, long? BytesProcessed, long? BytesTotal);
 
@@ -112,6 +129,8 @@ public sealed record ClusterInventoryInput
     public WmiRows PreferredOwners { get; init; } = WmiRows.Failed("not read");
     public WmiRows Resources { get; init; } = WmiRows.Failed("not read");
     public WmiRows GroupResources { get; init; } = WmiRows.Failed("not read");
+    /// <summary>MSCluster_ResourceToPossibleOwner (resource -> node); optional - without it a role's possible owners are unknown</summary>
+    public WmiRows PossibleOwners { get; init; } = WmiRows.Failed("not read");
     public WmiRows Csvs { get; init; } = WmiRows.Failed("not read");
     /// <summary>MSCluster_ClusterSharedVolumeToResource: the CSV's resource (references)</summary>
     public WmiRows CsvResources { get; init; } = WmiRows.Failed("not read");
@@ -166,7 +185,7 @@ public static class ClusterInventory
         };
         report.Parts["nodes"] = Part(input.Nodes, () => Nodes(input.Nodes));
         report.Parts["roles"] = Part(input.Groups, () => Roles(input), RolesNotes(input),
-            input.PreferredOwners, input.Resources, input.GroupResources, input.ResourceDisks, input.DiskPartitionLinks, input.DiskPartitions,
+            input.PreferredOwners, input.Resources, input.GroupResources, input.PossibleOwners, input.ResourceDisks, input.DiskPartitionLinks, input.DiskPartitions,
             input.ClusterDisks, input.LocalDisks);
         report.Parts["csvs"] = Part(input.Csvs, () => Csvs(input), CsvNotes(input), input.Resources, input.CsvResources);
         var names = input.StatusNames ?? new Dictionary<string, IReadOnlyDictionary<int, string>>();
@@ -201,6 +220,8 @@ public static class ClusterInventory
             notes.Add($"preferred owners unknown: {input.PreferredOwners.Error}");
         if (!input.Resources.Ok || !input.GroupResources.Ok)
             notes.Add($"resources unknown: {input.Resources.Error ?? input.GroupResources.Error}");
+        if (!input.PossibleOwners.Ok)
+            notes.Add($"possible owners unknown: {input.PossibleOwners.Error}");
         if (input.ClusterDisks is { Ok: false } || input.LocalDisks is { Ok: false })
             notes.Add($"disk models unknown: {input.ClusterDisks?.Error ?? input.LocalDisks?.Error}");
         return notes.Count > 0 ? notes : null;
@@ -260,6 +281,21 @@ public static class ClusterInventory
             foreach (var r in input.Resources.Rows!)
                 if (Text(r, "Name") is { } n) byName.TryAdd(n, r);
             var sizes = DiskSizes(input);
+            Dictionary<string, List<string>>? possible = null;
+            if (input.PossibleOwners.Ok)
+            {
+                possible = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var row in input.PossibleOwners.Rows!)
+                {
+                    var res = KeyValue(Text(row, "GroupComponent", int.MaxValue));
+                    var owner = KeyValue(Text(row, "PartComponent", int.MaxValue));
+                    if (res == null || owner == null)
+                        continue;
+                    var owners = possible.TryGetValue(res, out var o) ? o : possible[res] = new();
+                    if (owners.Count < ClusterDetection.MaxNodes)
+                        owners.Add(Cut(owner, MaxText));
+                }
+            }
             var models = DiskModels(input);
             resources = new(StringComparer.OrdinalIgnoreCase);
             foreach (var row in input.GroupResources.Rows!)
@@ -273,8 +309,10 @@ public static class ClusterInventory
                 var state = Int(r, "State");
                 if (list.Count < MaxResourcesPerRole)
                     list.Add(Resource(new ClusterResourceItem(Cut(name, MaxText), Text(r, "Type"), state, Name(ResourceStates, state),
-                        sizes != null && sizes.TryGetValue(name, out var size) ? size : null), r,
-                        models != null && models.TryGetValue(name, out var model) ? model : null));
+                        sizes != null && sizes.TryGetValue(name, out var size) ? size : null)
+                    {
+                        PossibleOwners = possible == null ? null : possible.TryGetValue(name, out var po) ? po : new(),
+                    }, r, models != null && models.TryGetValue(name, out var model) ? model : null));
             }
         }
         var roles = new List<ClusterRoleItem>();
@@ -292,9 +330,10 @@ public static class ClusterInventory
             List<ClusterResourceItem>? res = resources == null ? null
                 : (resources.TryGetValue(name, out var rs) || (id != null && resources.TryGetValue(id, out rs)) ? rs : new())
                     .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            roles.Add(new ClusterRoleItem(name, id, type, Name(GroupTypes, type), Bool(g, "IsCore") == true || type is >= 1 and <= 5,
+            roles.Add(new ClusterRoleItem(name, id, type, Name(GroupTypes, type), Bool(g, "IsCore") == true
+                || type is >= MsClusterResourceGroup.GroupType.CoreCluster and <= MsClusterResourceGroup.GroupType.StoragePool,
                 state, Name(GroupStates, state), Text(g, "OwnerNode"), owners,
-                failback is null ? null : failback != 0, Int(g, "FailbackWindowStart"), Int(g, "FailbackWindowEnd"),
+                failback is null ? null : failback != MsClusterResourceGroup.AutoFailbackType.PreventFailback, Int(g, "FailbackWindowStart"), Int(g, "FailbackWindowEnd"),
                 Int(g, "Priority"), Strings(g, "AntiAffinityClassNames"), res));
             if (roles.Count >= MaxRoles)
                 break;
@@ -447,7 +486,7 @@ public static class ClusterInventory
             .Select(p =>
             {
                 var health = Int(p, "HealthStatus");
-                return new StoragePoolItem(Text(p, "FriendlyName") ?? Text(p, "ObjectId") ?? "?", health, Name(Health, health),
+                return new StoragePoolItem(Text(p, "FriendlyName") ?? Text(p, "ObjectId") ?? "?", health, Name(MsftStoragePool.HealthStatus.Names, health),
                     Statuses(p, names, "MSFT_StoragePool"), Bool(p, "IsReadOnly"), Long(p, "Size"), Long(p, "AllocatedSize"));
             }).ToList();
 
@@ -455,8 +494,9 @@ public static class ClusterInventory
         rows.Rows!.Select(v =>
             {
                 var health = Int(v, "HealthStatus");
-                return new VirtualDiskItem(Text(v, "FriendlyName") ?? Text(v, "ObjectId") ?? "?", health, Name(Health, health),
-                    Statuses(v, names, "MSFT_VirtualDisk"), Text(v, "ResiliencySettingName"), Long(v, "Size"), Long(v, "FootprintOnPool"));
+                return new VirtualDiskItem(Text(v, "FriendlyName") ?? Text(v, "ObjectId") ?? "?", health, Name(MsftVirtualDisk.HealthStatus.Names, health),
+                    Statuses(v, names, "MSFT_VirtualDisk"), Text(v, "ResiliencySettingName"), Long(v, "Size"), Long(v, "FootprintOnPool"),
+                    Ints(v, "OperationalStatus"));
             })
             .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).Take(MaxRoles).ToList();
 
@@ -472,16 +512,18 @@ public static class ClusterInventory
         {
             var health = Int(d, "HealthStatus");
             var statuses = Statuses(d, names, "MSFT_PhysicalDisk");
-            var details = Strings(d, "OperationalDetails");
-            var maintenance = statuses.Concat(details).Any(s => s.Contains("Maintenance", StringComparison.OrdinalIgnoreCase));
+            // by the codes, never by the (possibly localized) names: starting, in or stopping maintenance
+            var codes = Ints(d, "OperationalStatus");
+            var inMaintenance = codes.Contains(MsftPhysicalDisk.OperationalStatus.InMaintenance);
+            var maintenance = codes.Any(c => MsftPhysicalDisk.OperationalStatus.Maintenance.Contains(c));
             var usage = Int(d, "Usage");
             var media = Int(d, "MediaType");
             var bus = Int(d, "BusType");
-            items[d] = new PhysicalDiskItem(Text(d, "FriendlyName") ?? "?", Text(d, "SerialNumber"), health, Name(Health, health),
+            items[d] = new PhysicalDiskItem(Text(d, "FriendlyName") ?? "?", Text(d, "SerialNumber"), health, Name(MsftPhysicalDisk.HealthStatus.Names, health),
                 statuses, usage is null ? null : OwnName(names, "MSFT_PhysicalDisk.Usage", DiskUsage, usage),
                 media is null ? null : OwnName(names, "MSFT_PhysicalDisk.MediaType", MediaTypes, media), maintenance,
                 bus is null ? null : OwnName(names, "MSFT_PhysicalDisk.BusType", BusTypes, bus), Long(d, "Size"),
-                Int(d, "EnclosureNumber"), Int(d, "SlotNumber"));
+                Int(d, "EnclosureNumber"), Int(d, "SlotNumber"), codes, inMaintenance);
         }
         var node = DiskNodes(pooled, storageNodes, nodeDisks, out match);
         return items.GroupBy(kv => node.TryGetValue(kv.Key, out var n) ? n : null)
@@ -489,8 +531,10 @@ public static class ClusterInventory
             {
                 var list = g.Select(kv => kv.Value)
                     .OrderBy(d => d.Ok).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Serial).ToList();
-                return new StorageNodeDisks(g.Key, list.Count, list.Count(d => d.Health == 0), list.Count(d => d.Health == 1),
-                    list.Count(d => d.Health == 2), list.Count(d => d.Health is null or 5), list.Count(d => d.Maintenance), list);
+                return new StorageNodeDisks(g.Key, list.Count, list.Count(d => d.Health == MsftPhysicalDisk.HealthStatus.Healthy),
+                    list.Count(d => d.Health == MsftPhysicalDisk.HealthStatus.Warning), list.Count(d => d.Health == MsftPhysicalDisk.HealthStatus.Unhealthy),
+                    list.Count(d => d.Health is null or MsftPhysicalDisk.HealthStatus.Unknown), list.Count(d => d.Maintenance), list,
+                    list.Count(d => d.InMaintenance));
             })
             .OrderBy(g => g.Name == null).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -498,7 +542,7 @@ public static class ClusterInventory
     private static List<IReadOnlyDictionary<string, object?>> PooledDisks(WmiRows disks) =>
         // 2 = In a Pool: the boot disk and spare drives are not
         // one row per disk: a disk the provider lists twice (same ObjectId, else UniqueId) is counted once
-        disks.Rows!.Where(d => Ints(d, "CannotPoolReason").Contains(2))
+        disks.Rows!.Where(d => Ints(d, "CannotPoolReason").Contains(MsftPhysicalDisk.CannotPoolReason.InAPool))
             .DistinctBy(d => Text(d, "ObjectId", int.MaxValue) ?? Text(d, "UniqueId", int.MaxValue) ?? System.Guid.NewGuid().ToString())
             .Take(MaxDisks).ToList();
 
@@ -594,79 +638,47 @@ public static class ClusterInventory
             {
                 var state = Int(j, "JobState");
                 var stateName = names.TryGetValue("MSFT_StorageJob.JobState", out var map) && state is { } s && map.TryGetValue(s, out var n)
-                    ? n : Name(JobStates, state);
-                return new StorageJobItem(Text(j, "Name") ?? "?", state, stateName, state is 3 or 4, Int(j, "PercentComplete"),
+                    ? n : Name(MsftStorageJob.JobState.Names, state);
+                return new StorageJobItem(Text(j, "Name") ?? "?", state, stateName,
+                    state is MsftStorageJob.JobState.Starting or MsftStorageJob.JobState.Running, Int(j, "PercentComplete"),
                     Long(j, "BytesProcessed"), Long(j, "BytesTotal"));
             })
             // finished jobs (Completed, Terminated, Killed) are left out: what runs or waits
-            .Where(j => j.State is not (7 or 8 or 9))
+            .Where(j => j.State is not (MsftStorageJob.JobState.Completed or MsftStorageJob.JobState.Terminated or MsftStorageJob.JobState.Killed))
             .Take(MaxJobs).ToList();
 
     // --- status names ---
 
-    public static readonly IReadOnlyDictionary<int, string> NodeStates = new Dictionary<int, string>
-    { [-1] = "Unknown", [0] = "Up", [1] = "Down", [2] = "Paused", [3] = "Joining" };
-    public static readonly IReadOnlyDictionary<int, string> DrainStates = new Dictionary<int, string>
-    { [0] = "Not initiated", [1] = "In progress", [2] = "Completed", [3] = "Failed" };
-    public static readonly IReadOnlyDictionary<int, string> GroupStates = new Dictionary<int, string>
-    { [-1] = "Unknown", [0] = "Online", [1] = "Offline", [2] = "Failed", [3] = "Partial online", [4] = "Pending" };
-    public static readonly IReadOnlyDictionary<int, string> ResourceStates = new Dictionary<int, string>
-    { [-1] = "Unknown", [0] = "Inherited", [1] = "Initializing", [2] = "Online", [3] = "Offline", [4] = "Failed",
-      [128] = "Pending", [129] = "Online pending", [130] = "Offline pending" };
-    public static readonly IReadOnlyDictionary<int, string> CsvFaultStates = new Dictionary<int, string>
-    { [0] = "No faults", [1] = "Redirected access", [2] = "No access", [4] = "In maintenance" };
-    /// <summary>CLUSGROUP_TYPE (clusapi.h), https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type:
-    /// the values as documented there; ClusGroupTypeCoreSddc and ClusGroupTypeUserManager follow
-    /// ClusGroupTypeInfrastructureFileServer = 122 in the documented declaration without a value of their own, so by C's
-    /// enum rule they are 123 and 124 (Windows names those groups "SDDC Group" and "User Manager Group"). Values after
-    /// them are not named here: "Unknown (n)".</summary>
-    public static readonly IReadOnlyDictionary<int, string> GroupTypes = new Dictionary<int, string>
-    {
-        [1] = "Core cluster", [2] = "Available storage", [3] = "Temporary", [4] = "Cluster shared volume", [5] = "Storage pool",
-        [100] = "File server", [101] = "Print server", [102] = "DHCP server", [103] = "DTC", [104] = "Message queuing",
-        [105] = "WINS server", [106] = "DFS namespace", [107] = "Generic application", [108] = "Generic service",
-        [109] = "Generic script", [110] = "iSNS", [111] = "Virtual machine", [112] = "Session broker", [113] = "iSCSI target",
-        [114] = "Scale-out file server", [115] = "Hyper-V replica broker", [116] = "Task scheduler",
-        [117] = "Cluster-aware updating", [118] = "Scale-out cluster", [119] = "Storage replica",
-        [120] = "VM replica coordinator", [121] = "Cross-cluster orchestrator", [122] = "Infrastructure file server",
-        [123] = "Core SDDC", [124] = "User manager",
-        [9999] = "Unknown",
-    };
-    public static readonly IReadOnlyDictionary<int, string> Health = new Dictionary<int, string>
-    { [0] = "Healthy", [1] = "Warning", [2] = "Unhealthy", [5] = "Unknown" };
-    public static readonly IReadOnlyDictionary<int, string> DiskUsage = new Dictionary<int, string>
-    { [0] = "Unknown", [1] = "Auto-Select", [2] = "Manual-Select", [3] = "Hot Spare", [4] = "Retired", [5] = "Journal" };
-    public static readonly IReadOnlyDictionary<int, string> MediaTypes = new Dictionary<int, string>
-    { [0] = "Unspecified", [3] = "HDD", [4] = "SSD", [5] = "SCM" };
-    /// <summary>MSFT_PhysicalDisk.BusType as documented; the machine's own class definition wins</summary>
-    public static readonly IReadOnlyDictionary<int, string> BusTypes = new Dictionary<int, string>
-    {
-        [0] = "Unknown", [1] = "SCSI", [2] = "ATAPI", [3] = "ATA", [4] = "1394", [5] = "SSA", [6] = "Fibre Channel", [7] = "USB",
-        [8] = "RAID", [9] = "iSCSI", [10] = "SAS", [11] = "SATA", [12] = "SD", [13] = "MMC", [15] = "File Backed Virtual",
-        [16] = "Storage Spaces", [17] = "NVMe",
-    };
-    public static readonly IReadOnlyDictionary<int, string> JobStates = new Dictionary<int, string>
-    { [2] = "New", [3] = "Starting", [4] = "Running", [5] = "Suspended", [6] = "Shutting Down", [7] = "Completed",
-      [8] = "Terminated", [9] = "Killed", [10] = "Exception", [11] = "Service", [12] = "Query Pending" };
-    /// <summary>The documented OperationalStatus values of the storage objects (pool, virtual disk, physical disk); the
-    /// machine's own class definition (StatusNames) wins - it also names the values Microsoft does not document, such as
-    /// "In Maintenance Mode"</summary>
-    public static readonly IReadOnlyDictionary<int, string> OperationalStatuses = new Dictionary<int, string>
-    {
-        [0] = "Unknown", [1] = "Other", [2] = "OK", [3] = "Degraded", [4] = "Stressed", [5] = "Predictive Failure", [6] = "Error",
-        [7] = "Non-Recoverable Error", [8] = "Starting", [9] = "Stopping", [10] = "Stopped", [11] = "In Service",
-        [12] = "No Contact", [13] = "Lost Communication", [14] = "Aborted", [15] = "Dormant", [16] = "Supporting Entity in Error",
-        [17] = "Completed", [18] = "Power Mode", [19] = "Relocating", [0xD002] = "Detached", [0xD003] = "Incomplete",
-        [0xD004] = "Failed Media", [0xD005] = "Split", [0xD006] = "Stale Metadata", [0xD007] = "IO Error",
-        [0xD008] = "Unrecognized Metadata", [0x8000] = "Majority Disks Unhealthy", [0x8001] = "Minority Disks Unhealthy",
-    };
+    // The value names of each class live with its codes in Codes/ (one file per class, the doc URL there, pinned by tests)
+    public static IReadOnlyDictionary<int, string> NodeStates => MsClusterNode.State.Names;
+    public static IReadOnlyDictionary<int, string> DrainStates => MsClusterNode.NodeDrainStatus.Names;
+    public static IReadOnlyDictionary<int, string> GroupStates => MsClusterResourceGroup.State.Names;
+    public static IReadOnlyDictionary<int, string> ResourceStates => MsClusterResource.State.Names;
+    public static IReadOnlyDictionary<int, string> CsvFaultStates => MsClusterSharedVolume.FaultState.Names;
+    public static IReadOnlyDictionary<int, string> GroupTypes => MsClusterResourceGroup.GroupType.Names;
+    /// <summary>HealthStatus: the same documented values for the pool, virtual disks and physical disks</summary>
+    public static IReadOnlyDictionary<int, string> Health => MsftPhysicalDisk.HealthStatus.Names;
+    public static IReadOnlyDictionary<int, string> DiskUsage => MsftPhysicalDisk.Usage.Names;
+    public static IReadOnlyDictionary<int, string> MediaTypes => MsftPhysicalDisk.MediaType.Names;
+    public static IReadOnlyDictionary<int, string> BusTypes => MsftPhysicalDisk.BusType.Names;
+    public static IReadOnlyDictionary<int, string> JobStates => MsftStorageJob.JobState.Names;
+
+    /// <summary>The documented (or, for MSFT_PhysicalDisk, read) OperationalStatus names of each storage class; the
+    /// machine's own class definition (StatusNames) wins</summary>
+    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> OperationalStatuses =
+        new Dictionary<string, IReadOnlyDictionary<int, string>>
+        {
+            ["MSFT_PhysicalDisk"] = MsftPhysicalDisk.OperationalStatus.Names,
+            ["MSFT_VirtualDisk"] = MsftVirtualDisk.OperationalStatus.Names,
+            ["MSFT_StoragePool"] = MsftStoragePool.OperationalStatus.Names,
+        };
 
     private static List<string> Statuses(IReadOnlyDictionary<string, object?> row, IReadOnlyDictionary<string, IReadOnlyDictionary<int, string>> names, string cls)
     {
         names.TryGetValue(cls + ".OperationalStatus", out var own);
         return Ints(row, "OperationalStatus").Select(code =>
             own != null && own.TryGetValue(code, out var n) ? n
-            : OperationalStatuses.TryGetValue(code, out var d) ? d
+            : OperationalStatuses[cls].TryGetValue(code, out var d) ? d
             : $"0x{code:X4}").Distinct().ToList();
     }
 

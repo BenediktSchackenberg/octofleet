@@ -1,5 +1,11 @@
 /** Failover clusters (read-only): what the clusters' nodes report (GET /api/v1/clusters, /api/v1/clusters/{id}) */
 
+import * as Group from "@/lib/cim-codes/mscluster-resource-group";
+import * as Node from "@/lib/cim-codes/mscluster-node";
+import * as DiskStatus from "@/lib/cim-codes/msft-physical-disk";
+import * as Health from "@/lib/cim-codes/storage-health";
+import { formatNumber } from "@/lib/format";
+
 /** A part's state: read; unknown (the node could not read it - the reason in `error`); missing (never reported);
  *  not_s2d (a storage part of a cluster without Storage Spaces Direct) */
 export type PartState = "read" | "unknown" | "missing" | "not_s2d";
@@ -80,6 +86,8 @@ export interface PhysicalDisk {
   name: string; serial: string | null; health: number | null; healthName: string | null;
   operationalStatus: string[] | null; usage: string | null; mediaType: string | null; maintenance: boolean | null;
   bus?: string | null; size?: number | null; enclosure?: number | null; slot?: number | null;
+  /** MSFT_PhysicalDisk.OperationalStatus codes - what is decided by (lib/cim-codes/msft-physical-disk.ts) */
+  statusCodes?: number[] | null;
 }
 
 /** GET /inventory/hardware/{node}'s `poolDisks`: the node's own disks in its failover cluster's storage pool (S2D), from
@@ -139,30 +147,31 @@ export interface ClusterDetail extends Omit<ClusterSummary, "members"> {
   access?: AccessPoint | null;
 }
 
-/** Healthy, only OK, not in maintenance */
+/** Healthy, only OK, not in maintenance - by the codes (lib/cim-codes), never by the names, which a German Windows gives in
+ *  German; without codes not OK (C9-4) */
 export function diskOk(d: PhysicalDisk): boolean {
-  return d.health === 0 && (d.operationalStatus ?? []).length === 1 && d.operationalStatus?.[0] === "OK" && !d.maintenance;
+  return d.health === Health.HEALTHY && d.statusCodes?.length === 1 && d.statusCodes[0] === DiskStatus.OK && !d.maintenance;
 }
 
 /** Windows keeps the core group "Available Storage" (type 2) offline while it holds no unassigned disk: its normal
  *  state, not a warning */
 export function quietOffline(role: { isCore: boolean | null; type: number | null; state: number | null }): boolean {
-  return !!role.isCore && role.type === 2 && role.state === 1;
+  return !!role.isCore && role.type === Group.AVAILABLE_STORAGE && role.state === Group.OFFLINE;
 }
 
 /** Storage HealthStatus 0 Healthy, 1 Warning, 2 Unhealthy, 5 Unknown -> state tone */
 export function healthTone(health: number | null | undefined): "good" | "warn" | "bad" {
-  return health === 0 ? "good" : health === 2 ? "bad" : "warn";
+  return health === Health.HEALTHY ? "good" : health === Health.UNHEALTHY ? "bad" : "warn";
 }
 
 /** Cluster node State 0 Up, 1 Down, 2 Paused, 3 Joining, -1 Unknown */
 export function nodeTone(state: number | null | undefined): "good" | "warn" | "bad" {
-  return state === 0 ? "good" : state === 1 ? "bad" : "warn";
+  return state === Node.UP ? "good" : state === Node.DOWN ? "bad" : "warn";
 }
 
 /** Group State 0 Online, 1 Offline, 2 Failed, 3 Partial online, 4 Pending */
 export function roleTone(state: number | null | undefined): "good" | "warn" | "bad" {
-  return state === 0 ? "good" : state === 2 ? "bad" : "warn";
+  return state === Group.ONLINE ? "good" : state === Group.FAILED ? "bad" : "warn";
 }
 
 export function formatBytes(value: number | null | undefined): string {
@@ -170,5 +179,7 @@ export function formatBytes(value: number | null | undefined): string {
   const units = ["B", "KB", "MB", "GB", "TB", "PB"];
   let v = value, i = 0;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  // C9-1: in the reader's number format ("20,0 GB" in German), as the run texts (C8-2)
+  const digits = v >= 100 || i === 0 ? 0 : 1;
+  return `${formatNumber(v, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${units[i]}`;
 }

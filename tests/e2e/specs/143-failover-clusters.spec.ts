@@ -31,16 +31,19 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
       { name: 'Available Storage', type: 2, typeName: 'Available storage', isCore: true, state: 1, stateName: 'Offline', ownerNode: n1,
         preferredOwners: [], autoFailback: false, antiAffinityClassNames: [], resources: [] }] },
     csvs: { ok: false, error: 'timed out after 20 s', ms: 20000 },
-    pools: { ok: true, ms: 400, items: [{ name: 'S2D pool', health: 1, healthName: 'Warning', operationalStatus: ['Degraded'],
+    // C9-4: the codes with the names, as the agents send them (the pages decide by the codes; 53270 = 0xD016 In
+    // Maintenance Mode as the lab read it, 3 Degraded)
+    pools: { ok: true, ms: 400, items: [{ name: 'S2D pool', health: 1, healthName: 'Warning', operationalStatus: ['Degraded'], statusCodes: [3],
                                          readOnly: false, size: 48_000_000_000_000, allocated: 20_000_000_000_000 }] },
     virtualDisks: { ok: true, ms: 300, items: [{ name: 'Volume1', health: 1, healthName: 'Warning',
-                                                 operationalStatus: ['Degraded'], resiliency: 'Mirror', size: 4_000_000_000_000 }] },
+                                                 operationalStatus: ['Degraded'], statusCodes: [3], resiliency: 'Mirror', size: 4_000_000_000_000 }] },
     disks: { ok: true, ms: 900, items: [
       { name: n1, total: 4, healthy: 4, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0, disks: [] },
       { name: n2, total: 4, healthy: 4, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0, disks: [] },
       { name: n3, total: 4, healthy: 0, warning: 4, unhealthy: 0, unknownHealth: 0, maintenance: 4,
         disks: [0, 1, 2, 3].map((i) => ({ name: `Disk 2${i}`, serial: `SN-2${i}`, health: 1, healthName: 'Warning',
-                                          operationalStatus: ['In Maintenance Mode'], maintenance: true })) }] },
+                                          operationalStatus: ['In Maintenance Mode'], statusCodes: [53270], maintenance: true,
+                                          size: 21_474_836_480 })) }] },
     jobs: { ok: true, ms: 200, items: [{ name: 'Volume1-Repair', state: 4, stateName: 'Running', running: true, percent: 45,
                                          bytesProcessed: 100_000_000_000, bytesTotal: 220_000_000_000 }] },
   };
@@ -60,7 +63,7 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   // Fleet -> Clusters
   await page.goto(`/clusters?q=${encodeURIComponent(name)}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Failover clusters' })).toBeVisible();
-  await expect(page.getByTestId('cluster-read-only')).toHaveText('Read-only. Cluster-aware updates come in steps: pretend runs first.');
+  await expect(page.getByTestId('cluster-read-only')).toContainText('A pretend run below only says what a cluster run would do');
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toContainText('2 of 3 up');
   await expect(row).toContainText('1 paused');
@@ -75,9 +78,10 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('cluster-read-only')).toBeVisible();
-  // no action buttons: the only buttons open a node's disk list
+  // nothing that changes the cluster: the buttons open a node's disk list, and Pretend run (which only reads)
   await expect(page.getByTestId('cluster-disk-toggle')).toHaveCount(3);
-  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(3);
+  await expect(page.getByTestId('cluster-run-pretend')).toHaveText('Pretend run');
+  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(4);
 
   const nodes = page.getByTestId('cluster-nodes');
   await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page
@@ -131,3 +135,50 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await expect(page).toHaveURL(new RegExp(`/clusters/${clusterId}$`));
 });
 }
+
+// C9-1: the cluster page's tables in German show sizes in the German number format ("20,0 GB", never "20.0 GB"), as the
+// run texts (C8-2). Sizes as the lab's agents read them: 20 GiB disks, a 48 TB pool with 20 TB allocated, a repair job.
+test('failover clusters: the cluster page in German formats the sizes (C9-1)', async ({ page, request }) => {
+  const tag = `de-${Date.now()}`;
+  const name = `E2E-S2D-${tag}`;
+  const clusterId = crypto.randomUUID();
+  const [n1, n2] = ['a', 'b'].map((x) => `e2e-s2${x}-${tag}`);
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const disks = (node: string, maintenance: boolean) => ({
+    name: node, total: 2, healthy: maintenance ? 0 : 2, warning: maintenance ? 2 : 0, unhealthy: 0, unknownHealth: 0, maintenance: maintenance ? 2 : 0,
+    disks: [0, 1].map((i) => ({ name: `Disk ${i}`, serial: `SN-${node}-${i}`, health: maintenance ? 1 : 0, healthName: maintenance ? 'Warnung' : 'Fehlerfrei',
+                                operationalStatus: [maintenance ? 'Im Wartungsmodus' : 'OK'], statusCodes: [maintenance ? 53270 : 2],
+                                maintenance, size: 21_474_836_480 })) });
+  const parts = {
+    nodes: { ok: true, ms: 12, items: [{ name: n1, state: 0, stateName: 'Up' }, { name: n2, state: 2, stateName: 'Paused', drain: 2 }] },
+    pools: { ok: true, ms: 400, items: [{ name: 'S2D pool', health: 0, healthName: 'Healthy', operationalStatus: ['OK'], statusCodes: [2],
+                                         readOnly: false, size: 48_000_000_000_000, allocated: 20_000_000_000_000 }] },
+    virtualDisks: { ok: true, ms: 300, items: [{ name: 'Volume1', health: 1, healthName: 'Warning', operationalStatus: ['Degraded'],
+                                                 statusCodes: [3], resiliency: 'Mirror', size: 4_000_000_000_000 }] },
+    disks: { ok: true, ms: 900, items: [disks(n1, false), disks(n2, true)] },
+    jobs: { ok: true, ms: 200, items: [{ name: 'Volume1-Repair', state: 4, stateName: 'Running', running: true, percent: 45,
+                                         bytesProcessed: 100_000_000_000, bytesTotal: 220_000_000_000 }] },
+  };
+  const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: true, error: null,
+                    inventory: { id: clusterId, idSource: 'wmi', name, s2d: true, readAt: new Date().toISOString(), parts } };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: n1, nodeId: n1, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
+
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'de'));
+  await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
+  const storage = page.getByTestId('cluster-storage');
+  await expect(storage.getByTestId('cluster-pool')).toContainText('43,7 TB');
+  await expect(storage.getByTestId('cluster-pool')).toContainText('18,2 TB');
+  await expect(storage).toContainText('3,6 TB');
+  await expect(storage.getByTestId('cluster-job')).toContainText('93,1 GB / 205 GB');
+  for (const toggle of await storage.getByTestId('cluster-disk-toggle').all()) await toggle.click();
+  await expect(storage.getByTestId('cluster-disk')).toHaveCount(4);
+  await expect(storage.getByTestId('cluster-disk').first()).toContainText('20,0 GB');
+  // no size in the English format anywhere on the page
+  expect((await page.locator('main').innerText()).match(/\d\.\d (?:B|KB|MB|GB|TB|PB)\b/g)).toBeNull();
+  // C9-4: by the codes, not the German names - the disks with code 2 are OK, those with 53270 are in maintenance
+  await expect(storage.getByTestId('cluster-disk').filter({ hasText: `SN-${n1}-0` })).toHaveAttribute('data-ok', 'yes');
+  await expect(storage.getByTestId('cluster-disk').filter({ hasText: `SN-${n2}-0` })).toHaveAttribute('data-ok', 'no');
+  await storage.screenshot({ path: 'screenshots/cluster-storage-german.png' });
+});

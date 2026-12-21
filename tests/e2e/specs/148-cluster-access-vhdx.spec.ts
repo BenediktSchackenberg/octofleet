@@ -84,7 +84,7 @@ test(`failover clusters: access points, shared VHDX, enclosure column (${scheme}
 
   // S2D disks without enclosure / slot (direct NVMe): no such column; one disk with a slot: the column is back
   const nvme = (name: string, extra: object = {}) => ({ name, serial: `SER-${name.slice(-2)}`, health: 0, healthName: 'Healthy',
-    operationalStatus: ['OK'], maintenance: false, usage: 'Auto-Select', mediaType: 'SSD', bus: 'NVMe', size: 3_840_000_000_000, ...extra });
+    operationalStatus: ['OK'], statusCodes: [2], maintenance: false, usage: 'Auto-Select', mediaType: 'SSD', bus: 'NVMe', size: 3_840_000_000_000, ...extra });
   const s2dParts = (disks: object[]) => ({ nodes: up([sa]), roles: { ok: true, items: [] },
     virtualDisks: { ok: true, items: [] }, jobs: { ok: true, items: [] },
     disks: { ok: true, items: [{ name: sa, total: disks.length, healthy: disks.length, warning: 0, unhealthy: 0, unknownHealth: 0,

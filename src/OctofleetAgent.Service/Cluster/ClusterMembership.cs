@@ -46,10 +46,26 @@ public sealed class ClusterReport
     public List<string> Nodes { get; set; } = new();
     public bool? S2d { get; set; }
     public string? Error { get; set; }
+    /// <summary>The cluster run protocol this agent knows (1: pretend runs, job type cluster_pretend); missing: an older
+    /// agent - the server starts no cluster run on a cluster where a node's agent does not know it</summary>
+    public int RunVersion { get; set; } = ClusterRunProtocol.Version;
     /// <summary>The cluster's nodes, roles, CSVs and S2D health as this node reads them (ClusterInventory); members only,
     /// null when not read</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ClusterInventoryReport? Inventory { get; set; }
+    /// <summary>This node's own values for the run's checks (memory, VMs, PowerShell lockdown): stored per node</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NodeLocalReport? Local { get; set; }
+}
+
+/// <summary>The cluster run protocol of this agent, reported with the membership</summary>
+public static class ClusterRunProtocol
+{
+    /// <summary>1: pretend runs (cluster_pretend); 2: with the node's own values (memory, VMs, PowerShell lockdown), possible
+    /// owners and status codes; 4: with Hyper-V, the VMs' stop action, build, pending restart, update source and policy,
+    /// Exchange, the access point, role kinds, the update check line and the next node (3 is a confirmed-run protocol of
+    /// an earlier build)</summary>
+    public const int Version = 4;
 }
 
 /// <summary>

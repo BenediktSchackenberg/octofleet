@@ -24,6 +24,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
+from cim_codes import mscluster_node as cluster_node
+from cim_codes import mscluster_resource_group as resource_group
+from cim_codes import mscluster_shared_volume as shared_volume
+from cim_codes import msft_physical_disk as physical_disk
+from cim_codes import msft_storage_pool as storage_pool
+from cim_codes import msft_virtual_disk as virtual_disk
+
 NAMESPACE = uuid.UUID("5d0f6c43-7b6e-4c55-9a41-0c1f6c7a2e11")
 CLUSTER_PARTS = ("nodes", "roles", "csvs")
 STORAGE_PARTS = ("pools", "virtualDisks", "disks", "jobs")
@@ -38,17 +45,28 @@ S, I, N, B = "s", "i", "n", "b"  # text, integer, number (large), bool
 RESOURCE = {"name": S, "type": S, "state": I, "stateName": S, "size": N,
             # IP Address / IPv6 Address, Network Name, Physical Disk (what the resource's type adds; null otherwise)
             "address": S, "prefixLength": I, "subnetMask": S, "dhcp": B, "ipv6": B, "dnsName": S, "model": S,
-            "virtualDisk": B}
+            "virtualDisk": B, "possibleOwners": [S]}
 ADDRESS_TYPES = ("IP Address", "IPv6 Address", "IPv6 Tunnel Address")
 NAME_TYPES = ("Network Name", "Distributed Network Name")
-VM_GROUP_TYPE = 111
-CORE_CLUSTER_TYPE = 1
+VM_GROUP_TYPE = resource_group.VIRTUAL_MACHINE
+CORE_CLUSTER_TYPE = resource_group.CORE_CLUSTER
 DISK = {"name": S, "serial": S, "health": I, "healthName": S, "operationalStatus": [S], "usage": S, "mediaType": S,
-        "maintenance": B, "bus": S, "size": N, "enclosure": I, "slot": I}
-# CLUSGROUP_TYPE, https://learn.microsoft.com/en-us/windows/win32/api/clusapi/ne-clusapi-clusgroup_type: CoreSddc and
-# UserManager follow InfrastructureFileServer = 122 in the documented declaration without values of their own, so by
-# C's enum rule they are 123 and 124. Agents before this sent "Unknown (123)"; later values stay "Unknown (n)".
-GROUP_TYPE_NAMES = {123: "Core SDDC", 124: "User manager"}
+        "maintenance": B, "bus": S, "size": N, "enclosure": I, "slot": I, "statusCodes": [I], "inMaintenance": B}
+# A node's own values (agent `cluster.local`, stored per member): memory, its VMs with the memory a move needs, PowerShell
+VM = {"name": S, "id": S, "state": I, "stateName": S, "running": B, "startupMb": N, "dynamic": B, "maximumMb": N,
+      "assignedMb": N, "neededMb": N, "estimated": B, "stopAction": I, "stopActionName": S}
+MAX_VMS = 1000
+LOCAL = {"readAt": S, "totalMb": N, "freeMb": N, "memoryError": S, "vms": [VM], "vmsError": S,
+         "policy": {"locked": B, "reason": S, "languageMode": S, "appLockerScript": S, "userModeCodeIntegrity": I},
+         # cluster runs, round 3: Hyper-V, Windows' build, a pending restart, Windows Update's source and policy, Exchange
+         # (a DAG member), the cluster's administrative access point
+         "hyperV": B, "build": S, "buildNumber": I, "ubr": I, "restartPending": B, "restartReasons": [S], "updateSource": S,
+         "autoInstall": B, "autoUpdate": S, "exchange": B, "accessPoint": I,
+         # round 7 (Q4): Windows Update's own setting (WUA NotificationLevel), information only
+         "wuaNotificationLevel": I, "wuaSetting": S}
+# CLUSGROUP_TYPE CoreSddc and UserManager (cim_codes/mscluster_resource_group.py: 123 and 124, matched by real reads).
+# Agents before round 5 sent "Unknown (123)"; later values stay "Unknown (n)".
+GROUP_TYPE_NAMES = {resource_group.CORE_SDDC: "Core SDDC", resource_group.USER_MANAGER: "User manager"}
 FIELDS = {
     "nodes": {"name": S, "id": S, "state": I, "stateName": S, "drain": I, "drainName": S, "drainTarget": S},
     "roles": {"name": S, "id": S, "type": I, "typeName": S, "isCore": B, "state": I, "stateName": S, "ownerNode": S,
@@ -59,9 +77,9 @@ FIELDS = {
     "pools": {"name": S, "health": I, "healthName": S, "operationalStatus": [S], "readOnly": B, "size": N,
               "allocated": N},
     "virtualDisks": {"name": S, "health": I, "healthName": S, "operationalStatus": [S], "resiliency": S, "size": N,
-                     "footprint": N},
+                     "footprint": N, "statusCodes": [I]},
     "disks": {"name": S, "total": I, "healthy": I, "warning": I, "unhealthy": I, "unknownHealth": I, "maintenance": I,
-              "disks": [DISK]},
+              "disks": [DISK], "inMaintenanceCount": I},
     "jobs": {"name": S, "state": I, "stateName": S, "running": B, "percent": I, "bytesProcessed": N, "bytesTotal": N},
 }
 
@@ -83,7 +101,7 @@ def _clean(value, kind):
     if isinstance(kind, list):
         if not isinstance(value, list):
             return None
-        limit = MAX_DISK_ITEMS if kind[0] is DISK else MAX_LIST
+        limit = MAX_DISK_ITEMS if kind[0] is DISK else MAX_VMS if kind[0] is VM else MAX_LIST
         items = [_clean(v, kind[0]) for v in value[:limit]]
         return [v for v in items if v is not None]
     if isinstance(kind, dict):
@@ -102,19 +120,20 @@ def _clean(value, kind):
 def _summary(name: str, items: list) -> dict:
     """The few numbers the cluster list shows, kept with the part (the list reads no items)"""
     if name == "nodes":
-        return {"total": len(items), "up": sum(1 for n in items if n["state"] == 0),
-                "paused": sum(1 for n in items if n["state"] == 2), "down": sum(1 for n in items if n["state"] == 1)}
+        return {"total": len(items), "up": sum(1 for n in items if n["state"] == cluster_node.UP),
+                "paused": sum(1 for n in items if n["state"] == cluster_node.PAUSED),
+                "down": sum(1 for n in items if n["state"] == cluster_node.DOWN)}
     if name == "roles":
         roles = [r for r in items if not r["isCore"]]
         return {"total": len(roles), "offPreferred": sum(1 for r in roles if off_preferred(r)),
-                "notOnline": sum(1 for r in roles if r["state"] != 0)}
+                "notOnline": sum(1 for r in roles if r["state"] != resource_group.ONLINE)}
     if name == "csvs":
-        return {"total": len(items), "faulted": sum(1 for c in items if c["faultState"] not in (0, None))}
+        return {"total": len(items), "faulted": sum(1 for c in items if c["faultState"] not in (shared_volume.NO_FAULTS, None))}
     if name == "pools":
         healths = [p["health"] for p in items]
         return {"total": len(items), "health": worst_health(healths)}
     if name == "virtualDisks":
-        return {"total": len(items), "notHealthy": sum(1 for v in items if v["health"] != 0)}
+        return {"total": len(items), "notHealthy": sum(1 for v in items if v["health"] != virtual_disk.HEALTHY)}
     if name == "disks":
         return {"total": sum(g["total"] or 0 for g in items), "maintenance": sum(g["maintenance"] or 0 for g in items),
                 "notHealthy": sum((g["warning"] or 0) + (g["unhealthy"] or 0) + (g["unknownHealth"] or 0) for g in items)}
@@ -124,8 +143,37 @@ def _summary(name: str, items: list) -> dict:
 
 
 def disk_ok(disk: dict) -> bool:
-    """Healthy, only OK and not in maintenance: what a disk should be (the others are listed first)"""
-    return disk.get("health") == 0 and disk.get("operationalStatus") == ["OK"] and not disk.get("maintenance")
+    """Healthy, only OK and not in maintenance: what a disk should be (the others are listed first). By the codes only
+    (cim_codes/msft_physical_disk.py) - a name is in the machine's language; without codes not OK"""
+    return (disk.get("health") == physical_disk.HEALTHY and disk.get("statusCodes") == [physical_disk.OK]
+            and not disk.get("maintenance"))
+
+
+def virtual_disk_ok(vd: dict) -> bool:
+    """Healthy and only OK, by the codes (cim_codes/msft_virtual_disk.py); without codes not OK"""
+    return vd.get("health") == virtual_disk.HEALTHY and vd.get("statusCodes") == [virtual_disk.OK]
+
+
+def _disk_maintenance(group: dict) -> None:
+    """C9-4: a disk's maintenance from its codes, not from the agent's flags - round 8 agents had the wrong codes
+    (0xD011..0xD013) and sent maintenance false for a disk In Maintenance Mode (0xD016). The node's counts follow when
+    every disk is listed with its codes (agents list all of a node's disks)."""
+    disks = group.get("disks") or []
+    for d in disks:
+        codes = d.get("statusCodes")
+        if isinstance(codes, list) and codes:
+            d["maintenance"] = any(c in physical_disk.MAINTENANCE for c in codes)
+            d["inMaintenance"] = physical_disk.IN_MAINTENANCE in codes
+    if disks and len(disks) == group.get("total") and all(d.get("statusCodes") for d in disks):
+        group["maintenance"] = sum(1 for d in disks if d["maintenance"])
+        group["inMaintenanceCount"] = sum(1 for d in disks if d["inMaintenance"])
+
+
+def local_values(value) -> Optional[dict]:
+    """A node's own values from its agent (`cluster.local`), cleaned; None when not sent"""
+    if not isinstance(value, dict):
+        return None
+    return _clean(value, LOCAL)
 
 
 def _fix_items(name: str, items: list) -> None:
@@ -136,6 +184,7 @@ def _fix_items(name: str, items: list) -> None:
                 role["typeName"] = GROUP_TYPE_NAMES[role["type"]]
     if name == "disks":
         for group in items:
+            _disk_maintenance(group)
             group["disks"] = sorted(group["disks"] or [], key=lambda d: (disk_ok(d), (d["name"] or "").lower(), d["serial"] or ""))
 
 
@@ -144,8 +193,9 @@ def worst_health(healths: list) -> Optional[int]:
     warning: it is not known to be healthy); None without any"""
     if not healths:
         return None
-    rank = {0: 0, 1: 1, 5: 2, 2: 3}
-    return max(healths, key=lambda h: rank.get(h, 2) if h is not None else 2)
+    rank = storage_pool.SEVERITY
+    unknown = rank[storage_pool.UNKNOWN]
+    return max(healths, key=lambda h: rank.get(h, unknown) if h is not None else unknown)
 
 
 def off_preferred(role: dict) -> bool:
@@ -245,6 +295,8 @@ ALTER TABLE failover_clusters ADD COLUMN IF NOT EXISTS vm_hosts jsonb NOT NULL D
 ALTER TABLE failover_cluster_nodes ADD COLUMN IF NOT EXISTS host text;
 CREATE INDEX IF NOT EXISTS idx_failover_clusters_vm_names ON failover_clusters USING gin (vm_names);
 CREATE INDEX IF NOT EXISTS idx_failover_cluster_nodes_host ON failover_cluster_nodes (host);
+-- the node's own values for cluster runs (memory, VMs, PowerShell lockdown), from its agent
+ALTER TABLE failover_cluster_nodes ADD COLUMN IF NOT EXISTS local jsonb;
 UPDATE failover_cluster_nodes m SET host = LOWER(SPLIT_PART(n.hostname, '.', 1))
   FROM nodes n WHERE n.id = m.node_id AND m.host IS NULL;
 """
@@ -288,8 +340,10 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 MEMBER_SQL = """
-INSERT INTO failover_cluster_nodes (node_id, cluster_id, seen_at, host) VALUES ($1::uuid, $2, NOW(), LOWER(SPLIT_PART($3, '.', 1)))
-ON CONFLICT (node_id) DO UPDATE SET cluster_id = EXCLUDED.cluster_id, seen_at = NOW(), host = EXCLUDED.host
+INSERT INTO failover_cluster_nodes (node_id, cluster_id, seen_at, host, local)
+VALUES ($1::uuid, $2, NOW(), LOWER(SPLIT_PART($3, '.', 1)), $4::jsonb)
+ON CONFLICT (node_id) DO UPDATE SET cluster_id = EXCLUDED.cluster_id, seen_at = NOW(), host = EXCLUDED.host,
+    local = COALESCE(EXCLUDED.local, failover_cluster_nodes.local)
 """
 
 
@@ -310,7 +364,8 @@ async def store(conn, node_id: str, hostname: Optional[str], report) -> Optional
     await conn.execute(UPSERT_SQL, inventory["id"], inventory["name"], inventory["fqdn"], inventory["id_source"],
                        inventory["s2d"], json.dumps(inventory["parts"]), inventory["at"])
     await conn.execute(VMS_SQL.replace("{where}", "c.id = $1"), inventory["id"])
-    await conn.execute(MEMBER_SQL, node_id, inventory["id"], hostname or "")
+    local = local_values(report.get("local"))
+    await conn.execute(MEMBER_SQL, node_id, inventory["id"], hostname or "", json.dumps(local) if local else None)
     return str(inventory["id"])
 
 
@@ -415,11 +470,11 @@ def readiness(view: dict, s2d: Optional[bool]) -> Optional[dict]:
             reasons.append({"code": "notRead", "part": name})
     if view["nodes"].get("state") == "read":
         for n in view["nodes"].get("items") or []:
-            if n.get("state") != 0:
+            if n.get("state") != cluster_node.UP:
                 reasons.append({"code": "nodeNotUp", "name": n.get("name"), "state": n.get("stateName")})
     if view["virtualDisks"].get("state") == "read":
         for v in view["virtualDisks"].get("items") or []:
-            if v.get("health") != 0 or v.get("operationalStatus") != ["OK"]:
+            if not virtual_disk_ok(v):
                 state = ", ".join([v.get("healthName") or "-"] + [s for s in v.get("operationalStatus") or [] if s != "OK"])
                 reasons.append({"code": "virtualDiskNotHealthy", "name": v.get("name"), "state": state})
     if view["jobs"].get("state") == "read":
@@ -497,7 +552,7 @@ POOL_DISKS_SQL = """(SELECT jsonb_build_object('clusterId', c.id, 'cluster', c.n
     WHERE m.node_id = {node} AND m.host IS NOT NULL AND LOWER(SPLIT_PART(g->>'name', '.', 1)) = m.host
     LIMIT 1)"""
 POOL_DISK_FIELDS = ("name", "serial", "health", "healthName", "operationalStatus", "mediaType", "bus", "size", "usage",
-                    "maintenance", "enclosure", "slot")
+                    "maintenance", "enclosure", "slot", "statusCodes")
 
 
 def pool_disks(value) -> Optional[dict]:

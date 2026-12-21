@@ -21,6 +21,13 @@ JOB_COMMAND_TYPES = (
 )
 
 
+# Types only the server creates for its own processes, never through POST /jobs: a cluster run's jobs (cluster_run.py);
+# allowed by the database check, refused by check_command_type
+SERVER_ONLY_TYPES = (
+    "cluster_pretend",
+)
+
+
 def check_command_type(command_type) -> str:
     """COMMAND_TYPE when POST /jobs may create it; ValueError naming the allowed types otherwise."""
     if not isinstance(command_type, str) or command_type not in JOB_COMMAND_TYPES:
@@ -28,7 +35,7 @@ def check_command_type(command_type) -> str:
     return command_type
 
 
-async def ensure_command_types(conn, types=JOB_COMMAND_TYPES) -> None:
+async def ensure_command_types(conn, types=JOB_COMMAND_TYPES + SERVER_ONLY_TYPES) -> None:
     """Add missing types to jobs_command_type_check, keeping the values it already allows."""
     definition = await conn.fetchval("""
         SELECT pg_get_constraintdef(oid) FROM pg_constraint

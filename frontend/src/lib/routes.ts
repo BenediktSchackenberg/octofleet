@@ -112,6 +112,7 @@ const SUBPAGE_KEYS: Record<string, string> = {
   screen: "nodeDetail.screen",
   shell: "routes.shell",
   terminal: "routes.terminal",
+  runs: "routes.clusterRuns",
 };
 
 function humanize(segment: string): string {
@@ -141,5 +142,7 @@ export function crumbLabel(href: string, t: Translate, name?: string): string {
   const last = segments[segments.length - 1] ?? "";
   if (segments.length === 2 && ENTITY_KEYS[segments[0]]) return name || decodeURIComponent(last);
   if (segments.length === 3 && ENTITY_KEYS[segments[0]] && SUBPAGE_KEYS[last]) return t(SUBPAGE_KEYS[last]);
+  // /clusters/<id>/runs/<runId>: "Run", not the id
+  if (segments.length === 4 && segments[0] === "clusters" && segments[2] === "runs") return t("routes.clusterRun");
   return humanize(last);
 }

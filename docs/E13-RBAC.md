@@ -85,6 +85,7 @@ The permissions a custom role can hold - the role editor (*Users -> Roles*) offe
 | `reports:read` / `reports:write` | Reports |
 | `query:execute` | Query engine |
 | `terminal:read` / `terminal:write` | See / start and use remote shell and screen sessions |
+| `clusters:run` | Start and stop cluster runs (Fleet -> Clusters -> a cluster -> *Pretend run*); reading runs needs `inventory:read`. Only in *admin* and in custom roles |
 | `settings:read` / `settings:write` | Settings, provisioning, onboarding, monitoring profiles |
 | `users:read` / `users:write` | Users and their roles |
 | `roles:write` | Create, change and delete custom roles |

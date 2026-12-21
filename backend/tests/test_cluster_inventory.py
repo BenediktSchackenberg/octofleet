@@ -204,14 +204,18 @@ class FixTests(unittest.TestCase):
     (fixtures: "cluster-1" with nodes node-a/b/c)"""
 
     def s2d_view(self, nodes=(0, 0, 0), vdisk=(0, ["OK"]), jobs=(), maintenance=0, not_healthy=0, skip=()):
-        disks = [{"name": "Disk 1", "health": 0, "operationalStatus": ["OK"], "maintenance": False},
-                 {"name": "Disk 2", "health": 2, "operationalStatus": ["Lost Communication"], "maintenance": False},
-                 {"name": "Disk 0", "health": 1, "operationalStatus": ["In Maintenance Mode"], "maintenance": True}]
+        # as agents send them: the codes with the names (the backend decides by the codes: 2 OK, 13 Lost Communication,
+        # 53270 = 0xD016 In Maintenance Mode as the lab read it)
+        disks = [{"name": "Disk 1", "health": 0, "operationalStatus": ["OK"], "statusCodes": [2], "maintenance": False},
+                 {"name": "Disk 2", "health": 2, "operationalStatus": ["Lost Communication"], "statusCodes": [13], "maintenance": False},
+                 {"name": "Disk 0", "health": 1 if maintenance else 0, "operationalStatus": ["In Maintenance Mode" if maintenance else "OK"],
+                  "statusCodes": [53270 if maintenance else 2], "maintenance": bool(maintenance)}]
         inv = {"id": CID, "readAt": "2026-12-12T09:30:00Z", "s2d": True, "parts": {
             "nodes": {"ok": True, "items": [{"name": f"node-{c}", "state": st, "stateName": {0: "Up", 2: "Paused"}.get(st, "Down")}
                                             for c, st in zip("abc", nodes)]},
             "virtualDisks": {"ok": True, "items": [{"name": "Volume1", "health": vdisk[0], "healthName": {0: "Healthy", 1: "Warning"}[vdisk[0]],
-                                                    "operationalStatus": vdisk[1]}]},
+                                                    "operationalStatus": vdisk[1],
+                                                    "statusCodes": [{"OK": 2, "Degraded": 3}[x] for x in vdisk[1]]}]},
             "jobs": {"ok": True, "items": [{"name": j, "state": 4, "stateName": "Running", "running": True, "percent": 45} for j in jobs]},
             "disks": {"ok": True, "items": [{"name": "node-a", "total": 3, "healthy": 1, "warning": not_healthy, "unhealthy": 0,
                                              "unknownHealth": 0, "maintenance": maintenance, "disks": disks}]},
@@ -305,6 +309,64 @@ class OneQueryTests(unittest.TestCase):
         pool = self.Pool([{**self.row(), "members": json.dumps([])}])
         asyncio.run(clusters.get_cluster(CID, db=pool))
         self.assertEqual(len(pool.calls), 1)
+
+
+class CodesAndLocalTests(unittest.TestCase):
+    def test_disk_ok_by_codes_not_names(self):
+        self.assertTrue(ci.disk_ok({"health": 0, "operationalStatus": ["OK"], "statusCodes": [2]}))
+        # a German name with code 2: OK; the English name with another code: not
+        self.assertTrue(ci.disk_ok({"health": 0, "operationalStatus": ["In Ordnung"], "statusCodes": [2]}))
+        self.assertFalse(ci.disk_ok({"health": 0, "operationalStatus": ["OK"], "statusCodes": [2, 0xD016]}))
+        self.assertFalse(ci.disk_ok({"health": 0, "operationalStatus": ["OK"], "statusCodes": [13]}))
+        # C9-4: never by the name - without codes not OK (unknown is never healthy)
+        self.assertFalse(ci.disk_ok({"health": 0, "operationalStatus": ["OK"]}))
+
+    def test_c9_4_maintenance_by_the_codes_also_from_a_round_8_agent(self):
+        # the 09:49 lab state as a round 8 agent sent it: [53270] with maintenance false and a count of 0
+        group = {"name": "S2N2", "total": 4, "healthy": 0, "warning": 4, "unhealthy": 0, "unknownHealth": 0, "maintenance": 0,
+                 "inMaintenanceCount": 0, "disks": [{"name": "Msft Virtual Disk", "health": 1, "statusCodes": [53270],
+                                                     "operationalStatus": ["In Maintenance Mode"], "maintenance": False,
+                                                     "inMaintenance": False} for _ in range(4)]}
+        inv = {"id": CID, "readAt": "2026-12-20T08:53:15Z", "s2d": True, "parts": {"disks": {"ok": True, "items": [group]}}}
+        part = ci.normalize(inv, NODE, "S2N3", NOW)["parts"]["disks"]
+        g = part["items"][0]
+        self.assertEqual((g["maintenance"], g["inMaintenanceCount"], part["summary"]["maintenance"]), (4, 4, 4))
+        self.assertTrue(all(d["maintenance"] and d["inMaintenance"] for d in g["disks"]))
+        # Starting (0xD01C) and Stopping (0xD01D) Maintenance Mode count as maintenance, not as fully in it; round 8's
+        # 0xD011..0xD013 (MSFT_Disk's Not Ready, No Media, Offline) are no physical disk maintenance codes
+        for d, code in zip(group["disks"], (0xD01C, 0xD01D, 0xD012, 0xD011)):
+            d["statusCodes"] = [code]
+        g = ci.normalize(inv, NODE, "S2N3", NOW)["parts"]["disks"]["items"][0]
+        self.assertEqual((g["maintenance"], g["inMaintenanceCount"]), (2, 0))
+
+    def test_local_values_are_cleaned(self):
+        value = ci.local_values({"readAt": "2026-12-17T09:00:00Z", "totalMb": 1024, "freeMb": "x", "extra": 1,
+                                 "vms": [{"name": "VM1", "neededMb": 2048, "running": True, "evil": "x"}] * 3,
+                                 "policy": {"locked": False, "reason": "full language mode"}})
+        self.assertEqual(value["freeMb"], None)
+        self.assertNotIn("extra", value)
+        self.assertEqual(len(value["vms"]), 3)
+        self.assertNotIn("evil", value["vms"][0])
+        self.assertIs(value["policy"]["locked"], False)
+        self.assertIsNone(ci.local_values(None))
+        self.assertEqual(len(ci.local_values({"vms": [{"name": "v"}] * 5000})["vms"]), ci.MAX_VMS)
+
+    def test_local_values_of_round_three(self):
+        value = ci.local_values({"hyperV": True, "build": "20348.2849", "buildNumber": 20348, "ubr": 2849, "restartPending": False,
+                                 "restartReasons": ["x"], "updateSource": "WSUS https://wsus.example.test:8531", "autoInstall": False,
+                                 "autoUpdate": "AUOptions 3", "exchange": False, "accessPoint": 1,
+                                 "vms": [{"name": "VM1", "stopAction": 3, "stopActionName": "save"}]})
+        self.assertEqual((value["hyperV"], value["build"], value["ubr"], value["restartPending"], value["exchange"], value["accessPoint"],
+                          value["updateSource"], value["vms"][0]["stopActionName"]),
+                         (True, "20348.2849", 2849, False, False, 1, "WSUS https://wsus.example.test:8531", "save"))
+        self.assertIsNone(ci.local_values({"exchange": "yes"})["exchange"])  # never a text for a yes/no
+
+    def test_q4_windows_updates_own_setting_is_kept_as_information(self):
+        value = ci.local_values({"autoInstall": None, "autoUpdate": "no AUOptions policy", "wuaNotificationLevel": 1,
+                                 "wuaSetting": "Windows Update's own setting (NotificationLevel): 1 disabled - information only"})
+        self.assertEqual((value["wuaNotificationLevel"], value["autoInstall"]), (1, None))  # kept; it never sets autoInstall
+        self.assertIn("information only", value["wuaSetting"])
+        self.assertIsNone(ci.local_values({"wuaNotificationLevel": "3"})["wuaNotificationLevel"])
 
 
 class PoolDisksTests(unittest.TestCase):

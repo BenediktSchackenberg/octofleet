@@ -62,6 +62,7 @@ import audit_query
 import client_ip
 import client_push
 import cluster_guard
+import cluster_run
 import cluster_setting
 import cluster_window
 import cpu_inventory
@@ -145,6 +146,7 @@ from routers.alerting import router as alerting_router
 from routers.auth import assert_manageable_user, users_router
 from routers.auth import router as auth_router
 from routers.baselines import router as baselines_router
+from routers.cluster_runs import router as cluster_runs_router
 from routers.cluster_setting import router as cluster_setting_router
 from routers.clusters import router as clusters_router
 from routers.content_lifecycle import router as content_lifecycle_router
@@ -257,6 +259,7 @@ async def lifespan(app: FastAPI):
     await vulnerability.ensure_schema(db_pool)
     await remediation.ensure_schema(db_pool)
     await ensure_inventory_schema(db_pool)
+    await cluster_run.ensure_schema(db_pool)  # cluster-aware runs (after inventory: failover_clusters)
     await cluster_window.ensure_schema(db_pool)  # installs on cluster nodes wait for a window (after inventory: system_current.cluster)
     await retention.ensure_schema(db_pool)
     await retention.apply_on_startup(db_pool)
@@ -348,6 +351,8 @@ async def lifespan(app: FastAPI):
     fleet_history_task = asyncio.create_task(fleet_history.worker(db_pool))
     # Job runs no agent finishes: queued ones back to pending, running ones failed after their deadline
     job_upkeep_task = asyncio.create_task(job_upkeep.upkeep_loop(db_pool))
+    # cluster runs whose node does not answer in time fail with the reason (cluster_run)
+    cluster_run_task = asyncio.create_task(cluster_run.upkeep_loop(db_pool))
     # Logs what holds the pool when no connection has been free for a while (see pool_watchdog)
     pool_watchdog_task = asyncio.create_task(watch_pool(db_pool))
     
@@ -440,6 +445,7 @@ async def lifespan(app: FastAPI):
     eventlog_counts_task.cancel()
     fleet_history_task.cancel()
     job_upkeep_task.cancel()
+    cluster_run_task.cancel()
     pool_watchdog_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
@@ -643,6 +649,7 @@ app.include_router(hardware_router)
 app.include_router(patch_explorer_router)
 app.include_router(agent_monitor_router)
 app.include_router(clusters_router)
+app.include_router(cluster_runs_router)
 app.include_router(cluster_setting_router)
 
 

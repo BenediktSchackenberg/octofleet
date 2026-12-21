@@ -12,16 +12,19 @@ import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AsOf, PartNotes, PartProblem, ReadOnlyLine } from "@/components/cluster-parts";
+import { ClusterRunsSection } from "@/components/cluster-runs";
 import {
   diskOk, formatAddress, formatBytes, healthTone, nodeTone, quietOffline, roleTone,
   type AccessPoint, type ClusterDetail, type ClusterPart, type ClusterRole, type GuestLink, type ReadinessReason, type StorageNodeDisks,
 } from "@/lib/clusters";
+import * as Resource from "@/lib/cim-codes/mscluster-resource";
+import * as SharedVolume from "@/lib/cim-codes/mscluster-shared-volume";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 
-/** One failover cluster, read-only: its nodes, roles with their owner and preferred owners (Failover Cluster
- *  Manager's role view), CSVs and the S2D health (Windows Admin Center's cluster health), each with when and by which
- *  node it was read. No actions: cluster-aware updates come in steps, pretend runs first. */
+/** One failover cluster: its nodes, roles with their owner and preferred owners (Failover Cluster Manager's role view),
+ *  CSVs and the S2D health (Windows Admin Center's cluster health), each with when and by which node it was read - and
+ *  its cluster runs (pretend runs only say what they would do; nothing on the cluster changes). */
 export default function ClusterPage() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -77,6 +80,8 @@ export default function ClusterPage() {
       <ReadOnlyLine />
 
       <div className="space-y-14">
+        <ClusterRunsSection clusterId={cluster.id} />
+
         <Section title={t("clusters.nodes")} icon={Server} action={<AsOf part={parts.nodes} />} testId="cluster-nodes">
           <PartProblem part={parts.nodes} />
           {parts.nodes.state === "read" && (
@@ -124,8 +129,8 @@ export default function ClusterPage() {
                     <TableRow key={c.name}>
                       <TableCell title={[c.resource, c.volumeName].filter(Boolean).join("\n") || undefined}>{c.name}</TableCell>
                       <TableCell>{c.ownerNode ?? "-"}</TableCell>
-                      <TableCell><StateText tone={c.state === 2 ? "good" : c.state === 4 ? "bad" : "warn"}>{c.stateName ?? "-"}</StateText></TableCell>
-                      <TableCell><StateText tone={c.faultState === 0 ? "good" : "warn"}>{c.faultStateName ?? "-"}</StateText></TableCell>
+                      <TableCell><StateText tone={c.state === Resource.ONLINE ? "good" : c.state === Resource.FAILED ? "bad" : "warn"}>{c.stateName ?? "-"}</StateText></TableCell>
+                      <TableCell><StateText tone={c.faultState === SharedVolume.NO_FAULTS ? "good" : "warn"}>{c.faultStateName ?? "-"}</StateText></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -222,7 +227,7 @@ function Access({ point, inline = false }: { point: AccessPoint; inline?: boolea
     ...point.addresses.map((a) => (
       <span key={`a-${a.address}`} data-testid="access-address" className="tabular-nums"
         title={[a.subnetMask ? t("clusters.subnetMask", { mask: a.subnetMask }) : null, a.stateName].filter(Boolean).join("\n") || undefined}>
-        {a.state !== null && a.state !== 2 ? <StateText tone="warn">{formatAddress(a)}</StateText> : formatAddress(a)}
+        {a.state !== null && a.state !== Resource.ONLINE ? <StateText tone="warn">{formatAddress(a)}</StateText> : formatAddress(a)}
         {a.ipv6 && <span className="ml-1 rounded border px-1 text-xs text-muted-foreground" data-testid="access-ipv6">{t("clusters.ipv6")}</span>}
         {a.dhcp && <span className="ml-1 rounded border px-1 text-xs text-muted-foreground" data-testid="access-dhcp">{t("clusters.dhcp")}</span>}
       </span>
@@ -287,7 +292,7 @@ function Roles({ part }: { part: ClusterPart<ClusterRole> }) {
               <li key={x.name} title={x.model ?? undefined} data-testid="cluster-role-disk">
                 {[x.name, x.size !== null && x.size !== undefined ? formatBytes(x.size) : null,
                   x.virtualDisk ? t("clusters.sharedVhdx") : null].filter(Boolean).join(" - ")}
-                <span className="ml-1.5"><StateText tone={x.state === 2 ? "good" : x.state === 4 ? "bad" : "warn"}>{x.stateName ?? "-"}</StateText></span>
+                <span className="ml-1.5"><StateText tone={x.state === Resource.ONLINE ? "good" : x.state === Resource.FAILED ? "bad" : "warn"}>{x.stateName ?? "-"}</StateText></span>
               </li>
             ))}
           </ul>

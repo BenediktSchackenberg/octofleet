@@ -19,12 +19,12 @@ test(`failover clusters: guest clusters, readiness, disks (${scheme})`, async ({
   const vm = (name: string, owner: string) => ({ name, type: 111, typeName: 'Virtual machine', isCore: false, state: 0,
     stateName: 'Online', ownerNode: owner, preferredOwners: [], resources: [] });
   const disk = (name: string, extra: object = {}) => ({ name, serial: `SER-${name.slice(-2)}`, health: 0, healthName: 'Healthy',
-    operationalStatus: ['OK'], maintenance: false, usage: 'Auto-Select', mediaType: 'HDD', bus: 'SAS', size: 4_000_000_000_000,
+    operationalStatus: ['OK'], statusCodes: [2], maintenance: false, usage: 'Auto-Select', mediaType: 'HDD', bus: 'SAS', size: 4_000_000_000_000,
     enclosure: 1, slot: Number(name.slice(-1)), ...extra });
   const hostParts = {
     nodes: up([ha, hb, hc]),
     roles: { ok: true, items: [vm(ga.toUpperCase(), ha), vm(gb, hb)] },
-    virtualDisks: { ok: true, items: [{ name: 'Volume1', health: 0, healthName: 'Healthy', operationalStatus: ['OK'] }] },
+    virtualDisks: { ok: true, items: [{ name: 'Volume1', health: 0, healthName: 'Healthy', operationalStatus: ['OK'], statusCodes: [2] }] },
     jobs: { ok: true, items: [] },
     disks: { ok: true, items: [
       { name: ha, total: 3, healthy: 3, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0,
@@ -96,8 +96,8 @@ test(`failover clusters: guest clusters, readiness, disks (${scheme})`, async ({
   // a disk in maintenance and one lost: listed first, the line says not ready
   await push(ha, hostId, hostName, true, { ...hostParts, disks: { ok: true, items: [
     { name: ha, total: 3, healthy: 1, warning: 1, unhealthy: 1, unknownHealth: 0, maintenance: 1,
-      disks: [disk('Disk 10'), disk('Disk 11', { health: 2, healthName: 'Unhealthy', operationalStatus: ['Lost Communication'] }),
-              disk('Disk 12', { health: 1, healthName: 'Warning', operationalStatus: ['In Maintenance Mode'], maintenance: true })] }] } });
+      disks: [disk('Disk 10'), disk('Disk 11', { health: 2, healthName: 'Unhealthy', operationalStatus: ['Lost Communication'], statusCodes: [13] }),
+              disk('Disk 12', { health: 1, healthName: 'Warning', operationalStatus: ['In Maintenance Mode'], statusCodes: [53270], maintenance: true })] }] } });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(ready).toHaveAttribute('data-ready', 'no');
   await expect(ready).toContainText('Ready for the next node: no - 1 disks in maintenance; 2 disks not healthy');

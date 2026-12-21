@@ -22,6 +22,7 @@ export const PERMISSION_CATEGORIES: Record<string, string[]> = {
   roles: ["roles:write"],
   apiKeys: ["api-keys:read", "api-keys:write"],
   audit: ["audit:read"],
+  clusters: ["clusters:run"],
 };
 
 export const ALL_PERMISSIONS = Object.values(PERMISSION_CATEGORIES).flat();

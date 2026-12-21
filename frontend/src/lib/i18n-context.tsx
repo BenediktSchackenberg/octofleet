@@ -31,8 +31,18 @@ export function translate(key: string, params?: Record<string, string | number>)
   return activeTranslate(key, params);
 }
 
-function getNestedValue(obj: any, path: string): string | undefined {
+function getNestedValue(obj: any, path: string): unknown {
   return path.split(".").reduce((acc, part) => acc?.[part], obj);
+}
+
+/** A text by its key: a string, or a plural text ({one, other}) by params.count - "1 update", "2 updates" */
+function pickText(value: unknown, params?: Record<string, string | number>): string | undefined {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && "other" in value) {
+    const forms = value as { one?: string; other: string };
+    return params?.count === 1 && typeof forms.one === "string" ? forms.one : forms.other;
+  }
+  return undefined;
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -80,11 +90,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const t = useCallback(
     (key: string, params?: Record<string, string | number>): string => {
-      let text = getNestedValue(translations[locale], key);
+      let text = pickText(getNestedValue(translations[locale], key), params);
       
       // Fallback to English if not found
       if (!text && locale !== "en") {
-        text = getNestedValue(translations.en, key);
+        text = pickText(getNestedValue(translations.en, key), params);
       }
       
       // Return key if not found

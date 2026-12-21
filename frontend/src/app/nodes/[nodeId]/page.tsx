@@ -29,6 +29,7 @@ import { InstallOutcomes } from "@/components/install-outcomes";
 import { explainCode, useErrorCodes } from "@/lib/error-codes";
 import { AvailableUpdates, UpdateRebootBadge, installableAll, pickableComparison, relevantUpdateCount, useAvailableUpdates } from "@/components/available-updates";
 import { CancelRebootSlot, NodeRebootLines, RebootButton, useNodeRebootStatus } from "@/components/reboot-dialog";
+import { NodeClusterRunLine } from "@/components/cluster-runs";
 import { UpdateActions, installingUpdates, useLinuxApprovedPackages, useOpenUpdateJobs } from "@/components/node-update-actions";
 import { UPDATE_COLS, installedUpdateType, historyUpdateType, hotfixUpdateType, kbCatalogUrl, type RebootBehavior, latestInstallEntry, groupHistory } from "@/lib/update-tables";
 import {
@@ -759,6 +760,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {node && !node.removalState && (
               <div className="mt-2 flex flex-col items-start gap-1 empty:hidden" data-testid="node-header-notes">
                 <NodeRebootLines nodeId={String(node.id)} hostname={node.hostname || nodeId} />
+                <NodeClusterRunLine nodeId={String(node.id)} />
                 <NodeClusterAddresses nodeId={String(node.id)} />
               </div>
             )}

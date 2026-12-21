@@ -36,9 +36,9 @@ DEFAULTS = {"level": "info", "access_log": "all", "slow_ms": 1000, "components":
 FORMAT = "%(asctime)s %(levelname)s [%(component)s] %(source)s%(message)s"
 
 # Components whose level can be set. The agents' names (Agent, Inventory, Jobs, Updates, Remediation,
-# Security, RemoteTools, SelfUpdate) mean the same here; the others are server-only. Api is everything
+# Security, RemoteTools, SelfUpdate, Cluster) mean the same here; the others are server-only. Api is everything
 # not assigned: main.py's routes, unhandled errors, rejected requests, uvicorn and libraries.
-COMPONENTS = ("Api", "Agent", "Alerts", "Auth", "Inventory", "Jobs", "Remediation", "RemoteTools", "Retention",
+COMPONENTS = ("Api", "Agent", "Alerts", "Auth", "Cluster", "Inventory", "Jobs", "Remediation", "RemoteTools", "Retention",
               "Security", "SelfUpdate", "Updates", "Vulnerabilities")
 # The request lines: switched by `access_log`, not by a level
 ACCESS = "Access"
@@ -52,6 +52,7 @@ MODULES = {
     "routers.monitoring_mgmt": "Alerts",
     "auth": "Auth", "password_policy": "Auth", "routers.auth": "Auth", "routers.rbac": "Auth",
     "routers.password_policy": "Auth",
+    "cluster_run": "Cluster", "routers.cluster_runs": "Cluster", "cluster_inventory": "Cluster", "routers.clusters": "Cluster",
     "routers.inventory": "Inventory", "routers.hardware": "Inventory",
     "job_failures": "Jobs", "job_types": "Jobs", "job_upkeep": "Jobs", "repo_module": "Jobs", "routers.jobs": "Jobs",
     "routers.deployments": "Jobs", "routers.packages_mgmt": "Jobs",

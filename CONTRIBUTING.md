@@ -65,6 +65,15 @@ Look for issues labeled `good first issue` - these are specifically chosen for n
 - **TypeScript**: Prettier + ESLint (run `npm run lint`)
 - **C#**: Standard .NET conventions
 
+## 🔢 Windows Codes (CIM/WMI, Win32, HRESULT, exit codes)
+
+Standing rule: **look every code up, never write one from memory.** Every status, state, type or error code the code decides by or shows - CIM/WMI ValueMaps (`MSFT_PhysicalDisk.OperationalStatus`, `MSCluster_Node.State`, ...), Win32 and cluster error codes, HRESULTs, Windows Update result codes, exit codes - comes from the vendor's documentation (learn.microsoft.com) and, where a real machine can read it, is matched against a real read (Windows' own class definition or a value read on the lab). A memorised code was wrong before: the agent took `0xD012` for "In Maintenance Mode" (it is `MSFT_Disk`'s "No Media"); Windows says `0xD016`, and a whole cluster run stopped on it.
+
+- **Where they live:** one file per class with the doc URL in a comment - agent `src/OctofleetAgent.Service/Cluster/Codes/`, backend `backend/cim_codes/`, frontend `frontend/src/lib/cim-codes/`. Use the named constants; no bare numbers in the code that decides.
+- **Decide by codes, never by names:** Windows gives the names in the server's language ("In Ordnung" on a German server). A value without a code is unknown, and unknown is never healthy.
+- **Pinned:** `tests/OctofleetAgent.Cluster.Tests/CodeTableChecks.cs` and `backend/tests/test_cim_codes.py` hold the documented tables as text (copied from the page or the real read, never from the constants) and pin every constant to them. A new or changed code gets its table line there, with the URL.
+- **Test fixtures:** built from real values (a stored inventory, a lab read), not from the constants under test.
+
 ## 🌍 Translations and Dates
 
 The UI is available in English, German and Spanish.

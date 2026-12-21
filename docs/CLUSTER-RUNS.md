@@ -1,0 +1,399 @@
+# Cluster runs (cluster-aware updates)
+
+Octofleet's own cluster-aware run updates a Windows failover cluster **one node at a time**: checks, drain, storage
+maintenance mode (Storage Spaces Direct only), install, restart, maintenance off, resume, wait until the cluster is
+healthy (with S2D: the storage repair is done), check the updates, move the roles back (failback), and the roles to their
+first preferred owner. A node with nothing to install and no restart pending is **not touched** at all. It is built in steps:
+
+| Step | Mode | What it does | State |
+|---|---|---|---|
+| 2 | **Pretend** | Each node's agent only **reads** the cluster and says per step what it **would** do, with the values it read. Nothing on the cluster changes. | this version |
+| 3 | Confirm | The same steps for real, one node at a time; before every changing step a fresh pretend output and a click | planned |
+| 4 | Auto | Confirmed runs without the clicks, inside the maintenance window, after N successful confirmed runs | planned |
+
+**Start with pretend runs only**, on every cluster, and compare them with what your own procedure (scripts, Windows
+Admin Center, Failover Cluster Manager) would do - see the [test plan](#test-plan-on-a-real-cluster) below.
+
+Octofleet never restarts a cluster node outside a run (see *Cluster nodes are never restarted by Octofleet* in
+[PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md)); a pretend run restarts nothing at all.
+
+## Where
+
+- **Fleet -> Clusters -> a cluster -> Cluster runs**: the newest runs and **Pretend run**. The button shows the plan
+  first - the order of the nodes with the reason for each (*Why here*), what the run does with each node (*2 updates
+  to install*, *restart only*, *not touched*) with its Windows build, *Fits on the others* (clusters with Hyper-V; a click
+  shows where each VM would go) or the node's *Role types* (clusters without), the role types and how each moves, the
+  VMs and roles that **need your OK**, the fixed node order, and anything that stands in the way - and *Start pretend
+  run* starts it. *All N runs* lists every run of the cluster (`/clusters/<id>/runs`).
+- **The run's page** (`/clusters/<id>/runs/<run id>`): the result, the planned order with the reason and each node's
+  result, per node every step with its decision, the command it would run, the details (which role would move where)
+  and every check with the value read; the timeline (100 entries per page); **Copy as text** (the whole run, to compare
+  with your scripts' output, in the language of the page) and **Download diagnostics** (JSON: run, timeline, the agents'
+  log excerpts, versions - English). *Stop* while it runs.
+- **The node page**: a line under the header links to the newest run of the node's cluster.
+
+Reading runs needs `inventory:read`; starting and stopping them `clusters:run` (only in *admin* and custom roles);
+setting a cluster's fixed node order `settings:write`.
+
+## How a pretend run works
+
+1. **Plan (server).** From the cluster's inventory (what the nodes reported, Fleet -> Clusters), the server orders the
+   nodes (see [Node order](#node-order)): **the node with the least to move first**, the owner of the cluster's core
+   group (*Cluster Group*) last, ties by name - or the cluster's **fixed order**, when an admin set one. It refuses to
+   start (and says why) when:
+   - Settings -> Failover clusters is *Off* (the agents do not read the cluster),
+   - the nodes or roles were not read, or with S2D the pool's disks,
+   - **Windows Cluster-Aware Updating is configured** (a role of group type 117 or with a resource of type
+     `ClusterAwareUpdatingResource`): two update engines must never run on one cluster,
+   - a node is **not Up** (paused, down, joining) or has disks in storage maintenance - reported, not touched,
+   - a node has no Octofleet agent that reports the cluster, or its agent is too old for this version of runs (run
+     protocol 4: the agent reports its node's memory, VMs with their stop action, PowerShell lockdown, Hyper-V, Windows
+     build, a pending restart, Windows Update's source and policy, Exchange, the cluster's access point),
+   - **an Exchange DAG** (see [Exchange DAG](#exchange-dag-refused)),
+   - the fixed node order does not name exactly the cluster's nodes (a node joined or left): change it or clear it,
+   - the cluster has fewer than two nodes, or another run of it is active (one run per cluster, a database constraint),
+   - a run of a **related cluster** is active (see [Related clusters](#related-clusters-guest-clusters)),
+   - confirmed and automatic runs only: a node's running VMs would not fit on the other nodes, or that is unknown (see
+     [Capacity](#capacity)); a running VM that is no cluster role, or a role that needs an OK, is not accepted (see
+     [Needs your OK](#needs-your-ok)); whether Exchange is installed on a node is unknown; **no node has anything to do**.
+     A pretend run starts and reports these at that node's drain (the end: *nothing to do*).
+2. **One node at a time.** The server hands the first node's agent a job of type `cluster_pretend` (a type users cannot
+   create: `POST /api/v1/jobs` refuses it). The agent reads the cluster (WMI `root/MSCluster` and, with S2D,
+   `root/Microsoft/Windows/Storage`; SELECT queries only, 20 s per query) and evaluates every step. It answers with a
+   report; the server stores it and hands the next node its job. A node that does not answer within 15 minutes fails
+   the run with that reason.
+   The job carries the next node's name: the roles that wait on this node's turn on the next node are named in *Move roles
+   back* (*"also clears NODE3 for its turn"*).
+3. **The end.** *would go through* when no node had a step that would stop, else *would stop* with the first node and
+   step. A real run would stop there and leave the node as it is. *nothing to do* when every node was not touched.
+
+## Node order
+
+The rule, stated per node in *Why here*:
+
+1. **The least to move first:** fewest running VM roles, then their memory, then the fewest other roles (a VM role that
+   is off counts as another role). The first node of a run is the one where a surprise costs least, while the
+   procedure proves itself on this cluster; on a three-node cluster with 7, 7 and 3 running VMs the node with 3 goes
+   first.
+2. **The owner of the cluster's core group (*Cluster Group*) last** - whatever it runs - so that group moves once.
+3. **Ties by name.**
+
+*Why here* names the other roles that move with the node, at most three, then *"+N"* - e.g. *"no running VM and 2 other
+roles to move (SDDC Group, User Manager Group)"*, each by the name WMI gives it.
+
+Every node gets all of its roles back after its turn (*Move roles back*), so the order does not decide where the roles
+end; *Roles to their first preferred owner* does that at the end.
+
+**A fixed order per cluster wins:** *Set a fixed order* in the plan (`settings:write`; `PUT
+/api/v1/clusters/<id>/run-order` with `{"order": ["node1", "node2", ...]}`, `null` clears it; audited as
+`cluster_run.order`). It must name exactly the cluster's nodes, each once (short or full names); when the nodes change
+it no longer fits: the plan uses the rule and refuses to start until it is changed or cleared. *Why here* then says
+*"fixed order (set for this cluster)"*.
+
+## Role types
+
+The plan lists the cluster's roles by kind, by their group type (`MSCluster_ResourceGroup.GroupType`) and - for SQL
+Server - their resource types (never by their name), and what a drain does with each. The agent keeps the same table
+(`Cluster/Run/RoleKinds.cs`); the drain's details name each role's kind (*"role FS1 -> FSN2 [File Server: failover:
+SMB clients reconnect after a short outage ...]"*).
+
+| Kind | Group type / resource | How it moves | Needs your OK |
+|---|---|---|---|
+| VM | 111 | live migration: the VM keeps running | - |
+| File Server | 100 | failover: SMB clients reconnect after a short outage (continuously available shares: transparent) | - |
+| Scale-Out File Server | 114 | transparent: continuously available shares | - |
+| Generic Application / Service / Script | 107 / 108 / 109 | failover with a short outage (it restarts) | - |
+| SQL Server (failover cluster instance) | resource type `SQL Server` | failover with a short outage (SQL Server stops and starts) | - |
+| SQL Server availability group | resource type `SQL Server Availability Group` | only to a **synchronized synchronous-commit** replica - the agent cannot read that state | **yes** |
+| DHCP, iSCSI Target, MSDTC, Hyper-V Replica Broker, Print, Message Queuing, WINS, DFS Namespace, iSNS, RD Connection Broker, Clustered Task, Storage Replica, Infrastructure File Server | 102, 113, 103, 115, 101, 104, 105, 106, 110, 112, 116, 119, 122 | failover with a short outage | - |
+| cluster group | the cluster's own groups (*Cluster Group*, *Available Storage*, the *User Manager Group*) | moves with the drain | - |
+| **unknown (N)** | any other group type | expected to fail over with a short outage | **yes** |
+
+For an availability group check `sys.dm_hadr_availability_replica_states` (`synchronization_health_desc` HEALTHY,
+`availability_mode_desc` SYNCHRONOUS_COMMIT on the replica that takes over) before you accept it - SQL Server's own rule
+for a planned manual failover without data loss.
+
+## Needs your OK
+
+- **A running VM that is no cluster role** (Hyper-V shows it, the cluster does not): a drain never moves it - it **goes
+  down with the node's restart**, by its *automatic stop action* (`Msvm_VirtualSystemSettingData.AutomaticShutdownAction`:
+  *save*, *shut down* or *turn off*). It needs no room on the other nodes and is not counted there. The plan lists each
+  with its stop action.
+- **A role that needs an OK**: an availability group or an unknown type. It is **always asked**, whatever its node
+  does, and the plan says per role what this run can do to it: on a node the run may drain it *"moves off with the drain
+  and back with Move roles back"*; on a node that is not touched *"the last step (roles to their first preferred owner)
+  would move it to NODE2"* when it is not on its first preferred owner (and that node is Up), else *"no step of this run
+  moves it as planned"* - asked anyway, because the check before each drain decides again with fresh values.
+
+Tick them in the plan to accept them: the OK is sent with the start, kept with the run (its page: *Accepted at the
+start*, the text, the audit entry `cluster_run.start`). Not ticked: a pretend run stops at that node's drain (*"VM X is
+no cluster role and is not accepted (stop action: save)"*), a confirmed or automatic run does not start. Instead of
+accepting, make the VM highly available (`Add-ClusterVirtualMachineRole`) or move it to a host outside the cluster.
+
+A VM that is no cluster role is asked for **only on a node the run may restart**. On a node that is
+[not touched](#nothing-to-do-not-touched) - nothing to install, no restart pending, its values read within 3 hours -
+nothing goes down: the plan lists such VMs under **Not affected** (*"... not affected: the node is not restarted"*),
+without a box to tick, and that node's *Fits on the others* says *"not drained: the node is not touched"*. Whether a
+node restarts is decided again with fresh values right before its drain: a node that turns out to need a restart after
+all (an update approved meanwhile, a restart pending since) stops the run there when its VMs were not accepted - nothing
+is changed on it. Unknown is never "not affected": a node whose list or pending restart is not known, or whose values
+are older than 3 hours or incomplete, is treated as restarting (its VMs need the OK; *What the run does* says why).
+
+## Exchange DAG: refused
+
+An Exchange database availability group is a failover cluster with its own maintenance order: Exchange's
+`StartDagServerMaintenance.ps1` moves the active databases and blocks activation, `StopDagServerMaintenance.ps1` ends it.
+A drain would not do that. Octofleet refuses a run (pretend runs too) when **Exchange Server is installed** on a node
+(registry `HKLM\SOFTWARE\Microsoft\ExchangeServer\v15\Setup` or `v14`) or the cluster has **no administrative access
+point** (`MSCluster_Cluster.AdministrativeAccessPoint` 0 - every DAG since Exchange 2013 SP1 is built that way). Unknown
+stops confirmed and automatic runs; a pretend run reports *"not read"* in its checks. A DAG kind of run (with
+Exchange's scripts) and ConfigMgr-like orchestration groups (a group of nodes, one or a percentage at a time, with
+pre/post scripts) may come later.
+
+## Nothing to do: not touched
+
+A node with **no approved update pending and no restart pending** is not touched: no drain, no maintenance, no restart -
+the node's report says once *"Not touched: nothing to install, no restart pending"* (timeline, run page, diagnostics
+text; the node's result is *not_touched*), and every step but the checks and *Roles to their first preferred owner* is
+shown greyed as *"skipped - not touched"* - never with what it would have done: what its drain and *Move roles back*
+would move is only under a closed *"If this node were touched (not in this run)"* on the run page, and *Copy as text*
+says *"nothing moves: the node is not touched"* instead of listing it (pretend and confirmed runs alike). Its checks are still read, and their line
+says so: *"checks only - the node is not touched: 16 checks ok"* (never *"before touching"*); a confirmed run reads the
+same checks before the node's drain and then skips it. **A failing check on a node that is not touched stops the run** (*would stop* in a pretend run, a stop in a confirmed or automatic run): a failing check on any node means the cluster is not healthy, and no node is drained then; such a node is never reported as *not touched*. A node with nothing to install but a **restart pending** (Windows Update
+`RebootRequired` or CBS `RebootPending`; `PendingFileRenameOperations` alone does not count, it is listed) gets the
+restart only. When it is not known whether a restart is pending, nothing is assumed: the install step would stop.
+When no node has anything to do, the plan says so, a confirmed or automatic run does not start, and a pretend run ends
+with *nothing to do*.
+
+**Pretend cannot change anything.** On the agent, `cluster_pretend` jobs have their own code path
+(`Cluster/Run/ClusterPretendExecutor`), routed before the job's pre script, script runner or restart handling. It
+gets a reader with a single method (`Read()`) and builds strings; it never calls PowerShell, a process, the cluster
+cmdlets or a restart. A unit test proves it: the compiled assembly of the pretend code references no process, PowerShell,
+registry-write or restart API, and a source scan of every file on that path finds none of the changing cmdlets as calls.
+The commands on the run page are **text** - what a real run would run.
+
+## Capacity
+
+Before a node is drained its running VMs must fit on the other nodes that are Up - checked for **every** node (N-1),
+from the values each node's agent reports with its inventory (`Win32_OperatingSystem.FreePhysicalMemory`; per VM
+`Msvm_MemorySettingData`: static memory as configured, dynamic memory as assigned now, else its startup memory, marked
+as an estimate; an off VM needs nothing). Each VM, largest first, goes to its next preferred owner with room, else to the
+node with the most free memory; every destination keeps **4 GB** free for itself. The memory counted per VM is **the
+larger of the memory assigned now and its startup memory**. A running VM that is **no cluster role** is never moved by a
+drain: it is not counted on the others, it goes down with the restart (see [Needs your OK](#needs-your-ok)).
+
+The capacity is shown only on clusters with Hyper-V (a node reports Hyper-V, or the cluster has a VM role); elsewhere
+the plan shows the node's role types instead.
+
+**A cluster without Hyper-V talks about no VM.** One rule decides (server, `cluster_run.cluster_hyper_v`): Hyper-V when
+the cluster has a VM role or a node's agent reports Hyper-V (its management service `vmms` exists); **no Hyper-V** only
+when every node's agent reported none; otherwise **not known** - then the texts say so (*"no running VM role (Hyper-V on
+the nodes not reported)"*) and the capacity is checked as on a Hyper-V cluster (unknown is never fine). Without Hyper-V:
+the order's reason names the roles only (*"1 role to move (FS-DATA)"*, *"no role to move"*), the capacity check reads
+*"no Hyper-V: memory not needed for moves"*, the node's memory check is *"Hyper-V on this node (memory for moves)"*, the
+check for VMs that are no cluster role is not made, the agent's log line says *"no Hyper-V"* - and the agent runs no
+Hyper-V query at all (nothing of `root\virtualization\v2`, no Hyper-V memory counters; with Hyper-V not known it reads
+them, and a failed read is reported). An agent before round 6 still sends the VM labels; the server rewrites them for a
+node whose agent reported no Hyper-V. The one VM text that stays is the host cluster note on a guest cluster (*"this
+cluster's nodes (...) are VMs on it"*).
+
+- Values older than 180 minutes, not read, or a VM whose memory is unknown: **unknown**, and unknown is never fine.
+- The plan shows per node *"Fits on the others: NODE1 keeps 240.7 GB free, NODE3 240.3 GB free after taking these VMs
+  (3 running VM roles, 40.0 GB; memory counted per VM: the larger of assigned now and startup memory)"* or which VM
+  does not fit; a click shows where each VM would go (*"VM1 (8.0 GB) to NODE3"*). In a pretend run the check is part of the node's drain step (*checked by the server*, with
+  the node's values fresh from its report); a failed or unknown one stops there - before anything is touched.
+
+## Related clusters (guest clusters)
+
+A **guest cluster** is a cluster whose nodes are VMs on another cluster (the **host cluster**), for example a file
+server cluster on an S2D cluster. Octofleet finds the relation from the inventory: a VM role of one cluster has the
+name of a node of another. The plan and the run page say so, and say whether they move: a guest node **moves live only
+when the node that hosts it (owns its VM role) is drained** - *"guest cluster FSCLU: its nodes (FSN1, FSN2) are VMs on
+this cluster and move live during this run"*; *"... - not moved: no node that hosts them (NODE2, NODE3) is touched"*;
+or which move and which do not (*"FSN1 move live during this run; FSN2 not moved (their host is not touched)"*). A host
+node whose restart is not known, or a guest node whose host is not known, counts as moving (fail safe). **One run at a
+time** applies to the related clusters together: a run
+is refused while a related cluster's run is active (pretend runs too; they take seconds).
+
+During a host cluster's run the guest nodes move by live migration. A live migration pauses a VM for a moment; check the
+guest cluster's heartbeat tolerance, so it does not take the short pause for a failed node:
+`(Get-Cluster).SameSubnetThreshold` (and `CrossSubnetThreshold`) on the guest cluster - Microsoft's default of 10 (x 1 s)
+is usually enough; raise it to 20 when its nodes are evicted during migrations. The Octofleet server may be one of the
+VMs that move: a run keeps its state in the database and the agents report again after a short outage.
+
+## Steps and checks
+
+Decisions use the **status codes** WMI returns (`HealthStatus`, `OperationalStatus`, `JobState`, node and group states),
+never their names: names are in the machine's language. A status code the run does not know counts as not OK.
+
+A step's decision is *would do*, *skipped* (not needed: no S2D, no role to fail back), *would stop* (a check failed;
+the rest are *not reached*), or *not reached*.
+
+| Step | What a real run would do (command shown) | Checks (id - what it reads) - a failed one stops |
+|---|---|---|
+| Checks | - (the line says *"16 checks ok"*, or which failed with the value and what was expected; the run page lists every check with its value and the expected value) | `local_node` - the computer name (the job runs on the node it is for); `cluster_id` - `MSCluster_Cluster.Id` / registry `ClusterInstanceID`; `parts_read` - every part the checks need was read; `s2d_known` - `MSCluster_Cluster.S2DEnabled`; `target_in_cluster` - `MSCluster_Node.Name`; `nodes_up` - `MSCluster_Node.State`, every node Up; `target_not_paused` - the node is not paused or draining; `cau` - roles of group type 117 / `ClusterAwareUpdatingResource`; `roles_online` - `MSCluster_ResourceGroup.State` (information). S2D: `virtual_disks` - `MSFT_VirtualDisk.HealthStatus`, `OperationalStatus` (all Healthy and OK); `pool` - `MSFT_StoragePool.HealthStatus` (not primordial); `storage_jobs` - `MSFT_StorageJob.JobState` (none unfinished); `pool_disks` - `MSFT_PhysicalDisk.HealthStatus` (all Healthy); `other_scale_units` - no other node's disks In Maintenance Mode; `target_scale_unit` - the node's own disks known, none in maintenance (partly in maintenance stops). Without S2D: `storage` (information: storage steps skipped). `roles_online` says *"all online; Available Storage offline - holds no disk, normal"* when the only role offline is an empty *Available Storage*. `exchange` - Exchange Server not installed (registry); `access_point` - the cluster has an administrative access point (an Exchange DAG has none); `wu_auto_install` - Windows Update's policy on the node (information only; see *Windows Update's policy* below) and its source (WSUS server or Windows Update). The node itself: `powershell_language` - Constrained Language Mode, AppLocker script rules or WDAC user-mode code integrity enforced (registry `__PSLockdownPolicy`, `SrpV2\Script` `EnforcementMode`, `Win32_DeviceGuard`): the run's PowerShell commands could not run - stop; `node_memory` - its free memory and its VMs' memory were read (a node without Hyper-V: *"no Hyper-V: memory not needed for moves"*, ok) |
+| Drain | `Suspend-ClusterNode -Name '<node>' -Drain -Wait` - it moves **every** role of the node, the cluster's own groups (*Cluster Group*, *Available Storage*) too, and the ownership of the CSVs the node owns | `roles_on_node` - `MSCluster_ResourceGroup.OwnerNode`; the line names each role with its memory and where it would go - its next preferred owner that is Up, else *"the cluster picks between NODE1 and NODE3"*: *"would drain NODE2: VM1, 8 GB -> NODE3 (preferred owners: NODE2, NODE3); CSV ownership Cluster Virtual Disk (Volume1) -> the cluster picks between NODE1 and NODE3"*; `csv_owner` - `MSCluster_ClusterSharedVolume` owned by the node (information); `drain_destination` - another node Up; `non_clustered_vms` - running VMs that are no cluster role: *"VM X (not a cluster role): not moved by the drain - goes down with the restart (stop action: save)"*; `capacity` - [the VMs fit](#capacity) (server); `accepted_vms`, `accepted_roles` - [your OK](#needs-your-ok) (server); `after_drain` - a real run checks afterwards that the node owns no role. Each role's detail names its [kind](#role-types) |
+| Storage maintenance on (S2D) | `Get-StorageFaultDomain -Type StorageScaleUnit \| Where-Object FriendlyName -eq '<node>' \| Enable-StorageMaintenanceMode`, then wait up to 120 s until all its pool disks are In Maintenance Mode | the node's disks (`MSFT_PhysicalDisk` by storage node): *"would enable storage maintenance on scale unit NODE1: 6 disks"* |
+| Install | the approved updates pending on the node (what *Install updates* would hand it; no Defender signature update): *"would install 2 approved updates on NODE2: KB5050001, KB5050002"*; none but a restart pending: restart only; none and no restart pending: the node is [not touched](#nothing-to-do-not-touched); the installation itself never restarts | `restart_pending` (when nothing is to install and it was not read: stop) |
+| Restart | the node restarts once - only inside a run | `restart_preconditions` (checked again on the node right before): paused, owns no role, with S2D all its disks In Maintenance Mode |
+| Storage maintenance off (S2D) | `... \| Disable-StorageMaintenanceMode` | - |
+| Resume | `Resume-ClusterNode -Name '<node>' -Failback NoFailBack` | - |
+| Wait until the cluster is healthy | wait up to 60 min until every node is Up and, with S2D, the storage repair finished (no storage job), every virtual disk is Healthy/OK and no disk is in maintenance; without S2D only every node Up (there is no repair) | `now_nodes_up`, `now_storage_jobs`, `now_virtual_disks`, `now_disks_maintenance` - the values **now** (a pretend run cannot wait for a restart that did not happen) |
+| Check the updates | after the restart: a Windows Update scan (from the source the node is configured for: WSUS or Windows Update) and the checks: the build (`CurrentBuildNumber`.`UBR`) was raised, every update the run installed is present, no approved update is still pending, no restart is pending. Each value *before -> after* in the log. A failed check stops the run before the next node: the roles are **not** moved back, the run shows the manual commands. A pretend run shows today's build and pending restart | `build_now` - the build now; `restart_pending_now`; `update_source` |
+| Move roles back (failback) | *"would move Available Storage, Cluster Group back to NODE2, where they ran before the run (also clears NODE3 for its turn)"*: every role the run drained from the node goes back to it - the cluster's own groups too, no role type left out (what `Resume-ClusterNode -Failback Immediate` does); a role that was not on the node is never moved. One command per role: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<node>' -MigrationType Live`, else `Move-ClusterGroup -Name '<role>' -Node '<node>'`. The *User Manager Group* is not listed by `Get-ClusterGroup` (Windows Server 2025), so it is moved by its Id with WMI: `MSCluster_ResourceGroup.MoveToNewNode(NodeName, TimeOut)` (`Invoke-CimMethod`, at most 120 s) | per role `role_state:<role>` - not Failed or Pending, and Online or in the state it had before the drain; `role_owner:<role>` - the node is a possible owner of every resource of the role (`MSCluster_ResourceToPossibleOwner`; unknown stops). A pretend run lists the roles the node owns now |
+| Roles to their first preferred owner | per role not on its first preferred owner, when that owner is Up: `Move-ClusterVirtualMachineRole -Name '<vm>' -Node '<owner>' -MigrationType Live` (virtual machines), else `Move-ClusterGroup -Name '<role>' -Node '<owner>'` | cluster-wide, like a rebalance script; the last node's report is the one that counts |
+
+**S2D: when the repair runs.** *Storage maintenance on* puts the node's disks In Maintenance Mode: no repair starts while
+the node is away; the pool tracks what is written meanwhile. The repair (resync) starts with *Storage maintenance off*
+after the restart: storage jobs copy what changed to the node's disks. *Wait until the cluster is healthy* waits for those
+jobs and for every virtual disk Healthy before the roles go back and the next node starts.
+
+Lists are cut at 100 entries per step (*"... and N more"*), the agent's log excerpt at 300 lines.
+
+## Windows Update's policy (check `wu_auto_install`)
+
+Read from `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` (Group Policy *Configure Automatic Updates*;
+compare with `Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'`). The check only
+informs (it never stops a run); what the run does with the answer is in the staged mode's section.
+
+| Value | Meaning (Microsoft's documentation) | Installs by itself |
+|---|---|---|
+| `NoAutoUpdate` 1 | automatic updates off | no |
+| `AUOptions` 2 | notify before download and install | no |
+| `AUOptions` 3 | download automatically, notify before install | no |
+| `AUOptions` 4 | download automatically, install at the scheduled time (`ScheduledInstallDay` 0 every day, 1-7 Sunday-Saturday; `ScheduledInstallTime` 0-23; not set: every day, 03:00), then restart; `NoAutoRebootWithLoggedOnUsers` 1: not while a user is logged on; `AlwaysAutoRebootAtScheduledTime` 1: even then - both named in the value | **yes** |
+| `AUOptions` 5 | the local admin chooses (the choice is no policy value) | not known |
+| `AUOptions` 7 | download automatically, notify before install, notify before restart (Windows Server 2016 and later) | no |
+| no `AUOptions` | no policy: the OS default applies - not guessed | not known |
+| any other value | *"unknown value N"* - never ok | not known |
+
+The value also names **Windows Update's own setting** on the node, `NotificationLevel` of the Windows Update Agent
+(`(New-Object -ComObject Microsoft.Update.AutoUpdate).Settings.NotificationLevel`: 0 not configured, 1 disabled, 2 notify
+before download, 3 notify before install, 4 scheduled install) - **information only**: it is never read as "safe". Only
+the policy above decides; without one the answer stays *not known* (and the staged mode is refused), whatever
+`NotificationLevel` says.
+
+## Run states
+
+A run is one row of the database: its **state**, the node it is at (`position`), its current step, the job it waits
+for and that job's **deadline**. Everything that moves a run - a job's result, a stop, the server's upkeep round
+(every minute) - locks that row, checks that the run still waits for exactly this (this job, this node), and changes
+the run in **one transaction**. So a crash of the server at any point leaves the run as it was before; the database
+refuses a second active run of a cluster; a run's mode never changes.
+
+| State | Meaning |
+|---|---|
+| `running` | a node's job is out (or the server is about to hand it out) |
+| `stopping` | a stop was asked for; the run ends at the next point where it may |
+| `finished`, `stopped`, `failed` | the end: nothing moves the run any more - a result that comes later is kept on its job only |
+
+**A pretend run** (one read-only job per node, `evaluate`):
+
+| State, at node N | Event | Next |
+|---|---|---|
+| `running` | the node's report | node N+1 gets its job; after the last node `finished` (*would complete*, *would stop*, *nothing to do*) |
+| `running` | no report, a failed job, the agent's error | `failed` |
+| `running` | no answer within the node's time limit (15 minutes) | `failed`; a job not started yet is cancelled |
+| `running` | stop, the job not picked up yet | `stopped` at once; the job is cancelled (the agent skips it) |
+| `running` | stop, the node is being read | `stopping` (a second stop changes nothing: the first one's user and reason stay) |
+| `stopping` | the node's report | `stopped` after the node - the next node gets no job |
+| `stopping` | no answer in time | `failed` |
+
+**A crash.** *The agent* (it restarts while it reads the node): no report comes; the run fails at the time limit - a
+pretend job changes nothing, so nothing is left to undo. *The server*: the run's state is in the database. A crash
+while it takes a result up undoes that transaction: the run is where it was, the result stays on its job; a result
+sent again then moves the run once - one that is not sent again leaves the run to fail at the time limit (fail safe).
+A result sent again after the run moved on finds no run waiting for that job and changes nothing.
+
+**Never a job twice.** A node gets one job per step: the job upkeep never puts a cluster run's job back to *pending*
+(other jobs it does when their agent did not start them in time), and a result moves the run only while the run waits
+for exactly that job. Tested on a real database for every row of the table above
+(`backend/tests/test_cluster_run_states_db.py`).
+
+## Languages
+
+The run page, the plan and *Copy as text* are in the language you read Octofleet in (English, German, Spanish). The
+agent and the server store every text of a run twice: the English sentence, and its **code with its values** (field `t`
+next to the text: `{"c": "drain.line", "a": {"node": "HV01", ...}}`; a list of texts is `{"j": "; ", "i": [...]}`). The
+page renders the code in your language - but only when the code, rendered in English, gives exactly the stored English
+sentence; otherwise (a run from an agent before round 7, a code the page does not know) it shows the stored English.
+Names, IDs, values read from Windows (a pool's name, *Up*, *Not initiated*) and PowerShell commands are never
+translated. The agent's log, the server's log, the diagnostics download and `GET .../text` (for scripts) stay English.
+
+The run's own texts take about twice the room in a node's report (16 nodes with 500 VMs: 49.6 KB before, 92.7 KB now;
+the server takes up to 1 MB per report).
+
+## Logs
+
+- **Agent:** `C:\Windows\Logs\Octofleet\Cluster.log` (rotated like every component log, 2 MB x 4): per job the run, node
+  and mode, every check with its value, every decision with its reason, every command it would run, and how long the
+  reads took (ms and CPU ms). No secrets: it holds cluster, node, role, disk and volume names. Windows counts a
+  process's CPU time in clock ticks of about 15.6 ms, so a value below one tick is shown as *"<16 ms"* (agent log, run
+  page, timeline, diagnostics text), never *"0 ms"*. *Agent CPU* is the whole agent process's CPU during the read - it
+  includes whatever else the agent did at the same time (its regular inventory, another job). Since round 5 the agent
+  also measures **each query of the read** on the thread that ran it: the line says *"agent CPU 359 ms (the read's own
+  queries 62 ms)"*, and Cluster.log, the run page (*Queries of the read*, per node) and the diagnostics text list every
+  query - its WMI class (local reads marked *local*), rows, ms and CPU ms, costliest first. A thread's time is counted in
+  the same 15.6 ms ticks, so one query's value is a sample; the sum over the read is the number to compare between nodes.
+- **Server:** component `Cluster` (Settings -> Logging): one line per step -
+  `Cluster run <id> cluster=<name> node=<name> step=<step> mode=pretend attempt=1 duration_ms=<n> result=<decision> reason=<text>` -
+  plus starts, stops and timeouts.
+- **Run record:** the run and its full timeline (`cluster_runs`, `cluster_run_events`), kept **90 days after the run
+  ended** (Security -> Retention, data type *Cluster runs*; a run that has not ended is never deleted). It holds node names
+  and the user names of who started or stopped it - no other personal data.
+- **Audit log:** `cluster_run.start` (cluster, mode, plan, note, what was accepted), `cluster_run.stop` (reason,
+  outcome) and `cluster_run.order` (the fixed order before and after).
+
+## Test plan on a real cluster
+
+Pretend runs only. They change nothing, but they run one WMI read per node (about 1 s on a small cluster); start them
+when convenient.
+
+1. **Update the agents** on every node of the cluster to this version (the plan refuses older agents and names them).
+   Make sure Windows CAU is not configured on the cluster, or the run is refused.
+2. **The S2D cluster first.** Fleet -> Clusters -> the cluster -> *Pretend run*. Compare the plan with PowerShell on a
+   node:
+   - the order (*Why here*): `Get-ClusterGroup | Where-Object GroupType -eq VirtualMachine | Where-Object State -eq Online | Group-Object OwnerNode`
+     (running VM roles per node) and `(Get-ClusterGroup 'Cluster Group').OwnerNode` (last);
+   - VMs that are no cluster role: on each node `Get-VM | Where-Object { $_.State -eq 'Running' -and -not $_.IsClustered } | Select-Object Name, AutomaticStopAction`;
+   - *Fits on the others*: `Get-VM | Select-Object Name, MemoryAssigned, MemoryStartup` and `(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory`;
+   - the role types: `Get-ClusterGroup | Select-Object Name, GroupType, OwnerNode, State`;
+   - what the run does per node: the build `Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object CurrentBuildNumber, UBR`,
+     a pending restart `Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'`,
+     the update source `Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -ErrorAction SilentlyContinue`.
+   Start it.
+3. On the run page compare, node by node, with your **pre** script: the disk, virtual disk and pool health, the storage
+   jobs, *no other node in maintenance*, the roles that would leave the node (and where they would go), the scale unit
+   and its number of disks. Compare *Wait until the cluster is healthy* and *Move roles back* with your **post** script, and *Roles to their
+   first preferred owner* with your **rebalance** script (which VMs and roles it would move, to which node).
+4. Run your scripts in their own read-only/`-WhatIf` form at the same time if they have one, and copy both outputs (run
+   page: *Copy as text*).
+5. Repeat on the **file server cluster**: storage steps must say *skipped (no S2D)*; the file server role must be
+   moved back to the node it ran on (*Move roles back*), and to its first preferred owner at the end.
+6. Repeat a few times, also while something is not perfect (a storage job running, a node paused for other reasons):
+   the run must say *would stop* with the right reason.
+7. **Send back** for each run: the run's *Download diagnostics* file (it holds node, role and disk names of your
+   cluster - remove what you do not want to share), your script's output for the same moment, and anything that differs.
+
+## Borrowed from
+
+- **Windows Cluster-Aware Updating (CAU):** `Invoke-CauScan` is the model for the pretend run (what would be installed,
+  per node, without changing anything); `Get-CauReport -Detailed` for the run page (per node and step, with the results);
+  CAU's own order of drain - install - restart - resume and its *wait for storage repair* on S2D. `-MaxFailedNodes`,
+  `-MaxRetriesPerNode` and pre/post update scripts come with the confirmed and automatic runs. A CAU role on the cluster
+  blocks Octofleet's runs: two engines never run on one cluster.
+- **ConfigMgr** *software update maintenance for server groups* and **orchestration groups**: one node (or a percentage)
+  at a time, an admin-defined node order (taken as the fixed order per cluster), pre/post scripts; orchestration groups
+  may come later as a kind of run.
+- **Exchange** `StartDagServerMaintenance.ps1` / `StopDagServerMaintenance.ps1`: why a DAG is refused (its own
+  maintenance order), named in the refusal.
+- **SQL Server availability groups:** a planned manual failover only to a synchronized synchronous-commit secondary -
+  why an availability group needs your OK.
+- **Windows Admin Center** S2D maintenance flow: pause and drain, enable storage maintenance mode, and after the restart
+  disable it and wait for the storage jobs before the next node.
+- **Azure Update Manager** pre/post maintenance events: the model for the alerts and the scripts of the automatic runs.
+- **Ansible** `serial: 1` with `max_fail_percentage: 0` / `any_errors_fatal`: one host at a time and stop at the first
+  failure - taken as "one node offline at a time, always" and "max failed nodes 0" by default; `serial` with a list
+  (`serial: [1, ...]`, the smallest batch first) as the idea behind *the least to move first*. **Puppet** has no rolling
+  cluster update of its own (Bolt plans or orchestrator jobs with a concurrency do it); nothing taken beyond the idea of a
+  dry run (`--noop`), which is what the pretend run is.
