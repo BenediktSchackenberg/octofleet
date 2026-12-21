@@ -32,7 +32,7 @@ const PICK_PAUSE_MS = 250;
 
 const field = "mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
-type JobKind = "run" | "install_package" | "repository";
+type JobKind = "run" | "install_package" | "repository" | "restart-agent";
 type RepositoryAction = "install_package" | "update_package" | "uninstall_package";
 const REPOSITORY_ACTIONS: RepositoryAction[] = ["install_package", "update_package", "uninstall_package"];
 // The Linux agent's rule for a package name (valid_package_name; the server checks the same):
@@ -151,7 +151,10 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
         // one command line, as typed: the agents run a string in a shell (Windows: PowerShell, Linux: bash -c).
         // Split at spaces it became an argument list, and the Windows agent started its first word as a program.
         ? { command, timeout: 300 }
-        : jobType === "repository"
+        : jobType === "restart-agent"
+          // nothing to say: both agents restart their own service (Windows: the service, Linux: the systemd unit)
+          ? {}
+          : jobType === "repository"
           ? { source: "repository", packageNames: repo.names,
               ...(repoAction === "uninstall_package" ? { allowDependents } : {}) }
           : { packageId, versionId, packageName: selectedPackage?.displayName || selectedPackage?.name, version: version?.version };
@@ -162,7 +165,9 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
           ? t("jobsPage.create.defaultInstallName", { package: selectedPackage?.name || "?", time })
           : jobType === "repository"
             ? t(`jobsPage.create.defaultRepoName.${repoAction}`, { packages: shown, time })
-            : t("jobsPage.create.defaultName", { time })),
+            : jobType === "restart-agent"
+              ? t("jobsPage.create.defaultRestartName", { time })
+              : t("jobsPage.create.defaultName", { time })),
         targetType,
         commandType: jobType === "repository" ? repoAction : jobType,
         commandData,
@@ -192,6 +197,7 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
               <option value="run">{t("jobsPage.create.typeRun")}</option>
               <option value="install_package">{t("jobsPage.create.typeInstall")}</option>
               <option value="repository">{t("jobsPage.create.typeRepository")}</option>
+              <option value="restart-agent">{t("jobsPage.create.typeRestartAgent")}</option>
             </select>
           </div>
           <div>
@@ -239,7 +245,9 @@ export function CreateJobDialog({ onClose, onCreated, initialNode }: {
               </div>
             </div>
           )}
-          {jobType === "run" ? (
+          {jobType === "restart-agent" ? (
+            <p className="text-xs text-muted-foreground" data-testid="job-restart-help">{t("jobsPage.create.restartAgentHelp")}</p>
+          ) : jobType === "run" ? (
             <div>
               <Label htmlFor="job-command">{t("jobsPage.create.command")}</Label>
               <input id="job-command" name="command" type="text" value={command} onChange={(e) => setCommand(e.target.value)}

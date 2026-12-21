@@ -22,7 +22,7 @@ import job_upkeep
 import package_jobs
 import patch_approval
 import update_comparison
-from auth import CurrentUser, require_permission, require_user_permission
+from auth import CurrentUser, creator, require_permission, require_user_permission
 from dependencies import get_db, log_audit, not_found, sanitize_for_postgres, verify_api_key
 from json_columns import decode_json
 from node_ref import node_uuid as resolve_node_uuid
@@ -507,8 +507,8 @@ def job_int(data: Dict[str, Any], key: str, default: int, minimum: int) -> int:
 
 
 def job_creator(user: CurrentUser) -> str:
-    """The jobs.created_by of a job a request creates: the signed-in user's name, "api" for an API key."""
-    return "api" if user.via_api_key else user.username
+    """The jobs.created_by of a job a request creates (auth.creator): the signed-in user's name, "api" for an API key."""
+    return creator(user)
 
 
 @router.post("/jobs")

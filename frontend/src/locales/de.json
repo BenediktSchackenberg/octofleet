@@ -2788,6 +2788,9 @@
       "allWarning": "Dieser Job läuft auf allen {count} Nodes gleichzeitig – Windows und Linux, auch auf Servern. Prüfen Sie den Befehl vorher.",
       "allConfirm": "Auf allen {count} Nodes ausführen",
       "typeRepository": "Paket aus dem Repository (Linux)",
+      "typeRestartAgent": "Agent neu starten",
+      "defaultRestartName": "Agent neu starten {time}",
+      "restartAgentHelp": "Startet den Agent-Dienst auf jedem Ziel-Node neu - nicht den Node selbst. Hilfreich nach einer Konfigurationsänderung oder wenn ein Agent hängt; der Agent meldet sich nach wenigen Sekunden wieder.",
       "namePlaceholderRepository": "z. B. htop installieren",
       "libraryHelp": "Windows-Installer aus der Softwarebibliothek. Ein Linux-Node im Ziel schlägt mit einem Hinweis fehl - verwenden Sie dort ein Paket aus dem Repository.",
       "repoAction": "Aktion",
@@ -3964,7 +3967,12 @@
     "submitOne": "{count} Gerät hinzufügen",
     "failed": "Fehler: {error}",
     "unknownError": "Unbekannter Fehler",
-    "selected": "ausgewählt"
+    "selected": "ausgewählt",
+    "search": "Nach Name oder Node-ID suchen",
+    "loading": "Wird geladen...",
+    "noMatches": "Kein Gerät passt zur Suche",
+    "chosen": "{count} ausgewählt",
+    "clear": "Auswahl aufheben"
   },
   "deploymentsPage": {
     "title": "Deployments",

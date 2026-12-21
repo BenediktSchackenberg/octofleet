@@ -2788,6 +2788,9 @@
       "allWarning": "Este trabajo se ejecuta en los {count} nodos a la vez: Windows y Linux, servidores incluidos. Revise el comando antes.",
       "allConfirm": "Ejecutarlo en los {count} nodos",
       "typeRepository": "Paquete del repositorio (Linux)",
+      "typeRestartAgent": "Reiniciar el agente",
+      "defaultRestartName": "Reiniciar el agente {time}",
+      "restartAgentHelp": "Reinicia el servicio del agente en cada nodo de destino, no el nodo. Útil tras un cambio de configuración o cuando un agente se bloquea; el agente vuelve a informar en segundos.",
       "namePlaceholderRepository": "p. ej. instalar htop",
       "libraryHelp": "Instaladores de Windows de la biblioteca de software. Un nodo Linux del destino falla con una nota - use allí un paquete del repositorio.",
       "repoAction": "Acción",
@@ -3964,7 +3967,12 @@
     "submitOne": "Añadir {count} dispositivo",
     "failed": "Error: {error}",
     "unknownError": "Error desconocido",
-    "selected": "seleccionado"
+    "selected": "seleccionado",
+    "search": "Buscar por nombre o ID de nodo",
+    "loading": "Cargando...",
+    "noMatches": "Ningún dispositivo coincide con la búsqueda",
+    "chosen": "{count} seleccionados",
+    "clear": "Quitar la selección"
   },
   "deploymentsPage": {
     "title": "Despliegues",

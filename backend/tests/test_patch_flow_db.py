@@ -10,7 +10,6 @@ import os
 import unittest
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 import asyncpg
@@ -23,7 +22,6 @@ from routers import jobs as jobs_router
 from routers import patch_explorer, patches
 
 ADMIN = CurrentUser("u-1", "admin", ["*"], True)
-REQUEST = SimpleNamespace(state=SimpleNamespace())
 
 # The table as v0.8.1 created it (backend/schema-full.sql at v0.8.1)
 V081_RESULTS = """
@@ -160,7 +158,7 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_target_is_400_never_all_nodes(self):
         for extra in ({}, {"ring_id": None}, {"ring_id": ""}, {"node_ids": []}, {"all_nodes": False}, {"all_nodes": "true"}):
-            code, detail = await self.refused(patches.create_patch_deployment(self.body(**extra), REQUEST))
+            code, detail = await self.refused(patches.create_patch_deployment(self.body(**extra), ADMIN))
             self.assertEqual(code, 400, extra)
             self.assertIn("all_nodes", detail)
         async with self.pool.acquire() as conn:
@@ -170,18 +168,18 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
     async def test_ring_without_group_is_refused_not_widened(self):
         async with self.pool.acquire() as conn:
             ring = await conn.fetchval("INSERT INTO patch_rings (name) VALUES ('broad') RETURNING id")
-        code, detail = await self.refused(patches.create_patch_deployment(self.body(ring_id=str(ring)), REQUEST))
+        code, detail = await self.refused(patches.create_patch_deployment(self.body(ring_id=str(ring)), ADMIN))
         self.assertEqual(code, 400)
         self.assertIn("has no group", detail)
-        code, _ = await self.refused(patches.create_patch_deployment(self.body(ring_id=str(uuid.uuid4())), REQUEST))
+        code, _ = await self.refused(patches.create_patch_deployment(self.body(ring_id=str(uuid.uuid4())), ADMIN))
         self.assertEqual(code, 400)  # unknown ring
-        code, _ = await self.refused(patches.create_patch_deployment(self.body(ring_id="x"), REQUEST))
+        code, _ = await self.refused(patches.create_patch_deployment(self.body(ring_id="x"), ADMIN))
         self.assertEqual(code, 400)
 
     async def test_ring_with_group_reaches_its_windows_nodes_only(self):
         async with self.pool.acquire() as conn:
             ring = await conn.fetchval("INSERT INTO patch_rings (name, node_group_id) VALUES ('pilot', $1) RETURNING id", self.group)
-        out = await patches.create_patch_deployment(self.body(ring_id=str(ring)), REQUEST)
+        out = await patches.create_patch_deployment(self.body(ring_id=str(ring)), ADMIN)
         self.assertEqual((out["node_count"], out["skipped"]), (2, 1))  # the Linux member is skipped
         async with self.pool.acquire() as conn:
             results = {str(r["node_id"]) for r in await conn.fetch(
@@ -195,7 +193,7 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
 
     async def test_more_than_one_target_is_400(self):
         code, detail = await self.refused(patches.create_patch_deployment(
-            self.body(group_id=str(self.group), all_nodes=True), REQUEST))
+            self.body(group_id=str(self.group), all_nodes=True), ADMIN))
         self.assertEqual(code, 400)
 
     async def test_group_of_only_linux_nodes_is_400(self):
@@ -204,37 +202,37 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
             await conn.execute("INSERT INTO device_groups (node_id, group_id) VALUES ($1, $2)", self.linux, g)
             empty = await conn.fetchval("INSERT INTO groups (name) VALUES ('empty') RETURNING id")
         for gid in (g, empty):
-            code, detail = await self.refused(patches.create_patch_deployment(self.body(group_id=str(gid)), REQUEST))
+            code, detail = await self.refused(patches.create_patch_deployment(self.body(group_id=str(gid)), ADMIN))
             self.assertEqual((code, detail), (400, "The target has no Windows node to install on"))
 
     async def test_unapproved_or_excluded_patch_is_409(self):
         for pid in (self.new, self.excluded):
             code, detail = await self.refused(patches.create_patch_deployment(
-                {"name": "x", "patches": [self.ok, pid], "node_ids": [str(self.win[0])]}, REQUEST))
+                {"name": "x", "patches": [self.ok, pid], "node_ids": [str(self.win[0])]}, ADMIN))
             self.assertEqual((code, detail["error"]), (409, "not_approved"))
         async with self.pool.acquire() as conn:
             self.assertEqual(await conn.fetchval("SELECT count(*) FROM patch_deployments"), 0)
 
     async def test_all_nodes_needs_the_confirmed_count(self):
-        dry = await patches.create_patch_deployment(self.body(all_nodes=True, dry_run=True), REQUEST)
+        dry = await patches.create_patch_deployment(self.body(all_nodes=True, dry_run=True), ADMIN)
         self.assertEqual((dry["node_count"], dry["skipped"]), (3, 1))
-        code, _ = await self.refused(patches.create_patch_deployment(self.body(all_nodes=True), REQUEST))
+        code, _ = await self.refused(patches.create_patch_deployment(self.body(all_nodes=True), ADMIN))
         self.assertEqual(code, 400)  # no count confirmed
-        code, _ = await self.refused(patches.create_patch_deployment(self.body(all_nodes=True, expected_node_count=True), REQUEST))
+        code, _ = await self.refused(patches.create_patch_deployment(self.body(all_nodes=True, expected_node_count=True), ADMIN))
         self.assertEqual(code, 400)  # true is not a count
         async with self.pool.acquire() as conn:
             await self.node(conn, "WIN-NEW", "Microsoft Windows 11 Pro")
         code, detail = await self.refused(patches.create_patch_deployment(
-            self.body(all_nodes=True, expected_node_count=3), REQUEST))
+            self.body(all_nodes=True, expected_node_count=3), ADMIN))
         self.assertEqual(code, 409)  # the fleet grew since the confirmation
-        out = await patches.create_patch_deployment(self.body(all_nodes=True, expected_node_count=4), REQUEST)
+        out = await patches.create_patch_deployment(self.body(all_nodes=True, expected_node_count=4), ADMIN)
         self.assertEqual(out["node_count"], 4)
         async with self.pool.acquire() as conn:
             self.assertEqual(await conn.fetchval("SELECT target_type FROM jobs"), "all")
 
     async def test_explicit_nodes_and_bad_input(self):
         out = await patches.create_patch_deployment(
-            {"name": "x", "patches": [self.ok], "node_ids": [str(self.win[2]), str(self.linux)]}, REQUEST)
+            {"name": "x", "patches": [self.ok], "node_ids": [str(self.win[2]), str(self.linux)]}, ADMIN)
         self.assertEqual((out["node_count"], out["skipped"]), (1, 1))
         for body in ({"name": "", "patches": [self.ok], "node_ids": [str(self.win[0])]},
                      {"name": "x", "patches": [], "node_ids": [str(self.win[0])]},
@@ -243,7 +241,7 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
                      {"name": "x", "patches": [self.ok], "node_ids": [str(self.win[0])], "reboot_policy": "now"},
                      {"name": "x", "patches": [self.ok], "node_ids": [str(self.win[0])], "reboot_policy": "schedule",
                       "reboot_schedule_time": "2001-01-01T00:00:00Z"}):
-            code, _ = await self.refused(patches.create_patch_deployment(body, REQUEST))
+            code, _ = await self.refused(patches.create_patch_deployment(body, ADMIN))
             self.assertEqual(code, 400, body)
 
     # -- POST /patches/explorer/deploy ---------------------------------------------------------------
@@ -258,7 +256,7 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
         req = patch_explorer.DeployRequest(updates=[
             patch_explorer.DeployUpdate(node_id=str(self.win[0]), update_id=u1),
             patch_explorer.DeployUpdate(node_id=str(self.win[1]), update_id=u2)])
-        code, detail = await self.refused(patch_explorer.explorer_deploy(req, REQUEST))
+        code, detail = await self.refused(patch_explorer.explorer_deploy(req, ADMIN))
         self.assertEqual((code, detail["unapproved"]), (409, [self.new_kb]))
 
     async def test_explorer_kb_comes_from_the_node_not_the_request(self):
@@ -266,13 +264,13 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
         u = await self.available(self.win[0], self.new_kb)
         req = patch_explorer.DeployRequest(updates=[
             patch_explorer.DeployUpdate(node_id=str(self.win[0]), update_id=u, kb_id=self.ok_kb)])
-        code, _ = await self.refused(patch_explorer.explorer_deploy(req, REQUEST))
+        code, _ = await self.refused(patch_explorer.explorer_deploy(req, ADMIN))
         self.assertEqual(code, 409)
 
     async def test_explorer_approved_creates_uuid_results_with_patch_ids(self):
         u = await self.available(self.win[0], self.ok_kb)
         req = patch_explorer.DeployRequest(updates=[patch_explorer.DeployUpdate(node_id=str(self.win[0]), update_id=u)])
-        out = await patch_explorer.explorer_deploy(req, REQUEST)
+        out = await patch_explorer.explorer_deploy(req, ADMIN)
         async with self.pool.acquire() as conn:
             r = await conn.fetchrow("SELECT node_id, patch_id FROM patch_deployment_results")
             data = json.loads(await conn.fetchval("SELECT command_data FROM jobs"))
@@ -283,7 +281,7 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
         for updates in ([], [patch_explorer.DeployUpdate(node_id="WIN-0", update_id="x")],
                         [patch_explorer.DeployUpdate(node_id=str(uuid.uuid4()), update_id="x", kb_id=self.ok_kb)],
                         [patch_explorer.DeployUpdate(node_id=str(self.win[0]), update_id="no-such-update")]):
-            code, _ = await self.refused(patch_explorer.explorer_deploy(patch_explorer.DeployRequest(updates=updates), REQUEST))
+            code, _ = await self.refused(patch_explorer.explorer_deploy(patch_explorer.DeployRequest(updates=updates), ADMIN))
             self.assertEqual(code, 400, updates)
 
     # -- POST /jobs (the node page) ------------------------------------------------------------------

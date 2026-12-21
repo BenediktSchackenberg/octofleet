@@ -2788,6 +2788,9 @@
       "allWarning": "This job runs on all {count} nodes at once - Windows and Linux, servers included. Check the command first.",
       "allConfirm": "Run it on all {count} nodes",
       "typeRepository": "Package from repository (Linux)",
+      "typeRestartAgent": "Restart the agent",
+      "defaultRestartName": "Restart the agent {time}",
+      "restartAgentHelp": "Restarts the agent service on each target node - not the node itself. Useful after a configuration change or when an agent hangs; the agent reports again within seconds.",
       "namePlaceholderRepository": "e.g. Install htop",
       "libraryHelp": "Windows installers from the software library. A Linux node in the target fails with a note - use a package from the repository there.",
       "repoAction": "Action",
@@ -3964,7 +3967,12 @@
     "submitOne": "Add {count} device",
     "failed": "Error: {error}",
     "unknownError": "Unknown error",
-    "selected": "selected"
+    "selected": "selected",
+    "search": "Search by name or node ID",
+    "loading": "Loading...",
+    "noMatches": "No device matches the search",
+    "chosen": "{count} selected",
+    "clear": "Clear selection"
   },
   "deploymentsPage": {
     "title": "Deployments",
