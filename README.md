@@ -52,7 +52,7 @@ The [release history](https://github.com/BenediktSchackenberg/octofleet/releases
 | **Find risk** | MSRC, NVD and OSV vulnerability checks, CISA KEV badges, scan coverage and feed health, verified mitigations, security events, posture, baselines and evidence. |
 | **Act on a node** | Remote jobs, browser-based shell, Windows screen sessions, services, remediation, software deployments and agent activity. |
 | **Provision systems** | PXE and OS image workflows, discovery, configurable addresses and storage paths under **Settings → Provisioning**. |
-| **Find machines without an agent** | Passive neighbor and active subnet discovery, optional AD (experimental), one-use enrollment tokens, and optional SSH client push (experimental). See [setup](docs/agentless-discovery.md). |
+| **Find machines without an agent** | Passive neighbor and active subnet discovery, optional AD (experimental), one-use enrollment tokens, and optional SSH client push (experimental). See [setup](docs/discovery/README.md). |
 | **Answer fleet questions** | Query engine, dashboards, reports, exports, software metering and license tracking. |
 | **Manage agents** | Signed Windows ZIP and MSI releases, local server packages, a verified GitHub release mirror and self-updates where the deployment method allows them. |
 
@@ -115,7 +115,7 @@ The latest release includes SHA-256 checksums and `BUILD-INFO.json` with the sou
 | --- | --- |
 | [Getting Started](docs/GETTING-STARTED.md) | [Architecture](docs/ARCHITECTURE.md) |
 | [Agent setup](docs/AGENT-SETUP.md) | [API reference](docs/API-REFERENCE.md) |
-| [Agentless discovery and client push](docs/agentless-discovery.md) | [Enrollment and installation](docs/AGENT-SETUP.md) |
+| [Agentless discovery and client push](docs/discovery/README.md) | [Enrollment and installation](docs/AGENT-SETUP.md) |
 | [Patch management](docs/PATCH-MANAGEMENT.md) | [Security Center](docs/SECURITY-CENTER.md) |
 | [Vulnerability scanning](docs/VULNERABILITY-SCANNING.md) | [Remediation](docs/REMEDIATION.md) |
 | [Provisioning](docs/PROVISIONING-CONFIGURATION.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |

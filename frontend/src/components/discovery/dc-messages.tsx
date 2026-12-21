@@ -26,7 +26,7 @@ export function SkippedDcs({ skipped, testId, size = "text-xs" }: { skipped?: Sk
 }
 
 /** Docs section (c) of LDAPS setup: a self-signed certificate per DC, pinned (the way without a CA) */
-export const NO_CA_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/agentless-discovery.md#c-no-ca-a-self-signed-certificate-per-dc";
+export const NO_CA_DOCS = "https://github.com/BenediktSchackenberg/octofleet/blob/main/docs/discovery/ldaps.md#c-no-ca-a-self-signed-certificate-per-dc";
 
 /** After a message that names the no-CA way (a DC without an LDAPS certificate): the link to its docs section */
 export function NoCaDocsLink({ text }: { text: string | null | undefined }) {

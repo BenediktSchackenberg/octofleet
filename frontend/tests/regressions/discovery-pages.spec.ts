@@ -113,7 +113,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   expect(skipped).toEqual({ cells: 1, size: '14px', wide: expect.any(Number), own: true });
   expect(skipped.wide).toBeGreaterThan(0.9);
   await expect(page.getByTestId('discovery-source-error').getByTestId('discovery-no-ca-docs')).toHaveAttribute(
-    'href', /agentless-discovery\.md#c-no-ca-a-self-signed-certificate-per-dc$/);
+    'href', /discovery\/ldaps\.md#c-no-ca-a-self-signed-certificate-per-dc$/);
   await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
   await expect(page.getByText('No groups yet.', { exact: false })).toBeVisible();
   await expect(page.getByText('No probes yet.')).toBeVisible();
@@ -280,6 +280,14 @@ test('discovery settings: a scan under a second reads "<1 s", never "0 s"', asyn
     '58 computers - changes only (delta), <1 s');
 });
 
+test('<html lang> is the language the page is shown in, not the server\'s "de"', async ({ page }) => {
+  await page.goto('/settings/discovery');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.addInitScript(() => localStorage.setItem('locale', 'es'));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+});
+
 test('discovery settings: one computer is "1 computer", not "1 computers"', async ({ page }) => {
   await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
     { ...source, last_result: { ...source.last_result, computers: 1 } }] }));
@@ -298,7 +306,7 @@ test('discovery settings: three trust cases, a pinned DC certificate that expire
     /^Recommended - your own AD CS PKI: paste the CA certificate/, /^No CA - a workaround for a few DCs or a test/,
     'Public CA: nothing to add.']);
   await expect(page.getByTestId('discovery-certificate-cases-docs')).toHaveAttribute(
-    'href', /agentless-discovery\.md#step-3-ldaps-on-the-domain-controllers$/);
+    'href', /discovery\/ldaps\.md$/);
   const row = page.getByTestId(`discovery-certificate-${pinnedCertificate.id}`);
   await expect(row).toContainText('Pinned DC certificate');
   // the day the warning starts is shown next to the expiry: 30 days before it

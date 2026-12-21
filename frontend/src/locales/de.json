@@ -7591,7 +7591,7 @@
     "settingsDescription": "Rechner ohne Agent finden: Active Directory, Nachbartabellen der Agents und optionale Subnetz-Scans; optional den Agent über SSH installieren.",
     "intro": "Passive Nachbarerkennung und die Subnetz-Prüfung brauchen nur einen Schalter. Active Directory braucht ein Lesekonto und LDAPS auf den Domänencontrollern; Client Push braucht ein SSH-Konto auf den Zielen.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimentell: noch nicht gegen eine echte Domäne getestet. Die Domänencontroller brauchen ein LDAPS-Zertifikat - von einer öffentlichen CA, von einer unter Vertrauenswürdige Zertifikate hinzugefügten CA oder selbstsigniert und dort festgelegt. Siehe docs/agentless-discovery.md.",
+    "adExperimental": "Experimentell: noch nicht gegen eine echte Domäne getestet. Die Domänencontroller brauchen ein LDAPS-Zertifikat - von einer öffentlichen CA, von einer unter Vertrauenswürdige Zertifikate hinzugefügten CA oder selbstsigniert und dort festgelegt. Siehe docs/discovery/active-directory.md.",
     "adAccounts": "Lesekonten",
     "adAccountsNote": "Ein normaler Domänenbenutzer, angegeben mit seinem UPN (user@domain), ohne Adminrechte. Das Kennwort wird mit OCTOFLEET_DISCOVERY_KEY verschlüsselt und nie wieder angezeigt.",
     "noAdAccounts": "Noch keine Lesekonten. Fügen Sie unten eines hinzu, danach eine Quelle.",

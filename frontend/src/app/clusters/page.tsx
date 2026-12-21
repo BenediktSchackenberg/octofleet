@@ -7,6 +7,7 @@ import { Network } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
+import { useUrlText } from "@/hooks/useUrlText";
 import { useLiveReload } from "@/hooks/useLiveReload";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/search-input";
@@ -28,7 +29,6 @@ function ClustersList() {
   const router = useRouter();
   const params = useSearchParams();
   const search = params.get("q") ?? "";
-  const [query, setQuery] = useState(search);
   const [page, setPage] = useState(0);
   const [clusters, setClusters] = useState<ClusterSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -36,17 +36,13 @@ function ClustersList() {
   const [error, setError] = useState(false);
   const reload = useLiveReload();
 
-  // the search is kept in the URL
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (query === search) return;
-      const next = new URLSearchParams(params.toString());
-      if (query) next.set("q", query); else next.delete("q");
-      router.replace(`/clusters${next.toString() ? `?${next}` : ""}`);
-      setPage(0);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [query, search, params, router]);
+  // the search is kept in the URL (useUrlText: 300 ms after the last key, Back/Forward restore the field)
+  const query = useUrlText(search, (value) => {
+    const next = new URLSearchParams(window.location.search);
+    if (value) next.set("q", value); else next.delete("q");
+    router.replace(`/clusters${next.toString() ? `?${next}` : ""}`);
+    setPage(0);
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -70,7 +66,7 @@ function ClustersList() {
     <div className="space-y-4 p-6">
       <PageHeader title={t("clusters.title")} description={t("clusters.description")} icon={Network} />
       <ReadOnlyLine />
-      <SearchInput value={query} onChange={setQuery} label={t("clusters.search")} className="max-w-sm" testId="clusters-search" />
+      <SearchInput {...query.field} label={t("clusters.search")} className="max-w-sm" testId="clusters-search" />
       {loading ? (
         <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       ) : error ? (

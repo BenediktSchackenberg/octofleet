@@ -7591,7 +7591,7 @@
     "settingsDescription": "Encontrar equipos sin agente: Active Directory, tablas de vecinos de los agentes y sondeos de subred opcionales; opcionalmente instalar el agente por SSH.",
     "intro": "El descubrimiento pasivo de vecinos y el sondeo de subred solo necesitan un interruptor. Active Directory necesita una cuenta de lectura y LDAPS en los controladores de dominio; la instalación remota necesita una cuenta SSH en los destinos.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimental: aún no probado con un dominio real. Los controladores de dominio necesitan un certificado LDAPS: de una CA pública, de una CA añadida en Certificados de confianza o autofirmado y fijado allí. Consulte docs/agentless-discovery.md.",
+    "adExperimental": "Experimental: aún no probado con un dominio real. Los controladores de dominio necesitan un certificado LDAPS: de una CA pública, de una CA añadida en Certificados de confianza o autofirmado y fijado allí. Consulte docs/discovery/active-directory.md.",
     "adAccounts": "Cuentas de lectura",
     "adAccountsNote": "Un usuario de dominio normal, indicado por su UPN (user@domain), sin derechos de administrador. La contraseña se cifra con OCTOFLEET_DISCOVERY_KEY y no se vuelve a mostrar.",
     "noAdAccounts": "Aún no hay cuentas de lectura. Añada una abajo y después un origen.",
