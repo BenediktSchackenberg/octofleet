@@ -76,8 +76,8 @@ export function NodePresenceLine({ nodeId }: { nodeId: string }) {
     <p className="mt-1 text-sm" data-testid="node-presence">
       {state.agentRemovedAt
         ? <StateText tone="warn">{d("removed", { time: formatDateTime(state.agentRemovedAt) })}</StateText>
-        : <><StateText tone="warn">{d("lost")}</StateText>{state.evidence && <span className="text-muted-foreground">
-          {" "}{d("seenBy", { source: t(`discovered.sources.${state.evidence.source}`), time: formatDateTime(state.evidence.at) })}</span>}</>}
+        : <><StateText tone="warn">{d("lost")}</StateText>{state.evidence && <>{" "}<span className="text-muted-foreground whitespace-nowrap">
+          {d("seenBy", { source: t(`discovered.sources.${state.evidence.source}`), time: formatDateTime(state.evidence.at) })}</span></>}</>}
     </p>
   );
 }
