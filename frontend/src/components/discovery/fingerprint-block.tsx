@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
@@ -54,7 +54,7 @@ export function FingerprintBlock({ settings, canEdit, onChanged }: {
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.fingerprint.${key}`, vars);
-  const [draft, setDraft] = useState<FingerprintSettings | null>(null);
+  const [draft, setDraft] = useState<FingerprintSettings | null>(settings.data);
   const [newPort, setNewPort] = useState("");
   const [snmpVersion, setSnmpVersion] = useState("2c");
   const [community, setCommunity] = useState("");
@@ -62,8 +62,12 @@ export function FingerprintBlock({ settings, canEdit, onChanged }: {
   const [authPassword, setAuthPassword] = useState("");
   const [privPassword, setPrivPassword] = useState("");
   const [auth, setAuth] = useState("sha");
-  // the form starts from what is stored, and again after every save
-  useEffect(() => { setDraft(settings.data); }, [settings.data]);
+  // the form starts from what is stored, and again after every save (adjusted while rendering, not in an effect)
+  const [stored, setStored] = useState(settings.data);
+  if (settings.data !== stored) {
+    setStored(settings.data);
+    setDraft(settings.data);
+  }
 
   if (settings.error !== null) {
     return <p role="alert" className="text-sm"><StateText tone="bad">{t("discovery.loadFailed", { error: settings.error })}</StateText></p>;
