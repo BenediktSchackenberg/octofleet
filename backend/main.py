@@ -77,6 +77,7 @@ import fleet_history
 import job_failures
 import job_types
 import job_upkeep
+import pool_watchdog
 import json_columns
 import linux_rules
 import logging_config
@@ -306,6 +307,8 @@ async def lifespan(app: FastAPI):
     fleet_history_task = asyncio.create_task(fleet_history.worker(db_pool))
     # Job runs no agent finishes: queued ones back to pending, running ones failed after their deadline
     job_upkeep_task = asyncio.create_task(job_upkeep.upkeep_loop(db_pool))
+    # Logs what holds the pool when no connection has been free for a while (see pool_watchdog)
+    pool_watchdog_task = asyncio.create_task(pool_watchdog.worker(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -396,6 +399,7 @@ async def lifespan(app: FastAPI):
     eventlog_counts_task.cancel()
     fleet_history_task.cancel()
     job_upkeep_task.cancel()
+    pool_watchdog_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     mitigation_task.cancel()
@@ -584,13 +588,21 @@ app.include_router(cluster_setting_router)
 
 # === API Endpoints ===
 
+HEALTH_ACQUIRE_SECONDS = 5
+
+
 @app.get("/health")
 async def health_check():
-    """Health check endpoint"""
+    """Health check endpoint. With no free database connection within HEALTH_ACQUIRE_SECONDS it answers 503 with
+    the pool's numbers instead of waiting with every other request (the container's health check then fails)."""
     try:
-        async with db_pool.acquire() as conn:
+        async with db_pool.acquire(timeout=HEALTH_ACQUIRE_SECONDS) as conn:
             await conn.fetchval("SELECT 1")
         return {"status": "ok", "service": "octofleet", "database": "connected"}
+    except asyncio.TimeoutError:
+        return JSONResponse(status_code=503, content={
+            "status": "degraded", "service": "octofleet",
+            "database": f"no free connection within {HEALTH_ACQUIRE_SECONDS} s", "pool": pool_watchdog.pool_numbers(db_pool)})
     except Exception as e:
         return {"status": "degraded", "service": "octofleet", "database": str(e)}
 
