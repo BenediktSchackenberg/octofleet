@@ -110,3 +110,34 @@ test('New job: the device is searched on the server', async ({ page, request }) 
   await expect(create).toBeEnabled();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 });
+
+// New job: Restart the agent needs no command; the job is a restart-agent job for the chosen node
+test('New job: restart the agent on a node', async ({ page, request }) => {
+  const name = `e2erst${Date.now()}`;
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+    hostname: name, nodeId: name, hardware: { cpu: { name: 'Test CPU', cores: 2 } } } })).ok()).toBeTruthy();
+  await page.goto('/jobs', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.setItem('locale', 'en'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'New job' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Job type').selectOption('restart-agent');
+  await expect(dialog.getByLabel('Command')).toHaveCount(0);
+  await expect(dialog.getByTestId('job-restart-help')).toContainText('not the node itself');
+  const create = dialog.getByRole('button', { name: 'Create job' });
+  await expect(create).toBeDisabled();                     // no device chosen yet
+  await dialog.getByRole('combobox', { name: 'Device' }).fill(name);
+  const option = dialog.getByRole('listbox', { name: 'Device' }).getByRole('option');
+  await expect(option).toHaveCount(1);
+  await option.click();
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/v1/jobs') && r.request().method() === 'POST');
+  await create.click();
+  const res = await created;
+  expect(res.status()).toBe(200);
+  const sent = res.request().postDataJSON();
+  expect(sent.commandType).toBe('restart-agent');
+  expect(sent.name).toMatch(/^Restart the agent /);
+  const job = await (await request.get(`${API_URL}/api/v1/jobs/${(await res.json()).id}`, { headers })).json();
+  expect(job.command_type).toBe('restart-agent');
+});

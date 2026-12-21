@@ -224,7 +224,7 @@ export default function GroupDetailPage() {
       </Section>
 
       <Section title={g("membersCount", { count: group.members.length })} icon={Users}
-        action={!group.is_dynamic && canWrite ? <AddDevicesDialog groupId={groupId} existingMemberIds={group.members.map((m) => m.id)} onMembersAdded={fetchGroup} /> : undefined}>
+        action={!group.is_dynamic && canWrite ? <AddDevicesDialog groupId={groupId} onMembersAdded={fetchGroup} /> : undefined}>
         <p className="mb-3 text-sm text-muted-foreground">{group.is_dynamic ? g("membersDynamic") : g("membersStatic")}</p>
         {group.members.length === 0 ? (
           <p className="text-sm text-muted-foreground">{group.is_dynamic ? g("noMembersDynamic") : g("noMembersStatic")}</p>

@@ -23,7 +23,13 @@ import monitoring_defaults
 import node_ref
 import retention
 from app.db.nodes import os_build_from
-from auth import CurrentUser, require_any_permission, require_permission, require_user_permission
+from auth import (
+    CurrentUser,
+    creator,
+    require_any_permission,
+    require_permission,
+    require_user_permission,
+)
 from dependencies import get_db, get_pool, log_audit, sanitize_for_postgres
 from storable_text import json_body
 
@@ -173,8 +179,8 @@ async def get_monitoring_profile(profile_id: str):
         return _parse_json_fields(dict(row))
 
 
-@router.post("/api/v1/monitoring/profiles", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_monitoring_profile(req: Request):
+@router.post("/api/v1/monitoring/profiles")
+async def create_monitoring_profile(req: Request, user: CurrentUser = Depends(require_user_permission("settings:write"))):
     body = await req.json()
     error = monitoring_defaults.validate_sampling(body.get("sampling") if isinstance(body, dict) else None)
     if error:
@@ -187,7 +193,7 @@ async def create_monitoring_profile(req: Request):
         """, body.get("name", "Default"), body.get("description"),
             json.dumps(body.get("sensors", {})), json.dumps(body.get("sampling", {})),
             json.dumps(body.get("include_paths", [])), json.dumps(body.get("exclude_paths", [])),
-            body.get("created_by"))
+            creator(user))
         return _parse_json_fields(dict(row))
 
 
