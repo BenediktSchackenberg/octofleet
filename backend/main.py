@@ -77,7 +77,6 @@ import fleet_history
 import job_failures
 import job_types
 import job_upkeep
-import pool_watchdog
 import json_columns
 import linux_rules
 import logging_config
@@ -117,6 +116,8 @@ from auth import (
     revoke_role_sessions,
     revoke_user_sessions,
 )
+from pool_watchdog import pool_numbers
+from pool_watchdog import worker as watch_pool
 from provisioning_config import SETTINGS_KEY, load_config, safe_url, server_url
 from provisioning_tokens import require_provisioning_token, verify_provisioning_token
 from remote_capabilities import is_linux_agent
@@ -308,7 +309,7 @@ async def lifespan(app: FastAPI):
     # Job runs no agent finishes: queued ones back to pending, running ones failed after their deadline
     job_upkeep_task = asyncio.create_task(job_upkeep.upkeep_loop(db_pool))
     # Logs what holds the pool when no connection has been free for a while (see pool_watchdog)
-    pool_watchdog_task = asyncio.create_task(pool_watchdog.worker(db_pool))
+    pool_watchdog_task = asyncio.create_task(watch_pool(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -602,7 +603,7 @@ async def health_check():
     except asyncio.TimeoutError:
         return JSONResponse(status_code=503, content={
             "status": "degraded", "service": "octofleet",
-            "database": f"no free connection within {HEALTH_ACQUIRE_SECONDS} s", "pool": pool_watchdog.pool_numbers(db_pool)})
+            "database": f"no free connection within {HEALTH_ACQUIRE_SECONDS} s", "pool": pool_numbers(db_pool)})
     except Exception as e:
         return {"status": "degraded", "service": "octofleet", "database": str(e)}
 
@@ -3545,6 +3546,7 @@ async def check_node_health_and_alert():
     global _node_status_cache
     
     try:
+        alerts = []  # fired after the connection is back (trigger_alert takes its own)
         async with db_pool.acquire() as conn:
             rows = await conn.fetch("""
                 SELECT node_id, hostname, last_seen, is_online
@@ -3575,25 +3577,27 @@ async def check_node_health_and_alert():
                     # Status changed!
                     if current_status == "offline" and prev_status in ("online", "away"):
                         # Node went offline - trigger alert
-                        await trigger_alert('node_offline', {
+                        alerts.append(('node_offline', {
                             'message': f"Node '{hostname}' went offline",
                             'hostname': hostname,
                             'node_id': node_id,
                             'previous_status': prev_status,
                             'last_seen': last_seen.isoformat() if last_seen else 'Never'
-                        })
+                        }))
                     elif current_status == "online" and prev_status == "offline":
                         # Node came back online
-                        await trigger_alert('node_online', {
+                        alerts.append(('node_online', {
                             'message': f"Node '{hostname}' is back online",
                             'hostname': hostname,
                             'node_id': node_id,
                             'previous_status': prev_status
-                        })
+                        }))
                 
                 # Update cache
                 _node_status_cache[node_id] = current_status
-                
+        for kind, payload in alerts:
+            await trigger_alert(kind, payload)
+
     except Exception as e:
         print(f"Node health check error: {e}")
 

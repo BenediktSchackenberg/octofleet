@@ -737,14 +737,22 @@ _github_cache: dict = {}
 GITHUB_CACHE_SECONDS = 60
 
 
-async def github_version(pool) -> Optional[str]:
-    """GitHub's newest release as the last check saw it (cached for a minute: the lists ask on every refresh)."""
+GITHUB_VERSION_SQL = "SELECT github_version FROM agent_release_mirror WHERE id = 1"
+
+
+async def github_version(pool, conn=None) -> Optional[str]:
+    """GitHub's newest release as the last check saw it (cached for a minute: the lists ask on every refresh).
+    A caller that holds a connection passes it as `conn`: it must not wait for a second one (pool_watchdog)."""
     cached = _github_cache.get("value")
     if cached and (datetime.now(timezone.utc) - cached[1]).total_seconds() < GITHUB_CACHE_SECONDS:
         return cached[0]
     try:
-        async with pool.acquire() as conn:
-            value = await conn.fetchval("SELECT github_version FROM agent_release_mirror WHERE id = 1")
+        if conn is not None:
+            async with conn.transaction():  # a savepoint inside the caller's transaction: a failure stays here
+                value = await conn.fetchval(GITHUB_VERSION_SQL)
+        else:
+            async with pool.acquire() as conn:
+                value = await conn.fetchval(GITHUB_VERSION_SQL)
     except Exception:  # table not there yet (startup) or database restarting
         value = None
     value = value if isinstance(value, str) else None

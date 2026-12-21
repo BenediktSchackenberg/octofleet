@@ -306,6 +306,8 @@ async def create_remediation_package(db_pool, data: RemediationPackageCreate) ->
 
 async def update_remediation_package(db_pool, package_id: int, data: RemediationPackageUpdate) -> Optional[dict]:
     """Update a remediation package"""
+    if not data.model_dump(exclude_unset=True):
+        return await get_remediation_package(db_pool, package_id)
     async with db_pool.acquire() as conn:
         # Build dynamic update
         updates = []
@@ -315,9 +317,6 @@ async def update_remediation_package(db_pool, package_id: int, data: Remediation
             updates.append(f"{field} = ${idx}")
             values.append(value)
             idx += 1
-        
-        if not updates:
-            return await get_remediation_package(db_pool, package_id)
         
         values.append(package_id)
         query = f"""
@@ -379,6 +378,8 @@ async def create_remediation_rule(db_pool, data: RemediationRuleCreate) -> dict:
 
 async def update_remediation_rule(db_pool, rule_id: int, data: RemediationRuleUpdate) -> Optional[dict]:
     """Update a remediation rule"""
+    if not data.model_dump(exclude_unset=True):
+        return await get_remediation_rule(db_pool, rule_id)
     async with db_pool.acquire() as conn:
         updates = []
         values = []
@@ -387,9 +388,6 @@ async def update_remediation_rule(db_pool, rule_id: int, data: RemediationRuleUp
             updates.append(f"{field} = ${idx}")
             values.append(value)
             idx += 1
-        
-        if not updates:
-            return await get_remediation_rule(db_pool, rule_id)
         
         values.append(rule_id)
         query = f"""
@@ -421,74 +419,81 @@ async def get_maintenance_windows(db_pool) -> list[dict]:
         return [dict(row) for row in rows]
 
 
-async def is_in_maintenance_window(db_pool, node_id: Optional[UUID] = None) -> bool:
+async def is_in_maintenance_window(db_pool, node_id: Optional[UUID] = None, conn=None) -> bool:
     """Whether an active maintenance window is open now (for the node, when given)."""
-    return await open_maintenance_window(db_pool, node_id) is not None
+    return await open_maintenance_window(db_pool, node_id, conn=conn) is not None
 
 
-async def open_maintenance_window(db_pool, node_id: Optional[UUID] = None) -> Optional[dict]:
+async def open_maintenance_window(db_pool, node_id: Optional[UUID] = None, conn=None) -> Optional[dict]:
     """The first active maintenance window open now - by its schedule (in its time zone, past midnight
     included) and, when a node is given, its scope (all nodes, the node, or one of the node's groups with
     their parents). None when there is none or the node is unknown. Used by Auto-Fix and by
-    GET /maintenance-windows/check/{node_id}."""
+    GET /maintenance-windows/check/{node_id}. A caller that holds a connection passes it as `conn` (outside a
+    transaction): it must not wait for a second connection while it holds one (pool_watchdog)."""
+    if conn is not None:
+        return await _open_window(conn, node_id)
     async with db_pool.acquire() as conn:
-        try:
-            rows = await conn.fetch("""
-                SELECT *, timezone(COALESCE(timezone, 'UTC'), NOW()) AS local_now
-                FROM maintenance_windows WHERE is_active = TRUE
-            """)
-        except Exception:
-            rows = await conn.fetch("""
-                SELECT *, timezone(COALESCE(timezone, 'UTC'), NOW()) AS local_now
-                FROM maintenance_windows WHERE enabled = TRUE
-            """)
+        return await _open_window(conn, node_id)
 
-        group_ids: set[str] = set()
-        if node_id is not None:
-            node = await conn.fetchrow("SELECT node_id, hostname FROM nodes WHERE id = $1", node_id)
-            if not node:
-                return None
-            # the node's groups as the groups API manages them (device_groups); the legacy
-            # group_members table is written by nothing, so group-scoped windows never matched
-            # a node in a sub-group is in its parents too (app/db/group_tree.py)
-            memberships = await conn.fetch("SELECT group_id FROM node_group_ids($1::uuid)", node_id)
-            group_ids = {str(member['group_id']) for member in memberships}
 
-        for record in rows:
-            row = dict(record)
-            local_now = row['local_now']
-            start, end = row['start_time'], row['end_time']
-            current = local_now.time()
-            # The windows from Settings -> Maintenance windows (/api/v1/maintenance-windows) store
-            # days_of_week as ISO weekdays, 1 = Monday ... 7 = Sunday, like its own check
-            # (isoweekday). Older day_of_week columns count 0 = Sunday ... 6 = Saturday.
-            iso = 'days_of_week' in row
-            today = local_now.isoweekday() if iso else (local_now.weekday() + 1) % 7
-            if start <= end:
-                if not start <= current <= end:
-                    continue
-                scheduled_day = today
-            elif current >= start:
-                scheduled_day = today
-            elif current <= end:
-                # after midnight: the window belongs to the day it started
-                scheduled_day = (today - 2) % 7 + 1 if iso else (today - 1) % 7
-            else:
+async def _open_window(conn, node_id: Optional[UUID]) -> Optional[dict]:
+    try:
+        rows = await conn.fetch("""
+            SELECT *, timezone(COALESCE(timezone, 'UTC'), NOW()) AS local_now
+            FROM maintenance_windows WHERE is_active = TRUE
+        """)
+    except Exception:
+        rows = await conn.fetch("""
+            SELECT *, timezone(COALESCE(timezone, 'UTC'), NOW()) AS local_now
+            FROM maintenance_windows WHERE enabled = TRUE
+        """)
+
+    group_ids: set[str] = set()
+    if node_id is not None:
+        node = await conn.fetchrow("SELECT node_id, hostname FROM nodes WHERE id = $1", node_id)
+        if not node:
+            return None
+        # the node's groups as the groups API manages them (device_groups); the legacy
+        # group_members table is written by nothing, so group-scoped windows never matched
+        # a node in a sub-group is in its parents too (app/db/group_tree.py)
+        memberships = await conn.fetch("SELECT group_id FROM node_group_ids($1::uuid)", node_id)
+        group_ids = {str(member['group_id']) for member in memberships}
+
+    for record in rows:
+        row = dict(record)
+        local_now = row['local_now']
+        start, end = row['start_time'], row['end_time']
+        current = local_now.time()
+        # The windows from Settings -> Maintenance windows (/api/v1/maintenance-windows) store
+        # days_of_week as ISO weekdays, 1 = Monday ... 7 = Sunday, like its own check
+        # (isoweekday). Older day_of_week columns count 0 = Sunday ... 6 = Saturday.
+        iso = 'days_of_week' in row
+        today = local_now.isoweekday() if iso else (local_now.weekday() + 1) % 7
+        if start <= end:
+            if not start <= current <= end:
                 continue
-            days = row.get('days_of_week') if iso else row.get('day_of_week')
-            if days is not None and scheduled_day not in days:
-                continue
-            if node_id is None:
+            scheduled_day = today
+        elif current >= start:
+            scheduled_day = today
+        elif current <= end:
+            # after midnight: the window belongs to the day it started
+            scheduled_day = (today - 2) % 7 + 1 if iso else (today - 1) % 7
+        else:
+            continue
+        days = row.get('days_of_week') if iso else row.get('day_of_week')
+        if days is not None and scheduled_day not in days:
+            continue
+        if node_id is None:
+            return row
+        if 'applies_to_all' in row:
+            if row['applies_to_all'] or group_ids.intersection(str(g) for g in (row.get('group_ids') or [])):
                 return row
-            if 'applies_to_all' in row:
-                if row['applies_to_all'] or group_ids.intersection(str(g) for g in (row.get('group_ids') or [])):
-                    return row
-            else:
-                target = row.get('target_type') or 'all'
-                if (target == 'all' or (target == 'node' and str(row.get('target_id')) == str(node_id))
-                        or (target == 'group' and str(row.get('target_id')) in group_ids)):
-                    return row
-        return None
+        else:
+            target = row.get('target_type') or 'all'
+            if (target == 'all' or (target == 'node' and str(row.get('target_id')) == str(node_id))
+                    or (target == 'group' and str(row.get('target_id')) in group_ids)):
+                return row
+    return None
 
 
 async def _active_windows(conn) -> list[dict]:
@@ -1043,5 +1048,5 @@ async def get_remediation_summary(db_pool) -> dict:
             'active_packages': package_count,
             'active_rules': rule_count,
             'fixable_vulnerabilities': fixable,
-            'in_maintenance_window': await is_in_maintenance_window(db_pool)
+            'in_maintenance_window': await is_in_maintenance_window(db_pool, conn=conn)
         }
