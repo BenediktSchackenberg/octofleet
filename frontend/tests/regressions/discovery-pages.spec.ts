@@ -7,16 +7,35 @@ import { test, expect, type Route } from '@playwright/test';
 const user = { id: 'review-user', username: 'review', is_active: true, is_superuser: true, roles: ['admin'] };
 const account = { id: '00000000-0000-0000-0000-0000000000a1', name: 'AD read account', kind: 'ad',
   username: 'svc-octofleet@example.com', scope: null };
-const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example domain', host: 'dc01.example.com',
+const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example domain', domain: 'example.com', host: null,
+  last_dc: 'dc02.example.com',
   base_dns: ['OU=Workstations,DC=example,DC=com'], enabled: true, running: false,
+  credential_id: '00000000-0000-0000-0000-0000000000a1', ldap_filter: '(operatingSystem=Windows*)', search_scope: 'subtree',
+  schedule_minutes: 60, stale_days: 90,
+  last_result: { computers: 58, new: 3, removed: 1, full: true, dc: 'dc02.example.com', durationSeconds: 10.2 },
   last_run_at: '2026-12-15T08:00:00Z',
-  last_error: 'dc01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS' };
+  last_skipped: [{ dc: 'dc03.example.com', reason: 'dc03.example.com:636 closed the TLS handshake - the server has no '
+    + 'certificate for LDAPS (a domain controller needs one from a Domain Controller or Kerberos Authentication template '
+    + 'of AD CS, or, without a CA, create a self-signed certificate on the DC and pin it under Trusted certificates)' }],
+  last_error: 'dc01.example.com:636 closed the TLS handshake - the server has no certificate for LDAPS (a domain '
+    + 'controller needs one from a Domain Controller or Kerberos Authentication template of AD CS, or, without a CA, '
+    + 'create a self-signed certificate on the DC and pin it under Trusted certificates)' };
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
 
 let patched: Record<string, unknown> | null = null;
+let posted: Record<string, unknown> | null = null;
+let sourcePatched: Record<string, unknown> | null = null;
+const certificate = { id: '00000000-0000-0000-0000-0000000000c9', kind: 'ca', subject: 'O=Example,CN=Example Issuing CA',
+  issuer: 'O=Example,CN=Example Root CA', names: [], notAfter: '2030-06-30T00:00:00Z', fingerprint: 'ab'.repeat(32),
+  expiring: false };
+const pinnedCertificate = { id: '00000000-0000-0000-0000-0000000000c8', kind: 'server', subject: 'CN=dc02.example.com',
+  issuer: 'CN=dc02.example.com', names: ['dc02.example.com', 'DC02'], notAfter: new Date(Date.now() + 20 * 86_400_000).toISOString(),
+  fingerprint: 'cd'.repeat(32), expiring: true };
 
 test.beforeEach(async ({ page }) => {
   patched = null;
+  posted = null;
+  sourcePatched = null;
   await page.addInitScript((account) => {
     localStorage.setItem('token', 'synthetic-review-token');
     localStorage.setItem('user', JSON.stringify(account));
@@ -33,7 +52,16 @@ test.beforeEach(async ({ page }) => {
       return json(route, { ...account, ...patched });
     }
     if (path.endsWith('/discovery/credentials')) return json(route, { credentials: [account] });
+    if (path.endsWith(`/discovery/sources/${source.id}`) && request.method() === 'PATCH') {
+      sourcePatched = request.postDataJSON();
+      return json(route, { status: 'updated', fullScan: true });
+    }
     if (path.endsWith('/discovery/sources')) return json(route, { sources: [source] });
+    if (path.endsWith('/discovery/trusted-certificates') && request.method() === 'POST') {
+      posted = request.postDataJSON();
+      return json(route, { added: [certificate], alreadyTrusted: 0 }, 201);
+    }
+    if (path.endsWith('/discovery/trusted-certificates')) return json(route, { certificates: posted ? [certificate] : [] });
     if (path.endsWith('/discovery/neighbor-groups')) return json(route, { groupIds: [] });
     if (path.endsWith('/discovery/probes')) return json(route, { enabled: false, jobs: [] });
     if (path.endsWith('/client-push/settings')) return json(route, { enabled: false });
@@ -56,7 +84,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
     ['Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
-  await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Sources']);
+  await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
   await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)']);
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
@@ -64,11 +92,28 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-ad').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');
   await expect(page.getByTestId('discovery-ad').getByLabel('Username')).toHaveAttribute('placeholder', 'svc-octofleet@example.com');
   await expect(page.getByTestId('discovery-push').getByLabel('Username')).toHaveAttribute('placeholder', 'octo-install');
-  await expect(page.getByLabel('Domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
+  await expect(page.getByLabel('AD domain')).toHaveAttribute('placeholder', 'example.com');
+  await expect(page.getByLabel('Pin one domain controller')).toHaveAttribute('placeholder', 'dc01.example.com');
+  await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
   await expect(page.getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
-  await expect(page.getByTestId('discovery-source-error')).toHaveText(/closed the TLS handshake/);
+  await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div')).toHaveText(
+    ['58 computers - full scan, 10 s', 'dc02.example.com - 3 new, 1 removed']);
+  await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
+  // a skipped DC is named with its reason; a DC without a certificate links the no-CA way (docs section (c))
+  await expect(page.getByTestId(`discovery-source-skipped-${source.id}`)).toContainText('skipped: dc03.example.com');
+  // R6-5: on a line of its own under the row, the table's width, at the table's type size - not in the domain column
+  const skipped = await page.getByTestId(`discovery-source-skipped-${source.id}`).evaluate((list) => {
+    const row = list.closest('tr')!; const table = list.closest('table')!;
+    return { cells: row.querySelectorAll('td').length, size: getComputedStyle(list).fontSize,
+      wide: list.getBoundingClientRect().width / table.getBoundingClientRect().width,
+      own: (row.getAttribute('data-testid') ?? '').startsWith('discovery-source-skipped-row-') };
+  });
+  expect(skipped).toEqual({ cells: 1, size: '14px', wide: expect.any(Number), own: true });
+  expect(skipped.wide).toBeGreaterThan(0.9);
+  await expect(page.getByTestId('discovery-source-error').getByTestId('discovery-no-ca-docs')).toHaveAttribute(
+    'href', /agentless-discovery\.md#c-no-ca-a-self-signed-certificate-per-dc$/);
   await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
   await expect(page.getByText('No groups yet.', { exact: false })).toBeVisible();
   await expect(page.getByText('No probes yet.')).toBeVisible();
@@ -81,6 +126,24 @@ test('discovery account edit keeps the password when the field stays empty', asy
   await page.getByTestId('discovery-ad').getByLabel('Name').first().fill('AD reader');
   await page.getByRole('button', { name: 'Save account' }).click();
   await expect.poll(() => patched).toEqual({ name: 'AD reader', username: account.username, scope: null });
+});
+
+test('an AD source can be edited in full', async ({ page }) => {
+  await page.goto('/settings/discovery');
+  await page.getByTestId(`discovery-source-${source.id}`).getByRole('button', { name: `Edit ${source.name}` }).click();
+  const form = page.getByTestId('discovery-source-form');
+  await expect(form.getByRole('heading', { name: `Edit source ${source.name}` })).toBeVisible();
+  await expect(page.getByTestId('discovery-source-edit-note')).toContainText('next scan a full one');
+  await expect(form.getByLabel('AD domain')).toHaveValue('example.com');
+  await expect(form.getByLabel('Base DNs')).toHaveValue('OU=Workstations,DC=example,DC=com');
+  await expect(form.getByLabel('Additional LDAP filter')).toHaveValue('(operatingSystem=Windows*)');
+  await form.getByLabel('Base DNs').fill('OU=Servers,DC=example,DC=com\nOU=Laptops,DC=example,DC=com');
+  await form.getByLabel('Pin one domain controller').fill('dc02.example.com');
+  await form.getByRole('button', { name: 'Save source' }).click();
+  await expect.poll(() => sourcePatched).toMatchObject({
+    name: source.name, domain: 'example.com', host: 'dc02.example.com', credentialId: source.credential_id,
+    baseDns: ['OU=Servers,DC=example,DC=com', 'OU=Laptops,DC=example,DC=com'], ldapFilter: '(operatingSystem=Windows*)',
+    searchScope: 'subtree', scheduleMinutes: 60, staleDays: 90 });
 });
 
 test('enrollment tokens: back link, sections, example and empty state', async ({ page }) => {
@@ -148,10 +211,11 @@ test('discovery settings: lists load before any empty state, a failed load shows
   const release = await holdBack(page, {
     '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
-    '/discovery/neighbor-groups': { groupIds: [group.id] },
+    '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
   });
   await page.goto('/settings/discovery');
-  for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-sources', 'discovery-groups', 'discovery-probes']) {
+  for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
+    'discovery-groups', 'discovery-probes']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -194,4 +258,54 @@ test('without agent: a failed load shows the error, not "no machines"', async ({
   await page.goto('/without-agent');
   await expect(page.getByTestId('without-agent-error')).toHaveText('Could not load: timeout');
   await expect(page.getByTestId('without-agent-empty')).toHaveCount(0);
+});
+
+test('discovery settings: an internal CA is added under Trusted certificates and listed', async ({ page }) => {
+  await page.goto('/settings/discovery');
+  const block = page.getByTestId('discovery-certificates');
+  await expect(block.getByTestId('discovery-certificates-empty')).toHaveText(/only public CAs are trusted/);
+  await expect(block.getByLabel('Certificate (PEM)')).toHaveAttribute('placeholder', /BEGIN CERTIFICATE/);
+  await block.getByLabel('Certificate (PEM)').fill('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
+  await block.getByRole('button', { name: 'Add certificate' }).click();
+  await expect(block.getByTestId('discovery-certificate-result')).toContainText('Added CA O=Example,CN=Example Issuing CA');
+  expect(posted).toEqual({ pem: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----' });
+  await expect(block.getByTestId(`discovery-certificate-${certificate.id}`)).toContainText('AB:AB:AB');
+});
+
+test('discovery settings: a scan under a second reads "<1 s", never "0 s"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
+    { ...source, last_result: { ...source.last_result, full: false, durationSeconds: 0.3 } }] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div').first()).toHaveText(
+    '58 computers - changes only (delta), <1 s');
+});
+
+test('discovery settings: one computer is "1 computer", not "1 computers"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'), (route) => json(route, { sources: [
+    { ...source, last_result: { ...source.last_result, computers: 1 } }] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div').first()).toHaveText(
+    '1 computer - full scan, 10 s');
+});
+
+test('discovery settings: three trust cases, a pinned DC certificate that expires soon is amber', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/trusted-certificates'),
+    (route) => json(route, { certificates: [pinnedCertificate] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/sources'),
+    (route) => json(route, { sources: [{ ...source, last_dc: 'dc02.example.com', certificate_expires: pinnedCertificate.notAfter }] }));
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-certificate-cases').getByRole('listitem')).toHaveText([
+    /^Recommended - your own AD CS PKI: paste the CA certificate/, /^No CA - a workaround for a few DCs or a test/,
+    'Public CA: nothing to add.']);
+  await expect(page.getByTestId('discovery-certificate-cases-docs')).toHaveAttribute(
+    'href', /agentless-discovery\.md#step-3-ldaps-on-the-domain-controllers$/);
+  const row = page.getByTestId(`discovery-certificate-${pinnedCertificate.id}`);
+  await expect(row).toContainText('Pinned DC certificate');
+  // the day the warning starts is shown next to the expiry: 30 days before it
+  const warnDay = new Date(new Date(pinnedCertificate.notAfter).getTime() - 30 * 86_400_000);
+  await expect(row.getByTestId('discovery-certificate-warns-from')).toContainText('Octofleet warns from');
+  await expect(row.getByTestId('discovery-certificate-warns-from')).toContainText(String(warnDay.getUTCFullYear()));
+  await expect(row).toContainText('dc02.example.com, DC02');
+  await expect(row.getByTestId('discovery-certificate-expiring')).toHaveText(/expires in (19|20) days/);
+  await expect(page.getByTestId('discovery-source-certificate')).toContainText("The DC's pinned certificate expires on");
 });

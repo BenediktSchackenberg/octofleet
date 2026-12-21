@@ -115,7 +115,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
             "guid": ad_guid, "hostname": ad_host, "fqdn": ad_host + ".example.test",
             "os": "Windows 11", "ou": "OU=Lab,DC=example,DC=test", "last_logon": datetime.now(timezone.utc),
             "pwd_last_set": datetime.now(timezone.utc), "usn": 42,
-        }], 42))
+        }], 42, "dc.example.test", True))
         preview = await agentless_discovery.preview_source(
             agentless_discovery.SourceCreate(name="preview", host="dc.example.test",
                 credentialId=UUID(ad_credential["id"]), baseDns=["DC=example,DC=test"]), pool, user)

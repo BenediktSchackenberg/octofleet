@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Fragment, useState } from "react";
+import { Pencil, Trash2 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -14,20 +14,33 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { SUBHEADING, type Account } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
+import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
+import { countKey } from "@/lib/plural";
 
-export type Source = { id: string; name: string; host: string; base_dns: string[]; enabled: boolean;
-  last_run_at: string | null; last_error: string | null; running: boolean };
+/** What the last successful scan did */
+export type ScanResult = { computers: number; new: number; removed: number; full: boolean; dc: string; durationSeconds: number };
+
+export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
+  last_skipped?: SkippedDc[]; last_result?: ScanResult | null;
+  base_dns: string[]; enabled: boolean; credential_id?: string | null; ldap_filter?: string | null;
+  search_scope?: string; schedule_minutes?: number; stale_days?: number;
+  last_run_at: string | null; last_error: string | null; running: boolean; certificate_expires?: string | null };
 
 /**
  * Settings -> Discovery -> Active Directory -> Sources, after the read accounts: one table (state, last scan, the last error in words) and the
  * form for a new source; Preview counts the computers a source would find before it is saved or switched on.
  */
+/** A scan's duration as the source row shows it: "<1 s" under a second (never "0 s"), else whole seconds */
+export const scanDuration = (seconds: number | null | undefined) =>
+  seconds == null ? "-" : seconds < 1 ? "<1 s" : `${Math.round(seconds)} s`;
+
 export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   sources: Loaded<Source[]>; accounts: Account[]; canEdit: boolean; onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [name, setName] = useState("");
+  const [domain, setDomain] = useState("");
   const [host, setHost] = useState("");
   const [baseDns, setBaseDns] = useState("");
   const [credentialId, setCredentialId] = useState("");
@@ -36,13 +49,14 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const [scheduleMinutes, setScheduleMinutes] = useState("60");
   const [staleDays, setStaleDays] = useState("90");
   const [enabled, setEnabled] = useState(false);
-  const [preview, setPreview] = useState<{ ok: boolean; text: string } | null>(null);
+  const [preview, setPreview] = useState<{ ok: boolean; text: string; skipped?: SkippedDc[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Source | null>(null);
   const adAccounts = accounts.filter((account) => account.kind === "ad");
 
   const body = () => ({
-    name: name.trim() || "Preview", host: host.trim(), credentialId,
+    name: name.trim() || "Preview", domain: domain.trim() || null, host: host.trim() || null, credentialId,
     baseDns: baseDns.split(/\n+/).map((dn) => dn.trim()).filter(Boolean),
     ldapFilter: ldapFilter.trim() || null, searchScope, scheduleMinutes: Number(scheduleMinutes),
     staleDays: Number(staleDays), enabled,
@@ -50,17 +64,35 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
   const runPreview = async () => {
     setBusy(true);
     setPreview(null);
-    const result = await apiClient.richPost<{ count: number; sample: { hostname: string | null; fqdn: string | null }[] }>(
-      "/discovery/sources/preview", body(), { showErrorToast: false });
+    const result = await apiClient.richPost<{ count: number; dc: string; skipped?: SkippedDc[];
+      sample: { hostname: string | null; fqdn: string | null }[] }>("/discovery/sources/preview", body(), { showErrorToast: false });
     setBusy(false);
     if (!result.ok || !result.data) { setPreview({ ok: false, text: result.error ?? "" }); return; }
     const names = result.data.sample.slice(0, 5).map((s) => s.fqdn || s.hostname).filter(Boolean).join(", ");
-    setPreview({ ok: true, text: d("previewFound", { count: result.data.count }) + (names ? ` - ${names}` : "") });
+    setPreview({ ok: true, text: d(countKey("previewFound", result.data.count), { count: result.data.count }) + ` (${d("answeredBy", { dc: result.data.dc })})`
+      + (names ? ` - ${names}` : ""), skipped: result.data.skipped ?? [] });
   };
-  const create = async () => {
-    const result = await apiClient.richPost("/discovery/sources", body(), { showErrorToast: false });
+  const reset = () => {
+    setEditing(null); setName(""); setDomain(""); setHost(""); setBaseDns(""); setCredentialId(""); setLdapFilter("");
+    setSearchScope("subtree"); setScheduleMinutes("60"); setStaleDays("90"); setEnabled(false); setPreview(null);
+    setSaveError(null);
+  };
+  /** Edit: the form below gets every field of the source; Preview checks it before Save */
+  const edit = (source: Source) => {
+    setEditing(source); setName(source.name); setDomain(source.domain ?? ""); setHost(source.host ?? "");
+    setBaseDns(source.base_dns.join("\n")); setCredentialId(source.credential_id ?? ""); setLdapFilter(source.ldap_filter ?? "");
+    setSearchScope(source.search_scope ?? "subtree"); setScheduleMinutes(String(source.schedule_minutes ?? 60));
+    setStaleDays(String(source.stale_days ?? 90)); setEnabled(source.enabled); setPreview(null); setSaveError(null);
+    document.getElementById("discovery-source-form")?.scrollIntoView?.({ block: "start" });
+  };
+  const save = async () => {
+    const result = editing
+      ? await apiClient.request(`/discovery/sources/${editing.id}`, {
+        method: "PATCH", showErrorToast: false, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body()),
+      })
+      : await apiClient.richPost("/discovery/sources", body(), { showErrorToast: false });
     if (!result.ok) { setSaveError(result.error); return; }
-    setName(""); setHost(""); setBaseDns(""); setLdapFilter(""); setEnabled(false); setPreview(null); setSaveError(null);
+    reset();
     await onChanged();
   };
   const toggle = async (source: Source) => {
@@ -74,7 +106,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
     if (await apiClient.delete(`/discovery/sources/${source.id}`)) await onChanged();
   };
 
-  const ready = host.trim() && baseDns.trim() && credentialId;
+  const ready = (domain.trim() || host.trim()) && baseDns.trim() && credentialId;
   return (
     <div data-testid="discovery-sources">
       <h3 className={SUBHEADING}>{d("adSources")}</h3>
@@ -82,50 +114,88 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
       <LoadedList list={sources} empty={d("noSources")} testId="discovery-sources">{(items) => (
         <Table>
           <TableHeader><TableRow>
-            <TableHead>{d("name")}</TableHead><TableHead>{d("dcHost")}</TableHead>
+            <TableHead>{d("name")}</TableHead><TableHead>{d("domainColumn")}</TableHead>
             <TableHead>{d("baseDnsColumn")}</TableHead><TableHead>{d("state")}</TableHead>
             <TableHead>{d("lastScan")}</TableHead>
             <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {items.map((source) => (
-              <TableRow key={source.id} data-testid={`discovery-source-${source.id}`}>
+              <Fragment key={source.id}>
+              <TableRow data-testid={`discovery-source-${source.id}`} className={source.last_skipped?.length ? "border-b-0" : undefined}>
                 <TableCell className="font-medium">{source.name}</TableCell>
-                <TableCell className="font-mono text-xs">{source.host}</TableCell>
+                <TableCell className="font-mono text-xs">
+                  <div>{source.domain ?? source.host}</div>
+                  {source.domain && source.host && <div className="text-muted-foreground">{d("pinnedDc", { dc: source.host })}</div>}
+                  {source.last_dc && <div className="text-muted-foreground" data-testid="discovery-source-dc">
+                    {d("answeredBy", { dc: source.last_dc })}</div>}
+                </TableCell>
                 <TableCell className="max-w-72 font-mono text-xs">
                   {source.base_dns.map((dn) => <div key={dn} className="truncate" title={dn}>{dn}</div>)}</TableCell>
                 <TableCell>{source.running ? <StateText tone="warn">{d("running")}</StateText>
                   : source.enabled ? <StateText tone="good">{d("enabled")}</StateText> : d("disabled")}</TableCell>
-                <TableCell className="max-w-96 whitespace-normal">
-                  {source.last_run_at ? formatDateTime(source.last_run_at) : <span className="text-muted-foreground">{d("never")}</span>}
+                {/* the last scan in short lines that do not break inside: when, what (computers, full or delta, how
+                    long), then which DC answered and what changed - a long DC name is cut with its full text on hover */}
+                <TableCell className="max-w-80 whitespace-normal">
+                  <div className="whitespace-nowrap">
+                    {source.last_run_at ? formatDateTime(source.last_run_at) : <span className="text-muted-foreground">{d("never")}</span>}</div>
+                  {source.last_result && (() => {
+                    const result = source.last_result;
+                    const where = `${result.dc ? `${result.dc} - ` : ""}${d("scanChanges", { added: result.new, removed: result.removed })}`;
+                    return (
+                      <div className="text-xs text-muted-foreground" data-testid={`discovery-source-result-${source.id}`}>
+                        <div className="whitespace-nowrap">{d(countKey("scanResult", result.computers), { count: result.computers,
+                          kind: result.full ? d("fullScan") : d("deltaScan"), duration: scanDuration(result.durationSeconds) })}</div>
+                        <div className="truncate" title={where}>{where}</div>
+                      </div>);
+                  })()}
+                  {source.certificate_expires && <div className="text-xs" data-testid="discovery-source-certificate">
+                    <StateText tone="warn">{d("sourceCertificateExpires", { date: formatDate(source.certificate_expires) })}</StateText></div>}
                   {source.last_error && <div className="text-xs" data-testid="discovery-source-error">
-                    <StateText tone="bad">{source.last_error}</StateText></div>}
+                    <StateText tone="bad">{source.last_error}</StateText><NoCaDocsLink text={source.last_error} /></div>}
                 </TableCell>
                 <TableCell className="text-right">
                   {canEdit && <div className="flex justify-end gap-2">
                     <Button size="sm" variant="outline" onClick={() => void toggle(source)}>
                       {source.enabled ? d("disable") : d("enable")}</Button>
                     <Button size="sm" variant="outline" disabled={source.running} onClick={() => void scan(source)}>{d("scan")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => edit(source)}
+                      aria-label={d("editNamed", { name: source.name })}><Pencil aria-hidden="true" />{d("edit")}</Button>
                     <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
                       onClick={() => void remove(source)} aria-label={d("deleteNamed", { name: source.name })}>
                       <Trash2 aria-hidden="true" /></Button>
                   </div>}
                 </TableCell>
               </TableRow>
+              {/* the DCs the last scan skipped: a line of their own under the row, the full width, at the table's size
+                  (in the domain column they were squeezed into a narrow column in small type) */}
+              {!!source.last_skipped?.length && (
+                <TableRow data-testid={`discovery-source-skipped-row-${source.id}`}>
+                  <TableCell colSpan={6} className="whitespace-normal pt-0">
+                    <SkippedDcs skipped={source.last_skipped} testId={`discovery-source-skipped-${source.id}`} size="text-sm" />
+                  </TableCell>
+                </TableRow>)}
+              </Fragment>
             ))}
           </TableBody>
         </Table>
       )}</LoadedList>
 
       {canEdit && (
-        <div className="mt-6 space-y-4" data-testid="discovery-source-form">
-          <h4 className="text-sm font-medium">{d("addSource")}</h4>
+        <div className="mt-6 space-y-4" id="discovery-source-form" data-testid="discovery-source-form">
+          <h4 className="text-sm font-medium">{editing ? d("editSource", { name: editing.name }) : d("addSource")}</h4>
+          {editing && <p className="text-sm text-muted-foreground" data-testid="discovery-source-edit-note">{d("editSourceNote")}</p>}
           <div className="flex flex-wrap gap-4">
             <FormField label={d("name")} htmlFor="discovery-source-name" required className="w-64">
               <Input id="discovery-source-name" value={name} maxLength={255} placeholder={d("ex.sourceName")}
                 onChange={(e) => setName(e.target.value)} />
             </FormField>
-            <FormField label={d("dcHost")} htmlFor="discovery-source-host" required help={d("dcHostHelp")} className="w-80">
+            <FormField label={d("domain")} htmlFor="discovery-source-domain" required={!host.trim()} help={d("domainHelp")}
+              className="w-72">
+              <Input id="discovery-source-domain" value={domain} placeholder={EXAMPLES.domain}
+                onChange={(e) => setDomain(e.target.value)} />
+            </FormField>
+            <FormField label={d("dcHost")} htmlFor="discovery-source-host" help={d("dcHostHelp")} className="w-80">
               <Input id="discovery-source-host" value={host} placeholder={EXAMPLES.dc} onChange={(e) => setHost(e.target.value)} />
             </FormField>
             <FormField label={d("readAccount")} htmlFor="discovery-source-account" required help={adAccounts.length ? undefined : d("noAdAccount")}
@@ -169,13 +239,18 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged }: {
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" disabled={!ready || busy} onClick={() => void runPreview()}>{d("preview")}</Button>
-            <Button disabled={!ready || !name.trim()} onClick={() => void create()}>{d("addSource")}</Button>
+            <Button disabled={!ready || !name.trim()} onClick={() => void save()}>
+              {editing ? d("saveSource") : d("addSource")}</Button>
+            {editing && <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>}
           </div>
-          {preview && <p role="status" className="text-sm" data-testid="discovery-preview-result">
-            <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText></p>}
+          {preview && <div role="status" className="text-sm" data-testid="discovery-preview-result">
+            <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText>
+            {!preview.ok && <NoCaDocsLink text={preview.text} />}
+            <SkippedDcs skipped={preview.skipped} testId="discovery-preview-skipped" /></div>}
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
         </div>
       )}
     </div>
   );
 }
+

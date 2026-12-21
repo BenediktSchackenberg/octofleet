@@ -110,6 +110,7 @@ async def trigger_alert(pool, event_type: str, event_data: dict):
                         'vulnerability_feed_stale': 0xFFBF00,
                         'vulnerability_coverage_drop': 0xFFBF00,
                         'vulnerability_unknown_program': 0x0099FF,
+                        'discovery_certificate_expiring': 0xFFBF00,
                     }.get(event_type, 0x0099FF)
                     
                     embed = {

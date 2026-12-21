@@ -34,6 +34,26 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:regression-tests-only@localhost:5432/regression
           JWT_SECRET: regression-tests-only-not-a-deployment-secret
 
+  # Discovery against a real directory: a Samba AD DC (Debian's samba-ad-dc) provisioned per run with a test CA,
+  # and the backend's discovery code in the backend image (tests/samba-ad/run.sh). Its own job: it needs a Docker
+  # network with the DC as the test's DNS server, which a services: container cannot give; it runs beside the
+  # backend job (~1 min with the images cached). The DC image is cached by the hash of its files.
+  samba-ad:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/samba-ad-image.tar
+          key: samba-ad-${{ hashFiles('tests/samba-ad/Dockerfile', 'tests/samba-ad/provision.sh') }}
+      - run: if [ -f /tmp/samba-ad-image.tar ]; then docker load -q -i /tmp/samba-ad-image.tar; fi
+      - run: bash tests/samba-ad/run.sh
+      - run: |
+          if [ ! -f /tmp/samba-ad-image.tar ]; then
+            docker save -o /tmp/samba-ad-image.tar "octo-samba-ad:$(cat tests/samba-ad/Dockerfile tests/samba-ad/provision.sh | sha256sum | cut -c1-12)"
+          fi
+
   setup-script:
     runs-on: ubuntu-latest
     timeout-minutes: 5

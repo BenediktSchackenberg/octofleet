@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
+import { NoCaDocsLink } from "./dc-messages";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
@@ -64,12 +65,12 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
   const test = async (account: Account) => {
     setTesting(account.id);
     setTestResult(null);
-    const result = await apiClient.richPost<{ ok: boolean; error?: string }>(
+    const result = await apiClient.richPost<{ ok: boolean; error?: string; dc?: string }>(
       `/discovery/credentials/${account.id}/test`, { target: testTarget.trim() || null }, { showErrorToast: false });
     setTesting(null);
     if (!result.ok || !result.data) setTestResult({ ok: false, text: `${account.name}: ${result.error ?? ""}` });
     else setTestResult(result.data.ok
-      ? { ok: true, text: `${account.name}: ${d("testPassed")}` }
+      ? { ok: true, text: `${account.name}: ${d("testPassed")}${result.data.dc ? ` (${d("answeredBy", { dc: result.data.dc })})` : ""}` }
       : { ok: false, text: `${account.name}: ${d("testFailed")} - ${result.data.error ?? ""}` });
   };
   const remove = async (account: Account) => {
@@ -125,7 +126,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
         </div>
       )}
       {testResult && <p role="status" className="mt-2 text-sm" data-testid={`discovery-${newKind}-test-result`}>
-        <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText></p>}
+        <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText>
+        {!testResult.ok && <NoCaDocsLink text={testResult.text} />}</p>}
 
       {canEdit && (
         <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>
