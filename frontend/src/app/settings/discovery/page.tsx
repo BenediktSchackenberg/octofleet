@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Activity, Database, EyeOff, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -128,7 +128,8 @@ export default function DiscoverySettingsPage() {
 
         <Section title={t("discovered.rules.title")} icon={Tags} testId="discovery-rules-section">
           <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.rules.note")}</p>
-          <RulesBlock rules={rules} canEdit={canEdit} onChanged={reload} />
+          {/* useSearchParams (the "Add rule from this" link) needs a Suspense boundary */}
+          <Suspense fallback={null}><RulesBlock rules={rules} canEdit={canEdit} onChanged={reload} /></Suspense>
         </Section>
 
         <Section title={t("discovered.ignoreRules.title")} icon={EyeOff} testId="discovery-ignore-rules-section">

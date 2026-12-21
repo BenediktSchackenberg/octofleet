@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -61,8 +62,7 @@ const EMPTY: Filters = { source: "", type: "", os: "", osName: "", ou: "", searc
 const formatMac = (mac: string) => mac.match(/.{2}/g)?.join(":") ?? mac;
 
 /** The filters live in the URL, so a link (and the old /without-agent and /discovered-systems links) opens the same list. */
-function readFilters(): Filters {
-  const params = new URLSearchParams(window.location.search);
+function readFilters(params: URLSearchParams): Filters {
   // older links: ?kind=linux / windows is the OS, another kind the type; ?os=<text> was the OS name filter
   const kind = params.get("kind") ?? "";
   const os = params.get("os") ?? "";
@@ -78,13 +78,35 @@ function readFilters(): Filters {
  * subnet probe, PXE self-registration, manual push targets) in one list. Nothing here is configuration: the methods,
  * accounts and switches are in Settings -> Discovery; a row's actions are ignore and install (with its state inline).
  */
+/** The list of one round of requests; the page applies it (no state here) */
+async function fetchDiscovered(filters: Filters, offset: number) {
+  const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+  if (filters.source) params.set("source", filters.source);
+  if (filters.type) params.set("device_type", filters.type);
+  if (filters.os) params.set("os_family", filters.os);
+  if (filters.osName) params.set("os_name", filters.osName);
+  if (filters.ou) params.set("ou", filters.ou);
+  if (filters.search) params.set("search", filters.search);
+  if (filters.ignored) params.set("include_ignored", "true");
+  if (filters.stale) params.set("include_stale", "true");
+  const found = await load(`/discovered?${params}`, (r: { rows: DiscoveredRow[]; total: number }) => r);
+  const status = await load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods);
+  return { found, methods: status.data ?? [] };
+}
+
+// useSearchParams needs a Suspense boundary (static build); the list reads its filters in its first render
 export default function DiscoveredPage() {
+  return <Suspense fallback={null}><DiscoveredList /></Suspense>;
+}
+
+function DiscoveredList() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
   const { hasPermission } = useAuth();
   const canPush = hasPermission("nodes:push");
   const canWrite = hasPermission("nodes:write");
-  const [filters, setFilters] = useState<Filters | null>(null);
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<Filters | null>(() => readFilters(new URLSearchParams(searchParams.toString())));
   const [rows, setRows] = useState<Loaded<DiscoveredRow[]>>(LOADING);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -92,28 +114,24 @@ export default function DiscoveredPage() {
   const [choosing, setChoosing] = useState<string | null>(null);
   const [methods, setMethods] = useState<MethodStatus[]>([]);
 
-  useEffect(() => { setFilters(readFilters()); }, []);
-
   const versionLoaded = useRef<() => Promise<void>>(async () => {});
-  const reload = useCallback(async () => {
-    if (!filters) return;
-    const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
-    if (filters.source) params.set("source", filters.source);
-    if (filters.type) params.set("device_type", filters.type);
-    if (filters.os) params.set("os_family", filters.os);
-    if (filters.osName) params.set("os_name", filters.osName);
-    if (filters.ou) params.set("ou", filters.ou);
-    if (filters.search) params.set("search", filters.search);
-    if (filters.ignored) params.set("include_ignored", "true");
-    if (filters.stale) params.set("include_stale", "true");
-    const found = await load(`/discovered?${params}`, (r: { rows: DiscoveredRow[]; total: number }) => r);
+  const apply = useCallback(async ({ found, methods }: Awaited<ReturnType<typeof fetchDiscovered>>) => {
     setRows({ data: found.data?.rows ?? null, error: found.error });
     setTotal(found.data?.total ?? 0);
-    const status = await load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods);
-    setMethods(status.data ?? []);
+    setMethods(methods);
     await versionLoaded.current();
-  }, [filters, offset]);
-  useEffect(() => { void reload(); }, [reload]);
+  }, []);
+  const reload = useCallback(async () => {
+    if (!filters) return;
+    await apply(await fetchDiscovered(filters, offset));
+  }, [filters, offset, apply]);
+  // state is set in the callback, never in the effect; an answer for older filters or another page is dropped
+  useEffect(() => {
+    if (!filters) return;
+    let live = true;
+    void fetchDiscovered(filters, offset).then((r) => (live ? apply(r) : undefined));
+    return () => { live = false; };
+  }, [filters, offset, apply]);
   // an agent registered, a node was deleted, a new device: "The list changed" (a cheap check, not the list)
   const listVersion = useListVersion(reload);
   useEffect(() => { versionLoaded.current = listVersion.loaded; }, [listVersion.loaded]);

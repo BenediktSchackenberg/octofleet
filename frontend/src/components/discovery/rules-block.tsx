@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
@@ -27,27 +28,25 @@ const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$
 export function RulesBlock({ rules, canEdit, onChanged }: { rules: Loaded<Rules>; canEdit: boolean; onChanged: () => void | Promise<void> }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovered.${key}`, vars);
-  const [evidence, setEvidence] = useState("ssh_banner");
-  const [sample, setSample] = useState("");
-  const [pattern, setPattern] = useState("");
+  // "Add rule from this": the evidence of an unknown row, as an exact (escaped) pattern to start from
+  const searchParams = useSearchParams();
+  const [fromRow] = useState(() => {
+    const type = searchParams.get("ruleEvidence");
+    const value = searchParams.get("ruleValue");
+    return type && value ? { type, value } : null;
+  });
+  const [evidence, setEvidence] = useState(fromRow?.type ?? "ssh_banner");
+  const [sample, setSample] = useState(fromRow?.value ?? "");
+  const [pattern, setPattern] = useState(fromRow ? `^${escapeRegex(fromRow.value)}$` : "");
   const [kind, setKind] = useState("appliance");
   const [confidence, setConfidence] = useState("high");
   const [name, setName] = useState("");
   const [osName, setOsName] = useState("");
   const [preview, setPreview] = useState<{ matches: { name: string; kind: string }[]; patternMatches: boolean | null } | null>(null);
 
-  // "Add rule from this": the evidence of an unknown row, as an exact (escaped) pattern to start from
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const type = params.get("ruleEvidence");
-    const value = params.get("ruleValue");
-    if (type && value) {
-      setEvidence(type);
-      setSample(value);
-      setPattern(`^${escapeRegex(value)}$`);
-      document.getElementById("discovery-rules")?.scrollIntoView();
-    }
-  }, []);
+    if (fromRow) document.getElementById("discovery-rules")?.scrollIntoView();
+  }, [fromRow]);
 
   useEffect(() => {
     if (!sample) return;

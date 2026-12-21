@@ -21,6 +21,8 @@ type Account = { id: string; name: string; kind: string };
  * The agent installations (client push jobs), newest first, with their state and actions. On Settings -> Discovery
  * with the form to install on an address that is not in the Discovered list (`manual`), and on the Jobs page.
  */
+const fetchPushJobs = () => load("/client-push/jobs", (r: { jobs: Job[] }) => r.jobs);
+
 export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
   manual?: boolean; testId?: string;
   /** with a title (the Jobs page), the block shows only when there are installations - or their load failed */
@@ -35,10 +37,13 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title }: {
   const [accountId, setAccountId] = useState("");
   const [target, setTarget] = useState("");
 
-  const reload = useCallback(async () => {
-    setJobs(await load("/client-push/jobs", (r: { jobs: Job[] }) => r.jobs));
+  const reload = useCallback(async () => { setJobs(await fetchPushJobs()); }, []);
+  // state is set in the callback, never in the effect
+  useEffect(() => {
+    let live = true;
+    void fetchPushJobs().then((list) => { if (live) setJobs(list); });
+    return () => { live = false; };
   }, []);
-  useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
     if (!manual || !canPush) return;
     void load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((c) => c.kind === "ssh"))
