@@ -210,6 +210,50 @@ if (process.argv.includes("--update")) {
   process.exit(0);
 }
 
+// Counts in words on the discovery pages (src/lib/plural.ts): every "...One" key has its other form next to it
+// ("...", or "...Many" when the one-form names the item), in every locale, and a count has real plural forms -
+// "1 device", "2 devices", never "device(s)"
+const PLURAL_SCOPES = ["discovery", "discovered"];
+const pluralProblems = [];
+for (const locale of ["en", "de", "es"]) {
+  const messages = JSON.parse(readFileSync(join(srcDir, "locales", `${locale}.json`), "utf8"));
+  const walk = (node, path) => {
+    for (const [key, value] of Object.entries(node)) {
+      const at = [...path, key].join(".");
+      if (value && typeof value === "object") walk(value, [...path, key]);
+      else if (typeof value === "string") {
+        if (PLURAL_SCOPES.includes(path[0]) && key.endsWith("One") && key.length > 3 && !(key.slice(0, -3) in node)
+            && !(`${key.slice(0, -3)}Many` in node)) {
+          pluralProblems.push(`${locale}: ${at} has no other form ${key.slice(0, -3)}`);
+        }
+        if (PLURAL_SCOPES.includes(path[0]) && /\p{L}\((s|es|e|n|en)\)/u.test(value)) {
+          pluralProblems.push(`${locale}: ${at} says a count as "(s)": ${value}`);
+        }
+      }
+    }
+  };
+  walk(messages, []);
+}
+
+// One word per meaning on the discovery pages: where English says "revoked" (a host key, a token), German says
+// "widerrufen" and Spanish "revocar" - never "gesperrt"/"sperren" ("blocked") on one card and "widerrufen" on the next
+const VOCABULARY = { de: /sperr/i, es: /bloque/i };
+const english = JSON.parse(readFileSync(join(srcDir, "locales", "en.json"), "utf8"));
+for (const [locale, wrong] of Object.entries(VOCABULARY)) {
+  const messages = JSON.parse(readFileSync(join(srcDir, "locales", `${locale}.json`), "utf8"));
+  const walk = (node, source, path) => {
+    for (const [key, value] of Object.entries(node)) {
+      const en = source?.[key];
+      if (value && typeof value === "object") walk(value, en, [...path, key]);
+      else if (PLURAL_SCOPES.includes(path[0]) && typeof value === "string" && typeof en === "string" && /revok/i.test(en)
+               && wrong.test(value)) {
+        pluralProblems.push(`${locale}: ${[...path, key].join(".")} says revoked as "${value.match(wrong)[0]}...": ${value}`);
+      }
+    }
+  };
+  walk(messages, english, []);
+}
+
 const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
 let failed = false;
 for (const [file, count] of Object.entries(found)) {
@@ -226,6 +270,13 @@ if (rawFormat.length) {
   console.error("\nDates or numbers formatted by the browser, not by the user's settings:");
   for (const line of rawFormat) console.error(`  ${line}`);
   console.error("Use formatDateTime, formatDate, formatLocalDate, formatTime or formatNumber from src/lib/format.ts.");
+}
+
+if (pluralProblems.length) {
+  failed = true;
+  console.error("\nCounts without real plural forms (use countKey from src/lib/plural.ts with a key and its ...One form)," +
+    " or the wrong word for revoked (de: widerrufen, es: revocar):");
+  for (const line of pluralProblems) console.error(`  ${line}`);
 }
 
 if (failed) {

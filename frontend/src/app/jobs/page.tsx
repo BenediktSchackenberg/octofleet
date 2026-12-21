@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { TASK_WINDOW_HOURS } from "@/lib/tasks";
@@ -370,6 +371,14 @@ export default function JobsPage() {
               )}
             </div>
           </>
+        )}
+
+        {/* Agent installations (client push from Fleet -> Discovered) are jobs too: listed here with their state.
+            They target a device without an agent, not a node, so they are not in the job counts above. */}
+        {!forNode && hasPermission("nodes:read") && (
+          <div className="mt-10">
+            <PushJobsBlock title={t("discovered.installationsTitle")} testId="jobs-push-jobs" />
+          </div>
         )}
       </div>
 

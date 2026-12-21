@@ -4,7 +4,8 @@
  * route checks, nothing else. The category names are in the locales (permissionCategories.<key>).
  */
 export const PERMISSION_CATEGORIES: Record<string, string[]> = {
-  nodes: ["nodes:read", "nodes:write", "nodes:delete", "nodes:reboot", "nodes:push"],
+  nodes: ["nodes:read", "nodes:write", "nodes:delete", "nodes:reboot"],
+  discovery: ["discovery:read", "discovery:manage", "discovery:push"],
   inventory: ["inventory:read", "hardware:read", "vulnerabilities:read"],
   groups: ["groups:read", "groups:write"],
   jobs: ["jobs:read", "jobs:create", "jobs:execute", "jobs:cancel"],

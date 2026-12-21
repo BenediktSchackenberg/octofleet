@@ -411,13 +411,13 @@ async def update_node_health(db_pool, node_id: str):
                 WHERE node_id = $1 AND event_type = 'node_offline' AND status = 'fired'
             """, node["id"])
             
-            # Fire "back online" info alert
-            alert_manager = get_alert_manager(db_pool)
-            await alert_manager.fire_alert(
-                event_type="node_online",
-                title=f"Node Back Online: {node['hostname']}",
-                message="Node has reconnected and is reporting data again.",
-                severity="info",
-                node_id=str(node["id"]),
-                node_name=node["hostname"]
-            )
+    # "back online" info alert, after the connection is back (fire_alert takes its own)
+    if was_offline:
+        await get_alert_manager(db_pool).fire_alert(
+            event_type="node_online",
+            title=f"Node Back Online: {node['hostname']}",
+            message="Node has reconnected and is reporting data again.",
+            severity="info",
+            node_id=str(node["id"]),
+            node_name=node["hostname"]
+        )

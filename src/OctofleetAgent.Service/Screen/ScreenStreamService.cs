@@ -73,11 +73,11 @@ public class ScreenStreamService : BackgroundService
                 else  // idle: at once when a session is requested (long-poll), else every 5 s (5 min while the long-poll works)
                     await AgentWake.WaitAsync("screen", _problems.Delay(AgentWake.Idle(TimeSpan.FromSeconds(PollIntervalSeconds)), TimeSpan.FromMinutes(1)), stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
-            catch (Exception ex)
+            catch (Exception ex)  // also the HTTP client's timeout: logged, the loop goes on
             {
                 _logger.LogError(ex, "Error in ScreenStreamService loop");
                 await Task.Delay(5000, stoppingToken);
@@ -167,7 +167,7 @@ public class ScreenStreamService : BackgroundService
             if (!response.IsSuccessStatusCode)
                 _logger.LogWarning("Screen session {SessionId}: consent report {State} answered {Status}", sessionId, state, (int)response.StatusCode);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning("Screen session {SessionId}: consent report {State} not sent ({Error})", sessionId, state, ex.Message);
         }

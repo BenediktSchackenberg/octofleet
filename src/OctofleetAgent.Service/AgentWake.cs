@@ -13,7 +13,7 @@ namespace OctofleetAgent.Service;
 public static class AgentWake
 {
     /// <summary>The kinds this agent asks for; the server ignores kinds it does not know</summary>
-    public static readonly string[] Kinds = { "jobs", "remediation", "terminal", "screen", "shell", "deployments", "live" };
+    public static readonly string[] Kinds = { "jobs", "remediation", "terminal", "screen", "shell", "deployments", "live", "ad-discovery" };
 
     /// <summary>How long an idle poll waits while the long-poll works: a safety net only</summary>
     public static readonly TimeSpan IdleInterval = TimeSpan.FromMinutes(5);

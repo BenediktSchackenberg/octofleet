@@ -222,6 +222,11 @@ async def get_service(service_id: str, db: asyncpg.Pool = Depends(get_db)):
         """, service_id)
         
         result = dict(service)
+        # jsonb comes from asyncpg as text: send the template's roles, health check and the config values as JSON
+        # (the service page maps the roles - a string made its Add node dialog crash)
+        for key, empty in (("available_roles", ["primary"]), ("health_check", {}), ("config_values", {})):
+            value = result.get(key)
+            result[key] = json.loads(value) if isinstance(value, str) else (value if value is not None else empty)
         result["nodes"] = [dict(a) for a in assignments]
         return result
 

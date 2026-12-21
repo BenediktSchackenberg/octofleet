@@ -112,6 +112,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     [locale]
   );
 
+  // <html lang> says the language the page is in (screen readers, the browser's hyphenation and translation offer):
+  // the server renders "de", so it follows every change of the language, also the one read at start
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   // Dates and numbers formatted outside components follow the selected language too.
   setFormatLocale(locale);
   setFormatPreferences(timeFormat, dateOrder);

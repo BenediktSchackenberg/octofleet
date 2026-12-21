@@ -52,7 +52,9 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+import ad_agent_discovery
 import agent_mirror
+import agent_presence
 import agent_wait
 import agentless_discovery
 import alert_notify
@@ -67,7 +69,14 @@ import cluster_window
 import cpu_inventory
 import deployment_report
 import device_notifications
+import discovered
 import discovered_systems
+import discovery_classify
+import discovery_data
+import discovery_fingerprint
+import discovery_misses
+import discovery_names
+import discovery_status
 import enrollment_tokens
 import event_counts
 import event_recurring
@@ -91,9 +100,15 @@ import node_reboot
 import node_ref
 import node_removal
 import node_users
+import os_eol
+import oui
 import package_jobs
 import password_policy
 import pending_registration
+import push_host_keys
+import push_keys
+import push_trust
+import push_waiting
 import query_schema
 import remediation
 import retention
@@ -118,6 +133,8 @@ from auth import (
     revoke_role_sessions,
     revoke_user_sessions,
 )
+from pool_watchdog import pool_numbers
+from pool_watchdog import worker as watch_pool
 from provisioning_config import SETTINGS_KEY, load_config, safe_url, server_url
 from provisioning_tokens import require_provisioning_token, verify_provisioning_token
 from remote_capabilities import is_linux_agent
@@ -254,9 +271,25 @@ async def lifespan(app: FastAPI):
         await eventlog_store.ensure_schema(conn)
     await pending_registration.ensure_schema(db_pool)
     await enrollment_tokens.ensure_schema(db_pool)
+    await discovery_status.ensure_schema(db_pool)
+    await oui.ensure_schema(db_pool)
+    await os_eol.ensure_schema(db_pool)
     await agentless_discovery.ensure_schema(db_pool)
+    await discovery_fingerprint.ensure_schema(db_pool)
+    await ad_agent_discovery.ensure_schema(db_pool)  # agent mode of AD sources (after discovery_sources)
     await client_push.ensure_schema(db_pool)
+    await push_keys.ensure_schema(db_pool)
+    await push_trust.ensure_schema(db_pool)
+    await push_host_keys.ensure_schema(db_pool)
+    await push_waiting.ensure_schema(db_pool)
+    await agent_presence.ensure_schema(db_pool)
+    await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
+    await discovery_classify.ensure_schema(db_pool)
+    # a rotated OCTOFLEET_DISCOVERY_KEY: every stored secret is re-encrypted with the new key at the start
+    await agentless_discovery.reencrypt_secrets(db_pool)
+    # neighbor rows that are not devices (broadcast, multicast, container bridges), stored before the filter: once
+    await agentless_discovery.cleanup_junk(db_pool)
     await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
     # provisioning platforms: the values the templates and tasks use (task create was a 500)
@@ -280,7 +313,15 @@ async def lifespan(app: FastAPI):
     # GitHub's newest agent release into the mirror folder: first check shortly after startup, then hourly
     agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
     discovery_task = asyncio.create_task(agentless_discovery.worker(db_pool))
+    oui_task = asyncio.create_task(oui.worker(db_pool))
+    eol_task = asyncio.create_task(os_eol.worker(db_pool))
+    classify_task = asyncio.create_task(discovery_classify.worker(db_pool))
+    # forward DNS of AD computers, reverse DNS of neighbor hits, and which AD computer owns a shared address
+    names_task = asyncio.create_task(discovery_names.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
+    agent_presence_task = asyncio.create_task(agent_presence.worker(db_pool))
+    # neighbor report and PXE counters: written once a minute, not one row update per report
+    discovery_counts_task = asyncio.create_task(discovery_status.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
@@ -313,6 +354,8 @@ async def lifespan(app: FastAPI):
     job_upkeep_task = asyncio.create_task(job_upkeep.upkeep_loop(db_pool))
     # cluster runs whose node does not answer in time fail with the reason (cluster_run)
     cluster_run_task = asyncio.create_task(cluster_run.upkeep_loop(db_pool))
+    # Logs what holds the pool when no connection has been free for a while (see pool_watchdog)
+    pool_watchdog_task = asyncio.create_task(watch_pool(db_pool))
     
     # Existing databases need the session version used to revoke old access tokens.
     async with db_pool.acquire() as conn:
@@ -404,6 +447,7 @@ async def lifespan(app: FastAPI):
     fleet_history_task.cancel()
     job_upkeep_task.cancel()
     cluster_run_task.cancel()
+    pool_watchdog_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
     mitigation_task.cancel()
@@ -412,7 +456,17 @@ async def lifespan(app: FastAPI):
     kev_task.cancel()
     agent_mirror_task.cancel()
     discovery_task.cancel()
+    oui_task.cancel()
+    eol_task.cancel()
+    classify_task.cancel()
+    names_task.cancel()
     client_push_task.cancel()
+    agent_presence_task.cancel()
+    discovery_counts_task.cancel()
+    try:
+        await discovery_counts_task  # its last flush
+    except (asyncio.CancelledError, Exception):
+        pass
     linux_approval_task.cancel()
     if db_pool:
         await db_pool.close()
@@ -545,7 +599,16 @@ app.include_router(logging_settings_router)
 app.include_router(device_notifications_router)
 app.include_router(nodes_router)
 app.include_router(agentless_discovery.router)
+app.include_router(ad_agent_discovery.router)
 app.include_router(client_push.router)
+app.include_router(push_host_keys.router)
+app.include_router(push_waiting.router)
+app.include_router(agent_presence.router)
+app.include_router(discovered.router)
+app.include_router(discovery_misses.router)
+app.include_router(discovery_status.router)
+app.include_router(discovery_data.router)
+app.include_router(discovery_fingerprint.router)
 app.include_router(pending_router)
 app.include_router(inventory_router)
 app.include_router(dashboard_router)
@@ -593,13 +656,21 @@ app.include_router(cluster_setting_router)
 
 # === API Endpoints ===
 
+HEALTH_ACQUIRE_SECONDS = 5
+
+
 @app.get("/health")
 async def health_check():
-    """Health check endpoint"""
+    """Health check endpoint. With no free database connection within HEALTH_ACQUIRE_SECONDS it answers 503 with
+    the pool's numbers instead of waiting with every other request (the container's health check then fails)."""
     try:
-        async with db_pool.acquire() as conn:
+        async with db_pool.acquire(timeout=HEALTH_ACQUIRE_SECONDS) as conn:
             await conn.fetchval("SELECT 1")
         return {"status": "ok", "service": "octofleet", "database": "connected"}
+    except asyncio.TimeoutError:
+        return JSONResponse(status_code=503, content={
+            "status": "degraded", "service": "octofleet",
+            "database": f"no free connection within {HEALTH_ACQUIRE_SECONDS} s", "pool": pool_numbers(db_pool)})
     except Exception as e:
         return {"status": "degraded", "service": "octofleet", "database": str(e)}
 
@@ -3564,6 +3635,7 @@ async def check_node_health_and_alert():
     global _node_status_cache
     
     try:
+        alerts = []  # fired after the connection is back (trigger_alert takes its own)
         async with db_pool.acquire() as conn:
             rows = await conn.fetch("""
                 SELECT node_id, hostname, last_seen, is_online
@@ -3594,25 +3666,27 @@ async def check_node_health_and_alert():
                     # Status changed!
                     if current_status == "offline" and prev_status in ("online", "away"):
                         # Node went offline - trigger alert
-                        await trigger_alert('node_offline', {
+                        alerts.append(('node_offline', {
                             'message': f"Node '{hostname}' went offline",
                             'hostname': hostname,
                             'node_id': node_id,
                             'previous_status': prev_status,
                             'last_seen': last_seen.isoformat() if last_seen else 'Never'
-                        })
+                        }))
                     elif current_status == "online" and prev_status == "offline":
                         # Node came back online
-                        await trigger_alert('node_online', {
+                        alerts.append(('node_online', {
                             'message': f"Node '{hostname}' is back online",
                             'hostname': hostname,
                             'node_id': node_id,
                             'previous_status': prev_status
-                        })
+                        }))
                 
                 # Update cache
                 _node_status_cache[node_id] = current_status
-                
+        for kind, payload in alerts:
+            await trigger_alert(kind, payload)
+
     except Exception as e:
         print(f"Node health check error: {e}")
 
@@ -4097,6 +4171,9 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
     """
     mac = data.get("mac_address", "").upper().replace("-", ":").strip()
     if not mac:
+        async with db.acquire() as conn:
+            await discovery_status.record(conn, "pxe", merge=True,
+                                          error="a registration without mac_address was refused (check the boot script)")
         raise HTTPException(status_code=400, detail="mac_address is required")
     
     async with db.acquire() as conn:
@@ -4120,7 +4197,8 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
                     disk_info = COALESCE($10::jsonb, disk_info),
                     boot_mode = COALESCE($11, boot_mode),
                     last_seen = NOW(),
-                    boot_count = boot_count + 1
+                    boot_count = boot_count + 1,
+                    class_version = NULL
                 WHERE mac_address = $1
             """, mac, data.get("ip_address"), data.get("hostname"),
                 data.get("manufacturer"), data.get("model"), data.get("serial_number"),
@@ -4128,6 +4206,7 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
                 json.dumps(data.get("disk_info")) if data.get("disk_info") else None,
                 data.get("boot_mode"))
             
+            await discovery_status.bump(conn, "pxe", registrations=1)
             return {"status": "updated", "id": str(existing["id"]), "boot_count": existing["boot_count"] + 1}
         else:
             # Insert new
@@ -4143,6 +4222,7 @@ async def register_discovered_system(data: Dict[str, Any], db: asyncpg.Pool = De
                 json.dumps(data.get("disk_info")) if data.get("disk_info") else None,
                 data.get("boot_mode"))
             
+            await discovery_status.bump(conn, "pxe", registrations=1, new=1)
             return {"status": "created", "id": str(row["id"]), "boot_count": 1}
 
 @app.patch("/api/v1/discovered-systems/{system_id}", tags=["Provisioning"], dependencies=[Depends(require_user_permission("nodes:write"))])
@@ -5843,11 +5923,7 @@ async def create_enrollment_token(body: EnrollmentTokenCreate, request: Request,
                         {"name": body.name, "maxUses": body.maxUses, "targetGroupId": str(body.targetGroupId) if body.targetGroupId else None})
         base_url = await server_url(conn, request)
     return {"id": str(row["id"]), "name": body.name, "createdAt": row["created_at"],
-            "token": token, "serverUrl": base_url,
-            "installCommand": f"$env:OCTOFLEET_ENROLL_TOKEN='{token}'; $env:OCTOFLEET_SERVER_URL='{base_url}'; irm '{base_url}/api/v1/onboarding/install-script' | iex",
-            "linuxCommand": (f"curl -fsSL '{base_url}/api/v1/agent/releases/linux/install.sh' -o ~/octofleet-install.sh"
-                             f" && sudo bash ~/octofleet-install.sh --api-url '{base_url}' --enroll-token '{token}'"
-                             " && rm -f ~/octofleet-install.sh")}
+            **enrollment_tokens.commands(base_url, token)}
 
 
 @app.delete("/api/v1/enrollment-tokens/{token_id}")

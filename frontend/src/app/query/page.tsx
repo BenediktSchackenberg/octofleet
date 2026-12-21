@@ -509,7 +509,7 @@ export default function QueryEnginePage() {
                     <button
                       onClick={() => executeQuery()}
                       disabled={loading}
-                      className="flex items-center gap-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground px-6 py-2.5 rounded-lg font-medium transition-colors"
+                      className="flex items-center gap-2 bg-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-primary-foreground px-6 py-2.5 rounded-lg font-medium transition-colors"
                     >
                       {loading ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -589,7 +589,7 @@ export default function QueryEnginePage() {
                     <button
                       onClick={saveCurrent}
                       disabled={!saveForm.name}
-                      className="bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium"
+                      className="bg-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium"
                     >
                       {t("common.save")}
                     </button>
@@ -1048,7 +1048,7 @@ export default function QueryEnginePage() {
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <button onClick={createSchedule} disabled={!scheduleForm.name || !scheduleForm.saved_query_id} className="bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium">{t("common.create")}</button>
+                      <button onClick={createSchedule} disabled={!scheduleForm.name || !scheduleForm.saved_query_id} className="bg-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium">{t("common.create")}</button>
                       <button onClick={() => setShowScheduleForm(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded-lg text-sm">{t("common.cancel")}</button>
                     </div>
                   </div>
@@ -1148,7 +1148,7 @@ export default function QueryEnginePage() {
                     <input type="text" placeholder={tq("dash.name")} value={dashboardForm.name} onChange={e => setDashboardForm({ ...dashboardForm, name: e.target.value })} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
                     <input type="text" placeholder={tq("descriptionField")} value={dashboardForm.description} onChange={e => setDashboardForm({ ...dashboardForm, description: e.target.value })} className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
                     <div className="flex gap-2">
-                      <button onClick={createDashboard} disabled={!dashboardForm.name} className="bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium">{t("common.create")}</button>
+                      <button onClick={createDashboard} disabled={!dashboardForm.name} className="bg-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium">{t("common.create")}</button>
                       <button onClick={() => setShowDashboardForm(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded-lg text-sm">{t("common.cancel")}</button>
                     </div>
                   </div>
@@ -1208,7 +1208,7 @@ export default function QueryEnginePage() {
                           <input type="number" placeholder={tq("dash.position")} value={widgetForm.position} onChange={e => setWidgetForm({ ...widgetForm, position: parseInt(e.target.value) || 0 })} className="bg-background border rounded-md px-3 py-2 text-sm text-foreground" />
                         </div>
                         <div className="flex gap-2">
-                          <button onClick={addWidget} disabled={!widgetForm.title || !widgetForm.saved_query_id} className="bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium">{tq("add")}</button>
+                          <button onClick={addWidget} disabled={!widgetForm.title || !widgetForm.saved_query_id} className="bg-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium">{tq("add")}</button>
                           <button onClick={() => setShowWidgetForm(false)} className="bg-muted hover:bg-muted text-foreground px-4 py-2 rounded-lg text-sm">{t("common.cancel")}</button>
                         </div>
                       </div>

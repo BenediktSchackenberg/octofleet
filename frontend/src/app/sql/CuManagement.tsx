@@ -3,6 +3,7 @@ import { apiClient } from "@/lib/api-client";
 import { toast } from "sonner";
 import { AlertTriangle, Check, CheckCircle2, Download, Package, Plus, RefreshCw, Rocket, ShieldCheck, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { useState, useEffect } from 'react';
@@ -53,6 +54,7 @@ interface CuManagementProps {
 export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
   const { t } = useI18n();
   const tx = (key: string, vars?: Record<string, string | number>) => t(`sqlPage.cu.${key}`, vars);
+  const { confirm, prompt, dialog } = useConfirm();
   const [cus, setCus] = useState<CumulativeUpdate[]>([]);
   const [compliance, setCompliance] = useState<ComplianceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -178,9 +180,12 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
     }
   };
 
-  const handleBlock = async (cuId: string) => {
-    const reason = prompt(tx('blockReason'));
+  const handleBlock = async (cu: CumulativeUpdate) => {
+    // the server has no block route with a limit of its own yet (POST .../block is a stub): 500 characters
+    const reason = await prompt({ title: tx('blockTitle', { version: cu.version, cu: cu.cuNumber }), label: tx('blockReason'),
+      maxLength: 500, confirmLabel: tx('block'), tone: 'danger', testId: 'cu-block-dialog' });
     if (!reason) return;
+    const cuId = cu.id;
     
     try {
       const res = await apiClient.post(`/mssql/cumulative-updates/${cuId}/block`, { reason }, { showErrorToast: false });
@@ -203,7 +208,9 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
   };
 
   const handlePatchOutdated = async () => {
-    if (!confirm(tx('confirmPatchAll'))) return;
+    const count = compliance?.summary.outdated ?? 0;
+    if (!(await confirm({ title: tx('confirmPatchAll', { count }), confirmLabel: tx('patchAll', { count }),
+      testId: 'cu-patch-all-confirm' }))) return;
     
     try {
       const data = await apiClient.post<{ jobsCreated: number }>(`/mssql/patch-outdated`, {}, { showErrorToast: false });
@@ -233,6 +240,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
 
   return (
     <div className="space-y-6">
+      {dialog}
       {/* View Toggle */}
       <div className="flex items-center justify-between">
         <Tabs value={activeView} onValueChange={(v) => setActiveView(v as typeof activeView)}>
@@ -383,7 +391,7 @@ export default function CuManagement({ getAuthHeaders }: CuManagementProps) {
                         )}
                         {cu.status !== 'blocked' && (
                           <button
-                            onClick={() => handleBlock(cu.id)}
+                            onClick={() => handleBlock(cu)}
                             className="text-xs px-2 py-1 bg-red-500/20 text-red-400 rounded hover:bg-red-200"
                           >
                             <X className="inline h-3.5 w-3.5" aria-hidden="true" /> {tx("block")}

@@ -47,6 +47,9 @@
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
     <PackageReference Include="System.Management" Version="10.0.16" />
+    <!-- AD discovery (#610): LDAP with Kerberos, signing and sealing; the DC locator -->
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.16" />
+    <PackageReference Include="System.DirectoryServices" Version="10.0.16" />
     <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />

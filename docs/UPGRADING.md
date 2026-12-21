@@ -38,8 +38,11 @@ read -r version                # for example, 0.11.0
 git status                     # local changes would be lost or block the update
 git fetch --tags origin
 git checkout "v$version"        # `git pull` on main gives unreleased changes
-docker compose up -d --build backend frontend
+OCTOFLEET_VERSION=$(git describe --tags --always --dirty) docker compose up -d --build backend frontend
 ```
+
+`OCTOFLEET_VERSION` is baked into the backend image when it is built: a push job's diagnostics and support then name
+the server's version (`v0.12.0`, or `v0.12.0-12-gabc1234` between releases). Without it they say *not set*.
 
 Enter the number of the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest), or of the release you chose. Only `backend` and `frontend` are rebuilt and restarted; the database container and its volume stay as they are. Never use `docker compose down -v`: `-v` deletes the volumes, and with them the database.
 

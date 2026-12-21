@@ -9,6 +9,25 @@ The login page names the cause:
 - **The Octofleet server at … cannot be reached – your password was not checked** – the request never got an answer: the backend is down, the address is wrong, or something between blocks it. Check that the address shown is reachable from the browser (`curl <address>/health`), that `CORS_ORIGINS` contains the address the UI is opened with (e.g. `http://octofleet-host:3000`), `BROWSER_API_URL` (see [Configuration](CONFIGURATION.md)), and proxies or browser extensions. Some embedded browsers block a page on port 3000 from calling port 8080; a reverse proxy that serves UI and API on one address avoids it.
 - **The server could not sign you in (error N)** – another error, e.g. 500 or 429 from a proxy; the backend log (`docker compose logs backend`) has the reason.
 
+## The Server Stops Answering (Database Pool Full)
+
+### Symptoms
+- Pages stay empty or load for ever, agents stop reporting, and the backend container turns `unhealthy`.
+- `curl -s http://localhost:8080/health` answers `503` with `"database": "no free connection within 5 s"` and the pool's numbers (`in_use`, `idle`, `size`, `max`).
+
+### Cause
+All requests and background tasks share a small pool of database connections. When code keeps them all checked out, every later request waits for a free one.
+
+### What to do
+1. **Before you restart anything**, save what holds the pool - a restart erases it:
+   ```bash
+   docker compose logs backend | grep -A60 "Database pool full"
+   docker compose exec db psql -U octofleet -d inventory -c "SELECT pid, state, query_start, state_change, left(query, 200) FROM pg_stat_activity WHERE datname = 'inventory' ORDER BY query_start"
+   ```
+   After 30 s with no free connection the backend logs `Database pool full for ... s` once, with every running task and the line it waits on; the task that holds connections is among them. When a connection is free again it logs `Database pool has a free connection again after ... s full`.
+2. Restart the backend: `docker compose restart backend`.
+3. Report the issue with the saved log lines (remove host names and user names first).
+
 ## Service Fails to Start on Windows Server (Error 1053)
 
 ### Symptoms
@@ -109,6 +128,26 @@ sc.exe config OctofleetNodeAgent binPath="C:\Program Files\Octofleet\OctofleetAg
 ```
 
 ---
+
+## Agent Service Stopped After the Server Was Unreachable (Windows)
+
+### Symptoms
+- Nodes stop reporting; on the node, `OctofleetNodeAgent` is *Stopped* although its start type is *Automatic*
+- System log: event 7036 *The Octofleet Agent service entered the stopped state*, with no crash event (7031/7034) before it
+- Agent log (`C:\Windows\Logs\Octofleet`): *BackgroundService failed* with a `TaskCanceledException` (*HttpClient.Timeout*), then *the IHost instance is stopping*
+
+### Cause
+Agents before this fix stopped themselves when one of their background loops failed - for example when the server did
+not answer a request within its timeout. .NET then ends the service cleanly (exit code 0), and Windows runs the
+service's recovery actions (*restart after 5 s, 10 s, 30 s*) only when a service ends without reporting that it
+stopped, so nothing restarted it.
+
+Current agents keep every loop running through a timeout and retry later. When a loop still fails, the agent ends
+with exit code 1 without reporting a stop, so the recovery actions restart it within seconds.
+
+### Solution
+Start the service again (`Start-Service OctofleetNodeAgent`) and update the agent. When many nodes stopped at once,
+start them in small batches so they do not all report to the server at the same moment.
 
 ## Clean Installation
 

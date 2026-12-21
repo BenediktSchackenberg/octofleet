@@ -132,7 +132,7 @@ async def list_nodes(
             rows = await conn.fetch(NODE_LIST_SQL.format(where=""))
 
         # what this server serves, once for all nodes (agent_outdated.py)
-        latest = agent_outdated.Latest.load(await agent_mirror.github_version(db))
+        latest = agent_outdated.Latest.load(await agent_mirror.github_version(db, conn=conn))
         nodes_list = []
         for r in rows:
             node = dict(r)
@@ -503,7 +503,7 @@ async def get_node_detail(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         installation = await conn.fetchval("SELECT agent_installation FROM system_current WHERE node_id = $1", uid)
         if isinstance(installation, str):
             installation = json.loads(installation)
-        latest = agent_outdated.Latest.load(await agent_mirror.github_version(db))
+        latest = agent_outdated.Latest.load(await agent_mirror.github_version(db, conn=conn))
         result['agent_update'] = agent_outdated.agent_update(
             latest, node['os_name'], node['agent_version'], (installation or {}).get("method"))
         

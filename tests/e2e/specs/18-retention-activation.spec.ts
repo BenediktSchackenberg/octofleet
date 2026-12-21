@@ -1,3 +1,4 @@
+import { answerConfirm, noNativeDialogs } from './helpers';
 import { test, expect } from '@playwright/test';
 
 for (const managed of [false, true]) {
@@ -26,15 +27,16 @@ for (const managed of [false, true]) {
     if (!managed) {
       await expect(page.getByText(/Upgrade protection:/)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Legal hold off' })).toBeDisabled();
-      page.once('dialog', dialog => dialog.dismiss());
+      noNativeDialogs(page);
       await page.getByRole('button', { name: 'Activate retention', exact: true }).click();
+      await answerConfirm(page, 'retention-activate-confirm', false, 'Activate retention for');
       expect(writes).toHaveLength(0);
     } else {
       await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
     }
     await keep.fill('60');
-    if (!managed) page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: managed ? 'Save' : 'Activate retention', exact: true }).click();
+    if (!managed) await answerConfirm(page, 'retention-activate-confirm', true, 'Activate retention for');
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0]).toMatchObject({ keep_days: 60, compress_after_days: 7, management_enabled: true });
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();

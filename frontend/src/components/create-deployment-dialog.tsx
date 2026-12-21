@@ -1,7 +1,7 @@
 "use client";
 import { apiClient } from "@/lib/api-client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
+import { SearchSelect, groupOptions } from "@/components/search-select";
+import { useNodePick } from "@/hooks/useNodePick";
 import { useI18n } from "@/lib/i18n-context";
 
 
@@ -23,13 +25,10 @@ interface PackageVersion {
 interface Group {
   id: string;
   name: string;
+  parent_id: string | null;
+  color?: string | null;
 }
 
-interface Node {
-  id: string;
-  node_id: string;
-  hostname: string;
-}
 
 interface Props {
   open: boolean;
@@ -52,25 +51,25 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
   const [rolloutConfig, setRolloutConfig] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(false);
   const [packageVersions, setPackageVersions] = useState<PackageVersion[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [nodes, setNodes] = useState<Node[]>([]);
+  const [groups, setGroups] = useState<Group[] | null>(null); // null while they load
+  const groupChoices = useMemo(() => groupOptions(groups ?? []), [groups]);
+  // a single node is chosen by search (/nodes/pick), never from the whole fleet
+  const nodePick = useNodePick(open && targetType === "node");
 
   useEffect(() => {
-    if (open) {
-      fetchData();
-    }
-  }, [open]);
-
-  async function fetchData() {
-    const [pvRes, groupRes, nodeRes] = await Promise.all([
+    if (!open) return;
+    let active = true;
+    Promise.all([
       apiClient.get<PackageVersion[]>(`/package-versions`, { showErrorToast: false }),
       apiClient.get<{ groups: Group[] }>(`/groups`, { showErrorToast: false }),
-      apiClient.get<{ nodes: Node[] }>(`/nodes`, { showErrorToast: false }),
-    ]);
-    if (pvRes) setPackageVersions(pvRes);
-    setGroups(groupRes?.groups || []);
-    if (nodeRes) { setNodes(nodeRes.nodes || nodeRes || []); }
-  }
+    ]).then(([pvRes, groupRes]) => {
+      if (!active) return;
+      if (pvRes) setPackageVersions(pvRes);
+      setGroups(groupRes?.groups || []);
+    });
+    return () => { active = false; };
+  }, [open]);
+
 
   async function handleSubmit() {
     if (!name || !packageVersionId) return;
@@ -114,6 +113,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
     setPackageVersionId("");
     setTargetType("all");
     setTargetId("");
+    nodePick.reset();
     setMode("required");
     setScheduledStart("");
     setScheduledEnd("");
@@ -169,7 +169,7 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
 
           <div className="space-y-2">
             <Label>{t("createDeployment.target")}</Label>
-            <Select value={targetType} onValueChange={(v) => { setTargetType(v as any); setTargetId(""); }}>
+            <Select value={targetType} onValueChange={(v) => { setTargetType(v as any); setTargetId(""); nodePick.reset(); }}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
@@ -184,36 +184,19 @@ export function CreateDeploymentDialog({ open, onOpenChange, onCreated }: Props)
           {targetType === "group" && (
             <div className="space-y-2">
               <Label>{t("createDeployment.group")}</Label>
-              <Select value={targetId} onValueChange={setTargetId}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("createDeployment.selectGroup")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {groups.map((g) => (
-                    <SelectItem key={g.id} value={g.id}>
-                      {g.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchSelect options={groupChoices} value={targetId || null} onChange={(id) => setTargetId(id ?? "")}
+                label={t("createDeployment.group")} placeholder={t("searchSelect.placeholderGroup")}
+                emptyText={groups ? undefined : t("common.loading")} />
             </div>
           )}
 
           {targetType === "node" && (
             <div className="space-y-2">
               <Label>{t("createDeployment.node")}</Label>
-              <Select value={targetId} onValueChange={setTargetId}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("createDeployment.selectNode")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {nodes.map((n) => (
-                    <SelectItem key={n.id} value={n.id}>
-                      {n.hostname || n.node_id}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchSelect options={nodePick.options} value={targetId || null} label={t("createDeployment.node")}
+                placeholder={t("searchSelect.placeholderNode")} onQuery={nodePick.search} more={nodePick.more}
+                emptyText={nodePick.loading ? t("common.loading") : undefined}
+                onChange={(id) => { setTargetId(id ?? ""); nodePick.pick(id); }} />
             </div>
           )}
 

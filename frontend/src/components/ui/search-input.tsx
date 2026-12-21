@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * clear button of type="search" is hidden: Chromium shows it barely visible in dark mode, Firefox not at all.
  * Controlled: the page owns the value (and keeps it in the URL where the list is filtered there).
  */
-export function SearchInput({ value, onChange, label, placeholder, className, testId, autoFocus, onKeyDown }: {
+export function SearchInput({ value, onChange, label, placeholder, className, testId, autoFocus, onKeyDown, onFocus, onBlur }: {
   value: string;
   onChange: (value: string) => void;
   /** The field's accessible name (also the placeholder unless one is given) */
@@ -23,6 +23,9 @@ export function SearchInput({ value, onChange, label, placeholder, className, te
   testId?: string;
   autoFocus?: boolean;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  /** with useUrlText (a search kept in the URL): the URL is not read back into the field while it has the focus */
+  onFocus?: () => void;
+  onBlur?: () => void;
 }) {
   const { t } = useI18n();
   const ref = React.useRef<HTMLInputElement>(null);
@@ -31,7 +34,7 @@ export function SearchInput({ value, onChange, label, placeholder, className, te
     <div className={cn("relative w-full max-w-md", className)}>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <input ref={ref} type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
-        placeholder={placeholder ?? label} data-testid={testId} autoFocus={autoFocus}
+        placeholder={placeholder ?? label} data-testid={testId} autoFocus={autoFocus} onFocus={onFocus} onBlur={onBlur}
         onKeyDown={(e) => {
           if (e.key === "Escape" && value) { e.preventDefault(); clear(); }
           onKeyDown?.(e);

@@ -95,6 +95,6 @@ public static class ScanResultUpload
     private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken stopping)
     {
         try { return await response.Content.ReadAsStringAsync(stopping); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { return ""; }
+        catch (Exception) when (!stopping.IsCancellationRequested) { return ""; }
     }
 }
