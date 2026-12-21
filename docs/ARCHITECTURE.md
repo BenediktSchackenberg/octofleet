@@ -260,9 +260,9 @@ Agents push inventory on a regular interval (default: 60 minutes), spread over t
 
 ---
 
-## New Systems in v0.6.0
+## Further systems
 
-### Patch Management (E30)
+### Patch Management
 
 Provides end-to-end Windows patch orchestration:
 
@@ -279,7 +279,7 @@ Agent (PatchScanner.cs)  →  Scan Results  →  Patch Catalog
 - Full deployment lifecycle (create/pause/resume/cancel)
 - Per-node and fleet-wide compliance tracking
 
-### Configuration Baselines (E31)
+### Configuration Baselines
 
 CIS benchmark-based configuration compliance:
 
@@ -289,11 +289,11 @@ CIS benchmark-based configuration compliance:
 - **Auto-Remediation** - Automatically fix drifted settings via agent jobs
 - **Compliance Dashboard** - Trend charts showing compliance over time
 
-### Content Lifecycle (E33)
+### Content Lifecycle
 
 Repository and content management with environment pipelines. See [CONTENT-LIFECYCLE.md](CONTENT-LIFECYCLE.md).
 
-### Query Engine (E34)
+### Query Engine
 
 Safe DSL-to-SQL query builder with whitelist-based security:
 
@@ -308,7 +308,7 @@ User Query (JSON DSL) → Parser → Whitelist Check → Parameterized SQL → P
 
 See [QUERY-ENGINE.md](QUERY-ENGINE.md).
 
-### Software Metering (E38)
+### Software Metering
 
 License compliance and usage tracking. See [SOFTWARE-METERING.md](SOFTWARE-METERING.md).
 

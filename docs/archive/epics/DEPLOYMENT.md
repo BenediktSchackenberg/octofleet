@@ -32,7 +32,7 @@ Environment=LOG_LEVEL=info
 WantedBy=default.target
 ```
 
-The backend logs to stdout, so systemd keeps its log in the journal (`journalctl --user -u openclaw-inventory -f`), rotated by journald's own limits. Log level and the per-request access line are set under **Settings → Logging** – see [Configuration: Logging](CONFIGURATION.md#logging).
+The backend logs to stdout, so systemd keeps its log in the journal (`journalctl --user -u openclaw-inventory -f`), rotated by journald's own limits. Log level and the per-request access line are set under **Settings → Logging** – see [Configuration: Logging](../../CONFIGURATION.md#logging).
 
 ### Frontend UI Service
 

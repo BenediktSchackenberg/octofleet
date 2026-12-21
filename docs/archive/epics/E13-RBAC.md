@@ -5,7 +5,7 @@
 
 ## Summary
 
-Who may call which route, the built-in roles and how revocation works: [PERMISSIONS.md](PERMISSIONS.md).
+Who may call which route, the built-in roles and how revocation works: [PERMISSIONS.md](../../PERMISSIONS.md).
 
 Full multi-user authentication and authorization system implemented.
 
@@ -65,35 +65,7 @@ Password: Octofleet2026!
 
 ## Permissions
 
-The permissions a custom role can hold - the role editor (*Users -> Roles*) offers exactly these, the same list as `GET /api/v1/permissions/all`; each is checked by at least one route. The editor shows each permission's label and, on hover, its description from the locales (`rolePermissions.<resource>.<action>` in `frontend/src/locales/{en,de,es}.json`); a new permission needs both there as well.
-
-| Permission | Allows |
-|------------|--------|
-| `nodes:read` | See nodes and their data |
-| `nodes:write` | Change nodes (name, tags, agent settings) |
-| `nodes:delete` | Remove nodes, uninstall the agent |
-| `nodes:reboot` | Reboot nodes |
-| `discovery:read` / `discovery:manage` / `discovery:push` | See (and export) Fleet → Discovered and Settings → Discovery / change discovery / install the agent on discovered devices ([details](discovery/operations.md#permissions)) |
-| `inventory:read`, `hardware:read`, `vulnerabilities:read` | Fleet-wide inventory, hardware and vulnerability views |
-| `groups:read` / `groups:write` | See / change groups and tags |
-| `jobs:read` / `jobs:create` / `jobs:execute` / `jobs:cancel` | See, create, run (approve, retry) and cancel jobs |
-| `packages:read` / `packages:write` / `packages:deploy` | Package catalog and repository; deploy packages |
-| `deployments:read` / `deployments:write` | Deployments |
-| `alerts:read` / `alerts:write` | Alerts, alert rules and channels, findings |
-| `eventlog:read` | Event logs and security activity |
-| `compliance:read` | Compliance, baselines, posture |
-| `reports:read` / `reports:write` | Reports |
-| `query:execute` | Query engine |
-| `terminal:read` / `terminal:write` | See / start and use remote shell and screen sessions |
-| `clusters:run` | Start, confirm and stop cluster runs, switch the cluster's kill switch and its automatic runs (Fleet -> Clusters -> a cluster -> *Pretend run*, *Confirmed run*, *Automatic run*); reading runs needs `inventory:read`; the kill switch of all clusters, the run settings and a cluster's pre/post scripts `settings:write`. Only in *admin* and in custom roles |
-| `settings:read` / `settings:write` | Settings, provisioning, onboarding, monitoring profiles |
-| `users:read` / `users:write` | Users and their roles |
-| `roles:write` | Create, change and delete custom roles |
-| `api-keys:read` / `api-keys:write` | Personal API keys |
-| `audit:read` | Audit log |
-| `*` | Everything (admin) |
-
-A role can only be created, changed or assigned by someone who has every permission in it. The agents' own permissions (`inventory:write`, `jobs:poll`, `terminal:pending`) belong to the shared agent key, not to roles.
+Moved to [PERMISSIONS.md - Permissions a custom role can hold](../../PERMISSIONS.md#permissions-a-custom-role-can-hold).
 
 ## Role Mappings
 
@@ -130,7 +102,7 @@ A role can only be created, changed or assigned by someone who has every permiss
 - `DELETE /api/v1/api-keys/{id}` - Revoke key
 
 ### Audit
-- `GET /api/v1/audit` - Query audit log (filters: see [API reference](API-REFERENCE.md#audit-log))
+- `GET /api/v1/audit` - Query audit log (filters: see [API reference](../../API-REFERENCE.md#audit-log))
 
 ## Commits
 

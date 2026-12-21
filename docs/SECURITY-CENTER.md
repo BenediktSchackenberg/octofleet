@@ -15,9 +15,9 @@ The Security Center spans 20+ dedicated pages in the frontend and covers:
 - **Activity Dashboards** - File and user activity visualization
 - **Evidence Export** - Forensic evidence packaging
 - **Retention & Legal Hold** - Data lifecycle management
-- **Patch Management** - Patch catalog, rings, deployments, compliance *(new in v0.6.0)*
-- **Configuration Baselines** - CIS benchmarks, drift detection, auto-remediation *(new in v0.6.0)*
-- **Content Lifecycle** - Repository management with environment pipelines *(new in v0.6.0)*
+- **Patch Management** - Patch catalog, rings, deployments, compliance
+- **Configuration Baselines** - CIS benchmarks, drift detection, auto-remediation
+- **Content Lifecycle** - Repository management with environment pipelines
 
 ---
 
@@ -388,7 +388,7 @@ Both endpoints support filtering by user, action type, and date range.
 
 ---
 
-## Patch Management (E30) - NEW in v0.6.0
+## Patch Management
 
 Octofleet now includes full Windows patch management. See [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md) for the complete guide, and [REMEDIATION.md](REMEDIATION.md) for fixing vulnerable applications (Auto-Fix).
 
@@ -410,7 +410,7 @@ Octofleet now includes full Windows patch management. See [PATCH-MANAGEMENT.md](
 
 ---
 
-## Configuration Baselines (E31) - NEW in v0.6.0
+## Configuration Baselines
 
 Configuration baselines let you define and enforce configuration standards based on CIS benchmarks.
 

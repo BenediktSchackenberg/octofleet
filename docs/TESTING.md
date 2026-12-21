@@ -53,7 +53,7 @@ allowlist in `.gitleaks.toml`) over the commits a push or pull request adds. Loc
 `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 dir /repo --config /repo/.gitleaks.toml --redact`.
 
 The combined PR review and its validation limits are recorded in
-[PR-REVIEW-2026-11-30.md](PR-REVIEW-2026-11-30.md).
+[archive/reports/PR-REVIEW-2026-11-30.md](archive/reports/PR-REVIEW-2026-11-30.md).
 
 ## Quick Start
 
