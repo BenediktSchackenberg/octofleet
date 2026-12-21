@@ -1402,7 +1402,7 @@ DEPLOYMENT_OPEN_RUNS_SQL = """
 
 
 @router.post("/api/v1/patches/deployments/{deployment_id}/cancel")
-async def cancel_patch_deployment(deployment_id: str, request: Request, data: dict | None = Body(None),
+async def cancel_patch_deployment(deployment_id: str, data: dict | None = Body(None),
                                   user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
     """Cancel a patch deployment and close its open installation runs (job_cancel): runs not picked up yet -
     pending, waiting for a cluster node's maintenance window or a cluster run, queued - are `cancelled` and never
@@ -1417,7 +1417,7 @@ async def cancel_patch_deployment(deployment_id: str, request: Request, data: di
     except ValueError:
         raise HTTPException(status_code=404, detail="Deployment not found") from None
     reason = job_cancel.clean_reason((data or {}).get("reason") if isinstance(data, dict) else None)
-    by = "api" if user.via_api_key else user.username
+    by = creator(user)
     async with get_pool().acquire() as conn, conn.transaction():
         dep = await conn.fetchrow("SELECT id, name, status FROM patch_deployments WHERE id = $1 FOR UPDATE", dep_id)
         if dep is None:
