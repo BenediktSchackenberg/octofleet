@@ -400,7 +400,7 @@ def row_out(row) -> dict:
 async def list_host_keys(search: str | None = None, source: str | None = None, key_type: str | None = None,
                          sort: str = "date", limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                          db: asyncpg.Pool = Depends(get_db),
-                         _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                         _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     if source and source not in SOURCES:
         raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
     if sort not in SORTS:
@@ -430,7 +430,7 @@ async def list_host_keys(search: str | None = None, source: str | None = None, k
 
 @router.get("/client-push/host-keys/summary")
 async def host_keys_summary(db: asyncpg.Pool = Depends(get_db),
-                            _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                            _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """The card on Settings -> Discovery and the line on the Client push page: entries per source, trusted and revoked
     entries, and the jobs a key mismatch stopped in the last MISMATCH_DAYS days - those a revoked key stopped apart"""
     async with db.acquire() as conn:
@@ -504,7 +504,7 @@ def audit_details(rows: list[dict]) -> dict:
 
 @router.post("/client-push/host-keys/forget")
 async def forget_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_db),
-                           user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                           user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Forget entries - each with every pin and imported line of its key for the host's aliases: the next push to
     such a host asks again (unless another imported line decides). Forgetting an @revoked entry takes the refusal
     back."""
@@ -520,7 +520,7 @@ async def forget_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_d
 
 @router.post("/client-push/host-keys/revoke")
 async def revoke_host_keys(body: HostKeyAction, db: asyncpg.Pool = Depends(get_db),
-                           user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                           user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Refuse keys everywhere: each becomes an @revoked entry; every pin and host line with that key (of this host and
     of any other host that shares it), and a revoked host CA's entry, are removed. A job that meets the key stops
     ("was refused"), it never asks for a click. The revoked entry keeps, for the record, the hosts the key was trusted

@@ -56,6 +56,7 @@ import { EventSearch } from "@/components/events/event-search";
 import { jobToast } from "@/lib/job-toast";
 import { agentUpdateHint } from "@/lib/agent-update";
 import { bootInstant, formatUptime, uptimeParts } from "@/lib/uptime";
+import { NodeClusterAddresses } from "@/components/discovery/node-cluster-addresses";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -758,6 +759,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {node && !node.removalState && (
               <div className="mt-2 flex flex-col items-start gap-1 empty:hidden" data-testid="node-header-notes">
                 <NodeRebootLines nodeId={String(node.id)} hostname={node.hostname || nodeId} />
+                <NodeClusterAddresses nodeId={String(node.id)} />
               </div>
             )}
           </div>

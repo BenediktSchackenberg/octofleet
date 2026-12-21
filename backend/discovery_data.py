@@ -36,7 +36,7 @@ def register(name: str, module) -> None:
 
 @router.get("/discovery/data-sources")
 async def data_sources(db: asyncpg.Pool = Depends(get_db),
-                       _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                       _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         return {name: {**await module.source(conn), "running": name in _running} for name, module in SOURCES.items()}
 
@@ -47,7 +47,7 @@ class SourceSwitch(BaseModel):
 
 @router.put("/discovery/data-sources/{name}")
 async def switch_data_source(name: str, body: SourceSwitch, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     module = SOURCES.get(name)
     if module is None:
         raise HTTPException(404, "Unknown data source")
@@ -62,7 +62,7 @@ async def switch_data_source(name: str, body: SourceSwitch, db: asyncpg.Pool = D
 
 @router.post("/discovery/data-sources/{name}/sync", status_code=202)
 async def sync_data_source(name: str, db: asyncpg.Pool = Depends(get_db),
-                           user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                           user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     module = SOURCES.get(name)
     if module is None:
         raise HTTPException(404, "Unknown data source")
@@ -94,7 +94,7 @@ def override_out(row) -> dict:
 
 @router.get("/discovery/eol-overrides")
 async def list_overrides(db: asyncpg.Pool = Depends(get_db),
-                         _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                         _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM os_eol_overrides ORDER BY product, release")
     return {"overrides": [override_out(r) for r in rows], "products": list(os_eol.PRODUCTS)}
@@ -110,7 +110,7 @@ class Override(BaseModel):
 
 @router.put("/discovery/eol-overrides")
 async def put_override(body: Override, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """Set the end of support (and of extended support) of one release: a support contract, or a release the data
     does not know. Replaces an existing override of the same product and release."""
     if body.product not in os_eol.PRODUCTS:
@@ -132,7 +132,7 @@ async def put_override(body: Override, db: asyncpg.Pool = Depends(get_db),
 
 @router.delete("/discovery/eol-overrides/{product}/{release}")
 async def delete_override(product: str, release: str, db: asyncpg.Pool = Depends(get_db),
-                          user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                          user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         if await conn.fetchval("DELETE FROM os_eol_overrides WHERE product = $1 AND release = $2 RETURNING 1", product, release) is None:
             raise HTTPException(404, "No override for this release")

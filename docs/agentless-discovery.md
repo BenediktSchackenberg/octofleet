@@ -4,8 +4,11 @@ This page moved to [docs/discovery](discovery/README.md), one page per method. T
 
 | Section | Now in |
 |---|---|
+| Permissions | [Operating discovery](discovery/operations.md#permissions) |
 | The Discovered list | [Fleet → Discovered: the list](discovery/discovered-list.md) |
 | One row per device | [Fleet → Discovered: the list](discovery/discovered-list.md#one-row-per-device) |
+| Devices no longer found | [Fleet → Discovered: the list](discovery/discovered-list.md#devices-no-longer-found) |
+| Names and addresses | [Names and addresses](discovery/names-and-addresses.md) |
 | 1. Passive neighbor discovery | [Passive neighbor discovery](discovery/neighbor.md) |
 | 2. Active subnet probe | [Active subnet probe](discovery/subnet-probe.md) |
 | Fingerprinting (active, opt-in) | [Fingerprinting (active, opt-in)](discovery/fingerprinting.md) |
@@ -30,7 +33,9 @@ This page moved to [docs/discovery](discovery/README.md), one page per method. T
 | Troubleshooting a push job: timeline, installer output, diagnostics, logs, audit | [Client push: timeline, diagnostics and logs](discovery/client-push-logs.md#troubleshooting-a-push-job-timeline-installer-output-diagnostics-logs-audit) |
 | When an agent is removed on the device, or stops reporting | [When an agent is removed or stops reporting](discovery/agent-removed.md#when-an-agent-is-removed-on-the-device-or-stops-reporting) |
 | Classification | [Classification](discovery/classification.md) |
+| How sure a kind is | [Classification](discovery/classification.md#how-sure-a-kind-is) |
 | Reference data | [Reference data](discovery/reference-data.md) |
 | Status and failure messages | [Status and failure messages](discovery/messages.md) |
 | Enrollment tokens | [Enrollment tokens](discovery/enrollment-tokens.md) |
+| Alert: new device without an agent | [Fleet → Discovered: the list](discovery/discovered-list.md#alert-new-device-without-an-agent) |
 | Data protection (GDPR) | [Data protection (GDPR)](discovery/data-protection.md) |

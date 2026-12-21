@@ -4,11 +4,15 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+/**
+ * `pageScroll`: no scroll box of its own - the page scrolls, so a sticky header (`top-0`) sticks to the window's top
+ * while the list scrolls; the table must then fit its width (or the page scrolls sideways as a whole).
+ */
+function Table({ className, pageScroll = false, ...props }: React.ComponentProps<"table"> & { pageScroll?: boolean }) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className={pageScroll ? "relative w-full" : "relative w-full overflow-x-auto"}
     >
       <table
         data-slot="table"

@@ -41,7 +41,7 @@ Validated records for other key types only say nothing about this key. Create th
 `ssh-keygen -r <fqdn>`.
 
 **Trust on first use** (the installation account's *Trust the first host key a target in this account's scope
-presents*; off by default; turning it on needs `nodes:push` and a confirm) stores the first key a target presents
+presents*; off by default; turning it on needs `discovery:push` and a confirm) stores the first key a target presents
 as *Approved automatically (first use)* - listed on Trusted host keys, audited with `via` *first use*; a later
 different key still stops the job. The risk in one sentence: **whoever impersonates a host at the first connection
 gets a root push.** For comparison: Ansible (`host_key_checking = False`) and Puppet Bolt (`host-key-check: false`)
@@ -55,8 +55,8 @@ A job that reaches step 5 waits (*Host key needs approval*, the fingerprint rece
 Discovered row (the rows follow a moving job every 5 s), the installations list and the job's own state. Nobody has
 to look for it:
 
-- **The bell** and **Tasks** show *N installations wait for a host key approval* to users with `nodes:push`; the
-  entry opens the oldest job's approval dialog (`/settings/discovery?approve=<job>`).
+- **The bell** and **Tasks** show *N installations wait for a host key approval* to users with `discovery:push`; the
+  entry opens the oldest job's approval dialog (`/settings/discovery/push?approve=<job>`).
 - **Events**: `client_push_host_key_waiting` once per job when it starts to wait and once a day while it waits
   (*still waits*), `client_push_host_key_expired` when its deadline (7 days after it was queued) passes - to the
   channels of the alert rules for these events (Alerts -> Rules), with the cooldown of the rule. They carry the
@@ -67,7 +67,7 @@ to look for it:
 **Test** on an installation account meets the same decision: a key that is not approved yet is offered in the Test
 result (*The target presented the host key SHA256:...*) with **Approve SSH host key** - the same dialog; the server
 reads the key again at the address the scope check passes and pins it only when the typed fingerprint matches.
-The Test then goes on. Approving needs `nodes:push`.
+The Test then goes on. Approving needs `discovery:push`.
 
 ## Approving host keys at scale: known_hosts and host CAs
 
@@ -88,7 +88,7 @@ its type - or a certificate the CA did not sign, expired, or for another name - 
 types makes the server ask the host for that type. **Approve waiting jobs from known hosts** (above the agent
 installations, while jobs wait) runs the same check for every waiting job after an import. Imports and deletions are
 audited (counts and CA fingerprints); comments of the lines are not stored, as they often name a person. Importing and
-deleting needs `nodes:push`.
+deleting needs `discovery:push`.
 
 ## Trusted host keys
 
@@ -156,5 +156,5 @@ reads one table, sorted by its indexes.
 Both work on one entry or on the entries chosen (at most 500 at a time) after a confirm in an Octofleet dialog (not
 the browser's) that names each host with its aliases and the fingerprint, and says what happens; for Revoke the button
 is red and Cancel has the focus. They need
-`nodes:push` (reading the list needs `settings:read`) and are audited as `client_push.forget_host_key` and
+`discovery:push` (reading the list needs `discovery:read`) and are audited as `client_push.forget_host_key` and
 `client_push.revoke_host_key` with the hosts and fingerprints.

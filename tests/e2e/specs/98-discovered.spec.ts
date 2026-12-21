@@ -34,11 +34,14 @@ test('discovered: PXE registrations are rows of the one list, Provision and Igno
   expect(pending.status).toBe('pending');
 
   const other = page.getByRole('row', { name: new RegExp(`e2e-pxe-${suffix}-1`) });
-  await other.getByRole('button', { name: 'Ignore' }).click();
+  // the actions besides the primary one are in the row's "..." menu
+  await other.getByRole('button', { name: /^More actions for/ }).click();
+  await page.getByRole('menuitem', { name: 'Ignore', exact: true }).click();
   await expect(other).toHaveCount(0);
-  await page.getByLabel('Show ignored').check();
+  // the summary line's counts are the views: Ignored shows it, with the filters kept
+  await page.getByTestId('discovered-view-ignored').click();
   await expect(page.getByRole('row', { name: new RegExp(`e2e-pxe-${suffix}-1`) })).toContainText('Ignored');
-  await expect(page).toHaveURL(/ignored=1/);
+  await expect(page).toHaveURL(/view=ignored/);
 
   // paging stays within the API's bounds
   expect((await request.get(`${API_URL}/api/v1/discovered?limit=201`, { headers })).status()).toBe(422);

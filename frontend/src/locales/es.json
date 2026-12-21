@@ -1818,7 +1818,8 @@
       "version": "Versión",
       "all": "Mostrar las {count}",
       "hint": "Actualizaciones de productos con instalador propio (SQL Server, Exchange, Visual Studio). Windows y DISM no las muestran; su entrada en los programas instalados sí: instalada mientras exista."
-    }
+    },
+    "clusterAddresses": "También tiene la dirección del clúster de conmutación por error"
   },
   "navGroups": {
     "fleet": "Flota",
@@ -3224,6 +3225,22 @@
       "windows_event_log": {
         "title": "Registro de eventos de Windows",
         "description": "Errores, advertencias y eventos seleccionados de los registros Sistema, Aplicación y Seguridad de los nodos Windows - página Eventos"
+      },
+      "discovered_devices": {
+        "title": "Dispositivos detectados",
+        "description": "Dispositivos encontrados sin agente (AD, tablas de vecinos, sondeos) que no se han vuelto a ver en este tiempo: MAC, IP, nombres, evidencias - Flota → Descubiertos"
+      },
+      "pxe_systems": {
+        "title": "Sistemas PXE",
+        "description": "Arranques por red que no se han vuelto a ver en este tiempo (no durante un aprovisionamiento) - Flota → Descubiertos"
+      },
+      "agent_installations": {
+        "title": "Instalaciones del agente",
+        "description": "Trabajos de instalación remota terminados (correctos, fallidos, detenidos por una clave de host o cancelados) con sus pasos - Trabajos"
+      },
+      "discovery_probe_runs": {
+        "title": "Ejecuciones de sondeo de subred",
+        "description": "Sondeos de subred terminados, fallidos, cancelados o detenidos con sus recuentos - Configuración de descubrimiento"
       }
     }
   },
@@ -4173,6 +4190,8 @@
       "vulnerability_unknown_program": "Programa nuevo sin comprobación de vulnerabilidades",
       "remediation_fix_source_behind": "Auto-Fix: fuente de corrección atrasada",
       "discovery_certificate_expiring": "Descubrimiento de AD: un certificado de confianza caduca en 30 días",
+      "discovery_method_failing": "Detección: un método falló 3 veces seguidas",
+      "discovery_new_device": "Detección: se vio un dispositivo nuevo sin agente (desactivado hasta que cree una regla)",
       "client_push_host_key_waiting": "Client push: una instalación espera la aprobación de una clave de host (y una vez al día mientras espera)",
       "client_push_host_key_expired": "Client push: una instalación caducó - la clave de host nunca se aprobó",
       "agent_lost": "Agente perdido (dispositivo en la red, agente sin informar)"
@@ -6824,7 +6843,8 @@
     "users": "Usuarios",
     "roles": "Roles",
     "apiKeys": "Claves de API",
-    "audit": "Auditoría"
+    "audit": "Auditoría",
+    "discovery": "Detección"
   },
   "driverSetting": {
     "label": "Actualizaciones de controladores",
@@ -7030,6 +7050,20 @@
       "read": {
         "label": "Leer",
         "description": "Ver el registro de auditoría"
+      }
+    },
+    "discovery": {
+      "read": {
+        "label": "Leer",
+        "description": "Ver la lista de descubiertos (y exportarla) y la configuración de descubrimiento"
+      },
+      "manage": {
+        "label": "Administrar",
+        "description": "Cambiar el descubrimiento: métodos, cuentas, orígenes, sondeos, reglas, ignorar dispositivos"
+      },
+      "push": {
+        "label": "Instalar agente",
+        "description": "Instalar el agente en dispositivos descubiertos (instalación remota)"
       }
     }
   },
@@ -7550,6 +7584,46 @@
     "openSetting": "Abrir la opción"
   },
   "discovery": {
+    "schedule": {
+      "everyHours": "cada {n} horas",
+      "everyHoursOne": "cada hora",
+      "everyMinutes": "cada {n} minutos",
+      "withinHours": "cada agente dentro de {n} horas, según su propio reloj",
+      "withinHoursOne": "cada agente dentro de una hora, según su propio reloj",
+      "withinMinutes": "cada agente dentro de {n} minutos, según su propio reloj",
+      "reportSavedHours": "Los agentes informan cada {n} horas desde su próxima consulta de la directiva",
+      "reportSavedHoursOne": "Los agentes informan cada hora desde su próxima consulta de la directiva",
+      "reportSavedMinutes": "Los agentes informan cada {n} minutos desde su próxima consulta de la directiva",
+      "noWindow": "Sin ventana de sondeo: un sondeo periódico se encola a medianoche UTC - {time} {timezone}.",
+      "title": "Programación del descubrimiento",
+      "help": "Cuándo se ejecuta cada método, en un solo lugar - como las programaciones de descubrimiento por método de ConfigMgr y las programaciones de escaneo por destino de Lansweeper. El intervalo de escaneo de AD se define por origen en la página de Active Directory.",
+      "method": "Método",
+      "when": "Programación",
+      "nextRun": "Próxima ejecución",
+      "adSource": "Origen AD {name}",
+      "off": "Desactivado",
+      "daily": "Diario",
+      "weekly": "Semanal",
+      "weeklyOn": "Semanal el {day}",
+      "runningNow": "en ejecución",
+      "dueNow": "pendiente - en la próxima comprobación",
+      "neighbors": "Informes de vecinos",
+      "reportInterval": "Con qué frecuencia los agentes informan su tabla de vecinos",
+      "neighborsNone": "ningún grupo informa - elija grupos en su página",
+      "probe": "Sondeo {cidr}",
+      "everyFor": "Sondeo periódico de {cidr}",
+      "dayFor": "Día de la semana de {cidr}",
+      "probingOff": "El sondeo activo está desactivado - no se encola nada",
+      "noDay": "nunca - ese día no tiene ventana de sondeo",
+      "skipped": "Omitido {time}: el rango aún se estaba sondeando",
+      "lastRun": "Última ejecución: {status}",
+      "windowOpens": "Un sondeo periódico se encola cuando se abre la ventana de sondeo: {start} {timezone}, {days}.",
+      "subnet": "Subred (CIDR)",
+      "everyNew": "Con qué frecuencia sondear la nueva subred",
+      "dayNew": "Día de la semana de la nueva subred",
+      "addProbe": "Añadir sondeo periódico",
+      "probeSaved": "Sondeo periódico de {cidr} guardado"
+    },
     "manual": "Manual",
     "manualTarget": "Instalar en (host)",
     "refresh": "Actualizar",
@@ -7566,7 +7640,6 @@
     "settingsDescription": "Encontrar equipos sin agente: Active Directory, tablas de vecinos de los agentes y sondeos de subred opcionales; opcionalmente instalar el agente por SSH.",
     "intro": "El descubrimiento pasivo de vecinos y el sondeo de subred solo necesitan un interruptor. Active Directory necesita una cuenta de lectura y LDAPS en los controladores de dominio; la instalación remota necesita una cuenta SSH en los destinos.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimental: aún no probado con un dominio real. Los controladores de dominio necesitan un certificado LDAPS: de una CA pública, de una CA añadida en Certificados de confianza o autofirmado y fijado allí. Consulte docs/discovery/active-directory.md.",
     "adAccounts": "Cuentas de lectura",
     "adAccountsNote": "Un usuario de dominio normal, indicado por su UPN (user@domain), sin derechos de administrador. La contraseña se cifra con OCTOFLEET_DISCOVERY_KEY y no se vuelve a mostrar.",
     "noAdAccounts": "Aún no hay cuentas de lectura. Añada una con Añadir cuenta de lectura y después un origen.",
@@ -7604,7 +7677,7 @@
     "testFailed": "Conexión fallida",
     "adSources": "Orígenes",
     "adSourcesNote": "El primer análisis lo lee todo, los siguientes solo los cambios (uSNChanged); a diario se ejecuta un análisis completo.",
-    "adNote": "Lee objetos de equipo por LDAPS (puerto 636, certificado comprobado): primero una cuenta de lectura, luego un origen por dominio o conjunto de OU.",
+    "adNote": "Lee objetos de equipo por LDAPS (puerto 636, certificado comprobado): primero una cuenta de lectura, luego un origen por dominio o conjunto de OU. Los controladores de dominio necesitan un certificado LDAPS: de una CA pública, de una CA añadida en Certificados de confianza o autofirmado y fijado allí.",
     "dcHost": "Fijar un controlador de dominio",
     "domain": "Dominio de AD",
     "domainHelp": "Los controladores de dominio se encuentran en DNS (_ldap._tcp.dc._msdcs.<domain>); uno que no responde se omite.",
@@ -7613,6 +7686,7 @@
     "answeredBy": "respondió {dc}",
     "skippedDc": "omitido: {dc}",
     "noCaDocs": "Cómo: certificado autofirmado del DC (documentación)",
+    "ldapsDocs": "Cómo: certificado LDAPS en el DC (documentación)",
     "editSource": "Editar origen {name}",
     "saveSource": "Guardar origen",
     "editSourceNote": "La vista previa comprueba el origen modificado antes de guardar. Un dominio, DC fijo, DN base, ámbito o filtro nuevo hace que el siguiente escaneo sea completo.",
@@ -7640,9 +7714,9 @@
     "passive": "Descubrimiento pasivo de vecinos",
     "passiveNote": "Solo los agentes de grupos activados leen y notifican su tabla de vecinos.",
     "active": "Sondeo activo de subred",
-    "activeNote": "Desactivado por defecto. Solo IPv4 privadas hasta /24; máximo diez destinos por segundo.",
+    "activeNote": "Desactivado por defecto. Un rango solo se sondea cuando usted lo pone en cola: subredes IPv4 privadas hasta /16, con la tasa y en la ventana de abajo, nunca la lista de exclusión. Un sondeo por rango a la vez; tras un reinicio, la ejecución continúa donde se detuvo.",
     "clientPush": "Instalación remota",
-    "pushNote": "Desactivada por defecto. Requiere nodes:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
+    "pushNote": "Desactivada por defecto. Requiere discovery:push; las claves SSH necesitan aprobación. Reintento cada hora durante siete días.",
     "sshAccounts": "Cuentas de instalación (SSH)",
     "sshAccountsNote": "Una cuenta Linux en los destinos que inicia sesión con su propia clave y puede ejecutar el instalador como root. La clave privada se crea y se guarda cifrada en el servidor y nunca se muestra.",
     "noSshAccounts": "Aún no hay cuentas SSH. Añada una con Añadir cuenta SSH para instalar agentes en equipos Linux.",
@@ -7692,7 +7766,7 @@
     "noGroups": "Aún no hay grupos. Cree un grupo en Grupos para que sus agentes informen de vecinos.",
     "probeEnabled": "Permitir sondeos de subred",
     "subnet": "Subred",
-    "subnetHelp": "IPv4 privada, /24 o menor.",
+    "subnetHelp": "IPv4 privada, /16 o menor.",
     "probeNow": "Sondear subred",
     "noProbes": "Aún no hay sondeos.",
     "found": "Encontrados",
@@ -7745,6 +7819,112 @@
       "sudoersPerUser": "La línea de sudoers va a /etc/sudoers.d/{user}: un archivo por nombre de usuario, no por cuenta. Toda cuenta de instalación con el usuario {user} lo usa, y quitarlo detiene las instalaciones de todas ellas.",
       "sudoersShared": "También lo usa: {names}."
     },
+    "probe": {
+      "title": "Límites y horario",
+      "note": "Para un cortafuegos o un sistema de detección de intrusiones, un sondeo es un escaneo desde la dirección del servidor de Octofleet (TCP 22 y 5986 y, con huella activa, los puertos de abajo). Avise a sus equipos de red y seguridad antes de sondear y añada a la lista de exclusión lo que no se debe tocar.",
+      "rate": "Destinos nuevos por segundo",
+      "rateHelp": "Un /16 tarda al menos {minutes} min con esta tasa.",
+      "concurrency": "Conexiones a la vez",
+      "concurrencyHelp": "Intentos de conexión abiertos al mismo tiempo.",
+      "maxRun": "Tiempo máximo de ejecución (minutos)",
+      "maxRunHelp": "Una ejecución más larga se detiene e indica dónde; Reanudar continúa desde ahí.",
+      "exclude": "Lista de exclusión",
+      "excludeHelp": "Direcciones o subredes que nunca se sondean, una por línea (p. ej. equipos médicos, OT o delicados).",
+      "useWindow": "Sondear solo en una ventana horaria",
+      "from": "Desde",
+      "to": "Hasta",
+      "timezone": "Zona horaria",
+      "days": "Días",
+      "inWindow": "Dentro de la ventana de sondeo: los sondeos en cola se ejecutan.",
+      "outsideWindow": "Fuera de la ventana de sondeo: los sondeos en cola esperan y uno en curso se pausa tras su paso actual.",
+      "save": "Guardar límites y horario",
+      "progress": "{done} de {of} direcciones",
+      "cancel": "Cancelar",
+      "resume": "Reanudar",
+      "state": {
+        "queued": "En cola",
+        "running": "En curso",
+        "paused": "En pausa (fuera de la ventana)",
+        "completed": "Completado",
+        "failed": "Fallido",
+        "timed_out": "Detenido (tiempo máximo)",
+        "cancelled": "Cancelado"
+      },
+      "day1": "Lu",
+      "day2": "Ma",
+      "day3": "Mi",
+      "day4": "Ju",
+      "day5": "Vi",
+      "day6": "Sá",
+      "day7": "Do"
+    },
+    "skipInterfaces": "Interfaces omitidas",
+    "skipInterfacesNote": "Los vecinos vistos en bridges de contenedores y virtuales no son dispositivos de su red. Los agentes omiten estas interfaces en su informe y el servidor vuelve a comprobarlo para los que no lo hacen. Las entradas de broadcast, multicast y sin resolver se filtran siempre; el estado cuenta cada motivo.",
+    "skipInterfacesField": "Patrones, uno por línea",
+    "skipInterfacesHelp": "* cualquier carácter, ? uno; distingue mayúsculas como los nombres de interfaz - p. ej. br-* o vEthernet (WSL*)",
+    "saveSkipInterfaces": "Guardar patrones",
+    "defaultSkipInterfaces": "Usar los predeterminados",
+    "skipInterfacesSaved": "Guardado - los agentes usan los patrones desde su próximo informe.",
+    "misses": {
+      "title": "Dispositivos que ya no se encuentran",
+      "note": "Un dispositivo que un método ya no encuentra sigue en la lista: un portátil apagado o un dispositivo desconectado no debe desaparecer. Un sondeo que preguntó su dirección sin respuesta cuenta un fallo; una fila de vecino cuenta uno por cada periodo en que el agente que la informó sigue informando sin ella. Las filas de AD siguen al directorio y nunca cuentan fallos. Un dispositivo visto de nuevo empieza en 0. Tras los fallos indicados abajo queda \"sin ver recientemente\": fuera de Requiere acción y sin ofrecer instalación. La retención (Configuración -> Retención) sigue borrando las filas no vistas durante su plazo.",
+      "current": "Sin ver recientemente tras {misses} sondeos sin respuesta o {days} días sin informe de vecinos.",
+      "removeOn": "Se eliminan tras {n} fallos.",
+      "removeOnOne": "Se eliminan tras {n} fallo.",
+      "removeOff": "Nunca se eliminan por fallos.",
+      "missesField": "Sondeos sin respuesta hasta \"sin ver recientemente\"",
+      "missesHelp": "1 a 100, por defecto 3",
+      "daysField": "Días por periodo de vecino fallido",
+      "daysHelp": "1 a 365, por defecto 7",
+      "removeField": "Eliminar filas de sondeo y de vecinos tras un número de fallos (desactivado por defecto; nunca filas de AD; cada eliminación se audita)",
+      "removeAfterField": "Eliminar tras fallos",
+      "removeAfterHelp": "Al menos los fallos de arriba, como máximo 1000",
+      "save": "Guardar",
+      "saved": "Guardado.",
+      "infoButton": "Cuándo un dispositivo cuenta como no visto recientemente",
+      "change": "Cambiar en Configuración -> Descubrimiento",
+      "noteShort": "Un dispositivo que un método ya no encuentra sigue en la lista; tras los fallos de abajo se marca como \"no visto recientemente\"."
+    },
+    "rulesTitle": "Reglas y excepciones",
+    "rulesSummary": "{admin} reglas propias, {shipped} incluidas, {off} desactivadas",
+    "ignoreSummary": "{rules} reglas ocultan {hidden} dispositivos; {byHand} ignorados uno a uno",
+    "eolSummary": "{n} fechas fijadas por un administrador",
+    "eolSummaryOne": "{n} fecha fijada por un administrador",
+    "more": "Más",
+    "details": "detalles",
+    "scanWarning": "Para un cortafuegos o un sistema de detección de intrusiones, un sondeo es un escaneo de puertos desde la dirección del servidor de Octofleet (TCP 22 y 5986 y, con huella activa, los puertos indicados allí). Avise a sus equipos de red y seguridad antes de sondear y añada los dispositivos delicados (médicos, OT, impresoras antiguas) a la lista de exclusión.",
+    "adHelp": "Cuentas de equipo de uno o varios dominios, leídas por LDAPS con una cuenta de solo lectura.",
+    "probeHelp": "Sondea las subredes privadas que ponga en cola, a su ritmo y en su franja horaria; la huella y SNMP son opcionales.",
+    "pushHelp": "Instala el agente de Linux por SSH en los equipos que elija en Flota -> Descubiertos.",
+    "referenceHelp": "Fabricantes MAC y fechas de fin de vida de sistemas operativos: descargados si se permite, si no la copia incluida.",
+    "probeRuns": "Sondeos",
+    "neighborGroups": "Grupos que notifican vecinos",
+    "docsLink": "Documentación: Active Directory",
+    "overview": {
+      "on": "Activado",
+      "off": "Desactivado",
+      "lastRun": "Última ejecución",
+      "never": "nunca",
+      "configure": "Configurar",
+      "adOn": "{n} de {total} orígenes escanean según la programación",
+      "adOnOne": "{n} de {total} origen escanea según la programación",
+      "neighborsOn": "Informan los agentes de {n} grupos",
+      "neighborsOnOne": "Informan los agentes de {n} grupo",
+      "probeFingerprintOn": "Huella activada",
+      "probeFingerprintOff": "Huella desactivada",
+      "pushAccounts": "{n} cuentas de instalación SSH",
+      "pushAccountsOne": "{n} cuenta de instalación SSH",
+      "synced": "sincronizado",
+      "snapshot": "copia incluida",
+      "syncFailed": "La última sincronización falló: los datos en uso son más antiguos",
+      "ignoreShort": "{rules} reglas, {byHand} a mano",
+      "ignoreShortOne": "{rules} regla, {byHand} a mano",
+      "failedOne": "{method}: la última ejecución falló",
+      "failedMany": "{n} métodos fallaron en su última ejecución",
+      "statusHelp": "La última ejecución, el resultado y el último error de cada método en una tabla.",
+      "showStatus": "Mostrar todos los métodos",
+      "pushWhat": "Linux por SSH; agentes de Windows: token de inscripción"
+    },
     "installMissingBoth": "Elija una cuenta de instalación y un host",
     "installMissingAccount": "Elija una cuenta de instalación",
     "installMissingHost": "Introduzca un host",
@@ -7762,7 +7942,8 @@
       "firstUse": "Confiar en la primera clave de host que presente un destino en el ámbito de esta cuenta (trust on first use)",
       "firstUseRisk": "Riesgo: quien suplante un host en la primera conexión recibe un push como root. Desactivado salvo que la ruta de red a los hosts nuevos sea de confianza; known_hosts, una CA de host o SSHFP validado por DNSSEC son más seguros.",
       "firstUseConfirm": "Trust on first use: la primera clave de cada destino nuevo se aprueba sin comprobación. Quien suplante el host en ese momento obtiene el agente instalado como root. ¿Activarlo?",
-      "waiting": "{n} instalaciones esperan la aprobación de una clave de host"
+      "waiting": "{n} instalaciones esperan la aprobación de una clave de host",
+      "waitingOne": "{n} instalación espera la aprobación de una clave de host"
     },
     "knownHosts": {
       "title": "Hosts conocidos y CA de host",
@@ -7953,7 +8134,7 @@
     },
     "presence": {
       "title": "Agentes eliminados o perdidos",
-      "note": "Un agente desinstalado en el dispositivo lo comunica al servidor (MSI de Windows, script de desinstalación de Linux): el nodo se marca \"Agente eliminado en el dispositivo\", no se borra, y el dispositivo vuelve a aparecer en Descubiertos. Un nodo que no informa durante estos días mientras el descubrimiento aún ve su dispositivo (inicio de sesión AD, vecino o sondeo por su MAC o dirección y nombre) queda como \"Agente perdido\". No se borra nada. Un dispositivo ausente - de vacaciones, apagado, fuera de la oficina - no está perdido: el descubrimiento tampoco lo ve. Solo está perdido uno que se sigue viendo en la red mientras su agente calla.",
+      "note": "Un agente que se desinstala en el dispositivo avisa al servidor (MSI de Windows, el script de desinstalación de Linux): el nodo se marca como \"Agente eliminado en el dispositivo\", no se borra, y el dispositivo vuelve a aparecer en Descubiertos. Un nodo que no ha informado durante más tiempo que su límite mientras el descubrimiento aún ve responder su dispositivo (inicio de sesión en AD, una entrada de vecino en estado Reachable o un sondeo por su dirección y nombre - al menos 30 minutos después del último contacto del agente) es \"Agente perdido\". No se borra nada. Un dispositivo ausente - de vacaciones, apagado, fuera de la oficina - no está perdido: el descubrimiento tampoco lo ve responder.",
       "after": "Agente perdido tras",
       "days": "Días",
       "daysUnit": "días sin contacto",
@@ -7974,8 +8155,28 @@
       "seen": "Dispositivo visto",
       "reinstall": "Reinstalar",
       "reinstallWith": "Reinstalar con {account}",
-      "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?"
+      "reinstallConfirm": "¿Instalar de nuevo el agente en {host} con la cuenta {account}?",
+      "servers": "Servidores",
+      "workstations": "Puestos de trabajo",
+      "kindNote": "Los puestos de trabajo son lo que Windows informa como estación de trabajo (Windows 10/11); Windows Server, controladores de dominio, Linux y desconocidos cuentan como servidores. Los puestos de trabajo tienen el límite más largo por vacaciones; para escritorios Linux o dispositivos silenciosos a propósito, añada una excepción por grupo.",
+      "groupRules": "Excepciones por grupo",
+      "groupRulesNote": "El límite de un grupo se aplica a sus nodos y a los de sus subgrupos. Gana el grupo más cercano con excepción; dos a la misma distancia: el límite más largo (Desactivado primero). Al eliminar un grupo se elimina su excepción.",
+      "group": "Grupo",
+      "appliesTo": "Se aplica a",
+      "daysValue": "{days} días",
+      "removeRule": "Quitar",
+      "chooseGroup": "Elegir un grupo",
+      "addRule": "Añadir excepción",
+      "nodes": "{n} nodos",
+      "nodesOne": "{n} nodo",
+      "limit": {
+        "server": "(límite {days} días: servidores)",
+        "workstation": "(límite {days} días: puestos de trabajo)",
+        "group": "(límite {days} días: grupo {group})"
+      },
+      "searchGroup": "Buscar un grupo"
     },
+    "pushDocsLink": "Documentación: guía de instalación remota",
     "waitingApprovalOne": "{n} instalación espera la aprobación de una clave de host",
     "hasAgent": "{target} ya tiene un agente: {node}",
     "deleteAccount": {
@@ -8002,8 +8203,6 @@
     },
     "os": "Sistema operativo",
     "ou": "OU",
-    "showIgnored": "Mostrar ignorados",
-    "showStale": "Mostrar entradas de AD obsoletas",
     "resetFilters": "Restablecer filtros",
     "noInstallAccount": "Aún no hay cuenta de instalación: añade una cuenta SSH en Configuración -> Descubrimiento -> Instalación remota para instalar agentes desde esta lista.",
     "noMatches": "Ningún dispositivo coincide con los filtros.",
@@ -8015,7 +8214,6 @@
     "agent": "Instalación del agente",
     "lastSeen": "último {date}",
     "firstSeen": "primero {date}",
-    "stale": "Obsoleto",
     "ignored": "Ignorado",
     "install": "Instalar agente",
     "ignore": "Ignorar",
@@ -8042,6 +8240,13 @@
         "install_timeout_retry": "El instalador superó el tiempo límite - un reintento automático"
       },
       "checkHostKeys": "Revisar claves de host - reintentar solo funciona después de olvidar o sustituir la entrada que rechazó la clave",
+      "checkHostKeysShort": "Revisar claves de host",
+      "approveShort": "Aprobar clave",
+      "gone": {
+        "removed_on_device": "Agente eliminado en el dispositivo {time}",
+        "uninstalled": "Agente desinstalado {time}",
+        "node_deleted": "Nodo eliminado {time}"
+      },
       "details": "Detalles",
       "detail": {
         "title": "Instalación",
@@ -8067,7 +8272,6 @@
         "step": "Paso",
         "duration": "Duración",
         "result": "Resultado",
-        "detail": "Detalle",
         "close": "Cerrar",
         "steps": {
           "queued": "En cola",
@@ -8099,12 +8303,8 @@
         "noOutput": "Ninguna todavía: el instalador no se ha ejecutado en este intento o no imprimió nada.",
         "diagnostics": "Descargar diagnóstico",
         "diagnosticsHelp": "Un archivo JSON para un caso de soporte: datos, cronología, salida del instalador, decisión sobre la clave de host, versiones y las líneas de registro del backend de este trabajo - sin contraseñas, claves ni tokens.",
-        "downloadFailed": "No se pudo guardar el diagnóstico"
-      },
-      "gone": {
-        "removed_on_device": "Agente eliminado en el dispositivo {time}",
-        "uninstalled": "Agente desinstalado {time}",
-        "node_deleted": "Nodo eliminado {time}"
+        "downloadFailed": "No se pudo guardar el diagnóstico",
+        "detail": "Detalle"
       },
       "cancelled": "Cancelada",
       "cancel": {
@@ -8128,8 +8328,9 @@
       "result": "Resultado",
       "lastError": "Último error",
       "failed": "la última ejecución falló",
-      "failedLine": "{method} falló: {error}",
       "seeSettings": "ver Configuración -> Descubrimiento",
+      "dcSkippedLine": "{n} controladores de dominio omitidos - {reason};",
+      "dcSkippedLineOne": "{n} controlador de dominio omitido - {reason};",
       "ad": "Origen de AD {name}",
       "neighbor": "Descubrimiento pasivo de vecinos",
       "probe": "Sondeo activo de subred",
@@ -8139,7 +8340,26 @@
       "os_eol_sync": "Datos de fin de soporte de SO",
       "oui_sync": "Datos de fabricantes MAC (IEEE)",
       "fingerprint": "Huella activa",
-      "snmp": "SNMP (huella activa)"
+      "snmp": "SNMP (huella activa)",
+      "discovery_key": "Clave de detección",
+      "took": "duró {duration}",
+      "seconds": "{n} s",
+      "minutes": "{n} min",
+      "hours": "{n} h",
+      "failedInRow": "la última ejecución falló ({n} seguidas)",
+      "ad_dns": "Nombres de AD en DNS (A/AAAA)",
+      "neighbor_ptr": "DNS inverso de vecinos",
+      "addc": "Controlador de dominio {dc} (origen AD {name})",
+      "dcReason": {
+        "noCertificate": "sin certificado LDAPS",
+        "expired": "certificado caducado",
+        "nameMismatch": "certificado para otro nombre",
+        "untrusted": "certificado no de confianza",
+        "dns": "no encontrado en DNS",
+        "unreachable": "no accesible",
+        "other": "conexión fallida"
+      },
+      "failedShort": "{method}: la última ejecución falló -"
     },
     "result": {
       "adFull": "{computers} equipos (escaneo completo) de {dc}",
@@ -8152,7 +8372,16 @@
       "ssh": "SSH: {banner} de {total} enviaron un banner, {timeout} abiertos sin banner (tiempo agotado), {reset} cerraron o restablecieron la conexión",
       "eol": "{releases} versiones de {products} productos",
       "fingerprint": "{hosts} direcciones con puertos abiertos ({ports})",
-      "snmp": "{ok} de {total} respondieron"
+      "snmp": "{ok} de {total} respondieron",
+      "discoveryKey": "{secrets} secretos: {current} con la clave actual, {reencrypted} recifrados, {undecryptable} no se pueden descifrar",
+      "filtered": "{n} filtrados: {reasons}",
+      "cleaned": "{n} guardados antes del filtro eliminados: {reasons}",
+      "adDns": "{ok} de {total} nombres resueltos, {nxdomain} sin registro, {failed} consultas fallidas",
+      "adDnsOne": "{ok} de {total} nombre resuelto, {nxdomain} sin registro, {failed} consultas fallidas",
+      "adDnsConflicts": "{n} cuentas de equipo cuyo nombre DNS apunta a la dirección de otro equipo",
+      "adChanges": "{new} nuevos, {removed} eliminados",
+      "adSkipped": "omitidos: {dcs}",
+      "addcAnswered": "respondió en el último escaneo"
     },
     "ptrReason": {
       "timeout": "tiempo agotado",
@@ -8186,13 +8415,15 @@
         "title": "Fabricantes MAC (IEEE OUI)",
         "origin": "el registro del IEEE",
         "env": "OUI_SYNC=off",
-        "note": "A qué organización pertenece una dirección MAC (sus primeros 24, 28 o 36 bits): un indicio del tipo de dispositivo. Descarga la lista pública del IEEE una vez por semana (unos 4 MB); no se envía ningún dato de esta instalación."
+        "note": "A qué organización pertenece una dirección MAC (sus primeros 24, 28 o 36 bits): un indicio del tipo de dispositivo. Descarga la lista pública del IEEE una vez por semana (unos 4 MB); no se envía ningún dato de esta instalación.",
+        "short": "Fabricantes MAC"
       },
       "eol": {
         "title": "Fin de vida de sistemas operativos (endoflife.date)",
         "origin": "endoflife.date",
         "env": "OS_EOL_SYNC=off",
-        "note": "Cuándo cada versión de Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server y macOS deja el soporte estándar y el extendido: la lista Descubiertos marca los dispositivos con una versión sin soporte. Consulta la API de endoflife.date (licencia MIT) una vez por semana, una petición por producto; solo se envían nombres de producto."
+        "note": "Cuándo cada versión de Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server y macOS deja el soporte estándar y el extendido: la lista Descubiertos marca los dispositivos con una versión sin soporte. Consulta la API de endoflife.date (licencia MIT) una vez por semana, una petición por producto; solo se envían nombres de producto.",
+        "short": "Fin de vida de SO"
       }
     },
     "kind": "Tipo",
@@ -8211,6 +8442,7 @@
       "hypervisor": "Hipervisor",
       "vm": "Máquina virtual",
       "computer": "Equipo (PC o portátil)",
+      "cluster": "Nombre de clúster (CNO/VCO)",
       "unknown": "Desconocido"
     },
     "confidence": {
@@ -8224,6 +8456,8 @@
       "oui_vendor": "Fabricante MAC",
       "mac_prefix": "Prefijo MAC",
       "ad_os": "Sistema operativo en AD",
+      "ad_spn": "Clase de principal de servicio de AD",
+      "ad_description": "Descripción de AD (clúster)",
       "service": "Servicio que responde",
       "pxe_vendor": "Fabricante PXE",
       "pxe_model": "Modelo PXE",
@@ -8261,12 +8495,30 @@
       "off": "desactivada",
       "switchOff": "Desactivar",
       "switchOn": "Activar",
-      "confirmDelete": "¿Eliminar la regla {name}? Los dispositivos que clasificó se vuelven a clasificar."
+      "confirmDelete": "¿Eliminar la regla {name}? Los dispositivos que clasificó se vuelven a clasificar.",
+      "view": "Ver",
+      "edit": "Editar",
+      "save": "Guardar",
+      "close": "Cerrar",
+      "forDevice": "Para {name}",
+      "deviceKind": "Ahora: {kind}",
+      "reach": "Clasificaría ahora {n} dispositivos ({m} cambian de tipo)",
+      "reachOne": "Clasificaría ahora {n} dispositivo ({m} cambian de tipo)",
+      "reachUnknown": "Para este patrón no se puede contar cuántos dispositivos clasificaría.",
+      "groupCount": "{n} reglas, {admin} propias, {off} desactivadas",
+      "groupCountOne": "{n} regla, {admin} propias, {off} desactivadas",
+      "search": "Buscar nombre o patrón",
+      "anyOrigin": "Propias e incluidas",
+      "state": "Estado",
+      "anyState": "Activadas y desactivadas",
+      "on": "activada",
+      "shown": "{n} de {total} reglas",
+      "shownOne": "{n} de {total} regla"
     },
     "ignoredByRule": "ignorado por la regla {name}",
     "ignoreRules": {
       "title": "Reglas de omisión",
-      "note": "Los dispositivos que cumplen todas las condiciones de una regla se consideran ignorados en Flota → Descubiertos: ocultos salvo con \"Mostrar ignorados\", donde indican la regla. Úselas para redes y dispositivos en los que nadie debe instalar ni ser consultado: una red de laboratorio, Wi-Fi de invitados, impresoras o equipos médicos y OT.",
+      "note": "Los dispositivos que cumplen todas las condiciones de una regla se consideran ignorados en Flota → Descubiertos: solo aparecen en la vista Ignorados, donde indican la regla. Úselas para redes y dispositivos en los que nadie debe instalar ni ser consultado: una red de laboratorio, Wi-Fi de invitados, impresoras o equipos médicos y OT.",
       "add": "Añadir regla de omisión",
       "name": "Nombre",
       "namePlaceholder": "Red de laboratorio",
@@ -8283,7 +8535,25 @@
       "named": "nombre {pattern}",
       "ofKind": "tipo {kind}",
       "fromSource": "visto por {source}",
-      "confirmDelete": "¿Eliminar la regla de omisión {name}? Los dispositivos que ocultaba vuelven a aparecer."
+      "confirmDelete": "¿Eliminar la regla de omisión {name}? Los dispositivos que ocultaba vuelven a aparecer.",
+      "edit": "Editar regla de exclusión",
+      "rulesTitle": "Reglas",
+      "fromDevice": "A partir de {name}: su subred, tipo y método. Ajústela antes de guardar.",
+      "cidrHelp": "Subred IPv4 o IPv6; vacío: cualquier dirección",
+      "needCondition": "Indique al menos una condición: subred, patrón de nombre, tipo o método.",
+      "wouldHide": "Ocultaría {n} dispositivos que ahora se muestran:",
+      "wouldHideOne": "Ocultaría {n} dispositivo que ahora se muestra:",
+      "hidesColumn": "Oculta ahora",
+      "hides": "{n} dispositivos",
+      "hidesOne": "{n} dispositivo",
+      "search": "Buscar nombre o condición",
+      "byHandTitle": "Ignorados uno a uno",
+      "byHandNote": "Filas que alguien ignoró en Flota -> Descubiertos, con quién y cuándo. \"Mostrar de nuevo\" devuelve la fila a la lista.",
+      "byHandNone": "Ninguna fila está ignorada una a una.",
+      "ignoredByColumn": "Ignorado",
+      "ignoredBy": "por {by} el {date}",
+      "ignoredBefore": "antes de esta versión (sin registro de quién)",
+      "showAgain": "Mostrar de nuevo"
     },
     "eol": {
       "supportedUntil": "{os} - con soporte hasta {date}",
@@ -8303,12 +8573,13 @@
       "note": "Nota",
       "notePlaceholder": "Contrato de soporte extendido",
       "save": "Guardar fecha",
-      "noOverrides": "No hay fechas del administrador."
+      "noOverrides": "No hay fechas del administrador.",
+      "search": "Buscar producto, versión o nota",
+      "anyProduct": "Todos los productos"
     },
     "fingerprint": {
       "title": "Huella activa (opcional)",
       "note": "Consulta cada dirección de una subred sondeada en los puertos de abajo y lee lo que responde, sin iniciar sesión: el certificado TLS en 443, un GET de / y de /redfish/v1, el ping de presencia IPMI en 623/udp y, con una cuenta SNMP, sysDescr, sysObjectID y sysName. Cada dirección con un puerto abierto es un resultado; las respuestas son indicios para las reglas de clasificación. Nunca una contraseña por defecto, no se escribe nada.",
-      "ids": "Para un sistema de detección de intrusiones es un escaneo de puertos desde el servidor de Octofleet. Indique a su equipo de seguridad la dirección del servidor y los puertos de abajo antes de activarlo, y excluya los dispositivos delicados (médicos, OT, impresoras antiguas) con reglas de omisión y sondeando solo las subredes previstas.",
       "enabled": "Tomar la huella de las subredes sondeadas",
       "portList": "Puertos",
       "addPort": "Añadir puerto",
@@ -8349,9 +8620,155 @@
         "redfish": "Redfish",
         "ipmi": "Ping IPMI",
         "snmp": "SNMP"
-      }
+      },
+      "noteShort": "Lee lo que responde en los puertos de abajo, sin iniciar sesión; las respuestas son indicios para las reglas de clasificación."
+    },
+    "export": "Exportar CSV",
+    "exporting": "Exportando...",
+    "exportFailed": "La exportación falló: {error}",
+    "filterReason": {
+      "broadcast": "broadcast",
+      "network": "dirección de red",
+      "multicast": "multicast",
+      "broadcast_mac": "MAC de broadcast",
+      "zero_mac": "sin MAC (00:00:00:00:00:00)",
+      "incomplete": "sin resolver",
+      "interface": "bridge de contenedor o virtual",
+      "not_private": "no es una dirección privada",
+      "invalid": "no válido"
+    },
+    "alsoKnownAs": "también conocido como {names} (DNS inverso)",
+    "alsoAt": "también en {ips} (DNS inverso)",
+    "clusterOn": "Dirección de clúster {ip}, ahora en",
+    "clusterNoNode": "Dirección de clúster {ip} - ningún agente la notifica ahora",
+    "conflictOwner": "Su nombre DNS apunta a {ip}, la dirección de",
+    "probablyOldAccountSince": "probablemente una cuenta de equipo antigua (último inicio de sesión {date})",
+    "probablyOldAccount": "probablemente una cuenta de equipo antigua",
+    "conflictOthers": "{n} otras cuentas de equipo también apuntan a {ip}:",
+    "conflictOthersOne": "{n} otra cuenta de equipo también apunta a {ip}:",
+    "seenBy": "visto por",
+    "ptrNamed": "{name} (DNS inverso)",
+    "sortBy": "Orden",
+    "sortKind": "Por tipo (candidatos a instalación primero)",
+    "sortLastSeen": "Visto por última vez primero",
+    "disabledInAd": "deshabilitado en AD",
+    "probablyStale": "Probablemente obsoleto: {reasons}.",
+    "staleReason": {
+      "no_logon": "sin inicio de sesión dentro del plazo de obsolescencia del origen",
+      "taken_over": "su nombre DNS apunta a la dirección de otro equipo",
+      "os_eol": "su sistema operativo ya no tiene soporte",
+      "disabled": "deshabilitado en AD"
+    },
+    "reviewInAd": "Revisar en AD",
+    "reviewInAdText": "Octofleet nunca cambia AD ni DNS. Revise el equipo en Active Directory: si ya no existe, deshabilite su objeto de equipo y elimínelo tras su periodo de espera (con sus registros DNS, si la limpieza no los elimina). Si su nombre es un alias de otro equipo, sustituya el registro A adicional por un CNAME: así la dirección conserva un solo nombre. Un objeto deshabilitado que quiera conservar puede ignorarse aquí.",
+    "clusterName": "Nombre de clúster de conmutación por error (CNO/VCO): no lleva agente; instálelo en los nodos del clúster:",
+    "clusterPage": "página del clúster",
+    "clusterSettings": "Configuración -> Clústeres de conmutación por error",
+    "summary": "Dispositivos descubiertos por vista",
+    "view": {
+      "needs_action": "Requiere acción: {n}",
+      "install": "candidatos a instalación: {n}",
+      "unknown": "desconocidos: {n}",
+      "stale": "Probablemente obsoletos: {n}",
+      "disabled": "Deshabilitados en AD: {n}",
+      "cluster": "Nombres de clúster: {n}",
+      "ignored": "Ignorados: {n}",
+      "all": "Todos: {n}",
+      "requested": "Instalación solicitada: {n}",
+      "unmanaged": "No administrados: {n}",
+      "not_seen": "Sin ver recientemente: {n}"
+    },
+    "actions": {
+      "installIntro": "Crea un token de inscripción solo para este equipo (un uso, válido 24 horas) y su comando de instalación. Ejecute el comando en un PowerShell con privilegios de administrador en el equipo. La fila muestra \"instalación solicitada\" hasta que el agente se registre.",
+      "createCommand": "Crear comando de instalación",
+      "oneTime": "Se muestra una sola vez: válido hasta {date}, {uses} uso.",
+      "windowsCommand": "Windows (PowerShell como administrador)",
+      "copy": "Copiar",
+      "done": "Listo",
+      "tracked": "La fila muestra \"instalación solicitada\" hasta que el agente se registre, como máximo {days} días; después, \"aún no instalado\".",
+      "manyComputers": "Muchos equipos: distribuya el MSI con directiva de grupo, ConfigMgr o Intune -",
+      "guides": "guías de distribución",
+      "orMsi": "- o tome el comando MSI de",
+      "addDevice": "Nodos -> Añadir dispositivo -> Windows -> MSI",
+      "requested": "Instalación solicitada por {by} el {date}: esperando al agente.",
+      "notInstalledYet": "Aún no instalado (solicitado por {by} el {date}).",
+      "cancelRequest": "Cancelar solicitud",
+      "keptUnmanaged": "Conservado como dispositivo no administrado por {by} el {date}.",
+      "manageAgain": "Deshacer",
+      "kindSetBy": "Tipo fijado en {kind} por {by} el {date}.",
+      "backToRules": "Dejar que decidan las reglas",
+      "keepUnmanaged": "Conservar como dispositivo no administrado",
+      "setKind": "Fijar tipo",
+      "bulk": "Filas elegidas",
+      "chosen": "{n} elegidas",
+      "clearChoice": "Quitar selección",
+      "chooseAll": "Elegir todas las filas de esta página",
+      "choose": "Elegir {name}",
+      "pushNeeds": "El envío por SSH necesita una cuenta de instalación (un inicio de sesión SSH que pueda ejecutar sudo -n; recomendado: un usuario propio con una línea en sudoers), el puerto 22 y curl, jq y bc en el dispositivo.",
+      "pushNeedsShort": "Aún no hay cuenta de instalación",
+      "addAccount": "Añadir una cuenta",
+      "docs": "Qué necesita",
+      "keepUnmanagedShort": "No administrar"
+    },
+    "missedProbe": "Sin ver desde {date} ({n} sondeos sin respuesta).",
+    "missedProbeOne": "Sin ver desde {date} ({n} sondeo sin respuesta).",
+    "missedNeighbor": "Sin ver desde {date} (sus vecinos informan sin él desde hace {days} días).",
+    "ignoreSimilar": "Ignorar similares",
+    "setByHand": "fijado a mano",
+    "kindHint": {
+      "bmc": "placa de gestión del servidor: iDRAC, iLO, IPMI",
+      "cluster": "el nombre de red de un clúster de conmutación por error o de uno de sus roles: no lleva agente",
+      "appliance": "un dispositivo cerrado con firmware propio (cortafuegos, NAS, controlador)",
+      "hypervisor": "un host que ejecuta máquinas virtuales (ESXi, Hyper-V, Proxmox)",
+      "storage": "un sistema de almacenamiento o NAS",
+      "computer": "un PC o portátil: aún no se sabe si Windows o Linux",
+      "vm": "una máquina virtual (prefijo de una NIC virtual)"
+    },
+    "confidenceInfo": {
+      "button": "Confianza {level}: qué significa y qué reglas decidieron",
+      "title": "Qué tan seguro es este tipo",
+      "high": "Alta: una pista fuerte, por ejemplo un banner SSH, un prefijo de NIC virtual o el sistema operativo de AD.",
+      "medium": "Media: una pista moderada, por ejemplo el fabricante de la MAC.",
+      "low": "Baja: solo un indicio, por ejemplo un nombre DNS o el fabricante del PC o de su chip de red.",
+      "decidedBy": "Decidido por:",
+      "noRule": "Ninguna regla lo decidió: el tipo sigue desconocido hasta que una regla coincida.",
+      "legend": "Qué significan los niveles",
+      "docs": "Documentación",
+      "legendSummary": "¿Qué significan alta, media y baja?"
     },
     "example": "p. ej. {value}",
+    "resultShort": {
+      "neighbor": "{saved} vecinos de {reports} informes",
+      "filtered": "{n} filtrados",
+      "ptr": "{named} de {total} con nombre",
+      "adDns": "{ok} de {total} nombres resueltos",
+      "adDnsOne": "{ok} de {total} nombre resuelto",
+      "ssh": "{banner} de {total} enviaron un banner SSH"
+    },
+    "live": {
+      "devices": "{n} dispositivos",
+      "devicesOne": "{n} dispositivo",
+      "agents": "{n} agentes",
+      "agentsOne": "{n} agente",
+      "neighbor": "{devices} vistos por {agents}",
+      "window": "Últimas {hours} h: {n} informes",
+      "windowOne": "Últimas {hours} h: {n} informe",
+      "windowSince": "Desde {since}: {n} informes",
+      "windowSinceOne": "Desde {since}: {n} informe",
+      "since": "Entradas procesadas desde {date} (cada informe repite toda su tabla de vecinos, no es un recuento de dispositivos): {saved} guardadas de {reports} informes",
+      "pxe": "{devices} registrados por arranque de red",
+      "pxeWindow": "Últimas {hours} h: {n} registros, {new} nuevos",
+      "pxeWindowOne": "Últimas {hours} h: {n} registro, {new} nuevos",
+      "pxeWindowSince": "Desde {since}: {n} registros, {new} nuevos",
+      "pxeWindowSinceOne": "Desde {since}: {n} registro, {new} nuevos",
+      "pxeSince": "Registros desde {date}: {registrations}, {new} nuevos"
+    },
+    "addressesMore": "+{n} más",
+    "addressesFewer": "mostrar menos",
+    "moreActions": "Más acciones para {name}",
+    "otherMac": "MAC {mac}",
+    "countShown": "{shown} de {count} dispositivos mostrados",
+    "loadMore": "Cargar {n} más",
     "member": "También visto por {source}: {what}",
     "memberIgnored": "ignorado allí",
     "history": {
@@ -8389,6 +8806,7 @@
     },
     "osLine": "SO: {family} ({confidence})",
     "listChanged": "La lista cambió (un agente se registró, se eliminó un nodo o se encontró un dispositivo).",
+    "installOther": "Instalar con otra cuenta",
     "installDialog": {
       "titleOne": "Instalar el agente en {host}",
       "titleMany": "Instalar el agente en {n} dispositivos",
@@ -8422,7 +8840,10 @@
         "windows": "Windows: sin client push - use el comando de inscripción.",
         "no_address": "Sin dirección a la que conectar.",
         "wrong_kind": "No es una cuenta de instalación SSH.",
-        "not_found": "Ya no está en la lista."
+        "not_found": "Ya no está en la lista.",
+        "disabled": "La cuenta de equipo está deshabilitada en AD: no hay agente que instalar.",
+        "cluster": "Un nombre de clúster de conmutación por error: instale el agente en los nodos del clúster.",
+        "not_seen": "No visto recientemente: compruebe primero que aún existe."
       },
       "sentenceManyOne": "Instala el agente en 1 dispositivo como {account}.",
       "summaryApprovalOne": "1 espera la aprobación de la clave de host."

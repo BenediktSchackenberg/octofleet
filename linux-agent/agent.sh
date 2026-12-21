@@ -1580,7 +1580,8 @@ push_inventory() {
         else
             info Inventory "Inventory pushed successfully"
         fi
-        push_neighbors || true
+        # the first neighbor report follows the first inventory push (the server knows the node then)
+        (( $(date +%s) >= NEIGHBOR_DUE )) && { push_neighbors || true; }
         return 0
     fi
     [[ "$http_code" =~ ^[0-9]{3}$ ]] || http_code=000
@@ -1595,13 +1596,46 @@ push_inventory() {
 
 # Passive discovery is explicitly enabled per group on the server. No neighbor table is read when
 # the policy is off, and failures never break the inventory push.
+NEIGHBOR_SKIP_DEFAULT='["docker0","br-*","veth*","virbr*","cni*","flannel*","cali*"]'
+# The next neighbor report (epoch seconds): 0 until the first inventory push, then every reportMinutes of the
+# policy (Settings -> Discovery -> Discovery schedule), checked again at each report
+NEIGHBOR_DUE=0
+
+# neighbor_interval POLICY_JSON: seconds until the next report - the policy's reportMinutes kept within 15 minutes
+# and 24 hours; one hour from an older server (no reportMinutes) or an answer that is not a number
+neighbor_interval() {
+    jq -r '(.reportMinutes | if type == "number" then ([[., 15] | max, 1440] | min | floor) else 60 end) * 60' \
+        <<<"$1" 2>/dev/null | grep -E '^[0-9]+$' || echo 3600
+}
+
+# collect_neighbors POLICY_JSON: the neighbor table as the report's list. Entries on interfaces that match the
+# policy's skipInterfaces (shell-style * and ?, case-sensitive; the defaults when an older server sends none:
+# container and virtual bridges) are left out; each entry carries its state and the prefix length of this
+# machine's own IPv4 address on that interface, so the server can drop unresolved entries and the subnet's
+# broadcast and network address.
+collect_neighbors() {
+    local policy="$1" prefixes
+    prefixes=$(ip -j -4 addr show 2>/dev/null | jq -c '[.[] | {key: .ifname, value: ([.addr_info[]? | select(.family == "inet") | .prefixlen][0])}] | from_entries' 2>/dev/null) || prefixes='{}'
+    [ -n "$prefixes" ] || prefixes='{}'
+    ip -j neigh 2>/dev/null | jq -c --argjson policy "$policy" --argjson prefixes "$prefixes" \
+        --argjson defaults "$NEIGHBOR_SKIP_DEFAULT" '
+        def glob: "^" + (gsub("(?<c>[.+^$(){}|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")) + "$";
+        (($policy.skipInterfaces // $defaults) | map(select(type == "string" and . != "") | glob)) as $skip
+        | [.[] | select(.lladdr and .dst)
+           | select(.dev as $dev | ($skip | any(. as $re | ($dev // "") | test($re))) | not)
+           | {ip: .dst, mac: .lladdr, interface: .dev, state: ((.state // [])[0] // null),
+              prefixLength: (if (.dst | test(":")) then null else $prefixes[.dev // ""] end)}][:256]'
+}
+
 push_neighbors() {
     local policy neighbors payload
+    NEIGHBOR_DUE=$(( $(date +%s) + 3600 ))  # no answer: try again in an hour
     policy=$(curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" \
         "${API_URL}/api/v1/agent/neighbors/policy/${NODE_ID}" 2>/dev/null) || return 0
+    NEIGHBOR_DUE=$(( $(date +%s) + $(neighbor_interval "$policy") ))
     jq -e '.enabled == true' >/dev/null 2>&1 <<<"$policy" || return 0
-    neighbors=$(ip -j neigh 2>/dev/null | jq -c '[.[] | select(.lladdr and .dst) |
-        {ip: .dst, mac: .lladdr, interface: .dev}][:256]') || return 0
+    neighbors=$(collect_neighbors "$policy") || return 0
+    [ -n "$neighbors" ] || return 0
     payload=$(jq -cn --arg nodeId "$NODE_ID" --argjson neighbors "$neighbors" \
         '{nodeId: $nodeId, neighbors: $neighbors}')
     curl -fsS --max-time 10 -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
@@ -5081,6 +5115,11 @@ run_service() {
             [[ -e "$wake_dir/terminal" ]] && terminal_due=0
         fi
         
+        # Neighbor table (passive discovery) at the policy's interval, once the first inventory push went
+        if (( NEIGHBOR_DUE > 0 && now >= NEIGHBOR_DUE )); then
+            push_neighbors || true
+        fi
+
         # Poll jobs
         if (( now - last_poll >= job_every )); then
             poll_jobs || true

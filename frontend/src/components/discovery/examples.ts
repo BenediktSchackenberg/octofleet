@@ -10,6 +10,8 @@ export const EXAMPLES = {
   cidr: "10.0.0.0/24",
   manualTarget: "srv-01.example.com",
   ou: "Workstations",
+  probeExclude: "10.50.20.0/24\n10.50.0.1",
+  timezone: "Europe/Berlin",
   keyFrom: "192.0.2.10, 198.51.100.0/24",
   hostFingerprint: "SHA256:...",
   knownHosts: "srv-01.example.com ssh-ed25519 AAAAC3...\n@cert-authority *.example.com ssh-ed25519 AAAAC3...",

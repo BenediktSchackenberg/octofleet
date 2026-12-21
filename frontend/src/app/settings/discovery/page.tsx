@@ -1,254 +1,229 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import { Activity, Database, EyeOff, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
-import { apiClient } from "@/lib/api-client";
-import { useAuth } from "@/lib/auth-context";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { LucideIcon } from "lucide-react";
+import { CalendarClock, Database, FolderTree, Network, Radar, Send, Tags, ShieldCheck } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
+import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Section, StateText } from "@/components/ui/facts";
-import { FormField } from "@/components/ui/form-field";
-import { Input } from "@/components/ui/input";
+import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
-import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
-import { HostKeysLine } from "@/components/discovery/host-keys-block";
-import { AgentPresenceSetting } from "@/components/discovery/agent-presence";
-import { InstallWays } from "@/components/discovery/install-ways";
-import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
-import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
-import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
-import { EolOverridesBlock, type EolOverride } from "@/components/discovery/eol";
-import { FingerprintBlock, type FingerprintSettings } from "@/components/discovery/fingerprint-block";
-import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
-import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
-import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
-import { EXAMPLES } from "@/components/discovery/examples";
-import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
+import { type Account } from "@/components/discovery/accounts-block";
+import { MethodStatusBlock, adSourcesHref, dcReasonShort, methodName, methodPage, methodSummary, type MethodStatus } from "@/components/discovery/method-status";
+import { type DataSources } from "@/components/discovery/data-sources-block";
+import { type Rules } from "@/components/discovery/rules-block";
+import { type EolOverride } from "@/components/discovery/eol";
+import { type FingerprintSettings } from "@/components/discovery/fingerprint-block";
+import { type ProbeSettings } from "@/components/discovery/probe-settings-block";
+import { type IgnoreRule } from "@/components/discovery/ignore-rules-block";
+import { type Source } from "@/components/discovery/sources-block";
+import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
+import { More, SettingsCard } from "@/components/discovery/settings-layout";
+import { HOST_KEYS_HREF, hostKeysCountsText, stoppedJobLinks, useHostKeysSummary } from "@/components/discovery/host-keys-block";
+import { countKey } from "@/lib/plural";
+import { ScheduleBlock } from "@/components/discovery/schedule-block";
 
-type Group = { id: string; name: string };
-type Probe = { id: string; cidr: string; status: string; found: number; created_at?: string; error?: string | null;
-  stats?: { addresses: number; hits: number;
-    ptr: { total: number; named: number; nxdomain: number; failed: number; reasons: Record<string, number>; resolverDown?: string };
-    ssh: { total: number; banner: number; timeout: number; reset: number };
-    fingerprint?: { hosts: number; ports?: Record<string, number> } } | null };
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+/** A card's problem: amber (a warning, e.g. a DC skipped while another answered) or red (failed), one line */
+type Problem = { tone: "warn" | "bad"; text: string; title?: string; href?: string } | null;
 
-const only = (list: Loaded<Account[]>, kinds: string[]): Loaded<Account[]> =>
-  ({ data: list.data?.filter((account) => kinds.includes(account.kind)) ?? null, error: list.error });
+/** Old links to the sections of the one long page land on the page each section moved to */
+export const MOVED_ANCHORS: Record<string, string> = {
+  "#discovery-rules": "/settings/discovery/rules", "#discovery-ignore-rules": "/settings/discovery/ignore",
+  "#discovery-eol": "/settings/discovery/eol", "#discovery-misses": "/settings/discovery/rules#discovery-misses",
+  "#discovery-push": "/settings/discovery/push", "#discovery-probes": "/settings/discovery/probe",
+  "#discovery-ad": "/settings/discovery/ad", "#discovery-source-form": "/settings/discovery/ad",
+  "#discovery-neighbors": "/settings/discovery/neighbors", "#discovery-data": "/settings/discovery/reference",
+  "#discovery-fingerprint": "/settings/discovery/probe", "#discovery-method-status": "/settings/discovery#status",
+  "#discovery-known-hosts": "/settings/discovery/host-keys", "#discovery-agent-presence": "/settings/discovery/push#discovery-agent-presence",
+};
+
+const latest = (list: MethodStatus[]) => list.filter((s) => s.lastRunAt)
+  .sort((a, b) => (b.lastRunAt ?? "").localeCompare(a.lastRunAt ?? ""))[0];
+
+/** The red line of a card whose last run failed: short, the full error on its own page (and on hover), linked there */
+function failedProblem(t: Translate, list: MethodStatus[]): Problem {
+  const failed = list.filter((s) => !s.ok && s.lastError && !s.method.startsWith("addc:"));
+  if (!failed.length) return null;
+  return { tone: "bad", title: failed.map((s) => `${methodName(t, s)}: ${s.lastError}`).join("\n"),
+    text: failed.length === 1 ? t("discovery.overview.failedOne", { method: methodName(t, failed[0]) })
+      : t("discovery.overview.failedMany", { n: failed.length }),
+    href: new Set(failed.map((s) => methodPage(s.method))).size === 1 ? methodPage(failed[0].method) : undefined };
+}
 
 /**
- * Settings -> Discovery, the painless methods first: passive neighbor discovery and the subnet probe need nothing
- * but a switch; Active Directory (its read accounts, then its sources) and client push (its SSH accounts) need
- * setup. Each method keeps its own accounts - no shared list of AD and SSH accounts.
+ * Settings -> Discovery: one card per method on one screen - on or off, the last run, its result in one line, one
+ * amber or red line for a problem, and "Configure" to the method's own page. The discovery schedule (when each
+ * method runs next) and the full status table follow.
  */
 export default function DiscoverySettingsPage() {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
-  const { hasPermission } = useAuth();
-  const canEdit = hasPermission("settings:write");
-  const [accounts, setAccounts] = useState<Loaded<Account[]>>(LOADING);
-  const [sources, setSources] = useState<Loaded<Source[]>>(LOADING);
-  const [certificates, setCertificates] = useState<Loaded<TrustedCertificate[]>>(LOADING);
-  const [groups, setGroups] = useState<Loaded<Group[]>>(LOADING);
-  const [neighborGroups, setNeighborGroups] = useState<string[]>([]);
-  const [probes, setProbes] = useState<Loaded<Probe[]>>(LOADING);
-  const [probeEnabled, setProbeEnabled] = useState<boolean | null>(null);
-  const [push, setPushState] = useState<Loaded<boolean>>(LOADING);
-  const [cidr, setCidr] = useState("");
+  const o = (key: string, vars?: Record<string, string | number>) => t(`discovery.overview.${key}`, vars);
   const [status, setStatus] = useState<Loaded<MethodStatus[]>>(LOADING);
-  const [dataSources, setDataSources] = useState<Loaded<DataSources>>(LOADING);
-  const [rules, setRules] = useState<Loaded<Rules>>(LOADING);
-  const [fingerprint, setFingerprint] = useState<Loaded<FingerprintSettings>>(LOADING);
-  const [eolOverrides, setEolOverrides] = useState<Loaded<{ overrides: EolOverride[]; products: string[] }>>(LOADING);
-  const [ignoreRules, setIgnoreRules] = useState<Loaded<{ rules: IgnoreRule[] }>>(LOADING);
+  const [sources, setSources] = useState<Source[] | null>(null);
+  const [sshAccounts, setSshAccounts] = useState<number | null>(null);
+  const [neighborGroups, setNeighborGroups] = useState<number | null>(null);
+  const [probe, setProbe] = useState<ProbeSettings | null>(null);
+  const [fingerprint, setFingerprint] = useState<FingerprintSettings | null>(null);
+  const [push, setPush] = useState<boolean | null>(null);
+  const [data, setData] = useState<DataSources | null>(null);
+  const [rules, setRules] = useState<Rules | null>(null);
+  const [ignore, setIgnore] = useState<{ rules: IgnoreRule[]; ignoredByHand?: number } | null>(null);
+  const [eol, setEol] = useState<{ overrides: EolOverride[] } | null>(null);
+  const hostKeys = useHostKeysSummary();
+  const { hasPermission } = useAuth();
 
-  // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
+  // each card shows "-" until its own answer; a failed load leaves the card without numbers, never "off"
   const reload = async () => {
-    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList, ignoreList, eolList, fpSettings] = await Promise.all([
-      load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials),
-      load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
-      load("/groups", (r: { groups: Group[] }) => r.groups),
-      load("/discovery/neighbor-groups", (r: { groupIds: string[] }) => r.groupIds),
-      load("/discovery/probes", (r: { enabled: boolean; jobs: Probe[] }) => r),
-      load("/client-push/settings", (r: { enabled: boolean }) => r.enabled),
-      load("/discovery/trusted-certificates", (r: { certificates: TrustedCertificate[] }) => r.certificates),
+    const [methods, src, creds, policy, probes, fp, pushSettings, dataSources, ruleList, ignoreList, eolList] = await Promise.all([
       load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods),
+      load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
+      load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((a) => a.kind === "ssh").length),
+      load("/discovery/neighbor-groups", (r: { groupIds: string[] }) => r.groupIds.length),
+      load("/discovery/probes", (r: ProbeSettings) => r),
+      load("/discovery/fingerprint", (r: FingerprintSettings) => r),
+      load("/client-push/settings", (r: { enabled: boolean }) => r.enabled),
       load("/discovery/data-sources", (r: DataSources) => r),
       load("/discovery/rules", (r: Rules) => r),
-      load("/discovery/ignore-rules", (r: { rules: IgnoreRule[] }) => r),
-      load("/discovery/eol-overrides", (r: { overrides: EolOverride[]; products: string[] }) => r),
-      load("/discovery/fingerprint", (r: FingerprintSettings) => r),
+      load("/discovery/ignore-rules", (r: { rules: IgnoreRule[]; ignoredByHand?: number }) => r),
+      load("/discovery/eol-overrides", (r: { overrides: EolOverride[] }) => r),
     ]);
-    setFingerprint(fpSettings);
-    setEolOverrides(eolList);
-    setRules(ruleList);
-    setIgnoreRules(ignoreList);
-    setStatus(methods);
-    setDataSources(data);
-    setCertificates(trusted);
-    setAccounts(creds);
-    setSources(src);
-    // the group list is only usable with the policy that says which groups are on
-    setGroups(policy.error !== null ? { data: null, error: policy.error } : grp);
-    if (policy.data) setNeighborGroups(policy.data);
-    setProbes({ data: probe.data?.jobs ?? null, error: probe.error });
-    setProbeEnabled(probe.data?.enabled ?? null);
-    setPushState(pushSettings);
+    setStatus(methods); setSources(src.data); setSshAccounts(creds.data); setNeighborGroups(policy.data);
+    setProbe(probes.data); setFingerprint(fp.data); setPush(pushSettings.data); setData(dataSources.data);
+    setRules(ruleList.data); setIgnore(ignoreList.data); setEol(eolList.data);
   };
-  useEffect(() => { void reload(); }, []);
+  useEffect(() => { void Promise.resolve().then(reload); }, []);
 
-  const setPolicy = async (groupId: string, enabled: boolean) => {
-    if (await apiClient.put(`/discovery/neighbor-groups/${groupId}?enabled=${enabled}`, {})) await reload();
-  };
-  const setPush = async (enabled: boolean) => {
-    if (await apiClient.put("/client-push/settings", { enabled })) await reload();
-  };
-  const setProbe = async (enabled: boolean) => {
-    if (await apiClient.put("/discovery/probes/settings", { enabled })) await reload();
-  };
-  const queueProbe = async () => {
-    if (await apiClient.post("/discovery/probes", { cidr: cidr.trim() })) { setCidr(""); await reload(); }
-  };
+  // the sections of the former long page moved to pages of their own: old links (anchors) land there
+  const router = useRouter();
+  useEffect(() => {
+    const target = MOVED_ANCHORS[window.location.hash];
+    if (!target) return;
+    const query = new URLSearchParams(window.location.search);
+    if (target.endsWith("/rules") && query.get("ruleEvidence")) query.set("add", "1");
+    const [path, hash] = target.split("#");
+    router.replace(`${path}${query.size ? `?${query}` : ""}${hash ? `#${hash}` : ""}`);
+  }, [router]);
+
+  const all = status.data ?? [];
+  const of = (pick: (m: string) => boolean) => all.filter((s) => pick(s.method));
+  const short = (s: MethodStatus | undefined) => (s ? methodSummary(t, s).short : "");
+
+  // Active Directory: sources on, the newest scan, a failed source in red, a skipped DC (another answered) in amber
+  const ad = of((m) => m.startsWith("ad:") || m.startsWith("addc:"));
+  const adFailed = failedProblem(t, ad);
+  const failedSources = new Set(ad.filter((s) => s.method.startsWith("ad:") && !s.ok && s.lastError).map((s) => s.method.slice(3)));
+  const skipped = ad.filter((s) => s.method.startsWith("addc:") && !s.ok && s.lastError && !failedSources.has(s.method.split(":")[1]));
+  // a skipped DC links to its source on the AD page (the reason and the fix are there)
+  const adProblem: Problem = adFailed ?? (skipped.length ? { tone: "warn", title: skipped.map((s) => s.lastError).join("\n"),
+    text: t(countKey("discovered.status.dcSkippedLine", skipped.length), { n: skipped.length, reason: dcReasonShort(t, skipped[0].lastError) }).replace(/;$/, ""),
+    href: adSourcesHref(skipped.map((s) => s.method.split(":")[1])) } : null);
+  const sourcesOn = sources?.filter((s) => s.enabled).length;
+
+  const neighbor = of((m) => m === "neighbor" || m === "neighbor_ptr");
+  const probeRuns = of((m) => ["probe", "ptr", "ssh_banner", "fingerprint", "snmp"].includes(m));
+  const reference = of((m) => m === "oui_sync" || m === "os_eol_sync");
+  const dataList = data ? Object.entries(data) : [];
+  const dataProblem: Problem = dataList.some(([, s]) => s.enabled && !s.envOff && s.lastError)
+    ? { tone: "warn", text: o("syncFailed"), title: dataList.map(([, s]) => s.lastError).filter(Boolean).join("\n") } : null;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6 p-6">
       <div>
         <BackToSettings />
         <PageHeader title={d("settingsTitle")} description={d("settingsDescription")}
           actions={<Button size="sm" variant="outline" onClick={() => void reload()}>{d("refresh")}</Button>} />
       </div>
-      <p className="max-w-4xl text-sm text-muted-foreground" data-testid="discovery-intro">{d("intro")}</p>
-      <div className="space-y-8">
-        <Section title={t("discovered.status.title")} icon={Activity} testId="discovery-method-status">
-          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.status.note")}</p>
-          <MethodStatusBlock list={status} />
-        </Section>
-
-        <Section title={t("discovered.data.title")} icon={Database} testId="discovery-data">
-          <div className="space-y-8">
-            <DataSourcesBlock sources={dataSources} canEdit={canEdit} onChanged={reload} />
-            <EolOverridesBlock overrides={eolOverrides} canEdit={canEdit} onChanged={reload} />
-          </div>
-        </Section>
-
-        <Section title={t("discovered.rules.title")} icon={Tags} testId="discovery-rules-section">
-          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.rules.note")}</p>
-          {/* useSearchParams (the "Add rule from this" link) needs a Suspense boundary */}
-          <Suspense fallback={null}><RulesBlock rules={rules} canEdit={canEdit} onChanged={reload} /></Suspense>
-        </Section>
-
-        <Section title={t("discovered.ignoreRules.title")} icon={EyeOff} testId="discovery-ignore-rules-section">
-          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.ignoreRules.note")}</p>
-          <IgnoreRulesBlock rules={ignoreRules} canEdit={canEdit} onChanged={reload} />
-        </Section>
-
-        <Section title={d("passive")} icon={Network} testId="discovery-neighbors">
-          <p className="mb-4 text-sm text-muted-foreground">{d("passiveNote")}</p>
-          <LoadedList list={groups} empty={d("noGroups")} testId="discovery-groups">{(items) => (
-            <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
-              {items.map((group) => (
-                <label key={group.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" disabled={!canEdit} checked={neighborGroups.includes(group.id)}
-                    onChange={(e) => void setPolicy(group.id, e.target.checked)} />{group.name}
-                </label>
-              ))}
-            </div>
-          )}</LoadedList>
-        </Section>
-
-        <Section title={d("active")} icon={Radar} testId="discovery-probes">
-          <p className="mb-4 text-sm text-muted-foreground">{d("activeNote")}</p>
-          <label className="mb-4 flex items-center gap-2 text-sm">
-            <input type="checkbox" disabled={!canEdit || probeEnabled === null} checked={!!probeEnabled}
-              onChange={(e) => void setProbe(e.target.checked)} />{d("probeEnabled")}
-          </label>
-          {canEdit && (
-            <div className="mb-4 flex flex-wrap items-start gap-2">
-              <FormField label={d("subnet")} htmlFor="discovery-probe-cidr" help={d("subnetHelp")} className="w-80">
-                <Input id="discovery-probe-cidr" value={cidr} placeholder={EXAMPLES.cidr} onChange={(e) => setCidr(e.target.value)} />
-              </FormField>
-              <Button className="mt-6" disabled={!probeEnabled || !cidr.trim()} onClick={() => void queueProbe()}>{d("probeNow")}</Button>
-            </div>
-          )}
-          <LoadedList list={probes} empty={d("noProbes")} testId="discovery-probes">{(items) => (
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>{d("subnet")}</TableHead><TableHead>{d("state")}</TableHead>
-                <TableHead>{d("found")}</TableHead><TableHead>{d("queuedAt")}</TableHead>
-                <TableHead>{t("discovered.status.result")}</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>
-                {items.map((probe) => (
-                  <TableRow key={probe.id}>
-                    <TableCell className="font-mono text-xs">{probe.cidr}</TableCell>
-                    <TableCell>{probe.status}</TableCell>
-                    <TableCell>{probe.found}</TableCell>
-                    <TableCell>{probe.created_at ? formatDateTime(probe.created_at) : "-"}</TableCell>
-                    <TableCell className="max-w-md whitespace-normal text-xs" data-testid={`discovery-probe-result-${probe.id}`}>
-                      {probe.error && <div><StateText tone="bad">{probe.error}</StateText></div>}
-                      {probe.stats?.ptr && probe.stats.ptr.total > 0 && <div>{probe.stats.ptr.resolverDown
-                        ? <StateText tone="bad">{t("discovered.result.ptrDown", { reason: ptrReason(t, probe.stats.ptr.resolverDown) })}</StateText>
-                        : t("discovered.result.ptr", { named: probe.stats.ptr.named, total: probe.stats.ptr.total,
-                            nxdomain: probe.stats.ptr.nxdomain, failed: probe.stats.ptr.failed })
-                          + (probe.stats.ptr.failed ? ` (${Object.entries(probe.stats.ptr.reasons).map(([r, c]) => `${c} ${ptrReason(t, r)}`).join(", ")})` : "")}</div>}
-                      {probe.stats?.ssh && probe.stats.ssh.total > 0 && <div>{t("discovered.result.ssh", { banner: probe.stats.ssh.banner,
-                        total: probe.stats.ssh.total, timeout: probe.stats.ssh.timeout, reset: probe.stats.ssh.reset })}</div>}
-                      {probe.stats?.fingerprint && <div data-testid={`discovery-probe-fingerprint-${probe.id}`}>{t("discovered.result.fingerprint", {
-                        hosts: probe.stats.fingerprint.hosts, ports: Object.entries(probe.stats.fingerprint.ports ?? {})
-                          .map(([port, count]) => `${port} ${count}`).join(", ") || "-" })}</div>}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}</LoadedList>
-          <div className="mt-8"><FingerprintBlock settings={fingerprint} canEdit={canEdit} onChanged={reload} /></div>
-        </Section>
-
-        <Section title={d("adTitle")} icon={FolderTree} testId="discovery-ad">
-          <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("adNote")}</p>
-          <p className="mb-6 max-w-4xl text-sm text-muted-foreground" data-testid="discovery-ad-experimental">{d("adExperimental")}</p>
-          <div className="space-y-10">
-            <AccountsBlock kind="ad" accounts={only(accounts, ["ad"])} canEdit={canEdit} onChanged={reload} />
-            <CertificatesBlock certificates={certificates} canEdit={canEdit} onChanged={reload} />
-            <SourcesBlock sources={sources} accounts={accounts.data?.filter((a) => a.kind === "ad") ?? []}
-              canEdit={canEdit} onChanged={reload} />
-          </div>
-        </Section>
-
-        <Section title={d("clientPush")} icon={Send} testId="discovery-push">
-          <div className="mb-6"><InstallWays /></div>
-          <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("pushNote")}</p>
-          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{d("windowsPushOff")}</p>
-          {push.error !== null
-            ? <p role="alert" className="text-sm"><StateText tone="bad">{d("loadFailed", { error: push.error })}</StateText></p>
-            : <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" disabled={!canEdit || push.data === null} checked={!!push.data}
-                onChange={(e) => void setPush(e.target.checked)} />{d("pushEnabled")}
-            </label>}
-          <div className="mt-8">
-            <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit}
-              canImport={hasPermission("nodes:push")} onChanged={reload} />
-          </div>
-          <div className="mt-10" id="discovery-known-hosts">
-            <h3 className={SUBHEADING}>{t("discovery.hostKeys.title")}</h3>
-            <HostKeysLine />
-          </div>
-          <div className="mt-10" id="discovery-agent-presence">
-            <h3 className={SUBHEADING}>{t("discovery.presence.title")}</h3>
-            <AgentPresenceSetting canEdit={canEdit} />
-          </div>
-          <div className="mt-10" data-testid="discovery-push-jobs">
-            <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>
-            <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.installationsNote")}</p>
-            <PushJobsBlock manual testId="settings-push-jobs"
-              accounts={accounts.data ?? (accounts.error === null ? null : [])} />
-          </div>
-        </Section>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="discovery-overview">
+        <MethodCard title={d("adTitle")} icon={FolderTree} href="/settings/discovery/ad" testId="discovery-card-ad"
+          on={sources === null ? null : (sourcesOn ?? 0) > 0}
+          onText={sources ? o(countKey("adOn", sources.length), { n: sourcesOn ?? 0, total: sources.length }) : undefined}
+          lastRun={latest(ad.filter((s) => s.method.startsWith("ad:")))?.lastRunAt}
+          result={short(latest(ad.filter((s) => s.method.startsWith("ad:"))))} problem={adProblem} />
+        <MethodCard title={d("passive")} icon={Network} href="/settings/discovery/neighbors" testId="discovery-card-neighbors"
+          on={neighborGroups === null ? null : neighborGroups > 0}
+          onText={neighborGroups ? o(countKey("neighborsOn", neighborGroups), { n: neighborGroups }) : undefined}
+          lastRun={neighbor.find((s) => s.method === "neighbor")?.lastRunAt}
+          result={short(neighbor.find((s) => s.method === "neighbor"))} problem={failedProblem(t, neighbor)} />
+        <MethodCard title={d("active")} icon={Radar} href="/settings/discovery/probe" testId="discovery-card-probe"
+          on={probe === null ? null : probe.enabled}
+          onText={probe?.enabled && fingerprint ? (fingerprint.enabled ? o("probeFingerprintOn") : o("probeFingerprintOff")) : undefined}
+          lastRun={probeRuns.find((s) => s.method === "probe")?.lastRunAt}
+          result={short(probeRuns.find((s) => s.method === "probe"))} problem={failedProblem(t, probeRuns)} />
+        <MethodCard title={d("clientPush")} icon={Send} href="/settings/discovery/push" testId="discovery-card-push"
+          on={push} onText={sshAccounts !== null ? o(countKey("pushAccounts", sshAccounts), { n: sshAccounts }) : undefined}
+          result={o("pushWhat")} />
+        <MethodCard title={d("hostKeys.title")} icon={ShieldCheck} href={HOST_KEYS_HREF} testId="discovery-card-host-keys"
+          result={hostKeys ? hostKeysCountsText(t, hostKeys) : undefined}
+          problem={hostKeys ? stoppedJobLinks(hostKeys, (key, vars) => d(`hostKeys.${key}`, vars))
+            .map(({ text, href }) => ({ tone: "warn" as const, text, href })) : undefined} />
+        <MethodCard title={t("discovered.data.title")} icon={Database} href="/settings/discovery/reference" testId="discovery-card-reference"
+          on={data === null ? null : dataList.some(([, s]) => s.enabled && !s.envOff)}
+          lastRun={latest(reference)?.lastRunAt}
+          result={dataList.map(([name, s]) => `${t(`discovered.data.${name}.short`)}: ${s.source === "synced" ? o("synced") : o("snapshot")}`).join(" - ")}
+          problem={dataProblem} />
+        <MethodCard title={d("rulesTitle")} icon={Tags} href="/settings/discovery/rules" testId="discovery-card-rules"
+          result={rules ? d("rulesSummary", { admin: rules.rules.filter((r) => r.origin === "admin").length,
+            shipped: rules.rules.filter((r) => r.origin === "shipped").length, off: rules.rules.filter((r) => !r.enabled).length }) : ""}>
+          <ul className="space-y-0.5 text-sm" data-testid="discovery-rule-links">
+            <li><Link className="underline-offset-2 hover:underline" href="/settings/discovery/ignore">{t("discovered.ignoreRules.title")}</Link>
+              {ignore && <span className="text-muted-foreground" data-testid="discovery-ignore-summary">{" - "}
+                {o(countKey("ignoreShort", ignore.rules.length), { rules: ignore.rules.length, byHand: ignore.ignoredByHand ?? 0 })}</span>}</li>
+            <li><Link className="underline-offset-2 hover:underline" href="/settings/discovery/eol">{t("discovered.eol.overrides")}</Link>
+              {eol && <span className="text-muted-foreground" data-testid="discovery-eol-summary">{" - "}{d(countKey("eolSummary", eol.overrides.length), { n: eol.overrides.length })}</span>}</li>
+            <li><Link className="underline-offset-2 hover:underline" href="/settings/discovery/rules#discovery-misses">{d("misses.title")}</Link></li>
+          </ul>
+        </MethodCard>
       </div>
+
+      <SettingsCard id="schedule" title={t("discovery.schedule.title")} icon={CalendarClock} testId="discovery-schedule-card"
+        help={<>{t("discovery.schedule.help")}</>}>
+        <ScheduleBlock sources={sources} probe={probe} neighborGroups={neighborGroups} canEdit={hasPermission("discovery:manage")} />
+      </SettingsCard>
+
+      <SettingsCard id="status" title={t("discovered.status.title")} testId="discovery-method-status"
+        help={<>{o("statusHelp")}</>}>
+        <More label={o("showStatus")}><MethodStatusBlock list={status} /></More>
+      </SettingsCard>
     </div>
+  );
+}
+
+/** One method on the overview: on/off, last run, a one-line result, at most one problem line, "Configure" */
+function MethodCard({ title, icon: Icon, href, on, onText, lastRun, result, problem, children, testId }: {
+  title: string; icon: LucideIcon; href: string; on?: boolean | null; onText?: string; lastRun?: string | null; result?: string;
+  problem?: Problem | Problem[]; children?: React.ReactNode; testId: string;
+}) {
+  const { t } = useI18n();
+  const o = (key: string, vars?: Record<string, string | number>) => t(`discovery.overview.${key}`, vars);
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border bg-card p-4" data-testid={testId}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />{title}</h2>
+        {on !== undefined && <span className="shrink-0 text-xs" data-testid={`${testId}-state`}>
+          {on === null ? <span className="text-muted-foreground">-</span>
+            : on ? <StateText tone="good">{o("on")}</StateText> : <span className="text-muted-foreground">{o("off")}</span>}</span>}
+      </div>
+      {onText && <p className="truncate text-xs text-muted-foreground" title={onText}>{onText}</p>}
+      {lastRun !== undefined && <p className="text-xs text-muted-foreground">
+        {o("lastRun")}: {lastRun ? formatDateTime(lastRun) : o("never")}</p>}
+      {result && <p className="line-clamp-2 text-sm" title={result} data-testid={`${testId}-result`}>{result}</p>}
+      {children}
+      {/* a problem with a count links to what it counts (the jobs, the source with the skipped DC, the failed method) */}
+      {(Array.isArray(problem) ? problem : [problem]).filter((p): p is NonNullable<Problem> => Boolean(p)).map((p) => (
+        <p key={p.text} className="truncate text-sm" title={p.title ?? p.text} data-testid={`${testId}-problem`}
+          role={p.tone === "bad" ? "alert" : undefined}>
+          {p.href ? <Link href={p.href} className={`underline underline-offset-2 ${p.tone === "bad" ? "decoration-red-500/60" : "decoration-amber-500/60"}`}>
+            <StateText tone={p.tone}>{p.text}</StateText></Link> : <StateText tone={p.tone}>{p.text}</StateText>}</p>))}
+      <div className="mt-auto pt-1">
+        <Button asChild size="sm" variant="outline"><Link href={href} data-testid={`${testId}-configure`}>{o("configure")}</Link></Button>
+      </div>
+    </section>
   );
 }

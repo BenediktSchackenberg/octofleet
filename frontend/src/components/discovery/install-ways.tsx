@@ -17,12 +17,13 @@ const CELL = "whitespace-normal align-top";
  * where an account already exists on the targets - preparing hosts one by one for it is more work than the
  * one-liner.
  */
-export function InstallWays() {
+export function InstallWays({ bare = false }: { bare?: boolean }) {
   const { t } = useI18n();
   const w = (key: string) => t(`discovery.installWays.${key}`);
   return (
-    <div id={INSTALL_WAYS_ID} className="scroll-mt-20 space-y-2" data-testid={INSTALL_WAYS_ID}>
-      <h3 className={SUBHEADING}>{w("title")}</h3>
+    // bare: inside a card that carries the title and the anchor
+    <div id={bare ? undefined : INSTALL_WAYS_ID} className="scroll-mt-20 space-y-2" data-testid={bare ? undefined : INSTALL_WAYS_ID}>
+      {!bare && <h3 className={SUBHEADING}>{w("title")}</h3>}
       <Table className="max-w-5xl">
         <TableHeader><TableRow><TableHead className="w-2/5 whitespace-normal">{w("have")}</TableHead><TableHead className="whitespace-normal">{w("use")}</TableHead></TableRow></TableHeader>
         <TableBody>

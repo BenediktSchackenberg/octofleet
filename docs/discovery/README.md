@@ -13,9 +13,26 @@ agent on them. Every method starts switched off and is set up under **Settings �
 
 Each method's page starts with a quick start; troubleshooting and how to undo it are at its end.
 
+## Settings → Discovery
+
+One card per method with its switch, last run, result and at most one amber (warning) or red (failed) line;
+a line with a count links to what it counts. **Discovery schedule** below the cards says when each method
+runs next; **Status** opens the table of every method. Each method has a page of its own:
+
+| Page | Path |
+|---|---|
+| Active Directory | `/settings/discovery/ad` |
+| Passive neighbor discovery | `/settings/discovery/neighbors` |
+| Active subnet probe (and fingerprinting) | `/settings/discovery/probe` |
+| Client push | `/settings/discovery/push` |
+| Trusted host keys | `/settings/discovery/host-keys` |
+| Reference data | `/settings/discovery/reference` |
+| Classification rules, ignore rules, end-of-life dates | `/settings/discovery/rules`, `/ignore`, `/eol` |
+
 ## Reference
 
 - [Fleet → Discovered: the list](discovered-list.md): **Fleet → Discovered**: one row per device, views, filters, actions
+- [Names and addresses](names-and-addresses.md): how AD names and network addresses become one device
 - [Classification](classification.md): kinds, the rules and how sure a kind is
 - [Status and failure messages](messages.md): every status and failure message
 - [Reference data](reference-data.md): MAC vendors and OS end-of-life dates
@@ -25,5 +42,7 @@ Each method's page starts with a quick start; troubleshooting and how to undo it
 - [Client push: SSH host keys](client-push-host-keys.md): client push: SSH host keys, known_hosts, host CAs
 - [Client push: failure messages](client-push-troubleshooting.md): client push: failure messages
 - [Client push: timeline, diagnostics and logs](client-push-logs.md): client push: timeline, diagnostics, logs, audit
+- [Client push: pitfalls](client-push-pitfalls.md): client push: pitfalls
+- [Client push: hands-on lab](client-push-lab.md): client push: a test lab with a complete revert
 - [Data protection (GDPR)](data-protection.md): what is stored, for how long, and GDPR
-- [Operating discovery](operations.md): the discovery key (backup)
+- [Operating discovery](operations.md): the discovery key (backup, rotation), permissions, sizing, traffic, monitoring, retention

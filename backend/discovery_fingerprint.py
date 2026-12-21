@@ -28,6 +28,7 @@ type), ConfigMgr network discovery (SNMP device discovery with read-only communi
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import re
 import ssl
@@ -100,6 +101,10 @@ async def load_settings(conn, with_secret: bool = False) -> dict:
     return out
 
 
+# errors that mean this server ran out of sockets or buffers, not that a port is closed
+OUT_OF_RESOURCES = {errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM}
+
+
 class Limiter:
     """At most `rate` connection attempts or packets a second, across a whole run"""
 
@@ -126,7 +131,9 @@ async def tcp_open(address: str, port: int, limiter: Limiter, timeout: float = C
         _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), timeout=timeout)
     except asyncio.TimeoutError:
         return "filtered"
-    except OSError:
+    except OSError as error:
+        if error.errno in OUT_OF_RESOURCES:
+            raise  # our side ran out (sockets, buffers): not an answer of the target
         return "closed"
     writer.close()
     try:
@@ -386,14 +393,14 @@ def public(settings: dict) -> dict:
 
 @router.get("/discovery/fingerprint")
 async def get_settings(db: asyncpg.Pool = Depends(get_db),
-                       _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                       _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         return public(await load_settings(conn))
 
 
 @router.put("/discovery/fingerprint")
 async def put_settings(body: FingerprintSettings, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     ports = []
     for port in body.ports:
         if port.proto not in ("tcp", "udp"):
@@ -424,7 +431,7 @@ class SnmpAccount(BaseModel):
 
 @router.put("/discovery/fingerprint/snmp")
 async def put_snmp(body: SnmpAccount, db: asyncpg.Pool = Depends(get_db),
-                   user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                   user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     """The read-only SNMP account fingerprinting asks with: stored encrypted, never returned or logged"""
     import agentless_discovery
     if body.version == "2c":
@@ -452,7 +459,7 @@ async def put_snmp(body: SnmpAccount, db: asyncpg.Pool = Depends(get_db),
 
 @router.delete("/discovery/fingerprint/snmp")
 async def delete_snmp(db: asyncpg.Pool = Depends(get_db),
-                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                      user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         await conn.execute("UPDATE discovery_fingerprint_settings SET snmp_version = NULL, snmp_secret = NULL, updated_at = now() WHERE id")
         await log_audit(conn, user.id, "discovery_fingerprint.snmp.delete", "discovery_fingerprint", None, {})

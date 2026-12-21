@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 import agentless_discovery
 import discovered_merge
+import discovery_misses
 import discovery_trust
 import enrollment_tokens
 import log_command
@@ -74,6 +75,8 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS client_push_jobs_credential_idx ON client_push_jobs (credential_id);
             CREATE INDEX IF NOT EXISTS client_push_due_idx ON client_push_jobs (next_attempt_at)
                 WHERE status IN ('queued', 'retry', 'waiting_for_agent');
+            -- retention (Settings -> Retention): finished installations by age
+            CREATE INDEX IF NOT EXISTS client_push_jobs_updated_idx ON client_push_jobs (updated_at);
             CREATE TABLE IF NOT EXISTS client_push_host_keys (
                 hostname text PRIMARY KEY, public_key text NOT NULL,
                 fingerprint text NOT NULL, approved_by text, approved_at timestamptz NOT NULL DEFAULT now()
@@ -96,7 +99,7 @@ async def ensure_schema(pool):
 
 @router.get("/client-push/settings")
 async def settings(db: asyncpg.Pool = Depends(get_db),
-                   _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                   _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         return {"enabled": bool(await conn.fetchval("SELECT enabled FROM client_push_settings WHERE id"))}
 
@@ -107,7 +110,7 @@ class PushSettings(BaseModel):
 
 @router.put("/client-push/settings")
 async def set_settings(body: PushSettings, db: asyncpg.Pool = Depends(get_db),
-                       user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                       user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn, conn.transaction():
         await conn.execute("UPDATE client_push_settings SET enabled = $1 WHERE id", body.enabled)
         await log_audit(conn, user.id, "client_push.settings", "client_push", details={"enabled": body.enabled})
@@ -143,7 +146,7 @@ class ManualPush(PushCreate):
 @router.post("/client-push/manual", status_code=202)
 async def queue_manual_push(body: ManualPush, request: Request,
                             db: asyncpg.Pool = Depends(get_db),
-                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                            user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     if body.transport == "winrm":
         raise HTTPException(409, WINDOWS_PUSH_OFF)
     target = body.target.strip().lower()
@@ -208,13 +211,19 @@ class HostChoice(BaseModel):
 
 async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
     """What Install agent would meet on each host with this account, before anything starts: the problems that
-    refuse it (outside the scope, an agent, an open install, Windows, no address, not in the list), the address it
+    refuse it (outside the scope, an agent, an open install, a disabled computer account, a cluster name, not seen
+    recently, Windows, no address, not in the list), the address it
     connects to, and its SSH host key - known (pinned, an imported line, a host CA), trusted on first use by the
     account, or to be approved by hand (the install waits). A name that does not resolve now is queued like a single
     install: each attempt resolves it again. Set-based reads; DNS only for a name without a known address."""
     ids = list(dict.fromkeys(host_ids))
     hosts = {row["id"]: row for row in await conn.fetch(
-        "SELECT id, hostname, fqdn, ip, ou, os_name FROM discovery_hosts WHERE id = ANY($1::uuid[]) AND NOT ignored", ids)}
+        "SELECT id, hostname, fqdn, ip, ou, os_name, disabled, kind, source, misses FROM discovery_hosts "
+        "WHERE id = ANY($1::uuid[]) AND NOT ignored", ids)}
+    misses = (await discovery_misses.load_settings(conn))["misses"]
+
+    def not_seen(host) -> bool:  # discovery_misses.not_seen, with the settings read once
+        return bool(host["misses"]) and host["misses"] >= (1 if host["source"] == "neighbor" else misses)
     agents = {row["host_id"]: row for row in await conn.fetch(AGENT_OF_HOSTS, ids, False)}
     active = {row["host_id"] for row in await conn.fetch(
         f"SELECT DISTINCT host_id FROM client_push_jobs WHERE host_id = ANY($1::uuid[]) AND status IN {push_log.OPEN_STATES}", ids)}
@@ -231,7 +240,8 @@ async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
         "SELECT hostname FROM client_push_host_keys WHERE hostname = ANY($1::text[])", names)}
     entries = await known_entries(conn)
     checkable = [i for i in ids if i in hosts and i not in agents and i not in active and targets[i]
-                 and "windows" not in (hosts[i]["os_name"] or "").lower()]
+                 and "windows" not in (hosts[i]["os_name"] or "").lower() and not hosts[i]["disabled"]
+                 and hosts[i]["kind"] != "cluster" and not not_seen(hosts[i])]
     addresses = await asyncio.gather(*(push_scope.resolve(None, targets[i], [hosts[i]["ip"], *known.get(targets[i].lower(), [])])
                                        for i in checkable))
     resolved = dict(zip(checkable, addresses))
@@ -247,6 +257,13 @@ async def check_hosts(conn, host_ids: list[UUID], credential) -> list[dict]:
         elif host_id in agents:
             info = has_agent(targets[host_id], agents[host_id])
             problems.append({"code": "has_agent", "text": info["message"], "node": info["node"]})
+        elif host["disabled"]:
+            problems.append({"code": "disabled", "text": "The computer account is disabled in AD: no agent to install"})
+        elif host["kind"] == "cluster":
+            problems.append({"code": "cluster", "text": "A failover cluster name (CNO/VCO): install the agent on the "
+                                                        "cluster's nodes instead"})
+        elif not_seen(host):
+            problems.append({"code": "not_seen", "text": "The device was not seen recently: check that it still exists first"})
         elif "windows" in (host["os_name"] or "").lower():
             problems.append({"code": "windows", "text": WINDOWS_PUSH_OFF})
         elif not targets[host_id]:
@@ -285,7 +302,7 @@ async def install_credential(conn, credential_id: UUID):
 
 @router.post("/client-push/precheck")
 async def precheck(body: HostChoice, db: asyncpg.Pool = Depends(get_db),
-                   _user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                   _user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Install agent's dialog: what the install would meet on each chosen host with this account - nothing starts"""
     async with db.acquire() as conn:
         return {"hosts": await check_hosts(conn, body.hostIds, await install_credential(conn, body.credentialId))}
@@ -293,7 +310,7 @@ async def precheck(body: HostChoice, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/bulk", status_code=202)
 async def queue_bulk(body: HostChoice, request: Request, db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                     user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Install agent on the devices chosen in the list, with one account: the hosts the pre-check passes are queued
     (each audited as client_push.queue, like a single install, plus one client_push.bulk entry with the counts), the
     others are skipped with their reason. Checked again here, in the transaction that queues."""
@@ -325,7 +342,7 @@ async def queue_bulk(body: HostChoice, request: Request, db: asyncpg.Pool = Depe
 @router.post("/without-agent/{host_id}/push", status_code=202)
 async def queue_push(host_id: UUID, body: PushCreate, request: Request,
                      db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                     user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         if not await conn.fetchval("SELECT enabled FROM client_push_settings WHERE id"):
             raise HTTPException(409, "Client push is disabled")
@@ -353,6 +370,12 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
         """, host_id, body.reinstall)
         if node:
             raise HTTPException(409, has_agent(host["fqdn"] or host["ip"] or host["hostname"], node))
+        if host["disabled"]:
+            raise HTTPException(409, "The computer account is disabled in AD: no agent to install")
+        if host["kind"] == "cluster":
+            raise HTTPException(409, "A failover cluster name (CNO/VCO): install the agent on the cluster's nodes instead")
+        if await discovery_misses.not_seen(conn, host["source"], host["misses"]):
+            raise HTTPException(409, "The device was not seen recently: check that it still exists first")
         os_name = (host["os_name"] or "").lower()
         if body.transport == "winrm" or "windows" in os_name:
             raise HTTPException(409, WINDOWS_PUSH_OFF)
@@ -391,7 +414,7 @@ async def queue_push(host_id: UUID, body: PushCreate, request: Request,
 
 @router.get("/client-push/jobs")
 async def list_jobs(db: asyncpg.Pool = Depends(get_db),
-                    _user: CurrentUser = Depends(require_user_permission("nodes:read")),
+                    _user: CurrentUser = Depends(require_user_permission("discovery:read")),
                     stopped: Literal["mismatch", "revoked"] | None = None):
     """The newest 200 installations; `stopped`: only those a host key stopped for that reason in the last
     push_host_keys.MISMATCH_DAYS days (the links of the amber counts on Trusted host keys and Client push)"""
@@ -502,7 +525,7 @@ async def job_facts(conn, job_id: UUID) -> dict:
 
 @router.get("/client-push/jobs/{job_id}")
 async def job_detail(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                     _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                     _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """One job: its state, account, and the timeline of its attempts (read only here, never for a list)"""
     async with db.acquire() as conn:
         return await job_facts(conn, job_id)
@@ -510,7 +533,7 @@ async def job_detail(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.get("/client-push/jobs/{job_id}/diagnostics")
 async def job_diagnostics(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                          user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+                          user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     """One job's diagnostics as a JSON file to download (audited as a read: client_push.diagnostics)"""
     async with db.acquire() as conn:
         data = await diagnostics_of(conn, job_id)
@@ -529,7 +552,7 @@ def trust_changed_sql(job: str = "j") -> str:
 
 @router.post("/client-push/jobs/{job_id}/cancel")
 async def cancel_job(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                     user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                     user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Cancel an open install - queued, waiting for a retry or a host key approval, running, or waiting for the agent
     (a wrong host, a wrong account): it stops, its enrollment token is revoked, audited (client_push.job_cancelled)."""
     async with db.acquire() as conn, conn.transaction():
@@ -544,7 +567,7 @@ async def cancel_job(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/jobs/{job_id}/retry", status_code=202)
 async def retry_now(job_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                    user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                    user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         if await conn.fetchval(f"SELECT {trust_changed_sql()} IS FALSE FROM client_push_jobs j WHERE j.id = $1", job_id):
             raise HTTPException(409, "The host key is still refused (revoked, or another key is pinned or imported for "
@@ -585,7 +608,7 @@ class HostKeyApproval(BaseModel):
 
 @router.post("/client-push/jobs/{job_id}/approve-host-key")
 async def approve_host_key(job_id: UUID, body: HostKeyApproval, db: asyncpg.Pool = Depends(get_db),
-                           user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                           user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
             SELECT j.host_key, j.host_fingerprint, COALESCE(h.fqdn, h.ip, h.hostname) AS target, h.ip
@@ -613,7 +636,7 @@ class TestHostKeyApproval(BaseModel):
 
 @router.post("/discovery/credentials/{credential_id}/approve-host-key")
 async def approve_test_host_key(credential_id: UUID, body: TestHostKeyApproval, db: asyncpg.Pool = Depends(get_db),
-                                user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                                user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Approve the host key an account's Test met (the same dialog as a waiting job): the server reads the key again
     at the address the scope check passes, and pins it only when its fingerprint is exactly the one typed from the
     target. Test then goes on."""
@@ -654,7 +677,7 @@ def known_host_out(row) -> dict:
 
 @router.get("/client-push/known-hosts")
 async def list_known_hosts(db: asyncpg.Pool = Depends(get_db),
-                           _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+                           _user: CurrentUser = Depends(require_user_permission("discovery:read"))):
     async with db.acquire() as conn:
         rows = await conn.fetch("""SELECT id, kind, hosts, key_type, fingerprint, created_by, created_at
                                      FROM client_push_known_hosts ORDER BY kind, hosts LIMIT 5000""")
@@ -665,7 +688,7 @@ async def list_known_hosts(db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/known-hosts")
 async def import_known_hosts(body: KnownHostsImport, db: asyncpg.Pool = Depends(get_db),
-                             user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                             user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Pre-approve host keys: known_hosts lines (pasted, or a file read by the page), @cert-authority for a host CA,
     @revoked to refuse a key. Lines already there are kept; comments are not stored."""
     entries, skipped = push_trust.parse(body.text)
@@ -691,7 +714,7 @@ async def import_known_hosts(body: KnownHostsImport, db: asyncpg.Pool = Depends(
 
 @router.delete("/client-push/known-hosts/{entry_id}")
 async def delete_known_host(entry_id: UUID, db: asyncpg.Pool = Depends(get_db),
-                            user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                            user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("DELETE FROM client_push_known_hosts WHERE id = $1 RETURNING kind, fingerprint, key_base64",
                                   entry_id)
@@ -705,7 +728,7 @@ async def delete_known_host(entry_id: UUID, db: asyncpg.Pool = Depends(get_db),
 
 @router.post("/client-push/jobs/approve-known")
 async def approve_known(db: asyncpg.Pool = Depends(get_db),
-                        user: CurrentUser = Depends(require_user_permission("nodes:push"))):
+                        user: CurrentUser = Depends(require_user_permission("discovery:push"))):
     """Every job waiting for a host key approval, against the imported known_hosts: a matching key is approved and
     the job queued, a key that contradicts an entry stops its job, a host under a trusted CA is queued so the worker
     checks its certificate; the rest keep waiting. Each decision is audited."""
@@ -1025,7 +1048,7 @@ def connection_error_message(kind: str, error: Exception, target: str,
 @router.post("/discovery/credentials/{credential_id}/test")
 async def test_credential(credential_id: UUID, body: CredentialTest,
                           db: asyncpg.Pool = Depends(get_db),
-                          user: CurrentUser = Depends(require_user_permission("settings:write"))):
+                          user: CurrentUser = Depends(require_user_permission("discovery:manage"))):
     async with db.acquire() as conn:
         credential = await conn.fetchrow("""SELECT kind, username, secret, scope, auth, key_from, key_passphrase,
                                                    trust_first_use

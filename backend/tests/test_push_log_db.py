@@ -16,6 +16,8 @@ import asyncpg
 import agentless_discovery
 import alert_notify
 import client_push
+import discovery_classify
+import discovery_misses
 import node_removal
 import push_host_keys
 import push_keys
@@ -62,7 +64,9 @@ class Timeline(unittest.IsolatedAsyncioTestCase):
         async with self.pool.acquire() as conn:
             await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
             await node_removal.ensure_schema(conn)
-        for module in (agentless_discovery, client_push, push_keys, push_trust, push_host_keys, push_waiting, push_log):
+        # discovery_classify and discovery_misses: the columns an install checks (kind, misses)
+        for module in (agentless_discovery, discovery_classify, discovery_misses, client_push, push_keys, push_trust, push_host_keys,
+                       push_waiting, push_log):
             await module.ensure_schema(self.pool)
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
 

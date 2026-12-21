@@ -78,7 +78,7 @@ const navGroups: NavGroup[] = [
       { href: "/groups", labelKey: "nav.groups", icon: FolderTree, permission: "groups:read" },
       { href: "/hardware", labelKey: "nav.hardware", icon: HardDrive, permission: "nodes:read" },
       { href: "/clusters", labelKey: "nav.clusters", icon: Network, permission: "inventory:read" },
-      { href: "/discovered", labelKey: "nav.discovered", icon: Radar, permission: "nodes:read" },
+      { href: "/discovered", labelKey: "nav.discovered", icon: Radar, permission: "discovery:read" },
     ],
   },
   {

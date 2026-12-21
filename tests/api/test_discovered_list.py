@@ -84,6 +84,11 @@ def test_filters_and_paging(seen):
     assert first["total"] == 3 and len(first["rows"]) == 1
     second = listing(search=seen["net"] + ".", limit=1, offset=1)
     assert second["rows"][0]["key"] != first["rows"][0]["key"]
+    # a whole address is searched in its compressed form, also among a row's other addresses; every row lists its addresses
+    whole = listing(search=f" {seen['net']}.12 ")
+    assert [row["mac"] for row in whole["rows"]] == [compact(seen["neighbor"])]
+    assert whole["rows"][0]["addresses"] == [f"{seen['net']}.12"]
+    assert listing(search="2001:DB8:0:0:0:0:0:FFFE")["total"] == 0  # IPv6: valid, compressed, no MAC search
     r = requests.get(f"{API}/discovered", headers=HEADERS, timeout=10, params={"source": "bogus"})
     assert r.status_code == 400
 
@@ -142,3 +147,36 @@ def test_a_rows_install_state_is_inline(seen):
     finally:
         requests.put(f"{API}/client-push/settings", headers=HEADERS, timeout=10, json={"enabled": before})
         requests.delete(f"{API}/discovery/credentials/{account}", headers=HEADERS, timeout=10)
+
+
+def test_the_csv_export_has_every_matching_row_and_is_audited(seen):
+    """The list's filters, every row (not a page), formula-safe cells, an audit entry; discovery:read only"""
+    formula_mac = random_mac().upper()
+    r = requests.post(f"{API}/discovered-systems/register", timeout=10,
+                      json={"mac_address": formula_mac, "ip_address": f"{seen['net']}.14", "hostname": "=cmd|' /C calc'!A0"})
+    assert r.status_code == 200, r.text
+    try:
+        r = requests.get(f"{API}/discovered/export", headers=HEADERS, timeout=60, params={"search": seen["net"] + "."})
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"].startswith("text/csv")
+        assert r.headers["content-disposition"].startswith("attachment; filename=discovered-")
+        text = r.content.decode("utf-8-sig")
+        lines = [line for line in text.split("\r\n") if line]
+        header = lines[0].split(",")
+        assert header[:4] == ["key", "origin", "sources", "kind"] and "mac" in header and "push_status" in header
+        assert header[-1] == "addresses"  # every address of the row, IPv6 compressed
+        listed = listing(search=seen["net"] + ".")
+        assert len(lines) - 1 == listed["total"] == 4
+        assert any(",'=cmd|' /C calc'!A0," in line for line in lines[1:])  # text, not a formula
+        assert not any(",=cmd" in line for line in lines[1:])
+        assert compact(seen["neighbor"]) in text
+
+        only_pxe = requests.get(f"{API}/discovered/export", headers=HEADERS, timeout=60, params={"search": seen["net"] + ".", "source": "pxe"})
+        assert len([line for line in only_pxe.content.decode("utf-8-sig").split("\r\n") if line]) - 1 == \
+            listing(search=seen["net"] + ".", source="pxe")["total"]
+
+        audit = requests.get(f"{API}/audit", headers=HEADERS, timeout=10, params={"action": "discovered.export", "limit": 5})
+        assert audit.status_code == 200, audit.text
+        assert "discovered.export" in audit.text and seen["net"] in audit.text
+    finally:
+        requests.delete(f"{API}/discovered-systems/{formula_mac}", headers=HEADERS, timeout=10)

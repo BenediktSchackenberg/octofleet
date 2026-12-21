@@ -1,7 +1,7 @@
 """An installation account with an imported automation key against PostgreSQL: the key and its passphrase are stored
 encrypted and never returned or audited; "Remove access after install" is off and cannot be switched on; a new
 generated key cannot replace it, a replacement key can (audited with both fingerprints); deleting it needs
-nodes:push. TEST_DATABASE_URL must permit CREATE DATABASE."""
+discovery:push. TEST_DATABASE_URL must permit CREATE DATABASE."""
 import json
 import os
 import unittest
@@ -42,7 +42,7 @@ class ImportedKey(unittest.IsolatedAsyncioTestCase):
         await push_keys.ensure_schema(self.pool)
         await push_keys.ensure_schema(self.pool)  # twice: a restart keeps the constraint
         self.user = CurrentUser(id=None, username="admin", permissions=["*"], is_superuser=True)
-        self.settings_only = CurrentUser(id=None, username="settings", permissions=["settings:write", "settings:read"])
+        self.manage_only = CurrentUser(id=None, username="settings", permissions=["discovery:manage", "discovery:read"])
 
     async def asyncTearDown(self):
         await self.pool.close()
@@ -89,7 +89,7 @@ class ImportedKey(unittest.IsolatedAsyncioTestCase):
                 self.pool, self.user)
         self.assertIn("at least 3072 bits", on.exception.detail)
         with self.assertRaises(HTTPException) as on:
-            await agentless_discovery.delete_credential(account, self.pool, self.settings_only)
+            await agentless_discovery.delete_credential(account, self.pool, self.manage_only)
         self.assertEqual(on.exception.status_code, 403)
         await agentless_discovery.delete_credential(account, self.pool, self.user)
         async with self.pool.acquire() as conn:

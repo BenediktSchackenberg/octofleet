@@ -5,7 +5,8 @@
 **Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
 count and static target group. The raw token appears only in the creation response; the database
 stores its SHA-256 digest. Revoking it stops new registrations. The Add Device dialog can create
-a one-use token valid for one hour. The token replaces the fleet API key in the Windows and Linux
+a one-use token valid for one hour; **Install agent** on a Windows row of Fleet → Discovered one valid for 24
+hours, named *Install on <device>*. The token replaces the fleet API key in the Windows and Linux
 installation commands. Agents register with `X-Enrollment-Token`, receive a one-time registration
 secret, fetch their configuration and then discard both secrets. Their agent key is protected by
 DPAPI on Windows or a root-only config file on Linux. An optional target group is assigned after

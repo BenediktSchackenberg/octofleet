@@ -1818,7 +1818,8 @@
       "version": "Version",
       "all": "Show all {count}",
       "hint": "Updates of products with their own setup (SQL Server, Exchange, Visual Studio). Windows and DISM do not list them; their entry in the installed programs does: installed while it is there."
-    }
+    },
+    "clusterAddresses": "Also holds the failover cluster address"
   },
   "navGroups": {
     "fleet": "Fleet",
@@ -3224,6 +3225,22 @@
       "windows_event_log": {
         "title": "Windows Event Log",
         "description": "Errors, warnings and selected events of the Windows nodes' System, Application and Security logs - Events page"
+      },
+      "discovered_devices": {
+        "title": "Discovered devices",
+        "description": "Devices found without an agent (AD, neighbor tables, probes) that were not seen again for this time: MAC, IP, names, evidence - Fleet → Discovered"
+      },
+      "pxe_systems": {
+        "title": "PXE systems",
+        "description": "Network boots that were not seen again for this time (not while provisioning) - Fleet → Discovered"
+      },
+      "agent_installations": {
+        "title": "Agent installations",
+        "description": "Finished client push jobs (succeeded, failed, stopped by a host key or cancelled) with their steps - Jobs"
+      },
+      "discovery_probe_runs": {
+        "title": "Subnet probe runs",
+        "description": "Finished, failed, cancelled or stopped subnet probes with their counts - Settings → Discovery"
       }
     }
   },
@@ -4173,6 +4190,8 @@
       "vulnerability_unknown_program": "New program without a vulnerability check",
       "remediation_fix_source_behind": "Auto-Fix: fix source behind",
       "discovery_certificate_expiring": "AD discovery: trusted certificate expires within 30 days",
+      "discovery_method_failing": "Discovery: a method failed 3 times in a row",
+      "discovery_new_device": "Discovery: a new device without an agent was seen (off until you add a rule)",
       "client_push_host_key_waiting": "Client push: an installation waits for a host key approval (and once a day while it waits)",
       "client_push_host_key_expired": "Client push: an installation expired - host key never approved",
       "agent_lost": "Agent lost (device on the network, agent silent)"
@@ -6824,7 +6843,8 @@
     "users": "Users",
     "roles": "Roles",
     "apiKeys": "API keys",
-    "audit": "Audit"
+    "audit": "Audit",
+    "discovery": "Discovery"
   },
   "driverSetting": {
     "label": "Driver updates",
@@ -7030,6 +7050,20 @@
       "read": {
         "label": "Read",
         "description": "See the audit log"
+      }
+    },
+    "discovery": {
+      "read": {
+        "label": "Read",
+        "description": "See the Discovered list (and export it) and Settings → Discovery"
+      },
+      "manage": {
+        "label": "Manage",
+        "description": "Change discovery: methods, accounts, sources, probes, rules, ignoring devices"
+      },
+      "push": {
+        "label": "Install agent",
+        "description": "Install the agent on discovered devices (client push)"
       }
     }
   },
@@ -7550,6 +7584,46 @@
     "openSetting": "Open the setting"
   },
   "discovery": {
+    "schedule": {
+      "everyHours": "every {n} hours",
+      "everyHoursOne": "every hour",
+      "everyMinutes": "every {n} minutes",
+      "withinHours": "each agent within {n} hours, on its own clock",
+      "withinHoursOne": "each agent within an hour, on its own clock",
+      "withinMinutes": "each agent within {n} minutes, on its own clock",
+      "reportSavedHours": "Agents report every {n} hours from their next policy check",
+      "reportSavedHoursOne": "Agents report every hour from their next policy check",
+      "reportSavedMinutes": "Agents report every {n} minutes from their next policy check",
+      "noWindow": "No probe window: a recurring probe is queued at midnight UTC - {time} {timezone}.",
+      "title": "Discovery schedule",
+      "help": "When each method runs, in one place - like the discovery schedules per method of ConfigMgr and the scan schedules per target of Lansweeper. The AD scan interval is set per source on the Active Directory page.",
+      "method": "Method",
+      "when": "Schedule",
+      "nextRun": "Next run",
+      "adSource": "AD source {name}",
+      "off": "Off",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "weeklyOn": "Weekly on {day}",
+      "runningNow": "running now",
+      "dueNow": "due now - at the next check",
+      "neighbors": "Neighbor reports",
+      "reportInterval": "How often agents report their neighbor table",
+      "neighborsNone": "no group reports - choose groups on its page",
+      "probe": "Probe {cidr}",
+      "everyFor": "Recurring probe of {cidr}",
+      "dayFor": "Weekday of {cidr}",
+      "probingOff": "Active probing is off - nothing is queued",
+      "noDay": "never - that weekday has no probe window",
+      "skipped": "Skipped {time}: the range was still being probed",
+      "lastRun": "Last run: {status}",
+      "windowOpens": "A recurring probe is queued when the probe window opens: {start} {timezone}, {days}.",
+      "subnet": "Subnet (CIDR)",
+      "everyNew": "How often to probe the new subnet",
+      "dayNew": "Weekday of the new subnet",
+      "addProbe": "Add recurring probe",
+      "probeSaved": "Recurring probe of {cidr} saved"
+    },
     "manual": "Manual",
     "manualTarget": "Install on (host)",
     "refresh": "Refresh",
@@ -7566,7 +7640,6 @@
     "settingsDescription": "Find machines without an agent: Active Directory, neighbor tables of agents and optional subnet probes; optionally install the agent over SSH.",
     "intro": "Passive neighbor discovery and the subnet probe need nothing but a switch. Active Directory needs a read account and LDAPS on the domain controllers; client push needs an SSH account on the targets.",
     "adTitle": "Active Directory",
-    "adExperimental": "Experimental: not yet tested against a real domain. The domain controllers need an LDAPS certificate - from a public CA, from a CA added under Trusted certificates, or self-signed and pinned there. See docs/discovery/active-directory.md.",
     "adAccounts": "Read accounts",
     "adAccountsNote": "An ordinary domain user named by its UPN (user@domain), no admin rights. The password is encrypted with OCTOFLEET_DISCOVERY_KEY and never shown again.",
     "noAdAccounts": "No read accounts yet. Add one with Add read account, then a source.",
@@ -7604,7 +7677,7 @@
     "testFailed": "Connection failed",
     "adSources": "Sources",
     "adSourcesNote": "The first scan reads everything, later scans only what changed (uSNChanged); a full scan runs daily.",
-    "adNote": "Reads computer objects over LDAPS (port 636, certificate checked): first a read account, then one source per domain or set of OUs.",
+    "adNote": "Reads computer objects over LDAPS (port 636, certificate checked): first a read account, then one source per domain or set of OUs. The domain controllers need an LDAPS certificate - from a public CA, from a CA added under Trusted certificates, or self-signed and pinned there.",
     "dcHost": "Pin one domain controller",
     "domain": "AD domain",
     "domainHelp": "The domain controllers are found in DNS (_ldap._tcp.dc._msdcs.<domain>); one that is down is skipped.",
@@ -7613,6 +7686,7 @@
     "answeredBy": "answered by {dc}",
     "skippedDc": "skipped: {dc}",
     "noCaDocs": "How to: a self-signed DC certificate (docs)",
+    "ldapsDocs": "How to: an LDAPS certificate on the DC (docs)",
     "editSource": "Edit source {name}",
     "saveSource": "Save source",
     "editSourceNote": "Preview checks the changed source before you save. A new domain, pinned DC, base DN, scope or filter makes the next scan a full one.",
@@ -7640,9 +7714,9 @@
     "passive": "Passive neighbor discovery",
     "passiveNote": "Only agents in enabled groups read and report their neighbor table.",
     "active": "Active subnet probe",
-    "activeNote": "Off by default. Only private IPv4 subnets up to /24; at most ten targets per second.",
+    "activeNote": "Off by default. Each range is probed only when you queue it: private IPv4 subnets up to /16, at the rate and in the window below, never the exclude list. One probe of a range at a time; a restart resumes a run where it stopped.",
     "clientPush": "Client push",
-    "pushNote": "Off by default. Requires nodes:push; SSH host keys need explicit approval. Retries hourly for seven days.",
+    "pushNote": "Off by default. Requires discovery:push; SSH host keys need explicit approval. Retries hourly for seven days.",
     "sshAccounts": "Installation accounts (SSH)",
     "sshAccountsNote": "A Linux account on the targets that logs in with its own key and may run the installer as root. The private key is created and kept encrypted on the server and is never shown.",
     "noSshAccounts": "No SSH accounts yet. Add one with Add SSH account to install agents on Linux machines.",
@@ -7692,7 +7766,7 @@
     "noGroups": "No groups yet. Create a group under Groups to let its agents report neighbors.",
     "probeEnabled": "Allow subnet probes",
     "subnet": "Subnet",
-    "subnetHelp": "Private IPv4, /24 or smaller.",
+    "subnetHelp": "Private IPv4, /16 or smaller.",
     "probeNow": "Probe subnet",
     "noProbes": "No probes yet.",
     "found": "Found",
@@ -7745,6 +7819,112 @@
       "sudoersPerUser": "The sudoers line goes to /etc/sudoers.d/{user} - one file per user name, not per account: every installation account with the user {user} uses it, and removing it stops the installs of all of them.",
       "sudoersShared": "Also uses it: {names}."
     },
+    "probe": {
+      "title": "Limits and schedule",
+      "note": "To a firewall or an intrusion detection system a probe is a scan from the Octofleet server's address (TCP 22 and 5986, and with fingerprinting the ports below). Tell your network and security teams before you probe, and keep what must not be touched in the exclude list.",
+      "rate": "New targets per second",
+      "rateHelp": "A /16 takes at least {minutes} min at this rate.",
+      "concurrency": "Connections at once",
+      "concurrencyHelp": "Open connection attempts at the same time.",
+      "maxRun": "Max run time (minutes)",
+      "maxRunHelp": "A run that takes longer stops and says where; Resume continues from there.",
+      "exclude": "Exclude list",
+      "excludeHelp": "Addresses or subnets that are never probed, one per line (e.g. medical, OT or fragile devices).",
+      "useWindow": "Probe only in a time window",
+      "from": "From",
+      "to": "To",
+      "timezone": "Time zone",
+      "days": "Days",
+      "inWindow": "Inside the probe window now: queued probes run.",
+      "outsideWindow": "Outside the probe window now: queued probes wait, a running one pauses after its current step.",
+      "save": "Save limits and schedule",
+      "progress": "{done} of {of} addresses",
+      "cancel": "Cancel",
+      "resume": "Resume",
+      "state": {
+        "queued": "Queued",
+        "running": "Running",
+        "paused": "Paused (outside the window)",
+        "completed": "Completed",
+        "failed": "Failed",
+        "timed_out": "Stopped (max run time)",
+        "cancelled": "Cancelled"
+      },
+      "day1": "Mon",
+      "day2": "Tue",
+      "day3": "Wed",
+      "day4": "Thu",
+      "day5": "Fri",
+      "day6": "Sat",
+      "day7": "Sun"
+    },
+    "skipInterfaces": "Interfaces to skip",
+    "skipInterfacesNote": "Neighbors seen on container and virtual bridges are not devices of your network. Agents leave these interfaces out of their report, and the server checks again for agents that do not. Broadcast, multicast and unresolved entries are always filtered; Status counts each reason.",
+    "skipInterfacesField": "Patterns, one per line",
+    "skipInterfacesHelp": "* any characters, ? one; case-sensitive like interface names - e.g. br-* or vEthernet (WSL*)",
+    "saveSkipInterfaces": "Save patterns",
+    "defaultSkipInterfaces": "Use the defaults",
+    "skipInterfacesSaved": "Saved - agents use the patterns from their next report.",
+    "misses": {
+      "title": "Devices no longer found",
+      "note": "A device that a method no longer finds stays in the list - an offline laptop or a switched-off device must not disappear. A probe run that asked its address without an answer counts one miss; a neighbor row is missed for each period in which the agent that reported it keeps reporting without it. AD rows follow the directory and are never missed. A device seen again starts from 0. After the misses below it is \"not seen recently\": out of Needs action and not offered for install. Retention (Settings -> Retention) still deletes rows not seen for its period.",
+      "current": "Not seen recently after {misses} missed probes or {days} days without a neighbor report.",
+      "removeOn": "Removed after {n} misses.",
+      "removeOnOne": "Removed after {n} miss.",
+      "removeOff": "Never removed for misses.",
+      "missesField": "Missed probes before \"not seen recently\"",
+      "missesHelp": "1 to 100, default 3",
+      "daysField": "Days per missed neighbor period",
+      "daysHelp": "1 to 365, default 7",
+      "removeField": "Remove probe and neighbor rows after a number of misses (off by default; never AD rows; each removal is audited)",
+      "removeAfterField": "Remove after misses",
+      "removeAfterHelp": "At least the misses above, at most 1000",
+      "save": "Save",
+      "saved": "Saved.",
+      "infoButton": "When a device counts as not seen recently",
+      "change": "Change in Settings -> Discovery",
+      "noteShort": "A device a method no longer finds stays listed; after the misses below it is marked \"not seen recently\"."
+    },
+    "rulesTitle": "Rules and exceptions",
+    "rulesSummary": "{admin} admin rules, {shipped} shipped, {off} switched off",
+    "ignoreSummary": "{rules} rules hide {hidden} devices; {byHand} ignored one by one",
+    "eolSummary": "{n} dates set by an admin",
+    "eolSummaryOne": "{n} date set by an admin",
+    "more": "More",
+    "details": "details",
+    "scanWarning": "To a firewall or an intrusion detection system a probe is a port scan from the Octofleet server's address (TCP 22 and 5986, and with fingerprinting the ports listed there). Tell your network and security teams before you probe, and keep fragile devices (medical, OT, old printers) in the exclude list.",
+    "adHelp": "Computer accounts from one or more domains, read over LDAPS with a read-only account.",
+    "probeHelp": "Probes private subnets you queue, at your rate and in your window; fingerprinting and SNMP are optional.",
+    "pushHelp": "Installs the Linux agent over SSH on machines you pick in Fleet -> Discovered.",
+    "referenceHelp": "MAC vendors and operating system end-of-life dates: downloaded when allowed, else the bundled snapshot.",
+    "probeRuns": "Probes",
+    "neighborGroups": "Groups that report neighbors",
+    "docsLink": "Documentation: Active Directory",
+    "overview": {
+      "on": "On",
+      "off": "Off",
+      "lastRun": "Last run",
+      "never": "never",
+      "configure": "Configure",
+      "adOn": "{n} of {total} sources scan on schedule",
+      "adOnOne": "{n} of {total} source scans on schedule",
+      "neighborsOn": "Agents in {n} groups report",
+      "neighborsOnOne": "Agents in {n} group report",
+      "probeFingerprintOn": "Fingerprinting on",
+      "probeFingerprintOff": "Fingerprinting off",
+      "pushAccounts": "{n} SSH installation accounts",
+      "pushAccountsOne": "{n} SSH installation account",
+      "synced": "synced",
+      "snapshot": "bundled snapshot",
+      "syncFailed": "The last sync failed - the data in use is older",
+      "ignoreShort": "{rules} rules, {byHand} by hand",
+      "ignoreShortOne": "{rules} rule, {byHand} by hand",
+      "failedOne": "{method}: last run failed",
+      "failedMany": "{n} methods failed on their last run",
+      "statusHelp": "Every method's last run, result and last error in one table.",
+      "showStatus": "Show all methods",
+      "pushWhat": "Linux over SSH; Windows agents: enrollment token"
+    },
     "installMissingBoth": "Pick an installation account and a host",
     "installMissingAccount": "Pick an installation account",
     "installMissingHost": "Enter a host",
@@ -7762,7 +7942,8 @@
       "firstUse": "Trust the first host key a target in this account's scope presents (trust on first use)",
       "firstUseRisk": "Risk: whoever impersonates a host at the first connection gets a root push. Off unless the network path to new hosts is trusted; known_hosts, a host CA or DNSSEC-validated SSHFP are safer.",
       "firstUseConfirm": "Trust on first use: the first key each new target presents is approved without a check. Whoever impersonates a host at that moment gets the agent installed as root. Turn it on?",
-      "waiting": "{n} installations wait for a host key approval"
+      "waiting": "{n} installations wait for a host key approval",
+      "waitingOne": "{n} installation waits for a host key approval"
     },
     "knownHosts": {
       "title": "Known hosts and host CAs",
@@ -7953,7 +8134,7 @@
     },
     "presence": {
       "title": "Agents removed or lost",
-      "note": "An agent that is uninstalled on the device tells the server (Windows MSI, the Linux uninstall script): the node is marked \"Agent removed on the device\", not deleted, and the device shows in Discovered again. A node that has not reported for this many days while discovery still sees its device (AD logon, neighbor or probe by its MAC or address and name) is \"Agent lost\". Nothing is deleted. A device that is away - on vacation, switched off, out of the office - is not lost: discovery does not see it either. Only a device still seen on the network while its agent stays silent is.",
+      "note": "An agent that is uninstalled on the device tells the server (Windows MSI, the Linux uninstall script): the node is marked \"Agent removed on the device\", not deleted, and the device shows in Discovered again. A node that has not reported for longer than its limit while discovery still sees its device answer (AD logon, a neighbor entry in state Reachable, or a probe by its address and name - at least 30 minutes after the agent's last contact) is \"Agent lost\". Nothing is deleted. A device that is away - on vacation, switched off, out of the office - is not lost: discovery does not see it answer either.",
       "after": "Agent lost after",
       "days": "Days",
       "daysUnit": "days without contact",
@@ -7974,8 +8155,28 @@
       "seen": "Device seen",
       "reinstall": "Reinstall",
       "reinstallWith": "Reinstall with {account}",
-      "reinstallConfirm": "Install the agent again on {host} with the account {account}?"
+      "reinstallConfirm": "Install the agent again on {host} with the account {account}?",
+      "servers": "Servers",
+      "workstations": "Workstations",
+      "kindNote": "Workstations are what Windows reports as a workstation (Windows 10/11); Windows Server, domain controllers, Linux and unknown count as servers. Workstations get the longer limit for leave; for Linux desktops or devices that are silent on purpose add a group exception.",
+      "groupRules": "Exceptions per group",
+      "groupRulesNote": "A group's limit applies to its nodes and its subgroups' nodes. The nearest group with an exception wins; two at the same distance: the longer limit (Off first). Removing a group removes its exception.",
+      "group": "Group",
+      "appliesTo": "Applies to",
+      "daysValue": "{days} days",
+      "removeRule": "Remove",
+      "chooseGroup": "Choose a group",
+      "addRule": "Add exception",
+      "nodes": "{n} nodes",
+      "nodesOne": "{n} node",
+      "limit": {
+        "server": "(limit {days} days: servers)",
+        "workstation": "(limit {days} days: workstations)",
+        "group": "(limit {days} days: group {group})"
+      },
+      "searchGroup": "Search a group"
     },
+    "pushDocsLink": "Documentation: client push guide",
     "waitingApprovalOne": "{n} installation waits for a host key approval",
     "hasAgent": "{target} already has an agent: {node}",
     "deleteAccount": {
@@ -8002,8 +8203,6 @@
     },
     "os": "Operating system",
     "ou": "OU",
-    "showIgnored": "Show ignored",
-    "showStale": "Show stale AD entries",
     "resetFilters": "Reset filters",
     "noInstallAccount": "No installation account yet: add an SSH account under Settings -> Discovery -> Client push to install agents from this list.",
     "noMatches": "No device matches the filters.",
@@ -8015,7 +8214,6 @@
     "agent": "Agent install",
     "lastSeen": "last {date}",
     "firstSeen": "first {date}",
-    "stale": "Stale",
     "ignored": "Ignored",
     "install": "Install agent",
     "ignore": "Ignore",
@@ -8042,6 +8240,13 @@
         "install_timeout_retry": "Installer timed out - one automatic retry"
       },
       "checkHostKeys": "Check host keys - a retry only works after the entry that refused the key is forgotten or replaced",
+      "checkHostKeysShort": "Check host keys",
+      "approveShort": "Approve host key",
+      "gone": {
+        "removed_on_device": "Agent removed on the device {time}",
+        "uninstalled": "Agent uninstalled {time}",
+        "node_deleted": "Node deleted {time}"
+      },
       "details": "Details",
       "detail": {
         "title": "Installation",
@@ -8067,7 +8272,6 @@
         "step": "Step",
         "duration": "Duration",
         "result": "Result",
-        "detail": "Detail",
         "close": "Close",
         "steps": {
           "queued": "Queued",
@@ -8099,12 +8303,8 @@
         "noOutput": "None yet: the installer has not run in this attempt, or it printed nothing.",
         "diagnostics": "Download diagnostics",
         "diagnosticsHelp": "A JSON file for a support case: facts, timeline, installer output, host key decision, versions and the backend's log lines of this job - no passwords, keys or tokens.",
-        "downloadFailed": "The diagnostics could not be saved"
-      },
-      "gone": {
-        "removed_on_device": "Agent removed on the device {time}",
-        "uninstalled": "Agent uninstalled {time}",
-        "node_deleted": "Node deleted {time}"
+        "downloadFailed": "The diagnostics could not be saved",
+        "detail": "Detail"
       },
       "cancelled": "Cancelled",
       "cancel": {
@@ -8128,8 +8328,9 @@
       "result": "Result",
       "lastError": "Last error",
       "failed": "last run failed",
-      "failedLine": "{method} failed: {error}",
       "seeSettings": "see Settings -> Discovery",
+      "dcSkippedLine": "{n} domain controllers skipped - {reason};",
+      "dcSkippedLineOne": "{n} domain controller skipped - {reason};",
       "ad": "AD source {name}",
       "neighbor": "Passive neighbor discovery",
       "probe": "Active subnet probe",
@@ -8139,7 +8340,26 @@
       "os_eol_sync": "OS end-of-life data",
       "oui_sync": "MAC vendor data (IEEE)",
       "fingerprint": "Fingerprinting",
-      "snmp": "SNMP (fingerprinting)"
+      "snmp": "SNMP (fingerprinting)",
+      "discovery_key": "Discovery key",
+      "took": "took {duration}",
+      "seconds": "{n} s",
+      "minutes": "{n} min",
+      "hours": "{n} h",
+      "failedInRow": "last run failed ({n} in a row)",
+      "ad_dns": "AD names in DNS (A/AAAA)",
+      "neighbor_ptr": "Reverse DNS of neighbors",
+      "addc": "Domain controller {dc} (AD source {name})",
+      "dcReason": {
+        "noCertificate": "no LDAPS certificate",
+        "expired": "certificate expired",
+        "nameMismatch": "certificate for another name",
+        "untrusted": "certificate not trusted",
+        "dns": "not found in DNS",
+        "unreachable": "not reachable",
+        "other": "connection failed"
+      },
+      "failedShort": "{method}: last run failed -"
     },
     "result": {
       "adFull": "{computers} computers (full scan) from {dc}",
@@ -8152,7 +8372,16 @@
       "ssh": "SSH: {banner} of {total} sent a banner, {timeout} open without a banner (timeout), {reset} closed or reset the connection",
       "eol": "{releases} releases of {products} products",
       "fingerprint": "{hosts} addresses with open ports ({ports})",
-      "snmp": "{ok} of {total} answered"
+      "snmp": "{ok} of {total} answered",
+      "discoveryKey": "{secrets} secrets: {current} on the current key, {reencrypted} re-encrypted, {undecryptable} cannot be decrypted",
+      "filtered": "{n} filtered: {reasons}",
+      "cleaned": "{n} stored before the filter removed: {reasons}",
+      "adDns": "{ok} of {total} names resolved, {nxdomain} without a record, {failed} lookups failed",
+      "adDnsOne": "{ok} of {total} name resolved, {nxdomain} without a record, {failed} lookups failed",
+      "adDnsConflicts": "{n} computer accounts whose DNS name points to another computer's address",
+      "adChanges": "{new} new, {removed} removed",
+      "adSkipped": "skipped: {dcs}",
+      "addcAnswered": "answered the last scan"
     },
     "ptrReason": {
       "timeout": "timeout",
@@ -8186,13 +8415,15 @@
         "title": "MAC vendors (IEEE OUI)",
         "origin": "the IEEE registry",
         "env": "OUI_SYNC=off",
-        "note": "Which organisation a MAC address belongs to (its first 24, 28 or 36 bits): evidence for the device kind. Downloads the IEEE's public listing once a week (about 4 MB); no data of this installation is sent."
+        "note": "Which organisation a MAC address belongs to (its first 24, 28 or 36 bits): evidence for the device kind. Downloads the IEEE's public listing once a week (about 4 MB); no data of this installation is sent.",
+        "short": "MAC vendors"
       },
       "eol": {
         "title": "Operating system end of life (endoflife.date)",
         "origin": "endoflife.date",
         "env": "OS_EOL_SYNC=off",
-        "note": "When each release of Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server and macOS leaves standard and extended support: the Discovered list marks devices on an unsupported release. Asks the endoflife.date API (MIT-licensed) once a week, one request per product; only product names are sent."
+        "note": "When each release of Ubuntu, Debian, RHEL, Rocky Linux, AlmaLinux, CentOS, SLES, FreeBSD, Windows, Windows Server and macOS leaves standard and extended support: the Discovered list marks devices on an unsupported release. Asks the endoflife.date API (MIT-licensed) once a week, one request per product; only product names are sent.",
+        "short": "OS end of life"
       }
     },
     "kind": "Kind",
@@ -8211,6 +8442,7 @@
       "hypervisor": "Hypervisor",
       "vm": "Virtual machine",
       "computer": "Computer (PC or notebook)",
+      "cluster": "Cluster name (CNO/VCO)",
       "unknown": "Unknown"
     },
     "confidence": {
@@ -8224,6 +8456,8 @@
       "oui_vendor": "MAC vendor",
       "mac_prefix": "MAC prefix",
       "ad_os": "AD operating system",
+      "ad_spn": "AD service principal class",
+      "ad_description": "AD description (cluster)",
       "service": "Answering service",
       "pxe_vendor": "PXE manufacturer",
       "pxe_model": "PXE model",
@@ -8261,12 +8495,30 @@
       "off": "off",
       "switchOff": "Switch off",
       "switchOn": "Switch on",
-      "confirmDelete": "Delete the rule {name}? The devices it classified are classified again."
+      "confirmDelete": "Delete the rule {name}? The devices it classified are classified again.",
+      "view": "View",
+      "edit": "Edit",
+      "save": "Save",
+      "close": "Close",
+      "forDevice": "For {name}",
+      "deviceKind": "Now: {kind}",
+      "reach": "Would classify {n} devices now ({m} change kind)",
+      "reachOne": "Would classify {n} device now ({m} change kind)",
+      "reachUnknown": "How many devices it would classify cannot be counted for this pattern.",
+      "groupCount": "{n} rules, {admin} admin, {off} off",
+      "groupCountOne": "{n} rule, {admin} admin, {off} off",
+      "search": "Search name or pattern",
+      "anyOrigin": "Admin and shipped",
+      "state": "State",
+      "anyState": "On and off",
+      "on": "on",
+      "shown": "{n} of {total} rules",
+      "shownOne": "{n} of {total} rule"
     },
     "ignoredByRule": "ignored by rule {name}",
     "ignoreRules": {
       "title": "Ignore rules",
-      "note": "Devices that match every condition of a rule count as ignored in Fleet → Discovered: hidden unless \"Show ignored\", where they name the rule. Use them for networks and devices nobody should install on or be asked about: a lab subnet, guest Wi-Fi, printers, or medical and OT equipment.",
+      "note": "Devices that match every condition of a rule count as ignored in Fleet → Discovered: they are only in the Ignored view, where they name the rule. Use them for networks and devices nobody should install on or be asked about: a lab subnet, guest Wi-Fi, printers, or medical and OT equipment.",
       "add": "Add ignore rule",
       "name": "Name",
       "namePlaceholder": "Lab network",
@@ -8283,7 +8535,25 @@
       "named": "named {pattern}",
       "ofKind": "kind {kind}",
       "fromSource": "seen by {source}",
-      "confirmDelete": "Delete the ignore rule {name}? The devices it hid appear again."
+      "confirmDelete": "Delete the ignore rule {name}? The devices it hid appear again.",
+      "edit": "Edit ignore rule",
+      "rulesTitle": "Rules",
+      "fromDevice": "Started from {name}: its subnet, kind and method. Narrow or widen it before you save.",
+      "cidrHelp": "IPv4 or IPv6 subnet; empty: any address",
+      "needCondition": "Set at least one condition: subnet, name pattern, kind or method.",
+      "wouldHide": "Would hide {n} devices that are shown now:",
+      "wouldHideOne": "Would hide {n} device that is shown now:",
+      "hidesColumn": "Hides now",
+      "hides": "{n} devices",
+      "hidesOne": "{n} device",
+      "search": "Search name or condition",
+      "byHandTitle": "Ignored one by one",
+      "byHandNote": "Rows someone ignored on Fleet -> Discovered, with who and when. \"Show again\" puts a row back in the list.",
+      "byHandNone": "No row is ignored one by one.",
+      "ignoredByColumn": "Ignored",
+      "ignoredBy": "by {by} on {date}",
+      "ignoredBefore": "before this release (no record of who)",
+      "showAgain": "Show again"
     },
     "eol": {
       "supportedUntil": "{os} - supported until {date}",
@@ -8303,12 +8573,13 @@
       "note": "Note",
       "notePlaceholder": "Extended support contract",
       "save": "Save date",
-      "noOverrides": "No admin dates."
+      "noOverrides": "No admin dates.",
+      "search": "Search product, release or note",
+      "anyProduct": "Every product"
     },
     "fingerprint": {
       "title": "Fingerprinting (opt-in)",
       "note": "Asks every address of a probed subnet on the ports below and reads what answers, without a login: the TLS certificate on 443, one GET of / and of /redfish/v1, the IPMI presence ping on 623/udp, and with an SNMP account sysDescr, sysObjectID and sysName. Every address with an open port is a hit; the answers are evidence for the classification rules. Never a default password, nothing is written.",
-      "ids": "To an intrusion detection system this is a port scan from the Octofleet server. Tell your security team the server's address and the ports below before you switch it on, and keep fragile devices (medical, OT, old printers) out with ignore rules and by probing only the subnets you mean.",
       "enabled": "Fingerprint probed subnets",
       "portList": "Ports",
       "addPort": "Add port",
@@ -8349,9 +8620,155 @@
         "redfish": "Redfish",
         "ipmi": "IPMI ping",
         "snmp": "SNMP"
-      }
+      },
+      "noteShort": "Reads what answers on the ports below, without a login; the answers are evidence for the classification rules."
+    },
+    "export": "Export CSV",
+    "exporting": "Exporting...",
+    "exportFailed": "Export failed: {error}",
+    "filterReason": {
+      "broadcast": "broadcast",
+      "network": "network address",
+      "multicast": "multicast",
+      "broadcast_mac": "broadcast MAC",
+      "zero_mac": "no MAC (00:00:00:00:00:00)",
+      "incomplete": "unresolved",
+      "interface": "container or virtual bridge",
+      "not_private": "not a private address",
+      "invalid": "invalid"
+    },
+    "alsoKnownAs": "also known as {names} (reverse DNS)",
+    "alsoAt": "also at {ips} (reverse DNS)",
+    "clusterOn": "Cluster address {ip}, currently on",
+    "clusterNoNode": "Cluster address {ip} - no agent reports it now",
+    "conflictOwner": "Its DNS name points to {ip}, the address of",
+    "probablyOldAccountSince": "probably an old computer account (last logon {date})",
+    "probablyOldAccount": "probably an old computer account",
+    "conflictOthers": "{n} other computer accounts point to {ip} too:",
+    "conflictOthersOne": "{n} other computer account points to {ip} too:",
+    "seenBy": "seen by",
+    "ptrNamed": "{name} (reverse DNS)",
+    "sortBy": "Sort",
+    "sortKind": "By kind (install candidates first)",
+    "sortLastSeen": "Last seen first",
+    "disabledInAd": "disabled in AD",
+    "probablyStale": "Probably stale: {reasons}.",
+    "staleReason": {
+      "no_logon": "no logon within the source's stale period",
+      "taken_over": "its DNS name points to another computer's address",
+      "os_eol": "its OS is out of support",
+      "disabled": "disabled in AD"
+    },
+    "reviewInAd": "Review in AD",
+    "reviewInAdText": "Octofleet never changes AD or DNS. Check the computer in Active Directory: if it is gone, disable its computer object and delete it after your waiting period (with its DNS records, if scavenging does not remove them). If its name is meant as an alias of another computer, replace its extra A record with a CNAME - then the address keeps one name. A disabled object you want to keep can be ignored here.",
+    "clusterName": "Failover cluster name (CNO/VCO) - no agent belongs on it; install it on the cluster's nodes:",
+    "clusterPage": "cluster page",
+    "clusterSettings": "Settings -> Failover clusters",
+    "summary": "Discovered devices by view",
+    "view": {
+      "needs_action": "Needs action: {n}",
+      "install": "install candidates: {n}",
+      "unknown": "unknown: {n}",
+      "stale": "Probably stale: {n}",
+      "disabled": "Disabled in AD: {n}",
+      "cluster": "Cluster names: {n}",
+      "ignored": "Ignored: {n}",
+      "all": "All: {n}",
+      "requested": "Install requested: {n}",
+      "unmanaged": "Unmanaged: {n}",
+      "not_seen": "Not seen recently: {n}"
+    },
+    "actions": {
+      "installIntro": "Creates an enrollment token for this one computer (one use, valid 24 hours) and its install command. Run the command in an elevated PowerShell on the computer. The row shows \"install requested\" until the agent checks in.",
+      "createCommand": "Create install command",
+      "oneTime": "Shown only once - valid until {date}, {uses} use.",
+      "windowsCommand": "Windows (elevated PowerShell)",
+      "copy": "Copy",
+      "done": "Done",
+      "tracked": "The row shows \"install requested\" until the agent checks in, at most {days} days; then \"not installed yet\".",
+      "manyComputers": "Many computers: roll out the MSI with Group Policy, ConfigMgr or Intune -",
+      "guides": "deployment guides",
+      "orMsi": "- or take the MSI command from",
+      "addDevice": "Nodes -> Add device -> Windows -> MSI",
+      "requested": "Install requested by {by} on {date} - waiting for the agent.",
+      "notInstalledYet": "Not installed yet (requested by {by} on {date}).",
+      "cancelRequest": "Cancel request",
+      "keptUnmanaged": "Kept as unmanaged device by {by} on {date}.",
+      "manageAgain": "Undo",
+      "kindSetBy": "Kind set to {kind} by {by} on {date}.",
+      "backToRules": "Let the rules decide",
+      "keepUnmanaged": "Keep as unmanaged device",
+      "setKind": "Set kind",
+      "bulk": "Chosen rows",
+      "chosen": "{n} chosen",
+      "clearChoice": "Clear choice",
+      "chooseAll": "Choose every row on this page",
+      "choose": "Choose {name}",
+      "pushNeeds": "SSH push needs an installation account (an SSH login that can run sudo -n, recommended: a dedicated user with one sudoers line), port 22 and curl, jq, bc on the device.",
+      "pushNeedsShort": "No installation account yet",
+      "addAccount": "Add an account",
+      "docs": "What it needs",
+      "keepUnmanagedShort": "Keep unmanaged"
+    },
+    "missedProbe": "Not seen since {date} (missed {n} probes).",
+    "missedProbeOne": "Not seen since {date} (missed {n} probe).",
+    "missedNeighbor": "Not seen since {date} (its neighbors have reported without it for {days} days).",
+    "ignoreSimilar": "Ignore similar",
+    "setByHand": "set by hand",
+    "kindHint": {
+      "bmc": "server management board: iDRAC, iLO, IPMI",
+      "cluster": "the network name of a failover cluster or of one of its roles - no agent belongs on it",
+      "appliance": "a closed device with its own firmware (firewall, NAS, controller)",
+      "hypervisor": "a host that runs virtual machines (ESXi, Hyper-V, Proxmox)",
+      "storage": "a storage system or NAS",
+      "computer": "a PC or notebook - Windows or Linux not known yet",
+      "vm": "a virtual machine (a virtual NIC prefix)"
+    },
+    "confidenceInfo": {
+      "button": "Confidence {level} - what it means and which rules decided",
+      "title": "How sure this kind is",
+      "high": "High: a strong clue - for example an SSH banner, a virtual NIC prefix or the operating system from AD.",
+      "medium": "Medium: a moderate clue - for example the MAC vendor.",
+      "low": "Low: a hint only - for example a DNS name or the vendor of the PC or its network chip.",
+      "decidedBy": "Decided by:",
+      "noRule": "No rule decided it: the kind stays unknown until a rule matches.",
+      "legend": "What the levels mean",
+      "docs": "Docs",
+      "legendSummary": "What do high, medium and low mean?"
     },
     "example": "e.g. {value}",
+    "resultShort": {
+      "neighbor": "{saved} neighbors from {reports} reports",
+      "filtered": "{n} filtered",
+      "ptr": "{named} of {total} named",
+      "adDns": "{ok} of {total} names resolved",
+      "adDnsOne": "{ok} of {total} name resolved",
+      "ssh": "{banner} of {total} sent an SSH banner"
+    },
+    "live": {
+      "devices": "{n} devices",
+      "devicesOne": "{n} device",
+      "agents": "{n} agents",
+      "agentsOne": "{n} agent",
+      "neighbor": "{devices} seen by {agents}",
+      "window": "Last {hours} h: {n} reports",
+      "windowOne": "Last {hours} h: {n} report",
+      "windowSince": "Since {since}: {n} reports",
+      "windowSinceOne": "Since {since}: {n} report",
+      "since": "Entries processed since {date} (every report lists its whole neighbor table again, so these are no device count): {saved} saved from {reports} reports",
+      "pxe": "{devices} registered by network boot",
+      "pxeWindow": "Last {hours} h: {n} registrations, {new} new",
+      "pxeWindowOne": "Last {hours} h: {n} registration, {new} new",
+      "pxeWindowSince": "Since {since}: {n} registrations, {new} new",
+      "pxeWindowSinceOne": "Since {since}: {n} registration, {new} new",
+      "pxeSince": "Registrations since {date}: {registrations}, {new} new"
+    },
+    "addressesMore": "+{n} more",
+    "addressesFewer": "show less",
+    "moreActions": "More actions for {name}",
+    "otherMac": "MAC {mac}",
+    "countShown": "{shown} of {count} devices shown",
+    "loadMore": "Load {n} more",
     "member": "Also seen by {source}: {what}",
     "memberIgnored": "ignored there",
     "history": {
@@ -8389,6 +8806,7 @@
     },
     "osLine": "OS: {family} ({confidence})",
     "listChanged": "The list changed (an agent registered, a node was deleted or a device was found).",
+    "installOther": "Install with another account",
     "installDialog": {
       "titleOne": "Install agent on {host}",
       "titleMany": "Install agent on {n} devices",
@@ -8422,7 +8840,10 @@
         "windows": "Windows: no client push - use the enrollment command.",
         "no_address": "No address to connect to.",
         "wrong_kind": "Not an SSH installation account.",
-        "not_found": "No longer in the list."
+        "not_found": "No longer in the list.",
+        "disabled": "The computer account is disabled in AD: no agent to install.",
+        "cluster": "A failover cluster name: install the agent on the cluster's nodes.",
+        "not_seen": "Not seen recently: check that it still exists first."
       },
       "sentenceManyOne": "Installs the agent on 1 device as {account}.",
       "summaryApprovalOne": "1 waits for a host key approval."

@@ -6,6 +6,8 @@ Evidence (all collected without extra traffic, or by the opt-in fingerprint):
   oui_vendor   the MAC's vendor from the IEEE registry ("Super Micro Computer, Inc.")
   mac_prefix   the MAC's first 6 hex digits ("005056"), also for locally administered MACs (KVM's 525400)
   ad_os        the AD computer object's operatingSystem ("Windows Server 2019 Standard")
+  ad_spn       the service classes of its servicePrincipalName values ("HOST", "MSClusterVirtualServer")
+  ad_description  its description, kept only when it is a failover cluster's own text (agentless_discovery.ad_flags)
   service      what answered the probe ("ssh", "winrm")
   pxe_vendor / pxe_model   what a PXE-booted system reported (manufacturer, model)
   (fingerprint, Part of the opt-in fingerprinting: open_port, http_title, http_server, redfish, tls_subject,
@@ -30,6 +32,7 @@ import asyncio
 import json
 import logging
 import re
+import traceback
 import uuid
 from dataclasses import dataclass, field
 
@@ -37,11 +40,17 @@ import oui
 
 log = logging.getLogger("octofleet.discovery_classify")
 
-KINDS = ("linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "computer", "unknown")
+KINDS = ("linux", "windows", "storage", "appliance", "switch", "printer", "bmc", "hypervisor", "vm", "computer",
+         "cluster", "unknown")
 # the more specific kind wins a tie
-SPECIFIC = ("vm", "bmc", "printer", "switch", "storage", "hypervisor", "windows", "linux", "computer", "appliance", "unknown")
-EVIDENCE = ("ssh_banner", "ptr", "oui_vendor", "mac_prefix", "ad_os", "service", "pxe_vendor", "pxe_model",
-            "open_port", "http_title", "http_server", "redfish", "tls_subject", "tls_issuer", "snmp_descr", "snmp_object_id")
+SPECIFIC = ("cluster", "vm", "bmc", "printer", "switch", "storage", "hypervisor", "windows", "linux", "computer",
+            "appliance", "unknown")
+# a kind that a shipped high-confidence rule decides on its own, whatever else votes: a failover cluster's name object
+# (CNO/VCO) runs no operating system of its own, so "AD: Windows Server" must not outvote it
+DECISIVE = ("cluster",)
+EVIDENCE = ("ssh_banner", "ptr", "oui_vendor", "mac_prefix", "ad_os", "ad_spn", "ad_description", "service",
+            "pxe_vendor", "pxe_model", "open_port", "http_title", "http_server", "redfish", "tls_subject", "tls_issuer",
+            "snmp_descr", "snmp_object_id")
 WEIGHT = {"high": 3, "medium": 2, "low": 1}
 LEVEL = {3: "high", 2: "medium", 1: "low"}
 BATCH = 500
@@ -120,6 +129,10 @@ SHIPPED: list[Rule] = [
     _shipped("ad-windows", "ad_os", r"^Windows (7|8|10|11)", "windows", "high", "AD: Windows client", "Windows", "windows"),
     _shipped("ad-linux", "ad_os", r"Linux|Ubuntu|Red Hat|CentOS|Rocky|AlmaLinux|SUSE|Debian", "linux", "high", "AD: Linux"),
     _shipped("ad-netapp", "ad_os", r"NetApp|Data ONTAP|OnTap", "storage", "high", "AD: NetApp storage"),
+    _shipped("ad-cluster-spn", "ad_spn", r"^MSClusterVirtualServer$", "cluster", "high",
+             "AD: failover cluster name object (CNO/VCO), MSClusterVirtualServer SPN"),
+    _shipped("ad-cluster-description", "ad_description", r"Failover cluster virtual network name", "cluster", "high",
+             "AD: failover cluster virtual network name (VCO), its description"),
     # MAC prefixes of virtual NICs
     *[_shipped(f"mac-vm-{prefix}", "mac_prefix", f"^{prefix}$", "vm", "high", f"{name} virtual NIC") for prefix, name in VM_PREFIXES.items()],
     # MAC vendors
@@ -216,6 +229,12 @@ SHIPPED: list[Rule] = [
 # A device's type (what it is) - the kind, with "linux"/"windows" (an OS, not a type) made a server or a PC
 TYPES = ("vm", "pc", "server", "storage", "switch", "printer", "bmc", "hypervisor", "appliance", "cluster", "unknown")
 OS_FAMILIES = ("windows", "linux", "other", "unknown")
+
+
+# a kind set by hand that is a type of its own decides the type too (a kind "linux" or "windows" set by hand keeps the
+# type the evidence gives: server or PC)
+OVERRIDE_TYPE = ("(CASE WHEN {kind} = 'computer' THEN 'pc' WHEN {kind} IN ("
+                 + ", ".join(f"'{t}'" for t in TYPES if t != "unknown") + ") THEN {kind} END)")
 
 
 def type_of(kind: str, os: dict | None, evidence: list[dict]) -> str:
@@ -315,6 +334,8 @@ SCHEMA = """
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS kind_confidence text;
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS classification jsonb;
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS class_version integer;
+    -- a kind set by hand (Fleet -> Discovered, bulk "Set kind"): it wins over every rule until taken back
+    ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS kind_override text;
     CREATE INDEX IF NOT EXISTS discovery_hosts_unclassified_idx ON discovery_hosts (id) WHERE class_version IS NULL;
     CREATE INDEX IF NOT EXISTS discovery_hosts_kind_idx ON discovery_hosts (kind);
     ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS device_type text;
@@ -439,6 +460,9 @@ def evidence_of(rows: list[dict]) -> list[dict]:  # noqa: C901
             _add(items, "service", details.get("service"))
         if row.get("source") == "ad":
             _add(items, "ad_os", row.get("os_name"))
+            for spn_class in details.get("spnClasses") or []:
+                _add(items, "ad_spn", spn_class)
+            _add(items, "ad_description", details.get("clusterDescription"))
         for name in (row.get("hostname"), row.get("fqdn")):
             _add(items, "name", name.lower() if isinstance(name, str) else None)
         _add(items, "ttl", details.get("ttl"))
@@ -484,6 +508,10 @@ def classify(evidence: list[dict], rules: list[Rule]) -> dict:
         rule, _, match = admin
         return _with_type_os({"kind": rule.kind, "confidence": rule.confidence, "os": os_of(rule, match, matched),
                               "evidence": out_evidence, "by": "admin"}, evidence)
+    decisive = next((rule for rule, _, _ in matched if rule.kind in DECISIVE and rule.confidence == "high"), None)
+    if decisive is not None:
+        return _with_type_os({"kind": decisive.kind, "confidence": "high", "os": None, "evidence": out_evidence,
+                              "by": "rules"}, evidence)
     if not votes:
         return _with_type_os({"kind": "unknown", "confidence": "low", "os": None, "evidence": out_evidence, "by": None}, evidence)
     kind = sorted(votes, key=lambda k: (-votes[k], SPECIFIC.index(k)))[0]
@@ -599,12 +627,19 @@ async def classify_pending(pool, limit: int = BATCH) -> int:
                 continue
             name = "discovery_hosts" if table == "host" else "discovered_systems"
             await conn.execute(f"""
-                UPDATE {name} t SET kind = u.kind, kind_confidence = u.level, classification = u.doc::jsonb, class_version = $5,
-                       device_type = u.type, os_family = u.family, os_confidence = u.os_level
+                UPDATE {name} t SET kind = {"COALESCE(t.kind_override, u.kind)" if table == "host" else "u.kind"},
+                       kind_confidence = {"CASE WHEN t.kind_override IS NOT NULL THEN 'high' ELSE u.level END" if table == "host" else "u.level"},
+                       classification = u.doc::jsonb, class_version = $5,
+                       device_type = {f"COALESCE({OVERRIDE_TYPE.format(kind='t.kind_override')}, u.type)" if table == "host" else "u.type"},
+                       os_family = u.family, os_confidence = u.os_level
                   FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $6::text[], $7::text[], $8::text[], $9::text[])
                        AS u(id, kind, level, doc, xmin, type, family, os_level)
                  WHERE t.id = u.id AND t.xmin::text = u.xmin
-                   AND (SELECT version FROM discovery_classification_state WHERE id) = $5""",
+                   AND (SELECT version FROM discovery_classification_state WHERE id) = $5
+                   -- never wait for a row a neighbor report or a scan is writing: waiting on one while it waits on
+                   -- another of this batch was a deadlock, and the report's agent got a 500. Skipped rows keep
+                   -- class_version NULL and are classified in a later batch.
+                   AND t.id IN (SELECT id FROM {name} WHERE id = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED)""",
                 ids, kinds, levels, docs, version, xmins, types, families, os_levels)
         return len(rows)
 
@@ -615,8 +650,12 @@ async def worker(pool) -> None:
             done = await classify_pending(pool)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            log.exception("discovery classification")
+        except Exception as exc:
+            # the type and where, not the message: a database error quotes the row's values (host names)
+            frame = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+            log.error("discovery classification failed: %s%s at %s:%s", type(exc).__name__,
+                      f" (SQLSTATE {exc.sqlstate})" if getattr(exc, "sqlstate", None) else "",
+                      frame.filename.rsplit("/", 1)[-1] if frame else "?", frame.lineno if frame else "?")
             done = 0
         if done:
             continue

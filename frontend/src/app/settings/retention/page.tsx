@@ -45,7 +45,8 @@ interface Draft { keep: string; compress: string; compressOn: boolean; }
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-const CATEGORIES = ["security_events", "file_events", "performance_metrics", "hardware_changes", "windows_event_log"];
+const CATEGORIES = ["security_events", "file_events", "performance_metrics", "hardware_changes", "windows_event_log",
+  "discovered_devices", "pxe_systems", "agent_installations", "discovery_probe_runs"];
 // as the server checks them (backend/retention.py)
 const MIN_DAYS = 1;
 const MAX_DAYS = 3650;

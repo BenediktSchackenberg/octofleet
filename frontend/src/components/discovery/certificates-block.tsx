@@ -13,6 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { SUBHEADING } from "./accounts-block";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
+import { AddButton } from "./add-button";
+import { More } from "./settings-layout";
 
 export type TrustedCertificate = { id: string; kind: "ca" | "server"; subject: string; issuer: string; names: string[];
   notAfter: string; fingerprint: string; expiring: boolean };
@@ -35,13 +37,14 @@ export const fingerprintText = (hex: string) => hex.toUpperCase().match(/../g)?.
  * and answers what it added (subject, names, issuer, expiry, fingerprint). The host name is still checked. A
  * certificate that expires within 30 days is amber here and in the source's status.
  */
-export function CertificatesBlock({ certificates, canEdit, onChanged }: {
-  certificates: Loaded<TrustedCertificate[]>; canEdit: boolean; onChanged: () => Promise<void>;
+export function CertificatesBlock({ certificates, canEdit, onChanged, bare = false }: {
+  certificates: Loaded<TrustedCertificate[]>; canEdit: boolean; onChanged: () => Promise<void>; bare?: boolean;
 }) {
   const { t } = useI18n();
   const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
   const [pem, setPem] = useState("");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
 
   const add = async () => {
     const answer = await apiClient.richPost<{ added: TrustedCertificate[]; alreadyTrusted: number }>(
@@ -53,7 +56,7 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
       : d("certificateAdded", { subject: c.subject, date: formatDate(c.notAfter), fingerprint: fingerprintText(c.fingerprint) }));
     if (answer.data.alreadyTrusted) added.push(d("certificateKnown", { count: answer.data.alreadyTrusted }));
     setResult({ ok: true, text: added.join(" ") });
-    setPem("");
+    setPem(""); setFormOpen(false);
     await onChanged();
   };
   const remove = async (certificate: TrustedCertificate) => {
@@ -63,13 +66,16 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
 
   return (
     <div data-testid="discovery-certificates">
-      <h3 className={SUBHEADING}>{d("certificates")}</h3>
-      <p className="mb-2 max-w-4xl text-sm text-muted-foreground">{d("certificatesNote")}</p>
-      <ul className="mb-4 max-w-4xl list-disc space-y-0.5 pl-5 text-sm text-muted-foreground" data-testid="discovery-certificate-cases">
-        <li>{d("caseInternal")}</li><li>{d("caseNone")}</li><li>{d("casePublic")}</li>
-      </ul>
-      <p className="-mt-2 mb-4 text-sm"><a href={STEP3_DOCS} target="_blank" rel="noreferrer"
-        className="text-primary underline-offset-2 hover:underline" data-testid="discovery-certificate-cases-docs">{d("casesDocs")}</a></p>
+      {!bare && <h3 className={SUBHEADING}>{d("certificates")}</h3>}
+      <p className="mb-2 max-w-[90ch] text-sm text-muted-foreground">{d("certificatesNote")}</p>
+      {/* the three cases behind "More": the table first */}
+      <More className="mb-4">
+        <ul className="max-w-[90ch] list-disc space-y-0.5 pl-5 text-sm text-muted-foreground" data-testid="discovery-certificate-cases">
+          <li>{d("caseInternal")}</li><li>{d("caseNone")}</li><li>{d("casePublic")}</li>
+        </ul>
+        <p className="mt-1 text-sm"><a href={STEP3_DOCS} target="_blank" rel="noreferrer"
+          className="text-primary underline-offset-2 hover:underline" data-testid="discovery-certificate-cases-docs">{d("casesDocs")}</a></p>
+      </More>
       <LoadedList list={certificates} empty={d("noCertificates")} testId="discovery-certificates">{(items) => (
         <Table>
           <TableHeader><TableRow>
@@ -103,7 +109,10 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
           </TableBody>
         </Table>
       )}</LoadedList>
-      {canEdit && (
+      {canEdit && !formOpen && <AddButton label={d("addCertificate")} onClick={() => setFormOpen(true)} testId="discovery-certificate-add" />}
+      {result && !formOpen && <p role={result.ok ? "status" : "alert"} className="mt-2 text-sm" data-testid="discovery-certificate-result">
+        <StateText tone={result.ok ? "good" : "bad"}>{result.text}</StateText></p>}
+      {canEdit && formOpen && (
         <div className="mt-6 space-y-4" data-testid="discovery-certificate-form">
           <h4 className="text-sm font-medium">{d("addCertificate")}</h4>
           <FormField label={d("certificatePem")} htmlFor="discovery-certificate-pem" help={d("certificatePemHelp")}
@@ -111,7 +120,10 @@ export function CertificatesBlock({ certificates, canEdit, onChanged }: {
             <Textarea id="discovery-certificate-pem" rows={5} value={pem} placeholder={EXAMPLES.pem}
               className="font-mono text-xs" onChange={(e) => setPem(e.target.value)} />
           </FormField>
-          <Button disabled={!pem.trim()} onClick={() => void add()}>{d("addCertificate")}</Button>
+          <div className="flex gap-2">
+            <Button disabled={!pem.trim()} onClick={() => void add()}>{d("addCertificate")}</Button>
+            <Button variant="outline" onClick={() => { setFormOpen(false); setResult(null); }}>{t("common.cancel")}</Button>
+          </div>
           {result && <p role={result.ok ? "status" : "alert"} className="text-sm" data-testid="discovery-certificate-result">
             <StateText tone={result.ok ? "good" : "bad"}>{result.text}</StateText></p>}
         </div>

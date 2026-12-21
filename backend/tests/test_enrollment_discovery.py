@@ -45,10 +45,11 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
             await conn.execute("""
                 CREATE TABLE IF NOT EXISTS groups (id uuid PRIMARY KEY, is_dynamic boolean NOT NULL DEFAULT false);
                 CREATE TABLE IF NOT EXISTS nodes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-                    node_id text UNIQUE NOT NULL, hostname text NOT NULL, last_seen timestamptz DEFAULT now());
+                    node_id text UNIQUE NOT NULL, hostname text NOT NULL, domain text, last_seen timestamptz DEFAULT now());
                 CREATE TABLE IF NOT EXISTS device_groups (node_id uuid, group_id uuid,
                     assigned_by text, UNIQUE (node_id, group_id));
                 CREATE TABLE IF NOT EXISTS network_current (node_id uuid PRIMARY KEY, adapters jsonb);
+                CREATE TABLE IF NOT EXISTS system_current (node_id uuid PRIMARY KEY, domain text);
                 CREATE TABLE IF NOT EXISTS audit_log (id serial PRIMARY KEY, user_id uuid,
                     action text, resource_type text, resource_id text, details jsonb,
                     ip_address inet, timestamp timestamptz DEFAULT now());

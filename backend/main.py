@@ -71,6 +71,8 @@ import discovered_systems
 import discovery_classify
 import discovery_data
 import discovery_fingerprint
+import discovery_misses
+import discovery_names
 import discovery_status
 import enrollment_tokens
 import event_counts
@@ -275,6 +277,10 @@ async def lifespan(app: FastAPI):
     await discovered.ensure_schema(db_pool)
     await discovered_systems.ensure_schema(db_pool)
     await discovery_classify.ensure_schema(db_pool)
+    # a rotated OCTOFLEET_DISCOVERY_KEY: every stored secret is re-encrypted with the new key at the start
+    await agentless_discovery.reencrypt_secrets(db_pool)
+    # neighbor rows that are not devices (broadcast, multicast, container bridges), stored before the filter: once
+    await agentless_discovery.cleanup_junk(db_pool)
     await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
     # provisioning platforms: the values the templates and tasks use (task create was a 500)
@@ -301,8 +307,12 @@ async def lifespan(app: FastAPI):
     oui_task = asyncio.create_task(oui.worker(db_pool))
     eol_task = asyncio.create_task(os_eol.worker(db_pool))
     classify_task = asyncio.create_task(discovery_classify.worker(db_pool))
+    # forward DNS of AD computers, reverse DNS of neighbor hits, and which AD computer owns a shared address
+    names_task = asyncio.create_task(discovery_names.worker(db_pool))
     client_push_task = asyncio.create_task(client_push.worker(db_pool))
     agent_presence_task = asyncio.create_task(agent_presence.worker(db_pool))
+    # neighbor report and PXE counters: written once a minute, not one row update per report
+    discovery_counts_task = asyncio.create_task(discovery_status.worker(db_pool))
     removal_task = asyncio.create_task(node_removal.removal_loop(db_pool))
     # Linux approval rules (#271): keeps the per-node approval counts current
     linux_approval_task = asyncio.create_task(linux_rules.approval_loop(db_pool))
@@ -434,8 +444,14 @@ async def lifespan(app: FastAPI):
     oui_task.cancel()
     eol_task.cancel()
     classify_task.cancel()
+    names_task.cancel()
     client_push_task.cancel()
     agent_presence_task.cancel()
+    discovery_counts_task.cancel()
+    try:
+        await discovery_counts_task  # its last flush
+    except (asyncio.CancelledError, Exception):
+        pass
     linux_approval_task.cancel()
     if db_pool:
         await db_pool.close()
@@ -573,6 +589,7 @@ app.include_router(push_host_keys.router)
 app.include_router(push_waiting.router)
 app.include_router(agent_presence.router)
 app.include_router(discovered.router)
+app.include_router(discovery_misses.router)
 app.include_router(discovery_status.router)
 app.include_router(discovery_data.router)
 app.include_router(discovery_fingerprint.router)
@@ -5856,11 +5873,7 @@ async def create_enrollment_token(body: EnrollmentTokenCreate, request: Request,
                         {"name": body.name, "maxUses": body.maxUses, "targetGroupId": str(body.targetGroupId) if body.targetGroupId else None})
         base_url = await server_url(conn, request)
     return {"id": str(row["id"]), "name": body.name, "createdAt": row["created_at"],
-            "token": token, "serverUrl": base_url,
-            "installCommand": f"$env:OCTOFLEET_ENROLL_TOKEN='{token}'; $env:OCTOFLEET_SERVER_URL='{base_url}'; irm '{base_url}/api/v1/onboarding/install-script' | iex",
-            "linuxCommand": (f"curl -fsSL '{base_url}/api/v1/agent/releases/linux/install.sh' -o ~/octofleet-install.sh"
-                             f" && sudo bash ~/octofleet-install.sh --api-url '{base_url}' --enroll-token '{token}'"
-                             " && rm -f ~/octofleet-install.sh")}
+            **enrollment_tokens.commands(base_url, token)}
 
 
 @app.delete("/api/v1/enrollment-tokens/{token_id}")

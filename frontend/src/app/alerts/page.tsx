@@ -71,9 +71,11 @@ const EVENT_TYPES = [
   { value: 'vulnerability_unknown_program', icon: '❓' },
   { value: 'remediation_fix_source_behind', icon: '⏸️' },
   { value: 'discovery_certificate_expiring', icon: '🔐' },
+  { value: 'discovery_method_failing', icon: '📡' },
+  { value: 'discovery_new_device', icon: '🆕' },
   { value: 'client_push_host_key_waiting', icon: '🔑' },
   { value: 'client_push_host_key_expired', icon: '⌛' },
-  { value: 'agent_lost', icon: '📡' },
+  { value: 'agent_lost', icon: '🛰️' },
 ];
 
 /** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */
