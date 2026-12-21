@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { FolderTree, Network, Radar, Send } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
+import { Activity, Database, EyeOff, FolderTree, Network, Radar, Send, Tags } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -13,14 +13,23 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AccountsBlock, type Account } from "@/components/discovery/accounts-block";
+import { AccountsBlock, SUBHEADING, type Account } from "@/components/discovery/accounts-block";
+import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
+import { MethodStatusBlock, ptrReason, type MethodStatus } from "@/components/discovery/method-status";
+import { DataSourcesBlock, type DataSources } from "@/components/discovery/data-sources-block";
+import { RulesBlock, type Rules } from "@/components/discovery/rules-block";
+import { EolOverridesBlock, type EolOverride } from "@/components/discovery/eol";
+import { IgnoreRulesBlock, type IgnoreRule } from "@/components/discovery/ignore-rules-block";
 import { SourcesBlock, type Source } from "@/components/discovery/sources-block";
 import { CertificatesBlock, type TrustedCertificate } from "@/components/discovery/certificates-block";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 
 type Group = { id: string; name: string };
-type Probe = { id: string; cidr: string; status: string; found: number; created_at?: string };
+type Probe = { id: string; cidr: string; status: string; found: number; created_at?: string; error?: string | null;
+  stats?: { addresses: number; hits: number;
+    ptr: { total: number; named: number; nxdomain: number; failed: number; reasons: Record<string, number>; resolverDown?: string };
+    ssh: { total: number; banner: number; timeout: number; reset: number } } | null };
 
 const only = (list: Loaded<Account[]>, kinds: string[]): Loaded<Account[]> =>
   ({ data: list.data?.filter((account) => kinds.includes(account.kind)) ?? null, error: list.error });
@@ -44,10 +53,15 @@ export default function DiscoverySettingsPage() {
   const [probeEnabled, setProbeEnabled] = useState<boolean | null>(null);
   const [push, setPushState] = useState<Loaded<boolean>>(LOADING);
   const [cidr, setCidr] = useState("");
+  const [status, setStatus] = useState<Loaded<MethodStatus[]>>(LOADING);
+  const [dataSources, setDataSources] = useState<Loaded<DataSources>>(LOADING);
+  const [rules, setRules] = useState<Loaded<Rules>>(LOADING);
+  const [eolOverrides, setEolOverrides] = useState<Loaded<{ overrides: EolOverride[]; products: string[] }>>(LOADING);
+  const [ignoreRules, setIgnoreRules] = useState<Loaded<{ rules: IgnoreRule[] }>>(LOADING);
 
   // every list keeps "loading" until its own first answer, and a failed load shows the error, never "empty"
   const reload = async () => {
-    const [creds, src, grp, policy, probe, pushSettings, trusted] = await Promise.all([
+    const [creds, src, grp, policy, probe, pushSettings, trusted, methods, data, ruleList, ignoreList, eolList] = await Promise.all([
       load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials),
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
       load("/groups", (r: { groups: Group[] }) => r.groups),
@@ -55,7 +69,17 @@ export default function DiscoverySettingsPage() {
       load("/discovery/probes", (r: { enabled: boolean; jobs: Probe[] }) => r),
       load("/client-push/settings", (r: { enabled: boolean }) => r.enabled),
       load("/discovery/trusted-certificates", (r: { certificates: TrustedCertificate[] }) => r.certificates),
+      load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods),
+      load("/discovery/data-sources", (r: DataSources) => r),
+      load("/discovery/rules", (r: Rules) => r),
+      load("/discovery/ignore-rules", (r: { rules: IgnoreRule[] }) => r),
+      load("/discovery/eol-overrides", (r: { overrides: EolOverride[]; products: string[] }) => r),
     ]);
+    setEolOverrides(eolList);
+    setRules(ruleList);
+    setIgnoreRules(ignoreList);
+    setStatus(methods);
+    setDataSources(data);
     setCertificates(trusted);
     setAccounts(creds);
     setSources(src);
@@ -90,6 +114,29 @@ export default function DiscoverySettingsPage() {
       </div>
       <p className="max-w-4xl text-sm text-muted-foreground" data-testid="discovery-intro">{d("intro")}</p>
       <div className="space-y-8">
+        <Section title={t("discovered.status.title")} icon={Activity} testId="discovery-method-status">
+          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.status.note")}</p>
+          <MethodStatusBlock list={status} />
+        </Section>
+
+        <Section title={t("discovered.data.title")} icon={Database} testId="discovery-data">
+          <div className="space-y-8">
+            <DataSourcesBlock sources={dataSources} canEdit={canEdit} onChanged={reload} />
+            <EolOverridesBlock overrides={eolOverrides} canEdit={canEdit} onChanged={reload} />
+          </div>
+        </Section>
+
+        <Section title={t("discovered.rules.title")} icon={Tags} testId="discovery-rules-section">
+          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.rules.note")}</p>
+          {/* useSearchParams (the "Add rule from this" link) needs a Suspense boundary */}
+          <Suspense fallback={null}><RulesBlock rules={rules} canEdit={canEdit} onChanged={reload} /></Suspense>
+        </Section>
+
+        <Section title={t("discovered.ignoreRules.title")} icon={EyeOff} testId="discovery-ignore-rules-section">
+          <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.ignoreRules.note")}</p>
+          <IgnoreRulesBlock rules={ignoreRules} canEdit={canEdit} onChanged={reload} />
+        </Section>
+
         <Section title={d("passive")} icon={Network} testId="discovery-neighbors">
           <p className="mb-4 text-sm text-muted-foreground">{d("passiveNote")}</p>
           <LoadedList list={groups} empty={d("noGroups")} testId="discovery-groups">{(items) => (
@@ -123,6 +170,7 @@ export default function DiscoverySettingsPage() {
               <TableHeader><TableRow>
                 <TableHead>{d("subnet")}</TableHead><TableHead>{d("state")}</TableHead>
                 <TableHead>{d("found")}</TableHead><TableHead>{d("queuedAt")}</TableHead>
+                <TableHead>{t("discovered.status.result")}</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {items.map((probe) => (
@@ -131,6 +179,16 @@ export default function DiscoverySettingsPage() {
                     <TableCell>{probe.status}</TableCell>
                     <TableCell>{probe.found}</TableCell>
                     <TableCell>{probe.created_at ? formatDateTime(probe.created_at) : "-"}</TableCell>
+                    <TableCell className="max-w-md whitespace-normal text-xs" data-testid={`discovery-probe-result-${probe.id}`}>
+                      {probe.error && <div><StateText tone="bad">{probe.error}</StateText></div>}
+                      {probe.stats?.ptr && probe.stats.ptr.total > 0 && <div>{probe.stats.ptr.resolverDown
+                        ? <StateText tone="bad">{t("discovered.result.ptrDown", { reason: ptrReason(t, probe.stats.ptr.resolverDown) })}</StateText>
+                        : t("discovered.result.ptr", { named: probe.stats.ptr.named, total: probe.stats.ptr.total,
+                            nxdomain: probe.stats.ptr.nxdomain, failed: probe.stats.ptr.failed })
+                          + (probe.stats.ptr.failed ? ` (${Object.entries(probe.stats.ptr.reasons).map(([r, c]) => `${c} ${ptrReason(t, r)}`).join(", ")})` : "")}</div>}
+                      {probe.stats?.ssh && probe.stats.ssh.total > 0 && <div>{t("discovered.result.ssh", { banner: probe.stats.ssh.banner,
+                        total: probe.stats.ssh.total, timeout: probe.stats.ssh.timeout, reset: probe.stats.ssh.reset })}</div>}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -161,6 +219,11 @@ export default function DiscoverySettingsPage() {
             </label>}
           <div className="mt-8">
             <AccountsBlock kind="ssh" accounts={only(accounts, ["ssh", "winrm"])} canEdit={canEdit} onChanged={reload} />
+          </div>
+          <div className="mt-10" data-testid="discovery-push-jobs">
+            <h3 className={SUBHEADING}>{t("discovered.installations")}</h3>
+            <p className="mb-4 max-w-4xl text-sm text-muted-foreground">{t("discovered.installationsNote")}</p>
+            <PushJobsBlock manual testId="settings-push-jobs" />
           </div>
         </Section>
       </div>

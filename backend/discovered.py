@@ -1,0 +1,563 @@
+"""Fleet -> Discovered: one list of the devices without an agent, from every discovery method.
+
+Two tables feed it and both stay (joined here, in the API, not merged into one table):
+- `discovery_hosts`: Active Directory, passive neighbor reports, the subnet probe and manual push targets
+  (agentless_discovery.py), one row per method and identity.
+- `discovered_systems`: the provisioning registry that iPXE fills (POST /api/v1/discovered-systems/register,
+  main.py), one row per MAC, with its provisioning state.
+Why not one table: the registry is the provisioning workflow's own state (status pending/provisioning/provisioned,
+boot count, hardware facts) and its register API is called by boot scripts in the field; moving its rows would
+change that API's storage under running installations, and a failed migration could lose provisioning state. The
+union here costs one UNION ALL over two indexed tables; the old routes (/discovered-systems, /without-agent) keep
+working unchanged.
+
+A row is a device without an agent: rows that match a node (AD object GUID, host name, a MAC or IPv4 address of the
+node's adapters) are left out; a neighbor or probe row that an AD row (or a registry row, by MAC) already covers is
+left out too, and the covering row lists every method that saw the device (`sources`).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from uuid import UUID
+
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+import discovered_merge
+import discovery_classify
+import os_eol
+import oui
+from auth import CurrentUser, require_user_permission
+from dependencies import get_db, log_audit, verify_api_key
+
+router = APIRouter(prefix="/api/v1", tags=["Agentless discovery"], dependencies=[Depends(verify_api_key)])
+
+SOURCES = ("ad", "neighbor", "probe", "manual", "pxe")
+
+SCHEMA = (
+    # first seen: discovery_hosts had only last_seen; rows from before get their last_seen (the best known lower bound)
+    "ALTER TABLE discovery_hosts ADD COLUMN IF NOT EXISTS first_seen timestamptz",
+    "UPDATE discovery_hosts SET first_seen = last_seen WHERE first_seen IS NULL",
+    "ALTER TABLE discovery_hosts ALTER COLUMN first_seen SET DEFAULT now()",
+    # the newest push job of a host (the row's inline install state)
+    "CREATE INDEX IF NOT EXISTS client_push_jobs_host_idx ON client_push_jobs (host_id, created_at DESC)",
+    # admin ignore rules: every condition set must match (CIDR, name pattern, kind, source)
+    """CREATE TABLE IF NOT EXISTS discovery_ignore_rules (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        name text NOT NULL DEFAULT '',
+        enabled boolean NOT NULL DEFAULT true,
+        cidr cidr,
+        name_pattern text,
+        kind text,
+        source text,
+        created_by text, created_at timestamptz NOT NULL DEFAULT now(),
+        CHECK (cidr IS NOT NULL OR name_pattern IS NOT NULL OR kind IS NOT NULL OR source IS NOT NULL))""",
+)
+
+
+async def ensure_schema(pool: asyncpg.Pool) -> None:
+    async with pool.acquire() as conn:
+        for statement in SCHEMA:
+            await conn.execute(statement)
+        # VERSION reads these from an index, not the table
+        await conn.execute("CREATE INDEX IF NOT EXISTS discovery_hosts_first_seen_idx ON discovery_hosts (first_seen)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS discovery_hosts_ignored_idx ON discovery_hosts (id) WHERE ignored")
+        await discovered_merge.ensure_schema(conn)
+
+
+# What the fleet's agents are, read once per request (not per row): their AD object GUIDs, names, and the MACs and
+# IPv4 addresses of their adapters. A row matching any of them is a device with an agent and is left out (hash
+# anti-joins: 10,000 nodes with a few adapters each are some 30,000 entries).
+AGENTS = """
+    agent_guid AS MATERIALIZED (SELECT DISTINCT ad_object_guid AS v FROM nodes WHERE ad_object_guid IS NOT NULL),
+    agent_name AS MATERIALIZED (
+        SELECT lower(hostname) AS v FROM nodes WHERE hostname IS NOT NULL
+        UNION SELECT lower(node_id) FROM nodes WHERE node_id IS NOT NULL),
+    agent_adapter AS MATERIALIZED (
+        SELECT a FROM network_current nc,
+          LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(nc.adapters) = 'array' THEN nc.adapters ELSE '[]'::jsonb END) a),
+    agent_mac AS MATERIALIZED (
+        SELECT DISTINCT regexp_replace(lower(a->>'macAddress'), '[^0-9a-f]', '', 'g') AS v FROM agent_adapter),
+    agent_ip AS MATERIALIZED (
+        SELECT DISTINCT addr->>'address' AS v FROM agent_adapter,
+          LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a->'ipv4Addresses') = 'array' THEN a->'ipv4Addresses' ELSE '[]'::jsonb END) addr),
+    -- the registry's MACs in discovery_hosts' notation, converted once (not a regex per discovery_hosts row)
+    pxe_mac AS MATERIALIZED (
+        SELECT lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) AS v FROM discovered_systems),
+""" + discovered_merge.COVERED_HOSTS + "\n"  # the rows another row of their device leads (one row per device)
+
+
+def _no_agent(guid: str, hostname: str, mac: str, ip: str) -> str:
+    return (f"NOT EXISTS (SELECT 1 FROM agent_guid WHERE v = {guid})"
+            f" AND NOT EXISTS (SELECT 1 FROM agent_name WHERE v = lower({hostname}))"
+            f" AND NOT EXISTS (SELECT 1 FROM agent_mac WHERE v = {mac})"
+            f" AND NOT EXISTS (SELECT 1 FROM agent_ip WHERE v = {ip})")
+
+
+# the registry stores MACs as AA:BB:CC:DD:EE:FF; discovery_hosts as aabbccddeeff
+PXE_MAC = "lower(regexp_replace(ds.mac_address, '[^0-9A-Fa-f]', '', 'g'))"
+
+STALE = """(h.source = 'ad' AND COALESCE(h.last_logon < now() - COALESCE(s.stale_days, 90) * interval '1 day' OR
+             h.pwd_last_set < now() - COALESCE(s.stale_days, 90) * interval '1 day', true))"""
+
+ROWS = f"""
+    SELECT 'host'::text AS origin, h.id, h.source, h.source_id, h.object_guid, h.hostname, h.fqdn, h.mac, h.ip,
+           h.os_name, h.ou, h.last_logon, h.pwd_last_set, h.first_seen, h.last_seen, h.ignored, h.details,
+           {STALE} AS stale, NULL::text AS pxe_status, NULL::text AS manufacturer, NULL::text AS model,
+           h.kind, h.kind_confidence, h.classification, h.device_type, h.os_family, h.os_confidence, h.os_text
+      FROM discovery_hosts h
+      LEFT JOIN discovery_sources s ON s.id = h.source_id
+     WHERE {_no_agent('h.object_guid', 'h.hostname', 'h.mac', 'h.ip')}
+       -- one row per device: a row another row of the same device leads is one of its members (discovered_merge)
+       AND NOT {discovered_merge.covered('h')}
+    UNION ALL
+    SELECT 'pxe', ds.id, 'pxe', NULL, NULL, ds.hostname, NULL, {PXE_MAC}, ds.ip_address,
+           NULL, NULL, NULL, NULL, ds.first_seen, ds.last_seen, ds.status = 'ignored', '{{}}'::jsonb,
+           false, ds.status, ds.manufacturer, ds.model, ds.kind, ds.kind_confidence, ds.classification,
+           ds.device_type, ds.os_family, ds.os_confidence, ds.os_text
+      FROM discovered_systems ds
+     WHERE {_no_agent('NULL::text', 'ds.hostname', PXE_MAC, 'ds.ip_address')}
+       AND NOT {discovered_merge.PXE_COVERED.format(mac=PXE_MAC)}
+"""
+
+# an enabled ignore rule that matches the row (all its conditions): the row counts as ignored and names the rule
+IGNORE_RULE = """(
+    SELECT jsonb_build_object('id', ir.id, 'name', ir.name) FROM ignore_rule ir
+     WHERE (ir.cidr IS NULL OR (pg_input_is_valid(r.ip, 'inet') AND r.ip::inet <<= ir.cidr))
+       AND (ir.name_like IS NULL OR lower(r.hostname) LIKE ir.name_like OR lower(r.fqdn) LIKE ir.name_like
+            OR lower(r.details->'ptr'->>'name') LIKE ir.name_like)
+       AND (ir.kind IS NULL OR COALESCE(r.kind, 'unknown') = ir.kind)
+       AND (ir.source IS NULL OR r.source = ir.source)
+     ORDER BY ir.created_at LIMIT 1)"""
+IGNORE_RULES = """ignore_rule AS MATERIALIZED (
+        SELECT id, name, cidr, kind, source, created_at,
+               replace(replace(replace(replace(replace(lower(name_pattern), '\\', '\\\\'), '%', '\\%'), '_', '\\_'), '*', '%'), '?', '_') AS name_like
+          FROM discovery_ignore_rules WHERE enabled)"""
+
+
+def rows_sql(with_rules: bool) -> str:
+    """The rows, ignored by their own flag or by an ignore rule; the rules are only looked at when there are any"""
+    if not with_rules:
+        return f"SELECT r.*, NULL::jsonb AS ignored_rule FROM ({ROWS}) r"
+    return f"""SELECT r.origin, r.id, r.source, r.source_id, r.object_guid, r.hostname, r.fqdn, r.mac, r.ip, r.os_name,
+                      r.ou, r.last_logon, r.pwd_last_set, r.first_seen, r.last_seen,
+                      r.ignored OR m.rule IS NOT NULL AS ignored, r.details, r.stale, r.pxe_status, r.manufacturer,
+                      r.model, r.kind, r.kind_confidence, r.classification, r.device_type, r.os_family, r.os_confidence,
+                      r.os_text, m.rule AS ignored_rule
+                 FROM ({ROWS}) r CROSS JOIN LATERAL (SELECT {IGNORE_RULE} AS rule) m"""
+
+
+def os_text_value(text: str | None) -> str | None:
+    """The OS filter's text as discovery_classify.OS_TEXT holds it: lower case, spaces as one, LIKE's wildcards as
+    text ("Ubuntu  16.04" finds "ubuntu 16.04"; "_" is an underscore)"""
+    if not text or not text.strip():
+        return None
+    words = " ".join(text.lower().split())
+    return words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def filters(source, os_name, ou, search, kind=None, device_type=None, os_family=None) -> str:
+    """The WHERE of the list: only the filters in use (a generic plan for "@x IS NULL OR ..." scans everything)"""
+    conditions = ["(@include_ignored OR NOT r.ignored)", "(@include_stale OR NOT r.stale)"]
+    if source:
+        conditions.append("r.source = @source")
+    if kind:
+        conditions.append("COALESCE(r.kind, 'unknown') = @kind")
+    if device_type:
+        conditions.append("COALESCE(r.device_type, 'unknown') = @device_type")
+    if os_family:
+        conditions.append("COALESCE(r.os_family, 'unknown') = @os_family")
+    if os_name:
+        # what the OS column shows (discovery_classify.OS_TEXT), not only AD's operatingSystem (os_text_value)
+        conditions.append("r.os_text LIKE '%' || @os || '%'")
+    if ou:
+        conditions.append("r.ou ILIKE '%' || @ou || '%'")
+    if search:
+        conditions.append(f"""(r.hostname ILIKE '%' || @search || '%' OR r.fqdn ILIKE '%' || @search || '%'
+            OR r.ip ILIKE '%' || @search || '%' OR r.details->'ptr'->>'name' ILIKE '%' || @search || '%'
+            OR (@search_mac <> '' AND r.mac LIKE '%' || @search_mac || '%')
+            OR {discovered_merge.MEMBER_SEARCH})""")
+    return " WHERE " + " AND ".join(conditions)
+
+
+# every method that saw the device: the lead's and its members' (discovered_merge.MEMBER_IDS), and PXE
+SOURCES_OF = """(
+    SELECT array_agg(DISTINCT x ORDER BY x) FROM (
+        SELECT r.source AS x
+        UNION ALL SELECT h.source FROM discovery_hosts h WHERE h.id = ANY(r.member_ids)
+        UNION ALL SELECT 'pxe' FROM pxe_mac WHERE v IN (SELECT h.mac FROM discovery_hosts h WHERE h.id = ANY(r.member_ids))
+    ) found)"""
+DEVICE = (f"{SOURCES_OF} AS sources, {discovered_merge.PUSH_OF} AS push, {discovered_merge.MEMBERS_OF} AS members,"
+          f" {discovered_merge.PXE_MEMBERS_OF} AS pxe_members, {discovered_merge.HISTORY_OF} AS history")
+
+
+def bind(sql: str, values: dict) -> tuple[str, list]:
+    """@name placeholders -> $n, in order of first use. Booleans are written into the statement: they decide which
+    rows count (ignored, stale), and a prepared statement's generic plan cannot drop the branch they turn off."""
+    names: list[str] = []
+
+    def number(match):
+        value = values[match.group(1)]
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if match.group(1) not in names:
+            names.append(match.group(1))
+        return f"${names.index(match.group(1)) + 1}"
+    return re.sub(r"@(\w+)", number, sql), [values[n] for n in names]
+
+
+def _json(value):
+    """asyncpg returns json/jsonb as text"""
+    return json.loads(value) if isinstance(value, str) else value
+
+
+def row_out(row) -> dict:
+    out = dict(row)
+    out.pop("os_text", None)  # the OS filter's text, not a field of the row
+    out["details"] = _json(row["details"]) or {}
+    out["push"] = _json(row["push"])
+    out["member_ids"] = [str(x) for x in row["member_ids"] or []]
+    out["members"] = (_json(row["members"]) or []) + (_json(row["pxe_members"]) or [])
+    out.pop("pxe_members", None)
+    out["history"] = _json(row["history"]) or []
+    # the ignore state of any member shows on the device's row
+    out["member_ignored"] = any(member.get("ignored") for member in out["members"])
+    out["classification"] = _json(row["classification"])
+    out["ignored_rule"] = _json(row["ignored_rule"])
+    # the MAC's vendor from the IEEE registry (in memory), or {"local": true} for a randomised/virtual MAC
+    out["vendor"] = oui.lookup(row["mac"])
+    # end of life of its operating system (endoflife.date, overrides), or None when the OS is not a known product
+    out["eol"] = os_eol.status_of(out)
+    out["id"] = str(row["id"])
+    out["source_id"] = str(row["source_id"]) if row["source_id"] else None
+    out["key"] = f"{row['origin']}:{row['id']}"
+    return out
+
+
+# What changes the list without a push job of its own: an agent registers or a node is deleted (its device leaves or
+# returns), a method finds a new device, a PXE machine registers. Counts and the newest first sighting, each from an
+# index or a small table - the page asks every 30 s and on focus, and reloads only when it changed (not the full
+# list every few seconds at 10,000 nodes). Last-seen updates do not count: they change all the time.
+VERSION = """
+    SELECT concat_ws(':', (SELECT count(*) FROM nodes), (SELECT max(first_seen) FROM nodes),
+                     (SELECT count(*) FROM discovery_hosts), (SELECT max(first_seen) FROM discovery_hosts),
+                     (SELECT count(*) FROM discovery_hosts WHERE ignored),
+                     CASE WHEN to_regclass('public.discovered_systems') IS NOT NULL
+                          THEN (SELECT count(*) FROM discovered_systems) END)"""
+
+
+@router.get("/discovered/version")
+async def discovered_version(db: asyncpg.Pool = Depends(get_db),
+                             _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+    """A cheap fingerprint of what the Discovered list depends on: the page shows "The list changed" when it moves"""
+    async with db.acquire() as conn:
+        raw = await conn.fetchval(VERSION)
+    return {"version": hashlib.sha256(raw.encode()).hexdigest()[:16]}
+
+
+@router.get("/discovered")
+async def list_discovered(source: str | None = None, os_name: str | None = None, ou: str | None = None,
+                          search: str | None = None, kind: str | None = None,
+                          device_type: str | None = None, os_family: str | None = None,
+                          include_ignored: bool = False, include_stale: bool = False,
+                          limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                          db: asyncpg.Pool = Depends(get_db),
+                          _user: CurrentUser = Depends(require_user_permission("nodes:read"))):
+    """The devices without an agent from every method, newest first; `total` counts all matching rows."""
+    if source and source not in SOURCES:
+        raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
+    if kind and kind not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if kind in ("linux", "windows") and not os_family:
+        # "linux"/"windows" are an operating system, not a type: the OS filter (a Linux VM is kind vm)
+        kind, os_family = None, kind
+    if device_type and device_type not in discovery_classify.TYPES:
+        raise HTTPException(400, f"device_type: one of {', '.join(discovery_classify.TYPES)}")
+    if os_family and os_family not in discovery_classify.OS_FAMILIES:
+        raise HTTPException(400, f"os_family: one of {', '.join(discovery_classify.OS_FAMILIES)}")
+    values = {"source": source, "os": os_text_value(os_name), "ou": ou, "search": search, "kind": kind,
+              "device_type": device_type, "os_family": os_family,
+              # a MAC in any notation (aa:bb.., AA-BB.., aabb..); a search with a dot is a name or an address
+              "search_mac": re.sub("[^0-9a-f]", "", search.lower()) if search and re.fullmatch(r"[0-9A-Fa-f:-]{4,}", search) else "",
+              **discovered_merge.search_values(search),
+              "include_ignored": include_ignored, "include_stale": include_stale,
+              "limit": limit, "offset": offset}
+    where = filters(source, values["os"], ou, search, kind, device_type, os_family)
+    async with db.acquire() as conn:
+        with_rules = bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM discovery_ignore_rules WHERE enabled)"))
+    ctes = f"{AGENTS}, {IGNORE_RULES}" if with_rules else AGENTS
+    rows = rows_sql(with_rules)
+    count_sql, count_args = bind(f"WITH {ctes} SELECT count(*) FROM ({rows}) r {where}", values)
+    page_sql, page_args = bind(f"""
+        WITH {ctes}, page AS (SELECT r.* FROM ({rows}) r {where}
+                                ORDER BY r.last_seen DESC, r.id LIMIT @limit OFFSET @offset)
+        SELECT r.*, {DEVICE} FROM (SELECT r.*, {discovered_merge.MEMBER_IDS} AS member_ids FROM page r) r
+         ORDER BY r.last_seen DESC, r.id""", values)
+    async with db.acquire() as conn:
+        await oui.load(conn)
+        await os_eol.load(conn)
+        await os_eol.load_overrides(conn)
+        total = await conn.fetchval(count_sql, *count_args)
+        rows = await conn.fetch(page_sql, *page_args)
+    return {"total": total, "rows": [row_out(row) for row in rows]}
+
+
+class IgnoreBody(BaseModel):
+    ignored: bool
+
+
+@router.patch("/discovered/{origin}/{row_id}/ignore")
+async def ignore_row(origin: str, row_id: UUID, body: IgnoreBody, db: asyncpg.Pool = Depends(get_db),
+                     user: CurrentUser = Depends(require_user_permission("nodes:write"))):
+    """Ignore one device (or take it back): its row and every member (discovered_merge) - a device is ignored as
+    one. A registry row: its provisioning state becomes `ignored` (back: `discovered`)."""
+    members = []
+    async with db.acquire() as conn, conn.transaction():
+        if origin == "host":
+            members = await discovered_merge.group_of(conn, row_id)
+            found = await conn.fetchval("UPDATE discovery_hosts SET ignored = $2 WHERE id = $1 RETURNING id",
+                                        row_id, body.ignored)
+            if found:
+                await conn.execute("UPDATE discovery_hosts SET ignored = $2 WHERE id = ANY($1::uuid[])", members, body.ignored)
+                # PXE rows of the device's MACs follow
+                await conn.execute("""
+                    UPDATE discovered_systems SET status = CASE WHEN $2 THEN 'ignored' ELSE 'discovered' END
+                     WHERE lower(regexp_replace(mac_address, '[^0-9A-Fa-f]', '', 'g')) IN (
+                            SELECT mac FROM discovery_hosts WHERE id = ANY($1::uuid[]) AND mac IS NOT NULL)
+                       AND ($2 OR status = 'ignored')""", members, body.ignored)
+        elif origin == "pxe":
+            found = await conn.fetchval(
+                "UPDATE discovered_systems SET status = $2 WHERE id = $1 AND ($2 = 'ignored' OR status = 'ignored') RETURNING id",
+                row_id, "ignored" if body.ignored else "discovered")
+            if found is None and await conn.fetchval("SELECT 1 FROM discovered_systems WHERE id = $1", row_id):
+                found = row_id  # already in that state
+        else:
+            raise HTTPException(400, "origin: host or pxe")
+        if found is None:
+            raise HTTPException(404, "Discovered device not found")
+        await log_audit(conn, user.id, "discovered.ignore", "discovered", f"{origin}:{row_id}",
+                        {"ignored": body.ignored, "members": len(members)})
+    return {"key": f"{origin}:{row_id}", "ignored": body.ignored}
+
+
+# --- ignore rules (Settings -> Discovery -> Ignore rules) ------------------------------------------------------------
+
+def ignore_rule_out(row) -> dict:
+    return {"id": str(row["id"]), "name": row["name"], "enabled": row["enabled"], "cidr": str(row["cidr"]) if row["cidr"] else None,
+            "namePattern": row["name_pattern"], "kind": row["kind"], "source": row["source"],
+            "createdBy": row["created_by"], "createdAt": row["created_at"]}
+
+
+class IgnoreRuleBody(BaseModel):
+    name: str = Field(default="", max_length=200)
+    cidr: str | None = Field(default=None, max_length=50)
+    namePattern: str | None = Field(default=None, max_length=200)
+    kind: str | None = None
+    source: str | None = None
+    enabled: bool = True
+
+
+def check_ignore_rule(body: IgnoreRuleBody) -> dict:
+    import ipaddress
+    values = {"cidr": (body.cidr or "").strip() or None, "name_pattern": (body.namePattern or "").strip() or None,
+              "kind": body.kind or None, "source": body.source or None}
+    if not any(values.values()):
+        raise HTTPException(400, "Set at least one condition: subnet, name pattern, kind or source")
+    if values["cidr"]:
+        try:
+            values["cidr"] = str(ipaddress.ip_network(values["cidr"], strict=False))
+        except ValueError:
+            raise HTTPException(400, "cidr: a subnet such as 10.20.0.0/16") from None
+    if values["kind"] and values["kind"] not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if values["source"] and values["source"] not in SOURCES:
+        raise HTTPException(400, f"source: one of {', '.join(SOURCES)}")
+    return values
+
+
+@router.get("/discovery/ignore-rules")
+async def list_ignore_rules(db: asyncpg.Pool = Depends(get_db),
+                            _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM discovery_ignore_rules ORDER BY created_at")
+    return {"rules": [ignore_rule_out(r) for r in rows]}
+
+
+@router.post("/discovery/ignore-rules", status_code=201)
+async def create_ignore_rule(body: IgnoreRuleBody, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    values = check_ignore_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            INSERT INTO discovery_ignore_rules (name, enabled, cidr, name_pattern, kind, source, created_by)
+            VALUES ($1, $2, $3::cidr, $4, $5, $6, $7) RETURNING *""",
+            body.name, body.enabled, values["cidr"], values["name_pattern"], values["kind"], values["source"], user.username)
+        await log_audit(conn, user.id, "discovery_ignore_rule.create", "discovery_ignore_rule", str(row["id"]),
+                        {k: v for k, v in values.items() if v})
+    return ignore_rule_out(row)
+
+
+@router.put("/discovery/ignore-rules/{rule_id}")
+async def update_ignore_rule(rule_id: UUID, body: IgnoreRuleBody, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    values = check_ignore_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            UPDATE discovery_ignore_rules SET name = $2, enabled = $3, cidr = $4::cidr, name_pattern = $5, kind = $6, source = $7
+             WHERE id = $1 RETURNING *""",
+            rule_id, body.name, body.enabled, values["cidr"], values["name_pattern"], values["kind"], values["source"])
+        if row is None:
+            raise HTTPException(404, "Ignore rule not found")
+        await log_audit(conn, user.id, "discovery_ignore_rule.update", "discovery_ignore_rule", str(rule_id),
+                        {**{k: v for k, v in values.items() if v}, "enabled": body.enabled})
+    return ignore_rule_out(row)
+
+
+@router.delete("/discovery/ignore-rules/{rule_id}")
+async def delete_ignore_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        if await conn.fetchval("DELETE FROM discovery_ignore_rules WHERE id = $1 RETURNING id", rule_id) is None:
+            raise HTTPException(404, "Ignore rule not found")
+        await log_audit(conn, user.id, "discovery_ignore_rule.delete", "discovery_ignore_rule", str(rule_id), {})
+    return {"deleted": str(rule_id)}
+
+
+# --- classification rules (Settings -> Discovery -> Classification rules) ------------------------------------------
+
+def rule_out(row) -> dict:
+    return {"id": str(row["id"]), "origin": row["origin"], "enabled": row["enabled"], "priority": row["priority"],
+            "evidence": row["evidence"], "pattern": row["pattern"], "kind": row["kind"], "confidence": row["confidence"],
+            "name": row["name"], "osName": row["os_name"], "osProduct": row["os_product"], "osRelease": row["os_release"],
+            "createdBy": row["created_by"], "updatedAt": row["updated_at"]}
+
+
+@router.get("/discovery/rules")
+async def list_rules(db: asyncpg.Pool = Depends(get_db),
+                     _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    """Admin rules first (they win), then the shipped ones"""
+    async with db.acquire() as conn:
+        rows = await conn.fetch("""SELECT * FROM discovery_classification_rules
+                                    ORDER BY origin = 'admin' DESC, priority, evidence, name""")
+    return {"rules": [rule_out(r) for r in rows], "kinds": list(discovery_classify.KINDS),
+            "evidence": list(discovery_classify.EVIDENCE)}
+
+
+class RuleBody(BaseModel):
+    evidence: str
+    pattern: str = Field(min_length=1, max_length=300)
+    kind: str
+    confidence: str = "high"
+    name: str = Field(default="", max_length=200)
+    osName: str | None = Field(default=None, max_length=100)
+    osProduct: str | None = Field(default=None, max_length=50)
+    osRelease: str | None = Field(default=None, max_length=50)
+    priority: int = Field(default=100, ge=0, le=1000)
+    enabled: bool = True
+
+
+def check_rule(body: RuleBody) -> None:
+    if body.evidence not in discovery_classify.EVIDENCE:
+        raise HTTPException(400, f"evidence: one of {', '.join(discovery_classify.EVIDENCE)}")
+    if body.kind not in discovery_classify.KINDS:
+        raise HTTPException(400, f"kind: one of {', '.join(discovery_classify.KINDS)}")
+    if body.confidence not in discovery_classify.WEIGHT:
+        raise HTTPException(400, "confidence: high, medium or low")
+    try:
+        re.compile(body.pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise HTTPException(400, f"pattern is not a valid regular expression: {exc}") from None
+
+
+@router.post("/discovery/rules", status_code=201)
+async def create_rule(body: RuleBody, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    check_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            INSERT INTO discovery_classification_rules (origin, enabled, priority, evidence, pattern, kind, confidence,
+                name, os_name, os_product, os_release, created_by)
+            VALUES ('admin', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *""",
+            body.enabled, body.priority, body.evidence, body.pattern, body.kind, body.confidence, body.name,
+            body.osName or None, body.osProduct or None, body.osRelease or None, user.username)
+        await log_audit(conn, user.id, "discovery_rule.create", "discovery_rule", str(row["id"]),
+                        {"evidence": body.evidence, "pattern": body.pattern, "kind": body.kind})
+        await discovery_classify.mark_all(conn)
+    return rule_out(row)
+
+
+class RulePatch(BaseModel):
+    enabled: bool | None = None
+
+
+@router.put("/discovery/rules/{rule_id}")
+async def update_rule(rule_id: UUID, body: RuleBody, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """An admin rule is changed as a whole; a shipped rule only switched on or off (PATCH)"""
+    check_rule(body)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("""
+            UPDATE discovery_classification_rules SET enabled = $2, priority = $3, evidence = $4, pattern = $5, kind = $6,
+                confidence = $7, name = $8, os_name = $9, os_product = $10, os_release = $11, updated_at = now()
+             WHERE id = $1 AND origin = 'admin' RETURNING *""",
+            rule_id, body.enabled, body.priority, body.evidence, body.pattern, body.kind, body.confidence, body.name,
+            body.osName or None, body.osProduct or None, body.osRelease or None)
+        if row is None:
+            raise HTTPException(404, "No admin rule with this id (shipped rules can only be switched on or off)")
+        await log_audit(conn, user.id, "discovery_rule.update", "discovery_rule", str(rule_id),
+                        {"evidence": body.evidence, "pattern": body.pattern, "kind": body.kind})
+        await discovery_classify.mark_all(conn)
+    return rule_out(row)
+
+
+@router.patch("/discovery/rules/{rule_id}")
+async def switch_rule(rule_id: UUID, body: RulePatch, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    if body.enabled is None:
+        raise HTTPException(400, "enabled is required")
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("UPDATE discovery_classification_rules SET enabled = $2, updated_at = now() WHERE id = $1 RETURNING *",
+                                  rule_id, body.enabled)
+        if row is None:
+            raise HTTPException(404, "Rule not found")
+        await log_audit(conn, user.id, "discovery_rule.switch", "discovery_rule", str(rule_id), {"enabled": body.enabled})
+        await discovery_classify.mark_all(conn)
+    return rule_out(row)
+
+
+@router.delete("/discovery/rules/{rule_id}")
+async def delete_rule(rule_id: UUID, db: asyncpg.Pool = Depends(get_db),
+                      user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    async with db.acquire() as conn, conn.transaction():
+        deleted = await conn.fetchval("DELETE FROM discovery_classification_rules WHERE id = $1 AND origin = 'admin' RETURNING id", rule_id)
+        if deleted is None:
+            raise HTTPException(404, "No admin rule with this id (shipped rules can be switched off, not deleted)")
+        await log_audit(conn, user.id, "discovery_rule.delete", "discovery_rule", str(rule_id), {})
+        await discovery_classify.mark_all(conn)
+    return {"deleted": str(rule_id)}
+
+
+class RuleTest(BaseModel):
+    evidence: str
+    value: str = Field(max_length=300)
+    pattern: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/discovery/rules/test")
+async def test_rule(body: RuleTest, db: asyncpg.Pool = Depends(get_db),
+                    _user: CurrentUser = Depends(require_user_permission("settings:read"))):
+    """Which rules match a piece of evidence (and whether a pattern being written does) - for the rule form"""
+    async with db.acquire() as conn:
+        rules = await discovery_classify.load_rules(conn)
+    matches = [{"id": r.id, "name": r.name, "kind": r.kind, "origin": r.origin, "confidence": r.confidence}
+               for r in rules if r.evidence == body.evidence and r.regex.search(body.value)]
+    pattern_matches = None
+    if body.pattern:
+        try:
+            pattern_matches = bool(re.search(body.pattern, body.value, re.IGNORECASE))
+        except re.error as exc:
+            raise HTTPException(400, f"pattern is not a valid regular expression: {exc}") from None
+    return {"matches": matches, "patternMatches": pattern_matches}

@@ -24,6 +24,7 @@ import {
   Database,
   Link as LinkIcon,
   Network,
+  Radar,
   Bug,
   Wrench,
   ShieldCheck,
@@ -77,8 +78,7 @@ const navGroups: NavGroup[] = [
       { href: "/groups", labelKey: "nav.groups", icon: FolderTree, permission: "groups:read" },
       { href: "/hardware", labelKey: "nav.hardware", icon: HardDrive, permission: "nodes:read" },
       { href: "/clusters", labelKey: "nav.clusters", icon: Network, permission: "inventory:read" },
-      { href: "/discovered-systems", labelKey: "nav.discovered", icon: Monitor, permission: "nodes:read" },
-      { href: "/without-agent", labelKey: "discovery.title", icon: Network, permission: "nodes:read" },
+      { href: "/discovered", labelKey: "nav.discovered", icon: Radar, permission: "nodes:read" },
     ],
   },
   {

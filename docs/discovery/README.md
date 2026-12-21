@@ -1,6 +1,6 @@
 # Discovery
 
-Discovery finds devices that have no agent yet and lists them in **Fleet → Without agent**; client push installs the Linux
+Discovery finds devices that have no agent yet and lists them in **Fleet → Discovered**; client push installs the Linux
 agent on them. Every method starts switched off and is set up under **Settings → Discovery**.
 
 | Method | Finds | Needs | Switch it on |
@@ -14,6 +14,10 @@ Each method's page starts with a quick start; troubleshooting and how to undo it
 
 ## Reference
 
+- [Fleet → Discovered: the list](discovered-list.md): **Fleet → Discovered**: one row per device, views, filters, actions
+- [Classification](classification.md): kinds, the rules and how sure a kind is
+- [Status and failure messages](messages.md): every status and failure message
+- [Reference data](reference-data.md): MAC vendors and OS end-of-life dates
 - [Enrollment tokens](enrollment-tokens.md): tokens for installing agents (Windows MSI, Linux one-liner)
 - [Data protection (GDPR)](data-protection.md): what is stored, for how long, and GDPR
 - [Operating discovery](operations.md): the discovery key (backup)

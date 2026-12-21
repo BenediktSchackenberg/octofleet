@@ -1,0 +1,103 @@
+"use client";
+
+import Link from "next/link";
+import { useI18n } from "@/lib/i18n-context";
+import { formatDateTime, formatNumber } from "@/lib/format";
+import { StateText } from "@/components/ui/facts";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LoadedList, type Loaded } from "@/components/discovery/loaded";
+
+export type MethodStatus = { method: string; name?: string; sourceId?: string; enabled?: boolean;
+  lastRunAt: string | null; lastOkAt: string | null; counts: Record<string, unknown>;
+  lastError: string | null; lastErrorAt: string | null; ok: boolean };
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+const n = (value: unknown) => formatNumber(Number(value ?? 0));
+
+/** A DNS failure reason in words */
+export const ptrReason = (t: Translate, reason: string) =>
+  ["timeout", "servfail", "no_resolver", "error"].includes(reason) ? t(`discovered.ptrReason.${reason}`) : reason;
+
+/** The method's name: AD sources by their name (a text; the link is the source's UUID) */
+export function methodName(t: Translate, status: MethodStatus) {
+  if (status.method.startsWith("ad:")) return t("discovered.status.ad", { name: status.name ?? status.method.slice(3) });
+  const known = ["neighbor", "probe", "pxe", "ptr", "ssh_banner", "os_eol_sync", "oui_sync"];
+  return known.includes(status.method) ? t(`discovered.status.${status.method}`) : status.method;
+}
+
+/** The last run in numbers, in words */
+export function methodResult(t: Translate, status: MethodStatus): string {
+  const c = status.counts ?? {};
+  const kind = status.method.startsWith("ad:") ? "ad" : status.method;
+  switch (kind) {
+    case "ad":
+      return c.computers === undefined ? "" : t(c.full ? "discovered.result.adFull" : "discovered.result.adDelta",
+        { computers: n(c.computers), dc: String(c.dc ?? "-") });
+    case "neighbor":
+      return t("discovered.result.neighbor", { reports: n(c.reports), saved: n(c.saved), skipped: n(c.skipped) });
+    case "probe":
+      return t("discovered.result.probe", { cidr: String(c.cidr ?? "-"), hits: n(c.hits), addresses: n(c.addresses) });
+    case "pxe":
+      return t("discovered.result.pxe", { registrations: n(c.registrations), new: n(c.new) });
+    case "ptr": {
+      const reasons = Object.entries((c.reasons ?? {}) as Record<string, number>)
+        .map(([reason, count]) => `${n(count)} ${ptrReason(t, reason)}`).join(", ");
+      return t("discovered.result.ptr", { named: n(c.named), total: n(c.total), nxdomain: n(c.nxdomain), failed: n(c.failed) })
+        + (reasons ? ` (${reasons})` : "");
+    }
+    case "os_eol_sync":
+      return c.releases === undefined ? "" : t("discovered.result.eol", { products: n(c.products), releases: n(c.releases) });
+    case "ssh_banner":
+      return t("discovered.result.ssh", { banner: n(c.banner), total: n(c.total), timeout: n(c.timeout), reset: n(c.reset) });
+    default:
+      return Object.entries(c).map(([key, value]) => `${key}: ${String(value)}`).join(", ");
+  }
+}
+
+/** Settings -> Discovery: every method's last run, its counts and its last error with the reason */
+export function MethodStatusBlock({ list }: { list: Loaded<MethodStatus[]> }) {
+  const { t } = useI18n();
+  return (
+    <LoadedList list={list} empty={t("discovered.status.none")} testId="discovery-status">{(items) => (
+      <Table data-testid="discovery-status">
+        <TableHeader><TableRow>
+          <TableHead>{t("discovered.status.method")}</TableHead><TableHead>{t("discovered.status.lastRun")}</TableHead>
+          <TableHead>{t("discovered.status.result")}</TableHead><TableHead>{t("discovered.status.lastError")}</TableHead>
+        </TableRow></TableHeader>
+        <TableBody>
+          {items.map((status) => (
+            <TableRow key={status.method} data-testid={`discovery-status-${status.method}`}>
+              <TableCell className="font-medium">{methodName(t, status)}</TableCell>
+              <TableCell>{status.lastRunAt ? formatDateTime(status.lastRunAt) : "-"}
+                {!status.ok && <div className="text-xs"><StateText tone="bad">{t("discovered.status.failed")}</StateText></div>}</TableCell>
+              <TableCell className="max-w-96 whitespace-normal text-sm">{methodResult(t, status) || "-"}</TableCell>
+              <TableCell className="max-w-96 whitespace-normal text-xs">
+                {status.lastError
+                  ? <><StateText tone={status.ok ? undefined : "bad"}>{status.lastError}</StateText>
+                    {status.lastErrorAt && <div className="text-muted-foreground">{formatDateTime(status.lastErrorAt)}</div>}</>
+                  : <span className="text-muted-foreground">-</span>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    )}</LoadedList>
+  );
+}
+
+/** Fleet -> Discovered: one short line per method whose last run failed, pointing to Settings -> Discovery */
+export function MethodFailures({ list }: { list: MethodStatus[] }) {
+  const { t } = useI18n();
+  const failed = list.filter((status) => !status.ok && status.lastError);
+  if (failed.length === 0) return null;
+  return (
+    <div role="alert" className="space-y-1 text-sm" data-testid="discovered-method-failures">
+      {failed.map((status) => (
+        <p key={status.method}>
+          <StateText tone="bad">{t("discovered.status.failedLine", { method: methodName(t, status), error: status.lastError ?? "" })}</StateText>{" "}
+          <Link href="/settings/discovery" className="underline hover:text-foreground">{t("discovered.status.seeSettings")}</Link>
+        </p>
+      ))}
+    </div>
+  );
+}

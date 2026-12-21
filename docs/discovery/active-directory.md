@@ -15,7 +15,7 @@ little setup, once.
 4. **Sources**: the domain, the account and a base DN; **Preview**, then save and switch on **Scan on schedule**
    (or **Scan now**).
 
-The computers appear in **Fleet → Without agent** with the source *AD*.
+The computers appear in **Fleet → Discovered** with the source *AD*.
 
 ## Setup
 

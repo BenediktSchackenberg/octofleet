@@ -38,6 +38,8 @@ The database container uses these fixed values (change in `docker-compose.yml` i
 | `AGENT_RELEASE_PUBLISHER` | `CN=Open Source Developer Jan-Benedikt Schackenberg` | The signer a downloaded MSI must have: every attribute given must match the certificate's subject (case-insensitive). |
 | `LOG_MAX_SIZE` / `LOG_MAX_FILE` | `20m` / `5` | Docker log rotation per container (db, backend, frontend): size of one log file and how many are kept. |
 | `OCTOFLEET_DISCOVERY_KEY` | *(empty)* | Fernet key that encrypts the passwords of discovery accounts (**Settings → Discovery**); without it accounts cannot be saved. Keep it stable and backed up separately; see [the discovery key](discovery/operations.md#the-discovery-key). |
+| `OUI_SYNC` / `OUI_URL` | `on` / `https://standards-oui.ieee.org` | MAC vendors for **Fleet → Discovered**: the IEEE's public OUI listings (MA-L, MA-M, MA-S, about 4 MB) once a week. `on`: the switch in **Settings → Discovery → Reference data** decides (default on); `off`: never downloaded, the bundled snapshot is used. See [reference data](discovery/reference-data.md). |
+| `OS_EOL_SYNC` / `OS_EOL_URL` | `on` / `https://endoflife.date` | Operating system end-of-life dates for **Fleet → Discovered**: the endoflife.date API (`/api/v1/products/<product>`, 11 products, one request a second) once a week. `on`: the switch in **Settings → Discovery → Reference data** decides (default on); `off`: never asked, the bundled snapshot is used. See [reference data](discovery/reference-data.md). |
 | `OCTOFLEET_GATEWAY_URL` | *(empty)* | Gateway URL for inter-service communication |
 | `OCTOFLEET_GATEWAY_TOKEN` | *(empty)* | Token for gateway authentication |
 

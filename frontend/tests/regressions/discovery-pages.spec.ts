@@ -1,6 +1,6 @@
 import { test, expect, type Route } from '@playwright/test';
 
-// Settings -> Discovery, Settings -> Enrollment tokens and Without agent in the house style (docs/UI-STYLE.md):
+// Settings -> Discovery, Settings -> Enrollment tokens and Fleet -> Discovered in the house style (docs/UI-STYLE.md):
 // back link to Settings, sections with a heading, grey examples in the fields, empty states, and an account edit
 // that keeps the stored password when the field stays empty. Every API answer is a fixture.
 
@@ -22,6 +22,11 @@ const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example doma
     + 'create a self-signed certificate on the DC and pin it under Trusted certificates)' };
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
 
+const ouiSnapshot = { enabled: true, envOff: false, source: 'snapshot', rows: 0, snapshotDate: '2026-12-16', syncedAt: null,
+  lastRunAt: '2026-12-16T08:00:00Z', lastError: 'timeout reaching https://standards-oui.ieee.org', running: false };
+const eolSynced = { enabled: true, envOff: false, source: 'synced', rows: 288, snapshotDate: '2026-12-16',
+  syncedAt: '2026-12-16T08:30:00Z', lastRunAt: '2026-12-16T08:30:00Z', lastError: null, running: false };
+const eolOverride = { product: 'ubuntu', release: '16.04', eolFrom: '2021-04-02', eoesFrom: '2028-04-30', note: 'Example contract' };
 let patched: Record<string, unknown> | null = null;
 let posted: Record<string, unknown> | null = null;
 let sourcePatched: Record<string, unknown> | null = null;
@@ -67,7 +72,12 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/client-push/settings')) return json(route, { enabled: false });
     if (path.endsWith('/client-push/jobs')) return json(route, { jobs: [] });
     if (path.endsWith('/enrollment-tokens')) return json(route, { tokens: [] });
-    if (path.includes('/without-agent')) return json(route, { hosts: [], total: 0 });
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [], total: 0 });
+    if (path.endsWith('/discovery/status')) return json(route, { methods: [] });
+    if (path.endsWith('/discovery/data-sources')) return json(route, { oui: ouiSnapshot, eol: eolSynced });
+    if (path.endsWith('/discovery/eol-overrides')) return json(route, { overrides: [eolOverride], products: ['ubuntu', 'debian'] });
+    if (path.endsWith('/discovery/rules')) return json(route, ruleList);
+    if (path.endsWith('/discovery/ignore-rules')) return json(route, { rules: [ignoreRule] });
     if (path.endsWith('/groups')) return json(route, { groups: [] });
     return json(route, {});
   });
@@ -82,10 +92,15 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(backLink(page)).toHaveAttribute('href', '/settings');
   // painless first: neighbor and probe need nothing, AD and push need setup - each with its own accounts
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(
-    ['Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+    ['Status', 'Reference data', 'Classification rules', 'Ignore rules', 'Passive neighbor discovery', 'Active subnet probe', 'Active Directory', 'Client push']);
+  // the snapshot in use, and why: the sync failed
+  await expect(page.getByTestId('discovery-data-oui-source')).toHaveText(
+    /^Bundled snapshot of .* - the sync failed: timeout reaching https:\/\/standards-oui\.ieee\.org\.$/);
+  await expect(page.getByTestId('discovery-data-eol-source')).toHaveText(/^From endoflife\.date, synced .* \(288 entries\)\.$/);
+  await expect(page.getByTestId('discovery-eol-override-ubuntu-16.04')).toContainText('Example contract');
   await expect(page.getByTestId('discovery-intro')).toContainText('need nothing but a switch');
   await expect(page.getByTestId('discovery-ad').getByRole('heading', { level: 3 })).toHaveText(['Read accounts', 'Trusted certificates', 'Sources']);
-  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)']);
+  await expect(page.getByTestId('discovery-push').getByRole('heading', { level: 3 })).toHaveText(['Installation accounts (SSH)', 'Agent installations']);
   await expect(page.getByTestId('discovery-ad-experimental')).toContainText('Experimental');
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId('discovery-ssh-accounts-empty')).toHaveText(/No SSH accounts yet/);
@@ -97,7 +112,7 @@ test('discovery settings: back link, sections, examples, readable last error', a
   await expect(page.getByTestId('discovery-source-dc')).toHaveText('answered by dc02.example.com');
   await expect(page.getByLabel('Base DNs')).toHaveAttribute('placeholder', /OU=Workstations,DC=example,DC=com/);
   await expect(page.getByLabel('Additional LDAP filter')).toHaveAttribute('placeholder', '(operatingSystem=Windows*)');
-  await expect(page.getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
+  await expect(page.locator('section[data-testid="discovery-probes"]').getByLabel('Subnet', { exact: true })).toHaveAttribute('placeholder', '10.0.0.0/24');
   await expect(page.getByTestId(`discovery-source-result-${source.id}`).locator('div')).toHaveText(
     ['58 computers - full scan, 10 s', 'dc02.example.com - 3 new, 1 removed']);
   await expect(page.getByTestId('discovery-source-error')).toContainText('closed the TLS handshake');
@@ -156,15 +171,24 @@ test('enrollment tokens: back link, sections, example and empty state', async ({
   await expect(page.getByText('No tokens yet.')).toBeVisible();
 });
 
-test('without agent: sections, Windows push note, examples and empty state', async ({ page }) => {
-  await page.goto('/without-agent');
-  await expect(page.getByRole('heading', { level: 1, name: 'Without agent' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Discovered machines' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Client push jobs' })).toBeVisible();
-  await expect(page.getByTestId('windows-push-off')).toContainText('NTLM');
-  await expect(page.getByLabel('Install on (host)')).toHaveAttribute('placeholder', 'srv-01.example.com');
-  await expect(page.getByTestId('without-agent-empty')).toBeVisible();
-  await expect(page.getByText('No install jobs yet.')).toBeVisible();
+test('discovered: old URLs land on the one list with their filter, configuration is in Settings', async ({ page }) => {
+  await page.goto('/without-agent?source=neighbor&search=srv');
+  await expect(page).toHaveURL(/\/discovered\?source=neighbor&search=srv$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Discovered' })).toBeVisible();
+  await expect(page.getByTestId('discovered-source')).toHaveValue('neighbor');
+  await expect(page.getByTestId('discovered-empty')).toHaveText('No device matches the filters.');
+  await page.goto('/discovered-systems');
+  await expect(page).toHaveURL(/\/discovered\?source=pxe$/);
+  await expect(page.getByTestId('discovered-source')).toHaveValue('pxe');
+  await page.getByText('Reset filters').click();
+  await expect(page).toHaveURL(/\/discovered$/);
+  await expect(page.getByTestId('discovered-empty')).toHaveText(/No device without an agent found yet/);
+  // nothing configurable on the list: no account picker, no manual target - those are in Settings -> Discovery
+  await expect(page.getByLabel('Install on (host)')).toHaveCount(0);
+  await expect(page.getByTestId('discovered-no-account')).toContainText('Settings -> Discovery');
+  await page.goto('/settings/discovery');
+  await expect(page.getByTestId('discovery-push-jobs').getByLabel('Install on (host)')).toHaveAttribute('placeholder', 'srv-01.example.com');
+  await expect(page.getByTestId('settings-push-jobs-empty')).toBeVisible();
 });
 
 // Loading states: a list says "Loading" until its own answer arrives - an empty state ("No accounts yet") must never
@@ -176,11 +200,35 @@ const group = { id: '00000000-0000-0000-0000-0000000000c1', name: 'Branch office
 const probe = { id: '00000000-0000-0000-0000-0000000000d1', cidr: '10.0.0.0/24', status: 'done', found: 3 };
 const token = { id: '00000000-0000-0000-0000-0000000000e1', name: 'Workstations rollout', expiresAt: null, maxUses: 5,
   currentUses: 1, isActive: true, revokedAt: null, targetGroupId: null };
-const host = { id: '00000000-0000-0000-0000-0000000000f1', source: 'ad', sources: ['ad'], hostname: 'srv-01',
-  fqdn: 'srv-01.example.com', ip: '10.0.0.21', mac: null, os_name: 'Ubuntu 24.04', ou: null,
-  last_seen: '2026-12-15T08:00:00Z', last_logon: null, pwd_last_set: null, stale: false, ignored: false, details: {} };
-const job = { id: '00000000-0000-0000-0000-0000000000f2', hostname: 'srv-01.example.com', ip: null, transport: 'ssh',
-  status: 'done', step: 'done', attempt: 1, error: null, host_fingerprint: null };
+const job = { id: '00000000-0000-0000-0000-0000000000f2', host_id: '00000000-0000-0000-0000-0000000000f1',
+  hostname: 'srv-01', fqdn: 'srv-01.example.com', ip: null, transport: 'ssh', status: 'awaiting_host_key',
+  step: 'host_key_approval', attempt: 1, error: null, host_fingerprint: 'SHA256:ExampleFingerprint',
+  created_at: '2026-12-15T08:05:00Z', updated_at: '2026-12-15T08:06:00Z' };
+const row = { key: 'host:00000000-0000-0000-0000-0000000000f1', origin: 'host', id: '00000000-0000-0000-0000-0000000000f1',
+  source: 'ad', sources: ['ad', 'neighbor'], hostname: 'srv-01', fqdn: 'srv-01.example.com', ip: '10.0.0.21',
+  mac: '02a7000000f1', os_name: 'Ubuntu 24.04', ou: 'OU=Servers,DC=example,DC=com', first_seen: '2026-12-01T08:00:00Z',
+  last_seen: '2026-12-15T08:00:00Z', last_logon: null, stale: false, ignored: false, pxe_status: null,
+  manufacturer: null, model: null, details: {}, push: job, kind: 'linux', kind_confidence: 'high', ignored_rule: null,
+  eol: { product: 'ubuntu', name: 'Ubuntu', release: '24.04', label: "24.04 'Noble Numbat' (LTS)", display: 'Ubuntu 24.04 (LTS)',
+    state: 'supported', eolFrom: '2029-05-31', eoesFrom: '2034-04-25', override: null },
+  classification: { kind: 'linux', confidence: 'high', by: 'rules', os: { name: 'Ubuntu', release: '24.04' }, evidence: [
+    { type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5',
+      rules: [{ name: 'Ubuntu 24.04 OpenSSH package', kind: 'linux', origin: 'shipped' }] }] } };
+const pxeRow = { ...row, kind: 'unknown', kind_confidence: 'low',
+  eol: { product: 'ubuntu', name: 'Ubuntu', release: '16.04', label: "16.04 'Xenial Xerus' (LTS)", display: 'Ubuntu 16.04 (LTS)',
+    state: 'unsupported', eolFrom: '2021-04-02', eoesFrom: '2026-04-02', override: null },
+  classification: { kind: 'unknown', confidence: 'low', by: null, os: null, evidence: [{ type: 'pxe_model', value: 'X1' }] }, key: 'pxe:00000000-0000-0000-0000-0000000000f3', origin: 'pxe', id: '00000000-0000-0000-0000-0000000000f3',
+  source: 'pxe', sources: ['pxe'], hostname: null, fqdn: null, ip: '10.0.0.30', mac: '02a7000000f3', os_name: null, ou: null,
+  pxe_status: 'discovered', manufacturer: 'Example Corp', model: 'X1', push: null };
+
+const adminRule = { id: '00000000-0000-0000-0000-0000000000a1', origin: 'admin', enabled: true, priority: 100, evidence: 'ssh_banner',
+  pattern: '^SSH-2\\.0-OpenSSH_9\\.9$', kind: 'appliance', confidence: 'high', name: 'Example appliances', osName: null,
+  osProduct: null, osRelease: null };
+const shippedRule = { ...adminRule, id: '00000000-0000-0000-0000-0000000000a2', origin: 'shipped', pattern: '^SSH-2\\.0-mpSSH',
+  kind: 'bmc', name: 'HPE iLO (mpSSH)' };
+const ignoreRule = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example lab', enabled: true, cidr: '10.50.0.0/16',
+  namePattern: 'lab-*', kind: null, source: 'neighbor' };
+const ruleList = { rules: [adminRule, shippedRule], kinds: ['linux', 'appliance', 'bmc', 'unknown'], evidence: ['ssh_banner', 'pxe_model'] };
 
 async function holdBack(page: import('@playwright/test').Page, answers: Record<string, unknown>) {
   let release!: () => void;
@@ -212,10 +260,12 @@ test('discovery settings: lists load before any empty state, a failed load shows
     '/discovery/credentials': { credentials: [account, sshAccount] }, '/discovery/sources': { sources: [source] },
     '/discovery/probes': { enabled: true, jobs: [probe] }, '/groups': { groups: [group] },
     '/discovery/neighbor-groups': { groupIds: [group.id] }, '/discovery/trusted-certificates': { certificates: [certificate] },
+    '/client-push/jobs': { jobs: [job] }, '/discovery/status': { methods: [] }, '/discovery/rules': ruleList,
+    '/discovery/ignore-rules': { rules: [ignoreRule] },
   });
   await page.goto('/settings/discovery');
   for (const list of ['discovery-ad-accounts', 'discovery-ssh-accounts', 'discovery-certificates', 'discovery-sources',
-    'discovery-groups', 'discovery-probes']) {
+    'discovery-groups', 'discovery-probes', 'settings-push-jobs', 'discovery-status', 'discovery-rules', 'discovery-ignore-rules']) {
     await expect(page.getByTestId(`${list}-loading`)).toHaveText('Loading...');
   }
   await expect(page.getByLabel('Allow subnet probes')).toBeDisabled();
@@ -224,7 +274,13 @@ test('discovery settings: lists load before any empty state, a failed load shows
   await expect(page.getByTestId(`discovery-source-${source.id}`)).toBeVisible();
   await expect(page.getByLabel(group.name)).toBeChecked();
   await expect(page.getByRole('cell', { name: probe.cidr })).toBeVisible();
-  expect(await emptySeen(page)).toEqual([]);
+  await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
+  await expect(page.getByTestId(`discovery-rule-${adminRule.id}`)).toContainText('Example appliances');
+  await expect(page.getByTestId(`discovery-rule-${shippedRule.id}`)).toContainText('Shipped');
+  await expect(page.getByTestId(`discovery-ignore-rule-${ignoreRule.id}`)).toContainText(
+    'Example labin 10.50.0.0/16, named lab-*, seen by Neighbor');
+  // no method has run yet: that is a real empty state, shown only after the answer
+  expect(await emptySeen(page)).toEqual(['discovery-status-empty']);
 });
 
 test('discovery settings: a failed load says so instead of "No accounts yet"', async ({ page }) => {
@@ -236,10 +292,10 @@ test('discovery settings: a failed load says so instead of "No accounts yet"', a
   await expect(page.getByTestId('discovery-probes-empty')).toBeVisible();
 });
 
-test('enrollment tokens and without agent: lists load before any empty state', async ({ page }) => {
+test('enrollment tokens and discovered: lists load before any empty state', async ({ page }) => {
   const release = await holdBack(page, {
-    '/enrollment-tokens': { tokens: [token] }, '/without-agent': { hosts: [host], total: 1 },
-    '/client-push/jobs': { jobs: [job] },
+    '/enrollment-tokens': { tokens: [token] }, '/api/v1/discovered': { rows: [row, pxeRow], total: 2 },
+    '/client-push/jobs': { jobs: [job] }, '/discovery/credentials': { credentials: [sshAccount] },
   });
   await page.goto('/settings/enrollment');
   await expect(page.getByTestId('enrollment-tokens-loading')).toBeVisible();
@@ -247,17 +303,71 @@ test('enrollment tokens and without agent: lists load before any empty state', a
   await expect(page.getByTestId(`enrollment-token-${token.id}`)).toBeVisible();
   expect(await emptySeen(page)).toEqual([]);
 
-  await page.goto('/without-agent');
-  await expect(page.getByTestId(`without-agent-host-${host.id}`)).toBeVisible();
-  await expect(page.getByTestId(`push-job-${job.id}`)).toBeVisible();
+  await page.goto('/discovered');
+  // one row per device: a badge per method, first and last seen, the install state inline
+  const hostRow = page.getByTestId(`discovered-row-${row.key}`);
+  await expect(hostRow.getByTestId('discovered-source-badge')).toHaveText(['AD', 'Neighbor']);
+  await expect(hostRow).toContainText('first ');
+  await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('Host key needs approval');
+  await expect(hostRow.getByTestId(`push-state-${job.id}`)).toContainText('SHA256:ExampleFingerprint');
+  await expect(hostRow.getByRole('button', { name: 'Approve SSH host key' })).toBeVisible();
+  // an active installation: no second Install
+  await expect(hostRow.getByRole('button', { name: 'Install agent' })).toHaveCount(0);
+  const registryRow = page.getByTestId(`discovered-row-${pxeRow.key}`);
+  await expect(registryRow.getByTestId('discovered-source-badge')).toHaveText(['PXE']);
+  await expect(registryRow).toContainText('Example Corp X1');
+  await expect(registryRow.getByRole('button', { name: 'Provision' })).toBeVisible();
+  // kind, confidence and the rule that decided it; an unknown row offers a rule from its evidence
+  await expect(hostRow.getByTestId('discovered-kind-cell')).toContainText('Linux high');
+  await expect(hostRow.getByTestId('discovered-kind-evidence')).toHaveText('Ubuntu 24.04 OpenSSH package');
+  await expect(hostRow.getByTestId('discovered-add-rule')).toHaveCount(0);
+  await expect(registryRow.getByTestId('discovered-kind-cell')).toContainText('Unknown low');
+  // end of life: red when unsupported, a plain line when supported
+  await expect(registryRow.getByTestId('discovered-eol')).toHaveText('Ubuntu 16.04 (LTS) - unsupported since 2021-04');
+  await expect(registryRow.getByTestId('discovered-eol').locator('.text-red-500')).toHaveCount(1);
+  await expect(hostRow.getByTestId('discovered-eol')).toHaveText('Ubuntu 24.04 (LTS) - supported until 2029-05');
+  await expect(registryRow.getByTestId('discovered-add-rule')).toHaveAttribute('href',
+    '/settings/discovery?ruleEvidence=pxe_model&ruleValue=X1#discovery-rules');
+  await expect(page.getByTestId('discovered-count')).toHaveText('2 devices');
   expect(await emptySeen(page)).toEqual([]);
+
+  // the installations are on the Jobs page too
+  await page.goto('/jobs');
+  await expect(page.getByTestId('jobs-push-jobs').getByTestId(`push-job-${job.id}`)).toContainText('srv-01.example.com');
 });
 
-test('without agent: a failed load shows the error, not "no machines"', async ({ page }) => {
-  await page.route((url) => url.pathname.includes('/api/') && url.pathname.endsWith('/without-agent'), (route) => json(route, { detail: 'timeout' }, 504));
-  await page.goto('/without-agent');
-  await expect(page.getByTestId('without-agent-error')).toHaveText('Could not load: timeout');
-  await expect(page.getByTestId('without-agent-empty')).toHaveCount(0);
+test('discovered: a failed load shows the error, not "no devices"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { detail: 'timeout' }, 504));
+  await page.goto('/discovered');
+  await expect(page.getByTestId('discovered-error')).toHaveText('Could not load: timeout');
+  await expect(page.getByTestId('discovered-empty')).toHaveCount(0);
+});
+
+test('discovered: ignore a row and install with the chosen account', async ({ page }) => {
+  const calls: string[] = [];
+  const free = { ...row, push: null };
+  await page.route((url) => url.pathname.includes('/api/v1/discovered') || url.pathname.includes('/push')
+    || url.pathname.endsWith('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/discovery/credentials')) {
+      return json(route, { credentials: [sshAccount, { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a3', name: 'Second' }] });
+    }
+    if (request.method() !== 'GET') calls.push(`${request.method()} ${path} ${request.postData() ?? ''}`);
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
+    return json(route, { ok: true }, request.method() === 'POST' ? 202 : 200);
+  });
+  await page.goto('/discovered');
+  const line = page.getByTestId(`discovered-row-${free.key}`);
+  await line.getByRole('button', { name: 'Ignore' }).click();
+  await expect.poll(() => calls[0]).toBe(`PATCH /api/v1/discovered/host/${free.id}/ignore {"ignored":true}`);
+  await line.getByRole('button', { name: 'Install agent' }).click();
+  await line.getByLabel('Install with account').selectOption({ label: 'Second (octo-install)' });
+  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Second (octo-install).');
+  expect(calls).toHaveLength(1);  // chosen, not started
+  await line.getByTestId('discovered-install-chooser').getByRole('button', { name: 'Install', exact: true }).click();
+  await expect.poll(() => calls[1]).toBe(
+    `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a3","transport":"ssh"}`);
 });
 
 test('discovery settings: an internal CA is added under Trusted certificates and listed', async ({ page }) => {
@@ -316,4 +426,244 @@ test('discovery settings: three trust cases, a pinned DC certificate that expire
   await expect(row).toContainText('dc02.example.com, DC02');
   await expect(row.getByTestId('discovery-certificate-expiring')).toHaveText(/expires in (19|20) days/);
   await expect(page.getByTestId('discovery-source-certificate')).toContainText("The DC's pinned certificate expires on");
+});
+
+// No silent gaps: every method's last run, counts and last error in Settings; a failed method is one line above the
+// Discovered list; a row names its reverse DNS and SSH banner outcome - but not a resolver failure the method line
+// already reports.
+const statusMethods = [
+  { method: `ad:${source.id}`, sourceId: source.id, name: 'Example domain', enabled: true, lastRunAt: '2026-12-16T08:00:00Z',
+    lastOkAt: '2026-12-15T08:00:00Z', counts: {}, ok: false, lastErrorAt: '2026-12-16T08:00:00Z',
+    lastError: "certificate not trusted (self-signed: CN=dc01.example.com) - paste this DC's certificate under Trusted certificates" },
+  { method: 'ptr', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: null, ok: false, lastErrorAt: '2026-12-16T08:10:00Z',
+    lastError: 'every lookup failed: timeout', counts: { total: 3, named: 0, nxdomain: 0, failed: 3, reasons: { timeout: 3 }, resolverDown: 'timeout' } },
+  { method: 'probe', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
+    counts: { cidr: '10.0.0.0/24', hits: 21, addresses: 256 } },
+  { method: 'ssh_banner', lastRunAt: '2026-12-16T08:10:00Z', lastOkAt: '2026-12-16T08:10:00Z', ok: true, lastError: null, lastErrorAt: null,
+    counts: { total: 17, banner: 15, timeout: 2, reset: 0 } },
+];
+
+test('discovery settings: status per method with counts and the last error; a probe run says what it found', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: statusMethods }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/probes'), (route) => json(route, { enabled: true, jobs: [
+    { id: probe.id, cidr: '10.0.0.0/24', status: 'completed', found: 21, created_at: '2026-12-16T08:00:00Z', error: null,
+      stats: { addresses: 256, hits: 21, ptr: { total: 21, named: 18, nxdomain: 2, failed: 1, reasons: { timeout: 1 } },
+        ssh: { total: 17, banner: 15, timeout: 2, reset: 0 } } }] }));
+  await page.goto('/settings/discovery');
+  const ad = page.getByTestId(`discovery-status-ad:${source.id}`);
+  await expect(ad).toContainText('AD source Example domain');
+  await expect(ad).toContainText('last run failed');
+  await expect(ad).toContainText('certificate not trusted');
+  await expect(page.getByTestId('discovery-status-ptr')).toContainText('0 of 3 named, 0 without PTR record, 3 lookups failed (3 timeout)');
+  await expect(page.getByTestId('discovery-status-probe')).toContainText('10.0.0.0/24: 21 of 256 addresses answered');
+  await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
+    'Reverse DNS: 18 of 21 named, 2 without PTR record, 1 lookups failed (1 timeout)');
+  await expect(page.getByTestId(`discovery-probe-result-${probe.id}`)).toContainText(
+    'SSH: 15 of 17 sent a banner, 2 open without a banner (timeout), 0 closed or reset the connection');
+});
+
+test('discovered: a failed method is one line, rows name their evidence', async ({ page }) => {
+  const probeRow = { ...row, key: 'host:00000000-0000-0000-0000-0000000000f4', id: '00000000-0000-0000-0000-0000000000f4',
+    source: 'probe', sources: ['probe'], hostname: null, fqdn: null, os_name: null, ou: null, push: null,
+    details: { service: 'ssh', ssh: { status: 'banner', banner: 'SSH-2.0-mpSSH_0.2.1' }, ptr: { status: 'failed', reason: 'timeout' } } };
+  const silentRow = { ...probeRow, key: 'host:00000000-0000-0000-0000-0000000000f5', id: '00000000-0000-0000-0000-0000000000f5', ip: '10.0.0.40',
+    details: { service: 'ssh', ssh: { status: 'timeout' }, ptr: { status: 'nxdomain' } }, mac: 'da0000000001', vendor: { local: true } };
+  Object.assign(probeRow, { mac: 'ac1f6b000001', vendor: { vendor: 'Super Micro Computer, Inc.', registry: 'MA-L', prefix: 'AC1F6B' } });
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [probeRow, silentRow], total: 2 }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/status'), (route) => json(route, { methods: statusMethods }));
+  await page.goto('/discovered');
+  const failures = page.getByTestId('discovered-method-failures');
+  await expect(failures.getByRole('paragraph')).toHaveText([
+    /^AD source Example domain failed: certificate not trusted .* see Settings -> Discovery$/,
+    /^Reverse DNS failed: every lookup failed: timeout see Settings -> Discovery$/]);
+  await expect(failures.getByRole('link').first()).toHaveAttribute('href', '/settings/discovery');
+  // the resolver is down: the rows do not repeat it
+  await expect(page.getByTestId(`discovered-row-${probeRow.key}`).getByTestId('discovered-evidence')).toHaveText(['SSH banner: SSH-2.0-mpSSH_0.2.1']);
+  await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-evidence')).toHaveText(
+    ['no PTR record', 'SSH port open, no banner (timeout)']);
+  await expect(page.getByTestId(`discovered-row-${probeRow.key}`).getByTestId('discovered-vendor')).toHaveText('Super Micro Computer, Inc.');
+  await expect(page.getByTestId(`discovered-row-${probeRow.key}`)).toContainText('ac:1f:6b:00:00:01');
+  await expect(page.getByTestId(`discovered-row-${silentRow.key}`).getByTestId('discovered-vendor')).toHaveText(/locally administered/);
+});
+
+test('discovery settings: "Add rule from this" starts the rule form from the evidence and shows what matches', async ({ page }) => {
+  const posted: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/rules/test'), (route) =>
+    json(route, { matches: [], patternMatches: true }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/rules'), (route) => {
+    if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return json(route, adminRule, 201); }
+    return json(route, ruleList);
+  });
+  await page.goto('/settings/discovery?ruleEvidence=ssh_banner&ruleValue=SSH-2.0-OpenSSH_9.9#discovery-rules');
+  await expect(page.getByTestId('discovery-rule-form').getByLabel('Pattern')).toHaveValue('^SSH-2\\.0-OpenSSH_9\\.9$');
+  await expect(page.getByTestId('discovery-rule-preview')).toContainText('The pattern matches the example. No rule matches it now.');
+  const form = page.getByTestId('discovery-rule-form');
+  await form.getByLabel('Kind', { exact: true }).selectOption('appliance');
+  await form.getByLabel('Name').fill('Example appliances');
+  await form.getByRole('button', { name: 'Add rule' }).click();
+  await expect.poll(() => posted).toEqual([{ evidence: 'ssh_banner', pattern: '^SSH-2\\.0-OpenSSH_9\\.9$', kind: 'appliance',
+    confidence: 'high', name: 'Example appliances', osName: null }]);
+});
+
+test('discovered: a row hidden by an ignore rule names the rule and has no Restore', async ({ page }) => {
+  const byRule = { ...row, push: null, ignored: true, ignored_rule: { id: ignoreRule.id, name: 'Example lab' } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [byRule], total: 1 }));
+  await page.goto('/discovered?ignored=1');
+  const shown = page.getByTestId(`discovered-row-${row.key}`);
+  await expect(shown.getByTestId('discovered-ignored')).toHaveText('ignored by rule Example lab');
+  await expect(shown.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+});
+
+test('discovery settings: an ignore rule needs a condition and is sent with what was set', async ({ page }) => {
+  const posted: unknown[] = [];
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovery/ignore-rules'), (route) => {
+    if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return json(route, ignoreRule, 201); }
+    return json(route, { rules: [] });
+  });
+  await page.goto('/settings/discovery');
+  const form = page.getByTestId('discovery-ignore-rule-form');
+  await form.getByLabel('Name', { exact: true }).fill('Example lab');
+  await expect(form.getByRole('button', { name: 'Add ignore rule' })).toBeDisabled();
+  await form.getByLabel('Subnet').fill('10.50.0.0/16');
+  await form.getByLabel('Kind').selectOption('printer');
+  await form.getByRole('button', { name: 'Add ignore rule' }).click();
+  await expect.poll(() => posted).toEqual([{ name: 'Example lab', cidr: '10.50.0.0/16', namePattern: null, kind: 'printer', source: null }]);
+});
+
+test('discovered: the OU column shows the OU path with the full DN on hover; text filters have labels and examples', async ({ page }) => {
+  const pc = { ...row, key: 'host:00000000-0000-0000-0000-0000000000d1', id: '00000000-0000-0000-0000-0000000000d1',
+    ou: 'CN=PC-0101,OU=Workstations,OU=Units,DC=example,DC=com' };
+  const inContainer = { ...pc, key: 'host:00000000-0000-0000-0000-0000000000d2', id: '00000000-0000-0000-0000-0000000000d2',
+    ou: 'CN=PC-0102,CN=Computers,DC=example,DC=com' };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [pc, inContainer], total: 2 }));
+  await page.goto('/discovered');
+  const ou = page.getByTestId(`discovered-row-${pc.key}`).getByTestId('discovered-ou');
+  await expect(ou).toHaveText('Units/Workstations');
+  await expect(ou).toHaveAttribute('title', pc.ou);
+  await expect(page.getByTestId(`discovered-row-${inContainer.key}`).getByTestId('discovered-ou')).toHaveText('Computers');
+  await expect(page.getByLabel('Operating system', { exact: true })).toHaveAttribute('placeholder', 'e.g. Windows 11');
+  await expect(page.getByLabel('OU', { exact: true })).toHaveAttribute('placeholder', 'e.g. Workstations');
+  await expect(page.getByLabel('OU', { exact: true })).toHaveValue('');
+});
+
+
+test('one row per device: the other rows are listed as members, and the install history of all of them', async ({ page }) => {
+  const device = { ...row, source: 'manual', sources: ['manual', 'neighbor', 'probe'], push: null,
+    members: [
+      { origin: 'host', id: '00000000-0000-0000-0000-0000000000f5', source: 'neighbor', hostname: null, ip: '10.0.0.21',
+        mac: '02a7000000f5', ignored: true },
+      { origin: 'host', id: '00000000-0000-0000-0000-0000000000f6', source: 'probe', hostname: null, ip: '10.0.0.21', mac: null,
+        ignored: false }],
+    history: [
+      { id: '00000000-0000-0000-0000-0000000000f7', status: 'succeeded', step: 'agent_online', createdAt: '2026-12-16T20:03:00Z',
+        updatedAt: '2026-12-16T20:05:00Z', error: null, removed: { at: '2026-12-17T08:00:00Z', how: 'node_deleted' } }] };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [device], total: 1 }));
+  await page.goto('/discovered');
+  const shown = page.getByTestId(`discovered-row-${device.key}`);
+  await expect(shown.getByTestId('discovered-source-badge')).toHaveText(['Manual', 'Neighbor', 'Probe']);
+  await expect(shown.getByTestId('discovered-member')).toHaveText([
+    'Also seen by Neighbor: 10.0.0.21, 02:a7:00:00:00:f5 - ignored there', 'Also seen by Probe: 10.0.0.21']);
+  await expect(shown.getByTestId('discovered-push-history')).toHaveText(/^Installed .+ - agent removed .+ \(node deleted\)$/);
+  await expect(page.locator('[data-testid^="discovered-row-"]')).toHaveCount(1);
+});
+
+test('discovered: Type and OS are two filters; an old ?kind=linux link filters by OS, a Linux VM shows its OS', async ({ page }) => {
+  const asked: string[] = [];
+  const vm = { ...row, push: null, kind: 'vm', device_type: 'vm', os_family: 'linux', os_confidence: 'medium',
+    classification: { kind: 'vm', confidence: 'high', by: 'rules', os: null, type: 'vm', evidence: [
+      { type: 'mac_prefix', value: '005056', rules: [{ name: 'VMware virtual NIC', kind: 'vm', origin: 'shipped' }] },
+      { type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_10.0p2 Debian-7' }],
+      osFamily: { family: 'linux', confidence: 'medium', evidence: [{ type: 'ssh_banner', value: 'SSH-2.0-OpenSSH_10.0p2 Debian-7',
+        why: 'Debian OpenSSH package (a Debian release before its first update, or Debian-based firmware)' }] } } };
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    asked.push(new URL(route.request().url()).search);
+    return json(route, { rows: [vm], total: 1 });
+  });
+  await page.goto('/discovered?kind=linux&os=Debian');
+  await expect(page.getByTestId('discovered-os')).toHaveValue('linux');
+  await expect(page.getByTestId('discovered-type')).toHaveValue('');
+  await expect(page.getByPlaceholder(/e\.g\./).first()).toBeVisible();
+  await expect.poll(() => asked.at(-1)).toContain('os_family=linux');
+  expect(asked.at(-1)).toContain('os_name=Debian');
+  expect(asked.at(-1)).not.toContain('kind=');
+  const cell = page.getByTestId(`discovered-row-${vm.key}`).getByTestId('discovered-kind-cell');
+  await expect(cell).toContainText('Virtual machine high');
+  await expect(cell.getByTestId('discovered-os-line')).toHaveText(/^OS: Linux \(medium\) - Debian OpenSSH package/);
+  await page.getByTestId('discovered-type').selectOption('vm');
+  await expect.poll(() => asked.at(-1)).toContain('device_type=vm');
+  await expect(page).toHaveURL(/type=vm/);
+  await expect(page).toHaveURL(/os=linux/);
+  await page.goto('/discovered?kind=computer');
+  await expect(page.getByTestId('discovered-type')).toHaveValue('pc');
+});
+
+test('discovered: the list says when it changed (a node registered or was deleted) and reloads on focus', async ({ page }) => {
+  let version = 'v1';
+  let lists = 0;
+  await page.clock.install();
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered/version'), (route) => json(route, { version }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => {
+    lists += 1;
+    return json(route, { rows: [{ ...row, push: null }], total: 1 });
+  });
+  await page.goto('/discovered');
+  await expect(page.getByTestId(`discovered-row-${row.key}`)).toBeVisible();
+  const loads = lists;
+  await page.clock.runFor(31_000);
+  await expect(page.getByTestId('discovered-changed')).toHaveCount(0);  // nothing changed: nothing said, nothing loaded
+  expect(lists).toBe(loads);
+  version = 'v2';
+  await page.clock.runFor(31_000);
+  await expect(page.getByTestId('discovered-changed')).toContainText('The list changed');
+  expect(lists).toBe(loads);  // only the cheap check, not the list
+  await page.getByTestId('discovered-changed').getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('discovered-changed')).toHaveCount(0);
+  expect(lists).toBe(loads + 1);
+  version = 'v3';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => lists).toBe(loads + 2);  // back to the window with a change: reloaded at once
+});
+
+test('discovered: one account still asks - the accounts are read again when Install agent opens', async ({ page }) => {
+  const calls: string[] = [];
+  let accounts = [sshAccount];
+  let credentialReads = 0;
+  const free = { ...row, push: null };
+  await page.route((url) => url.pathname.includes('/api/v1/discovered') || url.pathname.includes('/push')
+    || url.pathname.endsWith('/discovery/credentials'), async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/discovery/credentials')) { credentialReads += 1; return json(route, { credentials: accounts }); }
+    if (request.method() !== 'GET') calls.push(`${request.method()} ${path} ${request.postData() ?? ''}`);
+    if (path.endsWith('/api/v1/discovered')) return json(route, { rows: [free], total: 1 });
+    return json(route, { ok: true }, 202);
+  });
+  await page.goto('/discovered');
+  const line = page.getByTestId(`discovered-row-${free.key}`);
+  await expect(line.getByRole('button', { name: 'Install agent' })).toBeVisible();
+  const reads = credentialReads;
+  // an account added in another tab after the page loaded: the chooser has it, and asks which one
+  accounts = [sshAccount, { ...sshAccount, id: '00000000-0000-0000-0000-0000000000a4', name: 'Added later', username: 'svc-octofleet' }];
+  await line.getByRole('button', { name: 'Install agent' }).click();
+  await expect.poll(() => credentialReads).toBe(reads + 1);
+  const chooser = line.getByTestId('discovered-install-chooser');
+  await expect(chooser.getByRole('button', { name: 'Install', exact: true })).toBeDisabled();
+  await expect(line.getByLabel('Install with account').locator('option')).toHaveText(
+    ['Install with account', 'Linux install (octo-install)', 'Added later (svc-octofleet)']);
+  await chooser.getByRole('button', { name: 'Cancel' }).click();
+  expect(calls).toEqual([]);
+  // with one account: named and confirmed, never started by the first click
+  accounts = [sshAccount];
+  await line.getByRole('button', { name: 'Install agent' }).click();
+  await expect(line.getByTestId('discovered-install-confirm')).toHaveText('Installs the agent on srv-01.example.com as Linux install (octo-install).');
+  expect(calls).toEqual([]);
+  await chooser.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect.poll(() => calls[0]).toBe(
+    `POST /api/v1/without-agent/${free.id}/push {"credentialId":"00000000-0000-0000-0000-0000000000a2","transport":"ssh"}`);
+});
+
+test('discovered: one device is "1 device", not "1 devices"', async ({ page }) => {
+  await page.route((url) => url.pathname.endsWith('/api/v1/discovered'), (route) => json(route, { rows: [row], total: 1 }));
+  await page.goto('/discovered');
+  await expect(page.getByTestId('discovered-count')).toHaveText('1 device');
 });

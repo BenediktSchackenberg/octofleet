@@ -13,6 +13,9 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import discovery_classify
+import discovery_evidence
+import discovery_status
 import discovery_trust
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
@@ -71,6 +74,8 @@ async def ensure_schema(pool):
             CREATE INDEX IF NOT EXISTS discovery_hosts_host_idx ON discovery_hosts (lower(hostname));
             CREATE INDEX IF NOT EXISTS discovery_hosts_mac_idx ON discovery_hosts (mac);
             CREATE INDEX IF NOT EXISTS discovery_hosts_ip_idx ON discovery_hosts (ip);
+            CREATE INDEX IF NOT EXISTS discovery_hosts_no_banner_idx ON discovery_hosts (id)
+                WHERE source = 'probe' AND details->>'service' = 'ssh' AND NOT (details ? 'ssh');
             CREATE TABLE IF NOT EXISTS discovery_neighbor_groups (
                 group_id uuid PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
                 enabled boolean NOT NULL DEFAULT false
@@ -85,6 +90,9 @@ async def ensure_schema(pool):
                 created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz
             )
         """)
+        # a run's counts (hits, reverse DNS and SSH banner outcomes) and, when it failed, why
+        await conn.execute("ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS stats jsonb")
+        await conn.execute("ALTER TABLE discovery_probe_jobs ADD COLUMN IF NOT EXISTS error text")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS scan_requested boolean NOT NULL DEFAULT false")
         await conn.execute("ALTER TABLE discovery_sources ADD COLUMN IF NOT EXISTS running_started_at timestamptz")
         # a source names its domain (DCs from DNS SRV) or pins one DC (host); sources from v0.12.0 have a host.
@@ -703,7 +711,7 @@ async def scan_source(pool, source_id: UUID):
                         (identity_key, source, source_id, object_guid, hostname, fqdn, os_name,
                          ou, last_logon, pwd_last_set, details)
                     VALUES ($1,'ad',$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
-                    ON CONFLICT (identity_key) DO UPDATE SET
+                    ON CONFLICT (identity_key) DO UPDATE SET class_version = NULL,
                         source_id = EXCLUDED.source_id, hostname = EXCLUDED.hostname,
                         fqdn = EXCLUDED.fqdn, os_name = EXCLUDED.os_name, ou = EXCLUDED.ou,
                         last_logon = EXCLUDED.last_logon, pwd_last_set = EXCLUDED.pwd_last_set,
@@ -733,6 +741,10 @@ async def scan_source(pool, source_id: UUID):
             """, source_id, full, high_usn, dc, json.dumps(skipped_out(skipped)), json.dumps({
                 "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
                 "durationSeconds": round((datetime.now(timezone.utc) - scan_started).total_seconds(), 1)}))
+            await discovery_status.record(conn, f"ad:{source_id}", counts={
+                "computers": len(records), "new": added, "removed": removed, "full": full, "dc": dc,
+                "skipped": [name for name, _ in skipped]})
+        discovery_classify.wake()
     except Exception as exc:
         # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
         # stored in words (DNS, port, certificate and its issuer, bind).
@@ -743,6 +755,7 @@ async def scan_source(pool, source_id: UUID):
                 UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),
                     last_error = $2 WHERE id = $1
             """, source_id, message[:500])
+            await discovery_status.record(conn, f"ad:{source_id}", error=message)
 
 
 async def alert_expiring_certificates(pool, now: datetime | None = None) -> list[str]:
@@ -771,7 +784,17 @@ async def alert_expiring_certificates(pool, now: datetime | None = None) -> list
 
 async def worker(pool):
     next_certificate_check = datetime.min.replace(tzinfo=timezone.utc)
+    next_ptr_retry = datetime.now(timezone.utc) + timedelta(minutes=10)
     while True:
+        if datetime.now(timezone.utc) >= next_ptr_retry:
+            next_ptr_retry = datetime.now(timezone.utc) + timedelta(minutes=10)
+            try:
+                await retry_reverse_dns(pool)
+                await read_missing_banners(pool)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
         if datetime.now(timezone.utc) >= next_certificate_check:
             next_certificate_check = datetime.now(timezone.utc) + timedelta(hours=1)
             try:
@@ -970,10 +993,12 @@ async def report_neighbors(body: NeighborReport, db: asyncpg.Pool = Depends(get_
                 INSERT INTO discovery_hosts (identity_key, source, mac, ip, details)
                 VALUES ($1, 'neighbor', $2, $3, $4::jsonb)
                 ON CONFLICT (identity_key) DO UPDATE SET
-                    ip = EXCLUDED.ip, details = EXCLUDED.details, last_seen = now()
+                    ip = EXCLUDED.ip, details = EXCLUDED.details, last_seen = now(), class_version = NULL
             """, "neighbor:" + mac, mac, str(address), json.dumps({"interface": item.interface,
                                                            "reportingNode": body.nodeId}))
             saved += 1
+        await discovery_status.bump(conn, "neighbor", reports=1, saved=saved, skipped=len(body.neighbors) - saved)
+    discovery_classify.wake()
     return {"saved": saved}
 
 
@@ -1022,51 +1047,156 @@ async def create_probe(body: ProbeCreate, db: asyncpg.Pool = Depends(get_db),
     return {"id": str(row["id"]), "status": "queued"}
 
 
-async def probe_address(address: str) -> str | None:
-    for port, kind in ((22, "ssh"), (5986, "winrm")):
+async def probe_address(address: str, banner_timeout: float = discovery_evidence.BANNER_TIMEOUT,
+                        ports: tuple = ((22, "ssh"), (5986, "winrm"))) -> tuple[str, dict] | None:
+    """The first open port of SSH (22) and WinRM HTTPS (5986), and on SSH the banner the server sends first (read on
+    the same connection, no login): (kind, {"ssh": {...}}) or None when both are closed or filtered."""
+    for port, kind in ports:
         try:
             reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port), timeout=1.5)
-            writer.close()
-            await writer.wait_closed()
-            return kind
         except (OSError, asyncio.TimeoutError):
             continue
+        evidence: dict = {}
+        try:
+            if kind == "ssh":
+                evidence["ssh"] = await discovery_evidence.read_banner(reader, banner_timeout)
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+        return kind, evidence
     return None
 
 
-async def run_probe(pool, job_id: UUID, cidr: str):
+async def run_probe(pool, job_id: UUID, cidr: str, resolve=None, probe=probe_address,
+                    arp_path: str = discovery_evidence.ARP_TABLE):
+    """Probe a subnet (at most ten new targets per second, twenty outstanding), look up each hit's PTR name, store
+    the hits with their evidence and the run's counts (discovery_probe_jobs.stats, and the methods probe, ptr and
+    ssh_banner in discovery_method_status)."""
+    hits: list[tuple[str, str, dict]] = []
+    tasks: dict = {}
     try:
-        found = 0
-        tasks = {}
+
+        async def collect(done):
+            for task in done:
+                ip = tasks.pop(task)
+                result = task.result()
+                if result:
+                    hits.append((ip, result[0], result[1]))
+
         for address in ipaddress.ip_network(cidr).hosts():
-            address_text = str(address)
-            tasks[asyncio.create_task(probe_address(address_text))] = address_text
-            # At most ten new targets per second and twenty outstanding probes.
+            tasks[asyncio.create_task(probe(str(address)))] = str(address)
             if len(tasks) >= 20:
                 done, _ = await asyncio.wait(tasks.keys(), return_when=asyncio.FIRST_COMPLETED)
-                for task in done:
-                    kind = task.result()
-                    ip = tasks.pop(task)
-                    if kind and ip:
-                        await store_probe_host(pool, ip, kind)
-                        found += 1
+                await collect(done)
             await asyncio.sleep(0.1)
-        for task, ip in tasks.items():
-            kind = await task
-            if kind and ip:
-                await store_probe_host(pool, ip, kind)
-                found += 1
+        if tasks:
+            done, _ = await asyncio.wait(tasks.keys())
+            await collect(done)
+        resolve = resolve if resolve is not None else discovery_evidence.default_resolver()
+        # the server's own neighbor table: the MACs of hits in a subnet it is directly attached to (read, no traffic)
+        macs = discovery_evidence.arp_table(arp_path)
+        ptrs = []
+        for ip, kind, evidence in hits:
+            evidence["ptr"] = await discovery_evidence.reverse(ip, resolve)
+            ptrs.append(evidence["ptr"])
+            mac = normal_mac(macs.get(ip))
+            if mac:
+                evidence["macSource"] = "server_arp"
+            await store_probe_host(pool, ip, kind, evidence, mac)
+        ptr = discovery_evidence.ptr_summary(ptrs)
+        ssh = discovery_evidence.banner_summary([e["ssh"] for _, _, e in hits if "ssh" in e])
+        stats = {"addresses": ipaddress.ip_network(cidr).num_addresses, "hits": len(hits), "ptr": ptr, "ssh": ssh,
+                 "macs": sum(1 for ip, _, _ in hits if normal_mac(macs.get(ip)))}
         async with pool.acquire() as conn:
-            await conn.execute("UPDATE discovery_probe_jobs SET status = 'completed', found = $2, completed_at = now() WHERE id = $1", job_id, found)
-    except Exception:
+            await conn.execute("""UPDATE discovery_probe_jobs SET status = 'completed', found = $2, stats = $3::jsonb,
+                                   completed_at = now() WHERE id = $1""", job_id, len(hits), json.dumps(stats))
+            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "addresses": stats["addresses"], "hits": len(hits)})
+            if ptr["total"]:
+                down = ptr.get("resolverDown")
+                await discovery_status.record(conn, "ptr", counts=ptr, error=(
+                    f"every lookup failed: {down}" if down else None))
+            if ssh["total"]:
+                await discovery_status.record(conn, "ssh_banner", counts=ssh)
+        discovery_classify.wake()
+    except Exception as exc:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        reason = f"{type(exc).__name__}: {str(exc)[:200]}"
         async with pool.acquire() as conn:
-            await conn.execute("UPDATE discovery_probe_jobs SET status = 'failed', completed_at = now() WHERE id = $1", job_id)
+            await conn.execute("""UPDATE discovery_probe_jobs SET status = 'failed', found = $2, error = $3,
+                                   completed_at = now() WHERE id = $1""", job_id, len(hits), reason)
+            await discovery_status.record(conn, "probe", counts={"cidr": cidr, "hits": len(hits)}, error=reason)
 
 
-async def store_probe_host(pool, ip: str, kind: str):
+async def store_probe_host(pool, ip: str, kind: str, evidence: dict | None = None, mac: str | None = None):
     async with pool.acquire() as conn:
         await conn.execute("""
-            INSERT INTO discovery_hosts (identity_key, source, ip, details)
-            VALUES ($1, 'probe', $2, $3::jsonb)
-            ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now()
-        """, "probe:" + ip, ip, json.dumps({"service": kind}))
+            INSERT INTO discovery_hosts (identity_key, source, ip, mac, details)
+            VALUES ($1, 'probe', $2, $4, $3::jsonb)
+            ON CONFLICT (identity_key) DO UPDATE SET details = EXCLUDED.details, last_seen = now(),
+                mac = COALESCE(EXCLUDED.mac, discovery_hosts.mac), class_version = NULL
+        """, "probe:" + ip, ip, json.dumps({"service": kind, **(evidence or {})}), mac)
+
+
+async def read_missing_banners(pool, probe=probe_address) -> int:
+    """Read the SSH banner of probe rows that have none (an SSH hit stored before the probe read banners, or before an
+    upgrade): RETRY_BATCH at a time, one connection each to port 22 as the probe makes, only while probing is on.
+    Without it, such a row's OS comes only from its DNS name until the subnet is probed again."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, ip FROM discovery_hosts
+             WHERE source = 'probe' AND details->>'service' = 'ssh' AND NOT (details ? 'ssh') AND ip IS NOT NULL
+               AND (SELECT enabled FROM discovery_probe_settings WHERE id)
+             ORDER BY id LIMIT $1
+        """, discovery_evidence.RETRY_BATCH)
+    if not rows:
+        return 0
+    results = []
+    for row in rows:
+        found = await probe(row["ip"], ports=((22, "ssh"),))
+        # port 22 closed now: say so on the row instead of asking again every ten minutes
+        ssh = found[1].get("ssh") if found else {"status": "closed"}
+        results.append(ssh)
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_hosts SET details = jsonb_set(details, '{ssh}', $2::jsonb), class_version = NULL WHERE id = $1",
+                               row["id"], json.dumps(ssh))
+    summary = discovery_evidence.banner_summary([r for r in results if r["status"] != "closed"])
+    async with pool.acquire() as conn:
+        await discovery_status.record(conn, "ssh_banner", counts={**summary, "closed": len(results) - summary["total"],
+                                                                  "retry": True})
+    discovery_classify.wake()
+    return len(rows)
+
+
+async def retry_reverse_dns(pool, resolve=None, now: datetime | None = None) -> int:
+    """Look up again the PTR names that failed (after an hour) or did not exist (after a week), RETRY_BATCH at a time,
+    one after the other; the next probe of the subnet does it too."""
+    now = now or datetime.now(timezone.utc)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, ip, details->'ptr' AS ptr FROM discovery_hosts
+             WHERE source = 'probe' AND ip IS NOT NULL
+               AND ((details->'ptr'->>'status' = 'failed' AND (details->'ptr'->>'at')::timestamptz < $1)
+                 OR (details->'ptr'->>'status' = 'nxdomain' AND (details->'ptr'->>'at')::timestamptz < $2))
+             ORDER BY (details->'ptr'->>'at') LIMIT $3
+        """, now - discovery_evidence.FAILED_RETRY, now - discovery_evidence.NXDOMAIN_RETRY, discovery_evidence.RETRY_BATCH)
+    if not rows:
+        return 0
+    resolve = resolve if resolve is not None else discovery_evidence.default_resolver()
+    results = []
+    for row in rows:
+        ptr = await discovery_evidence.reverse(row["ip"], resolve)
+        results.append(ptr)
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE discovery_hosts SET details = jsonb_set(details, '{ptr}', $2::jsonb), class_version = NULL WHERE id = $1",
+                               row["id"], json.dumps(ptr))
+    summary = discovery_evidence.ptr_summary(results)
+    async with pool.acquire() as conn:
+        down = summary.get("resolverDown")
+        await discovery_status.record(conn, "ptr", counts={**summary, "retry": True},
+                                      error=f"every lookup failed: {down}" if down else None)
+    return len(rows)
