@@ -3959,7 +3959,13 @@
     "submitOne": "Add {count} device",
     "failed": "Error: {error}",
     "unknownError": "Unknown error",
-    "selected": "selected"
+    "selected": "selected",
+    "selected": "selected",
+    "search": "Search by name or node ID",
+    "loading": "Loading...",
+    "noMatches": "No device matches the search",
+    "chosen": "{count} selected",
+    "clear": "Clear selection"
   },
   "deploymentsPage": {
     "title": "Deployments",

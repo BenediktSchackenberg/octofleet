@@ -3959,7 +3959,13 @@
     "submitOne": "Añadir {count} dispositivo",
     "failed": "Error: {error}",
     "unknownError": "Error desconocido",
-    "selected": "seleccionado"
+    "selected": "seleccionado",
+    "selected": "seleccionado",
+    "search": "Buscar por nombre o ID de nodo",
+    "loading": "Cargando...",
+    "noMatches": "Ningún dispositivo coincide con la búsqueda",
+    "chosen": "{count} seleccionados",
+    "clear": "Quitar la selección"
   },
   "deploymentsPage": {
     "title": "Despliegues",

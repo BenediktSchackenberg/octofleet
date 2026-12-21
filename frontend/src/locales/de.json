@@ -3959,7 +3959,13 @@
     "submitOne": "{count} Gerät hinzufügen",
     "failed": "Fehler: {error}",
     "unknownError": "Unbekannter Fehler",
-    "selected": "ausgewählt"
+    "selected": "ausgewählt",
+    "selected": "ausgewählt",
+    "search": "Nach Name oder Node-ID suchen",
+    "loading": "Wird geladen...",
+    "noMatches": "Kein Gerät passt zur Suche",
+    "chosen": "{count} ausgewählt",
+    "clear": "Auswahl aufheben"
   },
   "deploymentsPage": {
     "title": "Deployments",
