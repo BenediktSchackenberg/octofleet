@@ -3926,10 +3926,12 @@
     "adding": "Añadiendo...",
     "submit": "Añadir {count} dispositivos",
     "submitOne": "Añadir {count} dispositivo",
-    "failed": "Error: {error}",
-    "unknownError": "Error desconocido",
-    "networkError": "Error de red: {error}",
-    "selected": "seleccionado"
+    "selected": "seleccionado",
+    "search": "Buscar por nombre o ID de nodo",
+    "loading": "Cargando...",
+    "noMatches": "Ningún dispositivo coincide con la búsqueda",
+    "chosen": "{count} seleccionados",
+    "clear": "Quitar la selección"
   },
   "deploymentsPage": {
     "title": "Despliegues",
