@@ -17,6 +17,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: regression-tests-only
           POSTGRES_DB: regression
+          # No telemetry job: TimescaleDB starts a "Telemetry Reporter" worker in every new database, and the DB
+          # tests create one per test. While it waits on the network it ignores SIGTERM, so DROP DATABASE ... WITH
+          # (FORCE), which waits 5 s, fails with "being accessed by other users". Quoted: YAML 1.1 reads off as false.
+          TIMESCALEDB_TELEMETRY: 'off'
         ports:
           - 5432:5432
         options: >-
@@ -73,6 +77,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: bash tests/sshpush/run.sh
+
+  # AD discovery through the agent against a real directory (#610): a Samba AD DC (Debian's samba-ad-dc), the agent's
+  # AD code bound with Kerberos as a machine account from its keytab (sealed), and this checkout's backend with
+  # TimescaleDB (tests/samba-ad-agent/run.sh). Its own job: it needs a Docker network with the DC as the agent's DNS server,
+  # which a services: container cannot give. ~1 min with the images cached; they are cached by the hash of their files.
+  samba-ad-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/samba-ad-images.tar
+          key: samba-ad-agent-${{ hashFiles('tests/samba-ad-agent/Dockerfile', 'tests/samba-ad-agent/provision.sh', 'tests/samba-ad-agent/agent/Dockerfile') }}
+      - run: if [ -f /tmp/samba-ad-images.tar ]; then docker load -q -i /tmp/samba-ad-images.tar; fi
+      - run: bash tests/samba-ad-agent/run.sh test
+      - run: |
+          if [ ! -f /tmp/samba-ad-images.tar ]; then
+            docker save -o /tmp/samba-ad-images.tar \
+              "octo-samba-ad:$(cat tests/samba-ad-agent/Dockerfile tests/samba-ad-agent/provision.sh | sha256sum | cut -c1-12)" \
+              "octo-samba-ad-agent:$(sha256sum < tests/samba-ad-agent/agent/Dockerfile | cut -c1-12)"
+          fi
 
   setup-script:
     runs-on: ubuntu-latest

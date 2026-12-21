@@ -1,0 +1,25 @@
+# Microsoft, LDAP "Return Values" (Winldap.h), the client-side codes of the Windows LDAP library, as the page lists them.
+# https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ldap/return-values
+LDAP_SERVER_DOWN 0x51 Cannot contact the LDAP server.
+LDAP_LOCAL_ERROR 0x52 Local error occurred.
+LDAP_ENCODING_ERROR 0x53 Encoding error occurred.
+LDAP_DECODING_ERROR 0x54 Decoding error occurred.
+LDAP_TIMEOUT 0x55 Search aborted, client-side timeout exceeded.
+LDAP_AUTH_UNKNOWN 0x56 Unknown authentication error occurred.
+LDAP_FILTER_ERROR 0x57 The search filter is bad.
+LDAP_USER_CANCELLED 0x58 The user has canceled the operation.
+LDAP_PARAM_ERROR 0x59 A bad parameter was passed to a routine.
+LDAP_NO_MEMORY 0x5a The system is out of memory.
+LDAP_CONNECT_ERROR 0x5b Cannot establish the connection.
+LDAP_NOT_SUPPORTED 0x5c The feature is not supported.
+LDAP_CONTROL_NOT_FOUND 0x5d Parse function did not find the specified control.
+LDAP_NO_RESULTS_RETURNED 0x5e Results are not returned.
+LDAP_MORE_RESULTS_TO_RETURN 0x5f More results are to be returned.
+LDAP_CLIENT_LOOP 0x60 Client loop was detected.
+LDAP_REFERRAL_LIMIT_EXCEEDED 0x61 The referral limit has been exceeded.
+LDAP_TIMELIMIT_EXCEEDED 0x03
+LDAP_SIZELIMIT_EXCEEDED 0x04
+LDAP_STRONG_AUTH_REQUIRED 0x08
+LDAP_INVALID_CREDENTIALS 0x31
+LDAP_BUSY 0x33
+LDAP_UNAVAILABLE 0x34

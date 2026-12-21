@@ -52,6 +52,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+import ad_agent_discovery
 import agent_mirror
 import agent_presence
 import agent_wait
@@ -268,6 +269,7 @@ async def lifespan(app: FastAPI):
     await os_eol.ensure_schema(db_pool)
     await agentless_discovery.ensure_schema(db_pool)
     await discovery_fingerprint.ensure_schema(db_pool)
+    await ad_agent_discovery.ensure_schema(db_pool)  # agent mode of AD sources (after discovery_sources)
     await client_push.ensure_schema(db_pool)
     await push_keys.ensure_schema(db_pool)
     await push_trust.ensure_schema(db_pool)
@@ -584,6 +586,7 @@ app.include_router(logging_settings_router)
 app.include_router(device_notifications_router)
 app.include_router(nodes_router)
 app.include_router(agentless_discovery.router)
+app.include_router(ad_agent_discovery.router)
 app.include_router(client_push.router)
 app.include_router(push_host_keys.router)
 app.include_router(push_waiting.router)

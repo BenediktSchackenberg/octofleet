@@ -87,6 +87,7 @@ try
     // Add our workers
     builder.Services.AddHostedService<PendingNodeRegistration>();  // Auto-registration (runs first)
     builder.Services.AddHostedService<NeighborDiscoveryService>();  // opt-in passive discovery
+    builder.Services.AddHostedService<OctofleetAgent.Service.AdDiscovery.AdDiscoveryService>();  // AD discovery node, when assigned
     builder.Services.AddHostedService<ConfigProtectionWatcher>();  // keeps C:\ProgramData\Octofleet restricted
     builder.Services.AddHostedService<NodeWorker>();
     builder.Services.AddHostedService<InventoryScheduler>();

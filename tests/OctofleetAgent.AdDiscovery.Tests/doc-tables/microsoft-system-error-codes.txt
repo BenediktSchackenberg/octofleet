@@ -1,0 +1,10 @@
+# Microsoft, "System Error Codes", the codes the DC locator can end with.
+# https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-
+# https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-
+# https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1300-1699-
+ERROR_ACCESS_DENIED 5 Access is denied.
+ERROR_INVALID_DOMAINNAME 1212 The format of the specified domain name is invalid.
+ERROR_NETWORK_UNREACHABLE 1231 The network location cannot be reached.
+ERROR_NO_LOGON_SERVERS 1311 There are currently no logon servers available to service the logon request.
+ERROR_NO_SUCH_DOMAIN 1355 The specified domain either does not exist or could not be contacted.
+ERROR_TIME_SKEW 1398 There is a time and/or date difference between the client and server.

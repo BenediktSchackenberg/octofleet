@@ -48,6 +48,7 @@ Assert(AgentWake.ParseAnswer("{\"wake\": []}")!.Length == 0, "an empty answer (t
 Assert(AgentWake.ParseAnswer("<html>Not Found</html>") == null && AgentWake.ParseAnswer("{\"detail\": \"Not Found\"}") == null,
     "an older server or a proxy page: no answer");
 Assert(AgentWake.Kinds.Contains("live") && AgentWake.Kinds.Contains("deployments"), "the agent asks for live and deployments too");
+Assert(AgentWake.Kinds.Contains("ad-discovery"), "the agent asks for ad-discovery too (an AD preview starts at once)");
 
 Console.WriteLine(failures == 0 ? "All agent wake tests passed" : $"{failures} agent wake test(s) failed");
 return failures == 0 ? 0 : 1;

@@ -18,11 +18,13 @@ import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
 import { countKey } from "@/lib/plural";
+import { DeleteSourceDialog } from "@/components/discovery/delete-source-dialog";
 
 /** What the last successful scan did */
 export type ScanResult = { computers: number; new: number; removed: number; full: boolean; dc: string; durationSeconds: number };
 
-export type Source = { id: string; name: string; domain: string | null; host: string | null; last_dc: string | null;
+/** mode: "ldap" (this server reads AD over LDAPS) or "agent" (a domain-joined agent reads it, agent-sources-block) */
+export type Source = { id: string; name: string; mode?: string; domain: string | null; host: string | null; last_dc: string | null;
   last_skipped?: SkippedDc[]; last_result?: ScanResult | null;
   base_dns: string[]; enabled: boolean; credential_id?: string | null; ldap_filter?: string | null;
   search_scope?: string; schedule_minutes?: number; stale_days?: number;
@@ -63,6 +65,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Source | null>(null);
+  const [deleting, setDeleting] = useState<Source | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const adAccounts = accounts.filter((account) => account.kind === "ad");
 
@@ -111,10 +114,6 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
   };
   const scan = async (source: Source) => {
     if (await apiClient.post(`/discovery/sources/${source.id}/scan`, {})) await onChanged();
-  };
-  const remove = async (source: Source) => {
-    if (!window.confirm(d("confirmDeleteSource", { name: source.name }))) return;
-    if (await apiClient.delete(`/discovery/sources/${source.id}`)) await onChanged();
   };
 
   const ready = (domain.trim() || host.trim()) && baseDns.trim() && credentialId;
@@ -175,7 +174,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
                     <Button size="sm" variant="outline" onClick={() => edit(source)}
                       aria-label={d("editNamed", { name: source.name })}><Pencil aria-hidden="true" />{d("edit")}</Button>
                     <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
-                      onClick={() => void remove(source)} aria-label={d("deleteNamed", { name: source.name })}>
+                      onClick={() => setDeleting(source)} aria-label={d("deleteNamed", { name: source.name })}>
                       <Trash2 aria-hidden="true" /></Button>
                   </div>}
                 </TableCell>
@@ -265,6 +264,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
         </div>
       )}
+      {deleting && <DeleteSourceDialog key={deleting.id} source={deleting} onClose={() => setDeleting(null)} onDeleted={onChanged} />}
     </div>
   );
 }

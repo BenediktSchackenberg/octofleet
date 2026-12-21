@@ -2,8 +2,19 @@
 
 [Discovery](README.md) › Active Directory
 
-Reads the computer objects of your domain over LDAPS: names, OS, OU and when each last logged on. It needs a
-little setup, once.
+Reads the computer objects of your domain: names, OS, OU and when each last logged on. There are two modes.
+
+## Through a domain-joined agent (recommended)
+
+One or two Windows nodes that are already domain members read AD with their own computer account: Kerberos only,
+signed and sealed LDAP. The server needs no AD account, password or certificate. Setup, how a scan works and its
+errors: [Active Directory through a domain-joined agent](ad-agent.md).
+
+Deleting a source (either mode) removes the discovered entries only it found; entries another source or method
+also found stay. The confirmation shows both numbers first.
+
+The rest of this page is the server-side LDAPS mode (optional), for sites that can give the server a trusted CA.
+It needs a little setup, once.
 
 ## Quick start
 

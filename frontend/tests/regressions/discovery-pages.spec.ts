@@ -184,7 +184,10 @@ test('client push page: which way to install agents first, the same in one line 
 
 test('discovery settings: the sub-pages - forms closed until Add, one sentence of help, examples, the full AD error on its source', async ({ page }) => {
   await page.goto('/settings/discovery/ad');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Sources', 'Read accounts', 'Trusted certificates', 'Status']);
+  // the agent mode first and recommended (#610), then the server-side LDAPS sources with their accounts and certificates
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Through a domain-joined agent · recommended',
+    'Server-side LDAPS · optional', 'Read accounts', 'Trusted certificates', 'Status']);
+  await expect(page.getByTestId('agent-source-form')).toHaveCount(0);
   await expect(page.getByText('not yet tested against a real domain')).toHaveCount(0);
   await expect(page.getByTestId('discovery-ad-accounts').getByTestId(`discovery-account-${account.id}`)).toBeVisible();
   await expect(page.getByTestId('discovery-ad-accounts').getByLabel('Test against (host)')).toHaveAttribute('placeholder', 'dc01.example.com');

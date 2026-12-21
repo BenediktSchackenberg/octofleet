@@ -60,7 +60,7 @@ start of this release each custom role is given the matching discovery permissio
 where it does not belong. Ignoring a row needed `nodes:write` and now needs `discovery:manage`; that is not
 carried over, because `discovery:manage` also changes the settings: give it to the roles that should have it.
 The built-in roles operator, viewer and auditor have `discovery:read`, admin has all. API keys with the `read` or
-`write` scope have `discovery:read`. The routes the agents call (neighbor reports) keep the agent's own
+`write` scope have `discovery:read`. The routes the agents call (neighbor reports, AD discovery through an agent) keep the agent's own
 permission. Accounts (passwords, keys) are never returned by any route, only whether a secret is set.
 
 ## Sizing
