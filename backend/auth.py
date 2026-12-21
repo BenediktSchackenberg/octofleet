@@ -304,6 +304,12 @@ def require_permission(permission: str):
 
 
 
+def creator(user: CurrentUser) -> str:
+    """Who created something a request makes (created_by, assigned_by): the signed-in user's name, "api" for an API key.
+    Always from the user the auth dependency returns, never from the request body."""
+    return "api" if user.via_api_key else user.username
+
+
 def require_user_permission(permission: str):
     """Require a user identity with a permission, rejecting the shared agent key."""
     async def permission_checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:

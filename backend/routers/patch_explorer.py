@@ -7,14 +7,14 @@ import json
 import uuid as _uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from starlette.responses import StreamingResponse
 
 import agent_wait
 import patch_approval
 import update_settings
-from auth import require_permission, require_user_permission
+from auth import CurrentUser, creator, require_permission, require_user_permission
 from dependencies import get_pool, require_permission_or_query
 from node_ref import node_uuid as resolve_node_uuid
 from vulnerability import COUNTED
@@ -294,14 +294,13 @@ MAX_DEPLOY_NODES = 500
 EXPLORER_REBOOT_POLICIES = patch_approval.REBOOT_POLICIES
 
 
-@router.post("/api/v1/patches/explorer/deploy", dependencies=[Depends(require_user_permission("packages:deploy"))])
-async def explorer_deploy(data: DeployRequest, request: Request):
+@router.post("/api/v1/patches/explorer/deploy")
+async def explorer_deploy(data: DeployRequest, user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
     """Install the chosen updates of the chosen nodes: one patch_install job per node with its KB IDs.
     A KB comes from the node's available update (`update_id`), else from `kb_id`; every KB must be
     approved in the patch catalog (409 with the ones that are not, patch_approval) - the same rule as
     every other install path."""
-    user = getattr(request.state, "user", None)
-    username = user.get("username", "system") if user else "system"
+    username = creator(user)
     if not data.updates or len(data.updates) > MAX_DEPLOY_UPDATES:
         raise HTTPException(status_code=400, detail=f"updates: 1-{MAX_DEPLOY_UPDATES} entries")
     if data.reboot_policy not in EXPLORER_REBOOT_POLICIES:
@@ -573,11 +572,10 @@ async def agent_submit_updates(data: AgentUpdatesPayload):
 # 8. POST /api/v1/patches/explorer/scan - Trigger on-demand patch scan on nodes
 # ---------------------------------------------------------------------------
 
-@router.post("/api/v1/patches/explorer/scan", dependencies=[Depends(require_user_permission("packages:deploy"))])
-async def trigger_patch_scan(data: dict, request: Request):
+@router.post("/api/v1/patches/explorer/scan")
+async def trigger_patch_scan(data: dict, user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
     """Create patch_scan jobs for specified nodes."""
-    user = getattr(request.state, "user", None)
-    username = user.get("username", "system") if user else "system"
+    username = creator(user)
     node_ids = data.get("node_ids", [])
 
     if not node_ids:
@@ -703,11 +701,10 @@ async def deploy_stream(deployment_id: str):
 # Phase 5: Verify deployment
 # ---------------------------------------------------------------------------
 
-@router.post("/api/v1/patches/explorer/verify/{deployment_id}", dependencies=[Depends(require_user_permission("packages:deploy"))])
-async def verify_deployment(deployment_id: str, request: Request):
+@router.post("/api/v1/patches/explorer/verify/{deployment_id}")
+async def verify_deployment(deployment_id: str, user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
     """Trigger patch_scan on all deployed nodes, compare pre/post updates."""
-    user = getattr(request.state, "user", None)
-    username = user.get("username", "system") if user else "system"
+    username = creator(user)
 
     async with get_pool().acquire() as conn:
         dep = await conn.fetchrow(

@@ -10,7 +10,13 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import agent_wait
 import cluster_window
-from auth import require_any_permission, require_permission, require_user_permission
+from auth import (
+    CurrentUser,
+    creator,
+    require_any_permission,
+    require_permission,
+    require_user_permission,
+)
 from dependencies import bad_request, get_db, not_found, sanitize_for_postgres
 from node_ref import node_uuid as resolve_node_uuid
 
@@ -30,8 +36,9 @@ async def list_service_classes(db: asyncpg.Pool = Depends(get_db)):
         return {"serviceClasses": [dict(r) for r in rows]}
 
 
-@router.post("/api/v1/service-classes", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_service_class(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+@router.post("/api/v1/service-classes")
+async def create_service_class(data: Dict[str, Any], user: CurrentUser = Depends(require_user_permission("settings:write")),
+                               db: asyncpg.Pool = Depends(get_db)):
     """Create a new service class template"""
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
@@ -53,7 +60,7 @@ async def create_service_class(data: Dict[str, Any], db: asyncpg.Pool = Depends(
             json.dumps(data.get("healthCheck", {"type": "tcp", "port": 80})),
             data.get("driftPolicy", "strict"),
             data.get("updateStrategy", "rolling"),
-            data.get("createdBy")
+            creator(user)
         )
         return dict(row)
 
@@ -166,8 +173,9 @@ async def list_services(
         return {"services": [dict(r) for r in rows]}
 
 
-@router.post("/api/v1/services", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_service(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+@router.post("/api/v1/services")
+async def create_service(data: Dict[str, Any], user: CurrentUser = Depends(require_user_permission("settings:write")),
+                         db: asyncpg.Pool = Depends(get_db)):
     """Create a new service instance"""
     class_id = data.get("classId")
     if not class_id:
@@ -192,7 +200,7 @@ async def create_service(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db
             data.get("description"),
             json.dumps(data.get("configValues", {})),
             data.get("secretsRef"),
-            data.get("createdBy")
+            creator(user)
         )
         return dict(row)
 

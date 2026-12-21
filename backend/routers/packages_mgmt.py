@@ -7,7 +7,13 @@ import aiofiles
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from app.core.file_utils import compute_file_sha256, detect_repo_file_type, get_repo_storage_path
-from auth import require_any_permission, require_permission, require_user_permission
+from auth import (
+    CurrentUser,
+    creator,
+    require_any_permission,
+    require_permission,
+    require_user_permission,
+)
 from dependencies import get_db, get_pool, not_found
 from json_columns import decode_json
 
@@ -78,8 +84,9 @@ async def list_packages(category: str = None, search: str = None, active_only: b
         return {"packages": packages, "count": len(packages)}
 
 
-@router.post("/api/v1/packages", dependencies=[Depends(require_user_permission("packages:write"))])
-async def create_package(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+@router.post("/api/v1/packages")
+async def create_package(data: Dict[str, Any], user: CurrentUser = Depends(require_user_permission("packages:write")),
+                         db: asyncpg.Pool = Depends(get_db)):
     """Create a new package"""
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
@@ -100,7 +107,7 @@ async def create_package(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db
             data.get("homepageUrl"),
             data.get("iconUrl"),
             data.get("tags", []),
-            data.get("createdBy", "api")
+            creator(user)
         )
         return {"id": str(row["id"]), "status": "created"}
 

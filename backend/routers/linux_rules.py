@@ -5,21 +5,16 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 
 import linux_rules as lr
-from auth import require_user_permission
+from auth import CurrentUser, creator, require_user_permission
 from dependencies import get_pool
 
 router = APIRouter(tags=["Patches"])
 
 _read = [Depends(require_user_permission("packages:read"))]
 _write = [Depends(require_user_permission("packages:write"))]
-
-
-def _username(request: Request) -> str:
-    user = getattr(request.state, "user", None)
-    return user.get("username", "system") if user else "system"
 
 
 def _uuid_or_404(value: str, what: str) -> uuid.UUID:
@@ -78,17 +73,17 @@ async def list_linux_rules():
             "releases": [dict(r) for r in releases]}
 
 
-@router.post("/api/v1/patches/linux-rules", dependencies=_write, status_code=201)
-async def create_linux_rule(data: dict, request: Request):
+@router.post("/api/v1/patches/linux-rules", status_code=201)
+async def create_linux_rule(data: dict, user: CurrentUser = Depends(require_user_permission("packages:write"))):
     rule = _validated(data)
     async with get_pool().acquire() as conn:
         await _check_references(conn, rule)
-        row = await conn.fetchrow(lr.INSERT_RULE, *lr.rule_args(rule), _username(request))
+        row = await conn.fetchrow(lr.INSERT_RULE, *lr.rule_args(rule), creator(user))
     return _rule_out(row)
 
 
-@router.put("/api/v1/patches/linux-rules/{rule_id}", dependencies=_write)
-async def update_linux_rule(rule_id: str, data: dict, request: Request):
+@router.put("/api/v1/patches/linux-rules/{rule_id}")
+async def update_linux_rule(rule_id: str, data: dict, user: CurrentUser = Depends(require_user_permission("packages:write"))):
     """Change a rule; fields that are left out keep their value."""
     rid = _uuid_or_404(rule_id, "rule")
     async with get_pool().acquire() as conn, conn.transaction():
@@ -97,7 +92,7 @@ async def update_linux_rule(rule_id: str, data: dict, request: Request):
             raise HTTPException(status_code=404, detail="rule not found")
         rule = _validated(data, _rule_out(current))
         await _check_references(conn, rule)
-        row = await conn.fetchrow(lr.UPDATE_RULE, rid, *lr.rule_args(rule), _username(request))
+        row = await conn.fetchrow(lr.UPDATE_RULE, rid, *lr.rule_args(rule), creator(user))
     return _rule_out(row)
 
 

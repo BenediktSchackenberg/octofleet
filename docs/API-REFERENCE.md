@@ -647,7 +647,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 
 See [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md) for detailed documentation.
 
-"User" routes need a login token or a personal API key whose owner has the listed permission; the shared agent key gets 403. "Agent key" routes are for agents. The Patch Explorer routes (`/api/v1/patches/explorer/*`) follow the same rules: views `packages:read`, deploy/scan/verify `packages:deploy`, `agent-updates` agent key. `POST /api/v1/patches/explorer/deploy` installs only KBs approved in the catalog (409 with `detail.unapproved` otherwise; up to 500 nodes and 5,000 updates, 400 for unknown nodes or updates without a KB ID); superseded updates and drivers of nodes whose *Include driver updates* is off are left out and returned in `skipped`).
+"User" routes need a login token or a personal API key whose owner has the listed permission; the shared agent key gets 403. What a user route creates or approves records the signed-in user (`created_by`, `assigned_by`, `requested_by`, `approved_by`): the user name, `api` for an API key - never a name in the request body. "Agent key" routes are for agents. The Patch Explorer routes (`/api/v1/patches/explorer/*`) follow the same rules: views `packages:read`, deploy/scan/verify `packages:deploy`, `agent-updates` agent key. `POST /api/v1/patches/explorer/deploy` installs only KBs approved in the catalog (409 with `detail.unapproved` otherwise; up to 500 nodes and 5,000 updates, 400 for unknown nodes or updates without a KB ID); superseded updates and drivers of nodes whose *Include driver updates* is off are left out and returned in `skipped`).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
