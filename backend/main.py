@@ -63,6 +63,7 @@ import client_ip
 import client_push
 import cluster_guard
 import cluster_run
+import cluster_run_logs
 import cluster_setting
 import cluster_window
 import cpu_inventory
@@ -260,6 +261,7 @@ async def lifespan(app: FastAPI):
     await remediation.ensure_schema(db_pool)
     await ensure_inventory_schema(db_pool)
     await cluster_run.ensure_schema(db_pool)  # cluster-aware runs (after inventory: failover_clusters)
+    await cluster_run_logs.ensure_schema(db_pool)  # C8-18: a failed or stopped run's cluster logs (after cluster_run)
     await cluster_window.ensure_schema(db_pool)  # installs on cluster nodes wait for a window (after inventory: system_current.cluster)
     await retention.ensure_schema(db_pool)
     await retention.apply_on_startup(db_pool)
@@ -800,6 +802,15 @@ PACKAGE_JOB_REFUSED_SQL = """
     INSERT INTO job_logs (instance_id, level, message) SELECT id, 'error', $2 FROM failed"""
 
 
+# Hands one run out: queued only while it is still pending - a run cancelled after the poll read it (job_cancel locks
+# it first) is not handed out. Returns its id, NULL when it is no longer pending.
+HAND_OUT_SQL = """
+    UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
+           waiting_detail = NULL, waiting_checked_at = NULL
+    WHERE id = $1 AND status = 'pending'
+    RETURNING id"""
+
+
 @app.get("/api/v1/jobs/pending/{node_id}", dependencies=[Depends(require_permission("jobs:poll"))])
 async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
     """Agent endpoint: Get pending jobs for a specific node.
@@ -890,6 +901,15 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                                  row["job_id"], node_id)
                 continue
 
+            # A job that changes the node (a script, PowerShell, the agent's restart) waits while a cluster run of its
+            # cluster is active - any mode, any node of the cluster (R3-5) - it goes after the run ended
+            if not install and _is_uuid(resolved_id) and \
+                    (run_hold := await cluster_window.run_node_hold(conn, resolved_id, command_type)) is not None:
+                await cluster_window.mark_waiting(conn, "job_instances", row["id"], run_hold, resolved_id, lookup_id,
+                                                  extra={"job_id": str(row["job_id"]), "command_type": command_type,
+                                                         "created_by": row["created_by"]})
+                continue
+
             # Mark as queued. An install on a cluster node only in a maintenance window and while no other node of its
             # cluster installs: otherwise it stays pending with the reason (cluster_window), checked again later.
             if install and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state):
@@ -903,18 +923,17 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                             extra={"job_id": str(row["job_id"]), "command_type": command_type,
                                    "created_by": row["created_by"]})
                     else:
-                        await conn.execute("""
-                            UPDATE job_instances SET status = 'queued', updated_at = NOW(), waiting_reason = NULL,
-                                   waiting_detail = NULL, waiting_checked_at = NULL
-                            WHERE id = $1
-                        """, row["id"])
+                        handed = await conn.fetchval(HAND_OUT_SQL, row["id"])
                 if install_wait:
                     continue
             else:
-                await conn.execute("""
-                    UPDATE job_instances SET status = 'queued', updated_at = NOW()
-                    WHERE id = $1
-                """, row["id"])
+                # (a job held while its node was in a cluster run loses its waiting note when it goes)
+                handed = await conn.fetchval(HAND_OUT_SQL, row["id"])
+            if not handed:
+                # cancelled (job_cancel) after this poll read it: never handed out
+                jobs_log.info("Job instance %s (job %s) not sent to %s: it is no longer pending (cancelled)",
+                              row["id"], row["job_id"], node_id)
+                continue
             
             # A software library install on Windows: a run command with a PowerShell script
             # (repository package jobs go to the Linux agent unchanged)
@@ -1049,7 +1068,11 @@ try {{
                           command_type, row["attempt"], row["max_attempts"], node_id)
         
         jobs_log.debug("Job poll from %s (node %s): %d job(s)", node_id, resolved_id, len(jobs))
-        return {"jobs": jobs, "count": len(jobs)}
+        # R3-2: whether a cluster run of the node's cluster is active - the agent holds its self-update while it is (an
+        # unknown node: not known, never "no run")
+        cluster_run_state = (await cluster_window.agent_run_state(conn, resolved_id) if _is_uuid(resolved_id)
+                             else {"active": None, "error": "node not known"})
+        return {"jobs": jobs, "count": len(jobs), "clusterRun": cluster_run_state}
 
 
 @app.post("/api/v1/jobs/instances/{instance_id}/start", dependencies=[Depends(require_permission("jobs:poll"))])

@@ -46,7 +46,7 @@ def local(free_gb=64, vms=(), **extra):
             "accessPoint": 1, "restartPending": False, "build": "20348.2849", **extra}
 
 
-def push(hostname, cid, name, read_at, parts, run_version=4, s2d=False, local_values=FRESH):
+def push(hostname, cid, name, read_at, parts, run_version=9, s2d=False, local_values=FRESH):
     cluster = {"member": True, "state": "member", "name": name, "nodes": [], "s2d": s2d, "error": None,
                "inventory": {"id": cid, "idSource": "wmi", "name": name, "s2d": s2d, "readAt": read_at, "parts": parts}}
     if run_version is not None:
@@ -61,7 +61,7 @@ def push(hostname, cid, name, read_at, parts, run_version=4, s2d=False, local_va
     return r.json()["id"]
 
 
-def file_server_cluster(roles=None, paused=(), run_version=4, extra_roles=()):
+def file_server_cluster(roles=None, paused=(), run_version=9, extra_roles=()):
     """A 2-node file server cluster whose role prefers node 1; both nodes report"""
     tag = uuid.uuid4().hex[:6]
     cid = str(uuid.uuid4())
@@ -202,7 +202,7 @@ def test_a_pretend_run_one_node_at_a_time_to_its_end():
     diag = requests.get(f"{API_URL}/api/v1/cluster-runs/{run_id}/diagnostics", headers=HEADERS, timeout=10)
     assert diag.status_code == 200 and f'cluster-run-{run_id}.json' in diag.headers["content-disposition"]
     body = diag.json()
-    assert body["versions"] == {"agents": {n2: "0.12.2.0", n1: "0.12.2.0"}, "runProtocol": 4}
+    assert body["versions"] == {"agents": {n2: "0.12.2.0", n1: "0.12.2.0"}, "runProtocol": 9}
     assert [a["lines"] for a in body["agentLogs"]] == [[f"line for {n2}"], [f"line for {n1}"]]
     assert body["timelineTotal"] == t["total"] and body["text"] == text.text
 
@@ -336,7 +336,7 @@ def test_capacity_n_minus_one_and_the_drain_stop():
     p = plan(cid).json()
     fits = {f["node"]: f for f in p["capacity"]}
     assert fits[a]["ok"] is True and fits[c]["ok"] is True, fits
-    assert fits[b]["ok"] is False and "VMBIG (48.0 GB) does not fit" in fits[b]["value"], fits[b]
+    assert fits[b]["ok"] is False and "VMBIG (48.0 GB) fits on no other node" in fits[b]["value"], fits[b]
     # a pretend run starts and reports it; a changing run is refused (with the capacity among the reasons)
     assert p["canStart"] is True
     refusals = plan_mode(cid, "confirm")["refusals"]
@@ -359,8 +359,8 @@ def test_capacity_n_minus_one_and_the_drain_stop():
     assert {f["node"]: f["ok"] for f in plan(cid).json()["capacity"]}[b] is False
     push(a, cid, "x", "2026-12-17T09:10:00Z", parts, local_values=local(96))
     fits = {f["node"]: f for f in plan(cid).json()["capacity"]}
-    assert fits[b]["ok"] is True and fits[b]["value"].startswith(f"{b}: fits on the others - {a} keeps 48.0 GB free, {c} keeps "
-                                                                 "20.0 GB free after taking these VMs (1 running VM role, 48.0 GB"), fits[b]
+    assert fits[b]["ok"] is True and fits[b]["value"].startswith(f"{b}: fits on the others - once these VMs have moved: {a} keeps 48.0 GB free, "
+                                                                 f"{c} keeps 20.0 GB free (1 running VM role, 48.0 GB"), fits[b]
     assert fits[b]["moves"] == [{"vm": "VMBIG", "mb": 48 * 1024, "to": a, "clustered": True, "estimated": False}]
 
 
@@ -414,12 +414,18 @@ def test_related_clusters_one_run_at_a_time_and_the_plan_says_so():
     assert [x["code"] for x in start(gid, ADMIN).json()["refusals"]] == ["related_run_active"]
     d = run(host_run.json()["id"])
     assert d["settings"]["related"][0]["clusterId"] == gid and d["settings"]["related"][0]["staying"] == sorted([g1, g2])
+    # the run shows the guest cluster's node states as its agents last reported them (the wait step's view)
+    guest = d["guests"]
+    assert [(x["clusterId"], x["ok"], [(n["name"], n["state"], n["stateName"]) for n in x["nodes"]]) for x in guest] == \
+        [(gid, True, sorted([(g1, 0, "Up"), (g2, 0, "Up")]))] and guest[0]["readAt"]
     text = requests.get(f"{API_URL}/api/v1/cluster-runs/{d['id']}/text", headers=HEADERS, timeout=10).text
     assert "Related clusters:\n  guest cluster " in text
     requests.post(f"{API_URL}/api/v1/cluster-runs/{d['id']}/stop", headers=ADMIN, json={}, timeout=10)
 
 
-def test_the_install_line_gets_the_approved_updates():
+def test_the_install_line_gets_the_waiting_installations_not_the_approved_list():
+    """C8-10: the pretend run's install line is what the install step would let through - the node's waiting
+    installations; an approved update nothing waits for is named apart in the plan and installed by no run"""
     cid, n1, n2, ids = file_server_cluster()
     kb = f"KB58{random.randint(10000, 99999)}"
     r = requests.post(f"{API_URL}/api/v1/patches/scan-results", headers=HEADERS, timeout=10, json={
@@ -434,12 +440,29 @@ def test_the_install_line_gets_the_approved_updates():
     entry = requests.get(f"{API_URL}/api/v1/patches/catalog", headers=HEADERS, params={"search": kb}, timeout=10).json()
     patch_id = next(p["id"] for p in entry["items"] if p["kb_id"] == kb)
     assert requests.patch(f"{API_URL}/api/v1/patches/catalog/{patch_id}/approve", headers=HEADERS, timeout=10).status_code == 200
+    # approved, but nothing waits for n2: not installed by a run - the plan says so
+    node = {n["name"]: n for n in plan(cid).json()["order"]}[n2]
+    assert node["updates"] == [] and node["approvedNotWaiting"] == [kb] and node["installs"] == []
     second = start(cid, ADMIN)
     assert second.status_code == 200, second.text
     job = pending(n2)[0]
-    assert json.loads(job["commandPayload"])["updates"] == [kb]
+    assert json.loads(job["commandPayload"])["updates"] == []
     answer(job, report(job))
     assert finish_run(second.json()["id"], [n1])["state"] == "finished"
+    # an installation waits for n2 (Install updates): now it is on the line, from its job
+    r = requests.post(f"{API_URL}/api/v1/jobs", headers=ADMIN, timeout=10, json={
+        "name": "Install updates", "targetType": "device", "targetId": ids[n2], "commandType": "patch_install",
+        "commandData": {"kb_ids": [kb]}})
+    assert r.status_code == 200, r.text
+    node = {n["name"]: n for n in plan(cid).json()["order"]}[n2]
+    assert node["updates"] == [kb] and node["approvedNotWaiting"] == []
+    assert [(i["job"], i["deployment"], i["updates"]) for i in node["installs"]] == [("Install updates", None, [kb])]
+    third = start(cid, ADMIN)
+    assert third.status_code == 200, third.text
+    job = next(j for j in pending(n2) if j["commandType"] == "cluster_pretend")
+    assert json.loads(job["commandPayload"])["updates"] == [kb]
+    answer(job, report(job))
+    assert finish_run(third.json()["id"], [n1])["state"] == "finished"
 
 
 def test_a_vm_without_role_goes_down_with_the_restart_and_needs_an_ok():
@@ -462,7 +485,7 @@ def test_a_vm_without_role_goes_down_with_the_restart_and_needs_an_ok():
     run_id = start(cid, ADMIN, accept=accept).json()["id"]
     d = finish_run(run_id, [n["name"] for n in run(run_id)["plan"]])
     assert d["outcome"] == "would_complete", d["wouldStop"]
-    assert d["settings"]["accept"] == {"vms": [f"{b}/vmlocal"], "roles": []}
+    assert d["settings"]["accept"] == {"vms": [f"{b}/vmlocal"], "roles": [], "drivers": []}
     node_b = next(n for n in d["nodes"] if n["name"] == b)
     drain = next(s for s in node_b["steps"] if s["step"] == "drain")
     assert [c["id"] for c in drain["checks"]][-2:] == ["capacity", "accepted_vms"]

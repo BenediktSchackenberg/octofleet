@@ -16,6 +16,8 @@ Names the server gates on:
   stands for them too (can_search_microsoft_update). An older agent ignores both flags without a word - the
   search then looks at WSUS only and finds nothing new - so the server refuses them for such an agent and the
   page says "needs a newer agent".
+- `install_cancel`: a running patch_install whose cancel was requested (job_cancel) stops before its next Windows
+  Update step and is reported cancelled; older agents finish the installation.
 - `install_ignore_policy`: a manual installation (patch_install) honors `ignore_access_policy` too; older agents
   honored it only for Microsoft Update installations, and a plain installation stayed blocked.
 """
@@ -24,6 +26,8 @@ import re
 MU_INSTALL = "mu_install"
 COMBINED_INSTALL = "combined_install"
 INSTALL_IGNORE_POLICY = "install_ignore_policy"
+# a running patch_install whose cancel the server requested stops before its next Windows Update step (job_cancel)
+INSTALL_CANCEL = "install_cancel"
 
 NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 MAX_NAMES = 64

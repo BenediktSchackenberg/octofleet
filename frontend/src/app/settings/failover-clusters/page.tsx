@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Network, Save } from "lucide-react";
+import { Network, OctagonX, Save } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -10,6 +10,10 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { announceClusterSetting, CLUSTER_SETTING_PATH, type ClusterMode, type ClusterSetting } from "@/lib/cluster-setting";
+import { KillSwitchLine } from "@/components/cluster-runs";
+import type { KillState } from "@/lib/cluster-runs";
+
+const KILL_PATH = "/settings/cluster-runs/kill-switch";
 
 const MODES: ClusterMode[] = ["auto", "on", "off"];
 
@@ -26,6 +30,24 @@ export default function FailoverClusterSettingPage() {
   const [mode, setMode] = useState<ClusterMode>("auto");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const [kill, setKill] = useState<KillState | null>(null);
+  const [killTick, setKillTick] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient.request<KillState>(KILL_PATH, { showErrorToast: false }).then((res) => {
+      if (!cancelled && res.ok && res.data) setKill(res.data);
+    });
+    return () => { cancelled = true; };
+  }, [killTick]);
+
+  async function setGlobalKill(on: boolean, reason: string | null) {
+    const res = await apiClient.request(KILL_PATH, {
+      method: "PUT", body: JSON.stringify({ on, reason }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    if (res.ok) { toast.success(t(on ? "clusterRuns.killOnToast" : "clusterRuns.killOffToast")); setKillTick((n) => n + 1); }
+    else toast.error(t("clusterRuns.killFailed"), { description: res.error ?? undefined });
+  }
 
   useEffect(() => {
     apiClient.request<ClusterSetting>(CLUSTER_SETTING_PATH, { showErrorToast: false }).then((res) => {
@@ -82,6 +104,11 @@ export default function FailoverClusterSettingPage() {
               </Button>
             )}
           </div>
+        </Section>
+      )}
+      {kill && (
+        <Section title={t("clusterRuns.kill.sectionTitle")} icon={OctagonX} testId="cluster-run-kill-settings">
+          <div className="max-w-3xl"><KillSwitchLine t={t} scope="global" state={kill} canEdit={canEdit} onSet={setGlobalKill} /></div>
         </Section>
       )}
     </div>

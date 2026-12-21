@@ -400,7 +400,7 @@ Lines are formatted and written by a background thread, so a request does not wa
 | `Access` | one line per HTTP request (switched by the access log setting, not by a level) |
 | `Agent` | agent registration, health, the agents' long-poll (`/api/v1/agent/wait`) |
 | `Alerts` | alerts, notifications, monitoring |
-| `Cluster` | failover cluster inventory and cluster runs: one line per run step (`Cluster run <id> cluster=<name> node=<name> step=<step> mode=<mode> attempt=<n> duration_ms=<n> result=<result> reason=<text>`), starts, stops, timeouts |
+| `Cluster` | failover cluster inventory and cluster runs: one line per run step (`Cluster run <id> cluster=<name> node=<name> step=<step> mode=<mode> attempt=<n> duration_ms=<n> result=<result> reason=<text>`), starts, clicks awaited, stops, kill switches, timeouts |
 | `Auth` | sign-in, users, roles, password policy |
 | `Inventory` | inventory and live data from the agents |
 | `Jobs` | jobs handed out to agents (info: instance, job, command type, attempt, node; debug: every poll), started, results (info; failed: warning), one line per round in which queued runs went back to pending after their timeout or running runs failed after their deadline |

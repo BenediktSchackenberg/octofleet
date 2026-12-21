@@ -28,6 +28,7 @@ const STEPS: Record<RunTextLocale, Record<string, string>> = {
   de: (de as unknown as { clusterRuns: { step: Record<string, string> } }).clusterRuns.step,
   es: (es as unknown as { clusterRuns: { step: Record<string, string> } }).clusterRuns.step,
 };
+const NUMBER_LOCALE: Record<RunTextLocale, string> = { en: "en-US", de: "de-DE", es: "es-ES" };
 const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9]*)\}/g;
 
 class Missing extends Error {}
@@ -38,6 +39,13 @@ export function renderNode(node: RunTextNode, locale: RunTextLocale, english = l
   if (typeof node === "string") return node;
   if ("j" in node) return node.i.map((i) => renderNode(i, locale, english)).join(node.j);
   const args = node.a ?? {};
+  if (node.c === "num.gb") {
+    // C8-2: a size in GB with one decimal in the reader's number format ("72.0 GB", "72,0 GB"); English as the server
+    // wrote it ("1,024.0 GB")
+    const value = Number(typeof args.value === "string" ? args.value : NaN);
+    if (!Number.isFinite(value)) throw new Missing(node.c);
+    return `${new Intl.NumberFormat(english ? "en-US" : NUMBER_LOCALE[locale], { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)} GB`;
+  }
   if (node.c.startsWith("step.")) {
     const id = node.c.slice(5);
     return english ? id : STEPS[locale][id] ?? id;

@@ -6,6 +6,7 @@ from cim_codes import mscluster_resource as cluster_resource
 from cim_codes import mscluster_resource_group as resource_group
 from cim_codes import mscluster_shared_volume as shared_volume
 from cim_codes import msft_physical_disk as physical_disk
+from cim_codes import msft_storage_diagnose_result as diagnose_result
 from cim_codes import msft_storage_job as storage_job
 from cim_codes import msft_storage_pool as storage_pool
 from cim_codes import msft_virtual_disk as virtual_disk
@@ -44,6 +45,11 @@ RESOURCE_STATE = ("-1 Unknown, 0 Inherited, 1 Initializing, 2 Online, 3 Offline,
                   "130 Offline Pending")
 # https://learn.microsoft.com/en-us/previous-versions/windows/desktop/cluswmi/mscluster-clustersharedvolume
 CSV_FAULT_STATE = "0 No Faults, 1 Redirected Access, 2 No Access, 4 In Maintenance"
+# Q1: https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagediagnoseresult (PerceivedSeverity)
+DIAGNOSE_SEVERITY = "0 Unknown, 2 Information, 3 Degraded/Warning, 4 Minor, 5 Major, 6 Critical, 7 Fatal/NonRecoverable"
+# https://learn.microsoft.com/en-us/azure/azure-local/manage/health-service-faults:
+# "PerceivedSeverity = { 4, 5, 6 } = { "Informational", "Warning", and "Error" }"
+FAULT_PAGE_SEVERITY = "4 Informational, 5 Warning, 6 Error"
 
 
 def table(text: str) -> dict:
@@ -79,6 +85,18 @@ def test_health_of_every_storage_class():
             t["Healthy"], t["Warning"], t["Unhealthy"], t["Unknown"]), module.__name__
     # the pool's worst-first order covers every documented value
     assert set(storage_pool.SEVERITY) == set(t.values())
+
+
+def test_health_fault_severity():
+    t, page = table(DIAGNOSE_SEVERITY), table(FAULT_PAGE_SEVERITY)
+    assert {v: k for k, v in t.items()} == diagnose_result.NAMES
+    assert {v: k for k, v in page.items()} == diagnose_result.FAULT_PAGE_NAMES
+    assert (diagnose_result.CRITICAL, diagnose_result.FATAL, diagnose_result.UNKNOWN) == (t["Critical"], t["Fatal/NonRecoverable"], t["Unknown"])
+    assert page["Error"] == t["Critical"]
+    # Error/Critical (and worse, unknown, undocumented) holds; the documented Information..Major (Warning) do not
+    assert [c for c in range(65536) if not diagnose_result.blocks(c)] == [t["Information"], t["Degraded/Warning"], t["Minor"], t["Major"]]
+    assert all(not diagnose_result.blocks(c) for name, c in page.items() if name != "Error")
+    assert diagnose_result.blocks(None) and diagnose_result.blocks(True) and diagnose_result.blocks("5")
 
 
 def test_storage_job():

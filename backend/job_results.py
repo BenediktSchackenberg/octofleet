@@ -39,8 +39,10 @@ def patch_install_output(stdout: Optional[str]) -> Dict[str, Any]:
 
 # Per catalog entry: the deployment result / the node's catalog entry for each agent outcome. Updates
 # Windows installed or replaced before the job ran need nothing more; they are not failures.
+# cancelled: the agent stopped the job before this update (job_cancel) - not installed, not a failure; the node's
+# catalog entry keeps its state
 _DEPLOYMENT_STATUS = {"installed": "installed", "already_installed": "installed", "failed": "failed",
-                      "replaced": "excluded", "not_offered": "excluded"}
+                      "replaced": "excluded", "not_offered": "excluded", "cancelled": "excluded"}
 _ENTRY_STATUS = {"installed": "installed", "already_installed": "installed", "failed": "failed",
                  "replaced": "not_required", "not_offered": "not_required"}
 
@@ -115,6 +117,8 @@ async def apply_patch_install(conn, command_data, node_id: str, success: bool, s
                 SET status = $1, completed_at = NOW()
                 WHERE deployment_id = $2::uuid AND node_id = $3 AND patch_id = $4::uuid
             """, _DEPLOYMENT_STATUS.get(outcome, "failed"), deployment_id, node_id, patch_id)
+        if outcome == "cancelled":
+            continue
         # patch_catalog_nodes holds the node's UUID or its text node ID (as routers/patches.py)
         await conn.execute("""
             UPDATE patch_catalog_nodes SET status = $1,

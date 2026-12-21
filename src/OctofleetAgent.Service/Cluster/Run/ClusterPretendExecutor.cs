@@ -14,7 +14,8 @@ public interface IClusterReader
 /// <summary>The cluster as read now (null when it could not be read: why in Error), this machine's name and the cost:
 /// CpuMs is the agent process's CPU time during the read (every thread of the agent), QueryCpuMs the sum of the threads'
 /// CPU time of the read's own queries (null: not measured), Queries each query's cost</summary>
-public sealed record ClusterReadResult(ClusterSnapshot? Snapshot, string LocalName, string? Error, long ReadMs, long CpuMs)
+public sealed record ClusterReadResult(ClusterSnapshot? Snapshot, string LocalName, string? Error, long ReadMs, long CpuMs,
+    string? BootedAt = null)
 {
     public IReadOnlyList<QueryCost>? Queries { get; init; }
     public double? QueryCpuMs { get; init; }
@@ -69,10 +70,12 @@ public static class ClusterPretendExecutor
                 root.TryGetProperty("last", out var last) && last.ValueKind == JsonValueKind.True,
                 Int("maintenanceWaitSeconds", PretendRequest.DefaultMaintenanceWaitSeconds, 10, 3600),
                 Int("healthWaitMinutes", PretendRequest.DefaultHealthWaitMinutes, 1, 1440),
+                Str("from") is { } from && RunSteps.All.Contains(from) && from != RunSteps.Precheck ? from : null,
                 root.TryGetProperty("updates", out var updates) && updates.ValueKind == JsonValueKind.Array
                     ? updates.EnumerateArray().Where(u => u.ValueKind == JsonValueKind.String).Select(u => u.GetString()!.Trim())
                         .Where(u => u.Length is > 0 and <= 40).Distinct().Take(PretendRequest.MaxUpdates).ToList()
                     : null,
+                DrainedRole.ParseList(root, "drained"),
                 Str("next") is { Length: > 0 } next ? next.Trim() : null);
         }
         catch (JsonException ex)
@@ -134,6 +137,7 @@ public static class ClusterPretendExecutor
 
         var watch = Stopwatch.StartNew();
         var plan = ClusterRunPlanner.Evaluate(read.Snapshot, request, read.LocalName);
+        ClusterStepRules.MarkStorageWaits(plan, read.Snapshot);
         watch.Stop();
         plan.AgentVersion = agentVersion;
         plan.ReadAt = report.ReadAt;
@@ -145,6 +149,7 @@ public static class ClusterPretendExecutor
         plan.Queries = read.Queries?.Take(MaxQueries).Select(c => new QueryCostReport(c.Query, c.Rows, c.Ms,
             c.CpuMs is { } cpu ? Math.Round(cpu, 1) : null, c.Error?.Length > 200 ? c.Error[..200] : c.Error)).ToList();
         plan.Local = read.Snapshot.Local;
+        plan.BootedAt = read.BootedAt;
         plan.Log = report.Log;
         if (plan.Local is { } local)
         {
@@ -165,7 +170,7 @@ public static class ClusterPretendExecutor
             foreach (var check in step.Checks)
                 Log(check.Ok == false ? "warn" : "info",
                     $"{tag} {step.Step}: check {check.Id} = {check.Value} (expected {check.Expected}; reads {check.Reads}) -> " +
-                    (check.Ok switch { true => "ok", false => "FAILED", null => "info" }));
+                    (check.Ok switch { true => "ok", false => check.Wait == true ? "FAILED - storage still working, the server waits" : "FAILED", null => "info" }));
             foreach (var detail in step.Details ?? new())
                 Log("info", $"{tag} {step.Step}: {detail}");
             Log(step.Decision == RunDecisions.WouldStop ? "warn" : "info",

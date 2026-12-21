@@ -117,6 +117,22 @@ class CodesTests(unittest.TestCase):
         self.assertEqual(self.problems, [])
         self.assertGreater(len(self.codes), 300)
 
+    def test_no_code_takes_the_step_names_prefix(self):
+        """step.<id> is a step's name (run_text.step, Tx.Step): every renderer shows the step's own name for it - a text
+        coded step.<something> would never render (the reader would get the English)"""
+        self.assertEqual(sorted(c for c in self.codes if c.startswith("step.")), [])
+
+    def test_c8_2_sizes_are_numbers_the_page_formats(self):
+        """num.gb: no template - the page writes the number in the reader's format; English as the server wrote it"""
+        self.assertEqual(sorted(c for c in self.codes if c.startswith("num.")), [])
+        for mb, text in ((72 * 1024, "72.0 GB"), (1536, "1.5 GB"), (2048 * 1024, "2,048.0 GB")):
+            value = run_text.gb(mb)
+            self.assertEqual((value.en, value.node["a"]["value"]), (text, text.replace(" GB", "").replace(",", "")))
+            self.assertTrue(run_text.renders_back(value.en, value.node))
+        page = (ROOT / "frontend/src/lib/run-text.ts").read_text(encoding="utf-8")
+        self.assertIn('node.c === "num.gb"', page)
+        self.assertIn('de: "de-DE"', page)
+
     def test_en_is_exactly_the_codes_templates(self):
         en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))["runText"]
         self.assertEqual(sorted(set(self.codes) - set(en)), [], "codes without a locale text")
@@ -152,6 +168,29 @@ class CodesTests(unittest.TestCase):
         sources = "\n".join(p.read_text(encoding="utf-8") for p in sorted(BACKEND.glob("cluster_*.py")))
         dynamic = sorted(set(re.findall(r'\btx\(f"([^"]+)"', sources)))
         self.assertEqual(dynamic, ["kind.how.{key}", "kind.{key}", "mode.{mode}"], "a new code made at run time: test it here")
+
+    def test_every_literal_code_the_server_uses_is_registered(self):
+        """tx() raises on a code with no template: in a stop or a finish that would leave a run in its state - so every
+        literal code of the cluster run modules must be in the catalog (found by reading the sources, not by running)"""
+        server_codes()
+        used = set()
+        for path in sorted(BACKEND.glob("cluster_*.py")):
+            used |= set(re.findall(r'\btx\(\s*"([^"]+)"', path.read_text(encoding="utf-8")))
+        self.assertGreater(len(used), 100)
+        self.assertEqual(sorted(used - set(run_text.CATALOG)), [])
+
+    def test_no_plain_english_reaches_a_run_text_sink(self):
+        """The run's reason (finish, stop), its events' message, a skipped step's reason: a code, never a bare string -
+        a literal or f-string there would be shown in English to a German or Spanish reader"""
+        sink = re.compile(r'(?:\bmessage=|\bawait (?:cr\.)?finish\(conn, [^,]+, "[a-z]+", "[a-z_]+", |'
+                          r'\bawait stop\(conn, [^,]+, |\bawait (?:skip_node|record_skip)\(conn, run, node, |'
+                          r'\bawait wait_click\(conn, run, node, )(f?"[^"]*")')
+        found = []
+        for name in ("cluster_run.py", "cluster_run_steps.py"):
+            for n, line in enumerate((BACKEND / name).read_text(encoding="utf-8").splitlines(), 1):
+                for m in sink.finditer(line):
+                    found.append(f"{name}:{n}: {m.group(1)[:80]}")
+        self.assertEqual(found, [])
 
 
 class PluralTests(unittest.TestCase):

@@ -14,8 +14,12 @@ import agent_capabilities
 import agent_wait
 import alert_notify
 import cluster_run
+import cluster_run_logs
+import cluster_run_steps
 import cluster_window
+import job_cancel
 import job_failures
+import job_queue
 import job_results
 import job_types
 import job_upkeep
@@ -152,14 +156,16 @@ def _bind(sql: str, values: dict) -> tuple:
     return (_PARAM.sub(number, sql), *[values[n] for n in names])
 
 
-RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled", "waiting")
+# behind: waiting runs whose node's agent runs another job now (job_queue)
+RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled", "waiting", "behind")
 
 
 async def _run_counts(conn, job_ids: list) -> dict:
-    """The runs per state of these jobs (the jobs of one page): {job_id: row}"""
+    """The runs per state of these jobs (the jobs of one page): {job_id: row}, with `behind` (job_queue: runs that
+    wait behind another job of their node; read only for the jobs that have waiting runs)"""
     if not job_ids:
         return {}
-    return {r["job_id"]: r for r in await conn.fetch("""
+    counts = {r["job_id"]: dict(r) for r in await conn.fetch("""
         SELECT job_id, COUNT(*) AS total_instances,
                COUNT(*) FILTER (WHERE status = 'pending') AS pending,
                COUNT(*) FILTER (WHERE status = 'queued') AS queued,
@@ -170,6 +176,10 @@ async def _run_counts(conn, job_ids: list) -> dict:
                -- pending runs that wait for a cluster node's maintenance window (cluster_window)
                COUNT(*) FILTER (WHERE status = 'pending' AND waiting_reason IS NOT NULL) AS waiting
         FROM job_instances WHERE job_id = ANY($1::uuid[]) GROUP BY job_id""", job_ids)}
+    behind = await job_queue.behind_counts(conn, [k for k, c in counts.items() if c["pending"] + c["queued"] > 0])
+    for k, c in counts.items():
+        c["behind"] = behind.get(k, 0)
+    return counts
 
 
 def _job_row(r, runs: dict) -> dict:
@@ -321,13 +331,20 @@ async def _list_node_jobs(conn, node_row, limit: int, offset: int, status: Optio
         WHERE {where}
         ORDER BY {order} LIMIT @limit OFFSET @offset""", values))
     runs = await _run_counts(conn, [r["job_id"] for r in rows])
+    # the job this node's agent runs now, when one of the page's runs waits behind it (job_queue)
+    running = await job_queue.running_on(conn, (values["node_uuid"], values["node_key"])) \
+        if any(job_queue.waits(r["status"], r["waiting_reason"]) for r in rows) else {}
+    now = min(running.values(), key=lambda x: (x["started_at"] is None, x["started_at"])) if running else None
     jobs = []
     for r in rows:
+        behind = now if now is not None and job_queue.waits(r["status"], r["waiting_reason"]) \
+            and str(now["instance_id"]) != str(r["id"]) else None
         job = {**_job_row(r, runs),
                "node_result": {"instance_id": r["id"], "status": r["status"], "exit_code": r["exit_code"],
                                "started_at": r["started_at"], "finished_at": r["completed_at"], "error": r["error"],
                                "waiting_reason": r["waiting_reason"],
-                               "waiting_detail": decode_json(r["waiting_detail"])}}
+                               "waiting_detail": decode_json(r["waiting_detail"]),
+                               "waits_behind": job_queue.detail(behind) if behind is not None else None}}
         if failed_only:
             job.update(last_failed_at=r["finished"], last_error=r["error"])
         jobs.append(job)
@@ -409,6 +426,8 @@ async def get_job(job_id: str, instance_status: Optional[str] = None,
                 LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}""", *args, limit, offset)
         # an install that waits for a cluster node's maintenance window: waiting_reason, the detail as an object
         res["instances"] = [_instance(i) for i in instances]
+        # a run that waits behind the job its node's agent runs now: that job (job_queue)
+        await job_queue.attach(conn, res["instances"])
         res["instance_counts"]["waiting"] = sum(1 for i in res["instances"] if i.get("waiting_reason")) \
             if limit is None else await conn.fetchval(
                 "SELECT COUNT(*) FROM job_instances WHERE job_id = $1 AND status = 'pending' "
@@ -697,8 +716,7 @@ async def create_job(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
 
 # The note on a run the agent already had (queued or running) when it was cancelled. The job page shows its
 # own translated text for a cancelled run with a note; this English text is for the API and the database.
-CANCELLED_AT_AGENT = ("Cancelled after the agent received it. The server cannot stop the agent; if it still sends a "
-                      "result, that result replaces this state.")
+CANCELLED_AT_AGENT = job_cancel.CANCELLED_AT_AGENT
 
 
 @router.delete("/jobs/{job_id}")
@@ -706,14 +724,17 @@ async def cancel_or_delete_job(job_id: str, db: asyncpg.Pool = Depends(get_db),
                                _user: CurrentUser = Depends(require_user_permission("jobs:cancel"))):
     """Cancel a job that still has open instances; delete a finished job with its instances.
 
-    jobs has no status column - a job's state comes from its instances. Pending, queued and running
-    instances are cancelled. A pending one never reaches the agent. A queued one is already with the agent
-    (it fetches up to 10 jobs and runs them one after another) and a running one has started: the server
-    cannot stop either, so both are marked cancelled with a note (and a job log line), and a result the
-    agent still sends replaces that. Patch deployment results of the cancelled runs that are still pending
-    become `excluded` (as when an approval is withdrawn), and deployments with nothing left pending complete.
-    `instancesCancelled` counts all cancelled instances, `cancelledAtAgent` the queued and running ones
-    among them, `cancelledWhileRunning` the running ones.
+    jobs has no status column - a job's state comes from its instances. Open instances are cancelled as
+    job_cancel describes: a pending one never reaches the agent; a queued one is already with the agent
+    (current agents skip it at their start; a result an older agent still sends replaces the cancel); a
+    running script is marked cancelled with a note (the server cannot stop it). A running installation is
+    not marked cancelled while it installs: its cancel is requested (`cancelRequested`) - the agent stops
+    before its next Windows Update step and reports the run cancelled; an older agent finishes it. Patch
+    deployment results of the runs cancelled at once that are still pending become `excluded` (as when an
+    approval is withdrawn), and deployments with nothing left pending complete. `instancesCancelled` counts
+    the runs cancelled at once, `cancelledAtAgent` the queued and running ones among them,
+    `cancelledWhileRunning` the running ones, `cancelRequested` the running installations whose cancel is
+    requested (now or before). A job with a running installation is never deleted.
     """
     try:
         job_uuid = uuid.UUID(job_id)
@@ -723,38 +744,109 @@ async def cancel_or_delete_job(job_id: str, db: asyncpg.Pool = Depends(get_db),
         async with conn.transaction():
             if not await conn.fetchval("SELECT 1 FROM jobs WHERE id = $1", job_uuid):
                 raise HTTPException(status_code=404, detail="Job not found")
-            counts = await conn.fetchrow("""
-                WITH open AS (
-                    SELECT id, status FROM job_instances
-                    WHERE job_id = $1 AND status IN ('pending', 'queued', 'running')
-                    FOR UPDATE),
-                cancelled AS (
-                    UPDATE job_instances ji SET status = 'cancelled', updated_at = NOW(),
-                           completed_at = CASE WHEN open.status <> 'pending' THEN NOW() ELSE ji.completed_at END,
-                           error_message = CASE WHEN open.status <> 'pending' THEN $2 ELSE ji.error_message END
-                    FROM open WHERE ji.id = open.id
-                    RETURNING ji.id, open.status AS was),
-                logged AS (
-                    INSERT INTO job_logs (instance_id, level, message)
-                    SELECT id, 'warn', $2 FROM cancelled WHERE was <> 'pending')
-                SELECT count(*) AS cancelled, count(*) FILTER (WHERE was <> 'pending') AS at_agent,
-                       count(*) FILTER (WHERE was = 'running') AS while_running,
-                       array_agg(id) AS ids FROM cancelled
-            """, job_uuid, CANCELLED_AT_AGENT)
-            if counts["cancelled"]:
-                await job_results.close_deployment_results(conn, counts["ids"], "excluded", "Job cancelled")
-                logger.info("Job %s cancelled: %d instance(s), %d of them already with the agent (%d running)",
-                            job_id, counts["cancelled"], counts["at_agent"], counts["while_running"])
-                return {"status": "cancelled", "instancesCancelled": counts["cancelled"],
-                        "cancelledAtAgent": counts["at_agent"], "cancelledWhileRunning": counts["while_running"]}
+            open_ids = [r["id"] for r in await conn.fetch(
+                "SELECT id FROM job_instances WHERE job_id = $1 AND status IN ('pending', 'queued', 'running')", job_uuid)]
+            if open_ids:
+                done = await job_cancel.cancel(conn, open_ids, job_creator(_user))
+                cancelled = done["cancelled"]
+                at_agent = sum(1 for i in cancelled if done["was"][i] != "pending")
+                while_running = sum(1 for i in cancelled if done["was"][i] == "running")
+                requested = len(done["requested"]) + len(done["already"])
+                logger.info("Job %s cancelled: %d instance(s), %d of them already with the agent (%d running); "
+                            "%d running installation(s): cancel requested", job_id, len(cancelled), at_agent,
+                            while_running, requested)
+                return {"status": "cancelled" if cancelled or not requested else "cancel_requested",
+                        "instancesCancelled": len(cancelled), "cancelledAtAgent": at_agent,
+                        "cancelledWhileRunning": while_running, "cancelRequested": requested}
             await conn.execute("DELETE FROM job_instances WHERE job_id = $1", job_uuid)
             await conn.execute("DELETE FROM jobs WHERE id = $1", job_uuid)
             return {"status": "deleted"}
+
+
+@router.post("/jobs/{job_id}/instances/{instance_id}/cancel")
+async def cancel_job_instance(job_id: str, instance_id: str, request: Request, data: Optional[Dict[str, Any]] = None,
+                              db: asyncpg.Pool = Depends(get_db),
+                              user: CurrentUser = Depends(require_user_permission("jobs:cancel"))):
+    """Cancel one run of a job (job_cancel): pending or queued -> `cancelled`; a running installation -> its cancel
+    is requested (`cancel_requested`: the agent stops before its next Windows Update step and reports the run
+    cancelled; an agent without `install_cancel` - `agentStops` false - finishes it); a running script -> `cancelled`
+    with a note. Body: {"reason": "..."} (optional, at most 500 characters). Audited (job.instance_cancelled: who,
+    which run, its state before, the reason). Idempotent: a cancelled run, or a running installation whose cancel is
+    already requested, answers 200 with `changed` false. A finished run (success, failed) answers 409. Permission
+    jobs:cancel (checked before anything else); 404 for an unknown run or one of another job."""
+    job_uuid, run_uuid = _uuid_or_none(job_id), _uuid_or_none(instance_id)
+    if job_uuid is None:
+        raise not_found("Job", job_id)
+    if run_uuid is None:
+        raise not_found("Job instance", instance_id)
+    reason = job_cancel.clean_reason((data or {}).get("reason") if isinstance(data, dict) else None)
+    by = job_creator(user)
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow("""
+                SELECT ji.id, ji.status, ji.node_id, ji.cancel_requested_at, j.name, j.command_type,
+                       j.command_data->>'deployment_id' AS deployment_id
+                  FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+                 WHERE ji.id = $1 AND ji.job_id = $2 FOR UPDATE OF ji""", run_uuid, job_uuid)
+            if row is None:
+                if not await conn.fetchval("SELECT 1 FROM jobs WHERE id = $1", job_uuid):
+                    raise not_found("Job", job_id)
+                raise not_found("Job instance", instance_id)
+            if row["status"] in job_cancel.FINISHED:
+                raise HTTPException(status_code=409, detail=(
+                    f"The run already finished ({row['status']}): there is nothing to cancel"))
+            if row["status"] == "cancelled":
+                return {"status": "cancelled", "was": "cancelled", "changed": False, "instanceId": instance_id}
+            done = await job_cancel.cancel(conn, [run_uuid], by, reason, pending_note=job_cancel.cancelled_text(by, reason))
+            rid = str(run_uuid)
+            if rid in done["already"]:
+                return {"status": "cancel_requested", "was": "running", "changed": False, "instanceId": instance_id,
+                        "agentStops": not await job_cancel.agents_without_cancel(conn, [str(row["node_id"])])}
+            now = "cancelled" if rid in done["cancelled"] else "cancel_requested"
+            node = await conn.fetchrow("SELECT id, hostname FROM nodes WHERE id::text = $1 OR node_id = $1 LIMIT 1",
+                                       str(row["node_id"]))
+            agent_stops = None
+            if now == "cancel_requested":
+                agent_stops = not await job_cancel.agents_without_cancel(conn, [str(node["id"]) if node else str(row["node_id"])])
+            await log_audit(conn, _audit_user(user), "job.instance_cancelled", "job_instance", rid, {
+                "job_id": str(job_uuid), "job_name": row["name"], "command_type": row["command_type"],
+                "node_id": str(node["id"]) if node else str(row["node_id"]), "hostname": node["hostname"] if node else None,
+                "state_before": row["status"], "state_after": now, "reason": reason, "by": by,
+                **({"deployment_id": row["deployment_id"]} if row["deployment_id"] else {}),
+                **({"agent_stops": agent_stops} if agent_stops is not None else {})},
+                request.client.host if request.client else None)
+    logger.info("Job instance %s (job %s) %s by %s (was %s)", instance_id, job_id, now, by, row["status"])
+    return {"status": now, "was": row["status"], "changed": True, "instanceId": instance_id,
+            **({"agentStops": agent_stops} if agent_stops is not None else {})}
+
+
+def _audit_user(user: CurrentUser) -> Optional[uuid.UUID]:
+    try:
+        return uuid.UUID(str(user.id))
+    except (ValueError, AttributeError):
+        return None
+
 
 # --- Agent Endpoints ---
 
 # Agent endpoint in main.py (needs jobs:poll)
 # @agent_router.get("/jobs/pending/{node_id}") is in main.py
+
+@agent_router.get("/jobs/instances/{instance_id}/state", dependencies=[Depends(require_permission("jobs:poll"))])
+async def job_instance_state(instance_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """Agent endpoint: whether a running run should stop (job_cancel). `cancelRequested` is true when its cancel was
+    requested or it was cancelled; an agent with install_cancel asks this before each Windows Update step of a
+    patch_install job. One primary-key read; 404 for an unknown run."""
+    run_uuid = _uuid_or_none(instance_id)
+    if run_uuid is None:
+        raise not_found("Job instance", instance_id)
+    async with db.acquire() as conn:
+        row = await conn.fetchrow("SELECT status, cancel_requested_at FROM job_instances WHERE id = $1", run_uuid)
+    if row is None:
+        raise not_found("Job instance", instance_id)
+    return {"instanceId": instance_id, "status": row["status"],
+            "cancelRequested": row["status"] == "cancelled" or row["cancel_requested_at"] is not None}
+
 
 @agent_router.post("/jobs/instances/{instance_id}/result", dependencies=[Depends(require_permission("jobs:poll"))])
 async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
@@ -772,7 +864,12 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
     except ValueError:
         raise not_found("Job instance", instance_id)
     success = job_result_succeeded(data)
-    status = "success" if success else "failed"
+    # an agent that stopped an installation whose cancel was requested (job_cancel) reports it cancelled, with what it
+    # installed in its output
+    agent_cancelled = data.get("cancelled") is True
+    if agent_cancelled:
+        success = False
+    status = "cancelled" if agent_cancelled else "success" if success else "failed"
     exit_code = data.get("exitCode")
     stdout = (data.get("stdout") or "")[:job_results.MAX_OUTPUT] or None
     stderr = (data.get("stderr") or "")[:job_results.MAX_OUTPUT] or None
@@ -791,7 +888,8 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
                 started_at = COALESCE(ji.started_at, NOW() - make_interval(secs => $6::int / 1000.0))
             FROM (SELECT id, status, error_message FROM job_instances WHERE id = $7::uuid FOR UPDATE) before
             WHERE ji.id = before.id
-            RETURNING ji.job_id, ji.node_id, before.status AS was, before.error_message AS was_error
+            RETURNING ji.job_id, ji.node_id, before.status AS was, before.error_message AS was_error,
+                      ji.cancel_requested_at, ji.cancel_requested_by
         """, status, exit_code, stdout, stderr, error_message, duration_ms, instance_id)
         if not row:
             logger.warning("Result for unknown job instance %s", instance_id)
@@ -802,6 +900,8 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
             "Job instance %s on node %s: %s, exit code %s%s", instance_id, row["node_id"], status, exit_code,
             f", {duration_ms} ms" if duration_ms is not None else "")
         late = late_result_note(row["was"], row["was_error"])
+        if row["cancel_requested_at"] is not None and row["was"] == "running":
+            late = cancel_result_note(agent_cancelled, row["cancel_requested_by"])
         if late:
             logger.info("Job instance %s: %s", instance_id, late)
             await conn.execute("INSERT INTO job_logs (instance_id, level, message) VALUES ($1::uuid, 'warn', $2)",
@@ -811,6 +911,14 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
         job = await conn.fetchrow("SELECT name, command_type, command_data FROM jobs WHERE id = $1", row["job_id"])
         # a cluster run's job: the node's report advances the run (cluster_run); read from the uncut output (a large
         # cluster's report is longer than the stored 50,000 characters)
+        # C8-18: a run's cluster logs - the zip comes with the result (`bundle`, read from the request, never stored as output)
+        if job and job["command_type"] == cluster_run_logs.JOB_TYPE:
+            try:
+                async with conn.transaction():
+                    await cluster_run_logs.on_result(conn, instance_id, success, data, error_message)
+            except Exception:  # the result itself is stored; the upkeep fails the collection when it gets no answer
+                logger.exception("Cluster logs: processing the result of job instance %s failed", instance_id)
+            return {"status": status, "instanceId": instance_id}
         if job and job["command_type"] in cluster_run.JOB_TYPES:
             try:
                 async with conn.transaction():
@@ -827,13 +935,30 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
                                                       instance_id)
         except Exception:  # the result itself is stored; the agent does not send it again
             logger.exception("Processing the result of job instance %s failed", instance_id)
-        if not success and job:
+        if job and job["command_type"] in cluster_window.INSTALL_TYPES:
+            # a confirmed cluster run waiting for this node's installations moves on (else its upkeep does)
+            try:
+                async with conn.transaction():
+                    await cluster_run_steps.on_install_result(conn, row["node_id"])
+            except Exception:
+                logger.exception("Cluster run: the install result of job instance %s was not taken up", instance_id)
+        if not success and not agent_cancelled and job:
             hostname = await conn.fetchval(
                 "SELECT hostname FROM nodes WHERE id::text = $1 OR node_id = $1 LIMIT 1", row["node_id"])
             _alert_job_failed(db, job["name"], hostname or row["node_id"], exit_code,
                               error_message or (stderr or "")[:500] or "Unknown error")
 
     return {"status": status, "instanceId": instance_id}
+
+
+def cancel_result_note(agent_cancelled: bool, by: Optional[str]) -> str:
+    """The job log line for the result of a run whose cancel was requested while it ran (job_cancel)"""
+    who = by or "a user"
+    if agent_cancelled:
+        return (f"Cancel requested by {who}: the agent stopped before its next Windows Update step; the output says "
+                "what it installed")
+    return (f"Cancel requested by {who}: the agent finished the run - it had nothing left to stop, or it does not "
+            "stop installations (an agent without install_cancel)")
 
 
 def late_result_note(was: Optional[str], was_error: Optional[str]) -> Optional[str]:

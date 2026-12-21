@@ -3,7 +3,7 @@
  *  English). The same lines as the server's as_text, each text through the run's codes (lib/run-text.ts). */
 import { relatedText, runStateText, touchText } from "@/components/cluster-runs";
 import { formatDateTime } from "@/lib/format";
-import type { ClusterRunDetail, RunCheck } from "@/lib/cluster-runs";
+import type { ClusterRunDetail, RunCheck, RunResult, StateSummary } from "@/lib/cluster-runs";
 import { fieldText, listText, type RunTextLocale } from "@/lib/run-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -14,6 +14,22 @@ const MARK_WIDTH = 5;
 function known(t: T, key: string, raw: string): string {
   const text = t(key);
   return text === key ? raw : text;
+}
+
+/** The state before or after a step, in the reader's language (the agent's codes; else its English) */
+export function stateText(t: T, lang: RunTextLocale, s: StateSummary | null | undefined): string {
+  if (!s) return "-";
+  return [s.nodes ? fieldText(lang, s, "nodes") : null,
+    // the agent sends the roles' names (a string); a result stored with a number shows it as it is
+    s.rolesOnTarget != null ? t("clusterRuns.rolesOnNode", {
+      count: typeof s.rolesOnTarget === "string" ? fieldText(lang, s, "rolesOnTarget") : String(s.rolesOnTarget) }) : null,
+    s.targetDisks ? fieldText(lang, s, "targetDisks") : null, s.storage ? fieldText(lang, s, "storage") : null]
+    .filter(Boolean).join(" · ") || "-";
+}
+
+/** A result's own text: the step's reason (the agent's code), else the event's message (the server's code) */
+export function resultText(lang: RunTextLocale, r: RunResult): string {
+  return r.detail?.reason ? fieldText(lang, r.detail, "reason") : r.message ? fieldText(lang, r, "message") : "-";
 }
 
 export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): string {
@@ -75,6 +91,26 @@ export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): s
         lines.push(`      ${t("clusterRuns.copy.ifTouched", { count })}`);
       }
     }
+    const results = node.results ?? [];
+    if (results.length > 0) lines.push(`  ${t("clusterRuns.copy.done")}`);
+    for (const r of results) {
+      const step = known(t, `clusterRuns.step.${r.step}`, r.step);
+      if (r.kind === "confirm") {
+        lines.push(`  ${formatDateTime(r.at)} ${step}: ${r.message ? fieldText(locale, r, "message") : "-"}`);
+        continue;
+      }
+      const result = r.result ? known(t, `clusterRuns.resultName.${r.result}`, r.result) : "-";
+      lines.push(`  ${formatDateTime(r.at)} ${step}: ${result} - ${resultText(locale, r)}`);
+      for (const command of (r.detail?.command ?? "").split("\n").filter((c) => c.length > 0)) lines.push(`      > ${command}`);
+      if (r.detail?.before) lines.push(`      ${t("clusterRuns.before")}: ${stateText(t, locale, r.detail.before)}`);
+      if (r.detail?.after) lines.push(`      ${t("clusterRuns.after")}: ${stateText(t, locale, r.detail.after)}`);
+    }
+  }
+  const stop = run.stopDetail;
+  if ((run.state === "stopped" || run.state === "failed") && stop && ((stop.manualContinue ?? []).length > 0 || (stop.manualRollback ?? []).length > 0)) {
+    lines.push("", t("clusterRuns.copy.stopped", { node: stop.node ?? "-", step: stop.step ? known(t, `clusterRuns.step.${stop.step}`, stop.step) : "-" }));
+    lines.push(`${t("clusterRuns.manualContinue")}:`, ...(stop.manualContinue ?? []).map((c) => `  ${c}`));
+    lines.push(`${t("clusterRuns.manualRollback")}:`, ...(stop.manualRollback ?? []).map((c) => `  ${c}`));
   }
   return `${lines.join("\n")}\n`;
 }

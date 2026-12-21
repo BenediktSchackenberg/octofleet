@@ -49,6 +49,8 @@ public sealed class ClusterReport
     /// <summary>The cluster run protocol this agent knows (1: pretend runs, job type cluster_pretend); missing: an older
     /// agent - the server starts no cluster run on a cluster where a node's agent does not know it</summary>
     public int RunVersion { get; set; } = ClusterRunProtocol.Version;
+    /// <summary>C8-18: the cluster logs job this agent knows (cluster_logs); missing: an older agent - the server sends it none</summary>
+    public int LogsVersion { get; set; } = ClusterLogProtocol.Version;
     /// <summary>The cluster's nodes, roles, CSVs and S2D health as this node reads them (ClusterInventory); members only,
     /// null when not read</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -58,14 +60,30 @@ public sealed class ClusterReport
     public NodeLocalReport? Local { get; set; }
 }
 
+/// <summary>The cluster logs job this agent knows, reported with its membership (`logsVersion`): the server sends the job
+/// only to an agent that reports it (an older agent would run an unknown job type as a script)</summary>
+public static class ClusterLogProtocol
+{
+    /// <summary>1: cluster_logs (C8-18) - the read-only collection after a confirmed run failed or stopped</summary>
+    public const int Version = 1;
+}
+
 /// <summary>The cluster run protocol of this agent, reported with the membership</summary>
 public static class ClusterRunProtocol
 {
     /// <summary>1: pretend runs (cluster_pretend); 2: with the node's own values (memory, VMs, PowerShell lockdown), possible
-    /// owners and status codes; 4: with Hyper-V, the VMs' stop action, build, pending restart, update source and policy,
-    /// Exchange, the access point, role kinds, the update check line and the next node (3 is a confirmed-run protocol of
-    /// an earlier build)</summary>
-    public const int Version = 4;
+    /// owners and status codes; 3: confirmed runs (cluster_step, the restart permit, pretend from a step); 4: pretend with
+    /// Hyper-V, the VMs' stop action, build, pending restart, update source and policy, Exchange, the access point, role
+    /// kinds, the update check line and the next node; 5: confirmed runs of round 3 (the update check step, the background
+    /// wait, the cancel); 6: round 7 (the cluster checks before every node's drain, the update check knows which updates
+    /// are OS cumulative updates, no self-update while a run of the cluster is active); 7: round 8 (the storage state
+    /// after the drain as Windows Server 2019+ leaves it - the node's disks in maintenance, virtual disks Degraded, a
+    /// repair Suspended - and storage maintenance on/off run only when Windows has not done it already); 8: round 9 (the
+    /// storage maintenance codes as Windows names them - In Maintenance Mode 0xD016, Starting 0xD01C, Stopping 0xD01D: a
+    /// round 8 agent had 0xD011..0xD013 and took a disk in maintenance for one that is not - and the S2D Health Service
+    /// check, C8-8); 9: round 10 (the Health Service's faults - an Error/Critical fault stops, Q1; the language mode and
+    /// AppLocker read from documented values, Q5; the Health Service on its way Online marked to wait, Q3)</summary>
+    public const int Version = 9;
 }
 
 /// <summary>
@@ -160,9 +178,20 @@ public static class ClusterRestartGuard
     /// <summary>The restart report's state for a refused restart (POST /api/v1/agent/restart/{node})</summary>
     public const string ReportState = "blocked_cluster";
 
-    /// <summary>Null: the restart may happen; else why not (the log line, the job output). The same for every caller.</summary>
-    public static string? Decide(ClusterMembership membership, RestartCaller caller) =>
-        membership.Blocks ? Refusal(membership) : null;
+    /// <summary>Null: the restart may happen; else why not (the log line, the job output). The same for every caller -
+    /// except a cluster run's restart step (caller ClusterRun) with a permit its own fresh read produced: then the node
+    /// must be the one named, paused, own no role and with S2D have all its disks In Maintenance Mode, read at most
+    /// <see cref="ClusterRestartPermit.MaxAge"/> ago. Anything else is refused as before.</summary>
+    public static string? Decide(ClusterMembership membership, RestartCaller caller, ClusterRestartPermit? permit = null,
+        DateTimeOffset? now = null, string? localName = null)
+    {
+        if (!membership.Blocks)
+            return null;
+        if (caller != RestartCaller.ClusterRun || permit == null)
+            return Refusal(membership);
+        var problem = permit.Problem(now ?? DateTimeOffset.UtcNow, localName ?? Environment.MachineName);
+        return problem == null ? null : $"Restart refused: the cluster run's permit does not hold ({problem}); Octofleet does not restart cluster nodes otherwise";
+    }
 
     /// <summary>"Restart refused: this machine is a node of failover cluster FS-CLU (S2D: yes); Octofleet does not restart
     /// cluster nodes" - or, unknown, why it could not be read</summary>
@@ -176,5 +205,33 @@ public static class ClusterRestartGuard
         }
         return $"Restart refused: this machine may be a failover cluster node (cluster state unknown: {membership.Error}); " +
                "Octofleet does not restart cluster nodes";
+    }
+}
+
+/// <summary>A cluster run's restart permit: what the restart step read right before the restart (Steps/ClusterStepExecutor).
+/// The restart guard lets a cluster node restart only with one whose facts hold (Problem null).</summary>
+public sealed record ClusterRestartPermit(string RunId, string Node, DateTimeOffset ReadAt, bool Paused, int RolesOwned,
+    bool? S2d, int Disks, int DisksInMaintenance)
+{
+    public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(120);
+
+    /// <summary>Null: the permit holds; else why not</summary>
+    public string? Problem(DateTimeOffset now, string localName)
+    {
+        if (string.IsNullOrWhiteSpace(RunId))
+            return "no run";
+        if (!string.Equals(Node.Split('.')[0], localName.Split('.')[0], StringComparison.OrdinalIgnoreCase))
+            return $"it is for {Node}, this is {localName}";
+        if (now - ReadAt > MaxAge || ReadAt - now > TimeSpan.FromSeconds(5))
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"read {(now - ReadAt).TotalSeconds:0} s ago, at most {MaxAge.TotalSeconds:0} s");
+        if (!Paused)
+            return "the node is not paused";
+        if (RolesOwned != 0)
+            return RolesOwned == 1 ? "the node owns 1 role" : $"the node owns {RolesOwned} roles";
+        if (S2d is null)
+            return "S2D state unknown";
+        if (S2d == true && (Disks == 0 || DisksInMaintenance != Disks))
+            return $"{DisksInMaintenance} of {Disks} disks In Maintenance Mode";
+        return null;
     }
 }

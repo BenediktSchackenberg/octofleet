@@ -46,6 +46,12 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
                                           size: 21_474_836_480 })) }] },
     jobs: { ok: true, ms: 200, items: [{ name: 'Volume1-Repair', state: 4, stateName: 'Running', running: true, percent: 45,
                                          bytesProcessed: 100_000_000_000, bytesTotal: 220_000_000_000 }] },
+    // Q1 (round 10): the Health Service's faults - PerceivedSeverity 6 holds (Critical / Error), 5 is shown only
+    faults: { ok: true, ms: 150, items: [
+      { name: 'Microsoft.Health.FaultType.Volume.Capacity', faultId: '{f2}', severity: 5, severityName: 'Major / Warning', blocks: false,
+        reason: 'The volume is running out of available space.', description: 'Volume1', location: null, recommendedActions: ['Expand the volume.'] },
+      { name: 'Microsoft.Health.FaultType.PhysicalDisk.FailedMedia', faultId: '{f1}', severity: 6, severityName: 'Critical / Error', blocks: false,
+        reason: 'The physical disk has failed.', description: 'Disk 21', location: 'Slot 1', recommendedActions: ['Replace the physical disk.'] }] },
   };
   const push = async (hostname: string, readAt: string, p: object) => {
     const cluster = { member: true, state: 'member', name, nodes: [n1, n2, n3], s2d: true, error: null,
@@ -78,14 +84,26 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('cluster-read-only')).toBeVisible();
-  // nothing that changes the cluster: the buttons open a node's disk list, and Pretend run (which only reads)
+  // the buttons open a node's disk list, plan a pretend run (which only reads) or a confirmed run (each change clicked
+  // after its plan), the cluster's kill switch and (C8-11) whether its installs go only through cluster runs (S2D: on
+  // by default) - nothing changes the cluster from this page directly
   await expect(page.getByTestId('cluster-disk-toggle')).toHaveCount(3);
   await expect(page.getByTestId('cluster-run-pretend')).toHaveText('Pretend run');
-  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(4);
+  await expect(page.getByTestId('cluster-run-confirm')).toHaveText('Confirmed run');
+  await expect(page.getByTestId('cluster-run-kill-cluster-on')).toHaveText('Switch on');
+  await expect(page.getByTestId('cluster-runs-only')).toHaveAttribute('data-on', 'true');
+  await expect(page.getByTestId('cluster-runs-only')).toContainText('default for Storage Spaces Direct');
+  await expect(page.getByTestId('cluster-runs-only-off')).toHaveText('Allow outside runs');
+  await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(7);
 
   const nodes = page.getByTestId('cluster-nodes');
   await expect(nodes.getByRole('link', { name: n1 })).toBeVisible();      // linked to its node page
   await expect(nodes.getByRole('row').filter({ hasText: n3 })).toContainText(`Paused`);
+  // C9-5: nodes first with drain, disks and the last report; the update run next to them
+  await expect(nodes.getByRole('row').filter({ hasText: n3 })).toContainText(`Drain: Completed → ${n1}`);
+  // n1's own row (n3's row names n1 too: drained to it)
+  await expect(nodes.getByRole('row').filter({ hasText: n1, hasNotText: 'Drain: Completed' }).getByTestId('cluster-node-disks')).toHaveText('4 of 4 healthy');
+  await expect(page.getByTestId('cluster-overview').getByTestId('cluster-run-now')).toBeVisible();
   await expect(nodes.getByTestId('cluster-as-of')).toContainText(`read by ${n2}`);  // the newer read wins
 
   const roles = page.getByTestId('cluster-roles');
@@ -125,6 +143,16 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await expect(page.getByTestId('cluster-readiness')).toContainText(`node ${n3} Paused`);
   await expect(page.getByTestId('cluster-readiness')).toContainText('storage job Volume1-Repair: Running 45 %');
   await expect(storage.getByTestId('cluster-job')).toContainText('45 %');
+  // Q1: the Health Service's faults, the one that holds installs first (decided by the server from the severity code,
+  // whatever the agent's flag says); the readiness names it
+  const faults = storage.getByTestId('cluster-health-fault');
+  await expect(faults).toHaveCount(2);
+  await expect(faults.first()).toContainText('Critical / Error');
+  await expect(faults.first()).toContainText('holds installs');
+  await expect(faults.first()).toContainText('Disk 21, Slot 1');
+  await expect(faults.nth(1)).toContainText('Major / Warning');
+  await expect(faults.nth(1)).not.toContainText('holds installs');
+  await expect(page.getByTestId('cluster-readiness')).toContainText('Health Service fault Microsoft.Health.FaultType.PhysicalDisk.FailedMedia (Disk 21): Critical / Error');
   await storage.screenshot({ path: `screenshots/cluster-storage-${scheme}.png` });
 
   // the node page's cluster line links here

@@ -1,8 +1,11 @@
-"""Cluster-aware runs (cluster_run.py): the plan, starting a pretend run, the run page, its timeline, the text to compare
-with one's own scripts, the diagnostics download, and the stop.
+"""Cluster-aware runs (cluster_run.py, cluster_run_steps.py): the plan, starting a pretend or confirmed run, the run
+page, its timeline, the text to compare with one's own scripts, the diagnostics download, the confirmation of a step,
+the stop and the kill switches.
 
-Permissions: reading needs `inventory:read` (who may see the cluster page); starting and stopping a run need
-`clusters:run`, checked before anything else - a user without it gets 403, never a 409 that tells them about the cluster.
+Permissions: reading needs `inventory:read` (who may see the cluster page); starting, confirming and stopping a run and
+the cluster's kill switch need `clusters:run`, the global kill switch `settings:write`, the download of a run's cluster
+logs `clusters:run` - checked before anything else:
+a user without it gets 403, never a 409 that tells them about the cluster.
 """
 import json
 import uuid
@@ -11,10 +14,13 @@ from typing import Optional
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 import client_ip
 import cluster_run
+import cluster_run_logs
+import cluster_run_steps
+import cluster_window
 import node_ref
 from auth import require_user_permission
 from dependencies import get_db, not_found
@@ -62,20 +68,25 @@ async def list_runs(cluster_id: str, limit: int = Query(20, ge=1, le=200), offse
 @router.post("/api/v1/clusters/{cluster_id}/runs")
 async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
                     user=Depends(require_user_permission("clusters:run"))):
-    """Starts a run: `{"mode": "pretend", "note": "...", "accept": {"vms": ["node/vm"], "roles": ["role"]}}`. `accept`: the
-    admin's OK for running VMs that are no cluster role (they go down with their node's restart) and roles that need one
-    (SQL availability group, unknown type) - kept with the run and audited. 409 with `refusals` when it may not start
-    (another run active, Windows CAU configured, an Exchange DAG, a node not Up or in maintenance, an agent too old, ...).
-    Audited (cluster_run.start)."""
+    """Starts a run: `{"mode": "pretend" | "confirm", "note": "...", "maxRetriesPerNode": 0, "maxFailedNodes": 0,
+    "staged": false, "stagedOnFail": "stop" | "skip_node",
+    "accept": {"vms": ["node/vm"], "roles": ["role"], "drivers": ["node"]}}`. `accept`: the admin's OK for running VMs
+    that are no cluster role (they go down with their node's restart), roles that need one (SQL availability group,
+    unknown type) and a node's driver, firmware or unknown-kind updates (a confirmed run only) - kept with the run and
+    audited. 409 with `refusals` when it may not start (another run active, Windows CAU configured, an
+    Exchange DAG, a node not Up or in maintenance, an agent too old; confirm: a kill switch on, no maintenance window
+    open, ...). Audited (cluster_run.start)."""
     key = _uuid(cluster_id, "Cluster")
     mode = data.get("mode") if isinstance(data, dict) else None
+    options = {k: data[k] for k in ("maxRetriesPerNode", "maxFailedNodes", "staged", "stagedOnFail")
+               if isinstance(data, dict) and k in data}
     note = data.get("note") if isinstance(data, dict) and isinstance(data.get("note"), str) else None
     username = getattr(user, "username", None) or "system"
     async with db.acquire() as conn:
         async with conn.transaction():
             try:
                 run = await cluster_run.start(conn, key, mode or "", username, _user_id(user), client_ip.current(),
-                                              (note or "").strip()[:500] or None,
+                                              (note or "").strip()[:500] or None, options,
                                               data.get("accept") if isinstance(data, dict) else None)
             except LookupError:
                 raise not_found("Cluster", cluster_id) from None
@@ -177,6 +188,41 @@ async def get_diagnostics(run_id: str, db: asyncpg.Pool = Depends(get_db)):
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@router.get("/api/v1/cluster-runs/{run_id}/logs", dependencies=_read)
+async def get_logs(run_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """C8-18: the run's cluster logs - their state (none, collecting, ready, failed, skipped), the reason, the node that
+    collected them, the size and what the manifest says per part. Not the file (that is `.../logs/download`)."""
+    row = await db.fetchrow(cluster_run_logs.VIEW_SQL, _uuid(run_id, "Cluster run"))
+    if row is None:
+        raise not_found("Cluster run", run_id)
+    return cluster_run_logs.view(row)
+
+
+@router.get("/api/v1/cluster-runs/{run_id}/logs/download")
+async def download_logs(run_id: str, db: asyncpg.Pool = Depends(get_db),
+                        user=Depends(require_user_permission("clusters:run"))):
+    """C8-18: the run's cluster logs as one zip (`clusters:run`: they hold host and account names and event texts).
+    404 for an unknown run, 409 while there is no file (collecting, failed, not collected). Every download is audited
+    (cluster_run.logs_download: who, the run, the file)."""
+    key = _uuid(run_id, "Cluster run")
+    async with db.acquire() as conn:
+        row = await conn.fetchrow("""
+            SELECT r.cluster_name, l.state, l.file_name, l.size_bytes, l.sha256, l.content FROM cluster_runs r
+              LEFT JOIN cluster_run_logs l ON l.run_id = r.id WHERE r.id = $1
+        """, key)
+        if row is None:
+            raise not_found("Cluster run", run_id)
+        if row["state"] != "ready" or row["content"] is None:
+            return JSONResponse(status_code=409, content={"detail": "no cluster logs to download", "state": row["state"] or "none"})
+        username = getattr(user, "username", None) or "system"
+        await cluster_run.audit(conn, _user_id(user), "cluster_run.logs_download", key,
+                                {"by": username, "cluster": row["cluster_name"], "file": row["file_name"],
+                                 "sizeBytes": row["size_bytes"], "sha256": row["sha256"]}, client_ip.current())
+    cluster_run.log.info("Cluster run %s: cluster logs %s downloaded by %s", run_id, row["file_name"], username)
+    return Response(content=bytes(row["content"]), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{row["file_name"]}"'})
+
+
 @router.post("/api/v1/cluster-runs/{run_id}/stop")
 async def stop_run(run_id: str, data: Optional[dict] = None, db: asyncpg.Pool = Depends(get_db),
                    user=Depends(require_user_permission("clusters:run"))):
@@ -190,6 +236,149 @@ async def stop_run(run_id: str, data: Optional[dict] = None, db: asyncpg.Pool = 
     if answer is None:
         raise not_found("Cluster run", run_id)
     return answer
+
+
+@router.post("/api/v1/cluster-runs/{run_id}/clear-hold")
+async def clear_hold(run_id: str, data: Optional[dict] = None, db: asyncpg.Pool = Depends(get_db),
+                     user=Depends(require_user_permission("clusters:run"))):
+    """C8-14: `{"reason": "..."}` (required): a failed or stopped run no longer holds its cluster's installs - an admin
+    checked the node it left behind. The cluster's own state still holds them. Audited (cluster_run.clear_hold)."""
+    key = _uuid(run_id, "Cluster run")
+    reason = data.get("reason") if isinstance(data, dict) and isinstance(data.get("reason"), str) else ""
+    reason = reason.strip()[:500]
+    if not reason:
+        return JSONResponse(status_code=422, content={"detail": "reason is needed"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            try:
+                answer = await cluster_run.clear_hold(conn, key, reason, getattr(user, "username", None) or "system",
+                                                      _user_id(user), client_ip.current())
+            except cluster_run.Refused as refused:
+                return JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
+    if answer is None:
+        raise not_found("Cluster run", run_id)
+    return answer
+
+
+@router.post("/api/v1/cluster-runs/{run_id}/confirm")
+async def confirm_step(run_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
+                       user=Depends(require_user_permission("clusters:run"))):
+    """Confirms the step the run waits for: `{"step": "drain", "position": 1}` (both must match what it waits for - a
+    stale click from an old page is refused with 409). Audited (cluster_run.confirm) with the step and the node."""
+    key = _uuid(run_id, "Cluster run")
+    step = data.get("step") if isinstance(data, dict) else None
+    position = data.get("position") if isinstance(data, dict) else None
+    if not isinstance(step, str) or isinstance(position, bool) or not isinstance(position, int):
+        return JSONResponse(status_code=422, content={"detail": "step (text) and position (number) are needed"})
+    username = getattr(user, "username", None) or "system"
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            try:
+                return await cluster_run_steps.confirm(conn, key, step, position, username, _user_id(user), client_ip.current())
+            except LookupError:
+                raise not_found("Cluster run", run_id) from None
+            except cluster_run.Refused as refused:
+                answer = JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
+    # the refusal's audit entry is kept: the transaction above committed it
+    return answer
+
+
+def _kill_body(data) -> tuple:
+    on = data.get("on") if isinstance(data, dict) else None
+    reason = data.get("reason") if isinstance(data, dict) and isinstance(data.get("reason"), str) else None
+    if not isinstance(on, bool):
+        return None, None
+    return on, (reason or "").strip()[:500] or None
+
+
+@router.get("/api/v1/clusters/{cluster_id}/run-settings", dependencies=_read)
+async def get_run_settings(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """The cluster's kill switch and the global one"""
+    key = _uuid(cluster_id, "Cluster")
+    async with db.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+            raise not_found("Cluster", cluster_id)
+        return await cluster_run.kill_state(conn, key)
+
+
+@router.get("/api/v1/clusters/{cluster_id}/install-hold", dependencies=_read)
+async def get_install_hold(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """C8-14: whether the cluster's installs are held and why (the gate's own decision): a node Paused, Down or
+    draining, a disk in maintenance, a storage job, a virtual disk not Healthy/OK, a part not known, or the last run
+    failed/stopped after touching a node (until a read after it is healthy, or POST .../clear-hold)"""
+    key = _uuid(cluster_id, "Cluster")
+    async with db.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+            raise not_found("Cluster", cluster_id)
+        return await cluster_window.cluster_hold(conn, key)
+
+
+@router.put("/api/v1/clusters/{cluster_id}/kill-switch")
+async def put_cluster_kill(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
+                           user=Depends(require_user_permission("clusters:run"))):
+    """`{"on": true, "reason": "..."}`: the cluster's kill switch. On: its active run stops before its next step (the
+    node is left as it is) and no confirmed run starts. Audited (cluster_run.kill_switch)."""
+    key = _uuid(cluster_id, "Cluster")
+    on, reason = _kill_body(data)
+    if on is None:
+        return JSONResponse(status_code=422, content={"detail": "on (true or false) is needed"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+                raise not_found("Cluster", cluster_id)
+            return await cluster_run.set_kill(conn, key, on, reason, getattr(user, "username", None) or "system",
+                                              _user_id(user), client_ip.current())
+
+
+@router.get("/api/v1/clusters/{cluster_id}/runs-only", dependencies=_read)
+async def get_runs_only(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """C8-11: whether the cluster's installs go only through cluster runs: {on, set, default, by, at, reason}"""
+    key = _uuid(cluster_id, "Cluster")
+    async with db.acquire() as conn:
+        if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+            raise not_found("Cluster", cluster_id)
+        return await cluster_run.runs_only_state(conn, key)
+
+
+@router.put("/api/v1/clusters/{cluster_id}/runs-only")
+async def put_runs_only(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
+                        user=Depends(require_user_permission("clusters:run"))):
+    """C8-11: `{"on": true|false|null, "reason": "..."}` - installs on the cluster only through cluster runs (on: every
+    install outside a run waits, forced ones too, and goes with the run's install step), or in maintenance windows too
+    (off: needs a reason); null: back to the default (on for S2D and for automatic runs). Audited (cluster_run.runs_only)."""
+    key = _uuid(cluster_id, "Cluster")
+    on = data.get("on") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or "on" not in data or not (on is None or isinstance(on, bool)):
+        return JSONResponse(status_code=422, content={"detail": "on (true, false or null) is needed"})
+    reason = (data.get("reason") if isinstance(data.get("reason"), str) else "").strip()[:500] or None
+    if on is False and not reason:
+        return JSONResponse(status_code=422, content={"detail": "a reason is needed to let installs go outside cluster runs"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+                raise not_found("Cluster", cluster_id)
+            return await cluster_run.set_runs_only(conn, key, on, reason, getattr(user, "username", None) or "system",
+                                                   _user_id(user), client_ip.current())
+
+
+@router.get("/api/v1/settings/cluster-runs/kill-switch", dependencies=_read)
+async def get_global_kill(db: asyncpg.Pool = Depends(get_db)):
+    async with db.acquire() as conn:
+        return (await cluster_run.kill_state(conn))["global"]
+
+
+@router.put("/api/v1/settings/cluster-runs/kill-switch")
+async def put_global_kill(data: dict, db: asyncpg.Pool = Depends(get_db),
+                          user=Depends(require_user_permission("settings:write"))):
+    """`{"on": true, "reason": "..."}`: Settings -> Failover clusters, the kill switch of every cluster's runs.
+    Audited (cluster_run.kill_switch)."""
+    on, reason = _kill_body(data)
+    if on is None:
+        return JSONResponse(status_code=422, content={"detail": "on (true or false) is needed"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            return await cluster_run.set_kill(conn, None, on, reason, getattr(user, "username", None) or "system",
+                                              _user_id(user), client_ip.current())
 
 
 @router.get("/api/v1/nodes/{node_id}/cluster-run", dependencies=_read)

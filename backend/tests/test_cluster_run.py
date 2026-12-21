@@ -30,7 +30,7 @@ S2D_PARTS = {
 }
 
 
-def members(names, run_version=4):
+def members(names, run_version=9):
     return [{"nodeId": f"00000000-0000-0000-0000-00000000000{i}", "hostname": f"{n}.example.test", "agentVersion": "0.12.2.0",
              "cluster": {"runVersion": run_version}, "local": {"exchange": False, "accessPoint": 1}} for i, n in enumerate(names, 1)]
 
@@ -150,12 +150,19 @@ class RefusalTests(unittest.TestCase):
         cluster_setting.apply("off")
         self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]))[0], ["setting_off"])
         cluster_setting.apply("auto")
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="confirm")[0], ["mode_not_available"])
-        unknown = members(["S2N1", "S2N2", "S2N3"])
+        # every mode needs run protocol 9 (round 10: the Health Service's faults, Q1; round 9: the storage maintenance
+        # codes, C9-4; the Health Service, C8-8); automatic runs are not available yet
+        for version in (4, 5, 6, 7, 8):
+            for mode in ("pretend", "confirm"):
+                self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], version), mode=mode)[0], ["agent_too_old"] * 3)
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 9), mode="confirm")[0], [])
+        self.assertIn("mode_not_available", self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"], 9), mode="auto")[0])
+        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode"])
+        # whether Exchange is installed: a pretend run reports the agent's "not read", a confirmed run refuses
+        unknown = members(["S2N1", "S2N2", "S2N3"], 9)
         unknown[1]["local"] = {}
-        self.assertEqual(self.codes(S2D_PARTS, unknown)[0], [])  # pretend: the agent's check says "not read"
-        self.assertEqual(self.codes(S2D_PARTS, unknown, mode="confirm")[0], ["mode_not_available", "exchange_unknown"])
-        self.assertEqual(self.codes(S2D_PARTS, members(["S2N1", "S2N2", "S2N3"]), mode="x")[0], ["mode", "mode_not_available"])
+        self.assertEqual(self.codes(S2D_PARTS, unknown)[0], [])
+        self.assertEqual(self.codes(S2D_PARTS, unknown, mode="confirm")[0], ["exchange_unknown"])
 
     def test_one_node_is_not_a_cluster_run(self):
         parts = {"nodes": part([node("ONE")]), "roles": part([])}
@@ -192,6 +199,7 @@ class ViewTests(unittest.TestCase):
                 "started_by": "admin", "started_at": "2026-12-17T09:00:00+00:00", "finished_at": None, "position": 2,
                 "current_step": "evaluate", "step_deadline": None, "stop_requested_at": None, "stop_requested_by": None,
                 "stop_reason": None, "failed_nodes": 0, "plan": json.dumps(plan), "settings": "{}", "would_stop": "[]",
+                "phase": None, "current_node_id": None, "confirmed_by": None, "stop_detail": None,
                 "s2d": False, "event_count": 6, "events": json.dumps(events)}
 
     def test_nodes_with_their_report_and_steps(self):
@@ -214,7 +222,7 @@ class ViewTests(unittest.TestCase):
 
     def test_versions(self):
         self.assertEqual(cluster_run.versions(cluster_run.detail_view(self.row())),
-                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 4})
+                         {"agents": {"FSN2": "0.12.2.0"}, "runProtocol": 9})
 
 
 class SchemaTests(unittest.TestCase):
@@ -278,8 +286,8 @@ class CapacityTests(unittest.TestCase):
         self.assertTrue(all(f["ok"] is True for f in fits.values()), fits)
         moves = {m["vm"]: m["to"] for m in fits["S2N2"]["moves"]}
         self.assertEqual(moves, {"VM1": "S2N3", "VM2": "S2N1"})  # each to its next preferred owner
-        self.assertEqual(fits["S2N2"]["value"], "S2N2: fits on the others - S2N1 keeps 56.0 GB free, S2N3 keeps 16.0 GB free after "
-                         "taking these VMs (2 running VM roles, 24.0 GB; memory counted per VM: the larger of assigned now and "
+        self.assertEqual(fits["S2N2"]["value"], "S2N2: fits on the others - once these VMs have moved: S2N1 keeps 56.0 GB free, "
+                         "S2N3 keeps 16.0 GB free (2 running VM roles, 24.0 GB; memory counted per VM: the larger of assigned now and "
                          "startup memory)")
         self.assertEqual(fits["S2N2"]["keeps"], [{"node": "S2N1", "freeMb": 56 * GB}, {"node": "S2N3", "freeMb": 16 * GB}])
 
@@ -287,8 +295,8 @@ class CapacityTests(unittest.TestCase):
         # S2N2's 48 GB VM: S2N1 has 40 - 4 GB, S2N3 20 - 4 GB
         fits = self.fits([local(40), local(64, [vm("VM1", 48)]), local(20)])
         self.assertIs(fits["S2N2"]["ok"], False)
-        self.assertIn("VM1 (48.0 GB) does not fit", fits["S2N2"]["value"])
-        self.assertIn("does not fit on the others - after taking the rest: S2N1 keeps 40.0 GB free, S2N3 keeps 20.0 GB free",
+        self.assertIn("VM1 (48.0 GB) fits on no other node", fits["S2N2"]["value"])
+        self.assertIn("fits on no other node once the other VMs have moved: S2N1 keeps 40.0 GB free, S2N3 keeps 20.0 GB free",
                       fits["S2N2"]["value"])
 
     def test_the_vms_fit_one_by_one_not_only_in_sum(self):
@@ -399,7 +407,9 @@ class RoundThreeTests(unittest.TestCase):
                          [("non_clustered_vm", "s2n3/wks-alpha-001"), ("role_needs_ok", "ag1")])
         self.assertIn("the restart stops it (stop action: save)", refused[0]["message"])
         accepted = cluster_run.clean_accept({"vms": ["S2N3/WKS-alpha-001", "bogus"], "roles": ["AG1"]})
-        self.assertEqual(accepted, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"]})
+        self.assertEqual(accepted, {"vms": ["s2n3/wks-alpha-001"], "roles": ["ag1"], "drivers": []})
+        # R3-3: the OK for a node's drivers and firmware, by its short name
+        self.assertEqual(cluster_run.clean_accept({"drivers": ["S2N1.contoso.example", " s2n2 ", 7]})["drivers"], ["s2n1", "s2n2"])
         self.assertEqual(cluster_run.acceptance_refusals(parts, ms, accepted), [])
 
     def test_q2_roles_that_need_an_ok_are_always_asked_and_say_what_can_happen(self):
@@ -522,7 +532,8 @@ class RoundThreeTests(unittest.TestCase):
     def test_step_labels(self):
         self.assertEqual(cluster_run.STEP_LABELS["failback"], "Move roles back (failback)")
         self.assertEqual(cluster_run.STEPS.index("update_check"), cluster_run.STEPS.index("wait_healthy") + 1)
-        self.assertEqual(set(cluster_run.STEP_LABELS), set(cluster_run.STEPS))
+        # confirmed runs: also the staged steps (install first, then the rolling restarts)
+        self.assertEqual(set(cluster_run.STEP_LABELS), set(cluster_run.STEPS) | {"stage_install", "stage_health"})
 
 
 class RelatedTests(unittest.TestCase):

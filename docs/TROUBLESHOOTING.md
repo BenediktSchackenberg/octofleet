@@ -285,6 +285,10 @@ Get-Process TrustedInstaller, TiWorker, dism, dismhost -ErrorAction SilentlyCont
 
 ---
 
+## A Job Stays Pending or Queued
+
+The agent runs one job of its node at a time. When the job's run says *"Waits behind ... running since ..."*, it waits for that job (an update installation can take hours): it starts when that one has ended. Open that job (the link on the line) to see how far it is. A run without that note that stays pending either waits for a cluster node's maintenance window or a cluster run (the line says so), or its agent does not poll (offline: check the node's *Last seen*). Do not resend the job: the waiting one runs.
+
 ## Component Store Grows After Many Cumulative Updates (Windows)
 
 ### Symptoms

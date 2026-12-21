@@ -46,6 +46,7 @@ public sealed class WmiClusterReader : IClusterReader
 
         ClusterReadResult Done(ClusterSnapshot? snapshot, string? error) =>
             new(snapshot, Environment.MachineName, error, watch.ElapsedMilliseconds,
-                (long)(Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds);
+                (long)(Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds,
+                (DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64)).ToString("yyyy-MM-ddTHH:mm:ssZ"));
     }
 }

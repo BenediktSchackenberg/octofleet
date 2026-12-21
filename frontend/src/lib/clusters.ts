@@ -108,6 +108,13 @@ export interface StorageJob {
   bytesProcessed: number | null; bytesTotal: number | null;
 }
 
+/** Q1: a Health Service fault (MSFT_StorageDiagnoseResult); `blocks` decided by the server from PerceivedSeverity
+ *  (Error/Critical, Fatal, unknown: the cluster's installs are held; Information..Major / Warning: shown only) */
+export interface HealthFault {
+  name: string; faultId: string | null; severity: number | null; severityName: string | null; blocks: boolean | null;
+  reason: string | null; description: string | null; location: string | null; recommendedActions: string[] | null;
+}
+
 export interface ClusterParts {
   nodes: ClusterPart<ClusterNodeItem>;
   roles: ClusterPart<ClusterRole>;
@@ -116,6 +123,7 @@ export interface ClusterParts {
   virtualDisks: ClusterPart<VirtualDisk>;
   disks: ClusterPart<StorageNodeDisks>;
   jobs: ClusterPart<StorageJob>;
+  faults: ClusterPart<HealthFault>;
 }
 
 export interface ClusterSummary {
@@ -133,6 +141,7 @@ export interface GuestLink {
 export type ReadinessReason =
   | { code: "notRead"; part: string }
   | { code: "nodeNotUp" | "virtualDiskNotHealthy" | "storageJob"; name: string | null; state: string | null; percent?: number | null }
+  | { code: "healthFault"; name: string | null; state: string | null; description: string | null }
   | { code: "disksInMaintenance" | "disksNotHealthy"; count: number };
 
 export interface ClusterDetail extends Omit<ClusterSummary, "members"> {

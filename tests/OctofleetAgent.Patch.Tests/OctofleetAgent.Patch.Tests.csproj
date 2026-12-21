@@ -13,6 +13,8 @@
     <Compile Include="../../src/OctofleetAgent.Service/WindowsErrorText.cs" Link="WindowsErrorText.cs" />
     <!-- One installation for updates from both lists (WSUS and Microsoft Update): passes and reboot as delegates -->
     <Compile Include="../../src/OctofleetAgent.Service/CombinedPatchInstall.cs" Link="CombinedPatchInstall.cs" />
+    <!-- The job's cancel: asked before each Windows Update step (InstallCancel) -->
+    <Compile Include="../../src/OctofleetAgent.Service/InstallCancel.cs" Link="InstallCancel.cs" />
     <!-- What the agent reports it can do (the server gates the installs above on it) -->
     <Compile Include="../../src/OctofleetAgent.Service/AgentCapabilities.cs" Link="AgentCapabilities.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/UpdateSearchWait.cs" Link="UpdateSearchWait.cs" />

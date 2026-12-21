@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, allowInstallsOutsideRuns, getAuthHeaders, healthyClusterInventory } from './helpers';
 
 // An admin starts a cluster node's waiting install outside a maintenance window: "Install now" on the node page's
 // waiting line, the dialog names the node and its cluster (nodes, S2D) and says the node is not restarted, a reason is
@@ -9,12 +9,17 @@ test(`cluster node: an admin installs now, outside the maintenance window (${sch
   const stamp = `${scheme}-${Date.now()}`;
   const hostname = `e2e-cforce-${stamp}`;
   const cluster = `CLU-E2E-${String(Date.now()).slice(-6)}`;
+  const clusterId = crypto.randomUUID();
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
     hostname, nodeId: hostname, system: {
       os: { name: 'Microsoft Windows Server 2025 Datacenter' },
-      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B', 'NODE-C'], s2d: true, error: null },
+      // healthy (C8-14): this spec is about the window, not the health hold
+      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B', 'NODE-C'], s2d: true, error: null,
+                 inventory: healthyClusterInventory(cluster, ['NODE-A', 'NODE-B', 'NODE-C'], true, clusterId) },
     } } })).ok()).toBeTruthy();
+  // C8-11: S2D installs go only through cluster runs by default - this spec is about the window
+  await allowInstallsOutsideRuns(request, headers, clusterId);
   const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json();
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
     name: `Install for ${hostname}`, targetType: 'device', targetId: node.id, commandType: 'install_package',

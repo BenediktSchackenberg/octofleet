@@ -128,8 +128,20 @@ public class AutoUpdater : BackgroundService
         return null;
     }
 
+    /// <summary>R3-2: whether the agent may update itself now - not on a cluster node while a cluster run is active or
+    /// while that is not known (asked right before each check and again right before installing)</summary>
+    private bool HoldAllows(string when)
+    {
+        var (allowed, reason) = Cluster.SelfUpdateHold.Decide(Cluster.ClusterProbe.Refresh(), DateTime.UtcNow);
+        if (!allowed)
+            _logger.LogInformation("Agent update held {When}: {Reason}; tried again at the next check", when, reason);
+        return allowed;
+    }
+
     private async Task CheckForUpdate(CancellationToken ct)
     {
+        if (!HoldAllows("before the check"))
+            return;
         // Ask the Octofleet server first: if it offers a complete release, that release
         // is authoritative and GitHub is not consulted. Any other answer (unreachable,
         // error status, an HTML page, an incomplete release) moves on to GitHub when the
@@ -178,6 +190,8 @@ public class AutoUpdater : BackgroundService
             return;
         }
         
+        if (!HoldAllows("before installing"))
+            return;
         await DownloadAndInstall(release.Version, release.PackageUrl, sha256, ct);
     }
     
@@ -212,6 +226,8 @@ public class AutoUpdater : BackgroundService
             _logger.LogInformation("MSI self-update is off: {Reason}", reason);
             return;
         }
+        if (!HoldAllows("before the check"))
+            return;
 
         var config = ServiceConfig.Load();
         var sources = ReleaseFinder.Sources(config.UpdateFromServer, config.InventoryApiUrl,
@@ -279,6 +295,8 @@ public class AutoUpdater : BackgroundService
             return;
         }
 
+        if (!HoldAllows("before installing"))
+            return;
         var logPath = Path.Combine(AgentLogs.Folder, $"msi-update-{release.Version}.log");
         MsiSelfUpdate.WriteState(MsiStatePath, new MsiUpdateState
         {
@@ -369,6 +387,9 @@ public class AutoUpdater : BackgroundService
             // Create update script
             var updateScript = CreateUpdateScript(extractPath, InstallPath, version);
             
+            // R3-2: asked once more right before the service is stopped (the download took a while)
+            if (!HoldAllows("before the update script"))
+                return;
             // Execute update script (this will stop the service, replace files, and restart)
             _logger.LogInformation("Launching update script...");
             ConsoleUI.Log("INF", "Installing update, service will restart...");

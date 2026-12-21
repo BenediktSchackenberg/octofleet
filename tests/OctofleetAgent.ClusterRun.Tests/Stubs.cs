@@ -5,4 +5,5 @@ namespace OctofleetAgent.Service;
 public enum RestartCaller
 {
     Coordinator,
+    ClusterRun,
 }

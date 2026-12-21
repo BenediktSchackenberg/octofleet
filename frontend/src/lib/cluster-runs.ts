@@ -26,8 +26,28 @@ export interface PlannedNode {
   /** whether the run may restart the node: false only when known not to (not touched, values fresh) */
   restarts?: boolean;
   updates?: string[] | null;
+  /** C8-10: the node's waiting installations the run would let through, where each comes from (its job, its patch
+   *  deployment), what it installs and what its hand-out leaves out on the node */
+  installs?: PlannedInstall[] | null;
+  /** C8-10: approved updates no installation waits for - no run installs them */
+  approvedNotWaiting?: string[] | null;
   restartPending?: boolean | null;
   build?: string | null;
+  /** R3-4 (confirmed plans): how long the node's turn takes at most and how long its windows stay open from now */
+  turn?: PlannedTurn;
+}
+
+/** C8-10: one waiting installation of a node */
+export interface PlannedInstall {
+  instance: string; status: string; kind: string; job: string; jobId: string;
+  deployment: { id: string; name: string } | null; updates: string[]; leftOut: string[];
+}
+
+/** R3-4: the estimate of a node's turn - measured (longest turn on this cluster + max(25 %, 5 min)) or limits (none
+ *  measured yet: the sum of the steps' time limits); windowLeft: seconds its windows stay open from now (null: closed) */
+export interface PlannedTurn {
+  seconds: number; source: "measured" | "limits"; measured: number | null; margin: number; limits: number; text: string;
+  windowLeft: number | null; fitsNow: boolean;
 }
 
 /** Why a run may not start: code (texts in the locales: clusterRuns.refusal.<code>), message (English, from the server) */
@@ -67,7 +87,13 @@ export interface LocalVm {
 }
 
 /** The admin's OK given at the start: "node/vm" (short node name, lower case) and role names (lower case) */
-export interface RunAccept { vms: string[]; roles: string[] }
+/** drivers (R3-3): the nodes whose driver, firmware or unknown-kind updates the admin OKs */
+export interface RunAccept { vms: string[]; roles: string[]; drivers: string[] }
+
+/** R3-3: a node's updates that need the admin's OK in a confirmed run */
+export interface DriverOk {
+  node: string; accept: string; updates: { kb: string; title: string | null; kind: "driver" | "firmware" | "unknown" }[];
+}
 
 /** Q2: a role that needs the admin's OK and what this run can do to it: drained - its node may be drained (it moves off
  *  and back); rebalance - its node is not touched, the last step would move it to `first`; stays - no step moves it */
@@ -83,7 +109,7 @@ export interface RunPlan {
   inventoryAt: string | null;
   settings: { nodeMinutes: number; maintenanceWaitSeconds: number; healthWaitMinutes: number };
   related: RelatedCluster[]; capacity: NodeCapacity[];
-  hyperV?: boolean; hyperVState?: "yes" | "no" | "unknown"; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; fixedOrder?: string[] | null;
+  hyperV?: boolean; hyperVState?: "yes" | "no" | "unknown"; roleTypes?: RoleType[]; localVms?: LocalVm[]; accept?: RunAccept; driverOks?: DriverOk[]; fixedOrder?: string[] | null;
   /** missing: a server before round 7 (the roles are listed by kind) */
   roleOks?: RoleOk[];
   nothingToDo?: boolean;
@@ -117,7 +143,55 @@ export interface NodeReport {
             agentVersion?: string | null; stopStep?: string | null; stopReason?: string | null; t?: RunTexts };
 }
 
-export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[] }
+/** What a step of a confirmed run found and did (agent: cluster_step_result) */
+export interface StateSummary {
+  nodes?: string; rolesOnTarget?: string | number | null; targetDisks?: string | null; storage?: string | null; readAt?: string;
+  /** C7-1: the codes of nodes, rolesOnTarget, targetDisks, storage */
+  t?: RunTexts;
+}
+
+export interface StepDone {
+  result?: string; reason?: string; command?: string | null; exitCode?: number | null; output?: string | null;
+  checks?: RunCheck[]; doneValue?: string | null; before?: StateSummary | null; after?: StateSummary | null;
+  manualContinue?: string[]; manualRollback?: string[]; durationMs?: number | null;
+  /** the command's error output (stderr), apart from its output */
+  error?: string | null;
+  /** wait_healthy: each read with its value */
+  reads?: string[] | null;
+  /** update_check: each value before -> after (build, installed, pending restart, the scan) */
+  updateValues?: string[] | null;
+  /** a node with nothing to install and no restart pending: none of its steps ran */
+  untouched?: boolean | null;
+  /** drain: the roles it moved off the node (the failback moves exactly these back); null: not known */
+  drained?: { name: string; type: number; core: boolean; state: number | null }[] | null;
+  /** install: what it let through (KB IDs, else the job's name) */
+  updates?: string[];
+  /** C7-1: the codes of reason, doneValue, reads, updateValues */
+  t?: RunTexts;
+}
+
+/** A guest cluster's nodes as its agents last reported them (its nodes are VMs on the run's cluster) */
+export interface GuestNodes {
+  clusterId: string; name: string | null; readAt: string | null; ok: boolean;
+  nodes: { name: string; state: number | null; stateName: string | null }[];
+}
+
+/** A confirmed run's record per node: each click (kind confirm) and each step's result (kind step_result) */
+export interface RunResult {
+  kind: "confirm" | "step_result" | "install" | "outage"; step: string; attempt?: number; at: string; result: string | null;
+  message: string | null; by: string | null; durationMs: number | null; detail?: StepDone; t?: RunTexts;
+}
+
+export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[]; results?: RunResult[] }
+
+/** The step a confirmed run waits for, with the fresh check the agent just made */
+export interface RunWaiting { position: number; node: string; step: string; at: string; preview: RunStep | null }
+
+export interface StopDetail { node?: string; nodeId?: string; position?: number; step?: string | null;
+  manualContinue?: string[]; manualRollback?: string[] }
+
+/** GET /clusters/{id}/run-settings: the kill switches */
+export interface KillState { on: boolean; reason: string | null; by: string | null; at: string | null }
 
 export interface ClusterRunSummary {
   id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;
@@ -131,7 +205,13 @@ export interface ClusterRun extends ClusterRunSummary {
   s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
   stepDeadline: string | null; stopReason: string | null;
   wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts }[];
-  settings: Record<string, number> & { related?: RelatedCluster[]; accept?: RunAccept };
+  settings: Record<string, unknown> & { related?: RelatedCluster[]; accept?: RunAccept };
+  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | null;
+  confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
+  /** R3-4: paused for the node's maintenance window - why (English, from the server) */
+  windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null;
+    t?: RunTexts } | null;
+  guests?: GuestNodes[];
 }
 
 export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
@@ -156,11 +236,11 @@ export function isActive(state: RunState | string | null | undefined): boolean {
 /** The colour of a run's end or a step's decision: green fine, amber would stop / stopped, red failed */
 export function outcomeTone(value: string | null | undefined): "good" | "bad" | "warn" | undefined {
   if (!value) return undefined;
-  if (["would_complete", "would_do", "completed", "ok", "finished", "nothing_to_do"].includes(value)) return "good";
-  if (["failed", "timeout"].includes(value)) return "bad";
-  if (["would_stop", "stopped", "stopping"].includes(value)) return "warn";
+  if (["would_complete", "would_do", "completed", "ok", "finished", "done", "confirmed", "nothing_to_do"].includes(value)) return "good";
+  if (["failed", "timeout", "refused"].includes(value)) return "bad";
+  if (["would_stop", "stopped", "stopping", "waiting_for_confirmation", "retry"].includes(value)) return "warn";
   return undefined;
 }
 
-export const STEP_KEYS = ["precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume",
-  "wait_healthy", "update_check", "failback", "rebalance"] as const;
+export const STEP_KEYS = ["precheck", "stage_install", "stage_health", "drain", "maintenance_on", "install", "restart",
+  "maintenance_off", "resume", "wait_healthy", "update_check", "failback", "rebalance"] as const;

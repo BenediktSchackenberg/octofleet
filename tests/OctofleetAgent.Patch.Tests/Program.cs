@@ -478,6 +478,72 @@ Assert(AgentCapabilities.All.Distinct().Count() == AgentCapabilities.All.Count, 
 var reported = JsonDocument.Parse(JsonSerializer.Serialize(new { agentCapabilities = AgentCapabilities.All })).RootElement;
 Assert(reported.GetProperty("agentCapabilities").GetArrayLength() == AgentCapabilities.All.Count, "serialized as a JSON list");
 
+// --- C8-17: the job's cancel (InstallCancel) - stop before the next Windows Update step, never during one ---
+Assert(AgentCapabilities.All.Contains("install_cancel"), "the agent reports install_cancel (it stops a cancelled installation)");
+Assert(InstallCancel.ParseAnswer("""{"instanceId":"x","status":"running","cancelRequested":true}""") == true, "the server's answer: cancel requested");
+Assert(InstallCancel.ParseAnswer("""{"status":"running","cancelRequested":false}""") == false, "the server's answer: go on");
+foreach (var oddAnswer in new[] { null, "", "not json", "[]", """{"status":"running"}""", """{"cancelRequested":"yes"}""" })
+    Assert(InstallCancel.ParseAnswer(oddAnswer) == null, $"no readable answer is no answer (the installation goes on): {oddAnswer ?? "null"}");
+
+// Three installation calls; the cancel is requested while the first one runs: the first finishes, the others never start
+var asked = new List<string>();
+bool serverSays = false;
+var cancel = new InstallCancel(() => serverSays, asked.Add);
+var installedCalls = new List<string>();
+var notRun = cancel.RunBatches(new List<IReadOnlyList<string>> { new[] { "KB5100001" }, new[] { "KB5100002", "KB5100003" }, new[] { "KB5100004" } },
+    batch => { installedCalls.Add(string.Join(",", batch)); serverSays = true; }, batch => $"installing {string.Join(", ", batch)}");
+Assert(installedCalls.SequenceEqual(new[] { "KB5100001" }), "the call that started finishes; no further call starts after the cancel");
+Assert(notRun.SequenceEqual(new[] { "KB5100002", "KB5100003", "KB5100004" }), "the updates of the calls that did not start are returned");
+Assert(cancel.Requested && asked.Any(a => a.Contains("installing KB5100002, KB5100003")), "the log says before which step it stopped");
+Assert(cancel.StopBefore("the Microsoft Update pass"), "once seen, a cancel stays seen (no second question needed)");
+
+// Cancelled before anything: nothing is installed
+var early = new InstallCancel(() => true);
+var earlyCalls = 0;
+Assert(early.RunBatches(new List<IReadOnlyList<int>> { new[] { 0 }, new[] { 1 } }, _ => earlyCalls++, _ => "x").Count == 2 && earlyCalls == 0,
+    "a cancel requested before the first call: no call starts");
+
+// No answer (server away, an older server) or an exception: the installation goes on
+var away = new InstallCancel(() => null);
+var awayCalls = 0;
+Assert(away.RunBatches(new List<IReadOnlyList<int>> { new[] { 0 }, new[] { 1 } }, _ => awayCalls++, _ => "x").Count == 0 && awayCalls == 2 && !away.Requested,
+    "no answer: every call runs, as before");
+var throwingAsk = new InstallCancel(() => throw new HttpRequestException("down"));
+Assert(!throwingAsk.StopBefore("the download") && !throwingAsk.Requested, "a failing question goes on");
+Assert(!InstallCancel.Never().StopBefore("the download"), "a job without a run ID is never cancelled");
+
+// The result: installed what ran, the rest cancelled (not failed); the job is no success and says cancelled
+var partial = new PatchInstallResult { RebootRequired = true };
+partial.InstalledKBs.Add("KB5100001"); partial.Details["KB5100001"] = new PatchDetail(2, 0, "installer");
+InstallCancel.MarkCancelled(partial, notRun);
+PatchInstallCheck.FillOutcomes(partial);
+Assert(partial.Cancelled && !partial.Success && partial.FailedKBs.Count == 0, "cancelled updates are no failure, the job is no success");
+Assert(partial.Outcomes["KB5100001"].Outcome == "installed" && partial.Outcomes["KB5100004"].Outcome == "cancelled", "per update: installed / cancelled");
+var partialJson = JsonDocument.Parse(partial.ToJson()).RootElement;
+Assert(partialJson.GetProperty("cancelled").GetBoolean() && partialJson.GetProperty("installed").EnumerateArray().Single().GetString() == "KB5100001",
+    "the JSON says cancelled and lists what was installed");
+Assert(partialJson.GetProperty("outcomes").GetProperty("KB5100002").GetProperty("hint").GetString() == InstallCancel.Reason, "the cancelled outcome carries the reason");
+Assert(!JsonDocument.Parse(Pass("wsus", ok: new[] { "KB5100001" }).ToJson()).RootElement.GetProperty("cancelled").GetBoolean(), "an uncancelled job says cancelled false");
+
+// A job with both lists: the cancel seen in the WSUS pass -> the Microsoft Update pass does not start
+var seen = new InstallCancel(() => true);
+var cOrder = new List<string>();
+var cReboots = new List<bool>();
+var cc = await CombinedPatchInstall.RunAsync(wsusPass, muPart!, p =>
+{
+    cOrder.Add(p.Source);
+    var r = Pass(p.Source, reboot: true, ok: p.KbIds.ToArray());
+    seen.StopBefore("the next call");   // asked inside the pass: requested
+    return Task.FromResult(r);
+}, cReboots.Add, null, seen);
+Assert(cOrder.SequenceEqual(new[] { "wsus" }), "cancel requested during the WSUS pass: the Microsoft Update pass does not start");
+Assert(cc.Cancelled && !cc.Success && cc.Outcomes["KB5200002"].Outcome == "cancelled" && cc.InstalledKBs.SequenceEqual(new[] { "KB5100001" }),
+    "the merged result: WSUS installed, the Microsoft Update updates cancelled");
+Assert(cReboots.SequenceEqual(new[] { true }), "the reboot decision still gets whether a restart is needed (the job does not restart a cancelled job)");
+var notAsked = new InstallCancel(() => false);
+var cOk = await CombinedPatchInstall.RunAsync(wsusPass, muPart!, p => Task.FromResult(Pass(p.Source, ok: p.KbIds.ToArray())), _ => { }, null, notAsked);
+Assert(!cOk.Cancelled && cOk.Success, "no cancel: both passes, success");
+
 // --- Install order and a pending restart (seen 2026-12-11: SQL Server setup refused to run after the cumulative update
 // in the same installation, Windows cancelled the rest, and the installation said "no restart") ---
 var sqlTitle = "Security Update for SQL Server 2017 RTM CU (KB5136062)";

@@ -13,6 +13,7 @@ from unittest import mock
 import asyncpg
 from fastapi import HTTPException
 
+import job_failures
 import job_results
 import patch_outcomes
 from auth import CurrentUser
@@ -118,6 +119,9 @@ class JobResultDatabaseTests(unittest.IsolatedAsyncioTestCase):
             await patch_outcomes.ensure_schema(conn)
             self.node = str(await conn.fetchval(
                 "INSERT INTO nodes (node_id, hostname) VALUES ('win-a', 'HOST-A') RETURNING id"))
+        # the columns main.py's startup adds to job_instances (run_kind; C8-17's cancel_requested_at/_by, cancel_reason,
+        # which the result route reads): schema-full.sql alone does not have them (crun round 8 / dep241)
+        await job_failures.ensure_schema(self.pool)
 
     async def asyncTearDown(self):
         await self.pool.close()

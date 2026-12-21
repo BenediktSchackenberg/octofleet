@@ -9,7 +9,9 @@ import { updateName } from "@/lib/update-tables";
 
 /** postponed: waits for a restart (the Microsoft Update part of a job with both lists; a SQL Server update while Windows
  *  waits for a restart); not_started: Windows never started it - an update before it in the same installation failed */
-export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed" | "not_started";
+export type PatchOutcomeKind = "installed" | "failed" | "already_installed" | "replaced" | "not_offered" | "postponed" | "not_started"
+  /** the job's cancel stopped it before this update (the agent stops between Windows Update steps) */
+  | "cancelled";
 
 export interface PatchInstallResult {
   installed: string[];
@@ -26,7 +28,7 @@ export interface PatchInstallResult {
   titles: Record<string, string>;
 }
 
-const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered", "postponed", "not_started"];
+const KINDS: PatchOutcomeKind[] = ["installed", "failed", "already_installed", "replaced", "not_offered", "postponed", "not_started", "cancelled"];
 
 /** "0x00000000" says nothing: no code */
 function code(value: string | null | undefined): string | null {
@@ -134,6 +136,8 @@ export function patchResultSentence(result: PatchInstallResult, t: T, rebootText
   if (notStarted.length) parts.push(failedKeys.length === 1
     ? t("nodes.updates.result.notStartedAfter", { list: notStarted.join(", "), kb: name(failedKeys[0]) })
     : t("nodes.updates.result.notStarted", { list: notStarted.join(", ") }));
+  const cancelled = by("cancelled").map(([kb]) => kb);
+  if (cancelled.length) parts.push(t("nodes.updates.result.cancelledList", { list: cancelled.join(", ") }));
   if (!parts.length) parts.push(result.error ?? t("nodes.updates.result.nothing"));
   const reboot = result.rebootRequired ? (rebootText ?? t("nodes.updates.result.rebootRequired")) : t("nodes.updates.result.noReboot");
   return `${parts.join("; ")} - ${reboot}`;

@@ -8,6 +8,7 @@ import uuid
 
 import pytest
 import requests
+from test_cluster_maintenance_window import allow_outside_runs, healthy_inventory
 
 API_URL = os.getenv("API_URL", "http://localhost:8080")
 API_KEY = os.getenv("INVENTORY_API_KEY")
@@ -165,7 +166,9 @@ def test_installation_on_a_cluster_node_does_not_restart():
     # install handed out (queued) - with a fixed name, a second run on the same database waited for the first run's node
     # ("cluster_busy") and found no job
     cluster_name = f"CLU-S2D-GUARD-{uuid.uuid4().hex[:6].upper()}"
-    hostname, node_uuid = node({"os": WINDOWS, "cluster": {**S2D, "name": cluster_name}})
+    # C8-14: a healthy cluster (its inventory read): the gate holds every install of a cluster whose state is not known
+    hostname, node_uuid = node({"os": WINDOWS, "cluster": {**S2D, "name": cluster_name, "inventory": healthy_inventory(cluster_name)}})
+    allow_outside_runs(cluster_name)   # C8-11: this test is about the restart, not "installs only through runs"
     window = open_window(node_uuid)
     try:
         job_id = create_job(node_uuid, "patch_install", {"kb_ids": [approved_kb(hostname)], "reboot_policy": "force"})

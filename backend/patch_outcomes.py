@@ -19,9 +19,11 @@ logger = logging.getLogger(__name__)
 # Windows needed a restart first (the agent's `hint` says so)
 # not_started: Windows never started it - an update before it in the same installation failed and Windows cancelled
 # the rest (the installer's result code 0; agents before 0.10.0.N send it as failed with that code)
-OUTCOMES = ("installed", "failed", "already_installed", "replaced", "not_offered", "postponed", "not_started")
+# cancelled: the job's cancel was requested and the agent stopped before this update (job_cancel)
+OUTCOMES = ("installed", "failed", "already_installed", "replaced", "not_offered", "postponed", "not_started",
+            "cancelled")
 # outcomes whose agent hint (the reason) is kept
-_HINTED = ("postponed", "not_started")
+_HINTED = ("postponed", "not_started", "cancelled")
 # Outcomes kept per node (newest first); older ones are deleted when new ones arrive
 KEEP_PER_NODE = 500
 # KBs taken from one result at most (a job installs a few dozen at most)

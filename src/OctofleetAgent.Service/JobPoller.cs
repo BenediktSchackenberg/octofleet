@@ -18,6 +18,12 @@ public class JobPoller : BackgroundService
     private readonly ILogger _patchInstallLogger;
     // Cluster runs (pretend) log to Cluster.log: every check, value, decision (LogComponents.Cluster)
     private readonly ILogger _clusterRunLogger;
+    // a cluster step that only reads and waits (wait_healthy, update_check) runs in the background: the poller stays live
+    private readonly Cluster.Steps.ClusterBackgroundStep _background = new();
+    // jobs that change the node, held while that step runs: they run after it ended (the server holds them too)
+    private readonly Queue<PendingJob> _held = new();
+    private readonly Cluster.Logs.ClusterLogJobs _logs = new();
+    private HttpClient? _uploadClient;
     private readonly ServiceConfig _config;
     private readonly HttpClient _httpClient;
     private readonly ConnectionProblems _problems;
@@ -96,6 +102,10 @@ public class JobPoller : BackgroundService
                     continue;
                 }
 
+                // jobs held during a background cluster step: now that it ended, in the order they came
+                while (_background.Busy == null && _held.Count > 0 && !stoppingToken.IsCancellationRequested)
+                    await ExecuteJobAsync(baseUrl, _held.Dequeue(), stoppingToken);
+
                 // Poll for pending jobs
                 var pendingJobs = await GetPendingJobsAsync(baseUrl, nodeId, stoppingToken);
                 
@@ -109,6 +119,14 @@ public class JobPoller : BackgroundService
                     foreach (var job in pendingJobs)
                     {
                         if (stoppingToken.IsCancellationRequested) break;
+                        if (_background.Holds(job.CommandType) && _held.All(h => h.InstanceId != job.InstanceId))
+                        {
+                            // the node is in a cluster run: a job that changes it waits until the step ended
+                            _held.Enqueue(job);
+                            _logger.LogInformation("Job {InstanceId} ({JobName}, {Type}) held: the node is in a cluster run ({Busy}); it runs after that step",
+                                job.InstanceId, job.JobName, job.CommandType, _background.Busy);
+                            continue;
+                        }
                         await ExecuteJobAsync(baseUrl, job, stoppingToken);
                     }
                 }
@@ -159,7 +177,9 @@ public class JobPoller : BackgroundService
             var content = await response.Content.ReadAsStringAsync(ct);
             ConsoleUI.AddBytesReceived(System.Text.Encoding.UTF8.GetByteCount(content));
             var result = JsonSerializer.Deserialize<PendingJobsResponse>(content, JsonOptions);
-            
+            // R3-2: whether a cluster run of this node's cluster is active (the self-update holds while it is)
+            Cluster.SelfUpdateHold.Answer(result?.ClusterRun?.Active, result?.ClusterRun?.RunId, DateTime.UtcNow);
+
             return result?.Jobs ?? new List<PendingJob>();
         }
         catch (HttpRequestException ex)
@@ -189,7 +209,33 @@ public class JobPoller : BackgroundService
         // A cluster run's job has its own path: no pre/post script, no restart after the job, no fallback to a script
         if (job.CommandType == Cluster.Run.ClusterPretendExecutor.CommandType)
         {
+            using var hold = Cluster.SelfUpdateHold.Step();   // R3-2: no self-update while a run's job runs here
             await ExecuteClusterPretendAsync(baseUrl, job, ct);
+            return;
+        }
+        // a changing step of a confirmed or automatic cluster run: its own path too (no pre/post script, no script runner);
+        // wait_healthy and update_check only read and wait - in the background, the poller stays live
+        if (job.CommandType == Cluster.Steps.ClusterStepExecutor.CommandType)
+        {
+            if (Cluster.Steps.ClusterBackgroundStep.RunsInBackground(job.CommandPayload))
+                await StartBackgroundClusterStepAsync(baseUrl, job, ct);   // holds the self-update until its work ends
+            else
+            {
+                using var hold = Cluster.SelfUpdateHold.Step();
+                await ExecuteClusterStepAsync(baseUrl, job, ct);
+            }
+            return;
+        }
+        // C8-18: the cluster logs after a run failed or stopped - read-only, in the background (the poller goes on at once)
+        if (job.CommandType == Cluster.Logs.ClusterLogCollector.CommandType)
+        {
+            await StartClusterLogsAsync(baseUrl, job, ct);
+            return;
+        }
+        // the stop of a cluster run: cancels its step in the background at once
+        if (job.CommandType == Cluster.Steps.ClusterBackgroundStep.CancelCommandType)
+        {
+            await ExecuteClusterCancelAsync(baseUrl, job, ct);
             return;
         }
 
@@ -229,9 +275,11 @@ public class JobPoller : BackgroundService
 
             // Execute main command
             stdout.AppendLine("=== MAIN COMMAND ===");
-            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct, job.JobId);
+            var commandResult = await ExecuteCommandAsync(baseUrl, job.CommandType, job.CommandPayload, job.TimeoutSeconds, ct, job.JobId, job.InstanceId);
             
             result.ExitCode = commandResult.ExitCode;
+            // a patch installation stopped by the job's cancel (InstallCancel): reported as cancelled
+            result.Cancelled = commandResult.Cancelled;
             stdout.AppendLine(commandResult.Stdout);
             stderr.AppendLine(commandResult.Stderr);
             result.Success = commandResult.ExitCode == 0 || commandResult.ExitCode == 3010; // 3010 = reboot required
@@ -303,7 +351,165 @@ public class JobPoller : BackgroundService
         result.CompletedAt = DateTime.UtcNow;
         _logger.LogInformation("Cluster run {RunId}: pretend job {InstanceId} for {Node} done ({Result})",
             report.RunId, job.InstanceId, report.Node, report.Error ?? (report.StopStep == null ? "would run every step" : $"would stop at {report.StopStep}"));
-        await ReportJobResultAsync(baseUrl, result, ct);
+        await ReportClusterResultAsync(baseUrl, result, ct);
+    }
+
+    /// <summary>C8-18: starts the collection of the cluster logs in the background (one at a time) and returns at once</summary>
+    private async Task StartClusterLogsAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        if (_logs.TryStart($"job {job.InstanceId}", () => CollectClusterLogsAsync(baseUrl, job, ct), out var busy))
+        {
+            _logger.LogInformation("Cluster logs: job {InstanceId} collects in the background; the poller stays live", job.InstanceId);
+            return;
+        }
+        var why = $"another collection of cluster logs runs ({busy}); nothing was done";
+        await ReportClusterResultAsync(baseUrl, new JobResult
+        {
+            InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow, ExitCode = 1, Success = false,
+            Stdout = JsonSerializer.Serialize(new { kind = "cluster_logs_manifest", error = why }), Stderr = why,
+        }, ct);
+    }
+
+    private async Task CollectClusterLogsAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var result = new JobResult { InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow };
+        // the agent's own folder for this collection (Get-ClusterLog writes there); deleted after the zip
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Octofleet", "cluster-logs",
+            job.InstanceId);
+        try
+        {
+            var collector = new Cluster.Logs.ClusterLogCollector(new Cluster.Logs.PowerShellLogRunner(), () => DateTimeOffset.UtcNow,
+                (level, line) => _clusterRunLogger.Log(level == "warn" ? LogLevel.Warning : LogLevel.Information, "{Line}", line));
+            var outcome = collector.Collect(job.CommandPayload ?? "", folder, Environment.MachineName, AgentVersion.Running, ct);
+            result.Stdout = JsonSerializer.Serialize(outcome.Manifest, Cluster.Logs.ClusterLogCollector.Json);
+            result.Stderr = outcome.Manifest.Error ?? "";
+            result.Success = outcome.Zip != null;
+            result.ExitCode = outcome.Zip != null ? 0 : 1;
+            if (outcome.Zip != null)
+                result.Bundle = Cluster.Logs.ClusterLogBundle.Of(outcome.Zip);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // the agent stops: nothing is sent; the server fails the collection when no answer comes
+            _clusterRunLogger.LogWarning("Cluster logs: job {InstanceId} stopped with the agent", job.InstanceId);
+            return;
+        }
+        catch (Exception ex)
+        {
+            var why = $"{ex.GetType().Name}: {ex.Message}";
+            result.Stdout = JsonSerializer.Serialize(new { kind = "cluster_logs_manifest", error = why });
+            result.Stderr = why;
+            result.Success = false;
+            result.ExitCode = 1;
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(folder))
+                    Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _clusterRunLogger.LogWarning("Cluster logs: the folder {Folder} was not deleted: {Error}", folder, ex.Message);
+            }
+        }
+        result.CompletedAt = DateTime.UtcNow;
+        // up to 27 MB of JSON: its own client with a longer time limit
+        await Cluster.Run.ClusterResultRetry.SendAsync(() => SendJobResultAsync(baseUrl, result, CancellationToken.None, UploadClient()),
+            (pause, token) => Task.Delay(pause, token),
+            line => _clusterRunLogger.LogWarning("Job {InstanceId}: {Line}", result.InstanceId, line), ct);
+    }
+
+    private HttpClient UploadClient()
+    {
+        if (_uploadClient != null)
+            return _uploadClient;
+        var client = AgentHttp.Create(TimeSpan.FromMinutes(5));
+        if (!string.IsNullOrEmpty(_config.InventoryApiKey))
+            client.DefaultRequestHeaders.Add("X-API-Key", _config.InventoryApiKey);
+        return _uploadClient = client;
+    }
+
+    private async Task StartBackgroundClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var request = Cluster.Steps.ClusterStepExecutor.Parse(job.CommandPayload ?? "", out _);
+        var runId = request?.RunId ?? Cluster.Steps.ClusterBackgroundStep.RunIdOf(job.CommandPayload) ?? "-";
+        var started = _background.TryStart(runId, request?.Node ?? "-", request?.Step ?? "-", job.InstanceId, DateTimeOffset.UtcNow, ct,
+            async token =>
+            {
+                try
+                {
+                    await ExecuteClusterStepAsync(baseUrl, job, token, () => _background.CancelReason(runId), ct);
+                }
+                catch (Exception ex)
+                {
+                    // never lost silently: the step runner does not throw; sending may fail when the agent stops
+                    _clusterRunLogger.LogWarning("Cluster run {RunId}: background step job {InstanceId} ended with {Error}", runId, job.InstanceId, ex.Message);
+                }
+            }, out var busy);
+        if (started)
+        {
+            _logger.LogInformation("Cluster run {RunId}: step job {InstanceId} runs in the background; the poller stays live", runId, job.InstanceId);
+            return;
+        }
+        // one at a time (the server never sends two): refused, nothing done
+        var refused = new Cluster.Run.StepResult { RunId = runId, Result = Cluster.Run.StepResults.Refused };
+        refused.SetReason(Cluster.Run.Tx.Of("exec.nothing_done", "{why}; nothing was done",
+            ("why", Cluster.Run.Tx.Of("exec.busy", "another cluster step runs in the background ({step})", ("step", busy)))));
+        await ReportClusterResultAsync(baseUrl, new JobResult
+        {
+            InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow, ExitCode = 1, Success = false,
+            Stdout = JsonSerializer.Serialize(refused, JsonOptions), Stderr = refused.Reason,
+        }, ct);
+    }
+
+    private async Task ExecuteClusterCancelAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var runId = Cluster.Steps.ClusterBackgroundStep.RunIdOf(job.CommandPayload);
+        var (cancelled, message) = _background.Cancel(runId, "the run was stopped");
+        _clusterRunLogger.LogInformation("Cluster run {RunId}: stop - {Message}", runId ?? "-", message);
+        await ReportClusterResultAsync(baseUrl, new JobResult
+        {
+            InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow, CompletedAt = DateTime.UtcNow, ExitCode = 0, Success = true,
+            Stdout = (cancelled ? "cancelled: " : "nothing cancelled: ") + message, Stderr = "",
+        }, ct);
+    }
+
+    /// <param name="reportCt">the token of the result's sending: a background step is cancelled by its own token, its
+    /// result must still reach the server (the agent's stopping token)</param>
+    private async Task ExecuteClusterStepAsync(string baseUrl, PendingJob job, CancellationToken ct, Func<string?>? cancelledBecause = null,
+        CancellationToken? reportCt = null)
+    {
+        var result = new JobResult { InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow };
+        void Log(string level, string line)
+        {
+            var lvl = level switch { "error" => LogLevel.Error, "warn" => LogLevel.Warning, _ => LogLevel.Information };
+            _clusterRunLogger.Log(lvl, "{Line}", line);
+        }
+        var executor = new Cluster.Steps.ClusterStepExecutor(new Cluster.Run.WmiClusterReader(), new Cluster.Steps.ClusterActions(),
+            permit =>
+            {
+                var comment = Notifications.RestartComment.Build($"restart in cluster run {permit.RunId}");
+                var restart = SystemRestart.Restart(Cluster.Steps.ClusterStepExecutor.RestartGraceSeconds, comment, RestartCause.Updates,
+                    RestartCaller.ClusterRun, _clusterRunLogger, out _, permit);
+                return restart.Ok ? null : restart.ToString();
+            },
+            (pause, token) => token.WaitHandle.WaitOne(pause),
+            () => DateTimeOffset.UtcNow, Log)
+        {
+            Updates = new Cluster.Steps.WindowsUpdateState(),
+            CancelledBecause = cancelledBecause,
+        };
+        var step = await Task.Run(() => executor.Run(job.CommandPayload ?? "", AgentVersion.Running, ct), CancellationToken.None);
+        result.Stdout = JsonSerializer.Serialize(step, JsonOptions);
+        result.Stderr = step.Result is "done" or "skipped" ? "" : step.Reason;
+        result.ExitCode = step.Result is "done" or "skipped" ? 0 : 1;
+        result.Success = result.ExitCode == 0;
+        result.CompletedAt = DateTime.UtcNow;
+        _logger.LogInformation("Cluster run {RunId}: step {Step} on {Node} (job {InstanceId}): {Result} - {Reason}",
+            step.RunId, step.Step, step.Node, job.InstanceId, step.Result, step.Reason);
+        await ReportClusterResultAsync(baseUrl, result, reportCt ?? ct);
     }
 
     // E3-08: Helper for executing inline script content
@@ -368,7 +574,8 @@ public class JobPoller : BackgroundService
         return null;
     }
 
-    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct, string? jobId = null)
+    private async Task<CommandResult> ExecuteCommandAsync(string baseUrl, string commandType, string commandPayload, int timeoutSeconds, CancellationToken ct, string? jobId = null,
+        string? instanceId = null)
     {
         var result = new CommandResult();
         
@@ -407,7 +614,7 @@ public class JobPoller : BackgroundService
                 return await ExecuteServiceReconcileAsync(baseUrl, payload, timeoutSeconds, ct);
 
             case "patch_install":
-                return await ExecutePatchInstallAsync(payload, jobId, ct);
+                return await ExecutePatchInstallAsync(payload, jobId, ct, CancelOf(baseUrl, instanceId));
 
             case "patch_scan":
                 return await ExecutePatchScanAsync(payload, ct);
@@ -922,7 +1129,17 @@ if ($svc) {{
         }
     }
 
-    private async Task ReportJobResultAsync(string baseUrl, JobResult result, CancellationToken ct)
+    private async Task ReportJobResultAsync(string baseUrl, JobResult result, CancellationToken ct) =>
+        await SendJobResultAsync(baseUrl, result, ct);
+
+    /// <summary>A cluster run's result: sent again while the server is away (ClusterResultRetry)</summary>
+    private async Task ReportClusterResultAsync(string baseUrl, JobResult result, CancellationToken ct) =>
+        await Cluster.Run.ClusterResultRetry.SendAsync(() => SendJobResultAsync(baseUrl, result, CancellationToken.None),
+            (pause, token) => Task.Delay(pause, token),
+            line => _clusterRunLogger.LogWarning("Job {InstanceId}: {Line}", result.InstanceId, line), ct);
+
+    /// <summary>The HTTP status of the answer, null when there was none</summary>
+    private async Task<int?> SendJobResultAsync(string baseUrl, JobResult result, CancellationToken ct, HttpClient? client = null)
     {
         var url = $"{baseUrl}/api/v1/jobs/instances/{result.InstanceId}/result";
         
@@ -935,10 +1152,13 @@ if ($svc) {{
                 stdout = result.Stdout ?? "",
                 stderr = result.Stderr ?? "",
                 startedAt = result.StartedAt?.ToString("o"),
-                completedAt = result.CompletedAt?.ToString("o")
+                completedAt = result.CompletedAt?.ToString("o"),
+                bundle = result.Bundle,   // cluster_logs only: the zip (null - left out - for every other job)
+                // the job's cancel stopped it (InstallCancel); older servers ignore it
+                cancelled = result.Cancelled
             };
 
-            var response = await _httpClient.PostAsJsonAsync(url, payload, JsonOptions, ct);
+            var response = await (client ?? _httpClient).PostAsJsonAsync(url, payload, JsonOptions, ct);
             
             if (!response.IsSuccessStatusCode)
             {
@@ -949,10 +1169,12 @@ if ($svc) {{
                 _logger.LogInformation("Job result reported: {InstanceId} (success: {Success})", 
                     result.InstanceId, result.Success);
             }
+            return (int)response.StatusCode;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error reporting job result for {InstanceId}", result.InstanceId);
+            return null;
         }
     }
 
@@ -1016,8 +1238,29 @@ if ($svc) {{
         return null;
     }
 
-    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, string? jobId, CancellationToken ct)
+    /// <summary>The cancel of a patch_install run: asks the server for the run's state (15 s at most; no answer goes on)</summary>
+    private InstallCancel CancelOf(string baseUrl, string? instanceId)
     {
+        if (string.IsNullOrEmpty(instanceId)) return InstallCancel.Never();
+        return new InstallCancel(() =>
+        {
+            try
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var response = _httpClient.GetAsync($"{baseUrl}/api/v1/jobs/instances/{instanceId}/state", limit.Token).GetAwaiter().GetResult();
+                if (!response.IsSuccessStatusCode) return null;
+                return InstallCancel.ParseAnswer(response.Content.ReadAsStringAsync(limit.Token).GetAwaiter().GetResult());
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+            {
+                return null;
+            }
+        }, m => _patchInstallLogger.LogInformation("PatchInstaller: {Message} (job {InstanceId})", m, instanceId));
+    }
+
+    private async Task<CommandResult> ExecutePatchInstallAsync(JsonElement payload, string? jobId, CancellationToken ct, InstallCancel? cancel = null)
+    {
+        cancel ??= InstallCancel.Never();
         // the server's device notification policy (restart toast, postpones, deadline); null from an older server
         var notifications = Notifications.NotificationPolicy.FromPayload(payload);
         var kbIds = new List<string>();
@@ -1114,16 +1357,20 @@ if ($svc) {{
                         pass => PatchInstaller.InstallPatchesAsync(pass.KbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
                             CancellationToken.None, pass.UpdateIds, pass.IncludeDrivers,
                             pass.Source == CombinedPatchInstall.MicrosoftUpdate ? MicrosoftUpdateInstall.Source : null,
-                            pass.IgnoreAccessPolicy, deferReboot: true),
-                        needed => restartNote = PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
-                        m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m));
+                            pass.IgnoreAccessPolicy, deferReboot: true, cancel: cancel),
+                        // a cancelled job does not restart the node (the note says a restart is needed)
+                        needed => restartNote = cancel.Requested ? (needed ? InstallCancel.RestartNotDone : null)
+                            : PatchInstaller.ApplyRebootPolicy(needed, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications),
+                        m => _patchInstallLogger.LogInformation("PatchInstaller: {Message}", m), cancel);
                 }
                 else
                 {
                     // the reboot decision here (not in the installer): with the job's notification policy
                     r = await PatchInstaller.InstallPatchesAsync(kbIds, rebootPolicy, rebootScheduleTime, _patchInstallLogger,
-                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy, deferReboot: true);
-                    restartNote = PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
+                        CancellationToken.None, updateIds, includeDrivers, source, ignorePolicy, deferReboot: true, cancel: cancel);
+                    // a cancelled job does not restart the node (the note says a restart is needed)
+                    restartNote = r.Cancelled ? (r.RebootRequired ? InstallCancel.RestartNotDone : null)
+                        : PatchInstaller.ApplyRebootPolicy(r.RebootRequired, rebootPolicy, rebootScheduleTime, _patchInstallLogger, jobId, notifications);
                 }
                 r.RestartNote = restartNote;
                 // "Updates installed" for the signed-on user when no restart follows (the restart toast says it otherwise)
@@ -1188,7 +1435,8 @@ if ($svc) {{
             {
                 ExitCode = result.Success ? 0 : 1,
                 Stdout = result.ToJson(),
-                Stderr = result.ErrorMessage ?? ""
+                Stderr = result.ErrorMessage ?? "",
+                Cancelled = result.Cancelled
             };
         }
         catch (Exception ex)
@@ -1230,6 +1478,15 @@ public class PendingJobsResponse
 {
     public List<PendingJob> Jobs { get; set; } = new();
     public int Count { get; set; }
+    /// <summary>R3-2: whether a cluster run of this node's cluster is active (null: a server that does not say)</summary>
+    public PendingClusterRun? ClusterRun { get; set; }
+}
+
+public class PendingClusterRun
+{
+    /// <summary>true: a run is active; false: none; null: the server could not tell</summary>
+    public bool? Active { get; set; }
+    public string? RunId { get; set; }
 }
 
 public class PendingJob
@@ -1262,6 +1519,10 @@ public class JobResult
     public string? Stderr { get; set; }
     public DateTime? StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    /// <summary>The job's cancel stopped it before all its work was done (InstallCancel)</summary>
+    public bool Cancelled { get; set; }
+    /// <summary>cluster_logs: the zip sent with the result</summary>
+    public Cluster.Logs.ClusterLogBundle? Bundle { get; set; }
 }
 
 public class CommandResult
@@ -1269,6 +1530,8 @@ public class CommandResult
     public int ExitCode { get; set; }
     public string Stdout { get; set; } = "";
     public string Stderr { get; set; } = "";
+    /// <summary>A patch installation the job's cancel stopped (InstallCancel)</summary>
+    public bool Cancelled { get; set; }
 }
 
 #endregion

@@ -56,6 +56,9 @@ public class PatchInstallResult
     /// <summary>Why the restart the updates need did not happen: "restart needed - not done: cluster node" (a failover
     /// cluster node is never restarted by Octofleet); null otherwise</summary>
     public string? RestartNote { get; set; }
+    /// <summary>The job's cancel was requested and the agent stopped before some of its updates (their outcome is
+    /// <see cref="InstallCancel.Outcome"/>); the job is reported as cancelled</summary>
+    public bool Cancelled { get; set; }
 
     /// <summary>Keeps the title of a KB-less update (key "UPDATE-..."); KB updates are named by their KB</summary>
     public void AddTitle(string key, string? title)
@@ -71,6 +74,7 @@ public class PatchInstallResult
         failed = FailedKBs,
         reboot_required = RebootRequired,
         restart_note = RestartNote,
+        cancelled = Cancelled,
         error = ErrorMessage,
         search_after = SearchAfter,
         search_before = SearchBefore,
@@ -83,7 +87,8 @@ public class PatchInstallResult
             replaced_by = o.Value.ReplacedBy,
             date = o.Value.DateUtc?.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
             source = Sources.TryGetValue(o.Key, out var from) ? from : null,
-            hint = (o.Value.Outcome == CombinedPatchInstall.PostponedOutcome || o.Value.Outcome == PatchInstallCheck.NotStartedOutcome)
+            hint = (o.Value.Outcome == CombinedPatchInstall.PostponedOutcome || o.Value.Outcome == PatchInstallCheck.NotStartedOutcome
+                    || o.Value.Outcome == InstallCancel.Outcome)
                 && Reasons.TryGetValue(o.Key, out var why) ? why : null,
         }),
         details = Details.ToDictionary(d => d.Key, d => new
@@ -228,7 +233,7 @@ public static class PatchInstallCheck
             result.Outcomes[kb] = new PatchOutcome(result.Details.TryGetValue(kb, out var d) && d.Source == "installer"
                 && d.ResultCode == NotStarted ? NotStartedOutcome : "failed");
         result.Success = result.FailedKBs.Count == 0
-            && !result.Outcomes.Values.Any(o => o.Outcome == CombinedPatchInstall.PostponedOutcome);
+            && !result.Outcomes.Values.Any(o => o.Outcome == CombinedPatchInstall.PostponedOutcome || o.Outcome == InstallCancel.Outcome);
     }
 
     /// <summary>Why an update was not started, naming the update whose failure stopped the installation</summary>

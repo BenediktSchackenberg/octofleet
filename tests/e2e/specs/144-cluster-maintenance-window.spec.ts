@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { API_URL, getAuthHeaders } from './helpers';
+import { API_URL, allowInstallsOutsideRuns, getAuthHeaders, healthyClusterInventory } from './helpers';
 
 // Installs on a failover cluster node happen only in a maintenance window that applies to it: without one the node page
 // says so under the cluster line with the link to add a window, and the job's run and the node's job list show why it
@@ -9,12 +9,17 @@ test(`cluster node: an install waits for a maintenance window, the node page and
   const stamp = `${scheme}-${Date.now()}`;
   const hostname = `e2e-cmw-${stamp}`;
   const cluster = `CLU-E2E-${String(Date.now()).slice(-6)}`;
+  const clusterId = crypto.randomUUID();
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
     hostname, nodeId: hostname, system: {
       os: { name: 'Microsoft Windows Server 2025 Datacenter' },
-      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B'], s2d: true, error: null },
+      // healthy (C8-14): this spec is about the window, not the health hold
+      cluster: { member: true, state: 'member', name: cluster, nodes: ['NODE-A', 'NODE-B'], s2d: true, error: null,
+                 inventory: healthyClusterInventory(cluster, ['NODE-A', 'NODE-B'], true, clusterId) },
     } } })).ok()).toBeTruthy();
+  // C8-11: S2D installs go only through cluster runs by default - this spec is about the window
+  await allowInstallsOutsideRuns(request, headers, clusterId);
   const node = await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json();
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
     name: `Install for ${hostname}`, targetType: 'device', targetId: node.id, commandType: 'install_package',

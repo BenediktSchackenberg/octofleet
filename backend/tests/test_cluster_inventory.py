@@ -203,7 +203,7 @@ class FixTests(unittest.TestCase):
     """After the first real test: group types 123/124, a node's disks problems first, readiness, guest cluster links
     (fixtures: "cluster-1" with nodes node-a/b/c)"""
 
-    def s2d_view(self, nodes=(0, 0, 0), vdisk=(0, ["OK"]), jobs=(), maintenance=0, not_healthy=0, skip=()):
+    def s2d_view(self, nodes=(0, 0, 0), vdisk=(0, ["OK"]), jobs=(), maintenance=0, not_healthy=0, skip=(), faults=None):
         # as agents send them: the codes with the names (the backend decides by the codes: 2 OK, 13 Lost Communication,
         # 53270 = 0xD016 In Maintenance Mode as the lab read it)
         disks = [{"name": "Disk 1", "health": 0, "operationalStatus": ["OK"], "statusCodes": [2], "maintenance": False},
@@ -220,6 +220,8 @@ class FixTests(unittest.TestCase):
             "disks": {"ok": True, "items": [{"name": "node-a", "total": 3, "healthy": 1, "warning": not_healthy, "unhealthy": 0,
                                              "unknownHealth": 0, "maintenance": maintenance, "disks": disks}]},
         }}
+        if faults is not None:
+            inv["parts"]["faults"] = {"ok": True, "items": faults}
         for name in skip:
             inv["parts"][name] = {"ok": False, "error": "timed out after 20 s"}
         parts = ci.normalize(inv, NODE, "node-a", NOW)["parts"]
@@ -257,6 +259,21 @@ class FixTests(unittest.TestCase):
     def test_not_read_is_never_ready(self):
         r = self.s2d_view(skip=("jobs",))["readiness"]
         self.assertEqual(r, {"ready": False, "reasons": [{"code": "notRead", "part": "jobs"}]})
+
+    def test_q1_health_faults(self):
+        """Q1: the Health Service's faults as a part; the backend decides `blocks` by PerceivedSeverity, not the agent's flag"""
+        def f(sev, blocks):
+            return {"name": f"Fault{sev}", "faultId": "{x}", "severity": sev, "severityName": str(sev), "blocks": blocks,
+                    "reason": "r", "description": "LabVol1", "location": None, "recommendedActions": ["Expand the volume.", 3]}
+        d = self.s2d_view(faults=[f(5, True), f(6, False)])
+        items = d["parts"]["faults"]["items"]
+        # the blocking ones first
+        self.assertEqual([(x["severity"], x["blocks"]) for x in items], [(6, True), (5, False)])
+        self.assertEqual(items[1]["recommendedActions"], ["Expand the volume."])
+        self.assertEqual(d["parts"]["faults"]["summary"], {"total": 2, "blocking": 1})
+        self.assertEqual(d["readiness"]["reasons"], [{"code": "healthFault", "name": "Fault6", "state": "6", "description": "LabVol1"}])
+        self.assertEqual(self.s2d_view(faults=[f(4, False)])["readiness"], {"ready": True, "reasons": []})
+        self.assertEqual(self.s2d_view(faults=[], skip=("faults",))["readiness"]["reasons"], [{"code": "notRead", "part": "faults"}])
 
     def test_no_readiness_without_s2d(self):
         self.assertIsNone(ci.readiness({}, False))

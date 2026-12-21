@@ -88,7 +88,8 @@ public static class CombinedPatchInstall
     /// merged result.
     /// </summary>
     public static async Task<PatchInstallResult> RunAsync(InstallPass wsus, InstallPass microsoftUpdate,
-        Func<InstallPass, Task<PatchInstallResult>> install, Action<bool> decideReboot, Action<string>? log = null)
+        Func<InstallPass, Task<PatchInstallResult>> install, Action<bool> decideReboot, Action<string>? log = null,
+        InstallCancel? cancel = null)
     {
         var results = new List<(InstallPass Pass, PatchInstallResult Result)>();
         bool postpone = false;
@@ -98,7 +99,14 @@ public static class CombinedPatchInstall
             results.Add((wsus, first));
             postpone = first.RebootRequiredBeforeMore;
         }
-        if (postpone)
+        if (!postpone && cancel?.StopBefore("the Microsoft Update pass") == true)
+        {
+            // the job's cancel was requested: the Microsoft Update pass does not start
+            var stopped = new PatchInstallResult { Source = microsoftUpdate.Source };
+            InstallCancel.MarkCancelled(stopped, microsoftUpdate.KbIds);
+            results.Add((microsoftUpdate, stopped));
+        }
+        else if (postpone)
         {
             log?.Invoke($"Windows needs a restart before more updates can install: the Microsoft Update pass is postponed ({string.Join(", ", microsoftUpdate.KbIds)})");
             results.Add((microsoftUpdate, PostponedResult(microsoftUpdate)));
@@ -157,6 +165,7 @@ public static class CombinedPatchInstall
             merged.Source ??= source;
             merged.RebootRequired |= r.RebootRequired;
             merged.RebootRequiredBeforeMore |= r.RebootRequiredBeforeMore;
+            merged.Cancelled |= r.Cancelled;
             foreach (var kb in r.InstalledKBs) if (!merged.InstalledKBs.Contains(kb, StringComparer.OrdinalIgnoreCase)) merged.InstalledKBs.Add(kb);
             foreach (var kb in r.FailedKBs) if (!merged.FailedKBs.Contains(kb, StringComparer.OrdinalIgnoreCase)) merged.FailedKBs.Add(kb);
             foreach (var (k, v) in r.Details) merged.Details[k] = v;
@@ -172,7 +181,7 @@ public static class CombinedPatchInstall
         if (postponed.Count > 0) errors.Add($"Microsoft Update: {string.Join(", ", postponed)} {Postponed}");
         merged.ErrorMessage = errors.Count > 0 ? string.Join("; ", errors) : null;
         merged.Note = notes.Count > 0 ? string.Join("; ", notes) : null;
-        merged.Success = merged.FailedKBs.Count == 0 && postponed.Count == 0;
+        merged.Success = merged.FailedKBs.Count == 0 && postponed.Count == 0 && !merged.Cancelled;
         return merged;
     }
 }

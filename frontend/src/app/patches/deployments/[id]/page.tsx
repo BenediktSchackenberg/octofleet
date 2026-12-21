@@ -1,4 +1,5 @@
 'use client';
+import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 
 import { useState, useEffect } from 'react';
@@ -8,6 +9,7 @@ import { ArrowLeft, Pause, Play, XCircle, CheckCircle, Clock, AlertTriangle, Ref
 import { formatDateTime } from "@/lib/format";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { isKblessKey } from "@/lib/update-tables";
 import { codeLabel } from "../../patch-labels";
 
@@ -27,6 +29,7 @@ export default function DeploymentDetailPage() {
   const params = useParams();
   const { hasPermission } = useAuth();
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const status = (code: string) => codeLabel(t, 'patchesPage.status', code);
   const canDeploy = hasPermission("packages:deploy");
   const id = params.id as string;
@@ -44,8 +47,16 @@ export default function DeploymentDetailPage() {
   useEffect(() => { fetchData(); const iv = setInterval(fetchData, 10000); return () => clearInterval(iv); }, [id]);
 
   const doAction = async (action: string) => {
-    const token = getToken();
-    await apiClient.post(`/patches/deployments/${id}/${action}`, {}, { showErrorToast: false });
+    // cancel: runs not started are cancelled, running installations stop before their next update (C8-17)
+    if (action === 'cancel' && !(await confirm({ title: t("cancelRun.deploymentTitle"), body: t("cancelRun.deploymentBody"),
+      confirmLabel: t("cancelRun.deploymentButton"), tone: "danger", testId: "deployment-cancel-confirm" }))) return;
+    const res = await apiClient.post<{ instancesCancelled?: number; cancelRequested?: number; agentsWithoutCancel?: number }>(
+      `/patches/deployments/${id}/${action}`, {}, { showErrorToast: false });
+    if (action === 'cancel' && res) {
+      toast.success(t("cancelRun.deploymentDone", { cancelled: res.instancesCancelled ?? 0, requested: res.cancelRequested ?? 0 }),
+        { description: (res.agentsWithoutCancel ?? 0) > 0 ? t("cancelRun.deploymentOlder", { count: res.agentsWithoutCancel ?? 0 }) : undefined,
+          duration: 10000 });
+    }
     fetchData();
   };
 
@@ -65,6 +76,7 @@ export default function DeploymentDetailPage() {
 
   return (
     <div className="p-6 space-y-6">
+      {dialog}
       <Link href="/patches" className="text-cyan-400 hover:text-cyan-300 flex items-center gap-1 text-sm"><ArrowLeft className="h-4 w-4" /> {t("patchDeployment.backToPatches")}</Link>
 
       <div className="flex items-center justify-between">

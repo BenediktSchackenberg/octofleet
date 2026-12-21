@@ -1,4 +1,4 @@
-import { Page, expect, test, type APIResponse, type Locator, type Route } from '@playwright/test';
+import { Page, expect, test, type APIRequestContext, type APIResponse, type Locator, type Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -117,6 +117,37 @@ export function runAlone(name: string) {
   });
 }
 
+// C8-14 (crun round 8): the gate holds every install of a cluster whose state is not known or not healthy, so a spec that
+// tests the maintenance window or "Install now" gives its fixture cluster a healthy read - every node Up and, with S2D,
+// storage healthy - in the shape the agents send (as tests/api/test_cluster_maintenance_window.py healthy_inventory)
+export function healthyClusterInventory(name: string, nodes: string[], s2d = true, id?: string) {
+  const parts: Record<string, unknown> = {
+    nodes: { ok: true, items: nodes.map((n) => ({ name: n, state: 0, stateName: 'Up', drain: 0 })) },
+  };
+  if (s2d) {
+    parts.virtualDisks = { ok: true, items: [{ name: 'Volume1', health: 0, healthName: 'Healthy', operationalStatus: ['OK'], statusCodes: [2] }] };
+    parts.disks = { ok: true, items: nodes.map((n) => ({ name: n, total: 4, healthy: 4, warning: 0, unhealthy: 0, unknownHealth: 0, maintenance: 0, disks: [] })) };
+    parts.jobs = { ok: true, items: [] };
+    // C8-8 (crun round 9): the S2D Health Service's group as the lab read it (GroupType 123, its resources Online)
+    parts.roles = { ok: true, items: [{ name: 'SDDC Group', type: 123, typeName: 'Core SDDC', isCore: true, state: 0, stateName: 'Online',
+      ownerNode: nodes[0], resources: [
+        { name: 'Cluster Virtual Disk (ClusterPerformanceHistory)', type: 'Physical Disk', state: 2, stateName: 'Online' },
+        { name: 'Health', type: 'Health Service', state: 2, stateName: 'Online' },
+        { name: 'SDDC Management', type: 'SDDC Management', state: 2, stateName: 'Online' }] }] };
+    // Q1 (crun round 10): the Health Service's faults read, none
+    parts.faults = { ok: true, items: [] };
+  }
+  return { ...(id ? { id } : {}), name, s2d, readAt: new Date().toISOString(), parts };
+}
+
+/** C8-11: an S2D cluster's installs go only through cluster runs by default; a spec about the maintenance windows lets
+ *  them go outside runs, as an admin would (with a reason) */
+export async function allowInstallsOutsideRuns(request: APIRequestContext, headers: Record<string, string>, clusterId: string) {
+  const res = await request.put(`${API_URL}/api/v1/clusters/${clusterId}/runs-only`, { headers,
+    data: { on: false, reason: 'E2E: this spec is about the maintenance windows' } });
+  if (!res.ok()) throw new Error(`runs-only off: ${res.status()} ${await res.text()}`);
+}
+
 /** Fails the test on any native browser popup (window.confirm / alert / prompt): the app uses its own dialogs */
 export function noNativeDialogs(page: Page) {
   page.on('dialog', (dialog) => {
@@ -138,6 +169,16 @@ export async function clickOnTop(page: Page, button: Locator) {
   expect(hit).toBe(id);
   expect(await button.evaluate((b) => b.closest('[role="dialog"]')?.parentElement?.matches('.fixed.inset-0[data-state="open"]'))).toBe(true);
   await button.click();
+}
+
+/** Answer the app's prompt dialog (useConfirm().prompt) by mouse: type the text, confirm; the dialog is gone afterwards */
+export async function answerPrompt(page: Page, testId: string, text: string, title?: string | RegExp) {
+  const dialog = page.getByTestId(testId);
+  await expect(dialog).toBeVisible();
+  if (title) await expect(dialog.getByRole('heading')).toContainText(title);
+  await dialog.getByTestId(`${testId}-input`).fill(text);
+  await clickOnTop(page, dialog.getByTestId(`${testId}-confirm`));
+  await expect(dialog).toHaveCount(0);
 }
 
 /** Answer the app's confirm dialog (components/ui/confirm-dialog.tsx) by mouse: its title must contain `title`; the

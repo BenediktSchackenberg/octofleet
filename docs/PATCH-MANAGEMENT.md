@@ -112,6 +112,34 @@ Deployments support:
 - **Ring-based progression** - Deploy to Canary first, observe, then advance
 - **Status tracking** - Per-node installation status
 
+#### Cancelling a deployment or one run
+
+*Cancel* on a deployment (`POST /patches/deployments/{id}/cancel`, `packages:deploy`) closes every open installation
+run of it, and *Cancel* on one run in the job page (Deploy -> Jobs -> the job, *Runs*; `POST
+/jobs/{job}/instances/{run}/cancel`, `jobs:cancel`) does the same for that run. Both ask first and take an optional
+reason; both are audited (`patch.deployment_cancelled`, `job.instance_cancelled`: who, which run, its state before, the
+reason). What happens depends on where the run is:
+
+| The run | After the cancel |
+|---|---|
+| `pending` - not fetched yet, also while it waits for a cluster node's maintenance window, for another node of its cluster or for a cluster run | `cancelled`; never handed out afterwards (the poll hands out a run only while it is still pending, also when the cancel comes between the poll's read and its hand-out) |
+| `queued` - the agent fetched it, has not started it | `cancelled`; the agent asks the server before it starts a run and skips a cancelled one |
+| `running` - an installation | **cancel requested**: the run stays `running` (and keeps counting as an installation for the cluster's *one node at a time*) and shows *Cancel requested by ...*. The agent finishes the Windows Update step it is in - **Windows Update, msiexec and the servicing stack are never interrupted or killed** -, installs no further update of this job and reports the run `cancelled` with what it installed; the updates it did not install have the outcome *Not installed: the job was cancelled*. A cancelled job does not restart the node (*restart needed - not done: the installation was cancelled*) |
+| `success`, `failed` | unchanged (the per-run cancel answers 409); a second cancel of a cancelled run changes nothing |
+
+*Before its next update* means: the agent asks before the download, before each Windows Update installation call and
+before the Microsoft Update pass of a job with both lists. The updates of one installation call install together
+(SQL Server updates go in a call of their own first, the rest in one call), so a cancel that comes during a call stops
+the job after that call. **An agent without this feature** (the capability `install_cancel`, older releases) finishes
+the whole installation and reports it as usual; the cancel answer and the toast say how many such agents there are,
+and the run's history says *the agent finished the run*. When the agent cannot reach the server for its question it
+goes on (as before). The deployment's results of runs cancelled at once become `excluded`; a running one keeps its
+results until the agent reports (installed updates *installed*, the others *excluded*).
+
+An installation a **cluster run** let through and that is then cancelled stops that run (CLUSTER-RUNS.md, *Install*):
+the run never retries it and never restarts the node; a running one is waited for until the agent reports or the
+install step's time limit ends the run.
+
 ### Agent-Side Scanner
 
 The Windows agent includes `PatchScanner.cs`, which:
@@ -376,13 +404,15 @@ The server creates one `reboot` job per node and writes `node.reboot` to the aud
 
 **Octofleet never restarts a node of a Windows failover cluster** - not by the Reboot button, not by a reboot job, not after an update installation, not by a job that asks for a restart, not by the restart toast's countdown or *Restart now*. There is no setting to turn this off.
 
-**Why:** a planned restart is forced (see *The restart is forced after the countdown* below). A cluster node has to be prepared before it restarts: its roles drained to the other nodes, and with **Storage Spaces Direct (S2D)** its storage put into maintenance mode, then brought back and the storage repair awaited before the next node goes. A forced restart of a node that still hosts roles or whose storage was not put into maintenance mode can take workloads down and, with S2D, put the cluster's storage at risk (a 3-node S2D cluster that loses a second node during a repair loses its volumes). Windows' **Cluster-Aware Updating (CAU)** and **ConfigMgr's cluster-aware updates** do this preparation themselves; until Octofleet's cluster-aware runs change nodes (this version has the pretend run: the agents only say what a run would do - see [CLUSTER-RUNS.md](CLUSTER-RUNS.md)), it stays out of cluster restarts - like ConfigMgr does not restart servers in maintenance.
+**Why:** a planned restart is forced (see *The restart is forced after the countdown* below). A cluster node has to be prepared before it restarts: its roles drained to the other nodes, and with **Storage Spaces Direct (S2D)** its storage put into maintenance mode, then brought back and the storage repair awaited before the next node goes. A forced restart of a node that still hosts roles or whose storage was not put into maintenance mode can take workloads down and, with S2D, put the cluster's storage at risk (a 3-node S2D cluster that loses a second node during a repair loses its volumes). Windows' **Cluster-Aware Updating (CAU)** and **ConfigMgr's cluster-aware updates** do this preparation themselves; Octofleet restarts a cluster node only inside its own cluster-aware run, after that preparation, one node at a time: the confirmed run (each step after a click) - see [CLUSTER-RUNS.md](CLUSTER-RUNS.md); the agent's restart guard lets a restart of a cluster node through only with that run's permit. Outside a run it stays out of cluster restarts - like ConfigMgr does not restart servers in maintenance.
 
 **How a node is recognised** (Windows agent, read-only, no timer of its own: when the agent starts, with each system inventory and right before every restart decision):
 - the cluster service `ClusSvc` is installed and not disabled (Windows disables it while the machine is in no cluster, also after an eviction), and
 - the cluster WMI namespace `root/MSCluster` answers: `MSCluster_Cluster` (name, `S2DEnabled`), `MSCluster_Node` (the node names).
 - **Fail safe:** `ClusSvc` enabled but the cluster cannot be read (service stopped, WMI error, access denied) means *cluster state unknown* - treated as a cluster node.
 - The agent reports it with the system inventory (`cluster`: member, state, name, nodes, s2d, error). For an agent that does not report it yet, the server treats a node whose services list shows `ClusSvc` running as *unknown* too.
+
+**During a cluster run:** while a cluster run of the cluster is active (any mode, pretend included - decided 2026-12-19) ([CLUSTER-RUNS.md](CLUSTER-RUNS.md)), the installs of all its nodes wait (*Waiting: a cluster run of <cluster> is active - only the node at its install step installs*, `wait` `cluster_run`) - except the node the run is at, during its install step (drained, with S2D its storage in maintenance), and still only inside an open window.
 
 **What you see:**
 - **Node page:** *Cluster node of <cluster> (S2D) - Octofleet does not restart it; restart it with your cluster procedure* (warning tone; the node names as hover text; for an unknown state why it could not be read), and the **Reboot** button disabled in its place with the same reason as its tooltip. The cluster line and the install-window line below are status lines under the groups line, not in the action bar; everyone with `nodes:read` sees them. A *Cancel reboot* for an older plan still works.
@@ -455,6 +485,12 @@ Other jobs (scripts you write, inventory, update searches, service reconciles wi
 **How it waits:** outside a window the job's run (or the Auto-Fix job, or the node's deployment) stays *pending* with the reason `cluster_maintenance_window`, the agent gets nothing, and the audit log says once that the install was turned into a waiting one (`install.cluster_window_wait`, with the node, the cluster and why). The server looks at it again at most once a minute (the agent's long-poll does not wake for it in between), so it is handed out within a minute of the window's start. A window that applies to the node counts as for the other window users: *All nodes*, a group of the node (with its parent groups) or the node, active, in its own time zone, past midnight belonging to the day it starts.
 
 **One node of a cluster at a time:** within a window, a node gets its installs only while no other node of the same cluster (by the cluster name the agents report) has one under way - a job handed out or running, an Auto-Fix job running, a deployment handed out and not yet reported (30 minutes at most) or downloading/installing. The next node starts when the previous node's install has finished, successfully or not; several installs for the node that has its turn may run together. A decision and its handout take the cluster's lock, so two nodes polling at the same moment never both start. An install that never reports back stops holding the cluster after 4 hours. This is a safety rule until the cluster-aware run exists: nothing is drained, and with S2D the node is not put into storage maintenance mode for an install (installs without a restart do not need it; the restart is yours). A node whose cluster state is unknown and has no cluster name cannot be paired with its other nodes: for it only the window rule applies.
+
+**Only while the cluster is healthy (round 8):** no node of a cluster gets an install - a forced one neither - while, in the cluster's last inventory read, a node is not Up (Paused, Down) or is draining, a disk is in storage maintenance, a storage job runs (repair, rebalance, also Suspended), a virtual disk is not Healthy/OK, or a part of the read (nodes; with S2D also virtual disks, disks, storage jobs) failed or is missing - a state that is not known is never healthy. The same holds after a confirmed or automatic cluster run that **failed or was stopped after it touched a node** (a step job or an install handed out): it may have left the node drained or its disks in maintenance, and the read the server has may be from before. That hold ends when a cluster read after the run's end shows every node Up and the storage healthy, or when someone with `clusters:run` releases it on the cluster page with a reason (audited `cluster_run.clear_hold`; the cluster's own state still holds). The waiting run says *Waiting: cluster <name> is not healthy - no node installs until it is: node NODE3 is Paused; 4 disks in storage maintenance; ...*, and the cluster page shows the same with *as of* the read. A run's own node at its install step is the exception (it is drained and its disks are in maintenance by design). Why: in a lab run (2026-12-19) a run stopped right after draining a node, and a window released another node's waiting install while the first one was still Paused - with S2D that leaves one copy of the data.
+
+**S2D: a Health Service fault of severity Error/Critical (round 10)** holds the cluster's installs the same way (`PerceivedSeverity` 6, or 7, 0, undocumented, the faults not read); Warning and below is shown on the cluster page only - see *S2D: the Health Service's faults* in [CLUSTER-RUNS.md](CLUSTER-RUNS.md#s2d-the-health-services-faults).
+
+**Installs only through cluster runs (round 10):** on an S2D cluster and on a cluster with automatic runs every install waits for a cluster run by default - in an open window too, *Install now* too: it goes with the run's install step on its drained node. The waiting run says *Waiting: installs on cluster <name> go only through a cluster run*. Switched per cluster on the cluster page (off needs a reason, audited `cluster_run.runs_only`) - see *Installs only through cluster runs* in [CLUSTER-RUNS.md](CLUSTER-RUNS.md).
 
 **What you see:**
 - **Node page** (under the cluster line): *Waiting: cluster node - installs only in a maintenance window, none applies to this node* with *Add a maintenance window* (Settings -> Maintenance windows) when no window applies, else the windows that do (*open now*) and how many installs wait.

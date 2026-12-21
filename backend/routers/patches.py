@@ -15,6 +15,7 @@ import agent_wait
 import cluster_guard
 import cluster_window
 import fleet_search_options
+import job_cancel
 import linux_rules
 import msrc
 import node_reboot
@@ -1392,12 +1393,57 @@ async def resume_patch_deployment(deployment_id: str):
         return {"status": "in_progress"}
 
 
-@router.post("/api/v1/patches/deployments/{deployment_id}/cancel", dependencies=[Depends(require_user_permission("packages:deploy"))])
-async def cancel_patch_deployment(deployment_id: str):
-    async with get_pool().acquire() as conn:
-        await conn.execute("UPDATE patch_deployments SET status='cancelled', completed_at=NOW() WHERE id=$1", deployment_id)
-        await conn.execute("UPDATE patch_deployment_results SET status='excluded' WHERE deployment_id=$1 AND status='pending'", deployment_id)
-        return {"status": "cancelled"}
+# The open runs (pending, queued, running) of a deployment's installation jobs
+DEPLOYMENT_OPEN_RUNS_SQL = """
+    SELECT ji.id FROM jobs j JOIN job_instances ji ON ji.job_id = j.id
+     WHERE j.command_type = 'patch_install' AND j.command_data->>'deployment_id' = $1
+       AND ji.status IN ('pending', 'queued', 'running')
+"""
+
+
+@router.post("/api/v1/patches/deployments/{deployment_id}/cancel")
+async def cancel_patch_deployment(deployment_id: str, data: dict | None = Body(None),
+                                  user: CurrentUser = Depends(require_user_permission("packages:deploy"))):
+    """Cancel a patch deployment and close its open installation runs (job_cancel): runs not picked up yet -
+    pending, waiting for a cluster node's maintenance window or a cluster run, queued - are `cancelled` and never
+    handed out afterwards; a running installation gets its cancel requested (the agent finishes the Windows Update
+    step it is in, installs no further update of this job and reports it cancelled with what it installed; an agent
+    without `install_cancel` finishes the installation - Windows Update is never interrupted). The deployment's
+    pending results become `excluded` (a result the agent still sends replaces them). Body {"reason": "..."}
+    optional. Idempotent (a second cancel changes nothing); a completed deployment keeps its state, its open runs
+    are still closed. Audited (patch.deployment_cancelled). 404 for an unknown deployment."""
+    try:
+        dep_id = _uuid.UUID(str(deployment_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Deployment not found") from None
+    reason = job_cancel.clean_reason((data or {}).get("reason") if isinstance(data, dict) else None)
+    by = creator(user)
+    async with get_pool().acquire() as conn, conn.transaction():
+        dep = await conn.fetchrow("SELECT id, name, status FROM patch_deployments WHERE id = $1 FOR UPDATE", dep_id)
+        if dep is None:
+            raise HTTPException(status_code=404, detail="Deployment not found")
+        status = await conn.fetchval("""
+            UPDATE patch_deployments SET status = 'cancelled', completed_at = NOW()
+             WHERE id = $1 AND status IN ('pending', 'in_progress', 'paused') RETURNING status
+        """, dep_id) or dep["status"]
+        ids = [r["id"] for r in await conn.fetch(DEPLOYMENT_OPEN_RUNS_SQL, str(dep_id))]
+        note = f"Deployment cancelled by {by}" + (f": {reason}" if reason else "")
+        done = await job_cancel.cancel(conn, ids, by, reason, pending_note=note, deployment_note=note)
+        await conn.execute("UPDATE patch_deployment_results SET status = 'excluded' WHERE deployment_id = $1 AND status = 'pending'",
+                           dep_id)
+        requested = done["requested"] + done["already"]
+        without = await job_cancel.agents_without_cancel(conn, [
+            str(r["node_id"]) for r in await conn.fetch("SELECT node_id FROM job_instances WHERE id = ANY($1::uuid[])", requested)])
+        counts = {"instancesCancelled": len(done["cancelled"]), "cancelRequested": len(requested),
+                  "agentsWithoutCancel": without}
+        if dep["status"] != "cancelled" or done["cancelled"] or done["requested"]:
+            await log_audit(conn, patch_withdraw.audit_user(user), "patch.deployment_cancelled", "patch_deployment",
+                            str(dep_id), {"name": dep["name"], "state_before": dep["status"], "reason": reason, "by": by,
+                                          **counts, "instances": (done["cancelled"] + done["requested"])[:200]})
+    logger.info("Patch deployment %s cancelled by %s: %d run(s) cancelled, %d running installation(s) cancel requested "
+                "(%d agent(s) without install_cancel)", dep_id, by, counts["instancesCancelled"], counts["cancelRequested"],
+                without)
+    return {"status": status, **counts}
 
 
 @router.post("/api/v1/patches/scan-results", dependencies=[Depends(require_permission("inventory:write"))])

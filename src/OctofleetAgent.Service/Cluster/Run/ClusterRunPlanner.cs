@@ -36,6 +36,8 @@ public static class ClusterRunPlanner
             ClusterId = snapshot.Id,
             S2d = snapshot.S2d,
         };
+        if (request.From != null)
+            return EvaluateFrom(snapshot, request, localName, report);
         var steps = new List<RunStepReport>
         {
             Precheck(snapshot, request, localName),
@@ -47,7 +49,7 @@ public static class ClusterRunPlanner
             Resume(request.Node),
             WaitHealthy(snapshot, request),
             UpdateCheck(request.Node, request.Updates, snapshot.Local),
-            Failback(snapshot, request.Node, request.Next),
+            Failback(snapshot, request.Node, null, request.Next),
             Rebalance(snapshot, request.Node, request.Last),
         };
         // a node with nothing to install and no restart pending is not touched at all (only its checks are read)
@@ -66,8 +68,86 @@ public static class ClusterRunPlanner
             }
             if (report.StopStep != null)
             {
-                report.Steps.Add((step with { Decision = RunDecisions.NotReached })
-                    .WithReason(Tx.Of("plan.not_reached", "not reached: the run would stop at {step}", ("step", Tx.Step(report.StopStep)))));
+                report.Steps.Add((step with { Decision = RunDecisions.NotReached }).WithReason(NotReachedTx(report.StopStep)));
+                continue;
+            }
+            report.Steps.Add(step);
+            if (step.Decision == RunDecisions.WouldStop)
+                report.SetStop(step.Step, step.ReasonText);
+        }
+        return report;
+    }
+
+    /// <summary>A fresh pretend before a confirmation (confirmed runs): the step asked for and the ones after it, the step's
+    /// own checks being exactly those the agent makes before running it (ClusterStepRules.Preconditions). A failing one
+    /// means the step would be refused - and the run stops there.</summary>
+    private static NodeRunReport EvaluateFrom(ClusterSnapshot s, PretendRequest r, string localName, NodeRunReport report)
+    {
+        report.From = r.From;
+        // the commands shown when the run stops at this step (a failed check below, or the step itself later)
+        (report.ManualContinue, report.ManualRollback) = ClusterStepRules.Manual(r.From!, r.Node, s.S2d, r.Drained);
+        var all = new List<RunStepReport>
+        {
+            Drain(s, r.Node), MaintenanceOn(s, r), Install(r.Node, r.Updates, s.Local), Restart(s, r.Node), MaintenanceOff(s, r.Node),
+            Resume(r.Node), WaitHealthy(s, r), UpdateCheck(r.Node, r.Updates, s.Local), Failback(s, r.Node, r.Drained, r.Next),
+            Rebalance(s, r.Node, r.Last),
+        };
+        // Q1 (2026-12-19): before the drain the confirmed run reads the same cluster checks as the pretend run (Precheck) -
+        // for every node, the untouched one too: a failing check stops the run in both modes alike
+        var untouchedReason = r.From == RunSteps.Drain ? UntouchedTx(r.Updates, s.Local) : null;
+        if (r.From == RunSteps.Drain)
+        {
+            var precheck = Bounded(Precheck(s, r, localName));
+            if (untouchedReason != null)
+                precheck = precheck.WithAction(ChecksOnlyActionTx(precheck.ActionText, r.Node));
+            report.Steps.Add(precheck);
+            if (precheck.Decision == RunDecisions.WouldStop)
+                report.SetStop(RunSteps.Precheck, precheck.ReasonText);
+        }
+        // before the drain: a node with nothing to install and no restart pending is not touched - every step skipped (not
+        // reached after a failed check, as in the pretend run)
+        if (untouchedReason != null)
+        {
+            report.Untouched = true;
+            foreach (var listed in all.Where(x => x.Step != RunSteps.Rebalance))
+                report.Steps.Add(report.StopStep != null
+                    ? Bounded(listed).WithReason(NotReachedTx(report.StopStep)) with { Decision = RunDecisions.NotReached }
+                    : Bounded(listed).WithAction(NotTouchedActionTx).WithReason(untouchedReason) with { Decision = RunDecisions.Skip, Command = null });
+            return report;
+        }
+        var start = all.FindIndex(x => x.Step == r.From);
+        if (start < 0)
+        {
+            report.SetError(Tx.Of("report.unknown_step", "unknown step {step}", ("step", r.From)));
+            return report;
+        }
+        for (var i = start; i < all.Count; i++)
+        {
+            var step = Bounded(all[i]);
+            // before the drain: nothing to install and a pending restart not read - unknown is never "nothing to do"
+            if (i == start && step.Step == RunSteps.Drain && r.Updates is { Count: 0 } && s.Local?.RestartPending == null)
+            {
+                var unknown = RunCheck.Of("restart_pending", Tx.Of("check.restart_pending.label", "Whether a restart is pending is known"),
+                    Tx.Of("check.restart_pending.reads", "registry RebootRequired (Windows Update), RebootPending (CBS)"),
+                    NotRead, Tx.Of("check.restart_pending.expected_known", "read (unknown is never \"nothing to do\")"), false);
+                step = step.WithReason(Tx.Of("drain.why_restart_unknown", "nothing to install and whether a restart is pending was not read: the node is not drained"))
+                    with { Checks = step.Checks.Append(unknown).ToList(), Decision = RunDecisions.WouldStop };
+            }
+            else if (i == start && step.Step != RunSteps.Install)
+            {
+                var pre = ClusterStepRules.Preconditions(step.Step, s, r.Node, r.ClusterId, localName, r.Drained);
+                var command = ClusterStepRules.Command(step.Step, s, r.Node, out var skip, r.Drained);
+                var failed = pre.FirstOrDefault(c => c.Ok == false);
+                step = step.WithReason(failed != null ? FailedCheck(failed) : skip ?? Tx.Of("check_step.all_passed", "every check passed")) with
+                {
+                    Checks = pre.Concat(step.Checks.Where(c => c.Id != ExpectedAfterDrain && pre.All(p => p.Id != c.Id))).ToList(),
+                    Command = command ?? step.Command,
+                    Decision = failed != null ? RunDecisions.WouldStop : skip != null && step.Step is not (RunSteps.Restart or RunSteps.WaitHealthy) ? RunDecisions.Skip : step.Decision == RunDecisions.Skip ? RunDecisions.WouldDo : step.Decision,
+                };
+            }
+            if (report.StopStep != null)
+            {
+                report.Steps.Add(step.WithReason(NotReachedTx(report.StopStep)) with { Decision = RunDecisions.NotReached });
                 continue;
             }
             report.Steps.Add(step);
@@ -86,6 +166,7 @@ public static class ClusterRunPlanner
         checks.Add(RunCheck.Of("local_node", Tx.Of("check.local_node.label", "The job runs on the node it is for"),
             Tx.Of("check.local_node.reads", "the computer name of this machine"),
             localName, node, Same(localName, node)));
+        checks.Add(ClusterStepRules.OsSupported(s.Local));   // C9-11: only supported Windows Server releases
         if (r.ClusterId != null)
             checks.Add(RunCheck.Of("cluster_id", Tx.Of("check.cluster_id.label", "The node is in the cluster of the run"),
                 Tx.Of("check.cluster_id.reads", "MSCluster_Cluster.Id (registry ClusterInstanceID)"),
@@ -98,11 +179,11 @@ public static class ClusterRunPlanner
             needed.Add(("disks", s.Disks?.Ok == true, s.Disks?.Error ?? "not read"));
             needed.Add(("jobs", s.Jobs?.Ok == true, s.Jobs?.Error ?? "not read"));
         }
-        var unread = needed.Where(p => !p.Ok).Select(p => Tx.Of("check.parts_read.part", "{part}: {error}", ("part", p.Name),
+        var unread = needed.Where(p => !p.Ok).Select(p => Tx.Of("check.parts_read.part", "{part}: {error}", ("part", PartName(p.Name)),
             ("error", p.Error == null ? "" : p.Error == "not read" ? NotRead : p.Error))).ToList();
         checks.Add(RunCheck.Of("parts_read", Tx.Of("check.parts_read.label", "Everything the checks need was read"),
             Tx.Of("check.parts_read.reads", "root/MSCluster and (S2D) root/Microsoft/Windows/Storage"),
-            unread.Count == 0 ? Tx.Of("check.parts_read.all", "{parts} read", ("parts", string.Join(", ", needed.Select(p => p.Name))))
+            unread.Count == 0 ? Tx.Of("check.parts_read.all", "{parts} read", ("parts", Tx.Join(", ", needed.Select(p => PartName(p.Name)))))
                 : Tx.Of("check.parts_read.missing", "not read - {parts}", ("parts", Tx.Join("; ", unread))),
             Tx.Of("check.parts_read.expected", "all read (unknown is never healthy)"), unread.Count == 0));
         if (s.S2d is null)
@@ -264,6 +345,7 @@ public static class ClusterRunPlanner
 
     private static void StorageChecks(ClusterSnapshot s, string node, List<RunCheck> checks)
     {
+        checks.AddRange(ClusterStepRules.HealthChecks(s));
         if (s.VirtualDisks?.Ok == true)
         {
             var vds = s.VirtualDisks.Items!;
@@ -437,16 +519,40 @@ public static class ClusterRunPlanner
                 Tx.Of("check.maintenance_wait.expected", "all in maintenance; else stop"), null),
         };
         var ok = own is { Total: > 0 };
+        // C8-13: the checks the real run makes right after the drain, on the state the drain is expected to leave
+        // (Windows Server 2019+: the node's disks In Maintenance Mode, virtual disks Degraded, a repair Suspended) -
+        // the pretend run never says "would go through" where the real run could not
+        if (ok && s.Nodes.Ok)
+        {
+            var model = new List<RunCheck>();
+            ClusterStepRules.AfterDrain(ClusterStepRules.ModelAfterDrain(s, node), node, model);
+            var failedModel = model.FirstOrDefault(c => c.Ok == false);
+            checks.Add(RunCheck.Of(ExpectedAfterDrain,
+                Tx.Of("check.expected_after_drain.label", "The checks after the drain, on the state the drain is expected to leave (its disks In Maintenance Mode, virtual disks Degraded)"),
+                "MSFT_VirtualDisk.ResiliencySettingName, MSFT_PhysicalDisk, MSFT_StoragePool, MSFT_StorageJob",
+                failedModel == null ? Tx.Plural("check.expected_after_drain.value", model.Count, "{count} check would pass", "{count} checks would pass")
+                    : FailedCheck(failedModel),
+                Tx.Of("check.expected_after_drain.expected", "every check passes"), failedModel == null));
+            if (failedModel != null)
+                return RunStepReport.Of(RunSteps.MaintenanceOn,
+                    Tx.Of("maintenance_on.line", "would make sure all {count} disks of scale unit {node} are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to {seconds} s",
+                        ("node", node), ("count", own!.Total), ("seconds", r.MaintenanceWaitSeconds)),
+                    $"Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq {Q(node)} | Enable-StorageMaintenanceMode",
+                    checks, RunDecisions.WouldStop, Tx.Of("maintenance_on.why_after_drain", "after the drain: {check}", ("check", FailedCheck(failedModel))));
+        }
         return RunStepReport.Of(RunSteps.MaintenanceOn,
             own == null
                 ? Tx.Of("maintenance_on.line_unknown", "would enable storage maintenance on scale unit {node}: unknown number of disks, then wait up to {seconds} s until all are In Maintenance Mode",
                     ("node", node), ("seconds", r.MaintenanceWaitSeconds))
-                : Tx.Of("maintenance_on.line", "would enable storage maintenance on scale unit {node}: {count} disks, then wait up to {seconds} s until all are In Maintenance Mode",
+                : Tx.Of("maintenance_on.line", "would make sure all {count} disks of scale unit {node} are In Maintenance Mode (Windows Server 2019+ puts them there on the drain; else it is enabled), waiting up to {seconds} s",
                     ("node", node), ("count", own.Total), ("seconds", r.MaintenanceWaitSeconds)),
             $"Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq {Q(node)} | Enable-StorageMaintenanceMode",
             checks, ok ? RunDecisions.WouldDo : RunDecisions.WouldStop,
             ok ? Tx.Of("maintenance_on.why_ok", "the node's disks are known") : Tx.Of("maintenance_on.why_unknown", "the node's pool disks are unknown"));
     }
+
+    /// <summary>The pretend run's modeled after-drain check (C8-13); left out where the real check is made</summary>
+    public const string ExpectedAfterDrain = "expected_after_drain";
 
     private static readonly Tx NoStorageMaintenance = Tx.Of("maintenance.none", "no storage maintenance");
 
@@ -457,6 +563,9 @@ public static class ClusterRunPlanner
     /// (no list from the server, or a pending restart not read) is never "nothing": the install step says so.</summary>
     /// <summary>The line of every step of a node that is not touched (its planned action would read as if it ran)</summary>
     public const string NotTouchedAction = "skipped - not touched";
+
+    /// <summary>"not reached: the run would stop at &lt;step&gt;"</summary>
+    public static Tx NotReachedTx(string? step) => Tx.Of("plan.not_reached", "not reached: the run would stop at {step}", ("step", Tx.Step(step ?? "-")));
 
     public static readonly Tx NotTouchedActionTx = Tx.Of("plan.not_touched_step", "skipped - not touched");
 
@@ -545,6 +654,9 @@ public static class ClusterRunPlanner
     public static RunStepReport MaintenanceOff(ClusterSnapshot s, string node) =>
         s.S2d != true
             ? RunStepReport.Of(RunSteps.MaintenanceOff, NoStorageMaintenance, null, new(), RunDecisions.Skip, NoS2dWhy(s))
+            : ClusterStepRules.WindowsEndsMaintenance(s)   // C9-10: Windows Server 2022+ ends it on the resume
+            ? RunStepReport.Of(RunSteps.MaintenanceOff, ClusterStepRules.WindowsEndsMaintenanceTx(s, node), null, new(), RunDecisions.Skip,
+                ClusterStepRules.WindowsEndsMaintenanceTx(s, node))
             : RunStepReport.Of(RunSteps.MaintenanceOff, Tx.Of("maintenance_off.line", "would disable storage maintenance on scale unit {node}", ("node", node)),
                 $"Get-StorageFaultDomain -Type StorageScaleUnit | Where-Object FriendlyName -eq {Q(node)} | Disable-StorageMaintenanceMode",
                 new(), RunDecisions.WouldDo, Tx.Of("maintenance_off.why", "after the node is back"));
@@ -572,6 +684,10 @@ public static class ClusterRunPlanner
                     Tx.Of("check.now_virtual_disks.value", "{ok} of {count} Healthy/OK", ("ok", s.VirtualDisks.Items!.Count(VirtualDiskOk)),
                         ("count", s.VirtualDisks.Items!.Count)),
                     Tx.Of("check.now_virtual_disks.expected", "all"), s.VirtualDisks.Items!.All(VirtualDiskOk)));
+            if (ClusterStepRules.HealthService(s) is { } health)
+                checks.Add(health with { Id = "now_health_service" });
+            if (ClusterStepRules.HealthFaults(s) is { } faults)
+                checks.Add(faults with { Id = "now_health_faults" });
             if (s.Disks?.Ok == true)
                 checks.Add(RunCheck.Of("now_disks_maintenance", Tx.Of("check.now_disks_maintenance.label", "No disk in maintenance (value now)"),
                     "MSFT_PhysicalDisk.OperationalStatus",
@@ -579,7 +695,7 @@ public static class ClusterRunPlanner
                     s.Disks.Items!.Sum(g => g.Maintenance) == 0));
         }
         var what = s.S2d == true
-            ? Tx.Of("wait_healthy.what_s2d", "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance")
+            ? Tx.Of("wait_healthy.what_s2d", "every node Up, the storage repair finished (no storage job), every virtual disk Healthy/OK, no disk in maintenance, the Health Service Online, no blocking Health Service fault")
             : Tx.Of("wait_healthy.what", "every node Up (no storage: the cluster has no S2D)");
         return RunStepReport.Of(RunSteps.WaitHealthy,
             Tx.Of("wait_healthy.line", "would wait until the cluster is healthy (up to {minutes} min): {what}", ("minutes", r.HealthWaitMinutes), ("what", what)),
@@ -629,25 +745,71 @@ public static class ClusterRunPlanner
     /// <summary>Every role the drain would move off the node goes back to it - core groups included (what
     /// Resume-ClusterNode -Failback Immediate does); a role that was not on the node is never moved. A role that cannot go
     /// back stops the run: failed, or the node not a possible owner of all its resources (unknown counts as not).</summary>
+    /// <param name="drained">a confirmed run: the roles its drain moved from the node; null (a pretend run): the roles the
+    /// node owns now - those a drain would move</param>
     /// <param name="next">the next node of the run (null: the last): roles that wait on it are cleared from it too</param>
-    public static RunStepReport Failback(ClusterSnapshot s, string node, string? next = null)
+    public static RunStepReport Failback(ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? drained = null, string? next = null)
     {
-        var owned = s.Roles.Ok ? s.Roles.Items!.Where(g => Same(g.OwnerNode, node)).ToList() : new();
-        // in the plan the state before the drain is the state now: a role offline now goes back offline (not a stop)
-        var checks = FailbackChecks(s, owned, node, owned.ToDictionary(g => g.Name, g => g.State, StringComparer.OrdinalIgnoreCase));
-        var details = owned.Select(g => Tx.Of("failback.detail", "{kind} {role} would move back to {node}", ("kind", Kind(g)), ("role", Display(g)),
-            ("node", node))).ToList();
+        var (roles, checks, moves) = FailbackPlan(s, node, drained);
+        var details = roles.Select(g => drained != null && Same(g.OwnerNode, node)
+            ? Tx.Of("failback.detail_there", "{kind} {role} is on {node} already", ("kind", Kind(g)), ("role", Display(g)), ("node", node))
+            : Tx.Of("failback.detail", "{kind} {role} would move back to {node}", ("kind", Kind(g)), ("role", Display(g)), ("node", node))).ToList();
         var failed = checks.FirstOrDefault(c => c.Ok == false);
+        var none = drained != null ? Tx.Of("failback.why_none_drained", "no role was drained from the node")
+            : Tx.Of("failback.why_none", "the node owns no role now");
         // where the roles wait during the node's turn (the drain's destination): the next node too, then this clears it
-        var clears = next != null && owned.Any(g => Same(WaitsOn(s, g, node), next));
+        var moving = roles.Where(g => drained == null || !Same(g.OwnerNode, node)).ToList();
+        var clears = next != null && moving.Any(g => Same(drained == null ? WaitsOn(s, g, node) : g.OwnerNode, next));
         return RunStepReport.Of(RunSteps.Failback,
-            owned.Count == 0 ? Tx.Of("failback.line_none", "move roles back: none to {node} (it owns none now)", ("node", node))
-                : MoveBackLineTx(owned.Select(Display).ToList(), node, clears ? next : null),
-            owned.Count == 0 ? null : string.Join("\n", owned.Select(g => MoveCommand(g, node))), checks,
-            !s.Roles.Ok || failed != null ? RunDecisions.WouldStop : owned.Count == 0 ? RunDecisions.Skip : RunDecisions.WouldDo,
-            !s.Roles.Ok ? Tx.Of("failback.why_roles_not_read", "the roles were not read") : failed != null ? FailedCheck(failed)
-                : owned.Count == 0 ? Tx.Of("failback.why_none", "the node owns no role now")
+            roles.Count == 0 ? Tx.Of("failback.line_none", "move roles back: none to {node} ({why})", ("node", node), ("why", none))
+                : moving.Count == 0 ? Tx.Of("failback.line_all_there", "move roles back: every role is on {node} already", ("node", node))
+                : MoveBackLineTx(moving.Select(Display).ToList(), node, clears ? next : null),
+            moves.Count == 0 ? null : string.Join("\n", moves.Select(m => m.Command)), checks,
+            failed != null ? RunDecisions.WouldStop : moves.Count == 0 ? RunDecisions.Skip : RunDecisions.WouldDo,
+            failed != null ? FailedCheck(failed)
+                : roles.Count == 0 ? none : moves.Count == 0 ? Tx.Of("failback.why_all_there", "every role is on the node already")
                 : Tx.Of("failback.why", "each role goes back to the node it was drained from"), details);
+    }
+
+    /// <summary>Failback, the rule (shared with the agent's step, ClusterStepRules): every role the drain moved from the node
+    /// goes back to it - core groups too, no role type left out, as Resume-ClusterNode -Failback Immediate would; a role
+    /// that was not on the node is never moved. Each one must exist, not be Failed or Pending, be Online or in the state
+    /// it had before the drain, and the node must be a possible owner of all its resources - else the step stops.
+    /// drained null: the roles the node owns now (a pretend run's plan). The roles (as read now), the checks, the moves.</summary>
+    public static (List<ClusterRoleItem> Roles, List<RunCheck> Checks, List<(string Role, string Command)> Moves) FailbackPlan(
+        ClusterSnapshot s, string node, IReadOnlyList<DrainedRole>? drained)
+    {
+        var checks = new List<RunCheck>();
+        if (!s.Roles.Ok)
+        {
+            checks.Add(RunCheck.Of("roles_read", Tx.Of("check.roles_read.label", "The roles were read"), "MSCluster_ResourceGroup",
+                s.Roles.Error is { } error ? Tx.Of("value.not_read_because", "not read: {error}", ("error", error)) : NotRead,
+                Tx.Of("check.roles_read.expected", "read"), false));
+            return (new(), checks, new());
+        }
+        List<ClusterRoleItem> roles;
+        Dictionary<string, int?> before;
+        if (drained == null)
+        {
+            roles = s.Roles.Items!.Where(g => Same(g.OwnerNode, node)).ToList();
+            // in the plan the state before the drain is the state now: a role offline now goes back offline (not a stop)
+            before = roles.ToDictionary(g => g.Name, g => g.State, StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            var byName = s.Roles.Items!.GroupBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var missing = drained.Where(d => !byName.ContainsKey(d.Name)).Select(d => d.Name).ToList();
+            checks.Add(RunCheck.Of("drained_roles", Tx.Of("check.drained_roles.label", "Every role the drain moved still exists"), "MSCluster_ResourceGroup.Name",
+                missing.Count == 0 ? Tx.Plural("check.drained_roles.found", drained.Count, "{count} role found", "{count} roles found")
+                    : Tx.Of("check.drained_roles.missing", "not found: {roles}", ("roles", string.Join(", ", missing))),
+                Tx.Of("check.drained_roles.expected", "all found"), missing.Count == 0));
+            roles = drained.Where(d => byName.ContainsKey(d.Name)).Select(d => byName[d.Name]).ToList();
+            before = drained.GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().State, StringComparer.OrdinalIgnoreCase);
+        }
+        checks.AddRange(FailbackChecks(s, roles, node, before));
+        // a plan (drained null): the roles are still on the node - after the drain each of them moves back
+        var moves = roles.Where(g => drained == null || !Same(g.OwnerNode, node)).Select(g => (g.Name, MoveCommand(g, node))).ToList();
+        return (roles, checks, moves);
     }
 
     /// <summary>Per role that goes back: not Failed, Online unless it was not Online before the drain (stateBefore), and the
@@ -796,6 +958,19 @@ public static class ClusterRunPlanner
             };
         return Tx.Of("vm.stop_action", "stop action: {action}", ("action", name));
     }
+
+    /// <summary>C8-3: what the cluster read is made of, in words (and in the reader's language on the run page) - never
+    /// the part's ID ("virtualDisks")</summary>
+    public static Tx PartName(string id) => id switch
+    {
+        "nodes" => Tx.Of("part.nodes", "nodes"),
+        "roles" => Tx.Of("part.roles", "roles"),
+        "virtualDisks" => Tx.Of("part.virtual_disks", "virtual disks"),
+        "pools" => Tx.Of("part.pools", "storage pools"),
+        "disks" => Tx.Of("part.disks", "physical disks"),
+        "jobs" => Tx.Of("part.jobs", "storage jobs"),
+        _ => id,
+    };
 
     /// <summary>MB as GB with one decimal, always with a point (never the node's own culture: "11.5 GB", not "11,5 GB")</summary>
     public static string Gb(long mb) => (mb / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " GB";

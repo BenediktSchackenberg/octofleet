@@ -93,6 +93,8 @@ jobs:
         run: dotnet run --project tests/OctofleetAgent.Cluster.Tests -c Release
       - name: Test the cluster run's pretend mode (fake clusters, every check and decision, pretend cannot change anything)
         run: dotnet run --project tests/OctofleetAgent.ClusterRun.Tests -c Release
+      - name: Test the cluster run's changing steps (fake clusters, preconditions, end states, no undo, the restart permit)
+        run: dotnet run --project tests/OctofleetAgent.ClusterSteps.Tests -c Release
       - name: Test the device notifications (policy from the job, postpone steps, deadline, final countdown, toast messages)
         run: dotnet run --project tests/OctofleetAgent.Notifications.Tests -c Release
       - name: Test the remote shell (pseudo console messages, resize bounds, UTF-8 output, fallback shell cleanup)

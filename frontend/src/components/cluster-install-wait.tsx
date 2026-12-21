@@ -21,12 +21,37 @@ import { useI18n } from "@/lib/i18n-context";
 export interface ClusterInstallWait {
   reason?: "cluster_maintenance_window";
   /** no_window: none applies to the node; window_closed: windows apply, none is open; cluster_busy: another node of
-   *  the cluster installs */
-  wait: "no_window" | "window_closed" | "cluster_busy";
+   *  the cluster installs; cluster_run: a cluster run is active (any mode) - only its node at its install step installs;
+   *  cluster_run_node: a job that changes a node waits while a run of its cluster is active (R3-5: the whole cluster) */
+  wait: "no_window" | "window_closed" | "cluster_busy" | "cluster_run" | "cluster_run_node" | "cluster_not_healthy" | "cluster_runs_only";
+  /** cluster_not_healthy (C8-14): why - a node Paused/Down/draining, disks in maintenance, a storage job, a virtual
+   *  disk not Healthy/OK, a part not read, or the last run failed/stopped after touching a node; as of the last read */
+  problems?: ClusterHoldProblem[];
+  as_of?: string | null;
+  /** cluster_run_node: the run's current step */
+  step?: string;
   cluster?: string | null;
   cluster_state?: "member" | "unknown";
   windows?: { id: string; name: string }[];
   busy_node?: string | null;
+  run_id?: string | null;
+}
+
+/** C8-14: one reason the cluster's installs are held (backend cluster_window.health_problems) */
+export interface ClusterHoldProblem {
+  c: "unknown" | "s2d_unknown" | "node" | "draining" | "maintenance" | "jobs" | "virtual_disks" | "health_service" | "health_faults" | "run_left";
+  part?: string; node?: string; state?: string; count?: number; jobs?: string; disks?: string; faults?: string;
+  run_id?: string; step?: string | null; nodes?: string; at?: string | null;
+}
+
+/** "node LABN3 is Paused; 4 disks in maintenance; ..." - every problem in the user's language */
+export function clusterHoldText(t: (key: string, params?: Record<string, string | number>) => string,
+                                problems: ClusterHoldProblem[] | undefined): string {
+  return (problems ?? []).map((p) => t(`clusterWindow.problem.${p.c}`, {
+    part: p.part ?? "", node: p.node ?? "", state: p.state ?? "", count: p.count ?? 0, jobs: p.jobs ?? "",
+    disks: p.disks ?? "", step: p.step ?? "", nodes: p.nodes ?? "", faults: p.faults ?? "",
+    run: p.state === "stopped" ? t("clusterWindow.problem.stopped") : t("clusterWindow.problem.failed"),
+  })).join("; ");
 }
 
 /** GET /nodes/{id}/reboot `install_window`: a cluster node's windows, whether one is open, its waiting installs */
@@ -59,7 +84,15 @@ function AddWindowLink() {
 export function ClusterInstallWaitLine({ detail, compact = false }: { detail: ClusterInstallWait; compact?: boolean }) {
   const { t } = useI18n();
   const names = (detail.windows ?? []).map((w) => w.name).join(", ");
-  const text = detail.wait === "cluster_busy"
+  const text = detail.wait === "cluster_runs_only"
+    ? t("clusterWindow.wait.runsOnly", { cluster: detail.cluster ?? "" })
+    : detail.wait === "cluster_not_healthy"
+    ? t("clusterWindow.wait.notHealthy", { cluster: detail.cluster ?? "", problems: clusterHoldText(t, detail.problems) })
+    : detail.wait === "cluster_run_node"
+    ? t("clusterWindow.wait.runNode", { cluster: detail.cluster ?? "" })
+    : detail.wait === "cluster_run"
+    ? t("clusterWindow.wait.run", { cluster: detail.cluster ?? "" })
+    : detail.wait === "cluster_busy"
     ? t("clusterWindow.wait.busy", { cluster: detail.cluster ?? "", node: detail.busy_node ?? "" })
     : detail.wait === "window_closed"
       ? t("clusterWindow.wait.closed", { windows: names })

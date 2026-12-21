@@ -51,7 +51,7 @@ test(`cluster run: a German run page has no English sentence (${kind === 's2d' ?
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   for (const [fixtureName, hostname] of Object.entries(names)) {
     const local = JSON.parse(rename(JSON.stringify(fixture[fixtureName].local)));
-    const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: kind === 's2d', error: null, runVersion: 4,
+    const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: kind === 's2d', error: null, runVersion: 9,
                       local: { ...local, readAt: new Date().toISOString() },
                       inventory: { id: clusterId, idSource: 'wmi', name: clusterName, s2d: kind === 's2d', readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
@@ -98,7 +98,148 @@ test(`cluster run: a German run page has no English sentence (${kind === 's2d' ?
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain(`Octofleet-Clusterlauf ${runId}`);
   expect(englishIn(copied, names, clusterName)).toEqual([]);
+  // dep240: no key without its text (round 7 had clusterRuns.copy.done/.stopped under nodeDetail.copy)
+  expect(copied).not.toMatch(/\b(clusterRuns|runText)\.[A-Za-z]/);
 });
+}
+
+// C7-1 for confirmed runs: the page of a confirmed run in German - the step it waits for (the agent's fresh check), what
+// each step did (the state before and after, the health reads, the update check's values), the server's own lines (the
+// timeline, a skipped step, the stop) and the copied text. The agent's answers are what it makes itself
+// (fixtures/cluster-step-texts.json, kept current by the agent's ClusterSteps tests): node S2N2 through its whole turn,
+// then S2N3's check before its drain - there the run is stopped with a reason of the admin's own.
+type StepFixture = { checks: Record<string, Record<string, Report>>; steps: Record<string, Record<string, unknown>> };
+const STEPS = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'cluster-step-texts.json'), 'utf8')) as StepFixture;
+
+test('cluster run: a German confirmed run page has no English sentence (the agent\'s own checks and results)', async ({ page, request, context }) => {
+  test.setTimeout(180_000);
+  const tag = `cf${Date.now().toString(36)}`;
+  const names = Object.fromEntries(Object.keys(FIXTURES.s2d).map((n) => [n, `e2e-${n.toLowerCase()}-${tag}`]));
+  const clusterName = `E2E-DE-${tag}`;
+  const clusterId = crypto.randomUUID();
+  const rename = (text: string) => Object.entries(names).reduce((t, [from, to]) => t.split(from).join(to), text)
+    .split(S2D_ID).join(clusterId).split('S2DCLU').join(clusterName);
+  const roleNames = new Set(ROLES.map((r) => r.name));
+  const parts = {
+    nodes: { ok: true, ms: 8, items: Object.values(names).map((n) => ({ name: n, state: 0, stateName: 'Up' })) },
+    roles: { ok: true, ms: 12, items: ROLES.map((r) => ({ name: r.name, type: r.type, typeName: r.type === 111 ? 'Virtual Machine' : 'Cluster',
+      isCore: r.core, state: 0, stateName: 'Online', ownerNode: names[r.owner], preferredOwners: r.preferred?.map((p) => names[p]) ?? null, resources: [] })) },
+    disks: { ok: true, ms: 9, items: Object.values(names).map((n) => ({ name: n, total: 6, maintenance: 0 })) },
+  };
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const windows: string[] = [];
+  try {
+    for (const [fixtureName, hostname] of Object.entries(names)) {
+      // run protocol 6, a restart pending (each node has something to do), only VMs that are cluster roles
+      const local = JSON.parse(rename(JSON.stringify(FIXTURES.s2d[fixtureName].local)));
+      local.vms = (local.vms as { name: string }[]).filter((vm) => roleNames.has(vm.name));
+      const cluster = { member: true, state: 'member', name: clusterName, nodes: Object.values(names), s2d: true, error: null, runVersion: 9,
+                        local: { ...local, readAt: new Date().toISOString(), restartPending: true },
+                        inventory: { id: clusterId, idSource: 'wmi', name: clusterName, s2d: true, readAt: new Date().toISOString(), parts } };
+      expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+        hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
+      const id = (await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json()).id as string;
+      const w = await request.post(`${API_URL}/api/v1/maintenance-windows`, { headers, data: {
+        name: `e2e-crun-de-${tag}-${fixtureName}`, startTime: '00:00', endTime: '23:59:59', daysOfWeek: [1, 2, 3, 4, 5, 6, 7],
+        timezone: 'UTC', targetType: 'node', targetId: id } });
+      expect(w.ok(), await w.text()).toBeTruthy();
+      windows.push((await w.json()).id);
+    }
+    await page.setViewportSize({ width: 1400, height: 1000 });
+    await page.addInitScript(() => localStorage.setItem('locale', 'de'));
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+    // the order the agent's answers were made in: S2N2 first, then S2N3 (the cluster's fixed order)
+    const order = await request.put(`${API_URL}/api/v1/clusters/${clusterId}/run-order`, { headers, data: { order: [names.S2N2, names.S2N3, names.S2N1] } });
+    expect(order.ok(), await order.text()).toBeTruthy();
+    const started = await request.post(`${API_URL}/api/v1/clusters/${clusterId}/runs`, { headers, data: { mode: 'confirm' } });
+    expect(started.ok(), await started.text()).toBeTruthy();
+    const runId = (await started.json()).id as string;
+    const runPage = `/clusters/${clusterId}/runs/${runId}`;
+    let waitingSeen = false;
+    for (let round = 0; round < 120; round++) {
+      const run = await (await request.get(`${API_URL}/api/v1/cluster-runs/${runId}`, { headers })).json();
+      if (!['running', 'waiting', 'stopping'].includes(run.state)) break;
+      if (run.state === 'waiting' && run.phase === 'confirm' && run.waiting) {
+        if (!waitingSeen) {
+          // the step the run waits for: the agent's fresh check, in German
+          await page.goto(runPage, { waitUntil: 'domcontentloaded' });
+          await expect(page.getByTestId('cluster-run-waiting')).toBeVisible({ timeout: 15_000 });
+          await expectGerman(page.getByTestId('cluster-run-waiting'), 'step it waits for', names, clusterName);
+          waitingSeen = true;
+        }
+        if (run.waiting.node === names.S2N3) {
+          // the next node's turn: the admin stops the run (own words: no code, shown as written)
+          const s = await request.post(`${API_URL}/api/v1/cluster-runs/${runId}/stop`, { headers, data: { reason: 'Wartungsfenster endet' } });
+          expect(s.ok(), await s.text()).toBeTruthy();
+          continue;
+        }
+        const c = await request.post(`${API_URL}/api/v1/cluster-runs/${runId}/confirm`, { headers, data: { step: run.currentStep, position: run.position } });
+        expect(c.ok(), await c.text()).toBeTruthy();
+        continue;
+      }
+      if (!(await answerStep(request, names, rename))) await page.waitForTimeout(1000);  // the wait after the restart
+    }
+    const run = await (await request.get(`${API_URL}/api/v1/cluster-runs/${runId}`, { headers })).json();
+    expect([run.state, run.outcome]).toEqual(['stopped', 'stopped']);
+    expect(run.t?.reason?.c).toBe('finish.stopped_step_because');
+    const done = (run.nodes[0].results as { kind: string; step: string; result: string }[]).filter((r) => r.kind === 'step_result');
+    // C9-10: the fixture node is Windows Server 2022 (build 20348) - Windows ends the storage maintenance on the resume
+    expect(done.map((r) => `${r.step} ${r.result}`)).toEqual(['drain done', 'maintenance_on done', 'install skipped', 'restart done',
+      'maintenance_off skipped', 'resume done', 'wait_healthy done', 'update_check done', 'failback done']);
+
+    await page.goto(runPage, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('cluster-run-node-1')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('cluster-run-stopped')).toContainText(`Angehalten bei ${names.S2N3}, Schritt Ausgleichen (Drain)`);
+    await page.locator('details:not([open])').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
+    await expectGerman(page.getByTestId('cluster-run-page'), 'confirmed run page', names, clusterName);
+    await page.screenshot({ path: 'screenshots/cluster-run-german-confirm.png', fullPage: true });
+    const english = [...new Set(storedEnglish(run))].filter((t) => t.split(' ').length >= 3 && new RegExp(ENGLISH.source).test(t));
+    expect(english.length).toBeGreaterThan(20);
+    const pageText = await page.getByTestId('cluster-run-page').innerText();
+    expect(english.filter((t) => pageText.includes(t))).toEqual([]);
+    expect(pageText).toContain('Wartungsfenster endet');
+
+    await page.getByTestId('cluster-run-copy').click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain(`Octofleet-Clusterlauf ${runId}`);
+    expect(englishIn(copied, names, clusterName)).toEqual([]);
+    // dep240: no key without its text (round 7 had clusterRuns.copy.done/.stopped under nodeDetail.copy)
+    expect(copied).not.toMatch(/\b(clusterRuns|runText)\.[A-Za-z]/);
+  } finally {
+    for (const id of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${id}`, { headers });
+  }
+});
+
+/** The agent of the node whose step job is pending answers with what it made itself (false: no job is pending) */
+async function answerStep(request: APIRequestContext, names: Record<string, string>, rename: (t: string) => string) {
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  for (const [fixtureName, hostname] of Object.entries(names)) {
+    const res = await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers });
+    const job = ((await res.json()).jobs as { commandType: string; instanceId: string; commandPayload: string }[])
+      .find((j) => j.commandType === 'cluster_pretend' || j.commandType === 'cluster_step');
+    if (!job) continue;
+    const p = JSON.parse(job.commandPayload);
+    let body: Record<string, unknown>;
+    if (job.commandType === 'cluster_pretend') {
+      const check = STEPS.checks[fixtureName]?.[p.from];
+      expect(check, `the agent's check of ${fixtureName} before ${p.from}`).toBeTruthy();
+      // read now (the server refuses memory values older than 180 min), booted now (after a restart the server asks that
+      // the node came back from it)
+      const now = new Date().toISOString();
+      const report = JSON.parse(rename(JSON.stringify(check)));
+      body = { ...report, runId: p.runId, readAt: now, bootedAt: now, local: { ...report.local, readAt: now } };
+    } else {
+      const result = STEPS.steps[p.step];
+      expect(result, `the agent's result of ${p.step}`).toBeTruthy();
+      body = { ...JSON.parse(rename(JSON.stringify(result))), runId: p.runId, node: hostname, step: p.step };
+    }
+    expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/start`, { headers })).ok()).toBeTruthy();
+    expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
+      success: true, exitCode: 0, stdout: '=== CLUSTER ===\n' + JSON.stringify(body), stderr: '' } })).ok()).toBeTruthy();
+    return true;
+  }
+  return false;
 }
 
 /** The lines of a text that still have an English word once names, IDs, commands and values from Windows are taken out */
@@ -107,9 +248,9 @@ function englishIn(text: string, names: Record<string, string>, clusterName: str
   return text.split('\n').filter(keep).map((line) => {
     let l = line;
     for (const n of [...Object.values(names), clusterName]) l = l.split(n).join('');
-    // values read from Windows, WMI names and the agent's part IDs (nodes, roles, ...) are no sentence of ours
+    // values read from Windows and WMI names are no sentence of ours (C8-3: the parts read are words in German now)
     l = l.replace(/\b(MSCluster|MSFT|Msvm|Win32)_[A-Za-z_.]+/g, '').replace(/HKLM\\[^\s;)]+/g, '').replace(/https?:\/\/\S+/g, '')
-      .replace(/AUOptions \d/g, '').replace(/\b(nodes|roles|virtualDisks|pools|disks|jobs|csvs)(?=,| \d+ ms| gelesen)/g, '').replace(/\bS2D on\b/g, '').replace(/\bNot initiated\b/g, '');
+      .replace(/AUOptions \d/g, '').replace(/\bS2D on\b/g, '').replace(/\bNot initiated\b/g, '');
     return l.match(ENGLISH) ? `${line.trim()}  <<${[...new Set(l.match(ENGLISH))].join(', ')}>>` : '';
   }).filter((l) => l !== '');
 }
