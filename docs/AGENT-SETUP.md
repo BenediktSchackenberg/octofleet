@@ -590,7 +590,7 @@ The server gets new releases from GitHub by itself: its release mirror downloads
 
 **Outdated agents.** An agent older than what the server offers for it (MSI agents: the newest MSI; script installs: the newest ZIP; Linux: `agent.sh`) is marked in amber: in the node page's header (*agent <version> - update available (<version>)*, with why it has not updated yet in the hover text - waiting for its next check, self-update off, the last upgrade failed, or an MSI agent whose server has no newer MSI), in *Admin -> Agents* (*n of m agents outdated*, a marker per row, the *Outdated* filter) and in the Nodes list (*Agent outdated*). An MSI agent also counts as outdated when the server has no newer MSI but a newer ZIP or GitHub release exists: it cannot update until the server offers that MSI.
 
-You can also trigger an update manually via a **restart-agent** job from the web UI. The Linux agent handles **restart-agent** too (through `systemd-run`, so the job reports its result before the service restarts) and updates itself at the next start.
+You can also trigger an update manually via a **restart-agent** job from the web UI (*Jobs -> New job -> Restart the agent*). The Linux agent handles **restart-agent** too (through `systemd-run`, so the job reports its result before the service restarts) and updates itself at the next start.
 
 On Linux nodes, **Search for updates** and **Install updates** on the node's Updates tab send `patch_scan` and `patch_install` jobs to the Linux agent. See [Patch Management](PATCH-MANAGEMENT.md#linux-nodes).
 

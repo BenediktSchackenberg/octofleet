@@ -171,7 +171,7 @@ A collector that times out or fails is left out of the push, and the other secti
    ```
 
    If the repository is inconsistent, `winmgmt /salvagerepository` repairs it. Restarting the `Winmgmt` service ends a stuck provider host.
-3. Restart the agent with a `restart-agent` job, or with `Restart-Service OctofleetNodeAgent`, and run **Collect inventory** again.
+3. Restart the agent with a `restart-agent` job (*Jobs -> New job -> Restart the agent*), or with `Restart-Service OctofleetNodeAgent`, and run **Collect inventory** again.
 
 ---
 
