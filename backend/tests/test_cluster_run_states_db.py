@@ -1084,7 +1084,7 @@ class InstallLock(RunDb):
             """, job_id, node_id))
 
 
-class StagedInstallChecks(ConfirmedRunDb):
+class StagedInstallChecks(StepRunDb):
     """R10-2 (lab 2026-12-21): a staged install waited for its click with no check at all ("no check on the node before")
     and without the run's current node - the start's staged guards are read again before the click and after it"""
 
