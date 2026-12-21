@@ -6,12 +6,14 @@ import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { CheckCircle2, ClipboardCopy, Download, FlaskConical, Hand, History, ListChecks, ListOrdered, OctagonAlert, Server, Square } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { API_BASE } from "@/lib/api-config";
 import { getAuthHeader, useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { GuestClusterNodes, RelatedClusters, runStateText } from "@/components/cluster-runs";
 import { ClusterRunLogsSection } from "@/components/cluster-run-logs";
@@ -30,6 +32,7 @@ const ACTIVE_POLL_MS = 5000;
  *  own scripts and the diagnostics download. A pretend run changed nothing: the page says so. */
 export default function ClusterRunPage() {
   const { t, locale } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const { id, runId } = useParams<{ id: string; runId: string }>();
   const [run, setRun] = useState<ClusterRunDetail | null>(null);
@@ -57,12 +60,9 @@ export default function ClusterRunPage() {
   // C7-1: the text in the reader's language, from the run as loaded (the server's /text stays English, for scripts)
   const copyText = async () => {
     if (!run) return;
-    try {
-      await navigator.clipboard.writeText(runAsText(t, locale, run));
-      toast.success(t("clusterRuns.copied"));
-    } catch {
-      toast.error(t("clusterRuns.copyFailed"));
-    }
+    // lib/clipboard: also over plain HTTP, where navigator.clipboard does not exist
+    if (await copyToClipboard(runAsText(t, locale, run))) toast.success(t("clusterRuns.copied"));
+    else toast.error(t("clusterRuns.copyFailed"));
   };
 
   const download = async () => {
@@ -89,7 +89,8 @@ export default function ClusterRunPage() {
   };
 
   const stop = async () => {
-    if (!window.confirm(t("clusterRuns.stopConfirm"))) return;
+    if (!(await confirm({ title: t("clusterRuns.stopTitle"), body: t("clusterRuns.stopBody"), confirmLabel: t("clusterRuns.stop"),
+      tone: "danger", testId: "cluster-run-stop-confirm" }))) return;
     const res = await apiClient.request<{ outcome: string }>(`/cluster-runs/${runId}/stop`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
     if (res.ok) { toast.success(t("clusterRuns.stopAsked")); setTick((n) => n + 1); }
   };
@@ -100,6 +101,7 @@ export default function ClusterRunPage() {
   const current = active && run.position ? run.plan[run.position - 1]?.name : null;
   return (
     <div className="space-y-6 p-6" data-testid="cluster-run-page">
+      {dialog}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <Link href={`/clusters/${id}`} className="text-sm text-muted-foreground hover:underline">← {run.cluster ?? t("clusters.title")}</Link>
