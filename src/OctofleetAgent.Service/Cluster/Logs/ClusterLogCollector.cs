@@ -369,7 +369,7 @@ public sealed class ClusterLogCollector
             {
                 result = _runner.Run(part.Command, part.WritesItself ? null : path, PartMaxBytes, limit, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)  // a part that fails or times out by itself is that part's error
             {
                 result = new LogCommandResult(-1, 0, false, $"{ex.GetType().Name}: {ex.Message}");
             }

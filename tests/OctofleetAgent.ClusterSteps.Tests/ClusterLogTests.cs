@@ -218,6 +218,24 @@ public static class ClusterLogTests
         var denied = new FakeRunner { Folder = Path.Combine(root, "c8"), Advance = t => clock += t, ExitCode = 1 };
         assert(Collector(denied).Collect(Payload(), denied.Folder, "S2N2", null, CancellationToken.None).Manifest.Parts.First().Error == "Get-ClusterLog : access denied",
             "cluster logs: a failed command keeps its error text");
+        // a part whose own timeout cancels it (an OperationCanceledException, the agent not stopping): that part's error, the
+        // rest goes on (lab 2026-12-21, same rule as the agent loops)
+        clock = now;
+        var cancelsItself = new FakeRunner { Folder = Path.Combine(root, "c10"), Advance = t => clock += t };
+        var firstCall = true;
+        var own = new ClusterLogCollector(new ThrowingRunner(cancelsItself, () => { if (!firstCall) return false; firstCall = false; return true; }), () => clock, (_, _) => { })
+            .Collect(Payload(), cancelsItself.Folder, "S2N2", null, CancellationToken.None);
+        assert(own.Manifest.Parts.First().Error!.StartsWith("OperationCanceledException", StringComparison.Ordinal)
+            && own.Manifest.Parts.Skip(1).Where(p => p.ExitCode != null).All(p => p.Error == null) && cancelsItself.Calls.Count == own.Manifest.Parts.Count - 1
+            && own.Zip != null, "cluster logs: a part cancelled by its own timeout is that part's error; the other parts are still collected");
+        using (var stopping = new CancellationTokenSource())
+        {
+            stopping.Cancel();
+            var threw = false;
+            try { new ClusterLogCollector(new ThrowingRunner(cancelsItself, () => true), () => clock, (_, _) => { }).Collect(Payload(), Path.Combine(root, "c11"), "S2N2", null, stopping.Token); }
+            catch (OperationCanceledException) { threw = true; }
+            assert(threw, "cluster logs: the agent stopping still ends the collection");
+        }
         var bad = Collector(runner).Collect("{\"x\":1}", Path.Combine(root, "c9"), "S2N2", null, CancellationToken.None);
         assert(bad.Zip == null && bad.Manifest.Error == "the payload has no runId", "cluster logs: an unreadable payload - no zip, the reason");
 
@@ -252,6 +270,16 @@ public static class ClusterLogTests
         var apis = new[] { "SystemRestart", "RestartCall", "ClusterStepExecutor", "InvokeMethod", "Registry", "SetValue(", "PowerShell.Create", ".Run(command" }
             .Where(a => source.Contains(a, StringComparison.Ordinal)).ToList();
         assert(apis.Count == 0, $"ClusterLogCollector.cs: no restart, step, WMI method or registry API ({(apis.Count == 0 ? "none found" : string.Join(", ", apis))})");
+    }
+
+    private sealed class ThrowingRunner(FakeRunner inner, Func<bool> throwNow) : ILogCommandRunner
+    {
+        public LogCommandResult Run(string command, string? outputFile, long maxBytes, TimeSpan timeout, CancellationToken ct)
+        {
+            if (throwNow())
+                throw new OperationCanceledException("the part's own time limit");
+            return inner.Run(command, outputFile, maxBytes, timeout, ct);
+        }
     }
 
     private sealed class CapRunner(FakeRunner inner) : ILogCommandRunner
