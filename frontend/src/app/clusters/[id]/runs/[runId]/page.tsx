@@ -244,12 +244,8 @@ function WaitingPanel({ t, lang, waiting, canConfirm, busy, onConfirm }: {
 /** Lines to copy: a command, or the manual commands of a stop */
 function CommandBlock({ t, lines, testId }: { t: T; lines: string[]; testId?: string }) {
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(lines.join("\n") + "\n");
-      toast.success(t("clusterRuns.commandsCopied"));
-    } catch {
-      toast.error(t("clusterRuns.copyFailed"));
-    }
+    if (await copyToClipboard(lines.join("\n") + "\n")) toast.success(t("clusterRuns.commandsCopied"));
+    else toast.error(t("clusterRuns.copyFailed"));
   };
   return (
     <div className="relative" data-testid={testId}>

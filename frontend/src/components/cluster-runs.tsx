@@ -13,6 +13,7 @@ import { useLiveReload } from "@/hooks/useLiveReload";
 import { Section, StateText } from "@/components/ui/facts";
 import { clusterHoldText, type ClusterHoldProblem } from "@/components/cluster-install-wait";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSummary, type GuestNodes, type KillState, type NodeCapacity,
   type PlannedNode, type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
@@ -24,6 +25,9 @@ type T = (k: string, p?: Record<string, string | number>) => string;
 const SECTION_RUNS = 5;
 
 /** "Pretend run · finished · would stop" - the run's mode, state and outcome in words */
+/** The server keeps a reason (hold release, runs-only off, kill switch) up to 500 characters */
+const REASON_MAX = 500;
+
 export function runStateText(t: T, run: { mode: string; state: string; outcome: string | null }): string {
   const parts = [t(`clusterRuns.mode.${run.mode}`), t(`clusterRuns.state.${run.state}`)];
   if (run.outcome && run.outcome !== run.state) parts.push(t(`clusterRuns.outcome.${run.outcome}`));
@@ -235,6 +239,7 @@ export function RunsTable({ t, clusterId, runs }: { t: T; clusterId: string; run
 /** C8-14: whether the cluster's installs are held and why (the gate's own decision), as of the last cluster read; a
  *  failed or stopped run's hold can be cleared by an admin with a reason (audited), the cluster's own state not */
 export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: T; clusterId: string; canClear: boolean; reload: unknown }) {
+  const { prompt, dialog } = useConfirm();
   const [hold, setHold] = useState<ClusterHold | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -248,16 +253,19 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
   const left = hold.problems.find((p) => p.c === "run_left");
   const clear = async () => {
     if (!left?.run_id) return;
-    const reason = window.prompt(t("clusterWindow.hold.clearPrompt", { nodes: left.nodes ?? "" }));
-    if (reason === null || !reason.trim()) return;
+    const reason = await prompt({ title: t("clusterWindow.hold.clearTitle"), body: t("clusterWindow.hold.clearBody", { nodes: left.nodes ?? "" }),
+      label: t("clusterRuns.reasonLabel"), maxLength: REASON_MAX, confirmLabel: t("clusterWindow.hold.clearButton"),
+      testId: "cluster-hold-clear-prompt" });
+    if (reason === null) return;
     const res = await apiClient.request(`/cluster-runs/${left.run_id}/clear-hold`, {
-      method: "POST", body: JSON.stringify({ reason: reason.trim() }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
+      method: "POST", body: JSON.stringify({ reason }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
     if (res.ok) { toast.success(t("clusterWindow.hold.cleared")); setTick((n) => n + 1); }
     else toast.error(t("clusterWindow.hold.clearFailed"), { description: res.error ?? undefined });
   };
   return (
     <div className="mb-3 space-y-1 text-sm" role="status" data-testid="cluster-install-hold">
+      {dialog}
       <div className="flex flex-wrap items-center gap-2">
         <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
         <span className="font-medium">{t("clusterWindow.hold.title")}:</span>
@@ -278,6 +286,7 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
 interface RunsOnly { on: boolean; set: boolean | null; default: string[]; by: string | null; at: string | null; reason: string | null }
 
 export function RunsOnlyLine({ t, clusterId, canEdit, reload }: { t: T; clusterId: string; canEdit: boolean; reload: unknown }) {
+  const { prompt, dialog } = useConfirm();
   const [state, setState] = useState<RunsOnly | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -290,9 +299,9 @@ export function RunsOnlyLine({ t, clusterId, canEdit, reload }: { t: T; clusterI
   const put = async (on: boolean | null) => {
     let reason: string | null = null;
     if (on === false) {
-      const answer = window.prompt(t("clusterRuns.runsOnly.offPrompt"));
-      if (answer === null || !answer.trim()) return;
-      reason = answer.trim();
+      reason = await prompt({ title: t("clusterRuns.runsOnly.offTitle"), body: t("clusterRuns.runsOnly.offPrompt"),
+        label: t("clusterRuns.reasonLabel"), maxLength: REASON_MAX, testId: "cluster-runs-only-prompt" });
+      if (reason === null) return;
     }
     const res = await apiClient.request(`/clusters/${clusterId}/runs-only`, {
       method: "PUT", body: JSON.stringify({ on, reason }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
@@ -305,6 +314,7 @@ export function RunsOnlyLine({ t, clusterId, canEdit, reload }: { t: T; clusterI
     : t("clusterRuns.runsOnly.setBy", { by: state.by ?? "-", time: state.at ? formatDateTime(state.at) : "-" }) + (state.reason ? ` - ${state.reason}` : "");
   return (
     <div className="mb-3 space-y-1 text-sm" data-testid="cluster-runs-only" data-on={state.on ? "true" : "false"}>
+      {dialog}
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{t("clusterRuns.runsOnly.title")}:</span>
         {state.on ? <StateText tone="good">{t("clusterRuns.runsOnly.on")}</StateText> : <span className="text-muted-foreground">{t("clusterRuns.runsOnly.off")}</span>}
@@ -347,13 +357,16 @@ export function KillSwitchLine({ t, scope, state, global, canEdit, onSet }: {
   t: T; scope: "cluster" | "global"; state: KillState; global?: KillState; canEdit: boolean;
   onSet: (on: boolean, reason: string | null) => void;
 }) {
-  const switchOn = () => {
-    const reason = window.prompt(t("clusterRuns.killReasonPrompt"));
+  const { prompt, dialog } = useConfirm();
+  const switchOn = async () => {
+    const reason = await prompt({ title: t(`clusterRuns.killTitle.${scope}`), body: t("clusterRuns.killReasonPrompt"),
+      label: t("clusterRuns.reasonLabel"), maxLength: REASON_MAX, tone: "danger", testId: `cluster-run-kill-${scope}-prompt` });
     if (reason === null) return;
-    onSet(true, reason.trim() || null);
+    onSet(true, reason);
   };
   return (
     <div className="mb-3 space-y-1 text-sm" data-testid={`cluster-run-kill-${scope}`} data-on={state.on ? "true" : "false"}>
+      {dialog}
       <div className="flex flex-wrap items-center gap-2">
         <OctagonX className={`size-4 shrink-0 ${state.on ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`} aria-hidden="true" />
         <span className="font-medium">{t(`clusterRuns.kill.${scope}`)}:</span>

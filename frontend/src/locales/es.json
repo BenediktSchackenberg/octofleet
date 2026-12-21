@@ -2974,7 +2974,9 @@
     "rejectConfirmBody": "No se añade; puede registrarse de nuevo más tarde."
   },
   "cancelRun": {
-    "deploymentConfirm": "¿Cancelar esta implementación? Las instalaciones no iniciadas se cancelan y nunca se entregan; las instalaciones en curso se detienen antes de su siguiente actualización (Windows Update nunca se interrumpe; un agente anterior termina su instalación).",
+    "deploymentTitle": "¿Cancelar esta implementación?",
+    "deploymentBody": "Las instalaciones no iniciadas se cancelan y nunca se entregan; las instalaciones en curso se detienen antes de su siguiente actualización (Windows Update nunca se interrumpe; un agente anterior termina su instalación).",
+    "deploymentButton": "Cancelar la implementación",
     "deploymentDone": "Implementación cancelada: {cancelled} ejecuciones canceladas, {requested} instalaciones en curso - cancelación solicitada",
     "deploymentOlder": "{count} de las instalaciones en curso están en agentes sin esta función: terminan su instalación.",
     "button": "Cancelar",
@@ -3707,7 +3709,9 @@
       "title": "Instalaciones retenidas en todos los nodos",
       "run": "Mostrar la ejecución",
       "clear": "Liberar la retención de la ejecución",
-      "clearPrompt": "¿Liberar la retención de la ejecución? Solo si {nodes} se comprobó a mano (Up, almacenamiento en buen estado). Motivo (auditado):",
+      "clearTitle": "¿Liberar la retención de la ejecución?",
+      "clearBody": "Solo si {nodes} se comprobó a mano (Up, almacenamiento en buen estado).",
+      "clearButton": "Liberar",
       "cleared": "La ejecución ya no retiene las instalaciones",
       "clearFailed": "No se pudo liberar la retención",
       "notRead": "El clúster aún no se ha leído",
@@ -9257,6 +9261,11 @@
     "killSwitchOn": "Activar",
     "killSwitchOff": "Desactivar",
     "killReasonPrompt": "¿Por qué? (se guarda con el interruptor y en el registro de auditoría)",
+    "killTitle": {
+      "cluster": "¿Activar la parada de emergencia de este clúster?",
+      "global": "¿Activar la parada de emergencia de todos los clústeres?"
+    },
+    "reasonLabel": "Motivo (auditado)",
     "killGlobalOn": "La parada de emergencia de todos los clústeres está activada (por {by}): no se ejecuta nada que cambie un clúster.",
     "killHint": {
       "cluster": "Activada: una ejecución activa de este clúster se detiene antes de su siguiente paso (no se deshace nada; un paso en curso termina primero) y no empieza ninguna ejecución que cambie el clúster. Las ejecuciones de prueba siguen permitidas.",
@@ -9459,6 +9468,7 @@
       "switchOff": "Permitir fuera de ejecuciones",
       "toDefault": "Volver al predeterminado",
       "offPrompt": "¿Por qué pueden las instalaciones de este clúster ir fuera de las ejecuciones de clúster (ventanas de mantenimiento, instalaciones forzadas)?",
+      "offTitle": "¿Permitir instalaciones en este clúster fuera de las ejecuciones de clúster?",
       "saved": "Guardado",
       "failed": "No se pudo guardar",
       "hint": "Activado: cada instalación para un nodo de este clúster espera, también una forzada, y va con el paso de instalación de una ejecución de clúster en su nodo (vaciado antes). Activado de forma predeterminada para clústeres S2D y clústeres con ejecuciones automáticas."

@@ -2974,7 +2974,9 @@
     "rejectConfirmBody": "It is not added; it can register again later."
   },
   "cancelRun": {
-    "deploymentConfirm": "Cancel this deployment? Installations not started are cancelled and never handed out; running installations stop before their next update (Windows Update is never interrupted; an older agent finishes its installation).",
+    "deploymentTitle": "Cancel this deployment?",
+    "deploymentBody": "Installations not started are cancelled and never handed out; running installations stop before their next update (Windows Update is never interrupted; an older agent finishes its installation).",
+    "deploymentButton": "Cancel the deployment",
     "deploymentDone": "Deployment cancelled: {cancelled} runs cancelled, {requested} running installations - cancel requested",
     "deploymentOlder": "{count} of the running installations are on agents without this feature: they finish their installation.",
     "button": "Cancel",
@@ -3707,7 +3709,9 @@
       "title": "Installs held on every node",
       "run": "Show the run",
       "clear": "Release the run's hold",
-      "clearPrompt": "Release the hold of the run? Only once {nodes} is checked by hand (Up, storage healthy). Reason (audited):",
+      "clearTitle": "Release the hold of the run?",
+      "clearBody": "Only once {nodes} is checked by hand (Up, storage healthy).",
+      "clearButton": "Release",
       "cleared": "The run no longer holds the installs",
       "clearFailed": "Could not release the hold",
       "notRead": "The cluster was not read yet",
@@ -9257,6 +9261,11 @@
     "killSwitchOn": "Switch on",
     "killSwitchOff": "Switch off",
     "killReasonPrompt": "Why? (kept with the switch and in the audit log)",
+    "killTitle": {
+      "cluster": "Turn on the kill switch of this cluster?",
+      "global": "Turn on the kill switch of all clusters?"
+    },
+    "reasonLabel": "Reason (audited)",
     "killGlobalOn": "The kill switch of all clusters is on (by {by}): no run that changes a cluster runs.",
     "killHint": {
       "cluster": "On: an active run of this cluster stops before its next step (nothing is undone; a running step ends first) and no run that changes the cluster starts. Pretend runs are still allowed.",
@@ -9459,6 +9468,7 @@
       "switchOff": "Allow outside runs",
       "toDefault": "Back to default",
       "offPrompt": "Why may installs on this cluster go outside cluster runs (maintenance windows, forced installs)?",
+      "offTitle": "Allow installs on this cluster outside cluster runs?",
       "saved": "Saved",
       "failed": "Could not save",
       "hint": "On: every installation for a node of this cluster waits, a forced one too, and goes with a cluster run's install step on its node (drained first). Default on for S2D clusters and clusters with automatic runs."

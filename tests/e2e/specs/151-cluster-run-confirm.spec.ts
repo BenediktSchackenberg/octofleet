@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
-import { API_URL, getAuthHeaders, runAlone } from './helpers';
+import { API_URL, getAuthHeaders, runAlone, answerPrompt } from './helpers';
 
 // not while spec 146 has Settings -> Failover clusters Off (a run is refused then)
 runAlone('failover-clusters');
@@ -242,8 +242,8 @@ test('cluster run: kill switches of the cluster and of all clusters', async ({ p
     await page.addInitScript(() => localStorage.setItem('locale', 'en'));
     await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
     const line = page.getByTestId('cluster-run-kill-cluster');
-    page.once('dialog', (d) => d.accept('storage alarm (e2e)'));
     await line.getByTestId('cluster-run-kill-cluster-on').click();
+    await answerPrompt(page, 'cluster-run-kill-cluster-prompt', 'storage alarm (e2e)', 'Turn on the kill switch of this cluster?');
     await expect(page.getByText('Kill switch on')).toBeVisible();
     await expect(line).toHaveAttribute('data-on', 'true');
     await expect(line).toContainText('storage alarm (e2e)');
@@ -256,8 +256,8 @@ test('cluster run: kill switches of the cluster and of all clusters', async ({ p
     await page.goto('/settings/failover-clusters', { waitUntil: 'domcontentloaded' });
     const global = page.getByTestId('cluster-run-kill-global');
     await expect(global).toContainText('Kill switch of all clusters');
-    page.once('dialog', (d) => d.accept(''));
     await global.getByTestId('cluster-run-kill-global-on').click();
+    await answerPrompt(page, 'cluster-run-kill-global-prompt', 'maintenance freeze (e2e)', 'Turn on the kill switch of all clusters?');
     await expect(global).toHaveAttribute('data-on', 'true');
     await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('cluster-run-kill-global-on')).toContainText('The kill switch of all clusters is on');
@@ -295,8 +295,8 @@ test('cluster run: the cluster page says the read is older than the drain, the s
     await expect(hold).toContainText('Installs held on every node');
     await expect(hold).toContainText(`may have left ${first} changed`);
     await expect(hold.getByTestId('cluster-read-age')).toHaveAttribute('data-changed', 'true');
-    page.once('dialog', (d) => d.accept('NODE checked by hand: Up, storage healthy (e2e)'));
     await hold.getByTestId('cluster-install-hold-clear').click();
+    await answerPrompt(page, 'cluster-hold-clear-prompt', 'NODE checked by hand: Up, storage healthy (e2e)', 'Release the hold of the run?');
     await expect(page.getByText('The run no longer holds the installs')).toBeVisible();
     await expect(page.getByTestId('cluster-install-hold')).toHaveCount(0);
     // the read is still older than the drain: the page keeps saying so

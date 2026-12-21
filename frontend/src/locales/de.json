@@ -2974,7 +2974,9 @@
     "rejectConfirmBody": "Er wird nicht aufgenommen; er kann sich später erneut registrieren."
   },
   "cancelRun": {
-    "deploymentConfirm": "Diese Bereitstellung abbrechen? Nicht begonnene Installationen werden abgebrochen und nie mehr ausgegeben; laufende Installationen halten vor ihrem nächsten Update an (Windows Update wird nie unterbrochen; ein älterer Agent beendet seine Installation).",
+    "deploymentTitle": "Diese Bereitstellung abbrechen?",
+    "deploymentBody": "Nicht begonnene Installationen werden abgebrochen und nie mehr ausgegeben; laufende Installationen halten vor ihrem nächsten Update an (Windows Update wird nie unterbrochen; ein älterer Agent beendet seine Installation).",
+    "deploymentButton": "Bereitstellung abbrechen",
     "deploymentDone": "Bereitstellung abgebrochen: {cancelled} Läufe abgebrochen, {requested} laufende Installationen - Abbruch angefordert",
     "deploymentOlder": "{count} der laufenden Installationen laufen auf Agents ohne diese Funktion: Sie beenden ihre Installation.",
     "button": "Abbrechen",
@@ -3707,7 +3709,9 @@
       "title": "Installationen auf allen Knoten angehalten",
       "run": "Lauf anzeigen",
       "clear": "Sperre des Laufs freigeben",
-      "clearPrompt": "Sperre des Laufs freigeben? Nur wenn {nodes} von Hand geprüft ist (Up, Speicher fehlerfrei). Grund (protokolliert):",
+      "clearTitle": "Sperre des Laufs freigeben?",
+      "clearBody": "Nur wenn {nodes} von Hand geprüft ist (Up, Speicher fehlerfrei).",
+      "clearButton": "Freigeben",
       "cleared": "Der Lauf hält die Installationen nicht mehr an",
       "clearFailed": "Sperre konnte nicht freigegeben werden",
       "notRead": "Der Cluster wurde noch nicht gelesen",
@@ -9257,6 +9261,11 @@
     "killSwitchOn": "Einschalten",
     "killSwitchOff": "Ausschalten",
     "killReasonPrompt": "Warum? (wird beim Schalter und im Audit-Log gespeichert)",
+    "killTitle": {
+      "cluster": "Not-Aus dieses Clusters einschalten?",
+      "global": "Not-Aus aller Cluster einschalten?"
+    },
+    "reasonLabel": "Grund (protokolliert)",
     "killGlobalOn": "Der Not-Aus aller Cluster ist an (von {by}): kein Lauf, der einen Cluster ändert, läuft.",
     "killHint": {
       "cluster": "An: ein aktiver Lauf dieses Clusters hält vor seinem nächsten Schritt an (nichts wird rückgängig gemacht; ein laufender Schritt endet zuerst), und kein Lauf, der den Cluster ändert, startet. Probeläufe bleiben erlaubt.",
@@ -9459,6 +9468,7 @@
       "switchOff": "Auch außerhalb von Läufen",
       "toDefault": "Zurück zum Standard",
       "offPrompt": "Warum dürfen Installationen auf diesem Cluster außerhalb von Clusterläufen laufen (Wartungsfenster, erzwungene Installationen)?",
+      "offTitle": "Installationen auf diesem Cluster außerhalb von Clusterläufen erlauben?",
       "saved": "Gespeichert",
       "failed": "Konnte nicht gespeichert werden",
       "hint": "Ein: jede Installation für einen Knoten dieses Clusters wartet, auch eine erzwungene, und läuft mit dem Installationsschritt eines Clusterlaufs auf ihrem Knoten (vorher geleert). Standardmäßig ein für S2D-Cluster und Cluster mit automatischen Läufen."
