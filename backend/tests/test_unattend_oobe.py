@@ -2,8 +2,9 @@
 
 Microsoft-Windows-Shell-Setup | OOBE lists these child settings:
 https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe
-SkipMachineOOBE and SkipUserOOBE are not among them (deprecated, unsupported); an answer file with them
-can leave Windows setup in an unsupported state, so neither the generator nor any template may use them.
+SkipMachineOOBE and SkipUserOOBE are not among them. Microsoft's guide to automating OOBE warns against
+SkipMachineOOBE and names the settings to use instead (the Hide* settings and ProtectYourPC, as generated here):
+https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/automate-oobe
 """
 import re
 import unittest
