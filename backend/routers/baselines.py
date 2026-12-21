@@ -637,15 +637,15 @@ async def remediate_all_drifts(baseline_id: str, db: asyncpg.Pool = Depends(get_
             AND r.remediation_action::text != '{"type": "none"}'
         """, baseline_id)
 
-        results = []
-        for drift in drifts:
-            try:
-                result = await remediate_drift(str(drift["id"]), db)
-                results.append({"drift_id": str(drift["id"]), "status": "triggered"})
-            except Exception as e:
-                results.append({"drift_id": str(drift["id"]), "status": "error", "error": str(e)})
+    results = []
+    for drift in drifts:
+        try:
+            result = await remediate_drift(str(drift["id"]), db)
+            results.append({"drift_id": str(drift["id"]), "status": "triggered"})
+        except Exception as e:
+            results.append({"drift_id": str(drift["id"]), "status": "error", "error": str(e)})
 
-        return {"baseline_id": baseline_id, "total": len(drifts), "results": results}
+    return {"baseline_id": baseline_id, "total": len(drifts), "results": results}
 
 
 @router.get("/api/v1/baselines/{baseline_id}", dependencies=[Depends(require_user_permission("compliance:read"))])
