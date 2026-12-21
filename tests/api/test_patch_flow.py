@@ -225,3 +225,23 @@ def test_fleet_install_only_installs_approved(fleet):
     out = api("POST", "/patches/fleet/install", json={"node_ids": [fleet["win"]]})
     if out["jobs"]:  # skipped as busy when an earlier test's job still counts as running
         assert job_data(out["jobs"][0]["job_id"])["kb_ids"] == [fleet["ok_kb"]]
+
+
+# -- who: the signed-in user, never "system" ------------------------------------------------------
+
+ADMIN = os.getenv("TEST_USERNAME", "admin")
+
+
+def test_a_deployment_and_its_job_name_the_signed_in_user(fleet):
+    """The deployment routes read the user from the auth dependency; they read request.state.user before, which
+    nothing sets, so every deployment and its job said created_by "system" (lab 2026-12-21)."""
+    created = deploy(fleet, ring_id=fleet["ring"])
+    detail = api("GET", f"/patches/deployments/{created['id']}")
+    assert detail["created_by"] == ADMIN
+
+
+def test_an_explorer_install_names_the_signed_in_user(fleet):
+    software = api("GET", f"/patches/explorer/node/{fleet['win']}/software")["software"]
+    ok = next(s for s in software if s.get("kb_id") == fleet["ok_kb"])
+    created = api("POST", "/patches/explorer/deploy", json={"updates": [{"node_id": fleet["win"], "update_id": ok["id"]}]})
+    assert api("GET", f"/jobs/{created['job_ids'][0]}")["created_by"] == ADMIN

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import agent_wait
 import cluster_window
-from auth import require_user_permission
+from auth import CurrentUser, creator, require_user_permission
 from dependencies import get_db, verify_api_key
 
 router = APIRouter(
@@ -13,8 +13,9 @@ router = APIRouter(
     dependencies=[Depends(verify_api_key)]
 )
 
-@router.post("", dependencies=[Depends(require_user_permission("deployments:write"))])
-async def create_deployment(data: dict, db: asyncpg.Pool = Depends(get_db)):
+@router.post("")
+async def create_deployment(data: dict, user: CurrentUser = Depends(require_user_permission("deployments:write")),
+                            db: asyncpg.Pool = Depends(get_db)):
     """Create a new deployment (package version -> target)"""
     required = ["name", "packageVersionId", "targetType"]
     for f in required:
@@ -37,7 +38,7 @@ async def create_deployment(data: dict, db: asyncpg.Pool = Depends(get_db)):
         dep_id = await conn.fetchval("""
             INSERT INTO deployments (name, description, package_version_id, target_type, target_id, mode, status, scheduled_start, scheduled_end, maintenance_window_only, created_by)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id
-        """, data["name"], data.get("description"), pv_id, target_type, target_id, mode, data.get("status", "active"), data.get("scheduledStart"), data.get("scheduledEnd"), data.get("maintenanceWindowOnly", False), data.get("createdBy"))
+        """, data["name"], data.get("description"), pv_id, target_type, target_id, mode, data.get("status", "active"), data.get("scheduledStart"), data.get("scheduledEnd"), data.get("maintenanceWindowOnly", False), creator(user))
         
         if target_type == "all":
             await conn.execute("INSERT INTO deployment_status (deployment_id, node_id, status) SELECT $1, id, 'pending' FROM nodes", dep_id)

@@ -124,6 +124,7 @@ from auth import (
     CurrentUser,
     RoleCreate,
     UserCreate,
+    creator,
     get_permissions_for_roles,
     hash_api_key,
     hash_password,
@@ -4922,8 +4923,9 @@ async def list_monitoring_profiles(db: asyncpg.Pool = Depends(get_db)):
         rows = await conn.fetch("SELECT * FROM monitoring_profiles ORDER BY created_at DESC")
         return {"profiles": [dict(r) for r in rows]}
 
-@app.post("/api/v1/security/monitoring/profiles", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_monitoring_profile(req: Request, db: asyncpg.Pool = Depends(get_db)):
+@app.post("/api/v1/security/monitoring/profiles")
+async def create_monitoring_profile(req: Request, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                                    db: asyncpg.Pool = Depends(get_db)):
     data = await req.json()
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
@@ -4932,7 +4934,7 @@ async def create_monitoring_profile(req: Request, db: asyncpg.Pool = Depends(get
         """, data.get("name"), data.get("description"), data.get("version", 1),
             json.dumps(data.get("sensors", {})), json.dumps(data.get("sampling", {})),
             json.dumps(data.get("includePaths", [])), json.dumps(data.get("excludePaths", [])),
-            data.get("createdBy"))
+            creator(user))
         return dict(row)
 
 @app.put("/api/v1/security/monitoring/profiles/{profile_id}", dependencies=[Depends(require_user_permission("settings:write"))])
@@ -5137,14 +5139,15 @@ async def list_ui_audit_events(actor: str = None, action: str = None,
         rows = await conn.fetch(f"SELECT * FROM ui_audit_events {where} ORDER BY ts DESC LIMIT ${idx}", *params, limit)
         return {"events": [dict(r) for r in rows]}
 
-@app.post("/api/v1/security/audit-log", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_ui_audit_event(req: Request, db: asyncpg.Pool = Depends(get_db)):
+@app.post("/api/v1/security/audit-log")
+async def create_ui_audit_event(req: Request, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                                db: asyncpg.Pool = Depends(get_db)):
     data = await req.json()
     async with db.acquire() as conn:
         row = await conn.fetchrow("""
             INSERT INTO ui_audit_events (actor_user_id, action, object_type, object_id, details)
             VALUES ($1, $2, $3, $4, $5::jsonb) RETURNING *
-        """, data.get("actor"), data.get("action"), data.get("objectType"),
+        """, user.id, data.get("action"), data.get("objectType"),  # the actor: the signed-in user, never the body
             data.get("objectId"), json.dumps(data.get("details", {})))
         return dict(row)
 
@@ -5183,8 +5186,9 @@ async def list_retention_policies(db: asyncpg.Pool = Depends(get_db)):
         except Exception:
             return {"policies": [], "note": "retention_policies table not yet created"}
 
-@app.post("/api/v1/security/retention/policies", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_retention_policy(req: Request, db: asyncpg.Pool = Depends(get_db)):
+@app.post("/api/v1/security/retention/policies")
+async def create_retention_policy(req: Request, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                                  db: asyncpg.Pool = Depends(get_db)):
     data = await req.json()
     async with db.acquire() as conn:
         try:
@@ -5192,7 +5196,7 @@ async def create_retention_policy(req: Request, db: asyncpg.Pool = Depends(get_d
                 INSERT INTO retention_policies (name, table_name, retention_days, enabled, created_by)
                 VALUES ($1, $2, $3, $4, $5) RETURNING *
             """, data.get("name"), data.get("tableName"), data.get("retentionDays", 90),
-                data.get("enabled", True), data.get("createdBy"))
+                data.get("enabled", True), creator(user))
             return dict(row)
         except Exception as e:
             return {"error": str(e), "note": "retention_policies table may not exist yet"}
@@ -5206,8 +5210,9 @@ async def list_legal_holds(db: asyncpg.Pool = Depends(get_db)):
         except Exception:
             return {"holds": [], "note": "legal_holds table not yet created"}
 
-@app.post("/api/v1/security/retention/holds", dependencies=[Depends(require_user_permission("settings:write"))])
-async def create_legal_hold(req: Request, db: asyncpg.Pool = Depends(get_db)):
+@app.post("/api/v1/security/retention/holds")
+async def create_legal_hold(req: Request, user: CurrentUser = Depends(require_user_permission("settings:write")),
+                            db: asyncpg.Pool = Depends(get_db)):
     data = await req.json()
     async with db.acquire() as conn:
         try:
@@ -5216,7 +5221,7 @@ async def create_legal_hold(req: Request, db: asyncpg.Pool = Depends(get_db)):
                 VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7) RETURNING *
             """, data.get("name"), data.get("reason"),
                 json.dumps(data.get("tableNames", [])), json.dumps(data.get("nodeIds", [])),
-                data.get("dateFrom"), data.get("dateTo"), data.get("createdBy"))
+                data.get("dateFrom"), data.get("dateTo"), creator(user))
             return dict(row)
         except Exception as e:
             return {"error": str(e), "note": "legal_holds table may not exist yet"}

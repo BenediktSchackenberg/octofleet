@@ -373,13 +373,19 @@ def pick_words(q: Optional[str]) -> list[str]:
 
 
 @router.get("/pick", dependencies=[Depends(require_user_permission("nodes:read"))])
-async def pick_nodes(q: Optional[str] = None, id: Optional[str] = None, limit: int = 20,
-                     db: asyncpg.Pool = Depends(get_db)):
-    """Nodes for a picker (the New job dialog): at most `limit` (1-50) whose hostname or node ID contains
-    every word of `q`, by hostname; `id` (UUID, node ID or hostname) returns that node only. `total` is
-    the number of all nodes (for "all nodes" warnings), `matched` how many match `q`. One query each, by
-    index or a scan of the nodes table only - never the whole node list with its summaries."""
+async def pick_nodes(q: Optional[str] = None, id: Optional[str] = None, limit: int = 20, offset: int = 0,
+                     exclude_group: Optional[str] = None, db: asyncpg.Pool = Depends(get_db)):
+    """Nodes for a picker (the New job dialog, a group's Add devices): at most `limit` (1-50) whose hostname or
+    node ID contains every word of `q`, by hostname, from `offset` on (paging); `exclude_group` (a group's UUID)
+    leaves out that group's own members. `id` (UUID, node ID or hostname) returns that node only. `total` is the
+    number of all nodes (for "all nodes" warnings), `matched` how many match `q` (and `exclude_group`). One
+    query each, by index or a scan of the nodes table only - never the whole node list with its summaries."""
     limit = max(1, min(limit, PICK_MAX))
+    offset = max(0, offset)
+    try:
+        excluded = UUID(exclude_group) if exclude_group else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="exclude_group: a group UUID") from None
     async with db.acquire() as conn:
         total = await conn.fetchval("SELECT COUNT(*) FROM nodes")
         if id:
@@ -388,20 +394,28 @@ async def pick_nodes(q: Optional[str] = None, id: Optional[str] = None, limit: i
             except ValueError:
                 uid = None
             rows = await conn.fetch("""
-                SELECT n.id, n.node_id, n.hostname, n.os_name FROM nodes n
+                SELECT n.id, n.node_id, n.hostname, n.os_name, n.last_seen FROM nodes n
                 WHERE ($1::uuid IS NOT NULL AND n.id = $1) OR n.node_id = $2 OR lower(n.hostname) = lower($2)
                 ORDER BY (n.id = $1) DESC NULLS LAST LIMIT 1""", uid, id)
             return {"nodes": [dict(r) for r in rows], "total": total, "matched": len(rows)}
         words = pick_words(q)
-        where = " AND ".join(f"(lower(n.hostname) LIKE ${i + 1} OR lower(n.node_id) LIKE ${i + 1})"
-                             for i in range(len(words))) or "TRUE"
-        params = [f"%{w}%" for w in words]
+        conditions = [f"(lower(n.hostname) LIKE ${i + 1} OR lower(n.node_id) LIKE ${i + 1})" for i in range(len(words))]
+        params: list = [f"%{w}%" for w in words]
+        if excluded is not None:
+            params.append(excluded)
+            conditions.append(f"NOT EXISTS (SELECT 1 FROM device_groups dg WHERE dg.group_id = ${len(params)} "
+                              "AND dg.node_id = n.id)")
+        where = " AND ".join(conditions) or "TRUE"
         rows = await conn.fetch(f"""
-            SELECT n.id, n.node_id, n.hostname, n.os_name, COUNT(*) OVER () AS matched FROM nodes n
+            SELECT n.id, n.node_id, n.hostname, n.os_name, n.last_seen, COUNT(*) OVER () AS matched FROM nodes n
             WHERE {where}
-            ORDER BY lower(n.hostname), n.node_id LIMIT ${len(params) + 1}""", *params, limit)
-        matched = rows[0]["matched"] if rows else 0
-        return {"nodes": [{k: r[k] for k in ("id", "node_id", "hostname", "os_name")} for r in rows],
+            ORDER BY lower(n.hostname), n.node_id LIMIT ${len(params) + 1} OFFSET ${len(params) + 2}""",
+            *params, limit, offset)
+        if rows:
+            matched = rows[0]["matched"]
+        else:  # a page past the end: still say how many match
+            matched = await conn.fetchval(f"SELECT COUNT(*) FROM nodes n WHERE {where}", *params) if offset else 0
+        return {"nodes": [{k: r[k] for k in ("id", "node_id", "hostname", "os_name", "last_seen")} for r in rows],
                 "total": total, "matched": matched}
 
 
