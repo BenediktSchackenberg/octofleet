@@ -1,0 +1,166 @@
+"use client";
+
+import { useState } from "react";
+import { Pencil, Trash2 } from "lucide-react";
+import { apiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n-context";
+import { StateText } from "@/components/ui/facts";
+import { FormField } from "@/components/ui/form-field";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EXAMPLES } from "./examples";
+import { LoadedList, type Loaded } from "./loaded";
+
+/** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
+export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
+
+export type Account = { id: string; name: string; kind: string; username: string; scope: string | null };
+
+const KIND_LABEL: Record<string, string> = { ad: "AD / LDAPS", ssh: "SSH", winrm: "WinRM" }; // i18n-ignore: protocol names
+
+/**
+ * The accounts of one discovery method, inside that method's section: the AD read accounts in Active Directory,
+ * the SSH installation accounts (and WinRM accounts stored before Windows push was switched off) in Client push.
+ * A row's Test tries the account against the host in "Test against" (an AD account without a host: the DC of a
+ * source that uses it), Edit opens it in the form below (the password field empty keeps the stored password).
+ * `accounts` holds this method's accounts only; a new account gets `kind`.
+ */
+export function AccountsBlock({ kind: newKind, accounts, canEdit, onChanged }: {
+  kind: "ad" | "ssh"; accounts: Loaded<Account[]>; canEdit: boolean; onChanged: () => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const d = (key: string, vars?: Record<string, string | number>) => t(`discovery.${key}`, vars);
+  const [editing, setEditing] = useState<Account | null>(null);
+  const [kind, setKind] = useState<string>(newKind);
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [scope, setScope] = useState("");
+  const [testTarget, setTestTarget] = useState("");
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const reset = () => {
+    setEditing(null); setKind(newKind); setName(""); setUsername(""); setPassword(""); setScope(""); setSaveError(null);
+  };
+  const edit = (account: Account) => {
+    setEditing(account); setKind(account.kind); setName(account.name); setUsername(account.username);
+    setPassword(""); setScope(account.scope ?? ""); setSaveError(null);
+  };
+  const save = async () => {
+    const result = editing
+      ? await apiClient.request(`/discovery/credentials/${editing.id}`, {
+        method: "PATCH", showErrorToast: false, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, username, scope: scope || null, ...(password ? { password } : {}) }),
+      })
+      : await apiClient.richPost("/discovery/credentials", { name, kind, username, password, scope: scope || null },
+        { showErrorToast: false });
+    if (!result.ok) { setSaveError(result.error); return; }
+    reset();
+    await onChanged();
+  };
+  const test = async (account: Account) => {
+    setTesting(account.id);
+    setTestResult(null);
+    const result = await apiClient.richPost<{ ok: boolean; error?: string }>(
+      `/discovery/credentials/${account.id}/test`, { target: testTarget.trim() || null }, { showErrorToast: false });
+    setTesting(null);
+    if (!result.ok || !result.data) setTestResult({ ok: false, text: `${account.name}: ${result.error ?? ""}` });
+    else setTestResult(result.data.ok
+      ? { ok: true, text: `${account.name}: ${d("testPassed")}` }
+      : { ok: false, text: `${account.name}: ${d("testFailed")} - ${result.data.error ?? ""}` });
+  };
+  const remove = async (account: Account) => {
+    if (!window.confirm(d("confirmDeleteAccount", { name: account.name }))) return;
+    if (await apiClient.delete(`/discovery/credentials/${account.id}`)) await onChanged();
+  };
+
+  const isAd = kind === "ad";
+  const canSave = name.trim() && username.trim() && (editing || password);
+  return (
+    <div data-testid={`discovery-${newKind}-accounts`}>
+      <h3 className={SUBHEADING}>{newKind === "ad" ? d("adAccounts") : d("sshAccounts")}</h3>
+      <p className="mb-4 text-sm text-muted-foreground">{newKind === "ad" ? d("adAccountsNote") : d("sshAccountsNote")}</p>
+      <LoadedList list={accounts} empty={newKind === "ad" ? d("noAdAccounts") : d("noSshAccounts")}
+        testId={`discovery-${newKind}-accounts`}>{(items) => (
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead>{d("name")}</TableHead>{newKind === "ssh" && <TableHead>{d("type")}</TableHead>}
+            <TableHead>{d("username")}</TableHead>{newKind === "ssh" && <TableHead>{d("scopeColumn")}</TableHead>}
+            <TableHead><span className="sr-only">{t("common.actions")}</span></TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {items.map((account) => (
+              <TableRow key={account.id} data-testid={`discovery-account-${account.id}`}>
+                <TableCell className="font-medium">{account.name}</TableCell>
+                {newKind === "ssh" && <TableCell>{KIND_LABEL[account.kind] ?? account.kind}</TableCell>}
+                <TableCell className="font-mono text-xs">{account.username}</TableCell>
+                {newKind === "ssh" && <TableCell>{account.scope || <span className="text-muted-foreground">-</span>}</TableCell>}
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    {canEdit && account.kind !== "winrm" && <Button size="sm" variant="outline" disabled={testing === account.id}
+                      onClick={() => void test(account)}>{d("test")}</Button>}
+                    {canEdit && <Button size="sm" variant="outline" onClick={() => edit(account)}
+                      aria-label={d("editNamed", { name: account.name })}><Pencil aria-hidden="true" />{d("edit")}</Button>}
+                    {canEdit && <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
+                      onClick={() => void remove(account)} aria-label={d("deleteNamed", { name: account.name })}>
+                      <Trash2 aria-hidden="true" /></Button>}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}</LoadedList>
+      {canEdit && !!accounts.data?.length && (
+        <div className="mt-4 flex flex-wrap items-end gap-4">
+          <FormField label={d("testAgainst")} htmlFor={`discovery-${newKind}-test-target`}
+            help={newKind === "ad" ? d("testAgainstHelp") : d("sshTestAgainstHelp")} className="w-96">
+            <Input id={`discovery-${newKind}-test-target`} value={testTarget}
+              placeholder={newKind === "ad" ? EXAMPLES.dc : EXAMPLES.manualTarget}
+              onChange={(e) => setTestTarget(e.target.value)} />
+          </FormField>
+        </div>
+      )}
+      {testResult && <p role="status" className="mt-2 text-sm" data-testid={`discovery-${newKind}-test-result`}>
+        <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText></p>}
+
+      {canEdit && (
+        <div className="mt-6 space-y-4" data-testid={`discovery-${newKind}-account-form`}>
+          <h4 className="text-sm font-medium">
+            {editing ? d("editAccount", { name: editing.name }) : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</h4>
+          <div className="flex flex-wrap gap-4">
+            <FormField label={d("name")} htmlFor={`discovery-${newKind}-account-name`} required className="w-64">
+              <Input id={`discovery-${newKind}-account-name`} value={name} maxLength={255}
+                placeholder={isAd ? d("ex.adAccountName") : d("ex.sshAccountName")} onChange={(e) => setName(e.target.value)} />
+            </FormField>
+            <FormField label={d("username")} htmlFor={`discovery-${newKind}-account-user`} required className="w-80"
+              help={isAd ? d("usernameHelp") : d("sshUsernameHelp")}>
+              <Input id={`discovery-${newKind}-account-user`} value={username} autoComplete="off"
+                placeholder={isAd ? EXAMPLES.upn : EXAMPLES.sshUser} onChange={(e) => setUsername(e.target.value)} />
+            </FormField>
+            <FormField label={d("password")} htmlFor={`discovery-${newKind}-account-password`} required={!editing} className="w-64"
+              help={editing ? d("passwordKeep") : d("passwordHelp")}>
+              <Input id={`discovery-${newKind}-account-password`} type="password" value={password} autoComplete="new-password"
+                placeholder={editing ? d("passwordKeepShort") : ""} onChange={(e) => setPassword(e.target.value)} />
+            </FormField>
+            {!isAd && (
+              <FormField label={d("scopeColumn")} htmlFor={`discovery-${newKind}-account-scope`} help={d("scopeHelp")} className="w-96">
+                <Input id={`discovery-${newKind}-account-scope`} value={scope} placeholder={EXAMPLES.scope}
+                  onChange={(e) => setScope(e.target.value)} />
+              </FormField>
+            )}
+          </div>
+          {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
+          <div className="flex gap-2">
+            <Button disabled={!canSave} onClick={() => void save()}>
+              {editing ? d("saveAccount") : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>
+            {editing && <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

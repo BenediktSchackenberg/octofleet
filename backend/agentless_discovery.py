@@ -14,6 +14,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+import discovery_errors
 from auth import CurrentUser, require_permission, require_user_permission
 from dependencies import get_db, log_audit, verify_api_key
 
@@ -91,6 +92,19 @@ async def ensure_schema(pool):
         await conn.execute("CREATE INDEX IF NOT EXISTS nodes_ad_object_guid_idx ON nodes (ad_object_guid) WHERE ad_object_guid IS NOT NULL")
 
 
+# An AD read account binds with a simple bind inside LDAPS, by its UPN (svc-octofleet@example.com). NTLM
+# (EXAMPLE\user) is not supported: Microsoft is deprecating it, it is weaker than a bind inside TLS, and its NT hash
+# needs MD4, which OpenSSL 3 no longer offers.
+UPN_NAME = re.compile(r"^[^\\/@\s]+@[^\\/@\s]+\.[^\\/@\s]+$")
+UPN_REQUIRED = "Use user@domain (svc-octofleet@example.com) for an AD account; NTLM (EXAMPLE\\user) is not supported"
+
+
+def check_ad_username(username: str) -> None:
+    """ValueError unless the name is a UPN (user@domain)."""
+    if not UPN_NAME.fullmatch(username):
+        raise ValueError(UPN_REQUIRED)
+
+
 class CredentialCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     kind: str = Field(pattern="^(ad|ssh|winrm)$")
@@ -110,6 +124,15 @@ async def list_credentials(db: asyncpg.Pool = Depends(get_db),
 @router.post("/discovery/credentials", status_code=201)
 async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(get_db),
                             user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    if body.kind == "winrm":
+        # Windows client push would need NTLM (not supported) until it uses Kerberos
+        raise HTTPException(400, "WinRM accounts cannot be added: Windows client push is not available "
+                                 "because it would need NTLM, which Octofleet does not support")
+    if body.kind == "ad":
+        try:
+            check_ad_username(body.username)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
     secret = cipher().encrypt(body.password.encode("utf-8"))
     async with db.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("""
@@ -119,6 +142,45 @@ async def create_credential(body: CredentialCreate, db: asyncpg.Pool = Depends(g
         await log_audit(conn, user.id, "discovery_credential.create", "discovery_credential", str(row["id"]),
                         {"kind": body.kind, "name": body.name})
     return {"id": str(row["id"]), "name": body.name, "kind": body.kind}
+
+
+class CredentialUpdate(BaseModel):
+    """Changes to an account; the kind stays. An empty or missing password keeps the stored one."""
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    username: str | None = Field(default=None, min_length=1, max_length=255)
+    password: str | None = None
+    scope: str | None = Field(default=None, max_length=255)
+
+
+@router.patch("/discovery/credentials/{credential_id}")
+async def update_credential(credential_id: UUID, body: CredentialUpdate, db: asyncpg.Pool = Depends(get_db),
+                            user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    fields = body.model_fields_set
+    new_password = body.password if body.password else None
+    async with db.acquire() as conn, conn.transaction():
+        current = await conn.fetchrow("SELECT kind, name, username, scope FROM discovery_credentials WHERE id = $1 FOR UPDATE",
+                                      credential_id)
+        if current is None:
+            raise HTTPException(404, "Credential not found")
+        username = body.username if "username" in fields and body.username else current["username"]
+        if current["kind"] == "ad":
+            try:
+                check_ad_username(username)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from None
+        secret = cipher().encrypt(new_password.encode("utf-8")) if new_password else None
+        name = body.name if "name" in fields and body.name else current["name"]
+        scope = (body.scope or None) if "scope" in fields else current["scope"]
+        await conn.execute("""
+            UPDATE discovery_credentials SET name = $2, username = $3, scope = $4, secret = COALESCE($5, secret)
+             WHERE id = $1
+        """, credential_id, name, username, scope, secret)
+        changes = {key: value for key, value in (("name", name), ("username", username), ("scope", scope))
+                   if value != current[key]}
+        # the password itself is never logged, only that it changed
+        await log_audit(conn, user.id, "discovery_credential.update", "discovery_credential", str(credential_id),
+                        {**changes, "passwordChanged": secret is not None})
+    return {"id": str(credential_id), "name": name, "kind": current["kind"], "username": username, "scope": scope}
 
 
 @router.delete("/discovery/credentials/{credential_id}")
@@ -197,11 +259,16 @@ async def preview_source(body: SourceCreate, db: asyncpg.Pool = Depends(get_db),
             raise HTTPException(400, "AD credential not found")
     try:
         password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
-        source = {"host": body.host, "port": body.port, "base_dns": body.baseDns,
-                  "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
+    except InvalidToken:
+        raise HTTPException(503, "Discovery credential cannot be decrypted with the configured key") from None
+    source = {"host": body.host, "port": body.port, "base_dns": body.baseDns,
+              "search_scope": body.searchScope, "ldap_filter": body.ldapFilter, "usn_cursor": None}
+    try:
         records, _ = await asyncio.to_thread(ldap_records, source, credential["username"], password, True)
     except Exception as exc:
-        raise HTTPException(502, f"AD preview failed ({type(exc).__name__})") from None
+        # what failed in words (DNS, port, certificate and its issuer, bind) - never the raw exception text
+        message = await asyncio.to_thread(discovery_errors.ldap_error_message, exc, body.host, body.port)
+        raise HTTPException(502, f"AD preview failed: {message}") from None
     async with db.acquire() as conn:
         await log_audit(conn, user.id, "discovery_source.preview", "discovery_source",
                         details={"host": body.host, "count": len(records)})
@@ -262,6 +329,16 @@ def filetime(value) -> datetime | None:
         return None
 
 
+def paged_entries(connection, base_dn: str, search_filter: str, scope, attributes: list[str]):
+    """The entries under one base DN, page by page; a base DN that does not exist is named in the error."""
+    from ldap3.core import exceptions as ldap_errors
+    try:
+        yield from connection.extend.standard.paged_search(base_dn, search_filter, scope, attributes=attributes,
+                                                           paged_size=500, generator=True)
+    except ldap_errors.LDAPNoSuchObjectResult:
+        raise discovery_errors.DiscoveryConnectionError(f"base DN not found: {base_dn}") from None
+
+
 def ldap_records(source: dict, username: str, password: str, full: bool) -> tuple[list[dict], int]:
     """Blocking LDAPS scan run in a thread. Object GUID is the stable deduplication key."""
     from uuid import UUID as ParsedUUID
@@ -270,9 +347,9 @@ def ldap_records(source: dict, username: str, password: str, full: bool) -> tupl
 
     server = ldap3.Server(source["host"], port=source["port"], use_ssl=True,
                           tls=ldap3.Tls(validate=ssl.CERT_REQUIRED), connect_timeout=10)
-    authentication = ldap3.NTLM if "\\" in username else ldap3.SIMPLE
+    check_ad_username(username)
     connection = ldap3.Connection(server, user=username, password=password,
-                                  authentication=authentication, auto_bind=True,
+                                  authentication=ldap3.SIMPLE, auto_bind=True,
                                   receive_timeout=30, raise_exceptions=True)
     base_filter = "(objectCategory=computer)"
     if source["ldap_filter"]:
@@ -286,8 +363,7 @@ def ldap_records(source: dict, username: str, password: str, full: bool) -> tupl
     high_usn = int(source["usn_cursor"] or 0)
     try:
         for base_dn in source["base_dns"]:
-            for entry in connection.extend.standard.paged_search(base_dn, base_filter, scope,
-                    attributes=attributes, paged_size=500, generator=True):
+            for entry in paged_entries(connection, base_dn, base_filter, scope, attributes):
                 if entry.get("type") != "searchResEntry":
                     continue
                 raw_guid = (entry.get("raw_attributes") or {}).get("objectGUID", [None])[0]
@@ -336,11 +412,12 @@ async def scan_source(pool, source_id: UUID):
                                          source["credential_id"])
     try:
         if credential is None:
-            raise ValueError("AD credential is missing")
+            raise discovery_errors.DiscoveryConnectionError("AD credential is missing")
         try:
             password = cipher().decrypt(bytes(credential["secret"])).decode("utf-8")
         except InvalidToken:
-            raise ValueError("Discovery credential cannot be decrypted with the configured key") from None
+            raise discovery_errors.DiscoveryConnectionError(
+                "Discovery credential cannot be decrypted with the configured key") from None
         full = source["last_full_at"] is None or source["last_full_at"] < datetime.now(timezone.utc) - timedelta(days=1)
         scan_started = datetime.now(timezone.utc)
         records, high_usn = await asyncio.to_thread(ldap_records, source, credential["username"], password, full)
@@ -377,12 +454,14 @@ async def scan_source(pool, source_id: UUID):
                  WHERE id = $1
             """, source_id, full, high_usn)
     except Exception as exc:
-        # Never return or store LDAP exception text: it can contain a bind identity or secret.
+        # Never return or store LDAP exception text: it can contain a bind identity or secret. What failed is
+        # stored in words (DNS, port, certificate and its issuer, bind).
+        message = await asyncio.to_thread(discovery_errors.ldap_error_message, exc, source["host"], source["port"])
         async with pool.acquire() as conn:
             await conn.execute("""
                 UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),
                     last_error = $2 WHERE id = $1
-            """, source_id, type(exc).__name__)
+            """, source_id, message[:500])
 
 
 async def worker(pool):

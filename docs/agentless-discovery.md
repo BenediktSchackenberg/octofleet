@@ -1,8 +1,186 @@
 # Agentless discovery and client push
 
-Open **Fleet → Without agent** for machines found through Active Directory, passive neighbor
-reports or an explicit subnet probe. Open **Settings → Discovery** to configure sources and
-installation accounts. All three discovery sources and client push start disabled.
+Open **Fleet → Without agent** for machines found without an agent, and **Settings → Discovery**
+to set the methods up. Every method and client push start disabled. The page and this guide go
+from the methods that need nothing to the ones that need setup:
+
+| Method | Needs | Finds |
+|--------|-------|-------|
+| [1. Passive neighbor discovery](#1-passive-neighbor-discovery) | Nothing: a switch per group | Machines in the neighbor (ARP) tables of agents |
+| [2. Active subnet probe](#2-active-subnet-probe) | Nothing: a switch and a subnet | Addresses that answer on SSH or WinRM HTTPS |
+| [3. Active Directory](#3-active-directory) | The discovery key, a read account, LDAPS on the domain controllers | Computer objects in AD |
+| [4. Client push](#4-client-push) | The discovery key, an SSH account on the targets | - (installs the Linux agent on what was found) |
+
+## 1. Passive neighbor discovery
+
+In **Settings → Discovery → Passive neighbor discovery**, select groups to opt their agents in.
+Agents ask the server for the policy before reading `Get-NetNeighbor` (Windows) or `ip neigh` (Linux). Only private
+IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the group policy is
+off. The list combines these observations with AD entries and excludes known nodes by hostname,
+IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
+
+## 2. Active subnet probe
+
+Active probing is a separate switch. An administrator must enable it and submit an RFC 1918
+IPv4 CIDR of at most 256 addresses. The server checks SSH (22) and WinRM HTTPS (5986), starts
+at most ten targets per second and records responding addresses as candidates. An open port
+does not identify the operating system or authorize installation.
+
+## 3. Active Directory
+
+> **Experimental.** AD discovery and client push have not been tested against a real domain yet.
+> AD discovery currently needs:
+>
+> - LDAPS (port 636) on the domain controllers, with a certificate that chains to a **public CA**
+>   in the backend container's CA list. Certificates from an internal CA (AD CS) are not trusted
+>   yet - in most domains that means AD discovery does not work yet.
+> - A read account named by its UPN (`svc-octofleet@example.com`). NTLM is not supported.
+>
+> A design for AD discovery that needs neither is coming: an agent on a domain-joined Windows
+> machine reads the directory with its computer account, Kerberos-signed and sealed through
+> ADSI / System.DirectoryServices - no stored password, no LDAPS certificate, no NTLM, and deltas
+> bound to one DC (like ConfigMgr's AD discovery on its site server).
+
+Setting it up takes four steps.
+
+### Step 1: the discovery key
+
+Account passwords are stored encrypted with a Fernet key from `OCTOFLEET_DISCOVERY_KEY`. Without
+it, accounts cannot be saved (the API answers 503). Generate one on the server:
+
+```bash
+docker compose exec backend python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Put it into `.env` as `OCTOFLEET_DISCOVERY_KEY=<key>` and restart the backend
+(`docker compose up -d backend`). Back the key up with the database backup, but store it
+separately: the database alone does not reveal the passwords, the two together do. Keep it stable:
+with a new key the stored passwords cannot be read, and every account must get its password again
+(**Edit**, enter the password).
+
+### Step 2: the AD read account
+
+Create a dedicated, ordinary domain user, e.g. `svc-octofleet` in its own OU for service accounts:
+
+- **No admin rights and no extra group.** Any authenticated user can read the attributes
+  Octofleet needs: `objectGUID`, `dNSHostName`, `cn`, `operatingSystem`,
+  `operatingSystemVersion`, `distinguishedName`, `lastLogonTimestamp`, `pwdLastSet` and
+  `uSNChanged` of computer objects. Nothing else is read and nothing is written.
+- **No interactive logon**: add it to *Deny log on locally* and *Deny log on through Remote
+  Desktop Services* by group policy.
+- A long random password (30+ characters) that does not expire, or a rotation you follow with
+  **Edit** in Octofleet.
+- A gMSA does not work: the Octofleet server is not a domain member and cannot retrieve its
+  password.
+
+In **Settings → Discovery → Active Directory → Read accounts**, add it with its **UPN**
+(`svc-octofleet@example.com`, the account's `userPrincipalName`). It binds with a simple bind
+inside LDAPS. `EXAMPLE\svc-octofleet` (down-level logon name) and a bare `svc-octofleet` are
+refused: they would need NTLM, which Octofleet does not support - Microsoft is deprecating it, it
+is weaker than a bind inside TLS, and its password hash needs MD4, which current OpenSSL no
+longer offers.
+
+An account's name, user name and scope can be changed with **Edit**
+(`PATCH /api/v1/discovery/credentials/{id}`); an empty password field keeps the stored password,
+a new one replaces it. The type cannot change. The API never returns a password. Creating,
+editing and deleting accounts, source changes, token use and push actions are audited (an edit
+records which fields changed and whether the password did, never the password).
+
+### Step 3: LDAPS on the domain controllers
+
+Octofleet connects to port 636 and checks the DC's certificate: it must chain to a CA the backend
+container trusts (today: the public CAs of the image) and name the host you enter (subject
+alternative name). Check what a DC presents from the Octofleet server:
+
+```bash
+openssl s_client -connect dc01.example.com:636 -servername dc01.example.com -showcerts </dev/null
+```
+
+- *Connection reset / no peer certificate*: the DC has no certificate for LDAPS. With AD CS, DCs
+  enroll automatically from the *Domain Controller Authentication* or *Kerberos Authentication*
+  template once autoenrollment is on; the DC uses it for LDAPS without a restart.
+- *verify error: unable to get local issuer certificate*: the certificate is from an internal CA.
+  Octofleet does not trust internal CAs yet (see the note at the top).
+
+### Step 4: the AD source
+
+In **Settings → Discovery → Active Directory → Sources**:
+
+| Field | Example | Notes |
+|-------|---------|-------|
+| Domain controller | `dc01.example.com` | As in its certificate; one DC per source |
+| AD read account | the account from step 2 | |
+| Base DNs | `OU=Workstations,DC=example,DC=com` | One per line; the domain (`DC=example,DC=com`) for everything |
+| Additional LDAP filter | `(operatingSystem=Windows*)` | Optional; always combined with `objectCategory=computer` |
+| Search scope | Subtree | *One level* skips child OUs |
+| Scan interval | 60 minutes | 15 to 10080 |
+| Stale after | 90 days | Computers whose `lastLogonTimestamp` or `pwdLastSet` is older are hidden by default |
+
+More filter examples: `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` (enabled computers
+only), `(operatingSystem=*Server*)`, `(!(cn=LAB-*))`.
+
+Click **Preview** first: it connects, binds, searches and shows how many computers the source
+would find, with the first names - nothing is stored. When the number is right, save the source
+and switch on **Scan on schedule** (or use **Scan now**, which works with the schedule off).
+
+### How a scan works
+
+Searches are paged (500 per page). Computers are identified by `objectGUID`. The first scan and
+one scan a day read everything and remove AD entries that are no longer in the source; the scans
+in between ask only for objects whose `uSNChanged` is above the last one seen. `uSNChanged` is
+counted per DC, so a source stays bound to its one DC: to read from another DC, add a new source
+(its first scan is a full scan) and delete the old one. The list shows OS, OU, `lastLogonTimestamp` and `pwdLastSet`; **Stale** shows the hidden
+ones for review.
+
+### Troubleshooting
+
+A failed Preview, account **Test** or scan says what failed (the scan's message is shown under
+*Last scan*):
+
+| Message | Cause and fix |
+|---------|---------------|
+| `<host> cannot be resolved (DNS)` | The backend container cannot resolve the name: use the FQDN, check the server's DNS. |
+| `LDAPS port 636 not reachable on <host>` | Firewall between server and DC, or LDAPS not listening. |
+| `<host>:636 closed the TLS handshake - the server has no certificate for LDAPS` | The DC has no LDAPS certificate (step 3). |
+| `certificate not trusted (issuer: ...)` | The certificate is from an internal CA (not supported yet) or the chain is incomplete. |
+| `host name does not match the certificate (...)` | Enter the name the certificate carries (shown in the message), not an IP address or alias. |
+| `certificate expired on ...` | Renew the DC's certificate. |
+| `bind failed: invalid credentials` | Wrong UPN or password; **Edit** the account. |
+| `bind failed: the account is locked out / disabled / password has expired` | Fix the account in AD. |
+| `base DN not found: <DN>` | Typo in a base DN, or it is in another domain. |
+| `invalid LDAP filter` | Check brackets and operators of the additional filter. |
+| `Use user@domain ...; NTLM (EXAMPLE\user) is not supported` | Enter the account's UPN. |
+| `Discovery credential cannot be decrypted with the configured key` | `OCTOFLEET_DISCOVERY_KEY` changed; enter the password again with **Edit**. |
+
+The account **Test** connects to the host in *Test against (host)*; for an AD account that a
+source uses, the field may stay empty and the source's DC is tested.
+
+## 4. Client push
+
+> **Experimental.** Client push has not been tested on real targets yet.
+
+Client push needs the discovery key ([step 1 of Active Directory](#step-1-the-discovery-key)). Client push has its own switch and requires the `nodes:push` permission. Add a separate
+SSH account in **Settings → Discovery → Client push → Installation accounts (SSH)**, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
+discovered host and never returns the password. One remote install runs at a time per backend
+process; failed jobs retry hourly for up to seven days. The job list shows its step and error.
+You can also enter a hostname or IPv4 address beside the installation account to queue a
+manual target; the same account scope and known-agent checks apply.
+An administrator can request **Retry now** for a failed or delayed job; this revokes its
+previous enrollment token and starts a fresh seven-day window.
+
+For Linux, the server first shows the SSH host key fingerprint. Compare it with the target
+through a trusted channel and type it to approve. The worker pins that key, transfers the
+Linux installer, agent and systemd unit over SFTP, verifies their SHA-256 hashes on the target,
+and runs the installer as root or through passwordless `sudo -n`. The target needs `curl`, `jq`,
+`bc` and a reachable Octofleet API; the installer can install those packages where supported.
+
+Windows client push is not available. It used WinRM with NTLM, and Octofleet does not support NTLM:
+Microsoft is deprecating it, and it is weaker than Kerberos. New WinRM accounts and Windows push jobs
+are refused, and queued Windows jobs fail with that reason. Install Windows agents with an enrollment
+token (the MSI's `ENROLL_TOKEN`, see above); Kerberos over WinRM HTTPS is planned.
+
+Deployment prerequisites differ between environments. Test the AD source and SSH account
+on a small lab group before enabling broad discovery or client push.
 
 ## Enrollment tokens
 
@@ -20,61 +198,14 @@ secure, hidden MSI property; it and its deferred custom action data are omitted 
 Windows client push requires a newly built MSI (v0.11.1 or later). Existing v0.11.0 packages do
 not understand this property.
 
-## Credentials and Active Directory
+## Data protection (GDPR)
 
-Generate a dedicated Fernet key and set `OCTOFLEET_DISCOVERY_KEY` in `.env`, then restart the
-backend. Keep the key stable and backed up; after rotation, re-enter the stored accounts. The
-API returns account names, kinds and scopes but never returns passwords. Account creation,
-deletion, source changes, token use and push actions are audited.
-
-Add an AD read account and a source with a domain controller hostname, one base DN per line,
-search scope, optional LDAP filter, stale threshold and schedule. Preview the source before
-enabling it; the server validates the filter and reports the number of matching computers.
-The server requires LDAPS
-with a valid certificate; it combines the optional filter with `objectCategory=computer`.
-It uses paged searches, deduplicates by `objectGUID`, runs a full search daily and otherwise
-uses `uSNChanged` for deltas. The list shows `lastLogonTimestamp`, `pwdLastSet`, OS and OU.
-AD computers with either timestamp missing or beyond the stale threshold are hidden by
-default; the **Stale** option shows them for review.
-Manual **Scan now** works even if the schedule is disabled. A full scan removes AD entries no
-longer present in the selected source.
-
-## Passive and active discovery
-
-Select groups in **Passive neighbor discovery** to opt their agents in. Agents ask the server
-for the policy before reading `Get-NetNeighbor` (Windows) or `ip neigh` (Linux). Only private
-IPv4 neighbors with a valid MAC are stored. No neighbor table is read when the group policy is
-off. The list combines these observations with AD entries and excludes known nodes by hostname,
-IP or MAC. You can filter by source, OS and OU, and ignore individual entries.
-
-Active probing is a separate switch. An administrator must enable it and submit an RFC 1918
-IPv4 CIDR of at most 256 addresses. The server checks SSH (22) and WinRM HTTPS (5986), starts
-at most ten targets per second and records responding addresses as candidates. An open port
-does not identify the operating system or authorize installation.
-
-## Client push
-
-Client push has its own switch and requires the `nodes:push` permission. Assign a separate
-SSH or WinRM account, optionally restricted to a DNS suffix, CIDR or AD OU (`ou:OU=Servers,DC=example,DC=com`). The job runs only for a
-discovered host and never returns the password. One remote install runs at a time per backend
-process; failed jobs retry hourly for up to seven days. The job list shows its step and error.
-You can also enter a hostname or IPv4 address beside the installation account to queue a
-manual target; the same account scope and known-agent checks apply.
-An administrator can request **Retry now** for a failed or delayed job; this revokes its
-previous enrollment token and starts a fresh seven-day window.
-
-For Linux, the server first shows the SSH host key fingerprint. Compare it with the target
-through a trusted channel and type it to approve. The worker pins that key, transfers the
-Linux installer, agent and systemd unit over SFTP, verifies their SHA-256 hashes on the target,
-and runs the installer as root or through passwordless `sudo -n`. The target needs `curl`, `jq`,
-`bc` and a reachable Octofleet API; the installer can install those packages where supported.
-
-For Windows, configure a valid WinRM HTTPS listener on port 5986 with a certificate matching
-the discovered hostname and an installation account with local admin rights. The server uses
-NTLM over verified TLS, downloads the locally hosted MSI on the target, verifies SHA-256, and
-accepts MSI codes 0, 3010 and 1641. Publish an enrollment-capable MSI before enabling this
-path. Each attempt receives a separate 30-minute, one-use enrollment token. Successful remote
-execution moves to **waiting for agent** until inventory confirms the device.
-
-Deployment prerequisites differ between environments. Test the AD source, SSH account and
-WinRM certificate on a small lab group before enabling broad discovery or client push.
+Discovery stores machine data, not personal data: host name, FQDN, OS, OU, AD object GUID,
+`lastLogonTimestamp` / `pwdLastSet` (when the computer account logged on or changed its password,
+not a user), and for neighbors and probes IP and MAC addresses. No user names, no logon history,
+no group memberships. Account passwords are encrypted and never returned or logged; error
+messages never contain the account name or the raw LDAP answer. A full AD scan removes computers
+that left the source; ignored entries stay until deleted. Neighbor and probe entries are kept
+until removed - if a machine can be assigned to one person (a personal laptop), its MAC and IP
+address are personal data, so enable passive discovery only for groups that need it and document
+it in your record of processing activities.

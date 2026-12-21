@@ -30,6 +30,8 @@ services:
       ADMIN_PASSWORD: ci-test-admin-password-2026
       API_KEY: ci-test-api-key
       INVENTORY_API_KEY: ci-test-api-key
+      # discovery accounts are encrypted with it (a Fernet key: base64 of "ci-test-discovery-key-not-secret")
+      OCTOFLEET_DISCOVERY_KEY: Y2ktdGVzdC1kaXNjb3Zlcnkta2V5LW5vdC1zZWNyZXQ=  # gitleaks:allow (test-only)
       NODE_REMOVAL_PROCESS_INTERVAL: "2"
       # job runs without a result: checked every 2 s, failed 2 s after their limit (default 60 s / 10 min)
       JOB_UPKEEP_INTERVAL: "2"
