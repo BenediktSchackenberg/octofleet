@@ -7985,6 +7985,7 @@
     },
     "waitingTitle": "Waiting for you: {step} on {node}",
     "waitingText": "The agent checked again at {time}: this is what it found and what it would run. Nothing happens until you confirm.",
+    "waitingTextStaged": "Octofleet checked again at {time}, from every node's last inventory: this is what it found and what it would let through. Nothing happens until you confirm.",
     "confirmStep": "Confirm: {step} on {node}",
     "confirmNeedsPermission": "Confirming needs the permission to run cluster runs.",
     "commandsCopied": "The commands are in the clipboard",

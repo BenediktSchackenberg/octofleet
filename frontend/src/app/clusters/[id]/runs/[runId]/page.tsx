@@ -224,7 +224,7 @@ function WaitingPanel({ t, lang, waiting, canConfirm, busy, onConfirm }: {
   return (
     <Section title={t("clusterRuns.waitingTitle", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })} icon={Hand} testId="cluster-run-waiting">
       <div className="space-y-3 text-sm">
-        <p className="text-amber-700 dark:text-amber-400" role="status">{t("clusterRuns.waitingText", { time: formatDateTime(waiting.at) })}</p>
+        <p className="text-amber-700 dark:text-amber-400" role="status">{t(waiting.step === "stage_install" ? "clusterRuns.waitingTextStaged" : "clusterRuns.waitingText", { time: formatDateTime(waiting.at) })}</p>
         {p?.action && <p className="font-medium">{fieldText(lang, p, "action")}</p>}
         {p?.reason && <p className="text-muted-foreground">{fieldText(lang, p, "reason")}</p>}
         {p?.command && <CommandBlock t={t} lines={p.command.split("\n")} testId="cluster-run-waiting-command" />}

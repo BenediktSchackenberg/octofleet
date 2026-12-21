@@ -7985,6 +7985,7 @@
     },
     "waitingTitle": "Esperándole: {step} en {node}",
     "waitingText": "El agente volvió a comprobar a las {time}: esto es lo que encontró y lo que ejecutaría. No pasa nada hasta que confirme.",
+    "waitingTextStaged": "Octofleet volvió a comprobar a las {time}, con el último inventario de cada nodo: esto es lo que encontró y lo que dejaría pasar. No pasa nada hasta que confirme.",
     "confirmStep": "Confirmar: {step} en {node}",
     "confirmNeedsPermission": "Para confirmar se necesita el permiso de ejecuciones de clúster.",
     "commandsCopied": "Los comandos están en el portapapeles",

@@ -7985,6 +7985,7 @@
     },
     "waitingTitle": "Wartet auf Sie: {step} auf {node}",
     "waitingText": "Der Agent hat um {time} noch einmal geprüft: das hat er vorgefunden und das würde er ausführen. Nichts passiert, bevor Sie bestätigen.",
+    "waitingTextStaged": "Octofleet hat um {time} noch einmal geprüft, anhand des letzten Inventars jedes Knotens: das hat es vorgefunden und das würde es durchlassen. Nichts passiert, bevor Sie bestätigen.",
     "confirmStep": "Bestätigen: {step} auf {node}",
     "confirmNeedsPermission": "Zum Bestätigen ist die Berechtigung für Clusterläufe nötig.",
     "commandsCopied": "Die Befehle sind in der Zwischenablage",
