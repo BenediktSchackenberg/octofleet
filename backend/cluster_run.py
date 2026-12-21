@@ -218,8 +218,8 @@ KILL_KEY = "cluster_runs_kill"
 STEPS = ("precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy",
          "update_check", "failback", "rebalance")
 # What the run page, the text and the log call a step (the ids stay: "failback" is Microsoft's term for "move roles back")
-STEP_LABELS = {"precheck": "Check the cluster", "drain": "Drain", "maintenance_on": "Storage maintenance on",
-               "install": "Install updates", "restart": "Restart", "maintenance_off": "Storage maintenance off",
+STEP_LABELS = {"precheck": "Check the cluster", "drain": "Drain", "maintenance_on": "Start storage maintenance",
+               "install": "Install updates", "restart": "Restart", "maintenance_off": "End storage maintenance",
                "resume": "Resume", "wait_healthy": "Wait until healthy", "update_check": "Check the updates",
                "failback": "Move roles back (failback)", "rebalance": "Roles to their first preferred owner",
                "stage_install": "Install first (staged)", "stage_health": "Health check after the install (staged)"}

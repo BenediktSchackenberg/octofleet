@@ -48,6 +48,7 @@ return steps (restart, maintenance off, resume, ...) and the run continues. A fa
 """
 import json
 import logging
+import math
 import os
 import re
 import uuid
@@ -99,7 +100,16 @@ TEXTS = run_text.register({
     "steps.would_stop": "{node}, {step}: {reason}; nothing was done, the node is left as it is",
     "steps.nothing_to_do": "nothing to do",
     "steps.event.waiting": "waiting for a confirmation of {step} on {node} (at most {minutes} min): {action}",
-    "steps.staged.no_check": "staged: no check on the node before (nothing changes on the cluster)",
+    "steps.staged.checked": "staged: the node stays in the cluster - checked again right before: every node's Windows Update policy and the waiting updates of {node}",
+    "steps.staged.refused_now": "the staged install is not safe any more: {reasons}",
+    "check.staged_policy.label": "Windows Update never installs or restarts by itself (every node of the cluster)",
+    "check.staged_policy.reads": "each node's Windows Update policy (NoAutoUpdate, AUOptions) from its last inventory",
+    "check.staged_policy.ok": "never by itself on every node",
+    "check.staged_policy.expected": "never installs or restarts on its own",
+    "check.staged_updates.label": "The waiting installations of {node}",
+    "check.staged_updates.reads": "the node's waiting installations and its Windows Update list",
+    "check.staged_updates.ok": "Windows updates only: {kbs}",
+    "check.staged_updates.expected": "Windows updates only - no driver, firmware or standalone servicing stack update, no update of an unknown kind",
     "steps.event.not_touched": "{node} not touched: {reason}",
     "steps.event.skipped": "{step} skipped: {reason}",
     "steps.event.confirmed": "{step} on {node} confirmed by {by}",
@@ -474,7 +484,17 @@ async def begin(conn, run) -> None:
             await skip_node(conn, run, node, tx("steps.staged.skip_failed"))
             return
         if step == "stage_install":
-            await wait_click(conn, run, node, tx("steps.staged.release", node=node["name"]), {})
+            # R10-2 (lab 2026-12-21): the start's staged guards once more for this node before its click - the run may
+            # have waited hours since the start; the node is the run's current node from here (the page and the cards)
+            refusals, checks = await staged_checks(conn, run, node)
+            if refusals:
+                await stop(conn, run, left_as_it_is(tx("steps.stopped_before", step=step_tx(step), node=node["name"],
+                                                       why=staged_refused_tx(refusals))), detail=await last_manual(conn, run))
+                return
+            await _set(conn, run["id"], current_node_id=uuid.UUID(str(node["nodeId"])))
+            run = await _reload(conn, run["id"])
+            await wait_click(conn, run, node, tx("steps.staged.release", node=node["name"]), {},
+                             step_report=_staged_step(step, tx("steps.staged.release", node=node["name"]), node["name"], checks))
             return
     if step == "restart" and settings.get("installedNothing", {}).get(node["name"]):
         # nothing installed: the restart only when one is pending (the drain's preview read it); not read - stop
@@ -527,7 +547,7 @@ async def dispatch_preview(conn, run) -> None:
     if minutes == limits["restart"] and run["restart_at"] is not None and (cr._json(run["settings"]) or {}).get("bootRetryAt"):
         # C9-8: asked again - the restart's own limit still counts from the restart
         left = (run["restart_at"] + timedelta(minutes=limits["restart"]) - await conn.fetchval("SELECT clock_timestamp()"))
-        minutes = max(1.0, left.total_seconds() / 60)
+        minutes = max(1, math.ceil(left.total_seconds() / 60))  # whole minutes: it is shown and stored as a time limit
     payload = {"runId": str(run["id"]), "mode": "pretend", "node": node["name"], "clusterId": str(run["cluster_id"]),
                "position": run["position"], "count": len(plan), "last": run["position"] == len(plan),
                "maintenanceWaitSeconds": settings.get("maintenanceWaitSeconds", cr.MAINTENANCE_WAIT_SECONDS),
@@ -794,10 +814,11 @@ async def wait_click(conn, run, node: dict, action, manual: dict, step_report: O
         await begin(conn, run)
 
 
-def _staged_step(step: str, action: Tx) -> dict:
-    """The step shown while a staged run waits for its click (no check on the node before: nothing changes on the cluster)"""
-    reason = tx("steps.staged.no_check")
-    item = {"step": step, "action": action.en, "decision": "would_do", "checks": [], "reason": reason.en}
+def _staged_step(step: str, action: Tx, node: str = "-", checks: Optional[list] = None) -> dict:
+    """The step shown while a staged run waits for its click: the node stays in the cluster; its checks are the staged
+    guards read again (staged_checks)"""
+    reason = tx("steps.staged.checked", node=node)
+    item = {"step": step, "action": action.en, "decision": "would_do", "checks": checks or [], "reason": reason.en}
     cr.set_text(item, "action", action)
     cr.set_text(item, "reason", reason)
     return item
@@ -1210,6 +1231,13 @@ async def waiting_updates(conn, node_id) -> list:
 
 async def start_install(conn, run) -> None:
     node = await _node(run)
+    if run["current_step"] == "stage_install":
+        # R10-2: after the click too (time passed while the run waited for it) - nothing is let through when unsafe
+        refusals, _ = await staged_checks(conn, run, node)
+        if refusals:
+            await stop(conn, run, left_as_it_is(tx("steps.stopped_before", step=step_tx("stage_install"), node=node["name"],
+                                                   why=staged_refused_tx(refusals))), detail=await last_manual(conn, run))
+            return
     ids = [r["id"] for r in await node_installs(conn, node["nodeId"])]
     # R3-3: a driver, firmware or unknown-kind update the admin did not OK for this node at the start (added since):
     # nothing is let through, the run stops (the node is drained: the manual commands say how to go on)
@@ -1546,6 +1574,30 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
                         "message": f"{node['name']}: {u['kb']}{' (' + u['title'] + ')' if u.get('title') else ''} is {what} "
                                    "- only on a drained node: start the run without staged"})
     return out
+
+
+async def staged_checks(conn, run, node: dict) -> tuple:
+    """R10-2: the start's staged guards (staged_refusals) for one node right before its staged install: every node's
+    Windows Update policy (any node that may install or restart by itself makes staging unsafe), this node's waiting
+    installations. (refusals, the two checks shown on the step)"""
+    refusals = await staged_refusals(conn, run["cluster_id"], [node])
+    policy = [r for r in refusals if r["code"] == "staged_auto_install"]
+    mine = [r for r in refusals if r["code"] != "staged_auto_install"]
+    kbs = await waiting_kbs(conn, node["nodeId"])
+    checks = [
+        cr._check("staged_policy", tx("check.staged_policy.label"), tx("check.staged_policy.reads"),
+                  run_text.as_tx("; ".join(r["message"] for r in policy)) if policy else tx("check.staged_policy.ok"),
+                  tx("check.staged_policy.expected"), not policy),
+        cr._check("staged_updates", tx("check.staged_updates.label", node=node["name"]), tx("check.staged_updates.reads"),
+                  run_text.as_tx("; ".join(r["message"] for r in mine)) if mine
+                  else tx("check.staged_updates.ok", kbs=", ".join(kbs) or "-"),
+                  tx("check.staged_updates.expected"), not mine),
+    ]
+    return refusals, checks
+
+
+def staged_refused_tx(refusals: list) -> Tx:
+    return tx("steps.staged.refused_now", reasons="; ".join(r["message"] for r in refusals))
 
 
 async def staged_windows(conn, order: list) -> dict:

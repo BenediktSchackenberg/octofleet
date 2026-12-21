@@ -502,3 +502,15 @@ def test_c8_10_every_mode_reads_the_one_source():
     assert "\"updates\": await waiting_updates(conn, node[\"nodeId\"])" in step_src  # the check before each step
     assert "ids = [r[\"id\"] for r in await node_installs(conn, node[\"nodeId\"])]" in step_src  # the install step
     assert "\"approved\": list(dict.fromkeys(installed))" in step_src  # the update check: what this run installed
+
+
+def test_a_cumulative_update_with_its_servicing_stack_inside_is_an_ordinary_update():
+    """Decided 2026-12-21 (lab: the staged run installed KB5143580): since February 2021 the cumulative update carries the
+    servicing stack update and installs it first (learn.microsoft.com .../update/servicing-stack-updates; KB5143580 carries
+    KB5134634). Its catalog title names no servicing stack: ordinary. A standalone servicing stack update stays refused."""
+    combined = [{"title": "2026-12 Cumulative Update for Microsoft server operating system version 24H2 for x64-based Systems "
+                          "(KB5143580) (26100.34034)", "category": "Security Updates"}]
+    assert steps.update_kind(combined) is None
+    standalone = [{"title": "2026-10 Servicing Stack Update for Microsoft server operating system version 24H2 for x64-based "
+                            "Systems (KB5099999)", "category": "Security Updates"}]
+    assert steps.update_kind(standalone) == "servicing_stack"

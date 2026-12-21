@@ -9,6 +9,7 @@ Agents simulated: the job result goes through the route the agent calls (routers
 import asyncio
 import json
 import os
+import re
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,7 @@ from unittest import mock
 import asyncpg
 
 import cluster_run as cr
+import cluster_run_logs
 import cluster_run_steps as steps
 import cluster_window
 import job_failures
@@ -58,6 +60,7 @@ class RunDb(unittest.IsolatedAsyncioTestCase):
         await patches.ensure_schema(self.pool)
         await inventory.ensure_schema(self.pool)
         await cr.ensure_schema(self.pool)
+        await cluster_run_logs.ensure_schema(self.pool)  # as main.py: else every upkeep logs "relation cluster_run_logs does not exist"
         await cluster_window.ensure_schema(self.pool)
 
     async def asyncTearDown(self):
@@ -719,6 +722,11 @@ class ConfirmedRunStates(ConfirmedRunDb):
             texts = [r["message"] for r in await conn.fetch(
                 "SELECT message FROM cluster_run_events WHERE run_id = $1 AND kind = 'boot_wait' ORDER BY at, id", run_id)]
         self.assertEqual(sum("is not back yet after its restart (the cluster could not be read" in t for t in texts), 2, texts)
+        # R10-1 (lab 2026-12-21): the checks asked again say the time left in whole minutes ("within 25.876304816666668 min")
+        async with self.pool.acquire() as conn:
+            outs = [r["message"] for r in await conn.fetch(
+                "SELECT message FROM cluster_run_events WHERE run_id = $1 AND kind = 'dispatch' AND step = 'maintenance_off'", run_id)]
+        self.assertTrue(outs and all(re.search(r"answer expected within \d+ min$", t) for t in outs), outs)
         # back: booted after the restart - the run goes on to the next node's turn
         run = await self.drive(run_id, plan, lambda r: r["position"] == 2)
         self.assertEqual((run["state"], run["position"]), ("running", 2), (dict(run), await self.kinds(run_id)))
@@ -977,3 +985,73 @@ class InstallLock(RunDb):
             return str(await conn.fetchval("""
                 INSERT INTO job_instances (job_id, node_id, status, queued_at) VALUES ($1, $2, 'pending', NOW()) RETURNING id
             """, job_id, node_id))
+
+
+class StagedInstallChecks(ConfirmedRunDb):
+    """R10-2 (lab 2026-12-21): a staged install waited for its click with no check at all ("no check on the node before")
+    and without the run's current node - the start's staged guards are read again before the click and after it"""
+
+    async def staged_run(self, nodes: int = 2):
+        cid, plan = await self.cluster(nodes)
+        async with self.pool.acquire() as conn:
+            for node in plan:
+                await self.window(node["nodeId"])
+            # Windows Update never installs by itself on any node (AUOptions 3: download, the admin installs)
+            await conn.execute("""UPDATE failover_cluster_nodes SET local = local || '{"autoInstall": false, "autoUpdate": "AUOptions 3"}'::jsonb
+                                   WHERE cluster_id = $1""", cid)
+            windows = await steps.staged_windows(conn, plan)
+        run_id = uuid.uuid4()
+        kept = {**steps.run_settings({"staged": True}, {}, nodes), "stagedWindows": windows}
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("""
+                    INSERT INTO cluster_runs (id, cluster_id, cluster_name, mode, state, started_by, plan, settings, position,
+                                              current_step)
+                    VALUES ($1, $2, 'CLU', 'confirm', 'running', 'admin', $3::jsonb, $4::jsonb, 1, 'stage_install')
+                """, run_id, cid, json.dumps(plan), json.dumps(kept))
+                await steps.begin(conn, await self.row(run_id, conn))
+        return run_id, plan, cid
+
+    async def waiting_step(self, run_id) -> dict:
+        async with self.pool.acquire() as conn:
+            detail = await conn.fetchval("""SELECT detail FROM cluster_run_events WHERE run_id = $1 AND kind = 'waiting'
+                                             ORDER BY at DESC, id DESC LIMIT 1""", run_id)
+        return (cr._json(detail) or {}).get("step") or {}
+
+    async def auto_install(self, cid, node: str) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.execute("""UPDATE failover_cluster_nodes m SET local = m.local || '{"autoInstall": true, "autoUpdate": "AUOptions 4"}'::jsonb
+                                    FROM nodes n WHERE n.id = m.node_id AND m.cluster_id = $1 AND n.hostname = $2""", cid, node)
+
+    async def test_the_staged_install_waits_with_its_checks_and_its_node(self):
+        run_id, plan, _ = await self.staged_run(2)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["phase"], run["current_step"]), ("waiting", "confirm", "stage_install"), dict(run))
+        self.assertEqual(str(run["current_node_id"]), plan[0]["nodeId"])
+        step = await self.waiting_step(run_id)
+        self.assertEqual([(c["id"], c["ok"]) for c in step["checks"]], [("staged_policy", True), ("staged_updates", True)], step)
+        self.assertIn("checked again right before", step["reason"])
+        self.assertNotIn("no check", json.dumps(step))
+        # node 2's turn: the current node follows (it named node 1 while node 2 waited - lab 2026-12-21)
+        run = await self.drive(run_id, plan, lambda r: (r["current_step"], r["position"], r["phase"]) == ("stage_install", 2, "confirm"))
+        self.assertEqual(str(run["current_node_id"]), plan[1]["nodeId"])
+
+    async def test_a_node_that_may_install_by_itself_stops_the_run_before_the_wait(self):
+        run_id, plan, cid = await self.staged_run(2)
+        await self.drive(run_id, plan, lambda r: (r["current_step"], r["position"]) == ("stage_health", 1))
+        await self.auto_install(cid, plan[1]["name"])  # changed while node 1 installed
+        run = await self.drive(run_id, plan)
+        self.assertEqual(run["state"], "failed", dict(run))
+        self.assertIn("Windows Update installs by itself", run["reason"])
+        self.assertIn(plan[1]["name"], run["reason"])
+        self.assertEqual(run["position"], 2)
+
+    async def test_a_policy_changed_while_waiting_for_the_click_lets_nothing_through(self):
+        run_id, plan, cid = await self.staged_run(2)
+        await self.auto_install(cid, plan[0]["name"])  # after the wait began, before the click
+        await self.click(run_id)
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed", dict(run))
+        self.assertIn("not safe any more", run["reason"])
+        self.assertIsNone(run["install_instances"])
+        self.assertNotIn(("install", "released"), await self.kinds(run_id))
