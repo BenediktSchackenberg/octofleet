@@ -47,14 +47,17 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
 /**
  * The real answer of a routed request and its JSON, for a route that changes it; null when the page
  * dropped the request meanwhile (a reload or a newer request of the same view cancelled it): Playwright
- * then disposes the answer ("Response has been disposed") and there is nothing left to fulfil.
+ * then disposes the answer ("Response has been disposed") and there is nothing left to fulfil. Also null
+ * when the test ended while the fetch was running: the runner closes the context with the reason
+ * "Test ended." and the fetch fails with that message ("route.fetch: Test ended."), after the test's own
+ * checks have passed. A timeout closes it with another reason and still fails the test.
  */
 export async function fetchRouted(route: Route): Promise<{ response: APIResponse; json: any } | null> {
   try {
     const response = await route.fetch();
     return { response, json: await response.json() };
   } catch (error) {
-    if (/has been disposed|has been closed/.test(String(error))) return null;
+    if (/has been disposed|has been closed|: Test ended\.$/m.test(String(error))) return null;
     throw error;
   }
 }
