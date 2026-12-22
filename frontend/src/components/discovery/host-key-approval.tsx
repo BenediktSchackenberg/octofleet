@@ -11,6 +11,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Account } from "./accounts-block";
 import { EXAMPLES } from "./examples";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** Run on the target: its host key fingerprints, to compare through a channel this page does not control */
 export const HOST_KEY_COMMAND = 'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done'; // i18n-ignore: a shell command
@@ -68,7 +69,7 @@ export function HostKeyDialog({ id, fingerprint, target, approve, onClose }: {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!matches} onClick={() => void send()} data-testid="push-host-key-approve">{h("approve")}</Button>
+          <BusyButton disabled={!matches} onAction={() => send()} data-testid="push-host-key-approve">{h("approve")}</BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

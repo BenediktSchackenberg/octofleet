@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n-context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** The settings by section; texts are in the locales (provisioningSettings.sections / .fields) */
 type Field = { key: string; placeholder?: string; type?: string; label?: string; help?: string };
@@ -167,12 +168,12 @@ export default function ProvisioningSettingsPage() {
               <Button type="submit" size="sm" disabled={!canWrite || !dirty || saving}>
                 {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Save aria-hidden="true" />}{p("save")}
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void download("pxe")} disabled={!canWrite || dirty || saving || exporting}>
+              <BusyButton type="button" size="sm" variant="outline" onAction={() => download("pxe")} disabled={!canWrite || dirty || saving || exporting}>
                 <Download aria-hidden="true" />{p("exportPxe")}
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void download("winpe")} disabled={!canWrite || dirty || saving || exporting}>
+              </BusyButton>
+              <BusyButton type="button" size="sm" variant="outline" onAction={() => download("winpe")} disabled={!canWrite || dirty || saving || exporting}>
                 <Download aria-hidden="true" />{p("exportWinpe")}
-              </Button>
+              </BusyButton>
               {dirty && <span className="text-sm text-amber-600 dark:text-amber-500">{p("unsaved")}</span>}
             </div>
             {exportFile && <div className="space-y-2 text-sm">

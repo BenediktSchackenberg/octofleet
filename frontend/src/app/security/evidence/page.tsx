@@ -6,8 +6,8 @@ import { Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface Export { id: string; scope: string; filter_criteria: Record<string, unknown>; manifest_hash: string; created_by: string; created_at: string; }
 
@@ -35,7 +35,7 @@ export default function EvidencePage() {
       <PageHeader
         title={t("evidencePage.title")}
         description={t("evidencePage.description")}
-        actions={<Button size="sm" variant="outline" onClick={createExport}><Plus aria-hidden="true" />{t("evidencePage.newExport")}</Button>}
+        actions={<BusyButton size="sm" variant="outline" onAction={createExport}><Plus aria-hidden="true" />{t("evidencePage.newExport")}</BusyButton>}
       />
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       {exports === null ? (

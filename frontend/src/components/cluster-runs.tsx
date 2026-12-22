@@ -19,6 +19,7 @@ import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSettings, typ
   type NodeCapacity, type PlannedNode, type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
 import * as Node from "@/lib/cim-codes/mscluster-node";
 import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 /** the newest runs on the cluster page; all of them on /clusters/<id>/runs */
@@ -331,10 +332,10 @@ export function RunsOnlyLine({ t, clusterId, canEdit, reload }: { t: T; clusterI
         {state.on ? <StateText tone="good">{t("clusterRuns.runsOnly.on")}</StateText> : <span className="text-muted-foreground">{t("clusterRuns.runsOnly.off")}</span>}
         <span className="text-xs text-muted-foreground">({why})</span>
         {canEdit && (state.on
-          ? <Button size="sm" variant="outline" onClick={() => put(false)} data-testid="cluster-runs-only-off">{t("clusterRuns.runsOnly.switchOff")}</Button>
-          : <Button size="sm" variant="outline" onClick={() => put(true)} data-testid="cluster-runs-only-on">{t("clusterRuns.runsOnly.switchOn")}</Button>)}
+          ? <BusyButton size="sm" variant="outline" onAction={() => put(false)} data-testid="cluster-runs-only-off">{t("clusterRuns.runsOnly.switchOff")}</BusyButton>
+          : <BusyButton size="sm" variant="outline" onAction={() => put(true)} data-testid="cluster-runs-only-on">{t("clusterRuns.runsOnly.switchOn")}</BusyButton>)}
         {canEdit && state.set !== null && (
-          <Button size="sm" variant="ghost" onClick={() => put(null)} data-testid="cluster-runs-only-default">{t("clusterRuns.runsOnly.toDefault")}</Button>
+          <BusyButton size="sm" variant="ghost" onAction={() => put(null)} data-testid="cluster-runs-only-default">{t("clusterRuns.runsOnly.toDefault")}</BusyButton>
         )}
       </div>
       <p className="text-xs text-muted-foreground">{t("clusterRuns.runsOnly.hint")}</p>
@@ -475,7 +476,7 @@ function AutoRunsBlock({ t, locale, clusterId, state, canRun, canScripts, onChan
             </label>
           ))}
           <div className="flex gap-2">
-            <Button size="sm" onClick={saveScripts} disabled={saving} data-testid="cluster-run-scripts-save"><Save aria-hidden="true" />{t("common.save")}</Button>
+            <BusyButton size="sm" onAction={saveScripts} disabled={saving} data-testid="cluster-run-scripts-save"><Save aria-hidden="true" />{t("common.save")}</BusyButton>
             <Button size="sm" variant="outline" onClick={() => setScripts(null)}>{t("common.cancel")}</Button>
           </div>
         </div>
@@ -783,14 +784,14 @@ function FixedOrder({ t, plan, canOrder, clusterId, onReload }: {
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={() => { setValue((plan.fixedOrder ?? plan.order.map((n) => n.name)).join(", ")); setEditing(true); }}
             data-testid="cluster-run-fixed-order-edit">{t("clusterRuns.fixedOrderEdit")}</Button>
-          {plan.fixedOrder?.length ? <Button size="sm" variant="ghost" disabled={saving} onClick={() => save(null)}>{t("clusterRuns.fixedOrderClear")}</Button> : null}
+          {plan.fixedOrder?.length ? <BusyButton size="sm" variant="ghost" disabled={saving} onAction={() => save(null)}>{t("clusterRuns.fixedOrderClear")}</BusyButton> : null}
         </div>
       )}
       {canOrder && editing && (
         <div className="flex flex-wrap items-center gap-2">
           <input className="min-w-72 rounded-md border bg-background px-2 py-1 text-sm text-foreground" value={value}
             aria-label={t("clusterRuns.fixedOrderLabel")} onChange={(e) => setValue(e.target.value)} data-testid="cluster-run-fixed-order-input" />
-          <Button size="sm" disabled={saving} onClick={() => save(value.split(",").map((v) => v.trim()).filter(Boolean))}>{t("common.save")}</Button>
+          <BusyButton size="sm" disabled={saving} onAction={() => save(value.split(",").map((v) => v.trim()).filter(Boolean))}>{t("common.save")}</BusyButton>
           <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>{t("common.cancel")}</Button>
         </div>
       )}

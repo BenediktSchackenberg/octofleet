@@ -6,7 +6,7 @@ import { API_BASE } from '@/lib/api-config';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  ChevronRight, ChevronDown, Search, Filter, RefreshCw, Monitor, Terminal,
+  ChevronRight, ChevronDown, Search, Filter, Monitor, Terminal,
   Package, Shield, Rocket, Check, Minus, X, Loader2, ArrowRight,
   TreePine, Circle, Server, Bug, Clock, Wifi, WifiOff, History,
 } from 'lucide-react';
@@ -16,6 +16,7 @@ import { formatDate, formatDateTime, formatLocalDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { isKblessKey } from "@/lib/update-tables";
 import { codeLabel, osLabel } from "../patch-labels";
+import { RefreshButton } from "@/components/ui/busy-button";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -728,9 +729,7 @@ export default function PatchExplorerPage() {
               </AnimatePresence>
             </div>
 
-            <button onClick={() => { fetchTree(); fetchStats(); }} title={t("patchesPage.refresh")} aria-label={t("patchesPage.refresh")} className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition-colors">
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            <RefreshButton iconOnly size="icon-sm" label={t("patchesPage.refresh")} onRefresh={() => Promise.all([fetchTree(), fetchStats()])} />
 
             <button
               onClick={async () => {

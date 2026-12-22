@@ -17,6 +17,7 @@ import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
 import { HostKeyDialog, approveForTest } from "./host-key-approval";
 import { InstallWaysHint } from "./install-ways";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** A subsection heading inside a method's section (Read accounts, Sources, Installation accounts) */
 export const SUBHEADING = "mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground";
@@ -182,13 +183,13 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
                 {newKind === "ssh" && <TableCell>{account.scope || <span className="text-muted-foreground">-</span>}</TableCell>}
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
-                    {canEdit && account.kind !== "winrm" && <Button size="sm" variant="outline" disabled={testing === account.id}
-                      onClick={() => void test(account)}>{d("test")}</Button>}
+                    {canEdit && account.kind !== "winrm" && <BusyButton size="sm" variant="outline" disabled={testing === account.id}
+                      onAction={() => test(account)}>{d("test")}</BusyButton>}
                     {canEdit && <Button size="sm" variant="outline" onClick={() => edit(account)}
                       aria-label={d("editNamed", { name: account.name })}><Pencil aria-hidden="true" />{d("edit")}</Button>}
-                    {canEdit && <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
-                      onClick={() => void remove(account)} aria-label={d("deleteNamed", { name: account.name })}>
-                      <Trash2 aria-hidden="true" /></Button>}
+                    {canEdit && <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
+                      onAction={() => remove(account)} aria-label={d("deleteNamed", { name: account.name })}>
+                      <Trash2 aria-hidden="true" /></BusyButton>}
                   </div>
                 </TableCell>
               </TableRow>
@@ -224,7 +225,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
         }} />}
       {seen && canEdit && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="discovery-ssh-seen-from">
         <span>{d("key.seenFrom", { address: seen.address })}</span>
-        <Button size="sm" onClick={() => void applySeen()}>{d("key.useSeen")}</Button>
+        <BusyButton size="sm" onAction={() => applySeen()}>{d("key.useSeen")}</BusyButton>
         <Button size="sm" variant="ghost" onClick={() => setSeen(null)}>{t("common.cancel")}</Button>
       </div>}
 
@@ -293,8 +294,8 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
           <DialogFooter>
             <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>
-            <Button disabled={!canSave} onClick={() => void save()}>
-              {editing ? d("saveAccount") : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</Button>
+            <BusyButton disabled={!canSave} onAction={() => save()}>
+              {editing ? d("saveAccount") : newKind === "ad" ? d("addAdAccount") : d("addSshAccount")}</BusyButton>
           </DialogFooter>
         </div>
         </DialogContent>

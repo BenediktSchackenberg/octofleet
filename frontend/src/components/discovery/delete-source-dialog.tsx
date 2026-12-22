@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /**
  * Confirms deleting an AD source (either mode). It says first how many discovered entries go with it - those only this
@@ -43,9 +44,9 @@ export function DeleteSourceDialog({ source, onClose, onDeleted }: {
       </DialogHeader>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>{t("discoveryAgent.cancel")}</Button>
-        <Button variant="destructive" disabled={!impact || busy} onClick={() => void confirm()} data-testid="delete-source-confirm">
+        <BusyButton variant="destructive" disabled={!impact || busy} onAction={() => confirm()} data-testid="delete-source-confirm">
           {t("discoveryAgent.deleteConfirm")}
-        </Button>
+        </BusyButton>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

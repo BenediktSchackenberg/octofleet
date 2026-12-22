@@ -7974,7 +7974,9 @@
       "day4": "Thu",
       "day5": "Fri",
       "day6": "Sat",
-      "day7": "Sun"
+      "day7": "Sun",
+      "ended": "Probe of {cidr} finished: {found} found",
+      "endedState": "Probe of {cidr}: {state}"
     },
     "skipInterfaces": "Interfaces to skip",
     "skipInterfacesNote": "Neighbors seen on container and virtual bridges are not devices of your network. Agents leave these interfaces out of their report, and the server checks again for agents that do not. Broadcast, multicast and unresolved entries are always filtered; Status counts each reason.",
@@ -8304,7 +8306,11 @@
       "openJobsOne": "It cancels its 1 open install (queued, waiting or running); its enrollment token is revoked.",
       "openJobs": "It cancels its {n} open installs (queued, waiting or running); their enrollment tokens are revoked."
     },
-    "trustHostKeyTitle": "Approve the SSH host key of {host}?"
+    "trustHostKeyTitle": "Approve the SSH host key of {host}?",
+    "scanning": "Scanning...",
+    "scanQueued": "Scan requested - waiting to start...",
+    "scanEnded": "{name}: scan finished",
+    "scanEndedError": "{name}: the scan ended with an error"
   },
   "discovered": {
     "title": "Discovered",
@@ -9023,7 +9029,8 @@
       "time_limit": "Time limit",
       "upload_failed": "Upload failed",
       "agent_error": "Agent error"
-    }
+    },
+    "scanWaiting": "Scan requested - waiting for the discovery node..."
   },
   "enrollment": {
     "title": "Enrollment tokens",
@@ -10377,5 +10384,9 @@
     "needsPermission": "Downloading needs the permission clusters:run.",
     "download": "Download cluster logs",
     "downloadFailed": "The cluster logs could not be downloaded."
+  },
+  "busy": {
+    "failed": "The action failed",
+    "updated": "Updated {time}"
   }
 }

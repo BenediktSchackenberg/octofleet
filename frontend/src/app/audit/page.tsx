@@ -11,7 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { JsonDetails, summarizeJson } from "@/components/JsonDetails";
-import { ChevronRight, Download, RefreshCw, X } from "lucide-react";
+import { ChevronRight, Download, X } from "lucide-react";
+import { BusyButton } from "@/components/ui/busy-button";
+import { RefreshButton } from "@/components/ui/busy-button";
 
 /**
  * The audit log (`audit_log`): who did what to which resource. One page for everything;
@@ -176,12 +178,10 @@ export default function AuditPage() {
           <Button variant="outline" size="sm" onClick={() => setAutoRefresh(!autoRefresh)}>
             {autoRefresh ? t("audit.autoRefreshOn") : t("audit.autoRefreshOff")}
           </Button>
-          <Button variant="outline" size="sm" onClick={exportCsv} disabled={!entries.length}>
+          <BusyButton variant="outline" size="sm" onAction={exportCsv} disabled={!entries.length}>
             <Download className="h-4 w-4 mr-1" /> {t("audit.exportCsv")}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => { setLoading(true); load(); }}>
-            <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} /> {t("common.refresh")}
-          </Button>
+          </BusyButton>
+          <RefreshButton onRefresh={load} />
         </div>
       </div>
 

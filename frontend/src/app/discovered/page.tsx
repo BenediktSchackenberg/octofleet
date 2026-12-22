@@ -37,6 +37,7 @@ import { RowNames, type AddressConflict, type ClusterHost, type LinkedRow } from
 import { AddressCell, formatMac } from "@/components/discovery/address-cell";
 import { PRIMARY, RowActions, type RowMenuItem } from "@/components/discovery/row-menu";
 import { countKey } from "@/lib/plural";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type DiscoveredRow = {
   key: string; origin: "host" | "pxe"; id: string; source: string; sources: string[] | null;
@@ -394,10 +395,10 @@ export default function DiscoveredPage() {
   const canKeepUnmanaged = (row: DiscoveredRow) => canWrite && row.origin === "host" && !row.unmanaged && !row.ignored;
   const primaryOf = (row: DiscoveredRow) => {
     if (canWrite && row.ignored && !row.ignored_rule)
-      return <Button size="sm" variant="outline" className={PRIMARY} onClick={() => void ignore(row)}>{d("restore")}</Button>;
+      return <BusyButton size="sm" variant="outline" className={PRIMARY} onAction={() => ignore(row)}>{d("restore")}</BusyButton>;
     if (row.origin === "pxe")
       return canWrite && row.pxe_status === "discovered"
-        ? <Button size="sm" className={PRIMARY} onClick={() => void provision(row)}>{t("discoveredPage.provision")}</Button> : null;
+        ? <BusyButton size="sm" className={PRIMARY} onAction={() => provision(row)}>{t("discoveredPage.provision")}</BusyButton> : null;
     if (canInstallWindows(row))
       return <Button size="sm" className={PRIMARY} aria-expanded={installing === row.key}
         onClick={() => setInstalling(installing === row.key ? null : row.key)}>{d("install")}</Button>;
@@ -413,14 +414,14 @@ export default function DiscoveredPage() {
         return <Button size="sm" variant="outline" className={PRIMARY} asChild>
           <Link href={checkHostKeysHref(String(name(row)))} data-testid="push-check-host-keys" title={d("push.checkHostKeys")}>
             {d("push.checkHostKeysShort")}</Link></Button>;
-      return <Button size="sm" className={PRIMARY} data-testid="discovered-retry" onClick={() => void retry(job.id)}>{t("discovery.retryNow")}</Button>;
+      return <BusyButton size="sm" className={PRIMARY} data-testid="discovered-retry" onAction={() => retry(job.id)}>{t("discovery.retryNow")}</BusyButton>;
     }
-    if (canInstall(row)) return <Button size="sm" className={PRIMARY} onClick={() => void startInstall([row.key])}>{d("install")}</Button>;
+    if (canInstall(row)) return <BusyButton size="sm" className={PRIMARY} onAction={() => startInstall([row.key])}>{d("install")}</BusyButton>;
     // a Linux row without an installation account: the button says it cannot yet, the line under it what it needs
     if (canPushRow(row)) return <Button size="sm" className={PRIMARY} disabled title={d("actions.pushNeeds")}>{d("install")}</Button>;
     if (agentless(row) && canKeepUnmanaged(row))
-      return <Button size="sm" variant="outline" className={PRIMARY} title={d("actions.keepUnmanaged")}
-        onClick={() => void keepUnmanaged(row)}>{d("actions.keepUnmanagedShort")}</Button>;
+      return <BusyButton size="sm" variant="outline" className={PRIMARY} title={d("actions.keepUnmanaged")}
+        onAction={() => keepUnmanaged(row)}>{d("actions.keepUnmanagedShort")}</BusyButton>;
     if (canWrite && row.origin === "host" && !row.ignored && (row.kind ?? "unknown") === "unknown")
       return <Button size="sm" variant="outline" className={PRIMARY} asChild><Link href={setKindHref(row)}>{d("actions.setKind")}</Link></Button>;
     return null;
@@ -454,8 +455,8 @@ export default function DiscoveredPage() {
       {dialog}
       <PageHeader title={d("title")} description={d("description")}
         actions={hasPermission("discovery:read") ? <>
-          <Button size="sm" variant="outline" disabled={exporting} data-testid="discovered-export" onClick={() => void exportCsv()}>
-            <Download className="mr-1 h-4 w-4" />{exporting ? d("exporting") : d("export")}</Button>
+          <BusyButton size="sm" variant="outline" disabled={exporting} data-testid="discovered-export" onAction={() => exportCsv()}>
+            <Download className="mr-1 h-4 w-4" />{exporting ? d("exporting") : d("export")}</BusyButton>
           <Button size="sm" variant="outline" asChild><Link href="/settings/discovery">{d("settings")}</Link></Button>
         </> : undefined} />
       {exportError && <p role="alert" className="text-sm"><StateText tone="bad">{d("exportFailed", { error: exportError })}</StateText></p>}
@@ -500,10 +501,10 @@ export default function DiscoveredPage() {
         {lostCount !== null && lostCount > 0 && <label className="flex items-center gap-1 text-sm" data-testid="discovered-lost-filter">
           <input type="checkbox" checked={showLost} onChange={(ev) => setShowLost(ev.target.checked)} />
           {t("discovery.presence.filter", { count: lostCount })}</label>}
-        <Button size="sm" variant="outline" onClick={reload}>{t("common.refresh")}</Button>
+        <BusyButton size="sm" variant="outline" onAction={reload}>{t("common.refresh")}</BusyButton>
       </div>
       {listVersion.changed && <p className="flex items-center gap-3 text-sm" role="status" data-testid="discovered-changed">
-        {d("listChanged")}<Button size="sm" variant="outline" onClick={reload}>{t("common.refresh")}</Button></p>}
+        {d("listChanged")}<BusyButton size="sm" variant="outline" onAction={reload}>{t("common.refresh")}</BusyButton></p>}
       {showLost && <LostAgents accounts={accounts} canPush={canPush} />}
       <ConfidenceLegend />
       <MethodFailures list={methods} />
@@ -624,8 +625,8 @@ export default function DiscoveredPage() {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted-foreground" data-testid="discovered-count">{shown < total
           ? d("countShown", { shown: formatNumber(shown), count: formatNumber(total) }) : d(countKey("count", total), { count: formatNumber(total) })}</span>
-        {shown < total && <Button size="sm" variant="outline" disabled={loadingMore} data-testid="discovered-load-more"
-          onClick={() => void loadMore()}>{loadingMore ? t("common.loading") : d("loadMore", { n: formatNumber(Math.min(PAGE, total - shown)) })}</Button>}
+        {shown < total && <BusyButton size="sm" variant="outline" disabled={loadingMore} data-testid="discovered-load-more"
+          onAction={() => loadMore()}>{loadingMore ? t("common.loading") : d("loadMore", { n: formatNumber(Math.min(PAGE, total - shown)) })}</BusyButton>}
         {moreError && <span role="alert"><StateText tone="bad">{moreError}</StateText></span>}
       </div>
     </div>

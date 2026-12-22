@@ -12,6 +12,7 @@ import { SUBHEADING } from "@/components/discovery/accounts-block";
 import { AddButton } from "./add-button";
 import { More } from "./settings-layout";
 import { EXAMPLES } from "@/components/discovery/examples";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 type Method = { status: string; reason?: string; title?: string; server?: string; subject?: string; issuer?: string;
@@ -146,7 +147,7 @@ export function FingerprintBlock({ settings, canEdit, onChanged, bare = false }:
         <label className="mt-7 flex items-center gap-2 text-sm"><input type="checkbox" disabled={!canEdit} checked={draft.http}
           onChange={(e) => setDraft({ ...draft, http: e.target.checked })} />{d("http")}</label>
       </div>
-      {canEdit && <Button onClick={() => void save()}>{d("save")}</Button>}
+      {canEdit && <BusyButton onAction={() => save()}>{d("save")}</BusyButton>}
 
       <div className="space-y-3 pt-2" data-testid="discovery-fingerprint-snmp">
         <div className="text-sm font-medium">{d("snmpTitle")}</div>
@@ -180,8 +181,8 @@ export function FingerprintBlock({ settings, canEdit, onChanged, bare = false }:
                 <Input id="fingerprint-priv-password" type="password" autoComplete="new-password" value={privPassword} onChange={(e) => setPrivPassword(e.target.value)} />
               </FormField>
             </>)}
-            <Button className="mt-6" disabled={snmpVersion === "2c" ? !community : !user || !authPassword} onClick={() => void saveSnmp()}>{d("snmpSave")}</Button>
-            {draft.snmp.configured && <Button className="mt-6" variant="outline" onClick={() => void removeSnmp()}>{d("snmpRemove")}</Button>}
+            <BusyButton className="mt-6" disabled={snmpVersion === "2c" ? !community : !user || !authPassword} onAction={() => saveSnmp()}>{d("snmpSave")}</BusyButton>
+            {draft.snmp.configured && <BusyButton className="mt-6" variant="outline" onAction={() => removeSnmp()}>{d("snmpRemove")}</BusyButton>}
           </div>
         )}
       </div>

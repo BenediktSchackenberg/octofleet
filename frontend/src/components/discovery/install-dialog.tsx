@@ -8,6 +8,7 @@ import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SELECT_FIELD } from "@/components/ui/form-field";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** An installation account as the dialog shows it: name, user and scope */
 export type InstallAccount = { id: string; name: string; kind: string; username?: string | null; scope?: string | null };
@@ -142,8 +143,8 @@ export function InstallDialog({ hosts, accounts, onClose, onDone }: {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={!account || !ready.length || sending} onClick={() => void install()} data-testid="install-dialog-install">
-            {single ? d("install") : d("installMany", { n: ready.length })}</Button>
+          <BusyButton disabled={!account || !ready.length || sending} onAction={() => install()} data-testid="install-dialog-install">
+            {single ? d("install") : d("installMany", { n: ready.length })}</BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

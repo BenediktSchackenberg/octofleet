@@ -11,6 +11,7 @@ import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { BusyButton, RunningSince } from "@/components/ui/busy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SUBHEADING, type Account } from "./accounts-block";
 import { AddButton } from "./add-button";
@@ -28,7 +29,28 @@ export type Source = { id: string; name: string; mode?: string; domain: string |
   last_skipped?: SkippedDc[]; last_result?: ScanResult | null;
   base_dns: string[]; enabled: boolean; credential_id?: string | null; ldap_filter?: string | null;
   search_scope?: string; schedule_minutes?: number; stale_days?: number;
-  last_run_at: string | null; last_error: string | null; running: boolean; certificate_expires?: string | null };
+  last_run_at: string | null; last_error: string | null; running: boolean; certificate_expires?: string | null;
+  /** when the running scan started (server time); a requested scan not started yet: scan_requested */
+  running_started_at?: string | null; scan_requested?: boolean };
+
+/** A scan of the source is queued (Scan now, not started yet) or runs */
+export const scanActive = (s: Pick<Source, "running" | "scan_requested" | "enabled" | "mode">) =>
+  s.running || Boolean(s.scan_requested && (s.mode !== "agent" || s.enabled));
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** A scan's result in one line: "1,204 computers (full scan, 3 s)" */
+export const scanResultText = (t: Translate, result: ScanResult) =>
+  t(countKey("discovery.scanResult", result.computers), { count: result.computers,
+    kind: result.full ? t("discovery.fullScan") : t("discovery.deltaScan"), duration: scanDuration(result.durationSeconds) });
+
+/** The state cell of a source while its scan is queued or runs: "Scanning... 0:42" from the server's start time */
+export function ScanRunning({ source, testId }: { source: Source; testId?: string }) {
+  const { t } = useI18n();
+  return source.running
+    ? <RunningSince since={source.running_started_at} text={t("discovery.scanning")} testId={testId} />
+    : <RunningSince text={t("discovery.scanQueued")} testId={testId} />;
+}
 
 /**
  * Settings -> Discovery -> Active Directory -> Sources, after the read accounts: one table (state, last scan, the last error in words) and the
@@ -144,7 +166,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
                 </TableCell>
                 <TableCell className="max-w-72 font-mono text-xs">
                   {source.base_dns.map((dn) => <div key={dn} className="truncate" title={dn}>{dn}</div>)}</TableCell>
-                <TableCell>{source.running ? <StateText tone="warn">{d("running")}</StateText>
+                <TableCell>{scanActive(source) ? <ScanRunning source={source} testId={`discovery-source-running-${source.id}`} />
                   : source.enabled ? <StateText tone="good">{d("enabled")}</StateText> : d("disabled")}</TableCell>
                 {/* the last scan in short lines that do not break inside: when, what (computers, full or delta, how
                     long), then which DC answered and what changed - a long DC name is cut with its full text on hover */}
@@ -156,8 +178,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
                     const where = `${result.dc ? `${result.dc} - ` : ""}${d("scanChanges", { added: result.new, removed: result.removed })}`;
                     return (
                       <div className="text-xs text-muted-foreground" data-testid={`discovery-source-result-${source.id}`}>
-                        <div className="whitespace-nowrap">{d(countKey("scanResult", result.computers), { count: result.computers,
-                          kind: result.full ? d("fullScan") : d("deltaScan"), duration: scanDuration(result.durationSeconds) })}</div>
+                        <div className="whitespace-nowrap">{scanResultText(t, result)}</div>
                         <div className="truncate" title={where}>{where}</div>
                       </div>);
                   })()}
@@ -168,9 +189,10 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
                 </TableCell>
                 <TableCell className="text-right">
                   {canEdit && <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="outline" onClick={() => void toggle(source)}>
-                      {source.enabled ? d("disable") : d("enable")}</Button>
-                    <Button size="sm" variant="outline" disabled={source.running} onClick={() => void scan(source)}>{d("scan")}</Button>
+                    <BusyButton size="sm" variant="outline" onAction={() => toggle(source)}>
+                      {source.enabled ? d("disable") : d("enable")}</BusyButton>
+                    <BusyButton size="sm" variant="outline" busy={scanActive(source)} onAction={() => scan(source)}
+                      data-testid={`discovery-source-scan-${source.id}`}>{d("scan")}</BusyButton>
                     <Button size="sm" variant="outline" onClick={() => edit(source)}
                       aria-label={d("editNamed", { name: source.name })}><Pencil aria-hidden="true" />{d("edit")}</Button>
                     <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
@@ -252,9 +274,9 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
             <span className="text-muted-foreground">- {d("scanOnScheduleHelp")}</span>
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" disabled={!ready || busy} onClick={() => void runPreview()}>{d("preview")}</Button>
-            <Button disabled={!ready || !name.trim()} onClick={() => void save()}>
-              {editing ? d("saveSource") : d("addSource")}</Button>
+            <BusyButton variant="outline" disabled={!ready || busy} onAction={() => runPreview()}>{d("preview")}</BusyButton>
+            <BusyButton disabled={!ready || !name.trim()} onAction={() => save()}>
+              {editing ? d("saveSource") : d("addSource")}</BusyButton>
             <Button variant="outline" onClick={reset}>{t("common.cancel")}</Button>
           </div>
           {preview && <div role="status" className="text-sm" data-testid="discovery-preview-result">

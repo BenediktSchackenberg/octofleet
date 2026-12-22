@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { EXAMPLES } from "./examples";
 import { plural } from "./host-keys-block";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type Imported = { added: Record<string, number>; alreadyKnown: number; skipped: string[]; skippedCount: number };
 
@@ -59,7 +60,7 @@ export function KnownHostsImport({ canEdit, onImported }: { canEdit: boolean; on
             <input type="file" accept=".txt,.pub,text/plain" className="text-sm" data-testid="discovery-known-hosts-file"
               onChange={(e) => void readFile(e.target.files?.[0])} /></label>
           <div className="flex gap-2">
-            <Button disabled={!text.trim()} onClick={() => void importText()}>{k("importButton")}</Button>
+            <BusyButton disabled={!text.trim()} onAction={() => importText()}>{k("importButton")}</BusyButton>
             <Button variant="outline" onClick={() => { setOpen(false); setText(""); }}>{t("common.cancel")}</Button>
           </div>
         </div>

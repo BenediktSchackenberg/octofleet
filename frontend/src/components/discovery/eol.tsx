@@ -7,11 +7,11 @@ import { formatDate } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, type Loaded } from "@/components/discovery/loaded";
 import { SUBHEADING } from "@/components/discovery/accounts-block";
 import { EXAMPLES } from "@/components/discovery/examples";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type Eol = { product: string; name: string; release: string | null; label: string | null; display: string;
   state: "supported" | "extended" | "unsupported" | "unknown_release"; eolFrom: string | null; eoesFrom: string | null;
@@ -88,7 +88,7 @@ export function EolOverridesBlock({ overrides, canEdit, onChanged }: {
           <FormField label={d("note")} htmlFor="eol-note" className="w-64">
             <Input id="eol-note" value={note} placeholder={d("notePlaceholder")} onChange={(e) => setNote(e.target.value)} />
           </FormField>
-          <Button className="mt-6" disabled={!release.trim() || (!eolFrom && !eoesFrom)} onClick={() => void save()}>{d("save")}</Button>
+          <BusyButton className="mt-6" disabled={!release.trim() || (!eolFrom && !eoesFrom)} onAction={() => save()}>{d("save")}</BusyButton>
         </div>
       )}
       <LoadedList list={{ data: overrides.data?.overrides ?? null, error: overrides.error }} empty={d("noOverrides")} testId="discovery-eol-overrides">{(items) => (
@@ -105,7 +105,7 @@ export function EolOverridesBlock({ overrides, canEdit, onChanged }: {
                 <TableCell>{o.eolFrom ? formatDate(o.eolFrom) : "-"}</TableCell><TableCell>{o.eoesFrom ? formatDate(o.eoesFrom) : "-"}</TableCell>
                 <TableCell className="whitespace-normal">{o.note || "-"}</TableCell>
                 <TableCell className="text-right">{canEdit &&
-                  <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => void remove(o)}>{t("common.delete")}</Button>}</TableCell>
+                  <BusyButton size="sm" variant="outline" className="text-red-600 dark:text-red-500" onAction={() => remove(o)}>{t("common.delete")}</BusyButton>}</TableCell>
               </TableRow>
             ))}
           </TableBody>

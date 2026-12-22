@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TAG_COLORS, TagColorPicker } from "@/components/tag-color-picker";
 import { SearchSelect, groupOptions, type SearchOption } from "@/components/search-select";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export interface TagInfo { id: string; name: string; color: string | null }
 
@@ -125,11 +126,11 @@ function BulkDialog({ action, nodeIds, onClose, onDone }: {
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={run} disabled={!canRun}>
+          <BusyButton onAction={run} disabled={!canRun}>
             {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
             {/* says how many nodes it reaches - the confirmation for many */}
             {b(`${action}Run`, { count: nodeIds.length, name: name || "…" })}
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

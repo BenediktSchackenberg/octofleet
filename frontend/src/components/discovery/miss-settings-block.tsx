@@ -9,9 +9,9 @@ import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { load } from "./loaded";
 import { countKey } from "@/lib/plural";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type MissSettings = { misses: number; neighborDays: number; removeAfter: number | null };
 
@@ -125,7 +125,7 @@ export function MissSettingsBlock({ canEdit }: { canEdit: boolean }) {
           <Input id="discovery-remove-after" type="number" min={1} max={1000} value={removeAfter} disabled={!canEdit}
             onChange={(e) => { setRemoveAfter(e.target.value); edited(); }} />
         </FormField>}
-        {canEdit && <Button size="sm" onClick={() => void save()}>{d("save")}</Button>}
+        {canEdit && <BusyButton size="sm" onAction={() => save()}>{d("save")}</BusyButton>}
         {saved && <p role="status" className="text-sm"><StateText tone="good">{d("saved")}</StateText></p>}
       </div>}
       {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}

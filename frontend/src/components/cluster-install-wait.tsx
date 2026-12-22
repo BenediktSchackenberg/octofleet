@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** Installs on a failover cluster node happen only in one of its maintenance windows, one node of the cluster at a
  *  time (backend cluster_window). An install, uninstall or update that waits carries `waiting_reason`
@@ -274,10 +275,10 @@ export function InstallNowButton({ nodeId, hostname, kind, id, onDone, compact =
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>{t("common.cancel")}</Button>
-            <Button onClick={submit} disabled={busy || !reason.trim()} data-testid="cluster-install-now-confirm">
+            <BusyButton onAction={submit} disabled={busy || !reason.trim()} data-testid="cluster-install-now-confirm">
               {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Zap aria-hidden="true" />}
               {t("clusterWindow.force.confirm")}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

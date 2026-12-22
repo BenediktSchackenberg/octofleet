@@ -2,7 +2,6 @@
 import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +9,7 @@ import { ScrollText, Save } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type Level = "error" | "warning" | "info" | "debug";
 type AccessLog = "all" | "errors_slow" | "off";
@@ -144,9 +144,9 @@ export default function LoggingSettingsPage() {
 
             <p className="text-xs text-muted-foreground">{t("loggingPage.rotationHint")}</p>
             {canEdit && (
-              <Button type="button" size="sm" onClick={save} disabled={!dirty || saving}>
+              <BusyButton type="button" size="sm" onAction={save} disabled={!dirty || saving}>
                 <Save aria-hidden="true" /> {saving ? t("loggingPage.saving") : t("common.save")}
-              </Button>
+              </BusyButton>
             )}
           </div>
           </Section>

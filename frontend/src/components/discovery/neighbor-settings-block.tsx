@@ -6,9 +6,9 @@ import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
 import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import { SUBHEADING } from "./accounts-block";
 import { load } from "./loaded";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type NeighborSettings = { skipInterfaces: string[]; defaults: string[] };
 
@@ -60,8 +60,8 @@ export function NeighborSettingsBlock({ canEdit, bare = false }: { canEdit: bool
               placeholder={settings.defaults.join("\n")} onChange={(e) => { setText(e.target.value); setSaved(false); }} />
           </FormField>
           {canEdit && <div className="flex gap-2">
-            <Button size="sm" onClick={() => void save(patterns)}>{d("saveSkipInterfaces")}</Button>
-            <Button size="sm" variant="outline" onClick={() => void save(settings.defaults)}>{d("defaultSkipInterfaces")}</Button>
+            <BusyButton size="sm" onAction={() => save(patterns)}>{d("saveSkipInterfaces")}</BusyButton>
+            <BusyButton size="sm" variant="outline" onAction={() => save(settings.defaults)}>{d("defaultSkipInterfaces")}</BusyButton>
           </div>}
           {saved && <p role="status" className="text-sm"><StateText tone="good">{d("skipInterfacesSaved")}</StateText></p>}
         </div>

@@ -11,6 +11,7 @@ import { FactGroup, FactGroups, Section, StateText } from "@/components/ui/facts
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime, formatLocalDate } from "@/lib/format";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface Baseline {
   id: string;
@@ -120,9 +121,9 @@ export default function ComplianceDashboard() {
         title={t("complianceDashboard.title")}
         description={t("complianceDashboard.description")}
         actions={canEdit ? <>
-          <Button size="sm" variant="outline" onClick={evaluateAll} disabled={!!evaluating || baselines.length === 0}>
+          <BusyButton size="sm" variant="outline" onAction={evaluateAll} disabled={!!evaluating || baselines.length === 0}>
             <Play aria-hidden="true" />{evaluating === "all" ? t("complianceDashboard.evaluating") : t("complianceDashboard.evaluateAll")}
-          </Button>
+          </BusyButton>
           <Button size="sm" variant="outline" asChild>
             <Link href="/compliance/baselines/new"><Plus aria-hidden="true" />{t("complianceDashboard.createBaseline")}</Link>
           </Button>
@@ -190,9 +191,9 @@ export default function ComplianceDashboard() {
                   <TableCell className="text-right tabular-nums">{b.assignment_count}</TableCell>
                   <TableCell className="text-right tabular-nums">{b.version}</TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="outline" onClick={() => evaluateBaseline(b.id)} disabled={!!evaluating}>
+                    <BusyButton size="sm" variant="outline" onAction={() => evaluateBaseline(b.id)} disabled={!!evaluating}>
                       {evaluating === b.id ? t("complianceDashboard.evaluating") : t("complianceDashboard.evaluate")}
-                    </Button>
+                    </BusyButton>
                   </TableCell>
                 </TableRow>
               ))}

@@ -192,7 +192,7 @@ export default function NewDeploymentPage() {
           </div>
           <div className="flex justify-between">
             <button onClick={() => setStep(2)} className="px-4 py-2 bg-muted text-foreground rounded-lg">{t("common.back")}</button>
-            <button onClick={create} disabled={creating || !preview || (allNodes && !confirmAll)}
+            <button onClick={create} aria-busy={creating || undefined} disabled={creating || !preview || (allNodes && !confirmAll)}
               className="px-4 py-2 bg-green-600 text-white rounded-lg disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted flex items-center gap-2">
               <CheckCircle className="h-4 w-4" /> {creating ? t("patchDeployment.creating") : t("patchDeployment.create")}
             </button>

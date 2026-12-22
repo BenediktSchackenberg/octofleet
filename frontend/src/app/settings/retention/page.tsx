@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoaderCircle, Lock, Save } from "lucide-react";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface RetentionJob {
   job_id: number;
@@ -280,11 +281,11 @@ export default function RetentionPage() {
                   <TableCell className="whitespace-nowrap">{item.management_enabled && item.applied ? lastRun(item) : <span className="text-muted-foreground">-</span>}</TableCell>
                   <TableCell className="text-right">
                     {canEdit && (
-                      <Button type="button" size="sm" variant={item.management_enabled ? "outline" : "default"} onClick={() => saveDraft(item)}
+                      <BusyButton type="button" size="sm" variant={item.management_enabled ? "outline" : "default"} onAction={() => saveDraft(item)}
                         disabled={(item.management_enabled && !dirty) || !!error || busy}>
                         {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Save aria-hidden="true" />}
                         {busy ? t("retentionPage.saving") : item.management_enabled ? t("common.save") : t("retentionPage.activate")}
-                      </Button>
+                      </BusyButton>
                     )}
                   </TableCell>
                 </TableRow>

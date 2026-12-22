@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TAG_COLORS, TagColorPicker } from "@/components/tag-color-picker";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface ManagedTag {
   id: string; name: string; color: string | null;
@@ -80,9 +81,9 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
         </span>
       </TableCell>
       <TableCell className="text-right whitespace-nowrap">
-        <Button size="sm" variant="ghost" disabled={busy || !draft.name.trim()} onClick={() => save(tag)} aria-label={g("save")}>
+        <BusyButton size="sm" variant="ghost" disabled={busy || !draft.name.trim()} onAction={() => save(tag)} aria-label={g("save")}>
           {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
-        </Button>
+        </BusyButton>
         <Button size="sm" variant="ghost" onClick={() => { setEditing(null); setCreating(false); setError(null); }} aria-label={t("common.cancel")}>
           <X aria-hidden="true" />
         </Button>
@@ -144,10 +145,10 @@ export function TagsManager({ onChanged }: { onChanged?: () => void }) {
                         onClick={() => { setEditing(tag.id); setCreating(false); setDraft({ name: tag.name, color: tag.color }); }}>
                         <Pencil aria-hidden="true" />
                       </Button>
-                      <Button size="sm" variant="ghost" className="text-red-500" aria-label={g("delete", { name: tag.name })} disabled={busy}
-                        onClick={() => remove(tag)}>
+                      <BusyButton size="sm" variant="ghost" className="text-red-500" aria-label={g("delete", { name: tag.name })} disabled={busy}
+                        onAction={() => remove(tag)}>
                         <Trash2 aria-hidden="true" />
-                      </Button>
+                      </BusyButton>
                     </>
                   )}
                 </TableCell>

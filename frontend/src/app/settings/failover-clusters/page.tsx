@@ -8,11 +8,11 @@ import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
-import { Button } from "@/components/ui/button";
 import { announceClusterSetting, CLUSTER_SETTING_PATH, type ClusterMode, type ClusterSetting } from "@/lib/cluster-setting";
 import { KillSwitchLine } from "@/components/cluster-runs";
 import { HEALTH_WAIT_KEYS, TIMEOUT_KEYS, type KillState, type RunAdminSettings } from "@/lib/cluster-runs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 const KILL_PATH = "/settings/cluster-runs/kill-switch";
 
@@ -127,9 +127,9 @@ export default function FailoverClusterSettingPage() {
             </p>
             <p className="rounded-md border px-3 py-2 text-xs text-muted-foreground">{t("clusterSetting.neverAffected")}</p>
             {canEdit && (
-              <Button type="button" size="sm" onClick={save} disabled={saving || mode === saved.mode}>
+              <BusyButton type="button" size="sm" onAction={save} disabled={saving || mode === saved.mode}>
                 <Save aria-hidden="true" /> {saving ? t("clusterSetting.saving") : t("common.save")}
-              </Button>
+              </BusyButton>
             )}
           </div>
         </Section>
@@ -193,7 +193,7 @@ export default function FailoverClusterSettingPage() {
               </TableBody>
             </Table>
             <p className="text-xs text-muted-foreground">{t("clusterRuns.healthWaitHint")}</p>
-            {canEdit && <Button type="button" size="sm" onClick={saveRunSettings} data-testid="cluster-run-admin-save"><Save aria-hidden="true" /> {t("common.save")}</Button>}
+            {canEdit && <BusyButton type="button" size="sm" onAction={saveRunSettings} data-testid="cluster-run-admin-save"><Save aria-hidden="true" /> {t("common.save")}</BusyButton>}
           </div>
         </Section>
       )}

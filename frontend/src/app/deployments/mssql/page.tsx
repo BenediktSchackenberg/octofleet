@@ -18,6 +18,7 @@ import { useI18n } from "@/lib/i18n-context";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -249,9 +250,9 @@ export default function MssqlAssignmentsPage() {
           description={t("mssqlDeployments.description")}
           icon={Database}
           actions={
-            <Button size="sm" variant="outline" onClick={fetchData}>
+            <BusyButton size="sm" variant="outline" onAction={fetchData}>
               <RefreshCw aria-hidden="true" />{t("common.refresh")}
-            </Button>
+            </BusyButton>
           }
         />
 

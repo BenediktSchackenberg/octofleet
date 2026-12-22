@@ -12,6 +12,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchSelect, groupOptions } from "@/components/search-select";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -549,12 +550,9 @@ export default function SqlPage() {
             <div>
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-lg font-medium">{tx("installedInstances")}</h2>
-                <button
-                  onClick={fetchData}
-                  className="text-blue-400 hover:text-blue-300 text-sm"
-                >
+                <BusyButton variant="link" size="sm" onAction={fetchData}>
                   <RefreshCw className="inline h-3.5 w-3.5" aria-hidden="true" /> {t('common.refresh')}
-                </button>
+                </BusyButton>
               </div>
               
               <div className="overflow-hidden">

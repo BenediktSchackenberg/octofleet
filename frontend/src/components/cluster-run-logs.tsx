@@ -9,7 +9,7 @@ import { API_BASE } from "@/lib/api-config";
 import { getAuthHeader, useAuth } from "@/lib/auth-context";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { Section, StateText } from "@/components/ui/facts";
-import { Button } from "@/components/ui/button";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -93,9 +93,9 @@ export function ClusterRunLogsSection({ t, runId, runActive }: { t: Translate; r
   return (
     <Section title={t("clusterRunLogs.title")} icon={ScrollText} testId="cluster-run-logs"
       action={logs.state === "ready" && canDownload ? (
-        <Button size="sm" variant="outline" onClick={download} data-testid="cluster-run-logs-download">
+        <BusyButton size="sm" variant="outline" onAction={download} data-testid="cluster-run-logs-download">
           <Download aria-hidden="true" />{t("clusterRunLogs.download")}
-        </Button>) : undefined}>
+        </BusyButton>) : undefined}>
       <div className="space-y-1 text-sm" data-testid="cluster-run-logs-state" data-state={logs.state}>
         {logs.state === "none" && (
           <p className="text-muted-foreground">{t(logs.wanted ? "clusterRunLogs.noneWanted" : "clusterRunLogs.none")}</p>

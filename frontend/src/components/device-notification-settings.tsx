@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Save } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { SELECT_FIELD } from "@/components/ui/form-field";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -12,6 +11,7 @@ import { ApplyingWindows } from "@/components/maintenance-windows";
 import { apiClient } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** The fields of a level (backend/device_notifications.py DEFAULTS) */
 export interface NotificationValues {
@@ -374,9 +374,9 @@ export function DeviceNotificationSettings({ scope, url, canEdit, onSaved }: {
       </Table>
       {canEdit && (
         <div className="flex items-center gap-3">
-          <Button type="button" size="sm" onClick={save} disabled={!dirty || saving}>
+          <BusyButton type="button" size="sm" onAction={save} disabled={!dirty || saving}>
             <Save aria-hidden="true" />{saving ? t("deviceNotifications.saving") : t("common.save")}
-          </Button>
+          </BusyButton>
           {dirty && <span className="text-xs text-muted-foreground">{t("deviceNotifications.unsaved")}</span>}
         </div>
       )}

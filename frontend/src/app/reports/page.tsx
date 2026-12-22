@@ -31,6 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
 import { SearchInput } from "@/components/ui/search-input";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type TabKey = "dashboard" | "catalog" | "schedules" | "history";
 
@@ -295,7 +296,7 @@ export default function ReportsPage() {
           <h1 className="text-2xl font-bold flex items-center gap-2"><BarChart3 className="h-6 w-6" aria-hidden="true" /> {t("nav.reports")}</h1>
           <p className="text-muted-foreground">{t("executiveDashboard.pageSubtitle")}</p>
         </div>
-        <Button variant="outline" onClick={loadAll}><RefreshCw className="h-4 w-4 mr-2" aria-hidden="true" />{t("common.refresh")}</Button>
+        <BusyButton variant="outline" onAction={loadAll}><RefreshCw className="h-4 w-4 mr-2" aria-hidden="true" />{t("common.refresh")}</BusyButton>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -357,8 +358,8 @@ export default function ReportsPage() {
                             <TableCell>{fmtDate(s.nextRunAt)}</TableCell>
                             <TableCell><input type="checkbox" aria-label={t("reportsPage.col.enabled")} checked={s.enabled} onChange={() => toggleSchedule(s)} /></TableCell>
                             <TableCell className="space-x-2">
-                              <Button size="sm" variant="outline" onClick={() => runNow(s.id)}>{t("reportsPage.runNow")}</Button>
-                              <Button size="sm" variant="ghost" onClick={() => loadDeliveries(s.id)}>{t("reportsPage.deliveries")}</Button>
+                              <BusyButton size="sm" variant="outline" onAction={() => runNow(s.id)}>{t("reportsPage.runNow")}</BusyButton>
+                              <BusyButton size="sm" variant="ghost" onAction={() => loadDeliveries(s.id)}>{t("reportsPage.deliveries")}</BusyButton>
                             </TableCell>
                           </TableRow>
                           {deliveries[s.id]?.length ? (
@@ -393,7 +394,7 @@ export default function ReportsPage() {
                 <Select value={historyReport} onValueChange={setHistoryReport}><SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t("reportsPage.allReports")}</SelectItem>{reports.map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}</SelectContent></Select>
                 <Button variant="outline" onClick={() => toast.info(t("reportsPage.toast.bulkDeleteSoon"))}>{t("reportsPage.bulkDelete")}</Button>
               </div>
-              <Card><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>{t("reportsPage.col.report")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>{t("reportsPage.col.format")}</TableHead><TableHead>{t("reportsPage.col.size")}</TableHead><TableHead>{t("reportsPage.col.generated")}</TableHead><TableHead /></TableRow></TableHeader><TableBody>{paged.map((e) => <TableRow key={e.id}><TableCell>{e.reportName || e.reportId}</TableCell><TableCell><Badge>{stateLabel(e.status)}</Badge></TableCell><TableCell>{e.outputFormat?.toUpperCase()}</TableCell><TableCell>{fmtBytes(e.fileSizeBytes)}</TableCell><TableCell>{fmtDate(e.createdAt)}</TableCell><TableCell>{e.status === "completed" ? <Button size="sm" variant="outline" onClick={() => downloadFile(e.id, e.outputFormat || "pdf", e.reportName || "report")} aria-label={t("reportsPage.download")}><Download className="h-4 w-4" /></Button> : null}</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>
+              <Card><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>{t("reportsPage.col.report")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>{t("reportsPage.col.format")}</TableHead><TableHead>{t("reportsPage.col.size")}</TableHead><TableHead>{t("reportsPage.col.generated")}</TableHead><TableHead /></TableRow></TableHeader><TableBody>{paged.map((e) => <TableRow key={e.id}><TableCell>{e.reportName || e.reportId}</TableCell><TableCell><Badge>{stateLabel(e.status)}</Badge></TableCell><TableCell>{e.outputFormat?.toUpperCase()}</TableCell><TableCell>{fmtBytes(e.fileSizeBytes)}</TableCell><TableCell>{fmtDate(e.createdAt)}</TableCell><TableCell>{e.status === "completed" ? <BusyButton size="sm" variant="outline" onAction={() => downloadFile(e.id, e.outputFormat || "pdf", e.reportName || "report")} aria-label={t("reportsPage.download")}><Download className="h-4 w-4" /></BusyButton> : null}</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>
               <div className="flex justify-end gap-2"><Button variant="outline" disabled={historyPage <= 1} onClick={() => setHistoryPage((p) => p - 1)}>{t("common.previous")}</Button><Button variant="outline" disabled={historyPage * 20 >= historyFiltered.length} onClick={() => setHistoryPage((p) => p + 1)}>{t("common.next")}</Button></div>
             </div>
           )}
@@ -425,7 +426,7 @@ export default function ReportsPage() {
             <div><Label>{t("reportsPage.col.delivery")}</Label><Select value={scheduleForm.deliveryMethod} onValueChange={(v) => setScheduleForm((s) => ({ ...s, deliveryMethod: v }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="email">{t("reportsPage.delivery.email")}</SelectItem><SelectItem value="download">{t("reportsPage.delivery.download")}</SelectItem></SelectContent></Select></div>
             {scheduleForm.deliveryMethod === "email" && <div><Label>{t("reportsPage.emailAddress")}</Label><Input type="email" value={scheduleForm.email} onChange={(e) => setScheduleForm((s) => ({ ...s, email: e.target.value }))} /></div>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setScheduleDialog(false)}>{t("common.cancel")}</Button><Button onClick={createSchedule}>{t("common.create")}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setScheduleDialog(false)}>{t("common.cancel")}</Button><BusyButton onAction={createSchedule}>{t("common.create")}</BusyButton></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

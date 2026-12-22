@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 const FIELD = "h-9 rounded-md border bg-background px-3 text-sm";
@@ -186,7 +187,7 @@ export default function SoftwareMeteringPage() {
                 <label className="grid gap-1 text-sm">{t("metering.notes")}<input className={FIELD} value={catalogForm.notes} onChange={(e) => setCatalogForm({ ...catalogForm, notes: e.target.value })} /></label>
               </div>
               <div className="mt-3 flex gap-2">
-                <Button size="sm" onClick={saveCatalog}>{t("common.save")}</Button>
+                <BusyButton size="sm" onAction={saveCatalog}>{t("common.save")}</BusyButton>
                 <Button size="sm" variant="outline" onClick={() => setShowCatalogForm(false)}>{t("common.cancel")}</Button>
               </div>
             </Section>
@@ -212,7 +213,7 @@ export default function SoftwareMeteringPage() {
                     <TableCell><ComplianceText status={catCompliance(c)} t={t} /></TableCell>
                     <TableCell className="text-right">
                       <Button size="sm" variant="ghost" aria-label={t("metering.editNamed", { name: catName(c) })} onClick={() => { setEditingCatalog(c); setCatalogForm({ canonical_name: catName(c), publisher: c.publisher || "", category: c.category, notes: c.notes || "" }); setShowCatalogForm(true); }}><Edit aria-hidden="true" /></Button>
-                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: catName(c) })} onClick={() => deleteCatalog(c.id, catName(c))}><Trash2 aria-hidden="true" /></Button>
+                      <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: catName(c) })} onAction={() => deleteCatalog(c.id, catName(c))}><Trash2 aria-hidden="true" /></BusyButton>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -246,7 +247,7 @@ export default function SoftwareMeteringPage() {
                 <label className="grid gap-1 text-sm sm:col-span-2">{t("metering.notes")}<input className={FIELD} value={licenseForm.notes} onChange={(e) => setLicenseForm({ ...licenseForm, notes: e.target.value })} /></label>
               </div>
               <div className="mt-3 flex gap-2">
-                <Button size="sm" onClick={saveLicense}>{t("common.save")}</Button>
+                <BusyButton size="sm" onAction={saveLicense}>{t("common.save")}</BusyButton>
                 <Button size="sm" variant="outline" onClick={() => setShowLicenseForm(false)}>{t("common.cancel")}</Button>
               </div>
             </Section>
@@ -272,7 +273,7 @@ export default function SoftwareMeteringPage() {
                     <TableCell className="text-muted-foreground">{l.vendor || "-"}</TableCell>
                     <TableCell className="text-muted-foreground">{l.expires_at ? formatLocalDate(l.expires_at) : "-"}</TableCell>
                     <TableCell className="text-right">
-                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: l.catalog_name || String(l.catalog_id) })} onClick={() => deleteLicense(l.id, l.catalog_name || String(l.catalog_id))}><Trash2 aria-hidden="true" /></Button>
+                      <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: l.catalog_name || String(l.catalog_id) })} onAction={() => deleteLicense(l.id, l.catalog_name || String(l.catalog_id))}><Trash2 aria-hidden="true" /></BusyButton>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -305,8 +306,8 @@ export default function SoftwareMeteringPage() {
                 <label className="grid gap-1 text-sm">{t("metering.priority")}<input type="number" className={FIELD} value={ruleForm.priority} onChange={(e) => setRuleForm({ ...ruleForm, priority: e.target.value })} /></label>
               </div>
               <div className="mt-3 flex gap-2">
-                <Button size="sm" onClick={saveRule}>{t("common.save")}</Button>
-                <Button size="sm" variant="outline" onClick={testRule}><TestTube aria-hidden="true" />{t("metering.test")}</Button>
+                <BusyButton size="sm" onAction={saveRule}>{t("common.save")}</BusyButton>
+                <BusyButton size="sm" variant="outline" onAction={testRule}><TestTube aria-hidden="true" />{t("metering.test")}</BusyButton>
                 <Button size="sm" variant="outline" onClick={() => { setShowRuleForm(false); setRuleTestResult(null); }}>{t("common.cancel")}</Button>
               </div>
               {ruleTestResult && (
@@ -335,7 +336,7 @@ export default function SoftwareMeteringPage() {
                     <TableCell>{r.catalog_name || r.catalog_id}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.priority}</TableCell>
                     <TableCell className="text-right">
-                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: r.pattern })} onClick={() => deleteRule(r.id)}><Trash2 aria-hidden="true" /></Button>
+                      <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" aria-label={t("metering.deleteNamed", { name: r.pattern })} onAction={() => deleteRule(r.id)}><Trash2 aria-hidden="true" /></BusyButton>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -375,7 +376,7 @@ export default function SoftwareMeteringPage() {
       {/* ═══ True-up ═══ */}
       {activeTab === "reports" && (
         <Section title={t("metering.trueUp")} icon={DollarSign}
-          action={<Button size="sm" variant="outline" onClick={exportTrueUpCsv}><Download aria-hidden="true" />{t("metering.exportCsv")}</Button>}>
+          action={<BusyButton size="sm" variant="outline" onAction={exportTrueUpCsv}><Download aria-hidden="true" />{t("metering.exportCsv")}</BusyButton>}>
           {(!trueUp || trueUp.length === 0) ? (
             <p className="text-sm text-muted-foreground">{t("metering.emptyTrueUp")}</p>
           ) : (

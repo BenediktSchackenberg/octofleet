@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { BusyButton } from "@/components/ui/busy-button";
 
 const SEVERITIES = ["Low", "Moderate", "Important", "Critical"] as const;
 
@@ -310,7 +311,7 @@ export default function LinuxRulesPage() {
                           <Button size="sm" variant="outline" onClick={() => {
                             setSaveError(null); setPreview({ data: null, error: null, loading: false }); setEditing({ id: rule.id, draft: toDraft(rule) });
                           }}>{t("common.edit")}</Button>
-                          <Button size="sm" variant="outline" onClick={() => remove(rule)}>{t("common.delete")}</Button>
+                          <BusyButton size="sm" variant="outline" onAction={() => remove(rule)}>{t("common.delete")}</BusyButton>
                         </div>
                       )}
                     </TableCell>
@@ -521,7 +522,7 @@ export default function LinuxRulesPage() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditing(null)}>{t("common.cancel")}</Button>
-            <Button disabled={busy || !d?.name.trim()} onClick={save}>{t("common.save")}</Button>
+            <BusyButton disabled={busy || !d?.name.trim()} onAction={save}>{t("common.save")}</BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

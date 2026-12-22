@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface VulnerabilitySummary {
   severity_counts: Record<string, number>;
@@ -299,10 +300,10 @@ export default function VulnerabilitiesPage() {
         title={p("title")}
         description={p("description")}
         actions={canScan ? (
-          <Button size="sm" variant="outline" onClick={triggerScan} disabled={scanning || scanRunning}>
+          <BusyButton size="sm" variant="outline" onAction={triggerScan} disabled={scanning || scanRunning}>
             <RefreshCw className={scanning ? "animate-spin" : ""} aria-hidden="true" />
             {scanning ? p("scanning") : p("scan")}
-          </Button>
+          </BusyButton>
         ) : undefined}
       />
 
@@ -583,7 +584,7 @@ export default function VulnerabilitiesPage() {
               {scans.length === 0 ? (
                 <div className="flex items-center gap-3">
                   <p className="text-sm text-muted-foreground">{p("noScans")}</p>
-                  {canScan && <Button onClick={triggerScan} size="sm" variant="outline">{p("firstScan")}</Button>}
+                  {canScan && <BusyButton onAction={triggerScan} size="sm" variant="outline">{p("firstScan")}</BusyButton>}
                 </div>
               ) : (
                 <Table>

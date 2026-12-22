@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** What the form would save, as the preview sends it (nothing is saved) */
 export type PreviewQuery = { sourceId: string | null; nodeIds: string[]; baseDns: string[]; searchScope: string; ldapFilter: string | null };
@@ -57,7 +57,7 @@ export function AgentPreview({ query, disabled }: { query: PreviewQuery; disable
   const open = answer?.status === "waiting" || answer?.status === "running";
   return <div className="space-y-2" data-testid="agent-preview">
     <div className="flex items-center gap-3">
-      <Button variant="outline" disabled={disabled || open} onClick={() => void start()} data-testid="agent-preview-start">{t("discoveryAgent.preview")}</Button>
+      <BusyButton variant="outline" disabled={disabled || open} onAction={() => start()} data-testid="agent-preview-start">{t("discoveryAgent.preview")}</BusyButton>
       <span className="text-xs text-muted-foreground">{t("discoveryAgent.previewNote")}</span>
     </div>
     {answer && <div role="status" className="text-sm" data-testid="agent-preview-answer">

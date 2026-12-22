@@ -7974,7 +7974,9 @@
       "day4": "Ju",
       "day5": "Vi",
       "day6": "Sá",
-      "day7": "Do"
+      "day7": "Do",
+      "ended": "Sondeo de {cidr} terminado: {found} encontrados",
+      "endedState": "Sondeo de {cidr}: {state}"
     },
     "skipInterfaces": "Interfaces omitidas",
     "skipInterfacesNote": "Los vecinos vistos en bridges de contenedores y virtuales no son dispositivos de su red. Los agentes omiten estas interfaces en su informe y el servidor vuelve a comprobarlo para los que no lo hacen. Las entradas de broadcast, multicast y sin resolver se filtran siempre; el estado cuenta cada motivo.",
@@ -8304,7 +8306,11 @@
       "openJobsOne": "Cancela su 1 instalación abierta (en cola, en espera o en curso); se revoca su token de inscripción.",
       "openJobs": "Cancela sus {n} instalaciones abiertas (en cola, en espera o en curso); se revocan sus tokens de inscripción."
     },
-    "trustHostKeyTitle": "¿Aprobar la clave SSH de {host}?"
+    "trustHostKeyTitle": "¿Aprobar la clave SSH de {host}?",
+    "scanning": "Escaneando...",
+    "scanQueued": "Escaneo solicitado - esperando para empezar...",
+    "scanEnded": "{name}: escaneo terminado",
+    "scanEndedError": "{name}: el escaneo terminó con un error"
   },
   "discovered": {
     "title": "Descubiertos",
@@ -9023,7 +9029,8 @@
       "time_limit": "Límite de tiempo",
       "upload_failed": "Error al enviar",
       "agent_error": "Error del agente"
-    }
+    },
+    "scanWaiting": "Escaneo solicitado - esperando al nodo de detección..."
   },
   "enrollment": {
     "title": "Tokens de inscripción",
@@ -10377,5 +10384,9 @@
     "needsPermission": "Para descargar se necesita el permiso clusters:run.",
     "download": "Descargar registros del clúster",
     "downloadFailed": "No se pudieron descargar los registros del clúster."
+  },
+  "busy": {
+    "failed": "La acción ha fallado",
+    "updated": "Actualizado {time}"
   }
 }

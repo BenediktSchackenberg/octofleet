@@ -11,6 +11,7 @@ import { FactGroup, Section, StateText } from "@/components/ui/facts";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface BaselineDetail {
   id: string; name: string; description: string; baseline_type: string; version: number;
@@ -85,7 +86,7 @@ export default function BaselineDetail() {
         <Link href="/compliance" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t("compliance.back")}</Link>
         <PageHeader title={baseline.name} description={baseline.description || undefined}
           actions={<>
-            <Button size="sm" variant="outline" onClick={evaluate} disabled={evaluating}><Play aria-hidden="true" />{evaluating ? t("baselineDetail.evaluating") : t("baselineDetail.evaluate")}</Button>
+            <BusyButton size="sm" variant="outline" onAction={evaluate} disabled={evaluating}><Play aria-hidden="true" />{evaluating ? t("baselineDetail.evaluating") : t("baselineDetail.evaluate")}</BusyButton>
             <Button size="sm" variant="outline" onClick={remediateAll} disabled={remediating}><Zap aria-hidden="true" />{remediating ? t("baselineDetail.remediating") : t("baselineDetail.remediateAll")}</Button>
           </>} />
       </div>
@@ -124,7 +125,7 @@ export default function BaselineDetail() {
                     <span className={SEV[r.severity] ?? ""}>{severityLabel(r.severity)}</span>
                   </TableCell>
                   <TableCell>
-                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => deleteRule(r.id)} aria-label={t("common.delete")}><Trash2 aria-hidden="true" /></Button>
+                    <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onAction={() => deleteRule(r.id)} aria-label={t("common.delete")}><Trash2 aria-hidden="true" /></BusyButton>
                   </TableCell>
                 </TableRow>
               ))}

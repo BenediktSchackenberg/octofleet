@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { CopyButton } from "@/components/ui/copy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type PushStep = { attempt: number; step: string; startedAt: string; durationMs: number | null; result: string;
   detail: string | null };
@@ -136,8 +137,8 @@ export function PushJobDetailDialog({ jobId, onClose }: { jobId: string; onClose
         {downloadError && <p role="alert" className="text-sm"><StateText tone="bad">{downloadError}</StateText></p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="mr-auto text-xs text-muted-foreground">{p("diagnosticsHelp")}</span>
-          <Button variant="outline" onClick={() => void download()} disabled={!data} data-testid="push-job-diagnostics">
-            {p("diagnostics")}</Button>
+          <BusyButton variant="outline" onAction={() => download()} disabled={!data} data-testid="push-job-diagnostics">
+            {p("diagnostics")}</BusyButton>
           <Button variant="outline" onClick={onClose}>{p("close")}</Button>
         </div>
       </DialogContent>

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 const FIELD = "mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm";
@@ -99,7 +100,7 @@ export default function MitigationsPage() {
         <BackToSettings />
         <PageHeader title={m("title")} description={m("description")}
           actions={canWrite && <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={sync} disabled={syncing}><RefreshCw aria-hidden="true" className={syncing ? "animate-spin" : ""} />{m("syncNow")}</Button>
+            <BusyButton size="sm" variant="outline" onAction={sync} disabled={syncing}><RefreshCw aria-hidden="true" className={syncing ? "animate-spin" : ""} />{m("syncNow")}</BusyButton>
             <Button size="sm" variant="outline" onClick={() => setEditing("new")}><Plus aria-hidden="true" />{m("new")}</Button>
           </div>} />
       </div>
@@ -145,7 +146,7 @@ export default function MitigationsPage() {
                       <Button size="sm" variant="outline" onClick={() => toggle(d)}>{d.enabled ? m("deactivate") : m("activate")}</Button>
                       {d.source === "custom" && <>
                         <Button size="sm" variant="ghost" onClick={() => setEditing(d)} aria-label={m("editNamed", { name: d.title })}><Pencil aria-hidden="true" /></Button>
-                        <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => remove(d)} aria-label={m("deleteNamed", { name: d.title })}><Trash2 aria-hidden="true" /></Button>
+                        <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onAction={() => remove(d)} aria-label={m("deleteNamed", { name: d.title })}><Trash2 aria-hidden="true" /></BusyButton>
                       </>}
                     </div>}
                   </TableCell>

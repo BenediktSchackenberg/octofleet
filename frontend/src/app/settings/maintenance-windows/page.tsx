@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { WindowDialog, WindowTarget, type MaintenanceWindow, type TargetType } from "@/components/maintenance-windows";
+import { BusyButton } from "@/components/ui/busy-button";
 
 const TARGETS: TargetType[] = ["all", "group", "node"];
 
@@ -134,7 +135,7 @@ export default function MaintenanceWindowsPage() {
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => setEditing(w)} aria-label={m("editNamed", { name: w.name })}><Pencil aria-hidden="true" />{m("edit")}</Button>
                       <Button size="sm" variant="outline" onClick={() => toggleActive(w)}>{w.is_active ? m("deactivate") : m("activate")}</Button>
-                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => deleteWindow(w)} aria-label={m("deleteNamed", { name: w.name })}><Trash2 aria-hidden="true" /></Button>
+                      <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onAction={() => deleteWindow(w)} aria-label={m("deleteNamed", { name: w.name })}><Trash2 aria-hidden="true" /></BusyButton>
                     </div>
                   </TableCell>
                 )}

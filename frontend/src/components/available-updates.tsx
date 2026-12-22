@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { ChevronRight, Download, Eraser, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DriverSetting, type DriverSettingEffective } from "@/components/driver-setting";
 import { Section, StateText } from "@/components/ui/facts";
@@ -11,6 +10,7 @@ import { apiClient } from "@/lib/api-client";
 import { formatDate, formatLocalDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { UPDATE_COLS, availableUpdateType, isKblessKey } from "@/lib/update-tables";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** An update's reboot marker, the same on Windows (reported by Windows Update) and Linux (estimated by
  *  the server from the package name): "Needs a reboot" / "May need a reboot", nothing otherwise */
@@ -142,8 +142,8 @@ function ClearDrivers({ nodeUuid, count, onCleared }: { nodeUuid: string; count:
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
-    <Button variant="outline" size="sm" disabled={busy} data-testid="clear-drivers" title={t("nodes.updates.drivers.clearHint")}
-      onClick={async () => {
+    <BusyButton variant="outline" size="sm" disabled={busy} data-testid="clear-drivers" title={t("nodes.updates.drivers.clearHint")}
+      onAction={async () => {
         setBusy(true);
         try {
           await apiClient.post(`/patches/available/${encodeURIComponent(nodeUuid)}/clear-drivers`, {});
@@ -154,7 +154,7 @@ function ClearDrivers({ nodeUuid, count, onCleared }: { nodeUuid: string; count:
       }}>
       {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Eraser aria-hidden="true" />}
       {t("nodes.updates.drivers.clear", { count })}
-    </Button>
+    </BusyButton>
   );
 }
 

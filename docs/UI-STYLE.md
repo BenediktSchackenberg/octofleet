@@ -33,6 +33,7 @@ Borrowed, on purpose:
 | `FormField` (`ui/form-field.tsx`) | A form field: the label above it, the field as wide as its value (a port short, a URL long), help as one muted line below; the main action as the primary button, *Cancel* as outline. Example: the SQL Server profile and assignment forms (`/deployments/mssql`). |
 | `CopyButton`, `useCopy` (`ui/copy-button.tsx`) | Every *Copy*. It says *Copied* for a moment; when the browser refuses, it says "Copy failed - select the text and press Ctrl+C" and selects the text in its box. It copies with `copyText` (`lib/clipboard.ts`): Octofleet is often opened over plain HTTP, where `navigator.clipboard` does not exist, so `copyText` falls back to `execCommand("copy")`. `npm run check:clipboard` (in the lint workflow) fails on `navigator.clipboard` anywhere else. |
 | `SearchSelect` + `groupOptions` (`search-select.tsx`) | Every choice of a group (and of a node or tag in long lists): type to narrow, the group's path as label (*Office › Field staff*), never a plain `<select>` - a fleet has hundreds of groups. An optional group says what empty means in its placeholder (*No group - or search groups*). A node is chosen the same way with `useNodePick()` (`hooks/useNodePick.ts`): the server searches hostname and node ID (`/nodes/pick`, 20 at a time) - never `/nodes`, the whole fleet. `npm run check:group-pickers` fails on a dropdown that lists groups or nodes. |
+| `BusyButton`, `RefreshButton`, `RunningSince` (`ui/busy-button.tsx`) | Every button that calls the server, and the state of work the server runs - see *Actions that call the server*. `npm run check:busy` fails on a button that calls the server without it. |
 
 Long lists inside a section (active connections, health history) are collapsed with `<details>` and show their count in the summary.
 
@@ -141,6 +142,19 @@ Never a native browser popup (`window.confirm`, `alert`, `prompt`): it says "hos
   - *Cancel* has the focus when it opens: Enter right after the click, Escape, the close button and a click outside all cancel. The action runs only after the confirm button.
 - **A result or an error** of the page's own action is a toast (`toast.success`, `toast.error` from `sonner`), with the server's reason as its description when there is one (`apiClient.request` / `richPost` return it in `error`).
 - **A question that needs a text** (a reason to block an update, a fingerprint typed to approve) is the same dialog with a field: `const reason = await prompt({ title, label, maxLength })` - required, as long as the server accepts, the confirm button off until the text is valid; `null` when cancelled.
+
+## Actions that call the server
+
+A click that "does nothing" for seconds is clicked again, or leaves the user wondering whether anything happened. Every button that calls the server shows that it works and what came of it:
+
+- **While the call runs** the button is disabled and shows a spinner in place of its icon, with `aria-busy` and `data-busy="true"` (for E2E): `BusyButton` (`components/ui/busy-button.tsx`) with `onAction={save}` instead of `onClick`; the action's promise decides how long. A text action inside a sentence (*Cancel request*) is `BusyTextButton`; a hand-made button keeps its own busy state and sets `aria-busy` itself (`useBusy()`).
+- **It never hides an error.** A failed call ends in a toast with the server's reason (`apiClient` toasts its own HTTP errors; `BusyButton` toasts what the action throws).
+- **Refresh** is `RefreshButton`: the data stays on screen while it loads again - the reload replaces it only when the answer is there, never a flash to an empty list or a *Loading* line - and then it says *Updated 14:03:22* next to the button. A reload that returns `false` (it failed; the page shows why) leaves the time out.
+- **Long work the server runs** (an AD scan, a subnet probe, a reference data sync) shows its state on its row or card with how long it runs so far: *Scanning... 0:42* (`RunningSince`), counted from the server's start time (`running_started_at`, a probe's `started_at`), so it is right after a reload, in another tab and for another user. Requested but not started yet: *Scan requested - waiting to start...* without a time. The button that starts it stays busy (`busy={...}`) until the server says it ended.
+- **Its end** is a toast and the row's new result: *DC01 source: scan finished* with its numbers (20 s), or the error, which stays until it is closed (as *Toasts*).
+- **Polling only while something runs:** `usePollWhile(active, reload)` (`hooks/usePollWhile.ts`) loads again 2 s after the start, each time 1.5 times later up to 30 s, never while the tab is hidden (once at once when it is shown again) and not at all while nothing runs; it reloads only what can change (the sources, not the whole page). `useRunEnds` sees a run end - started here, in another tab or by someone else - and gives the toast.
+
+Buttons that do not have it yet are listed with the reason in `frontend/busy-allowlist.json` (the count per file); a file may not get more, and a moved button lowers its count.
 
 ## A job that is still running
 

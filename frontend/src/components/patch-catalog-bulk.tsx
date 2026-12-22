@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type BulkAction = "approve" | "exclude" | "withdraw_approval" | "withdraw_exclusion";
 
@@ -119,11 +120,11 @@ export function PatchCatalogBulkBar({ count, allMatching, selection, onDone, onC
           )}
           <DialogFooter>
             <Button variant="outline" onClick={close} disabled={busy}>{t("common.cancel")}</Button>
-            <Button variant={action === "approve" || action === "withdraw_exclusion" ? "default" : "destructive"}
-              onClick={run} disabled={busy || !dry || dry.changed === 0} data-testid="patch-bulk-confirm">
+            <BusyButton variant={action === "approve" || action === "withdraw_exclusion" ? "default" : "destructive"}
+              onAction={run} disabled={busy || !dry || dry.changed === 0} data-testid="patch-bulk-confirm">
               {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
               {action && b(`run.${action}`, { count: formatNumber(dry?.changed ?? 0) })}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

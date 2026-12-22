@@ -21,6 +21,7 @@ import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNo
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
 import { fieldText, listText, runText, type RunTextLocale, type RunTextNode } from "@/lib/run-text";
 import { resultText, runAsText, stateText } from "@/lib/run-copy-text";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
 type L = RunTextLocale;
@@ -131,7 +132,7 @@ export default function ClusterRunPage() {
         </div>
         <div className="flex flex-wrap gap-2" data-testid="cluster-run-actions">
           <Button size="sm" variant="outline" onClick={copyText} data-testid="cluster-run-copy"><ClipboardCopy aria-hidden="true" />{t("clusterRuns.copyText")}</Button>
-          <Button size="sm" variant="outline" onClick={download} data-testid="cluster-run-diagnostics"><Download aria-hidden="true" />{t("clusterRuns.diagnostics")}</Button>
+          <BusyButton size="sm" variant="outline" onAction={download} data-testid="cluster-run-diagnostics"><Download aria-hidden="true" />{t("clusterRuns.diagnostics")}</BusyButton>
           {active && hasPermission("clusters:run") && !run.stopRequestedAt && (
             <Button size="sm" variant="outline" className="text-red-600 dark:text-red-400" onClick={stop} data-testid="cluster-run-stop">
               <Square aria-hidden="true" />{t("clusterRuns.stop")}

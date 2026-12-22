@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface Rule {
   id: string;
@@ -86,7 +87,7 @@ export default function RulesPage() {
         title={t("rulesPage.title")}
         description={t("rulesPage.description")}
         actions={<>
-          <Button size="sm" variant="outline" onClick={evaluate}><Play aria-hidden="true" />{t("rulesPage.evaluate")}</Button>
+          <BusyButton size="sm" variant="outline" onAction={evaluate}><Play aria-hidden="true" />{t("rulesPage.evaluate")}</BusyButton>
           <Button size="sm" variant="outline" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm}><Plus aria-hidden="true" />{t("rulesPage.newRule")}</Button>
         </>}
       />
@@ -162,9 +163,9 @@ export default function RulesPage() {
                   <TableCell className="max-w-sm truncate font-mono text-xs" title={JSON.stringify(r.conditions)}>{JSON.stringify(r.conditions)}</TableCell>
                   <TableCell className="text-right tabular-nums">{t("rulesPage.seconds", { n: r.cooldownSeconds })}</TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => deleteRule(r)} aria-label={t("rulesPage.deleteRule", { name: r.name })}>
+                    <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onAction={() => deleteRule(r)} aria-label={t("rulesPage.deleteRule", { name: r.name })}>
                       <Trash2 aria-hidden="true" />
-                    </Button>
+                    </BusyButton>
                   </TableCell>
                 </TableRow>
               ))}

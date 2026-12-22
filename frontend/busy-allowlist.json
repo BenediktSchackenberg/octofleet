@@ -1,0 +1,65 @@
+{
+  "_comment": "Buttons that call the server without the busy mechanism yet (npm run check:busy): per file the number left and why. Lower a count when a button moves; never raise one for a new button.",
+  "files": {
+    "src/app/compliance/baselines/new/page.tsx": {
+      "count": 1,
+      "reason": "False positive: removeRule(idx) removes a rule from the form being edited, no server call."
+    },
+    "src/app/content/page.tsx": {
+      "count": 21,
+      "reason": "Content lifecycle page still built from hand-styled <button>s (no shared Button); its actions move with the page's restyle to the UI style guide."
+    },
+    "src/app/nodes/[nodeId]/screen/page.tsx": {
+      "count": 1,
+      "reason": "Start session: the page shows the session's state (connecting, pending consent, connected) in its status line."
+    },
+    "src/app/nodes/[nodeId]/shell/page.tsx": {
+      "count": 1,
+      "reason": "Start session: the page shows the session's state (connecting, pending consent, connected) in its status line."
+    },
+    "src/app/patches/deployments/new/page.tsx": {
+      "count": 1,
+      "reason": "Next to step 3 starts the preview load; step 3 shows the preview's own loading state."
+    },
+    "src/app/patches/explorer/page.tsx": {
+      "count": 2,
+      "reason": "Inline async handlers (scan all online nodes, open a deployment's detail) in hand-styled buttons; the scan needs its own running state from the server first."
+    },
+    "src/app/provisioning/page.tsx": {
+      "count": 1,
+      "reason": "The Retry link inside the load-error line; the page shows its loading state while it loads."
+    },
+    "src/app/query/page.tsx": {
+      "count": 18,
+      "reason": "Query builder still built from hand-styled <button>s; several flagged ones are local (loadTemplate, removeWhere, loadDSLIntoBuilder, exportCsv of rows on screen). Moves with the page's restyle."
+    },
+    "src/app/security/activity/page.tsx": {
+      "count": 1,
+      "reason": "Hand-styled CSV export button; moves with the page's restyle."
+    },
+    "src/app/security/findings/page.tsx": {
+      "count": 3,
+      "reason": "Icon-only status actions per row (acknowledge, resolve, false positive), hand-styled; need an icon-only BusyButton in the row's style."
+    },
+    "src/app/sql/page.tsx": {
+      "count": 5,
+      "reason": "SQL Server page: text-styled row actions (Delete, Reconcile) and form buttons, hand-styled; moves with the page's restyle."
+    },
+    "src/components/events/event-search.tsx": {
+      "count": 1,
+      "reason": "False positive: cancel aborts the running search (AbortController), it returns at once; the search shows its own running state."
+    },
+    "src/components/events/recurring-events.tsx": {
+      "count": 1,
+      "reason": "False positive: cancel aborts the running search (AbortController), it returns at once; the search shows its own running state."
+    },
+    "src/components/node-services.tsx": {
+      "count": 1,
+      "reason": "False positive: exportView saves the rows on screen as CSV in the browser, no server call."
+    },
+    "src/components/node-update-actions.tsx": {
+      "count": 1,
+      "reason": "The confirm dialog's Install closes the dialog first; the running install is shown by the page's open-jobs state (UI-STYLE: A job that is still running)."
+    }
+  }
+}

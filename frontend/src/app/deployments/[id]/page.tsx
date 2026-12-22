@@ -19,6 +19,7 @@ import { useI18n } from "@/lib/i18n-context";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { explainExitCode, useErrorCodes } from "@/lib/error-codes";
 import { useAuth } from "@/lib/auth-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -179,9 +180,9 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={fetchDeployment}>
+              <BusyButton variant="outline" size="sm" onAction={fetchDeployment}>
                 <RefreshCw aria-hidden="true" />{t("common.refresh")}
-              </Button>
+              </BusyButton>
               {canWrite && (deployment.status === "active" || deployment.status === "paused") && (
                 <Button variant="outline" size="sm" onClick={toggleStatus}>
                   {deployment.status === "active" ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
@@ -189,14 +190,14 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
                 </Button>
               )}
               {canWrite && deployment.status === "active" && (
-                <Button variant="outline" size="sm" onClick={cancelDeployment}>
+                <BusyButton variant="outline" size="sm" onAction={cancelDeployment}>
                   <XCircle aria-hidden="true" />{t("deploymentDetail.cancel")}
-                </Button>
+                </BusyButton>
               )}
               {canWrite && (
-                <Button variant="outline" size="sm" className="text-red-600 dark:text-red-500" onClick={deleteDeployment}>
+                <BusyButton variant="outline" size="sm" className="text-red-600 dark:text-red-500" onAction={deleteDeployment}>
                   <Trash2 aria-hidden="true" />{t("common.delete")}
-                </Button>
+                </BusyButton>
               )}
             </div>
           </div>

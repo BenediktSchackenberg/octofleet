@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** One use of a group and what deleting the group does to it (GET /groups/{id}/usage) */
 export interface GroupUse { kind: string; count: number; names: string[]; effect: string }
@@ -78,9 +79,9 @@ export function GroupDeleteDialog({ group, onClose, onDeleted }: {
         {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button variant="destructive" onClick={remove} disabled={busy || uses === null}>
+          <BusyButton variant="destructive" onAction={remove} disabled={busy || uses === null}>
             {busy ? t("groupDetail.deleting") : used ? d("deleteAndCleanUp") : t("common.delete")}
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

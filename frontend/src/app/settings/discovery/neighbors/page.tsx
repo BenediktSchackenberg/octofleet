@@ -5,7 +5,7 @@ import { Filter, Users } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
-import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/ui/busy-button";
 import { NeighborSettingsBlock } from "@/components/discovery/neighbor-settings-block";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { DiscoverySubPage, SettingsCard } from "@/components/discovery/settings-layout";
@@ -22,7 +22,7 @@ export default function DiscoveryNeighborsPage() {
   const [groups, setGroups] = useState<Loaded<Group[]>>(LOADING);
   const [enabled, setEnabled] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
-  const reload = async () => {
+  const loadAll = async () => {
     const [grp, policy] = await Promise.all([
       load("/groups", (r: { groups: Group[] }) => r.groups),
       load("/discovery/neighbor-groups", (r: { groupIds: string[] }) => r.groupIds),
@@ -31,15 +31,17 @@ export default function DiscoveryNeighborsPage() {
     setGroups(policy.error !== null ? { data: null, error: policy.error } : grp);
     if (policy.data) setEnabled(policy.data);
     setVersion((v) => v + 1);
+    return grp.error === null && policy.error === null;
   };
-  useEffect(() => { void Promise.resolve().then(reload); }, []);
+  const reload = async () => { await loadAll(); };
+  useEffect(() => { void Promise.resolve().then(loadAll); }, []);
   const setPolicy = async (groupId: string, on: boolean) => {
     if (await apiClient.put(`/discovery/neighbor-groups/${groupId}?enabled=${on}`, {})) await reload();
   };
 
   return (
     <DiscoverySubPage title={d("passive")} help={d("passiveNote")} testId="discovery-neighbors"
-      actions={<Button size="sm" variant="outline" onClick={() => void reload()}>{d("refresh")}</Button>}>
+      actions={<RefreshButton onRefresh={loadAll} label={d("refresh")} />}>
       <SettingsCard title={d("neighborGroups")} icon={Users} testId="discovery-neighbor-groups">
         <LoadedList list={groups} empty={d("noGroups")} testId="discovery-groups">{(items) => (
           <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">

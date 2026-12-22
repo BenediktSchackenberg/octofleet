@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
 import Link from "next/link";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -240,9 +241,9 @@ export default function AlertsPage() {
                   onChange={e => setNewWebhookUrl(e.target.value)}
                 />
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={createChannel} disabled={!newChannelName || !newWebhookUrl}>
+                  <BusyButton size="sm" onAction={createChannel} disabled={!newChannelName || !newWebhookUrl}>
                     {t("common.create")}
-                  </Button>
+                  </BusyButton>
                   <Button size="sm" variant="outline" onClick={() => setShowNewChannel(false)}>
                     {t("common.cancel")}
                   </Button>
@@ -269,12 +270,12 @@ export default function AlertsPage() {
                       </Badge>
                       {canWrite && (
                         <>
-                          <Button size="icon" variant="ghost" onClick={() => testChannel(ch.id)}>
+                          <BusyButton size="icon" variant="ghost" onAction={() => testChannel(ch.id)}>
                             <TestTube className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" onClick={() => deleteChannel(ch.id, ch.name)}>
+                          </BusyButton>
+                          <BusyButton size="icon" variant="ghost" onAction={() => deleteChannel(ch.id, ch.name)}>
                             <Trash2 className="h-4 w-4 text-red-500" />
-                          </Button>
+                          </BusyButton>
                         </>
                       )}
                     </div>
@@ -335,9 +336,9 @@ export default function AlertsPage() {
                   ))}
                 </select>
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={createRule} disabled={!newRuleName || !newRuleChannel}>
+                  <BusyButton size="sm" onAction={createRule} disabled={!newRuleName || !newRuleChannel}>
                     {t("common.create")}
-                  </Button>
+                  </BusyButton>
                   <Button size="sm" variant="outline" onClick={() => setShowNewRule(false)}>
                     {t("common.cancel")}
                   </Button>
@@ -364,9 +365,9 @@ export default function AlertsPage() {
                         {rule.enabled ? t("common.active") : t("alertsPage.disabled")}
                       </Badge>
                       {canWrite && (
-                        <Button size="icon" variant="ghost" onClick={() => deleteRule(rule.id, rule.name)}>
+                        <BusyButton size="icon" variant="ghost" onAction={() => deleteRule(rule.id, rule.name)}>
                           <Trash2 className="h-4 w-4 text-red-500" />
-                        </Button>
+                        </BusyButton>
                       )}
                     </div>
                   </div>

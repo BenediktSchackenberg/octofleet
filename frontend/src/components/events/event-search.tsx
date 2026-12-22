@@ -320,7 +320,7 @@ export function EventSearch({ fixedNode, syncUrl = false }: { fixedNode?: string
               {copied === "rows" ? t("eventsPage.copiedRows", { count: events.length }) : t("eventsPage.copyRows")}
             </button>
             {(["csv", "json"] as const).map(format => (
-              <button key={format} type="button" onClick={() => exportView(format)} disabled={exporting !== null}
+              <button key={format} type="button" onClick={() => exportView(format)} disabled={exporting !== null} aria-busy={exporting === format || undefined}
                 data-testid={`events-export-${format}`} title={t("eventsPage.exportHelp")}
                 className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
                 {exporting === format ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}

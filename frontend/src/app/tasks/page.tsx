@@ -17,6 +17,7 @@ import { formatDateTime } from "@/lib/format";
 import { useTabParam } from "@/hooks/useTabParam";
 import { JOB_FAILURES_PATH, withinTaskWindow } from "@/lib/tasks";
 import { approveHref } from "@/components/discovery/host-key-approval";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** The Tasks page (docs/UI-STYLE.md): what someone has to act on - agents waiting for approval, failed
  *  jobs, failed remediations, alerts that could not be sent - as one list with state tabs. The fleet's
@@ -291,9 +292,9 @@ export default function TasksPage() {
             <h1 className="text-2xl font-semibold">{t("tasksPage.title")}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{t("tasksPage.subtitle")}</p>
           </div>
-          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+          <BusyButton variant="outline" size="sm" onAction={load} disabled={loading}>
             <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden="true" />{t("tasksPage.refresh")}
-          </Button>
+          </BusyButton>
         </div>
 
         {/* The fleet's states: not tasks - they clear when the nodes are fixed */}

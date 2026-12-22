@@ -13,6 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { countKey } from "@/lib/plural";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type Rule = { id: string; origin: "shipped" | "admin"; enabled: boolean; priority: number; evidence: string;
   pattern: string; kind: string; confidence: string; name: string; osName: string | null; osProduct: string | null;
@@ -136,7 +137,7 @@ export function RuleEditor({ open, draft, device, kinds, types, canEdit, onClose
           </div>}
           {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
           <div className="flex gap-2">
-            {!readOnly && <Button disabled={!pattern.trim()} onClick={() => void save()}>{rule ? d("rules.save") : d("rules.addButton")}</Button>}
+            {!readOnly && <BusyButton disabled={!pattern.trim()} onAction={() => save()}>{rule ? d("rules.save") : d("rules.addButton")}</BusyButton>}
             <Button variant="outline" onClick={onClose}>{readOnly ? d("rules.close") : t("common.cancel")}</Button>
           </div>
         </div>
@@ -197,10 +198,10 @@ export function RuleGroups({ rules, canEdit, search, onOpen, onChanged }: {
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => onOpen(rule)}>
                         {canEdit && rule.origin === "admin" ? d("rules.edit") : d("rules.view")}</Button>
-                      {canEdit && <Button size="sm" variant="outline" onClick={() => void toggle(rule)}>
-                        {rule.enabled ? d("rules.switchOff") : d("rules.switchOn")}</Button>}
-                      {canEdit && rule.origin === "admin" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
-                        onClick={() => void remove(rule)}>{t("common.delete")}</Button>}
+                      {canEdit && <BusyButton size="sm" variant="outline" onAction={() => toggle(rule)}>
+                        {rule.enabled ? d("rules.switchOff") : d("rules.switchOn")}</BusyButton>}
+                      {canEdit && rule.origin === "admin" && <BusyButton size="sm" variant="outline" className="text-red-600 dark:text-red-500"
+                        onAction={() => remove(rule)}>{t("common.delete")}</BusyButton>}
                     </div>
                   </TableCell>
                 </TableRow>

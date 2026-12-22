@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/ui/busy-button";
 import { AccountsBlock, type Account } from "@/components/discovery/accounts-block";
 import { PushJobsBlock } from "@/components/discovery/push-jobs-block";
 import { HostKeysLine } from "@/components/discovery/host-keys-block";
@@ -31,21 +32,23 @@ export default function DiscoveryPushPage() {
   const canPush = hasPermission("discovery:push");
   const [accounts, setAccounts] = useState<Loaded<Account[]>>(LOADING);
   const [push, setPushState] = useState<Loaded<boolean>>(LOADING);
-  const reload = async () => {
+  const loadAll = async () => {
     const [creds, settings] = await Promise.all([
       load("/discovery/credentials", (r: { credentials: Account[] }) => r.credentials.filter((a) => ["ssh", "winrm"].includes(a.kind))),
       load("/client-push/settings", (r: { enabled: boolean }) => r.enabled),
     ]);
     setAccounts(creds); setPushState(settings);
+    return creds.error === null && settings.error === null;
   };
-  useEffect(() => { void Promise.resolve().then(reload); }, []);
+  const reload = async () => { await loadAll(); };
+  useEffect(() => { void Promise.resolve().then(loadAll); }, []);
   const setPush = async (enabled: boolean) => {
     if (await apiClient.put("/client-push/settings", { enabled })) await reload();
   };
 
   return (
     <DiscoverySubPage title={d("clientPush")} help={d("pushHelp")} testId="discovery-push"
-      actions={<Button size="sm" variant="outline" onClick={() => void reload()}>{d("refresh")}</Button>}>
+      actions={<RefreshButton onRefresh={loadAll} label={d("refresh")} />}>
       <SettingsCard id={INSTALL_WAYS_ID} title={d("installWays.title")} icon={Compass} testId={INSTALL_WAYS_ID}>
         <InstallWays bare />
       </SettingsCard>

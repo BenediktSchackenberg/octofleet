@@ -19,6 +19,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** How the Windows agent was installed and what deploys it (system inventory `agentInstallation`) */
 export interface AgentInstallation {
@@ -179,9 +180,9 @@ export function RemoveNodeButton({ nodeId, hostname, installation, onChanged, op
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
-            <Button className="bg-red-600 hover:bg-red-700 text-white" disabled={busy || confirm !== hostname} onClick={submit}>
+            <BusyButton className="bg-red-600 hover:bg-red-700 text-white" disabled={busy || confirm !== hostname} onAction={submit}>
               {deleteAfter ? t("nodes.removal.uninstallAndDelete") : t("nodes.removal.uninstallOnly")}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -280,7 +281,7 @@ export function NodeRemovalBanner({ nodeId, hostname, removal, onChanged }: Prop
       </div>
       <div className="flex flex-wrap gap-2">
         {state !== "uninstalled" && (
-          <Button variant="outline" disabled={busy} onClick={cancel}>{t("nodes.removal.cancelRequest")}</Button>
+          <BusyButton variant="outline" disabled={busy} onAction={cancel}>{t("nodes.removal.cancelRequest")}</BusyButton>
         )}
         {canDeleteNow && (
           <Button className="bg-red-600 hover:bg-red-700 text-white" disabled={busy} onClick={() => setDeleteOpen(true)}>
@@ -299,9 +300,9 @@ export function NodeRemovalBanner({ nodeId, hostname, removal, onChanged }: Prop
           <HostnameConfirm hostname={hostname} value={confirm} onChange={setConfirm} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>{t("common.cancel")}</Button>
-            <Button className="bg-red-600 hover:bg-red-700 text-white" disabled={busy || confirm !== hostname} onClick={deleteNode}>
+            <BusyButton className="bg-red-600 hover:bg-red-700 text-white" disabled={busy || confirm !== hostname} onAction={deleteNode}>
               {t("nodes.removal.deleteNode")}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -336,7 +337,7 @@ export function NodeRemovalStatus({ nodeId, state, onChanged }: { nodeId: string
     <span className="mt-2 flex flex-wrap items-center gap-2">
       <span className={`inline-block rounded px-2 py-0.5 text-xs ${style}`}>{t(label)}</span>
       {state !== "uninstalled" && hasPermission("nodes:delete") && (
-        <button type="button" disabled={busy} onClick={cancel} className="text-xs text-muted-foreground underline hover:text-foreground disabled:opacity-50">
+        <button type="button" aria-busy={busy || undefined} disabled={busy} onClick={cancel} className="text-xs text-muted-foreground underline hover:text-foreground disabled:opacity-50">
           {t("nodes.removal.cancel")}
         </button>
       )}
