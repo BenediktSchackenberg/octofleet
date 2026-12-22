@@ -68,12 +68,17 @@ Assert(buffer.Take(10).SequenceEqual(new[] { 12, 1, 2, 3, 4 }) && buffer.TakeDro
 var waiter = new OctofleetAgent.Service.EventBuffer<int>(10);
 var sw = System.Diagnostics.Stopwatch.StartNew();
 var waiting = waiter.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
-for (var i = 0; i < 100; i++) waiter.Add(i);
+waiter.Add(0);
 Assert(waiting.Result && sw.Elapsed < TimeSpan.FromSeconds(5), "an added entry ends the wait");
+// A burst already added when the wait looks is one wake-up: the wait takes it all. (Adds that race a running
+// wake-up may leave one more wake-up behind - EventLogPusher then waits Quiet and finds nothing to send; the test
+// used to add during the wait and failed under load for exactly that, 3 in 40 runs.)
+for (var i = 1; i <= 100; i++) waiter.Add(i);
+Assert(waiter.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).Result, "a burst wakes the wait");
 Assert(!waiter.WaitAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None).Result, "a burst is one wake-up");
 Assert(!new OctofleetAgent.Service.EventBuffer<int>(10).WaitAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None).Result, "nothing added: the timeout ends the wait");
 Parallel.For(0, 8, _ => { for (var i = 0; i < 1000; i++) waiter.Add(i); });
-Assert(waiter.Count == 10 && waiter.TakeDropped() == 8000 + 100 - 10, "adds from several threads at once stay bounded and counted");
+Assert(waiter.Count == 10 && waiter.TakeDropped() == 8000 + 101 - 10, "adds from several threads at once stay bounded and counted");
 
 // The service change monitor: two snapshots -> the events
 {
