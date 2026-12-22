@@ -149,3 +149,5 @@ A button that starts a job on a node (*Install updates*, *Search for updates*) s
 ## Texts
 
 Short and in sentence case. Every text goes through `t("…")` in en, de and es (see CONTRIBUTING.md). Explain a section in one sentence where its purpose is not obvious, as on the Sensors tab.
+
+**Glossary (German).** *Agent* is a weak noun: der Agent, die Agenten, des Agenten, dem/den Agenten (*warte auf den Agenten*, *braucht einen neueren Agenten*) - never the English plural *Agents* and never *des Agents* or *den Agent*. Compounds keep the stem: *Agent-Version*, *Linux-Agent*, *Linux-Agenten*. `npm run check:de-terms` fails on *Agents* and on *den/dem Agent* in `de.json`.
