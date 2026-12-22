@@ -25,6 +25,8 @@ interface Alert {
   severity?: string;
   sent_at?: string;
   created_at?: string;
+  /** the node the alert is about, resolved by the server */
+  node_uuid?: string | null;
   node_id?: string;
   hostname?: string;
 }
@@ -32,7 +34,7 @@ interface Alert {
 const alertText = (alert: Alert) => alert.message || alert.event_data?.message;
 const alertTime = (alert: Alert) => alert.sent_at || alert.created_at || "";
 // the events name their node as node (its UUID) or, older ones, as node_id
-const alertNode = (alert: Alert) => alert.node_id || alert.event_data?.node || alert.event_data?.node_id;
+const alertNode = (alert: Alert) => alert.node_uuid || alert.node_id || alert.event_data?.node || alert.event_data?.node_id;
 
 function timeAgo(dateStr: string, t: ReturnType<typeof useI18n>["t"]): string {
   if (!dateStr) return "";

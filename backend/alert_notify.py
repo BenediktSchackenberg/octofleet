@@ -4,6 +4,7 @@ Used by main.py (node status monitor) and routers/jobs.py (failed job results).
 """
 import json
 from datetime import datetime, timedelta
+from uuid import UUID
 
 import aiohttp
 
@@ -55,6 +56,32 @@ def condition_matches(condition, event_data: dict) -> bool:
         elif event_data.get(key) != wanted:
             return False
     return True
+
+
+async def with_nodes(conn, alerts: list[dict]) -> list[dict]:
+    """Each alert with the node it is about: node_uuid and node_name (its hostname now), or None. The events name their
+    node by its UUID or by its agent node ID, as node or node_id; an alert of a deleted node keeps only its text."""
+    def names(alert) -> list[str]:
+        data = alert["event_data"] if isinstance(alert.get("event_data"), dict) else {}
+        return [str(data[key]) for key in ("node", "node_id") if data.get(key)]
+
+    wanted = {name for alert in alerts for name in names(alert)}
+    found = {}
+    if wanted:
+        uuids = []
+        for name in wanted:
+            try:
+                uuids.append(UUID(name))
+            except ValueError:
+                pass
+        for row in await conn.fetch("SELECT id, node_id, hostname FROM nodes WHERE id = ANY($1::uuid[]) OR node_id = ANY($2::text[])",
+                                    uuids, list(wanted)):
+            found[row["node_id"]] = found[str(row["id"])] = row
+    for alert in alerts:
+        node = next((found[name] for name in names(alert) if name in found), None)
+        alert["node_uuid"] = str(node["id"]) if node else None
+        alert["node_name"] = node["hostname"] if node else None
+    return alerts
 
 
 async def trigger_alert(pool, event_type: str, event_data: dict):

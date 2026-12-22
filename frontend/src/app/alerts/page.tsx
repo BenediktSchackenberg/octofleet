@@ -3,12 +3,12 @@ import { BackToSettings } from "@/components/ui/BackToSettings";
 import { apiClient } from "@/lib/api-client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Bell, Plus, Trash2, TestTube, Check, X } from "lucide-react";
+import { Section, StateText } from "@/components/ui/facts";
+import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
+import { Bell, History, ListChecks, Plus, Send, TestTube, Trash2 } from "lucide-react";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { useI18n } from "@/lib/i18n-context";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -16,9 +16,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
 import Link from "next/link";
-import { EVENT_TYPES, alertEventName } from "@/lib/alert-events";
-
-
+import { ALERT_EVENTS, alertEventName } from "@/lib/alert-events";
 
 interface AlertChannel {
   id: string;
@@ -41,6 +39,13 @@ interface AlertRule {
   condition?: Record<string, unknown> | string | null;
 }
 
+/** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */
+const EVENT_THRESHOLDS: Record<string, string> = {
+  vulnerability_coverage_drop: 'min_points',
+  vulnerability_unknown_program: 'min_nodes',
+  vulnerability_kev: 'min_nodes',
+};
+
 /** "at least 5 nodes" for a rule's threshold, if it has one */
 function ruleThreshold(rule: AlertRule): [string, unknown] | null {
   let condition = rule.condition;
@@ -52,43 +57,37 @@ function ruleThreshold(rule: AlertRule): [string, unknown] | null {
 
 interface AlertHistoryEntry {
   id: string;
-  rule_name: string;
-  channel_name: string;
+  rule_name: string | null;
+  channel_name: string | null;
   event_type: string;
-  event_data: any;
+  event_data: { message?: string; hostname?: string; bell?: boolean } | null;
   status: string;
+  error_message?: string | null;
   created_at: string;
+  /** the node the alert is about, resolved by the server: its UUID and its name now */
+  node_uuid?: string | null;
+  node_name?: string | null;
 }
 
-
-/** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */
-const EVENT_THRESHOLDS: Record<string, string> = {
-  vulnerability_coverage_drop: 'min_points',
-  vulnerability_unknown_program: 'min_nodes',
-  vulnerability_kev: 'min_nodes',
-};
-
+const STATUS_TONE: Record<string, "good" | "bad" | undefined> = { sent: "good", failed: "bad" };
 const HISTORY_STATUSES = ['sent', 'failed', 'throttled'];
+const None = () => <span className="text-muted-foreground">-</span>;
 
 export default function AlertsPage() {
   const { t } = useI18n();
   const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("alerts:write");
-  const eventLabel = (type: string) => {
-    const et = EVENT_TYPES.find(e => e.value === type);
-    return et ? `${et.icon} ${t(`alertsPage.events.${type}`)}` : type;
-  };
   const [channels, setChannels] = useState<AlertChannel[]>([]);
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [history, setHistory] = useState<AlertHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
   // New channel form
   const [showNewChannel, setShowNewChannel] = useState(false);
   const [newChannelName, setNewChannelName] = useState('');
   const [newWebhookUrl, setNewWebhookUrl] = useState('');
-  
+
   // New rule form
   const [showNewRule, setShowNewRule] = useState(false);
   const [newRuleName, setNewRuleName] = useState('');
@@ -101,16 +100,13 @@ export default function AlertsPage() {
   }, []);
 
   async function fetchData() {
-    const token = localStorage.getItem('token');
-    const headers = { Authorization: `Bearer ${token}` };
-    
     try {
       const [channelsRes, rulesRes, historyRes] = await Promise.all([
         apiClient.get<AlertChannel[]>(`/alert-channels`, { showErrorToast: false }),
         apiClient.get<AlertRule[]>(`/alert-rules`, { showErrorToast: false }),
         apiClient.get<AlertHistoryEntry[]>(`/alert-history?limit=20`, { showErrorToast: false }),
       ]);
-      
+
       if (channelsRes) setChannels(channelsRes);
       if (rulesRes) setRules(rulesRes);
       if (historyRes) setHistory(historyRes);
@@ -121,13 +117,12 @@ export default function AlertsPage() {
   }
 
   async function createChannel() {
-    const token = localStorage.getItem('token');
     const res = await apiClient.post(`/alert-channels`, {
         name: newChannelName,
         channel_type: 'discord',
         config: { webhook_url: newWebhookUrl },
         enabled: true
-      }, { showErrorToast: false });
+      });
     if (res) {
       setShowNewChannel(false);
       setNewChannelName('');
@@ -137,7 +132,6 @@ export default function AlertsPage() {
   }
 
   async function createRule() {
-    const token = localStorage.getItem('token');
     const res = await apiClient.post(`/alert-rules`, {
         name: newRuleName,
         event_type: newRuleEvent,
@@ -146,7 +140,7 @@ export default function AlertsPage() {
           ? { [EVENT_THRESHOLDS[newRuleEvent]]: Number(newRuleThreshold) } : {},
         cooldown_minutes: 15,
         enabled: true
-      }, { showErrorToast: false });
+      });
     if (res) {
       setShowNewRule(false);
       setNewRuleName('');
@@ -157,215 +151,186 @@ export default function AlertsPage() {
   async function deleteChannel(id: string, name: string) {
     if (!(await confirm({ title: t("alertsPage.deleteChannelConfirm", { name }), confirmLabel: t("common.delete"),
       tone: "danger", testId: "channel-delete-confirm" }))) return;
-    const token = localStorage.getItem('token');
-    await apiClient.delete(`/alert-channels/${id}`, { showErrorToast: false });
+    await apiClient.delete(`/alert-channels/${id}`);
     fetchData();
   }
 
   async function deleteRule(id: string, name: string) {
     if (!(await confirm({ title: t("alertsPage.deleteRuleConfirm", { name }), confirmLabel: t("common.delete"),
       tone: "danger", testId: "rule-delete-confirm" }))) return;
-    const token = localStorage.getItem('token');
-    await apiClient.delete(`/alert-rules/${id}`, { showErrorToast: false });
+    await apiClient.delete(`/alert-rules/${id}`);
     fetchData();
   }
 
   async function testChannel(id: string) {
-    const token = localStorage.getItem('token');
     const res = await apiClient.richPost<{ status: string }>(`/alert-channels/${id}/test`, {}, { showErrorToast: false });
     if (res.data?.status === 'sent') toast.success(t("alertsPage.testSent"));
     else toast.error(t("alertsPage.testFailed"), { description: res.error ?? undefined });
   }
 
+  const enabledState = (enabled: boolean) => enabled
+    ? <StateText tone="good">{t("common.active")}</StateText>
+    : <span className="text-muted-foreground">{t("alertsPage.disabled")}</span>;
+  const historyState = (h: AlertHistoryEntry) => {
+    // only shown in the bell: no rule sent it anywhere
+    if (h.event_data?.bell) return <span className="text-muted-foreground">{t("alertsPage.status.bell")}</span>;
+    const text = HISTORY_STATUSES.includes(h.status) ? t(`alertsPage.status.${h.status}`) : h.status;
+    return STATUS_TONE[h.status] ? <StateText tone={STATUS_TONE[h.status]}>{text}</StateText> : <span className="text-muted-foreground">{text}</span>;
+  };
+
   return (
-    <StandardPage
-      title={t("alertsPage.title")}
-      back={<BackToSettings />}
-      icon={<Bell className="h-6 w-6" />}
-      loading={loading}
-    >
+    <StandardPage title={t("alertsPage.title")} description={t("alertsPage.description")} back={<BackToSettings />}
+      icon={<Bell className="h-6 w-6" />} loading={loading}>
       {dialog}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Channels */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>📡 {t("alertsPage.channels")}</CardTitle>
-                <CardDescription>{t("alertsPage.channelsText")}</CardDescription>
+      <div className="space-y-14">
+        <Section title={t("alertsPage.channels")} icon={Send} testId="alert-channels"
+          action={canWrite && !showNewChannel && (
+            <Button size="sm" variant="outline" onClick={() => setShowNewChannel(true)}>
+              <Plus aria-hidden="true" />{t("alertsPage.addDiscord")}
+            </Button>
+          )}>
+          {showNewChannel && (
+            <div className="mb-6 space-y-4">
+              <FormField label={t("alertsPage.columns.name")} htmlFor="alert-channel-name" className="max-w-xs">
+                <Input id="alert-channel-name" placeholder={t("alertsPage.channelNamePlaceholder")}
+                  value={newChannelName} onChange={e => setNewChannelName(e.target.value)} />
+              </FormField>
+              <FormField label={t("alertsPage.webhookPlaceholder")} htmlFor="alert-channel-webhook" className="max-w-2xl">
+                <Input id="alert-channel-webhook"
+                  value={newWebhookUrl} onChange={e => setNewWebhookUrl(e.target.value)} />
+              </FormField>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={createChannel} disabled={!newChannelName || !newWebhookUrl}>{t("common.create")}</Button>
+                <Button size="sm" variant="outline" onClick={() => setShowNewChannel(false)}>{t("common.cancel")}</Button>
               </div>
-              {canWrite && (
-                <Button size="sm" onClick={() => setShowNewChannel(true)}>
-                  <Plus className="h-4 w-4 mr-1" /> {t("alertsPage.addDiscord")}
-                </Button>
-              )}
             </div>
-          </CardHeader>
-          <CardContent>
-            {showNewChannel && (
-              <div className="mb-4 p-4 border rounded-lg bg-muted/50 space-y-3">
-                <Input 
-                  placeholder={t("alertsPage.channelNamePlaceholder")} 
-                  value={newChannelName}
-                  onChange={e => setNewChannelName(e.target.value)}
-                />
-                <Input 
-                  placeholder={t("alertsPage.webhookPlaceholder")} 
-                  value={newWebhookUrl}
-                  onChange={e => setNewWebhookUrl(e.target.value)}
-                />
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={createChannel} disabled={!newChannelName || !newWebhookUrl}>
-                    {t("common.create")}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setShowNewChannel(false)}>
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              </div>
-            )}
-            
-            {channels.length === 0 ? (
-              <p className="text-muted-foreground text-center py-4">{t("alertsPage.noChannels")}</p>
-            ) : (
-              <div className="space-y-2">
+          )}
+          {channels.length === 0 ? (
+            <p className="border-t py-3 text-sm text-muted-foreground">{t("alertsPage.noChannels")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("alertsPage.columns.name")}</TableHead>
+                  <TableHead>{t("alertsPage.columns.type")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  {canWrite && <TableHead><span className="sr-only">{t("alertsPage.columns.actions")}</span></TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {channels.map(ch => (
-                  <div key={ch.id} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl">🎮</span>
-                      <div>
-                        <p className="font-medium">{ch.name}</p>
-                        <p className="text-xs text-muted-foreground">{ch.channel_type}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={ch.enabled ? 'default' : 'secondary'}>
-                        {ch.enabled ? t("common.active") : t("alertsPage.disabled")}
-                      </Badge>
-                      {canWrite && (
-                        <>
-                          <Button size="icon" variant="ghost" onClick={() => testChannel(ch.id)}>
-                            <TestTube className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" onClick={() => deleteChannel(ch.id, ch.name)}>
-                            <Trash2 className="h-4 w-4 text-red-500" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Rules */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>📋 {t("alertsPage.rules")}</CardTitle>
-                <CardDescription>{t("alertsPage.rulesText")}</CardDescription>
-              </div>
-              {canWrite && (
-                <Button size="sm" onClick={() => setShowNewRule(true)} disabled={channels.length === 0}>
-                  <Plus className="h-4 w-4 mr-1" /> {t("alertsPage.addRule")}
-                </Button>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent>
-            {showNewRule && (
-              <div className="mb-4 p-4 border rounded-lg bg-muted/50 space-y-3">
-                <Input 
-                  placeholder={t("alertsPage.ruleNamePlaceholder")} 
-                  value={newRuleName}
-                  onChange={e => setNewRuleName(e.target.value)}
-                />
-                <select 
-                  className="w-full border rounded px-3 py-2"
-                  value={newRuleEvent}
-                  onChange={e => setNewRuleEvent(e.target.value)}
-                >
-                  {EVENT_TYPES.map(et => (
-                    <option key={et.value} value={et.value}>{eventLabel(et.value)}</option>
-                  ))}
-                </select>
-                {EVENT_THRESHOLDS[newRuleEvent] && (
-                  <label className="flex items-center gap-2 text-sm">
-                    {t(`alertsPage.thresholds.${EVENT_THRESHOLDS[newRuleEvent]}`)}
-                    <Input type="number" min={1} className="w-24" data-testid="rule-threshold"
-                      value={newRuleThreshold} onChange={e => setNewRuleThreshold(e.target.value)} />
-                  </label>
-                )}
-                <select 
-                  className="w-full border rounded px-3 py-2"
-                  value={newRuleChannel}
-                  onChange={e => setNewRuleChannel(e.target.value)}
-                >
-                  <option value="">{t("alertsPage.selectChannel")}</option>
-                  {channels.map(ch => (
-                    <option key={ch.id} value={ch.id}>{ch.name}</option>
-                  ))}
-                </select>
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={createRule} disabled={!newRuleName || !newRuleChannel}>
-                    {t("common.create")}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setShowNewRule(false)}>
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              </div>
-            )}
-            
-            {rules.length === 0 ? (
-              <p className="text-muted-foreground text-center py-4">{t("alertsPage.noRules")}</p>
-            ) : (
-              <div className="space-y-2">
-                {rules.map(rule => (
-                  <div key={rule.id} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div>
-                      <p className="font-medium">{rule.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {eventLabel(rule.event_type)}
-                        {ruleThreshold(rule) && <> ({t(`alertsPage.thresholds.${ruleThreshold(rule)![0]}Value`, { value: String(ruleThreshold(rule)![1]) })})</>}
-                        {' → '}{rule.channel_name}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={rule.enabled ? 'default' : 'secondary'}>
-                        {rule.enabled ? t("common.active") : t("alertsPage.disabled")}
-                      </Badge>
-                      {canWrite && (
-                        <Button size="icon" variant="ghost" onClick={() => deleteRule(rule.id, rule.name)}>
-                          <Trash2 className="h-4 w-4 text-red-500" />
+                  <TableRow key={ch.id}>
+                    <TableCell className="font-medium">{ch.name}</TableCell>
+                    <TableCell className="capitalize">{ch.channel_type}</TableCell>
+                    <TableCell>{enabledState(ch.enabled)}</TableCell>
+                    {canWrite && (
+                      <TableCell className="text-right">
+                        <Button size="sm" variant="outline" onClick={() => testChannel(ch.id)}>
+                          <TestTube aria-hidden="true" />{t("alertsPage.test")}
                         </Button>
-                      )}
-                    </div>
-                  </div>
+                        <Button size="sm" variant="ghost" className="ml-2 text-red-500 hover:text-red-500"
+                          aria-label={`${t("common.delete")}: ${ch.name}`} onClick={() => deleteChannel(ch.id, ch.name)}>
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      </TableCell>
+                    )}
+                  </TableRow>
                 ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              </TableBody>
+            </Table>
+          )}
+        </Section>
 
-      {/* History */}
-      <Card className="mt-6">
-        <CardHeader>
-          <CardTitle>📜 {t("alertsPage.history")}</CardTitle>
-          <CardDescription>{t("alertsPage.historyText")}</CardDescription>
-        </CardHeader>
-        <CardContent>
+        <Section title={t("alertsPage.rules")} icon={ListChecks} testId="alert-rules"
+          action={canWrite && !showNewRule && channels.length > 0 && (
+            <Button size="sm" variant="outline" onClick={() => setShowNewRule(true)}>
+              <Plus aria-hidden="true" />{t("alertsPage.addRule")}
+            </Button>
+          )}>
+          {showNewRule && (
+            <div className="mb-6 space-y-4">
+              <FormField label={t("alertsPage.columns.name")} htmlFor="alert-rule-name" className="max-w-xs">
+                <Input id="alert-rule-name" placeholder={t("alertsPage.ruleNamePlaceholder")}
+                  value={newRuleName} onChange={e => setNewRuleName(e.target.value)} />
+              </FormField>
+              <FormField label={t("alertsPage.columns.event")} htmlFor="alert-rule-event" className="max-w-2xl">
+                <select id="alert-rule-event" className={`${SELECT_FIELD} w-full`} value={newRuleEvent}
+                  onChange={e => setNewRuleEvent(e.target.value)}>
+                  {ALERT_EVENTS.map(event => <option key={event} value={event}>{alertEventName(t, event)}</option>)}
+                </select>
+              </FormField>
+              {EVENT_THRESHOLDS[newRuleEvent] && (
+                <FormField label={t(`alertsPage.thresholds.${EVENT_THRESHOLDS[newRuleEvent]}`)} htmlFor="alert-rule-threshold">
+                  <Input id="alert-rule-threshold" type="number" min={1} className="w-24" data-testid="rule-threshold"
+                    value={newRuleThreshold} onChange={e => setNewRuleThreshold(e.target.value)} />
+                </FormField>
+              )}
+              <FormField label={t("alertsPage.columns.channel")} htmlFor="alert-rule-channel" className="max-w-xs">
+                <select id="alert-rule-channel" className={`${SELECT_FIELD} w-full`} value={newRuleChannel}
+                  onChange={e => setNewRuleChannel(e.target.value)}>
+                  <option value="">{t("alertsPage.selectChannel")}</option>
+                  {channels.map(ch => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+                </select>
+              </FormField>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={createRule} disabled={!newRuleName || !newRuleChannel}>{t("common.create")}</Button>
+                <Button size="sm" variant="outline" onClick={() => setShowNewRule(false)}>{t("common.cancel")}</Button>
+              </div>
+            </div>
+          )}
+          {rules.length === 0 ? (
+            <p className="border-t py-3 text-sm text-muted-foreground">
+              {t(channels.length === 0 ? "alertsPage.noRulesNoChannel" : "alertsPage.noRules")}
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("alertsPage.columns.name")}</TableHead>
+                  <TableHead>{t("alertsPage.columns.event")}</TableHead>
+                  <TableHead>{t("alertsPage.columns.channel")}</TableHead>
+                  <TableHead>{t("common.status")}</TableHead>
+                  {canWrite && <TableHead><span className="sr-only">{t("alertsPage.columns.actions")}</span></TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rules.map(rule => {
+                  const threshold = ruleThreshold(rule);
+                  return (
+                    <TableRow key={rule.id}>
+                      <TableCell className="font-medium">{rule.name}</TableCell>
+                      <TableCell className="whitespace-normal break-words">
+                        {alertEventName(t, rule.event_type)}
+                        {threshold && <span className="text-muted-foreground"> ({t(`alertsPage.thresholds.${threshold[0]}Value`, { value: String(threshold[1]) })})</span>}
+                      </TableCell>
+                      <TableCell>{rule.channel_name || <None />}</TableCell>
+                      <TableCell>{enabledState(rule.enabled)}</TableCell>
+                      {canWrite && (
+                        <TableCell className="text-right">
+                          <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-500"
+                            aria-label={`${t("common.delete")}: ${rule.name}`} onClick={() => deleteRule(rule.id, rule.name)}>
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+
+        <Section title={t("alertsPage.history")} icon={History} testId="alert-history">
+          <p className="mb-3 text-sm text-muted-foreground">{t("alertsPage.historyText")}</p>
           {history.length === 0 ? (
-            <p className="text-muted-foreground text-center py-4">{t("alertsPage.noHistory")}</p>
+            <p className="border-t py-3 text-sm text-muted-foreground">{t("alertsPage.noHistory")}</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("alertsPage.columns.time")}</TableHead>
+                  <TableHead>{t("alertsPage.columns.node")}</TableHead>
                   <TableHead>{t("alertsPage.columns.event")}</TableHead>
                   <TableHead>{t("alertsPage.columns.rule")}</TableHead>
                   <TableHead>{t("alertsPage.columns.channel")}</TableHead>
@@ -373,34 +338,31 @@ export default function AlertsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {history.map(h => (
-                  <TableRow key={h.id}>
-                    <TableCell className="text-muted-foreground">
-                      {formatDateTime(h.created_at)}
-                    </TableCell>
-                    <TableCell data-testid={`alert-history-${h.event_type}`}>
-                      {/* C9-9b: the message (host, last contact, why) and the node linked by its id, as in the bell */}
-                      <div>{alertEventName(t, h.event_type)}</div>
-                      {(h.event_data?.message) && (h.event_data?.node || h.event_data?.node_id
-                        ? <Link href={`/nodes/${h.event_data.node || h.event_data.node_id}`} className="block text-xs text-muted-foreground hover:underline">{h.event_data.message}</Link>
-                        : <div className="text-xs text-muted-foreground">{h.event_data.message}</div>)}
-                    </TableCell>
-                    <TableCell>{h.rule_name || '-'}</TableCell>
-                    <TableCell>{h.channel_name || '-'}</TableCell>
-                    <TableCell>
-                      <Badge variant={h.status === 'sent' ? 'default' : h.status === 'throttled' ? 'secondary' : 'destructive'}>
-                        {h.status === 'sent' && <Check className="h-3 w-3 mr-1" />}
-                        {h.status === 'failed' && <X className="h-3 w-3 mr-1" />}
-                        {HISTORY_STATUSES.includes(h.status) ? t(`alertsPage.status.${h.status}`) : h.status}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {history.map(h => {
+                  const name = h.node_name || h.event_data?.hostname;
+                  return (
+                    <TableRow key={h.id} className="[&>td]:align-top">
+                      <TableCell className="text-muted-foreground">{formatDateTime(h.created_at)}</TableCell>
+                      <TableCell data-testid="alert-history-node">
+                        {h.node_uuid ? <Link href={`/nodes/${h.node_uuid}`} className="hover:underline">{name}</Link> : name || <None />}
+                      </TableCell>
+                      {/* the whole message (last contact, why), wrapped: the table never scrolls sideways for it */}
+                      <TableCell className="min-w-64 whitespace-normal break-words" data-testid={`alert-history-${h.event_type}`}>
+                        <div>{alertEventName(t, h.event_type)}</div>
+                        {h.event_data?.message && <div className="text-xs text-muted-foreground">{h.event_data.message}</div>}
+                        {h.status === 'failed' && h.error_message && <div className="text-xs text-red-500">{h.error_message}</div>}
+                      </TableCell>
+                      <TableCell>{h.rule_name || <None />}</TableCell>
+                      <TableCell>{h.channel_name || <None />}</TableCell>
+                      <TableCell>{historyState(h)}</TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           )}
-        </CardContent>
-      </Card>
+        </Section>
+      </div>
     </StandardPage>
   );
 }

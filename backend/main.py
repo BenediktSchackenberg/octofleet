@@ -3588,7 +3588,8 @@ async def list_alert_history(limit: int = 50, _: str = Depends(verify_api_key)):
             LIMIT $1
         """, limit)
         # C9-9: event_data as the object - the bell shows its message and links its node
-        return [{**dict(r), "event_data": json_columns.decode_json(r["event_data"])} for r in rows]
+        return await alert_notify.with_nodes(
+            conn, [{**dict(r), "event_data": json_columns.decode_json(r["event_data"])} for r in rows])
 
 # Test alert endpoint
 @app.post("/api/v1/alert-channels/{channel_id}/test")
