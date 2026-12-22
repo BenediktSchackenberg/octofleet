@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
-import { NoCaDocsLink } from "./dc-messages";
+import { DcHowTo } from "./dc-messages";
 import { ImportedKeyFields, SshKeyPanel } from "./ssh-key-panel";
 import { HostKeyDialog, approveForTest } from "./host-key-approval";
 import { InstallWaysHint } from "./install-ways";
@@ -208,7 +208,7 @@ export function AccountsBlock({ kind: newKind, accounts, canEdit, canImport = fa
       )}
       {testResult && <p role="status" className="mt-2 text-sm" data-testid={`discovery-${newKind}-test-result`}>
         <StateText tone={testResult.ok ? "good" : "bad"}>{testResult.text}</StateText>
-        {!testResult.ok && <NoCaDocsLink text={testResult.text} />}</p>}
+        {!testResult.ok && <DcHowTo text={testResult.text} />}</p>}
       {hostKey && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="discovery-ssh-test-host-key">
         <span>{d("hostKey.testOffer", { fingerprint: hostKey.fingerprint })}</span>
         {canImport && <Button size="sm" onClick={() => setApprovingKey(true)} data-testid="discovery-ssh-test-approve">
