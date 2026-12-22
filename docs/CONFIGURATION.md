@@ -194,7 +194,7 @@ The PXE server remains a separate Compose stack. Export its configuration from t
    CORS_ORIGINS=https://octofleet.yourdomain.com
    ```
 
-3. **Use a reverse proxy with TLS** (nginx, Caddy, Traefik)
+3. **Use a reverse proxy with TLS** (nginx, Caddy, Traefik): see [HTTPS: what changes](#https-what-changes)
 
 4. **Keep the database port local** (already `127.0.0.1:5432` by default)
 
@@ -259,6 +259,25 @@ server {
 ```
 
 Open the UI at `https://octofleet.example.com` (not on port 3000) and leave `BROWSER_API_URL` empty: the UI then calls `https://octofleet.example.com/api/v1/...` and opens its WebSockets with `wss://` on the same address. Set `CORS_ORIGINS=https://octofleet.example.com`, and `TRUSTED_PROXIES` to the proxy's address as the backend sees it (so the audit log shows the client, not the proxy). Agents can keep using `http://<server>:8080` as long as that port stays reachable, or use `https://octofleet.example.com` as their API URL (with a certificate the node trusts).
+
+#### HTTPS: what changes
+
+Recommended: open the UI through a reverse proxy with TLS, as above. A default install answers on plain
+`http://<server>:3000` (UI) and `:8080` (API), and everything works there, but:
+
+| | Plain http (ports 3000 / 8080) | HTTPS behind the proxy |
+|---|---|---|
+| Sign-in, session token, API keys, passwords typed into forms | sent unencrypted over the network | encrypted |
+| Connections per browser | HTTP/1.1: at most 6 to one host and port, every open live view holds one | HTTP/2: one shared connection, no limit |
+| Live events (the toast of agent events) | shared by all tabs through a lease in `localStorage` and a `BroadcastChannel` | the same |
+| Copy buttons | work: they fall back to a hidden text field and the browser's copy command | the browser's clipboard API |
+| Secure-context browser features (Web Locks, reading the clipboard, `crypto.randomUUID`) | not available; the UI does not depend on them | available |
+
+The browser treats only `https://` and `http://localhost` as a secure context. Plain http from another machine is
+not one, whatever the network. The shared live stream therefore uses a `localStorage` lease, not Web Locks, and the
+copy buttons have the fallback - so the UI behaves the same on both, but only HTTPS protects the session and only
+HTTP/2 lifts the connection limit (symptom: pages stay *Loading* with many tabs open, see
+[Troubleshooting](TROUBLESHOOTING.md#pages-stay-loading-while-several-tabs-are-open)).
 
 ---
 
