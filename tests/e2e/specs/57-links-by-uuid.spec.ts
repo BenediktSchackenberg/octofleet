@@ -39,9 +39,11 @@ test('a node opened by agent ID or hostname moves to its UUID; lists link by UUI
   await link.click();
   await expect(page).toHaveURL(`/nodes/${node.id}`);
 
-  // the Shell page names the node, not its ID
+  // the Shell page names the node, not its ID - in the page and in the top bar's breadcrumb. The breadcrumb loads the
+  // name a moment later, so each is checked on its own (one locator for both found two links when it was quicker)
   await page.goto(`/nodes/${node.id}/shell`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('link', { name: hostname })).toHaveAttribute('href', `/nodes/${node.id}`);
+  await expect(page.getByRole('main').getByRole('link', { name: hostname })).toHaveAttribute('href', `/nodes/${node.id}`);
+  await expect(page.getByRole('banner').getByRole('link', { name: hostname })).toHaveAttribute('href', `/nodes/${node.id}`);
 
   await page.evaluate(() => { localStorage.removeItem('locale'); localStorage.removeItem('octofleet-nodes-view'); });
 });
