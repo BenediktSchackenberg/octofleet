@@ -90,6 +90,20 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
             await conn.execute(SINCE_BACKFILL)
 
 
+REASON_MAX = 2000
+
+
+def clip_reason(text: str | None, limit: int = REASON_MAX) -> str | None:
+    """A failure's reason for storing and showing: whole up to `limit` characters (several domain controllers, each with
+    what to do about it, need more than 500), a longer one cut after a word with "..."."""
+    if not text or len(text) <= limit:
+        return text or None
+    head = text[:limit - 3]
+    if not text[limit - 3].isspace() and not head[-1].isspace():   # inside a word
+        head = head.rsplit(None, 1)[0]
+    return head.rstrip() + "..."
+
+
 async def record(conn, method: str, *, counts: dict | None = None, error: str | None = None,
                  merge: bool = False, duration: float | None = None) -> None:
     """A run of `method` finished: with counts (merged into the stored ones when `merge`, e.g. a report among many)
@@ -112,7 +126,7 @@ async def record(conn, method: str, *, counts: dict | None = None, error: str | 
             failures = CASE WHEN EXCLUDED.ok THEN 0 ELSE discovery_method_status.failures + 1 END,
             alerted_at = CASE WHEN EXCLUDED.ok THEN NULL ELSE discovery_method_status.alerted_at END,
             last_duration_seconds = COALESCE($6, discovery_method_status.last_duration_seconds)
-    """, method, now, json.dumps(counts or {}), (error or None) and error[:500], merge, duration)
+    """, method, now, json.dumps(counts or {}), clip_reason(error), merge, duration)
 
 
 async def alert_failing(pool) -> list[str]:
