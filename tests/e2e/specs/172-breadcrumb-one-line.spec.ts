@@ -3,10 +3,10 @@ import { API_URL, getAuthHeaders } from './helpers';
 
 // The top bar's breadcrumb on a node page with a long hostname: at 360 px (a phone) and 560 px it broke the name letter
 // by letter. The name stays on one line, cut with an ellipsis, the full name on hover; at 560 px "Nodes" before it stays
-// whole (at 360 px the bar's buttons leave the breadcrumb about 20 px: everything in it is cut, nothing wraps).
+// whole. Narrower (490 px, 360 px) there is no room for it: it is hidden with its arrow, never an arrow alone.
 // The locators are the bar's structure (header > nav > crumb > label), not test ids, so the check also runs on a page
 // from before the fix.
-for (const width of [360, 560]) {
+for (const width of [360, 490, 560]) {
 for (const scheme of ['light', 'dark'] as const) {
 test(`breadcrumb: a long node name stays on one line (${width} px, ${scheme})`, async ({ page, request }) => {
   const tag = `${width}${scheme[0]}-${Date.now()}`;
@@ -32,7 +32,12 @@ test(`breadcrumb: a long node name stays on one line (${width} px, ${scheme})`, 
     return Math.round(el.getBoundingClientRect().height / parseFloat(style.lineHeight));
   });
   expect(await lines(name)).toBe(1);
-  expect(await lines(crumbs.first().locator(':scope > :last-child'))).toBe(1);
+  // each arrow has a readable label behind it: a crumb is shown with at least 1 rem of its text or not at all
+  const widths = await crumbs.evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().width > 0)
+    .map((el) => el.lastElementChild!.getBoundingClientRect().width));
+  for (const w of widths) expect(w).toBeGreaterThanOrEqual(16);
+  if (width >= 560) expect(await lines(crumbs.first().locator(':scope > :last-child'))).toBe(1);
+  else await expect(crumbs.first()).toBeHidden();
   // cut with an ellipsis, the full name on hover; at 560 px "Nodes" itself is not cut
   await expect(name).toHaveAttribute('title', hostname);
   expect(await name.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');

@@ -56,7 +56,7 @@ A tab whose parts are long or rarely needed gets the same row of `line` tabs as 
 
 ## Page header (a single object, e.g. a node or a group)
 
-- **The breadcrumb** in the top bar is one line at every width (360 px included): a name that does not fit is cut with an ellipsis and shows in full on hover; it never wraps, least of all letter by letter. The object's name gives up its room first, so the crumbs before it stay readable.
+- **The breadcrumb** in the top bar is one line at every width (360 px included): a name that does not fit is cut with an ellipsis and shows in full on hover; it never wraps, least of all letter by letter. The object's name gives up its room first, so the crumbs before it stay readable; a crumb without room is hidden together with its arrow, the farthest first.
 - **Name and state on one line:** the name, the favourite star, the state (*Online*/*Away*/*Offline*, kept current) and the attention badges.
 - **One line of facts below:** for a node, the OS, the agent version and the last report. For a group: static or dynamic, its members, sub-groups and when it was created (instead of count tiles).
 - **At most four actions:**
