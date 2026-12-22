@@ -9164,6 +9164,7 @@
     "stopTitle": "¿Detener esta ejecución?",
     "stopBody": "Se detiene entre nodos (una ejecución real: entre pasos) y deja cada nodo como está.",
     "stopAsked": "Detención solicitada",
+    "stopAlreadyEnded": "La ejecución ya no estaba activa ({state}) - nada que detener",
     "notFound": "Esta ejecución de clúster no existe (o la retención la eliminó).",
     "loadError": "No se pudo cargar la ejecución de clúster.",
     "startedBy": "Iniciada por {by}, {time}",

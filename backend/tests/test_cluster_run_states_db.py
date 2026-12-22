@@ -229,7 +229,8 @@ class PretendRunStates(RunDb):
     async def test_a_stop_before_the_node_picked_its_job_up_ends_the_run_at_once(self):
         run_id, plan = await self.pretend_run(2)
         job = await self.pending(run_id)
-        self.assertEqual((await self.stop(run_id, "window ends"))["outcome"], "stopped")
+        answer = await self.stop(run_id, "window ends")
+        self.assertEqual((answer["outcome"], answer["state"], answer["alreadyEnded"]), ("stopped", "stopped", False))
         run = await self.row(run_id)
         self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"))
         self.assertIn("window ends", run["reason"])
@@ -243,7 +244,8 @@ class PretendRunStates(RunDb):
         run_id, plan = await self.pretend_run(2)
         job = await self.pending(run_id)
         await self.picked_up(job["id"])
-        self.assertEqual((await self.stop(run_id, "first"))["outcome"], "stopping after the current node")
+        answer = await self.stop(run_id, "first")
+        self.assertEqual((answer["outcome"], answer["state"], answer["alreadyEnded"]), ("stopping after the current node", "stopping", False))
         self.assertEqual((await self.row(run_id))["state"], "stopping")
         # a second stop changes nothing (the first one's time, user and reason stay)
         asked = (await self.row(run_id))["stop_requested_at"]
@@ -301,7 +303,8 @@ class PretendRunStates(RunDb):
         await self.answer(job["id"], report(str(run_id), plan[0]["name"]))
         done = await self.row(run_id)
         self.assertEqual(done["state"], "finished")
-        self.assertEqual((await self.stop(run_id))["outcome"], "not active (finished)")
+        self.assertEqual(await self.stop(run_id), {"id": str(run_id), "outcome": "not active (finished)", "state": "finished",
+                                                   "alreadyEnded": True})
         await self.expire(run_id)
         await cr.upkeep_once(self.pool)
         await self.answer(job["id"], report(str(run_id), plan[0]["name"]))

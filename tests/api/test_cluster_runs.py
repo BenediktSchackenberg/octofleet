@@ -261,10 +261,16 @@ def test_stop_before_the_node_picked_up_its_job_and_a_failed_node():
     run_id = start(cid, ADMIN).json()["id"]
     r = requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=ADMIN, json={"reason": "window over"}, timeout=10)
     assert r.status_code == 200 and r.json()["outcome"] == "stopped"
+    assert (r.json()["state"], r.json()["alreadyEnded"]) == ("stopped", False)
     d = run(run_id)
     assert (d["state"], d["outcome"], d["stopRequestedBy"]) == ("stopped", "stopped", "admin")
     assert d["reason"] == f"stopped by admin before {n2} was evaluated: window over"
     assert pending(n2) == []  # the job was cancelled before an agent took it
+    # a second stop (the page clicked after the run had ended): 200, says it had ended, changes nothing
+    again = requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=ADMIN, json={}, timeout=10)
+    assert again.status_code == 200
+    assert again.json() == {"id": run_id, "outcome": "not active (stopped)", "state": "stopped", "alreadyEnded": True}
+    assert run(run_id)["reason"] == d["reason"]
     audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.stop", "limit": 50}, timeout=10)
     assert any(e.get("resource_id") == run_id for e in audit.json()["entries"])
 
@@ -285,6 +291,7 @@ def test_stop_while_a_node_is_evaluated_ends_after_it():
     assert requests.post(f"{API_URL}/api/v1/jobs/instances/{job['instanceId']}/start", headers=AGENT, timeout=10).status_code == 200
     r = requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=ADMIN, json={}, timeout=10)
     assert r.json()["outcome"] == "stopping after the current node" and run(run_id)["state"] == "stopping"
+    assert (r.json()["state"], r.json()["alreadyEnded"]) == ("stopping", False)
     answer(job, report(job))
     d = run(run_id)
     assert (d["state"], d["outcome"]) == ("stopped", "stopped") and d["reason"] == f"stopped by admin after {n2}"

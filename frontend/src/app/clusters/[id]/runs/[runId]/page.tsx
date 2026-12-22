@@ -91,8 +91,12 @@ export default function ClusterRunPage() {
   const stop = async () => {
     if (!(await confirm({ title: t("clusterRuns.stopTitle"), body: t("clusterRuns.stopBody"), confirmLabel: t("clusterRuns.stop"),
       tone: "danger", testId: "cluster-run-stop-confirm" }))) return;
-    const res = await apiClient.request<{ outcome: string }>(`/cluster-runs/${runId}/stop`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
-    if (res.ok) { toast.success(t("clusterRuns.stopAsked")); setTick((n) => n + 1); }
+    const res = await apiClient.request<{ outcome: string; state?: string; alreadyEnded?: boolean }>(`/cluster-runs/${runId}/stop`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
+    if (!res.ok) return;
+    // the run may have ended between the page's last read and the click: nothing was stopped - say so
+    if (res.data?.alreadyEnded) toast.info(t("clusterRuns.stopAlreadyEnded", { state: t(`clusterRuns.state.${res.data.state ?? "finished"}`) }));
+    else toast.success(t("clusterRuns.stopAsked"));
+    setTick((n) => n + 1);
   };
 
   if (error) return <div className="p-6"><p role="alert" className="text-sm text-red-500">{t(error === "missing" ? "clusterRuns.notFound" : "clusterRuns.loadError")}</p></div>;

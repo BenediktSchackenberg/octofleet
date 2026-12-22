@@ -1937,11 +1937,14 @@ def stopped_tx(code: str, by, node, reason) -> Tx:
 async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], reason,
                        audit_it: bool = True) -> Optional[dict]:
     """A stop asked for: honoured between nodes (pretend: a job not yet picked up is cancelled and the run ends now).
-    None: no such run. Audited with its outcome."""
+    None: no such run. Audited with its outcome. The answer: `outcome` (text, as audited), `state` (the run's state after
+    the call) and `alreadyEnded` (true: the run had ended before the stop came - finished, stopped or failed - and
+    nothing changed; the page says so instead of "Stop asked")."""
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 FOR UPDATE", run_id)
     if run is None:
         return None
-    if run["state"] not in ACTIVE_STATES:
+    already_ended = run["state"] not in ACTIVE_STATES
+    if already_ended:
         outcome = f"not active ({run['state']})"
     else:
         await conn.execute("""
@@ -1996,7 +1999,9 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
                     {"by": username, "cluster": run["cluster_name"], "mode": run["mode"], "reason": run_text.en(reason) if reason else None,
                      "outcome": outcome}, ip)
     log.info("Cluster run %s: stop asked by %s - %s", run_id, username, outcome)
-    return {"id": str(run_id), "outcome": outcome}
+    # an active run is "stopping" now, or "stopped" when it ended at once (finish above)
+    state = run["state"] if already_ended else ("stopped" if outcome == "stopped" else "stopping")
+    return {"id": str(run_id), "outcome": outcome, "state": state, "alreadyEnded": already_ended}
 
 
 UPKEEP_INTERVAL_SECONDS = float(os.getenv("CLUSTER_RUN_UPKEEP_INTERVAL", "60"))

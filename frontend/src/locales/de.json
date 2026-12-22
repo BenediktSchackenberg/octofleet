@@ -9164,6 +9164,7 @@
     "stopTitle": "Diesen Lauf anhalten?",
     "stopBody": "Er hält zwischen Knoten an (ein echter Lauf: zwischen Schritten) und lässt jeden Knoten, wie er ist.",
     "stopAsked": "Anhalten angefordert",
+    "stopAlreadyEnded": "Der Lauf war schon zu Ende ({state}) - nichts anzuhalten",
     "notFound": "Diesen Clusterlauf gibt es nicht (oder die Aufbewahrung hat ihn entfernt).",
     "loadError": "Der Clusterlauf konnte nicht geladen werden.",
     "startedBy": "Gestartet von {by}, {time}",

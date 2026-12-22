@@ -9164,6 +9164,7 @@
     "stopTitle": "Stop this run?",
     "stopBody": "It stops between nodes (a real run: between steps) and leaves every node as it is.",
     "stopAsked": "Stop asked",
+    "stopAlreadyEnded": "The run had already ended ({state}) - nothing to stop",
     "notFound": "This cluster run does not exist (or was removed by the retention).",
     "loadError": "The cluster run could not be loaded.",
     "startedBy": "Started by {by}, {time}",
