@@ -57,7 +57,7 @@ export default function DiscoveryAdPage() {
   usePollWhile(Boolean(sources.data?.some(scanActive)), reloadSources);
   useRunEnds(sources.data, (s) => s.id, scanActive, (s) => {
     void reload();
-    if (s.last_error) toast.error(d("scanEndedError", { name: s.name }), { description: s.last_error, duration: Infinity });
+    if (s.last_error) toast.error(d("scanEndedError", { name: s.name }), { description: <span className="line-clamp-4">{s.last_error}</span>, duration: Infinity });
     else toast.success(d("scanEnded", { name: s.name }), { description: s.last_result ? scanResultText(t, s.last_result) : undefined, duration: 20_000 });
   });
 
