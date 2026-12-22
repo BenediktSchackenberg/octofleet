@@ -6910,6 +6910,11 @@
     "unknownOs": "Unbekanntes Betriebssystem",
     "untagged": "Ohne Tag"
   },
+  "notFoundPage": {
+    "title": "Seite nicht gefunden",
+    "text": "Unter dieser Adresse gibt es keine Seite.",
+    "dashboard": "Zum Dashboard"
+  },
   "errorPage": {
     "title": "Etwas ist schiefgelaufen",
     "retry": "Erneut versuchen"

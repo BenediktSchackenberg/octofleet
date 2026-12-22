@@ -35,6 +35,16 @@ function saveRecent(items: RecentItem[]) {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+/** Addresses that turned out not to exist (app/not-found.tsx), so the order of the two effects does not matter. */
+const missing = new Set<string>();
+
+/** A page that does not exist: not kept as recently opened, and an entry from before is removed. */
+export function forgetPage(href: string) {
+  missing.add(href);
+  const previous = loadRecent();
+  if (previous.some((r) => r.href === href)) saveRecent(previous.filter((r) => r.href !== href));
+}
+
 export function useRecentlyOpened() {
   const [recent, setRecent] = useState<RecentItem[]>(loadRecent);
 
@@ -52,6 +62,7 @@ export function useRecentlyOpened() {
   }, []);
 
   const trackPage = useCallback((href: string) => {
+    if (missing.has(href)) return;
     const previous = loadRecent();
     const known = previous.find((r) => r.href === href);
     const next = [{ href, name: known?.name, timestamp: Date.now() }, ...previous.filter((r) => r.href !== href)].slice(0, MAX_ITEMS);

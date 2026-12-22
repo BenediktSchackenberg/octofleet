@@ -6910,6 +6910,11 @@
     "unknownOs": "Unknown OS",
     "untagged": "No tag"
   },
+  "notFoundPage": {
+    "title": "Page not found",
+    "text": "There is no page at this address.",
+    "dashboard": "To the dashboard"
+  },
   "errorPage": {
     "title": "Something went wrong",
     "retry": "Try again"
