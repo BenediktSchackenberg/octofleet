@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -12,12 +13,16 @@ from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from starlette.requests import Request
 
+import agent_presence
 import agentless_discovery
 import client_push
+import discovered
+import discovered_systems
 import discovery_classify
 import discovery_fingerprint
 import discovery_status
 import enrollment_tokens
+import node_removal
 import os_eol
 import oui
 import pending_registration
@@ -36,29 +41,28 @@ def test_real_schema_and_atomic_token_limit(monkeypatch):
 
 
 async def _test_real_schema_and_atomic_token_limit(monkeypatch):
-    url = os.environ.get("OCTOFLEET_TEST_DATABASE_URL")
+    # TEST_DATABASE_URL as the other DB tests (CI's regressions job sets it), in a database of its own: the test was
+    # gated on OCTOFLEET_TEST_DATABASE_URL, which no CI job set, so it never ran there
+    url = os.environ.get("TEST_DATABASE_URL")
     if not url:
-        pytest.skip("Set OCTOFLEET_TEST_DATABASE_URL to run the PostgreSQL integration test")
-    pool = await asyncpg.create_pool(url, min_size=1, max_size=4)
+        pytest.skip("requires isolated TimescaleDB (TEST_DATABASE_URL)")
+    admin = await asyncpg.connect(url)
+    name = "enroll_" + uuid4().hex
+    await admin.execute(f'CREATE DATABASE "{name}"')
+    pool = await asyncpg.create_pool(url, database=name, min_size=1, max_size=4)
     try:
         async with pool.acquire() as conn:
-            await conn.execute("""
-                CREATE TABLE IF NOT EXISTS groups (id uuid PRIMARY KEY, is_dynamic boolean NOT NULL DEFAULT false);
-                CREATE TABLE IF NOT EXISTS nodes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-                    node_id text UNIQUE NOT NULL, hostname text NOT NULL, domain text, last_seen timestamptz DEFAULT now());
-                CREATE TABLE IF NOT EXISTS device_groups (node_id uuid, group_id uuid,
-                    assigned_by text, UNIQUE (node_id, group_id));
-                CREATE TABLE IF NOT EXISTS network_current (node_id uuid PRIMARY KEY, adapters jsonb);
-                CREATE TABLE IF NOT EXISTS system_current (node_id uuid PRIMARY KEY, domain text);
-                CREATE TABLE IF NOT EXISTS audit_log (id serial PRIMARY KEY, user_id uuid,
-                    action text, resource_type text, resource_id text, details jsonb,
-                    ip_address inet, timestamp timestamptz DEFAULT now());
-            """)
+            # the real schema of a fresh install (as the other DB tests), not tables made up for the test: those
+            # missed the columns later startup steps add, so the test fell behind the code without anyone noticing
+            await conn.execute((Path(__file__).parents[1] / "schema-full.sql").read_text())
+        # node_removal runs first at startup (main.py): its node columns (agent_removed_at ...) are read by push
+        await node_removal.ensure_schema_on(pool)
         await pending_registration.ensure_schema(pool)
         await enrollment_tokens.ensure_schema(pool)
         # the discovery schema steps in main.py's order
         for module in (discovery_status, oui, os_eol, agentless_discovery, discovery_fingerprint, client_push, push_keys,
-                       push_trust, push_host_keys, push_waiting, discovery_classify):
+                       push_trust, push_host_keys, push_waiting, agent_presence, discovered, discovered_systems,
+                       discovery_classify):
             await module.ensure_schema(pool)
         raw, digest = enrollment_tokens.issue()
         async with pool.acquire() as conn:
@@ -103,7 +107,9 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
         assert used.value.status_code == 403
 
         monkeypatch.setenv("OCTOFLEET_DISCOVERY_KEY", Fernet.generate_key().decode())
-        user = CurrentUser(str(uuid4()), "test-admin", ["settings:write", "settings:read"])
+        async with pool.acquire() as conn:  # a real account: the audit log references users
+            user_id = await conn.fetchval("INSERT INTO users (username, password_hash) VALUES ('test-admin', 'x') RETURNING id")
+        user = CurrentUser(str(user_id), "test-admin", ["settings:write", "settings:read"])
         with pytest.raises(HTTPException) as with_password:
             await agentless_discovery.create_credential(
                 agentless_discovery.CredentialCreate(name="lab-ssh", kind="ssh", username="installer",
@@ -173,7 +179,12 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
 
         probe_id = uuid4()
         async with pool.acquire() as conn:
-            await conn.execute("INSERT INTO discovery_probe_jobs (id, cidr, status) VALUES ($1, '10.77.10.8/30', 'running')", probe_id)
+            # queued, then claimed the way the backend's runner does (run_probe works only under its lease; probing
+            # is off until the admin turns it on)
+            await conn.execute("UPDATE discovery_probe_settings SET enabled = true")
+            await conn.execute("INSERT INTO discovery_probe_jobs (id, cidr) VALUES ($1, '10.77.10.8/30')", probe_id)
+            claimed = await agentless_discovery.claim_probe(conn)
+            assert claimed["id"] == probe_id
         async def fake_probe(address):  # probe_address is run_probe's default argument: passed, not patched
             return ("ssh", {}) if address.endswith(".9") else None
         await agentless_discovery.run_probe(pool, probe_id, "10.77.10.8/30", resolve="no_resolver", probe=fake_probe)
@@ -186,7 +197,7 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
         group_host = "group-agent-" + uuid4().hex[:8]
         group_token, group_digest = enrollment_tokens.issue()
         async with pool.acquire() as conn:
-            await conn.execute("INSERT INTO groups (id) VALUES ($1)", group_id)
+            await conn.execute("INSERT INTO groups (id, name) VALUES ($1, 'enrollment test group')", group_id)
             await conn.execute("INSERT INTO enrollment_tokens (token, name, max_uses, target_group_id) VALUES ($1, 'group', 1, $2)",
                                group_digest, group_id)
         group_payload = json.dumps({"hostname": group_host, "osName": "Linux", "machineId": str(uuid4())}).encode()
@@ -250,6 +261,8 @@ async def _test_real_schema_and_atomic_token_limit(monkeypatch):
         assert manual["status"] == "queued"
     finally:
         await pool.close()
+        await admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+        await admin.close()
 
 
 def test_normalization_and_scope():
