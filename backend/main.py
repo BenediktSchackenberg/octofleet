@@ -3639,7 +3639,7 @@ async def check_node_health_and_alert():
         alerts = []  # fired after the connection is back (trigger_alert takes its own)
         async with db_pool.acquire() as conn:
             rows = await conn.fetch("""
-                SELECT node_id, hostname, last_seen, is_online
+                SELECT id, node_id, hostname, last_seen, is_online
                 FROM nodes
             """)
             
@@ -3671,6 +3671,7 @@ async def check_node_health_and_alert():
                             'message': f"Node '{hostname}' went offline",
                             'hostname': hostname,
                             'node_id': node_id,
+                            'node': str(row['id']),  # the UUID: the bell and the Alerts page link it
                             'previous_status': prev_status,
                             'last_seen': last_seen.isoformat() if last_seen else 'Never'
                         }))
@@ -3680,6 +3681,7 @@ async def check_node_health_and_alert():
                             'message': f"Node '{hostname}' is back online",
                             'hostname': hostname,
                             'node_id': node_id,
+                            'node': str(row['id']),  # the UUID: the bell and the Alerts page link it
                             'previous_status': prev_status
                         }))
                 

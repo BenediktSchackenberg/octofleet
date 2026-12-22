@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { formatDateTime } from "@/lib/format";
 import Link from "next/link";
+import { EVENT_TYPES, alertEventName } from "@/lib/alert-events";
 
 
 
@@ -59,30 +60,6 @@ interface AlertHistoryEntry {
   created_at: string;
 }
 
-// The label is alertsPage.events.<value>
-const EVENT_TYPES = [
-  { value: 'node_offline', icon: '🔴' },
-  { value: 'node_online', icon: '🟢' },
-  { value: 'job_failed', icon: '❌' },
-  { value: 'job_success', icon: '✅' },
-  { value: 'disk_warning', icon: '💾' },
-  { value: 'vulnerability_critical', icon: '🛡️' },
-  { value: 'vulnerability_kev', icon: '🔥' },
-  { value: 'vulnerability_scan_failed', icon: '⚠️' },
-  { value: 'vulnerability_feed_stale', icon: '⏳' },
-  { value: 'vulnerability_coverage_drop', icon: '📉' },
-  { value: 'vulnerability_unknown_program', icon: '❓' },
-  { value: 'remediation_fix_source_behind', icon: '⏸️' },
-  { value: 'cluster_run_stopped', icon: '🛑' },
-  { value: 'cluster_run_finished', icon: '🏁' },
-  { value: 'cluster_run_waiting_for_confirmation', icon: '✋' },
-  { value: 'discovery_certificate_expiring', icon: '🔐' },
-  { value: 'discovery_method_failing', icon: '📡' },
-  { value: 'discovery_new_device', icon: '🆕' },
-  { value: 'client_push_host_key_waiting', icon: '🔑' },
-  { value: 'client_push_host_key_expired', icon: '⌛' },
-  { value: 'agent_lost', icon: '🛰️' },
-];
 
 /** Events with a threshold: the rule's condition ({"min_points": 5}: a drop of at least 5 points). */
 const EVENT_THRESHOLDS: Record<string, string> = {
@@ -98,8 +75,6 @@ export default function AlertsPage() {
   const { confirm, dialog } = useConfirm();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission("alerts:write");
-  const eventName = (type: string) =>
-    EVENT_TYPES.some(e => e.value === type) ? t(`alertsPage.events.${type}`) : type.replace('_', ' ');
   const eventLabel = (type: string) => {
     const et = EVENT_TYPES.find(e => e.value === type);
     return et ? `${et.icon} ${t(`alertsPage.events.${type}`)}` : type;
@@ -405,7 +380,7 @@ export default function AlertsPage() {
                     </TableCell>
                     <TableCell data-testid={`alert-history-${h.event_type}`}>
                       {/* C9-9b: the message (host, last contact, why) and the node linked by its id, as in the bell */}
-                      <div>{eventName(h.event_type)}</div>
+                      <div>{alertEventName(t, h.event_type)}</div>
                       {(h.event_data?.message) && (h.event_data?.node || h.event_data?.node_id
                         ? <Link href={`/nodes/${h.event_data.node || h.event_data.node_id}`} className="block text-xs text-muted-foreground hover:underline">{h.event_data.message}</Link>
                         : <div className="text-xs text-muted-foreground">{h.event_data.message}</div>)}

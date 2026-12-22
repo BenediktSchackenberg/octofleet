@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
 import { approveHref } from "@/components/discovery/host-key-approval";
 import { countKey } from "@/lib/plural";
+import { alertEventName } from "@/lib/alert-events";
 
 /** Installations waiting for a host key approval (client push): not an alert to mark read, a task until approved */
 type Waiting = { count: number; jobs: { id: string }[] };
@@ -20,7 +21,7 @@ interface Alert {
   id: string;
   event_type: string;
   message?: string;
-  event_data?: { message?: string; node?: string; hostname?: string } | null;
+  event_data?: { message?: string; node?: string; node_id?: string; hostname?: string } | null;
   severity?: string;
   sent_at?: string;
   created_at?: string;
@@ -28,9 +29,10 @@ interface Alert {
   hostname?: string;
 }
 
-const alertText = (alert: Alert) => alert.message || alert.event_data?.message || alert.event_type;
+const alertText = (alert: Alert) => alert.message || alert.event_data?.message;
 const alertTime = (alert: Alert) => alert.sent_at || alert.created_at || "";
-const alertNode = (alert: Alert) => alert.node_id || alert.event_data?.node;
+// the events name their node as node (its UUID) or, older ones, as node_id
+const alertNode = (alert: Alert) => alert.node_id || alert.event_data?.node || alert.event_data?.node_id;
 
 function timeAgo(dateStr: string, t: ReturnType<typeof useI18n>["t"]): string {
   if (!dateStr) return "";
@@ -58,7 +60,8 @@ export function NotificationCenter() {
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [hasNew, setHasNew] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const prevCountRef = useRef(0);
+  /** The alerts of the last read (null: none read yet). By id: the list is capped, its length stops growing */
+  const knownRef = useRef<Set<string> | null>(null);
   const { hasPermission } = useAuth();
   const canPush = hasPermission("discovery:push");
   const [waiting, setWaiting] = useState<Waiting | null>(null);
@@ -81,10 +84,9 @@ export function NotificationCenter() {
   async function fetchAlerts() {
     const data = await apiClient.get<Alert[]>("/alert-history?limit=10", { showErrorToast: false });
     if (data) {
-      if (prevCountRef.current > 0 && data.length > prevCountRef.current) {
-        setHasNew(true);
-      }
-      prevCountRef.current = data.length;
+      const known = knownRef.current;
+      if (known && data.some((alert) => !known.has(alert.id))) setHasNew(true);
+      knownRef.current = new Set(data.map((alert) => alert.id));
       setAlerts(data);
     }
     if (canPush) setWaiting(await apiClient.get<Waiting>("/client-push/waiting", { showErrorToast: false }));
@@ -101,7 +103,7 @@ export function NotificationCenter() {
   function handleOpen() {
     setOpen(!open);
     setHasNew(false);
-    if (!open) fetchAlerts();
+    if (!open) fetchAlerts().then(() => setHasNew(false));  // what came with this read is on screen
   }
 
   function markAllRead() {
@@ -165,11 +167,12 @@ export function NotificationCenter() {
                   >
                     <div className="mt-0.5">{severityIcon(alert)}</div>
                     <div className="flex-1 min-w-0" data-testid={`notification-${alert.event_type}`}>
-                      {/* the whole text (a lost agent names the host and its last contact), the node linked by its id */}
-                      {alertNode(alert)
+                      {/* the event as on the Alerts page, the whole text (a lost agent names the host and its last contact), the node linked by its id */}
+                      <p className="text-xs font-medium text-foreground">{alertEventName(t, alert.event_type)}</p>
+                      {alertText(alert) && (alertNode(alert)
                         ? <Link href={`/nodes/${alertNode(alert)}`} onClick={() => setOpen(false)}
-                            className="block text-xs text-foreground break-words hover:underline">{alertText(alert)}</Link>
-                        : <p className="text-xs text-foreground break-words">{alertText(alert)}</p>}
+                            className="block text-xs text-muted-foreground break-words hover:underline">{alertText(alert)}</Link>
+                        : <p className="text-xs text-muted-foreground break-words">{alertText(alert)}</p>)}
                       <p className="text-[10px] text-muted-foreground mt-0.5">{timeAgo(alertTime(alert), t)}</p>
                     </div>
                   </div>
