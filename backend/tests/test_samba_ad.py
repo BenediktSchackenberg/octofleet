@@ -7,6 +7,7 @@ A domain without a CA (a DC with a self-signed certificate, pinned under Trusted
 behind a TLS forwarder in this container that presents a self-signed certificate for "localhost": the bind and
 the search still go to the real DC, so the pinned path is tested end to end."""
 
+import itertools
 import os
 import socket
 import ssl
@@ -41,6 +42,36 @@ def source(**values) -> dict:
 
 def names(records) -> set[str]:
     return {record["hostname"] for record in records}
+
+
+# What the pinned_dc forwarder did (UTC time, thread, fds), printed at the start of the next test: pytest shows it
+# when that test fails. Its two pipe threads close both sockets, and the fd numbers are reused at once by the next
+# connection, so a failure right after the pinned tests shows here whether a forwarder thread still ran then.
+FORWARDER_EVENTS: list[str] = []
+PIPE_FDS: dict[str, tuple[int, int]] = {}  # running pipe thread -> (fd it reads, fd it writes)
+
+
+def forwarder_event(text: str):
+    FORWARDER_EVENTS.append(f"{datetime.now(timezone.utc):%H:%M:%S.%f} {threading.current_thread().name}: {text}")
+
+
+@pytest.fixture(autouse=True)
+def forwarder_state():
+    """The forwarder's threads still running and its events since the last test, with this test's start time to
+    line them up with the DC's log (run.sh prints it when the tests fail)."""
+    running = [thread.name for thread in threading.enumerate() if thread.name.startswith("forwarder-")]
+    probe = os.dup(0)  # the lowest free fd: the one this test's first new socket gets
+    os.close(probe)
+    print(f"{datetime.now(timezone.utc):%H:%M:%S.%f} test start; next new socket: fd {probe}; "
+          f"forwarder threads running: {running or 'none'}")
+    for name, fds in list(PIPE_FDS.items()):
+        if probe in fds:
+            print(f"  WARNING: {name} still runs on fd {probe} (reads fd {fds[0]}, writes fd {fds[1]}), which was "
+                  "closed and the next connection gets: that thread can read or write its bytes")
+    for line in FORWARDER_EVENTS:
+        print("  " + line)
+    FORWARDER_EVENTS.clear()
+    yield
 
 
 def failure(*args) -> str:
@@ -190,28 +221,42 @@ def pinned_dc(tmp_path_factory):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(16)
+    numbers = itertools.count(1)
 
     def pipe(source, target):
+        name = threading.current_thread().name
+        PIPE_FDS[name] = (source.fileno(), target.fileno())
+        fds = f"fd {source.fileno()} -> fd {target.fileno()}"
         try:
             while data := source.recv(65536):
                 target.sendall(data)
-        except OSError:
-            pass
+            forwarder_event(f"{fds}: end of stream")
+        except OSError as error:
+            forwarder_event(f"{fds}: {type(error).__name__}: {error}")
         finally:
             for side in (source, target):
+                fd = side.fileno()
                 try:
                     side.close()
                 except OSError:
                     pass
+                if fd != -1:
+                    forwarder_event(f"closed fd {fd}")
+            PIPE_FDS.pop(name, None)
 
     def handle(client):
         try:
             inbound = server_side.wrap_socket(client, server_side=True)
             outbound = to_dc.wrap_socket(socket.create_connection((DC, 636), timeout=10), server_hostname=DC)
-        except (OSError, ssl.SSLError):
+        except (OSError, ssl.SSLError) as error:
+            forwarder_event(f"refused fd {client.fileno()}: {type(error).__name__}: {error}")
             client.close()
             return
-        threading.Thread(target=pipe, args=(inbound, outbound), daemon=True).start()
+        number = next(numbers)
+        forwarder_event(f"connection {number}: client fd {inbound.fileno()}, DC fd {outbound.fileno()} "
+                        f"(local port {outbound.getsockname()[1]} in the DC's log)")
+        threading.current_thread().name = f"forwarder-{number}-from-dc"
+        threading.Thread(target=pipe, args=(inbound, outbound), name=f"forwarder-{number}-to-dc", daemon=True).start()
         pipe(outbound, inbound)
 
     def serve():
@@ -220,7 +265,7 @@ def pinned_dc(tmp_path_factory):
                 client, _ = listener.accept()
             except OSError:
                 return
-            threading.Thread(target=handle, args=(client,), daemon=True).start()
+            threading.Thread(target=handle, args=(client,), name="forwarder-handshake", daemon=True).start()
     threading.Thread(target=serve, daemon=True).start()
     yield listener.getsockname()[1], pem
     listener.close()
