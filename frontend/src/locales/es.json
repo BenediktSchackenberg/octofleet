@@ -6921,6 +6921,11 @@
     "unknownOs": "Sistema operativo desconocido",
     "untagged": "Sin etiqueta"
   },
+  "notFoundPage": {
+    "title": "Página no encontrada",
+    "text": "No hay ninguna página en esta dirección.",
+    "dashboard": "Ir al panel"
+  },
   "errorPage": {
     "title": "Algo salió mal",
     "retry": "Reintentar"
