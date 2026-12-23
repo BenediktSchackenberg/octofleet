@@ -57,4 +57,4 @@ curl -X POST http://localhost:8080/api/v1/inventory/hardware \
 
 ## Database
 
-Requires PostgreSQL with TimescaleDB extension. Schema in `../PLANNING.md`.
+Requires PostgreSQL with TimescaleDB extension. A new database gets its schema from `schema-full.sql` (Docker Compose mounts it into the database container); the backend adds newer tables and columns at startup.
