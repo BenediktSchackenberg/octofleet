@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 import windows_error_codes
 from auth import require_any_permission
@@ -25,3 +25,17 @@ async def error_codes(request: Request):
     if request.headers.get("if-none-match") == _ETAG:
         return Response(status_code=304, headers=headers)
     return Response(content=_BODY, media_type="application/json", headers=headers)
+
+
+@router.get("/api/v1/reference/error-codes/lookup",
+            dependencies=[Depends(require_any_permission("packages:read", "jobs:read", "deployments:read"))])
+async def lookup_error_codes(response: Response, codes: str = Query(max_length=2000)):
+    """Single codes that are not in the table above, comma-separated ("0x800713A5,0x80310000"; at most 100):
+    `codes` by the HRESULT as it is shown ({symbol, meaning}; the meaning is "" when only the symbol is known).
+    Unknown codes are left out."""
+    values = [value for value in (part.strip() for part in codes.split(",")) if value]
+    if len(values) > 100:
+        raise HTTPException(status_code=400, detail="at most 100 codes")
+    found = (windows_error_codes.describe(value) for value in values)
+    response.headers["Cache-Control"] = "private, max-age=86400"
+    return {"codes": {f["code"]: {"symbol": f["symbol"], "meaning": f["meaning"]} for f in found if f}}

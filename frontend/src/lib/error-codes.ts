@@ -1,7 +1,8 @@
 /**
  * What Windows' error codes mean, from the server's table (GET /reference/error-codes): symbol and a
  * one-line English meaning per HRESULT, and for the frequent ones what to do (translated). Loaded once
- * per page session and shared; every place that shows a code explains it with `explainCode`.
+ * per page session and shared; every place that shows a code explains it with `explainCode`. A code the
+ * table does not have is looked up on the server (GET /reference/error-codes/lookup) and added to it.
  */
 
 import { useEffect, useState } from "react";
@@ -12,6 +13,30 @@ export interface ErrorCodeTable { codes: Record<string, CodeInfo>; exitCodes: Re
 
 let table: ErrorCodeTable | null = null;
 let loading: Promise<ErrorCodeTable | null> | null = null;
+
+// Codes that are not in the table: collected while a page renders, asked for in one request, each only once
+const asked = new Set<string>();
+let wanted: string[] = [];
+const listeners = new Set<(value: ErrorCodeTable) => void>();
+
+function lookUpLater(code: string) {
+  if (!table || asked.has(code)) return;
+  asked.add(code);
+  if (wanted.push(code) === 1) setTimeout(() => { void lookUpWanted(); }, 50);
+}
+
+async function lookUpWanted() {
+  const codes = wanted;
+  wanted = [];
+  for (let i = 0; i < codes.length; i += 100) {
+    const res = await apiClient.get<{ codes: Record<string, CodeInfo> }>(
+      `/reference/error-codes/lookup?codes=${codes.slice(i, i + 100).join(",")}`, { showErrorToast: false }).catch(() => null);
+    if (!table || !res?.codes || Object.keys(res.codes).length === 0) continue;
+    const next = { ...table, codes: { ...table.codes, ...res.codes } };
+    table = next;
+    listeners.forEach((listener) => listener(next));
+  }
+}
 
 /** The table, loaded once; null while it cannot be loaded (codes then show without a meaning) */
 export function loadErrorCodes(): Promise<ErrorCodeTable | null> {
@@ -34,6 +59,10 @@ export function cachedErrorCodes(): ErrorCodeTable | null {
 /** The table for a component; null until loaded */
 export function useErrorCodes(): ErrorCodeTable | null {
   const [value, setValue] = useState<ErrorCodeTable | null>(table);
+  useEffect(() => {
+    listeners.add(setValue);
+    return () => { listeners.delete(setValue); };
+  }, []);
   useEffect(() => {
     if (value) return;
     let active = true;
@@ -82,7 +111,7 @@ const ADVICE: Record<string, string> = {
   ERROR_INTERNET_CONNECTION_ABORTED: "errorCodes.advice.network",
   WU_E_PT_HTTP_STATUS_FORBIDDEN: "errorCodes.advice.proxy",
   WU_E_PT_HTTP_STATUS_PROXY_AUTH_REQ: "errorCodes.advice.proxy",
-  ERROR_INTERNET_SECURE_FAILURE: "errorCodes.advice.tls",
+  ERROR_WINHTTP_SECURE_FAILURE: "errorCodes.advice.tls",
   WU_E_CALL_CANCELLED_BY_POLICY: "errorCodes.advice.policy",
   WU_E_USER_ACCESS_DISABLED: "errorCodes.advice.policy",
   WU_E_DOWNLOAD_FAILED: "errorCodes.advice.download",
@@ -129,8 +158,9 @@ export function explainCode(codes: ErrorCodeTable | null, value: string | number
   const code = normalizeCode(value);
   if (!code) return null;
   const info = codes?.codes[code];
+  if (codes && !info) lookUpLater(code);
   const advice = info ? ADVICE[info.symbol] : undefined;
-  const meaning = info ? info.meaning.replace(/\.$/, "") : null;
+  const meaning = info ? info.meaning.replace(/\.$/, "") || null : null;
   const text = advice ? t(advice) : meaning ?? (windowsText?.trim() ? t("errorCodes.windowsSays", { text: windowsText.trim() }) : null);
   return { code, symbol: info?.symbol ?? null, meaning, text };
 }

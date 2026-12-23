@@ -210,21 +210,23 @@ test('error codes explained: symbol and what to do, Windows\' own text for unkno
   const { headers, uuid } = await windowsNode(request, hostname);
   const created = await request.post(`${API_URL}/api/v1/jobs`, { headers, data: {
     name: 'Install updates', targetType: 'device', targetId: uuid, commandType: 'patch_install',
-    commandData: { kb_ids: ['KB9940001', 'KB9940002', 'KB9940004'], approveForNode: true },
+    commandData: { kb_ids: ['KB9940001', 'KB9940002', 'KB9940004', 'KB9940005'], approveForNode: true },
   } });
   expect(created.ok()).toBeTruthy();
   const jobId = (await created.json()).id;
   const pending = await (await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers })).json();
   const job = (pending.jobs ?? pending).find((j: any) => String(j.jobId) === jobId);
   // KB9940001: a code the server's table knows (disk full); KB9940002: one it does not know, with Windows' message;
-  // KB9940004: no repair source (WSUS clients), its own advice instead of the plain DISM repair
+  // KB9940004: no repair source (WSUS clients), its own advice instead of the plain DISM repair;
+  // KB9940005: not in the table, but looked up in Microsoft's list
   const stdout = '=== MAIN COMMAND ===\n' + JSON.stringify({
-    installed: [], failed: ['KB9940001', 'KB9940002', 'KB9940004'], reboot_required: false, error: null,
-    outcomes: { KB9940001: { outcome: 'failed' }, KB9940002: { outcome: 'failed' }, KB9940004: { outcome: 'failed' } },
+    installed: [], failed: ['KB9940001', 'KB9940002', 'KB9940004', 'KB9940005'], reboot_required: false, error: null,
+    outcomes: { KB9940001: { outcome: 'failed' }, KB9940002: { outcome: 'failed' }, KB9940004: { outcome: 'failed' }, KB9940005: { outcome: 'failed' } },
     details: {
       KB9940001: { result_code: 4, hresult: '0x80070070', source: 'installer', hint: null, hresult_text: 'Nicht genügend Speicher.' },
       KB9940002: { result_code: 4, hresult: '0x8BADF00D', source: 'installer', hint: null, hresult_text: 'Der Vorgang ist fehlgeschlagen.' },
       KB9940004: { result_code: 4, hresult: '0x800F081F', source: 'installer', hint: null, hresult_text: null },
+      KB9940005: { result_code: 4, hresult: '0x800713A5', source: 'installer', hint: null, hresult_text: null },
     },
   }) + '\n';
   expect((await request.post(`${API_URL}/api/v1/jobs/instances/${job.instanceId}/result`, { headers, data: {
@@ -252,6 +254,8 @@ test('error codes explained: symbol and what to do, Windows\' own text for unkno
   await expect(result).not.toContainText('Nicht genügend Speicher');
   // a code the table does not know: Windows' own message, marked as such
   await expect(result).toContainText('KB9940002 failed (0x8BADF00D): Windows: Der Vorgang ist fehlgeschlagen.');
+  // looked up once the page shows it: Microsoft's description
+  await expect(result).toContainText('KB9940005 failed (0x800713A5): The cluster log is corrupt');
   // no repair source: allow Windows Update as source or give DISM one, not the plain repair (fails the same way)
   await expect(result).toContainText('KB9940004 failed (0x800F081F): Windows found no files to repair the component store (often on WSUS clients): allow Windows Update as repair source');
   await expect(result).toContainText('/RestoreHealth /Source:wim:<path>\\install.wim:<index> /LimitAccess');
@@ -263,6 +267,9 @@ test('error codes explained: symbol and what to do, Windows\' own text for unkno
   await expect(disk.getByTestId('outcome-code')).toHaveAttribute('title', 'ERROR_DISK_FULL: The disk is full');
   await expect(disk.getByTestId('outcome-hint')).toHaveText('the disk is full: free space on the system drive, then install again');
   await expect(outcomes.locator('tr', { hasText: 'KB9940002' }).getByTestId('outcome-hint')).toHaveText('Windows: Der Vorgang ist fehlgeschlagen.');
+  const looked = outcomes.locator('tr', { hasText: 'KB9940005' });
+  await expect(looked.getByTestId('outcome-code')).toHaveAttribute('title', 'ERROR_CLUSTERLOG_CORRUPT: The cluster log is corrupt');
+  await expect(looked.getByTestId('outcome-hint')).toHaveText('The cluster log is corrupt');
 
   await page.goto(`/nodes/${hostname}?tab=updates&updates=history`, { waitUntil: 'domcontentloaded' });
   const code = page.locator('tr', { hasText: 'KB9940003' }).getByTestId('history-code');
