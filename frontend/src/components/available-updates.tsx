@@ -82,7 +82,7 @@ export interface ComparisonUpdate {
 export interface UpdateComparison {
   searched_at: string;
   status: "succeeded" | "partial" | "failed";
-  /** Why it failed: not_wsus, blocked_by_policy, no_connection, proxy, registration_failed, time_limit,
+  /** Why it failed: not_wsus, blocked_by_policy, no_connection, proxy, server_error, tls, registration_failed, time_limit,
    * previous_still_running, install_running, error */
   reason: string | null;
   error: string | null;
@@ -158,8 +158,13 @@ function ClearDrivers({ nodeUuid, count, onCleared }: { nodeUuid: string; count:
   );
 }
 
-const COMPARE_REASONS = ["not_wsus", "blocked_by_policy", "no_connection", "proxy", "registration_failed", "time_limit",
-  "previous_still_running", "install_running", "error"];
+const COMPARE_REASONS = ["not_wsus", "blocked_by_policy", "no_connection", "proxy", "server_error", "tls", "registration_failed",
+  "time_limit", "previous_still_running", "install_running", "error"];
+
+/** Q4: the Windows Update code in the agent's error text ("0x80244022: ..."), shown with the reason - "-" without one */
+export function compareErrorCode(error: string | null | undefined): string {
+  return /0x[0-9A-Fa-f]{8}/.exec(error ?? "")?.[0]?.toUpperCase().replace("0X", "0x") ?? "-";
+}
 
 /**
  * What a Microsoft Update search found beyond WSUS: one collapsed block below the list, closed by default -
@@ -176,7 +181,7 @@ export function NotOfferedByWsus({ comparison, picking }: { comparison: UpdateCo
     const reason = COMPARE_REASONS.includes(comparison.reason ?? "") ? comparison.reason! : "error";
     return (
       <p className="mt-10 text-sm text-muted-foreground" data-testid="not-offered-by-wsus-failed" title={comparison.error ?? undefined}>
-        {t("nodes.updates.compare.failed", { date, reason: t(`nodes.updates.compare.reason.${reason}`) })}
+        {t("nodes.updates.compare.failed", { date, reason: t(`nodes.updates.compare.reason.${reason}`, { code: compareErrorCode(comparison.error) }) })}
       </p>
     );
   }

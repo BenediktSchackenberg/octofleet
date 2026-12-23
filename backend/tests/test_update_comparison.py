@@ -42,6 +42,12 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual((c["reason"], c["error"], c["updates"], c["found"]), ("no_connection", "0x8024402C: not resolved", [], 0))
         self.assertEqual(update_comparison.validate({"comparison": {"status": "failed", "reason": "made up"}})["reason"], "error")
 
+    def test_q4_server_error_and_tls_are_kept(self):
+        # Q4 (crun round 10): an HTTP status from Microsoft Update and a failed secure channel are reasons of their own
+        for reason, error in (("server_error", "0x80244022: Same as HTTP status 503"), ("tls", "0x80072F8F: secure failure")):
+            c = update_comparison.validate({"comparison": {"status": "failed", "reason": reason, "error": error}})
+            self.assertEqual((c["reason"], c["error"]), (reason, error))
+
     def test_one_search_at_a_time_reasons_kept(self):
         # the agent starts one Microsoft Update search at a time: a refused comparison keeps its reason
         for reason in ("previous_still_running", "install_running"):

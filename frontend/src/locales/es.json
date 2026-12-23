@@ -489,12 +489,14 @@
           "not_wsus": "el nodo no usa WSUS",
           "blocked_by_policy": "una directiva impide al nodo usar Microsoft Update",
           "no_connection": "sin conexión con Microsoft Update",
-          "proxy": "el proxy o un firewall rechazó la conexión",
+          "proxy": "el proxy pidió autenticación (HTTP 407)",
+          "server_error": "Microsoft Update respondió con un error HTTP ({code})",
+          "tls": "la conexión segura falló - TLS o el certificado del servidor ({code})",
           "registration_failed": "no se pudo registrar el servicio Microsoft Update",
           "time_limit": "no terminó dentro del límite de tiempo del trabajo",
           "previous_still_running": "la búsqueda anterior en Microsoft Update sigue en curso en segundo plano (no terminó dentro de su límite de tiempo); inténtalo más tarde",
           "install_running": "hay una instalación desde Microsoft Update en curso en este nodo; inténtalo más tarde",
-          "error": "Windows Update notificó un error"
+          "error": "Windows Update informó un error ({code})"
         },
         "blockedHint": "El acceso a Windows Update está desactivado por directiva: marque \"Ignorar la directiva de Windows Update\" para buscar en Microsoft Update esta vez",
         "needsAgent": "Requiere un agente más reciente: el agente de este nodo no puede buscar en Microsoft Update - solo buscaría en WSUS."
