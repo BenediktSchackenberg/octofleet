@@ -26,13 +26,13 @@ After the last node, the run moves the roles to their first preferred owner. The
 
 | Page | Read it to |
 |---|---|
-| <img src="../images/icons/list-checks.svg" width="16" alt=""> [Plan a run](plan.md) | Understand the plan, the node order and what needs your OK |
-| <img src="../images/icons/book-open.svg" width="16" alt=""> [Pretend runs](pretend-runs.md) | Test a run without changing anything |
-| <img src="../images/icons/workflow.svg" width="16" alt=""> [Confirmed runs](confirmed-runs.md) | Update a cluster step by step |
-| <img src="../images/icons/refresh-cw.svg" width="16" alt=""> [Automatic runs, scripts and alerts](automatic-runs.md) | Let runs start by themselves |
-| <img src="../images/icons/triangle-alert.svg" width="16" alt=""> [When a run stops](when-a-run-stops.md) | Continue or roll back by hand, get the cluster logs |
-| <img src="../images/icons/shield-check.svg" width="16" alt=""> [Steps and checks](checks.md) | Look up a check and the value it reads |
-| <img src="../images/icons/code.svg" width="16" alt=""> [How it works](how-it-works.md) | For developers: states, jobs, locks, logs |
+| <img src="../images/icons/list-checks.svg" width="16" alt="">&nbsp;[Plan&nbsp;a&nbsp;run](plan.md) | Understand the plan, the node order and what needs your OK |
+| <img src="../images/icons/book-open.svg" width="16" alt="">&nbsp;[Pretend&nbsp;runs](pretend-runs.md) | Test a run without changing anything |
+| <img src="../images/icons/workflow.svg" width="16" alt="">&nbsp;[Confirmed&nbsp;runs](confirmed-runs.md) | Update a cluster step by step |
+| <img src="../images/icons/refresh-cw.svg" width="16" alt="">&nbsp;[Automatic&nbsp;runs,&nbsp;scripts&nbsp;and&nbsp;alerts](automatic-runs.md) | Let runs start by themselves |
+| <img src="../images/icons/triangle-alert.svg" width="16" alt="">&nbsp;[When&nbsp;a&nbsp;run&nbsp;stops](when-a-run-stops.md) | Continue or roll back by hand, get the cluster logs |
+| <img src="../images/icons/shield-check.svg" width="16" alt="">&nbsp;[Steps&nbsp;and&nbsp;checks](checks.md) | Look up a check and the value it reads |
+| <img src="../images/icons/code.svg" width="16" alt="">&nbsp;[How&nbsp;it&nbsp;works](how-it-works.md) | For developers: states, jobs, locks, logs |
 
 ## Where to find it
 

@@ -25,16 +25,16 @@ Start with a few test nodes. To install in stages, see [Deployments](windows-upd
 
 | Page | Read it to |
 |---|---|
-| <img src="../images/icons/shield-check.svg" width="16" alt=""> [Windows updates](windows-updates.md) | Approve updates, deploy them, cancel a deployment |
-| <img src="../images/icons/arrow-left-right.svg" width="16" alt=""> [WSUS, Microsoft Update and drivers](windows-update-sources.md) | See what WSUS does not offer, handle drivers and update policies |
-| <img src="../images/icons/scale.svg" width="16" alt=""> [Linux updates](linux-updates.md) | Install package updates and approve them by rules |
-| <img src="../images/icons/list-checks.svg" width="16" alt=""> [Fleet updates](fleet-updates.md) | Search, install and restart on many nodes |
-| <img src="../images/icons/power.svg" width="16" alt=""> [Restarts](restarts.md) | Restart nodes, cancel a restart, find out who restarted a PC |
-| <img src="../images/icons/bell.svg" width="16" alt=""> [Restart notifications](restart-notifications.md) | Decide what users see and how long they can postpone |
-| <img src="../images/icons/calendar-clock.svg" width="16" alt=""> [Maintenance windows](maintenance-windows.md) | Limit installs and restarts to certain times |
-| <img src="../images/icons/network.svg" width="16" alt=""> [Failover clusters](failover-clusters.md) | Know the special rules for cluster nodes |
-| <img src="../images/icons/triangle-alert.svg" width="16" alt=""> [Results and error codes](results.md) | Understand a failed or missing update |
-| <img src="../images/icons/code.svg" width="16" alt=""> [How it works](how-it-works.md) | For developers: states, job fields, agent behavior |
+| <img src="../images/icons/shield-check.svg" width="16" alt="">&nbsp;[Windows&nbsp;updates](windows-updates.md) | Approve updates, deploy them, cancel a deployment |
+| <img src="../images/icons/arrow-left-right.svg" width="16" alt="">&nbsp;[WSUS,&nbsp;Microsoft&nbsp;Update&nbsp;and&nbsp;drivers](windows-update-sources.md) | See what WSUS does not offer, handle drivers and update policies |
+| <img src="../images/icons/scale.svg" width="16" alt="">&nbsp;[Linux&nbsp;updates](linux-updates.md) | Install package updates and approve them by rules |
+| <img src="../images/icons/list-checks.svg" width="16" alt="">&nbsp;[Fleet&nbsp;updates](fleet-updates.md) | Search, install and restart on many nodes |
+| <img src="../images/icons/power.svg" width="16" alt="">&nbsp;[Restarts](restarts.md) | Restart nodes, cancel a restart, find out who restarted a PC |
+| <img src="../images/icons/bell.svg" width="16" alt="">&nbsp;[Restart&nbsp;notifications](restart-notifications.md) | Decide what users see and how long they can postpone |
+| <img src="../images/icons/calendar-clock.svg" width="16" alt="">&nbsp;[Maintenance&nbsp;windows](maintenance-windows.md) | Limit installs and restarts to certain times |
+| <img src="../images/icons/network.svg" width="16" alt="">&nbsp;[Failover&nbsp;clusters](failover-clusters.md) | Know the special rules for cluster nodes |
+| <img src="../images/icons/triangle-alert.svg" width="16" alt="">&nbsp;[Results&nbsp;and&nbsp;error&nbsp;codes](results.md) | Understand a failed or missing update |
+| <img src="../images/icons/code.svg" width="16" alt="">&nbsp;[How&nbsp;it&nbsp;works](how-it-works.md) | For developers: states, job fields, agent behavior |
 
 ## Permissions
 

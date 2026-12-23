@@ -92,7 +92,7 @@ Write for an admin who wants to get something done.
 - **Leave out:** design reasons, history and comparisons with other tools. They belong in the PR text.
 - **Big topics:** a folder with an index (`README.md`), one page per task, a reference page if needed, and `how-it-works.md` for developers. Example: [docs/cluster-runs/](docs/cluster-runs/README.md).
 - **Changes:** edit the existing text instead of adding another block. When you shorten a page, check that no setting, limit or step gets lost.
-- **Look:** Mermaid for diagrams, the icons in `docs/images/icons/` instead of emojis, screenshots in light and dark with example data only.
+- **Look:** Mermaid for diagrams, the icons in `docs/images/icons/` instead of emojis, screenshots in light and dark with example data only. In a table with icons, join icon and name with `&nbsp;` so that they stay on one line.
 
 Rules for the files:
 
