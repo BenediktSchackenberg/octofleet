@@ -7,6 +7,10 @@ import type { QueryDSL, QueryResult, LiveResult, WhereClause, QueryTemplate, Sch
 import { copyText } from "@/lib/clipboard";
 import { formatTime } from "@/lib/format";
 
+// "contains" finds the text anywhere, unless it has wildcards of its own
+const withWildcards = (w: WhereClause): WhereClause =>
+  w.op === "ilike" && !/[%_]/.test(String(w.value)) ? { ...w, value: `%${w.value}%` } : w;
+
 // ─── Hook ────────────────────────────────────────────────────────────
 
 export function useQueryExecution(getTableColumns: (table: string) => SchemaColumn[]) {
@@ -39,17 +43,19 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
   const joinTableColumns = selectedJoin ? getTableColumns(selectedJoin) : [];
   const allColumns = [
     ...tableColumns.map((c) => ({ ...c, table: selectedTable })),
-    ...joinTableColumns.map((c) => ({ ...c, table: selectedJoin })),
+    // named with their table; the counts are those of the first table
+    ...joinTableColumns.filter((c) => c.type !== "count").map((c) => ({ ...c, name: `${selectedJoin}.${c.name}`, table: selectedJoin })),
   ];
 
   // Build DSL
   const buildCurrentDSL = useCallback((): QueryDSL => ({
     from: selectedTable,
-    ...(selectedJoin && { join: selectedJoin }),
+    // the columns come from the joined table: only rows that have both
+    ...(selectedJoin && { joins: [{ table: selectedJoin, type: "inner" }] }),
     ...(selectedColumns.length > 0 && { select: selectedColumns }),
-    ...(whereClauses.length > 0 && { where: whereClauses }),
+    ...(whereClauses.length > 0 && { where: whereClauses.map(withWildcards) }),
     ...(groupBy && { groupBy: groupBy.split(",").map((s) => s.trim()) }),
-    ...(orderBy && { orderBy: [{ field: orderBy, dir: orderDir }] }),
+    ...(orderBy && { orderBy: [{ field: orderBy, direction: orderDir.toLowerCase() }] }),
     limit,
   }), [selectedTable, selectedJoin, selectedColumns, whereClauses, groupBy, orderBy, orderDir, limit]);
 
@@ -95,27 +101,18 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
   }, [liveCommand]);
 
   // Load template / DSL into builder
-  const loadTemplate = (t: QueryTemplate) => {
-    setSelectedTable(t.query.from);
-    setSelectedJoin(t.query.join || "");
-    setSelectedColumns(t.query.select || []);
-    setWhereClauses(t.query.where || []);
-    setGroupBy(t.query.groupBy?.join(", ") || "");
-    setOrderBy(t.query.orderBy?.[0]?.field || "");
-    setOrderDir(t.query.orderBy?.[0]?.dir || "ASC");
-    setLimit(t.query.limit || 100);
-  };
-
   const loadDSLIntoBuilder = (dsl: QueryDSL) => {
+    const order = dsl.orderBy?.[0];
     setSelectedTable(dsl.from);
-    setSelectedJoin(dsl.join || "");
-    setSelectedColumns(dsl.select || []);
-    setWhereClauses(dsl.where || []);
+    setSelectedJoin(dsl.joins?.[0]?.table || dsl.join || "");
+    setSelectedColumns((dsl.select || []).filter((c) => c !== "*"));
+    setWhereClauses((dsl.where || []).map((w) => ({ ...w, op: w.op.toLowerCase() === "like" ? "ilike" : w.op.toLowerCase() })));
     setGroupBy(dsl.groupBy?.join(", ") || "");
-    setOrderBy(dsl.orderBy?.[0]?.field || "");
-    setOrderDir(dsl.orderBy?.[0]?.dir || "ASC");
+    setOrderBy(order?.field || "");
+    setOrderDir((order?.direction || order?.dir || "asc").toUpperCase());
     setLimit(dsl.limit || 100);
   };
+  const loadTemplate = (t: QueryTemplate) => loadDSLIntoBuilder(t.query);
 
   // Where clause helpers
   const addWhere = () => {
