@@ -3593,7 +3593,8 @@ async def list_alert_history(limit: int = 50, _: str = Depends(verify_api_key)):
             LIMIT $1
         """, limit)
         # C9-9: event_data as the object - the bell shows its message and links its node
-        return [{**dict(r), "event_data": json_columns.decode_json(r["event_data"])} for r in rows]
+        return await alert_notify.with_nodes(
+            conn, [{**dict(r), "event_data": json_columns.decode_json(r["event_data"])} for r in rows])
 
 # Test alert endpoint
 @app.post("/api/v1/alert-channels/{channel_id}/test")
@@ -3644,7 +3645,7 @@ async def check_node_health_and_alert():
         alerts = []  # fired after the connection is back (trigger_alert takes its own)
         async with db_pool.acquire() as conn:
             rows = await conn.fetch("""
-                SELECT node_id, hostname, last_seen, is_online
+                SELECT id, node_id, hostname, last_seen, is_online
                 FROM nodes
             """)
             
@@ -3676,6 +3677,7 @@ async def check_node_health_and_alert():
                             'message': f"Node '{hostname}' went offline",
                             'hostname': hostname,
                             'node_id': node_id,
+                            'node': str(row['id']),  # the UUID: the bell and the Alerts page link it
                             'previous_status': prev_status,
                             'last_seen': last_seen.isoformat() if last_seen else 'Never'
                         }))
@@ -3685,6 +3687,7 @@ async def check_node_health_and_alert():
                             'message': f"Node '{hostname}' is back online",
                             'hostname': hostname,
                             'node_id': node_id,
+                            'node': str(row['id']),  # the UUID: the bell and the Alerts page link it
                             'previous_status': prev_status
                         }))
                 

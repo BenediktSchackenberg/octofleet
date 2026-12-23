@@ -48,6 +48,19 @@ class TriggerAlert(unittest.IsolatedAsyncioTestCase):
             rows = await conn.fetch("SELECT event_type, status, error_message FROM alert_history")
         self.assertEqual([tuple(r) for r in rows], [("job_failed", "sent", None)])
 
+    async def test_the_history_names_the_node_by_uuid(self):
+        async with self.pool.acquire() as conn:
+            node = str(await conn.fetchval("INSERT INTO nodes (node_id, hostname) VALUES ('agent-1', 'pc-1') RETURNING id"))
+            rows = await alert_notify.with_nodes(conn, [
+                {"event_data": {"node": node}},                          # agent lost
+                {"event_data": {"node_id": node}},                       # fix source behind
+                {"event_data": {"node_id": "agent-1", "hostname": "old-name"}},  # node offline before it sent the UUID
+                {"event_data": {"node": str(uuid.uuid4())}},             # the node was deleted
+                {"event_data": {"message": "about no node"}},
+                {"event_data": None},
+            ])
+        self.assertEqual([(r["node_uuid"], r["node_name"]) for r in rows], [(node, "pc-1")] * 3 + [(None, None)] * 3)
+
     def test_channel_config(self):
         self.assertEqual(alert_notify.channel_config('{"webhook_url": "u"}'), {"webhook_url": "u"})
         self.assertEqual(alert_notify.channel_config({"webhook_url": "u"}), {"webhook_url": "u"})

@@ -2370,6 +2370,37 @@ test('a lost agent shows in the bell with its whole message and links its node (
   await expect(item.getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
 });
 
+test('the bell names every event, links nodes sent as node_id and signals a new alert when the list is full', async ({ page }) => {
+  const node = '00000000-0000-0000-0000-0000000000d1';
+  const row = (n: number, event_type: string, event_data: object) => ({ id: `00000000-0000-0000-0000-0000000001${String(n).padStart(2, '0')}`,
+    rule_id: null, channel_id: null, event_type, status: 'sent', event_data, created_at: new Date(Date.now() - n * 60000).toISOString() });
+  const old = [
+    row(10, 'remediation_fix_source_behind', { message: 'Fix source behind: Example App on srv-05', node_id: node }),
+    row(11, 'some_event_of_later', {}),
+    ...Array.from({ length: 8 }, (_, i) => row(12 + i, 'job_failed', { message: `Job ${i} failed on srv-05` })),
+  ];
+  let alerts = old;
+  await page.clock.install();
+  await page.route((url) => url.pathname.endsWith('/api/v1/alert-history'), (route) => json(route, alerts));
+  await page.goto('/settings/discovery');
+  const bell = page.getByTestId('notifications-bell');
+  await expect(bell).toContainText('9+');
+  await expect(bell.locator('svg.animate-pulse')).toHaveCount(0);  // the first read is no news
+
+  // still ten rows: the newest came, the oldest left
+  alerts = [row(1, 'node_offline', { message: "Node 'srv-06' went offline", node_id: 'srv-06', node }), ...old.slice(0, 9)];
+  await page.clock.runFor(61_000);
+  await expect(bell.locator('svg.animate-pulse')).toHaveCount(1);
+
+  await bell.click();
+  const behind = page.getByTestId('notification-remediation_fix_source_behind');
+  await expect(behind).toContainText('Auto-Fix: fix source behind');
+  await expect(behind.getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
+  await expect(page.getByTestId('notification-node_offline').getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
+  await expect(page.getByTestId('notification-some_event_of_later')).toContainText('some event of later');
+  await expect(bell.locator('svg.animate-pulse')).toHaveCount(0);
+});
+
 test('trust on first use is off by default, says its risk and asks before it goes on', async ({ page }) => {
   const keyAccount = { ...sshAccount, auth: 'key', keyFrom: ['192.0.2.4'], trustFirstUse: false };
   let patched: { trustFirstUse?: boolean } | null = null;

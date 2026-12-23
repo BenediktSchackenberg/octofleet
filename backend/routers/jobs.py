@@ -948,9 +948,9 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
             except Exception:
                 logger.exception("Cluster run: the install result of job instance %s was not taken up", instance_id)
         if not success and not agent_cancelled and job:
-            hostname = await conn.fetchval(
-                "SELECT hostname FROM nodes WHERE id::text = $1 OR node_id = $1 LIMIT 1", row["node_id"])
-            _alert_job_failed(db, job["name"], hostname or row["node_id"], exit_code,
+            node = await conn.fetchrow(
+                "SELECT id, hostname FROM nodes WHERE id::text = $1 OR node_id = $1 LIMIT 1", row["node_id"])
+            _alert_job_failed(db, job["name"], (node and node["hostname"]) or row["node_id"], node and str(node["id"]), exit_code,
                               error_message or (stderr or "")[:500] or "Unknown error")
 
     return {"status": status, "instanceId": instance_id}
@@ -979,12 +979,12 @@ def late_result_note(was: Optional[str], was_error: Optional[str]) -> Optional[s
 _alert_tasks: set = set()
 
 
-def _alert_job_failed(db, job_name, hostname, exit_code, error) -> None:
+def _alert_job_failed(db, job_name, hostname, node_uuid, exit_code, error) -> None:
     async def send():
         try:
             await alert_notify.trigger_alert(db, "job_failed", {
                 "message": f"Job '{job_name}' failed on {hostname}",
-                "job_name": job_name, "hostname": hostname, "exit_code": exit_code, "error": error,
+                "job_name": job_name, "hostname": hostname, "node": node_uuid, "exit_code": exit_code, "error": error,
             })
         except Exception:
             logger.exception("job_failed alert")

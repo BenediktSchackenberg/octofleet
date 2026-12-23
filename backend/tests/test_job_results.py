@@ -177,7 +177,7 @@ class JobResultDatabaseTests(unittest.IsolatedAsyncioTestCase):
                          ("failed", 1, "script failed", 1234))
         self.assertEqual(sent, [("job_failed", {
             "message": "Job 'Nightly script' failed on HOST-A", "job_name": "Nightly script", "hostname": "HOST-A",
-            "exit_code": 2, "error": "script failed"})])
+            "node": self.node, "exit_code": 2, "error": "script failed"})])
 
     async def test_patch_deployment_results(self):
         async with self.pool.acquire() as conn:

@@ -498,7 +498,7 @@ See [SECURITY-CENTER.md](SECURITY-CENTER.md) for feature details.
 | GET | `/api/v1/alert-rules` | User: `alerts:read` | List alert rules |
 | POST | `/api/v1/alert-rules` | User: `alerts:write` | Create alert rule |
 | DELETE | `/api/v1/alert-rules/{rule_id}` | User: `alerts:write` | Delete alert rule |
-| GET | `/api/v1/alert-history` | User: `alerts:read` | Alert history |
+| GET | `/api/v1/alert-history` | User: `alerts:read` | Alert history, newest first (`limit`, default 50). `node_uuid` and `node_name` are the node the alert is about, null when it is about none or the node is gone |
 
 Cluster run events for alert rules: `cluster_run_waiting_for_confirmation`, `cluster_run_stopped`, `cluster_run_finished` (data: `run_id`, `cluster`, `cluster_id`, `mode`, `state`, `outcome`, `node`, `step`, `message`) - see [CLUSTER-RUNS.md](CLUSTER-RUNS.md#alerts).
 
