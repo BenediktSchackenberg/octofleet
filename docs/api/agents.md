@@ -21,7 +21,7 @@ See [Offer agent releases](../../agent-releases/README.md).
 |---|---|---|---|
 | GET | `/admin/agent-releases` | `settings:read` | Releases this server offers, and the state of the mirror |
 | POST | `/admin/agent-releases/check` | `settings:write` | Ask GitHub now |
-| GET | `/admin/agent-releases/setting` | `settings:read` | Turn the mirror on or off, `interval_hours`: 1, 6, 24 or 168 |
+| GET | `/admin/agent-releases/setting` | `settings:read` | Whether the mirror is on, and how often it checks |
 | PUT | `/admin/agent-releases/setting` | `settings:write` | Turn the mirror on or off, `interval_hours`: 1, 6, 24 or 168 |
 | GET | `/agent/releases/latest` | none | Newest Windows release. `package`: `zip` (default) or `msi`. |
 | GET | `/agent/releases/download/{filename}` | none | A release file or its checksum |

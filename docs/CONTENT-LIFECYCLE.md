@@ -1,163 +1,112 @@
-# Content Repository & Lifecycle Management
+# Content lifecycle
 
-> Introduced in **v0.6.0** (Epic E33)
-
-Manage software repositories, content snapshots, and environment-based promotion pipelines - from Dev through Test to Production.
-
-## Overview
+Record which package versions are approved, and move them step by step from development to production.
 
 ```mermaid
-graph LR
-    R[Repository] -->|add items| I[Content Items]
-    I -->|freeze| S[Snapshot v1]
-    S -->|promote| DEV[Dev]
-    DEV -->|promote| TEST[Test]
-    TEST -->|promote| PROD[Prod]
-    PROD -->|rollback| TEST
+flowchart LR
+  R[Repository<br>with items] -->|create| S[Snapshot]
+  S -->|promote| D[Development]
+  D -->|promote| T[Testing]
+  T -->|request and approval| P[Production]
 ```
 
-The Content Lifecycle system provides:
+| Term | Meaning |
+|---|---|
+| Repository | A package source: `apt`, `yum`, `chocolatey`, `nuget`, `winget` or `generic` |
+| Item | One package in it: name, version, architecture, size, checksum |
+| Snapshot | The items of a repository at one moment. It never changes. |
+| Environment | A stage: **Development**, **Testing**, **Production**. One snapshot is active in each. |
 
-- **Repository Management** - Create and manage repositories for APT, YUM, Chocolatey, NuGet, WinGet, or generic content
-- **Content Items** - Track individual packages/artifacts within repositories
-- **Snapshots** - Freeze a repository's state at a point in time
-- **Environment Pipeline** - Promote snapshots through Dev → Test → Prod stages
-- **Snapshot Diff** - Compare two snapshots to see what changed
-- **Dashboard** - Overview of all repositories, environments, and recent activity
+> [!NOTE]
+> This page keeps records only. **Sync** updates the time of the last sync but does not import packages. Add items by hand or with the API.
 
----
+## Move packages to production
 
-## Concepts
+1. Open **Provision → Content Lifecycle**.
+2. On **Repositories**, select **New repository**. Enter the name, the type and, if you like, the upstream address.
+3. On **Browse**, select **Add item** for each package.
+4. Select **Create snapshot** and give it a name, for example `March baseline`.
+5. On **Pipeline**, promote the snapshot to **Development**, then to **Testing**.
+6. Test it. Then select **Request promotion** for **Production**.
+7. Two different people approve the request on **Approvals**. The snapshot is then active.
 
-### Repositories
+**Compare snapshots** on the tab **Snapshots** shows what changed between two snapshots. **Audit log** lists the promotions.
 
-A repository represents a package source. Supported types:
+## Go back
 
-| Type | Description |
-|------|-------------|
-| `apt` | Debian/Ubuntu APT repository |
-| `yum` | Red Hat/CentOS YUM repository |
-| `chocolatey` | Windows Chocolatey feed |
-| `nuget` | NuGet package feed |
-| `winget` | Windows Package Manager source |
-| `generic` | Any custom content repository |
+Select **Rollback** at the environment. The previous snapshot becomes active again. Only one previous snapshot is kept, so a second rollback returns to the newer one. Without one, you see *No prior snapshot to rollback to*.
 
-Each repository has a name, type, URL, and optional sync configuration.
+## Approvals
 
-### Content Items
+| Environment | Approvals needed |
+|---|---|
+| Development | 0 |
+| Testing | 0. A snapshot that is active in Development is approved at once. |
+| Production | 2, from different people |
 
-Items are individual packages or artifacts within a repository. Each item has:
-- Name, version, architecture
-- Size, checksum
-- Metadata (description, dependencies)
+An environment that needs approvals refuses a direct promotion: *This environment requires approval. Use /request-promotion instead.* A second approval by the same person is refused with *Already approved by this user*.
 
-Items can be added manually or discovered via repository sync (`POST /repositories/{repo_id}/sync`).
+## Policies
 
-### Snapshots
+A policy checks a snapshot when someone requests or approves a promotion. Direct promotions are not checked. **Validate** runs the check at any time.
 
-A snapshot freezes the current state of a repository - the exact set of items and their versions. Snapshots are immutable once created. Use them to:
+1. On **Policies**, select **New policy** and choose a type and a mode.
+2. Select **Assign to environment**. A policy that is not assigned or not enabled does nothing.
 
-- **Track changes** over time
-- **Compare** versions (snapshot diff)
-- **Promote** known-good sets of packages through environments
+| Type | Checks | Setting |
+|---|---|---|
+| `minimum_age` | Age of the snapshot | `hours`, default 24 |
+| `size_limit` | Total size | `max_bytes` |
+| `required_packages` | These packages are in it | `packages` |
+| `blocked_packages` | These packages are not in it | `packages` |
+| `vulnerability_check` | Nothing yet: *No vulnerability data available (skipped)* | - |
+| `custom` | Nothing yet | - |
 
-### Environments
+| Mode | If the check fails |
+|---|---|
+| **Enforce** | The promotion is refused (422) |
+| **Warn** | It continues, with a warning in the log |
+| **Audit** | It continues |
 
-Environments represent stages in your deployment pipeline. The default pipeline is:
+Three policies exist from the start, but none is assigned: *Minimum Snapshot Age* (24 hours, enforce), *Max Content Size* (10 GB, warn) and *Block Known-Vulnerable* (enforce).
 
-| Environment | Purpose |
-|-------------|---------|
-| **Dev** | Initial testing and validation |
-| **Test** | QA and integration testing |
-| **Prod** | Production deployment |
+## Fill a repository with a script
 
-Each environment is pinned to a specific snapshot. Promoting means assigning a snapshot from a lower environment to the next one.
-
-### Rollback
-
-If a promoted snapshot causes issues, you can roll back an environment to its previous snapshot. The system keeps a history of all promotions and rollbacks.
-
----
-
-## API Reference
-
-### Repositories
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/content/repositories` | List all repositories |
-| POST | `/api/v1/content/repositories` | Create repository |
-| GET | `/api/v1/content/repositories/{repo_id}` | Get repository details |
-| PUT | `/api/v1/content/repositories/{repo_id}` | Update repository |
-| DELETE | `/api/v1/content/repositories/{repo_id}` | Delete repository |
-| POST | `/api/v1/content/repositories/{repo_id}/sync` | Trigger repository sync |
-
-### Content Items
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/content/repositories/{repo_id}/items` | List items in repo (with search, pagination) |
-| POST | `/api/v1/content/repositories/{repo_id}/items` | Add item to repository |
-| GET | `/api/v1/content/items/{item_id}` | Get item details |
-| DELETE | `/api/v1/content/items/{item_id}` | Delete item |
-
-### Snapshots
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/content/snapshots` | List snapshots (filter by repo) |
-| POST | `/api/v1/content/repositories/{repo_id}/snapshots` | Create snapshot of repository |
-| GET | `/api/v1/content/snapshots/{snap_id}` | Get snapshot details with items |
-| DELETE | `/api/v1/content/snapshots/{snap_id}` | Delete snapshot |
-| GET | `/api/v1/content/snapshots/{snap_id}/diff/{other_id}` | Compare two snapshots |
-
-### Environments
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/content/environments` | List all environments |
-| PUT | `/api/v1/content/environments/{env_id}` | Update environment settings |
-| POST | `/api/v1/content/environments/{env_id}/promote` | Promote snapshot to environment |
-| GET | `/api/v1/content/environments/{env_id}/history` | Promotion/rollback history |
-| POST | `/api/v1/content/environments/{env_id}/rollback` | Rollback to previous snapshot |
-
-### Dashboard
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/content/dashboard` | Content lifecycle overview |
-
----
-
-## Workflow Example
+Use the API to add many items. All requests are in the [API reference](api/provisioning.md#content-lifecycle).
 
 ```bash
-# 1. Create a Chocolatey repository
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"name": "Internal Choco", "type": "chocolatey", "url": "https://choco.internal/nuget"}' \
-  http://localhost:8080/api/v1/content/repositories
+API=http://<server>:8080/api/v1/content
+H=(-H "X-API-Key: $KEY" -H "Content-Type: application/json")
 
-# 2. Add items (or sync from source)
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"name": "googlechrome", "version": "122.0.6261.94", "arch": "x64"}' \
-  http://localhost:8080/api/v1/content/repositories/{repo_id}/items
+# Repository
+curl -X POST "$API/repositories" "${H[@]}" \
+  -d '{"name": "Internal Choco", "repoType": "chocolatey", "upstreamUrl": "https://choco.example.com/nuget"}'
 
-# 3. Create a snapshot
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"name": "March 2026 Baseline"}' \
-  http://localhost:8080/api/v1/content/repositories/{repo_id}/snapshots
+# Item
+curl -X POST "$API/repositories/<repo_id>/items" "${H[@]}" \
+  -d '{"name": "googlechrome", "version": "122.0.6261.94", "architecture": "x64"}'
 
-# 4. Promote to Dev
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"snapshot_id": "..."}' \
-  http://localhost:8080/api/v1/content/environments/{dev_env_id}/promote
+# Snapshot
+curl -X POST "$API/repositories/<repo_id>/snapshots" "${H[@]}" -d '{"name": "March baseline"}'
 
-# 5. After testing, promote to Prod
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"snapshot_id": "..."}' \
-  http://localhost:8080/api/v1/content/environments/{prod_env_id}/promote
-
-# 6. Something went wrong? Rollback.
-curl -X POST -H "X-API-Key: $KEY" \
-  http://localhost:8080/api/v1/content/environments/{prod_env_id}/rollback
+# Promote, request a promotion, roll back
+curl -X POST "$API/environments/<env_id>/promote" "${H[@]}" -d '{"snapshotId": "<snapshot_id>"}'
+curl -X POST "$API/environments/<env_id>/request-promotion" "${H[@]}" -d '{"snapshotId": "<snapshot_id>"}'
+curl -X POST "$API/environments/<env_id>/rollback" "${H[@]}"
 ```
+
+| Object | More fields |
+|---|---|
+| Repository | `syncEnabled`, `syncIntervalHours` (24), `gpgKey` |
+| Item | `fileSize`, `sha256Hash`, `sourceUrl` |
+
+A list of items returns 50 per page, at most 200.
+
+## Permissions
+
+| To do this | You need |
+|---|---|
+| See everything here | `settings:read` |
+| Change, promote, approve, roll back | `settings:write` |
+
+The menu entry needs `services:read`.

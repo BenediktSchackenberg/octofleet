@@ -1,169 +1,84 @@
-# Software Metering & License Tracking
+# Software metering
 
-> Introduced in **v0.6.0** (Epic E38)
+Compare the licenses you bought with the software that is installed.
 
-Track software usage, manage licenses, identify reclamation candidates, and generate true-up reports for license compliance.
+## Set it up
 
-## Overview
+1. Open **Deploy → Software Metering**.
+2. On **Software catalog**, select **Fill from inventory**. It adds up to 100 products that are installed on at least 2 nodes, in the category *Other*. **Add entry** adds one by hand.
+3. On **Normalisation**, select **Add rule** for products whose name differs between nodes, see [below](#combine-different-names).
+4. On **Licences**, select **Add licence**. Choose the software and enter what you bought.
+5. Check the result on **Overview** and on **True-up report**. **Export CSV** downloads the report.
 
-The Software Metering system connects software inventory data with license entitlements to give you a clear picture of compliance across your fleet.
+## License fields
 
-```
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│  Software    │────►│  License     │────►│  Compliance   │
-│  Catalog     │     │  Management  │     │  Reports      │
-└──────────────┘     └──────────────┘     └──────────────┘
-       ▲                                         │
-       │                                         ▼
-┌──────────────┐                         ┌──────────────┐
-│ Normalization│                         │ Reclamation  │
-│ Rules        │                         │ Candidates   │
-└──────────────┘                         └──────────────┘
-```
+| Field | Meaning |
+|---|---|
+| Type | Per device, Per user, Site licence, Unlimited, Subscription |
+| Licences bought | The number. Empty means unlimited. |
+| Cost per licence | In EUR, unless you set another `currency` with the API |
+| Vendor, Contract ID | For your records |
+| Expires | An expired license no longer counts in **Reclamation** |
 
----
+The categories of the catalog are Productivity, Development, Security, System, Communication, Browser, Media and Other.
 
-## Concepts
+## States
 
-### Software Catalog
+| State | Meaning |
+|---|---|
+| **Compliant** | Enough licenses |
+| **Under-licensed** | More installations than licenses |
+| **Over-licensed** | Far more licenses than installations: over 20 % and more than 2 |
+| **Untracked** | No license is entered for the product |
 
-The catalog is your authoritative list of software titles. It can be built manually or via **auto-discovery**, which analyzes your fleet's installed software and creates catalog entries automatically.
+## Combine different names
 
-Each catalog entry includes:
-- Name, publisher, category
-- Normalization pattern (regex to match variations)
-- Whether it's tracked for licensing
+One product can have many names, such as *Google Chrome* and *Google Chrome (x64)*. A rule maps them to one entry of the catalog. Without a rule, only the exact name counts.
 
-### Normalization Rules
+| Match | Example |
+|---|---|
+| **LIKE**, the default. `%` stands for any text. | `Google Chrome%` |
+| **Regular expression** | `Microsoft Office.*Professional.*` |
+| **Exact** | `7-Zip` |
 
-Software names vary wildly across installations - "Google Chrome", "Google Chrome (x64)", "Google LLC - Chrome". Normalization rules use regex patterns to map variations to a single catalog entry.
+Select **Test** before you save. It shows up to 50 installed names that match. If several rules match, the priority decides.
 
-```json
-{
-  "pattern": "Google Chrome.*",
-  "catalog_id": "...",
-  "description": "Normalize all Chrome variants"
-}
-```
+## Reclamation
 
-You can test rules before applying them:
-```bash
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"pattern": "Google Chrome.*"}' \
-  http://localhost:8080/api/v1/metering/rules/test
-```
+**Reclamation** lists licensed software that nobody used for 90 days. The column *Used* of the true-up report counts the last 90 days.
 
-### License Management
+> [!NOTE]
+> The agents do not send usage data yet. The list stays empty until you send it yourself with `POST /api/v1/metering/usage/submit`, which needs `inventory:write`.
 
-Create license records to track your entitlements:
+## Use the API
 
-- **License type** - Per-device, per-user, site, enterprise
-- **Quantity** - Number of seats/devices purchased
-- **Vendor & SKU** - For procurement tracking
-- **Expiry date** - License expiration
-- **Linked catalog entries** - Which software this license covers
-
-### Compliance
-
-The compliance engine compares license entitlements against actual software installations:
-
-| Status | Meaning |
-|--------|---------|
-| **Compliant** | Installations ≤ Licensed quantity |
-| **Over-deployed** | Installations > Licensed quantity |
-| **Unlicensed** | No license record exists |
-
-### Usage Tracking
-
-Agents can submit usage data (`POST /api/v1/metering/usage/submit`) to track which software is actively used vs. just installed. This enables:
-
-- **Reclamation candidates** - Software installed but unused for N days
-- **True-up reports** - Accurate usage-based compliance data
-
-### Reclamation
-
-Identify software that's installed but not used, saving license costs:
+The API helps to import many licenses. All requests are in the [API reference](api/reports.md#software-metering).
 
 ```bash
-curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/metering/usage/reclaim
+API=http://<server>:8080/api/v1/metering
+H=(-H "X-API-Key: $KEY" -H "Content-Type: application/json")
+
+# Fill the catalog
+curl -X POST "$API/catalog/auto-discover" "${H[@]}"
+
+# Test a rule, then add it
+curl -X POST "$API/rules/test" "${H[@]}" -d '{"pattern": "Google Chrome%", "matchType": "like"}'
+curl -X POST "$API/rules" "${H[@]}" \
+  -d '{"pattern": "Google Chrome%", "matchType": "like", "catalogId": "<catalog_id>"}'
+
+# Add a license
+curl -X POST "$API/licenses" "${H[@]}" -d '{"catalogId": "<catalog_id>", "licenseType": "per_device",
+  "totalLicenses": 100, "costPerLicense": 25, "vendor": "Example", "contractId": "C-1", "expiresAt": "2027-03-01"}'
+
+# States, report, unused software
+curl "$API/compliance" "${H[@]}"
+curl "$API/reports/true-up" "${H[@]}"
+curl "$API/usage/reclaim" "${H[@]}"
 ```
 
-Returns a list of installations where the software hasn't been launched within a configurable threshold.
+## Permissions
 
----
-
-## API Reference
-
-### Catalog
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/metering/catalog` | List catalog entries (with search, pagination) |
-| POST | `/api/v1/metering/catalog` | Create catalog entry |
-| PUT | `/api/v1/metering/catalog/{id}` | Update catalog entry |
-| DELETE | `/api/v1/metering/catalog/{id}` | Delete catalog entry |
-| POST | `/api/v1/metering/catalog/auto-discover` | Auto-discover software from fleet inventory |
-
-### Normalization Rules
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/metering/rules` | List normalization rules |
-| POST | `/api/v1/metering/rules` | Create rule |
-| DELETE | `/api/v1/metering/rules/{id}` | Delete rule |
-| POST | `/api/v1/metering/rules/test` | Test a pattern against fleet data |
-
-### Licenses
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/metering/licenses` | List licenses |
-| POST | `/api/v1/metering/licenses` | Create license |
-| PUT | `/api/v1/metering/licenses/{id}` | Update license |
-| DELETE | `/api/v1/metering/licenses/{id}` | Delete license |
-
-### Compliance & Reporting
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/metering/compliance` | Fleet-wide compliance overview |
-| GET | `/api/v1/metering/compliance/{catalog_id}` | Compliance for specific software |
-| GET | `/api/v1/metering/dashboard` | Metering dashboard with charts |
-| GET | `/api/v1/metering/reports/true-up` | True-up report for license reconciliation |
-
-### Usage
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/metering/usage` | Usage data across fleet |
-| POST | `/api/v1/metering/usage/submit` | Agent submits usage data |
-| GET | `/api/v1/metering/usage/reclaim` | Reclamation candidates |
-
----
-
-## Workflow Example
-
-```bash
-# 1. Auto-discover software from your fleet
-curl -X POST -H "X-API-Key: $KEY" \
-  http://localhost:8080/api/v1/metering/catalog/auto-discover
-
-# 2. Create normalization rules for messy names
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"pattern": "Microsoft Office.*Professional.*", "catalog_id": "..."}' \
-  http://localhost:8080/api/v1/metering/rules
-
-# 3. Add license info
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"catalog_id": "...", "license_type": "per_device", "quantity": 100, "vendor": "Microsoft", "expires_at": "2027-03-01"}' \
-  http://localhost:8080/api/v1/metering/licenses
-
-# 4. Check compliance
-curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/metering/compliance
-
-# 5. Generate true-up report
-curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/metering/reports/true-up
-
-# 6. Find reclamation candidates
-curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/metering/usage/reclaim
-```
+| To do this | You need |
+|---|---|
+| See everything here | `nodes:read` |
+| Change the catalog, rules and licenses | `packages:write` |

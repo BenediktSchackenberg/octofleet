@@ -1,11 +1,18 @@
-# Frontend Testing
+# Testing
 
-Automated E2E tests using Playwright.
+How to run the tests of Octofleet on your computer. All commands start in the root of the checkout.
 
-## Self-contained regression checks
+| You changed | Run |
+|---|---|
+| Web UI | [Regression tests](#web-ui-regression-tests), [end-to-end tests](#web-ui-end-to-end-tests) |
+| Backend | [Backend tests](#backend-tests) |
+| Windows agent | [Windows agent tests](#windows-agent-tests) |
+| Linux agent or `setup.sh` | [Shell tests](#shell-tests) |
+| Documentation | `cd frontend && npm run check:docs-links` |
 
-The PR regression suite starts its own frontend on `127.0.0.1:3107` and intercepts every
-API request with fixtures. It needs no running fleet, account, agent or backend:
+## Web UI: regression tests
+
+They start their own web UI on `127.0.0.1:3107` and answer every API request with test data. You need no server, account or agent.
 
 ```bash
 cd frontend
@@ -14,147 +21,52 @@ npx playwright install chromium
 npm run test:regressions
 ```
 
-It checks node-ID selection, CVE pagination beyond 1,000 entries, filter resets,
-retrying a failed page, and Windows/Linux performance bookmarks.
+## Web UI: end-to-end tests
 
-Backend unit and database regressions run with Python 3.12 and a disposable TimescaleDB
-instance. Set `TEST_DATABASE_URL` to that instance (the existing database tests create
-temporary databases, so the test user needs `CREATEDB`), then run:
+> [!WARNING]
+> These tests create groups, packages and jobs. Run them against a test server only.
 
-```bash
-pip install -r backend/requirements.txt pytest
-cd backend
-JWT_SECRET=regression-tests-only python -m pytest tests -q
-```
+They need:
 
-Without `TEST_DATABASE_URL`, database tests are skipped. The new fix-offer tests use
-connection-local temporary tables and cover kernel image flavours and exact node/CVE
-membership. `.github/workflows/regressions.yml` runs both suites on pull requests;
-the Windows workflow runs TPM schema, security values, LAPS and event-log checks.
-
-Security regressions include real database transactions for role editing and assignment,
-administrator account protection, and revocation of existing HTTP, SSE and WebSocket tokens
-(`backend/tests/test_role_security.py`). The remediation database test verifies that jobs stay
-unclaimed until both approval and the required maintenance window allow execution.
-
-On Windows, `dotnet run --project tests/OctofleetAgent.KeyProtection.Tests -c Release` checks
-the agent folder's in-memory ACL policy and DPAPI round trips with synthetic keys. It neither
-opens production configuration files nor changes filesystem permissions. The Windows workflow
-runs this check automatically; cross-account decryption and installer ACL application still
-require a separate installation test.
-
-`setup.sh` (first-start `.env` with random secrets) has a shell test without docker or network:
-`bash tests/setup/setup.test.sh` - fresh file with mode 600, a second run changes nothing, a
-partial `.env` is completed but never overwritten, an existing database without `DB_PASSWORD`
-is refused, and the `/dev/urandom` fallback without openssl.
-
-Secret scanning: `.github/workflows/secret-scan.yml` runs gitleaks (rules and test-fixture
-allowlist in `.gitleaks.toml`) over the commits a push or pull request adds. Locally:
-`docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 dir /repo --config /repo/.gitleaks.toml --redact`.
-
-The combined PR review and its validation limits are recorded in
-[archive/reports/PR-REVIEW-2026-11-30.md](archive/reports/PR-REVIEW-2026-11-30.md).
-
-## Quick Start
+- A backend on port 8080. Some tests contain its address as `API_URL`. Change it in `frontend/tests/*.spec.ts` to your test server.
+- The web UI on port 3000 of the same computer. Playwright starts it if it does not run.
+- The password of `admin` in `TEST_PASSWORD`. Without it, `admin` is used.
+- At least one connected node.
 
 ```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Run all tests
-npm test
-
-# Run tests with UI
-npm run test:ui
-
-# View test report
-npm run test:report
+npm test                  # all tests
+npm run test:ui           # with a window
+npm run test:report       # show the last report
 ```
 
-## Test Structure
-
-```
-tests/
-├── navigation.spec.ts     # Basic navigation between pages
-├── dashboard.spec.ts      # Dashboard display + API integration
-├── nodes.spec.ts          # Node list + detail views
-├── jobs.spec.ts           # Job creation + listing
-└── groups-packages.spec.ts # Groups and Packages CRUD
-```
-
-## Test Categories
-
-### UI Tests
-- Navigation between all pages
-- Page loading and content display
-- Dialog/modal interactions
-- Form submissions
-
-### API Integration Tests
-- Backend reachability
-- CRUD operations (Create, Read, Update, Delete)
-- Data validation
-
-## Requirements
-
-- Backend running at `http://192.168.0.5:8080`
-- Frontend running at `http://localhost:3000` (auto-started by Playwright)
-- At least one connected node for full test coverage
-
-## Running Specific Tests
+Run only some of them:
 
 ```bash
-# Run only navigation tests
-npx playwright test navigation
-
-# Run only API tests
-npx playwright test --grep "API"
-
-# Run in headed mode (see browser)
-npx playwright test --headed
-
-# Debug mode
-npx playwright test --debug
+npx playwright test navigation       # one file
+npx playwright test --grep "API"     # by name
+npx playwright test --headed         # show the browser
+npx playwright test --debug          # step by step
 ```
 
-## Test Results
+| File in `frontend/tests/` | Tests |
+|---|---|
+| `auth.setup.ts` | Sign-in, runs first |
+| `navigation.spec.ts` | Navigation between the pages |
+| `dashboard.spec.ts` | Dashboard and API |
+| `nodes.spec.ts` | List and page of a node |
+| `jobs.spec.ts` | Create and list jobs |
+| `groups-packages.spec.ts` | Groups and packages |
+| `deployments.spec.ts` | Deployments |
+| `security.spec.ts` | Security pages |
+| `regressions/` | The regression tests above |
 
-Results are saved to:
-- `test-results/html-report/` - HTML report
-- `test-results/results.json` - JSON results
-- Screenshots on failure in `test-results/`
+Results are in `frontend/test-results/`: `html-report/`, `results.json`, and screenshots of failed tests.
 
-## CI Integration
+### Add a test
 
-Tests can run in CI with:
-
-```yaml
-- name: Run Playwright Tests
-  run: |
-    cd frontend
-    npm ci
-    npx playwright install chromium
-    npm test
-```
-
-## Coverage Summary
-
-| Area | Tests | Coverage |
-|------|-------|----------|
-| Navigation | 5 | All main routes |
-| Dashboard | 6 | Stats, API health |
-| Nodes | 8 | List, detail, tabs |
-| Jobs | 7 | CRUD, creation flow |
-| Groups/Packages | 6 | CRUD operations |
-| **Total** | **32** | Core functionality |
-
-## Extending Tests
-
-Add new test files in `tests/` with the `.spec.ts` extension.
-
-Example:
+Create a file that ends with `.spec.ts` in `frontend/tests/`:
 
 ```typescript
 import { test, expect } from '@playwright/test';
@@ -166,3 +78,62 @@ test.describe('My Feature', () => {
   });
 });
 ```
+
+## Backend tests
+
+You need Python 3.12. For the database tests, set `TEST_DATABASE_URL` to a TimescaleDB that you can throw away. Its user needs `CREATEDB`. Without the variable, these tests are skipped.
+
+```bash
+pip install -r backend/requirements.txt pytest
+cd backend
+JWT_SECRET=regression-tests-only python -m pytest tests -q
+```
+
+## Windows agent tests
+
+Each folder `tests/OctofleetAgent.*.Tests` is a program. Run those that belong to your change, for example on Windows:
+
+```powershell
+dotnet run --project tests/OctofleetAgent.KeyProtection.Tests -c Release
+```
+
+This one checks the permissions of the agent folder and the encryption with test keys. It changes no files or permissions. Test the installer and the decryption with another account in a real installation.
+
+## Shell tests
+
+```bash
+bash tests/setup/setup.test.sh                    # setup.sh, without Docker or network
+bash tests/linux-agent/self-update.test.sh        # one of the Linux agent tests
+```
+
+## Secret scan
+
+It checks the files for keys and passwords. Rules and exceptions are in `.gitleaks.toml`.
+
+```bash
+docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 dir /repo --config /repo/.gitleaks.toml --redact
+```
+
+## Tests on GitHub
+
+| Workflow in `.github/workflows/` | Runs |
+|---|---|
+| `regressions.yml` | Regression tests of the web UI and the backend |
+| `tests.yml` | API and end-to-end tests |
+| `linux-agent-tests.yml` | Linux agent |
+| `windows-tests.yml` | Windows agent |
+| `lint.yml` | Lint, documentation links, translations, build |
+| `secret-scan.yml` | Secret scan of new commits |
+
+To run Playwright in your own workflow:
+
+```yaml
+- name: Run Playwright Tests
+  run: |
+    cd frontend
+    npm ci
+    npx playwright install chromium
+    npm test
+```
+
+An older review with its test limits is in the [archive](archive/reports/PR-REVIEW-2026-11-30.md).

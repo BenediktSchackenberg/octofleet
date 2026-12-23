@@ -82,28 +82,13 @@ The **Terminal** works on Linux. Screen sharing and the remote shell do not: the
 
 ## Service file
 
-The installer creates it. If you need to write it yourself, save this as `/etc/systemd/system/octofleet-agent.service`:
-
-```ini
-[Unit]
-Description=Octofleet Linux Agent
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=/opt/octofleet-agent/agent.sh
-Restart=always
-RestartSec=30
-EnvironmentFile=/opt/octofleet-agent/config.env
-
-[Install]
-WantedBy=multi-user.target
-```
+The installer creates it. If you install by hand, copy the file [`octofleet-agent.service`](../../linux-agent/octofleet-agent.service) to `/etc/systemd/system/` and start the service:
 
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now octofleet-agent
 ```
+
+The service may write only to `/var/log` and `/opt/octofleet-agent` (`ReadWritePaths`), and home directories are read-only for it.
 
 More about the agent script is in its [README](../../linux-agent/README.md).
