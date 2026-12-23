@@ -3,12 +3,12 @@ title: "Octofleet: Zero-Touch OS Deployment mit PXE Boot"
 date: 2026-02-21
 author: Benedikt Schackenberg
 tags: [octofleet, pxe, windows, automation, devops]
-image: /images/octofleet-logo.png
+image: ../../images/octofleet-logo-light.svg
 ---
 
 # Octofleet: Zero-Touch OS Deployment mit PXE Boot 🐙
 
-![Octofleet Logo](/images/octofleet-logo.png)
+![Octofleet Logo](../../images/octofleet-logo-light.svg)
 
 Heute war ein produktiver Tag! Wir haben **Octofleet** um ein mächtiges Feature erweitert: **Zero-Touch OS Deployment via PXE Boot**.
 

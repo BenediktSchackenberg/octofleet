@@ -32,14 +32,19 @@ Octofleet brings the work of running a fleet into one place: see what is install
 
 ## Latest releases
 
+**[v0.12.1](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.12.1)** (with [v0.12.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.12.0)) adds agentless discovery and client push:
+
+- **Discovery:** Active Directory sources, opt-in passive neighbor reports and controlled subnet probing in one **Discovered** list; enrollment tokens and optional client push over SSH or WinRM with encrypted installation accounts. Both are off until configured - see [Discovery](docs/discovery/README.md).
+- **Operations:** Windows user and profile search for helpdesk work, fleet and device notification settings, restart status, maintenance windows and cluster-aware safeguards.
+- **One look:** a consistent logo and icon set across the web UI, agents, tray and documentation.
+- **Fixes in v0.12.1:** cumulative update names again, enrollment and discovery regressions, authorization before fallback answers in role operations; Linux agent `0.6.2-linux`.
+
 **[v0.11.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.11.0)** brings together the recent patching and vulnerability work:
 
 - **Windows updates:** see how far a node is behind Microsoft's monthly update, compare a WSUS node with Microsoft Update, and install selected updates from either source. Planned installation reboots appear in the console and can be cancelled.
 - **Patching at fleet scale:** select several catalog updates to approve, exclude or withdraw; search and install approved updates across selected Windows and Linux nodes.
 - **Vulnerability coverage:** scan more Windows software, Exchange, SharePoint, SQL Server and .NET Framework; show what has *not* been checked, source health, CISA KEV exploitation and evidence for mitigated CVEs.
 - **Reliability:** fixes for remediation retries, security event caching and the local Certum smartcard signing workflow.
-
-**[v0.10.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.10.0)** moved the self-contained Windows agent and screen helper to .NET 10. The server can mirror the newest GitHub agent ZIP and MSI, verify them and offer them to agents; administrators can turn the mirror off for offline installations. Server images moved to supported Python 3.12, Node.js 24 and Alpine 3.25 bases.
 
 The [release history](https://github.com/BenediktSchackenberg/octofleet/releases) and [changelog](CHANGELOG.md) cover earlier versions. Thanks to [@sabieler](https://github.com/sabieler) and all other contributors for the recent agent, patching and security work.
 
@@ -65,7 +70,7 @@ You need Docker and Docker Compose. For a first installation:
 ```bash
 git clone https://github.com/BenediktSchackenberg/octofleet.git
 cd octofleet
-git checkout v0.11.0
+git checkout "$(git tag --sort=-v:refname | head -n1)"   # the latest release
 ./setup.sh
 docker compose up -d --build
 ```
@@ -126,7 +131,7 @@ The running server also exposes interactive API documentation at `http://localho
 
 ## Contributing
 
-Bug reports, reproducible test cases, documentation fixes and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), browse the [open issues](https://github.com/BenediktSchackenberg/octofleet/issues) or see the [roadmap](docs/ROADMAP-ENTERPRISE.md). Thanks to [everyone contributing](https://github.com/BenediktSchackenberg/octofleet/graphs/contributors), especially sabieler for the recent agent and remote access work.
+Bug reports, reproducible test cases, documentation fixes and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), browse the [open issues](https://github.com/BenediktSchackenberg/octofleet/issues). Thanks to [everyone contributing](https://github.com/BenediktSchackenberg/octofleet/graphs/contributors), especially sabieler for the recent agent and remote access work.
 
 ## License
 

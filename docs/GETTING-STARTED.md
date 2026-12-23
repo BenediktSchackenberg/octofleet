@@ -13,7 +13,7 @@ Welcome to Octofleet! This guide will have you up and running in under 10 minute
 ```bash
 git clone https://github.com/BenediktSchackenberg/octofleet.git
 cd octofleet
-git checkout v0.11.0
+git checkout "$(git tag --sort=-v:refname | head -n1)"   # the latest release
 
 # Creates .env with random DB_PASSWORD, JWT_SECRET and API_KEY (mode 600, never overwrites a value)
 ./setup.sh
@@ -110,11 +110,11 @@ Now that you have a node reporting in, explore these features:
 - **📦 Packages** - Track and deploy software
 - **🔐 Security Center** - File audit, behavior rules, and compliance monitoring
 - **📈 Performance** - Real-time metrics and trend visualization
-- **🩹 Patch Management** - Manage Windows updates with rings and compliance tracking *(new in v0.6.0)*
-- **📐 Config Baselines** - CIS benchmarks with drift detection *(new in v0.6.0)*
-- **📦 Content Lifecycle** - Repository management with Dev → Test → Prod pipelines *(new in v0.6.0)*
-- **🔍 Query Engine** - Ask questions about your fleet with a visual query builder *(new in v0.6.0)*
-- **📊 Software Metering** - License tracking and compliance *(new in v0.6.0)*
+- **🩹 Patch Management** - Manage Windows updates with rings and compliance tracking
+- **📐 Config Baselines** - CIS benchmarks with drift detection
+- **📦 Content Lifecycle** - Repository management with Dev → Test → Prod pipelines
+- **🔍 Query Engine** - Ask questions about your fleet with a visual query builder
+- **📊 Software Metering** - License tracking and compliance
 
 ## Environment Variables
 
@@ -151,11 +151,11 @@ To move to a newer version and keep your data, see [Upgrading a server](UPGRADIN
 
 - 📖 [Architecture Overview](ARCHITECTURE.md) - How the system works
 - 🔐 [Security Center Guide](SECURITY-CENTER.md) - File audit, behavior rules, findings
-- 🩹 [Patch Management](PATCH-MANAGEMENT.md) - Windows update orchestration *(new in v0.6.0)*
-- 📐 [Configuration Baselines](SECURITY-CENTER.md#configuration-baselines) - CIS benchmarks & drift detection *(new in v0.6.0)*
-- 📦 [Content Lifecycle](CONTENT-LIFECYCLE.md) - Repository & environment management *(new in v0.6.0)*
-- 🔍 [Query Engine](QUERY-ENGINE.md) - Fleet-wide query builder *(new in v0.6.0)*
-- 📊 [Software Metering](SOFTWARE-METERING.md) - License tracking *(new in v0.6.0)*
+- 🩹 [Patch Management](PATCH-MANAGEMENT.md) - Windows update orchestration
+- 📐 [Configuration Baselines](SECURITY-CENTER.md#configuration-baselines) - CIS benchmarks & drift detection
+- 📦 [Content Lifecycle](CONTENT-LIFECYCLE.md) - Repository & environment management
+- 🔍 [Query Engine](QUERY-ENGINE.md) - Fleet-wide query builder
+- 📊 [Software Metering](SOFTWARE-METERING.md) - License tracking
 - 🔧 [Configuration Reference](CONFIGURATION.md) - All environment variables
 - 📡 [API Reference](API-REFERENCE.md) - REST API documentation
 - 🌐 [PXE Provisioning](PXE-PROVISIONING.md) - Zero-touch OS deployment

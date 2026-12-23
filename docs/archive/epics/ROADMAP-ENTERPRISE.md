@@ -14,7 +14,7 @@
 
 Plus: Hardware Fleet Dashboard, Dark Mode, Mega Dropdown Navigation, Self-Updating Agents.
 
-See individual docs: [Patch Management](PATCH-MANAGEMENT.md) · [Query Engine](QUERY-ENGINE.md) · [Content Lifecycle](CONTENT-LIFECYCLE.md) · [Software Metering](SOFTWARE-METERING.md)
+See individual docs: [Patch Management](../../PATCH-MANAGEMENT.md) · [Query Engine](../../QUERY-ENGINE.md) · [Content Lifecycle](../../CONTENT-LIFECYCLE.md) · [Software Metering](../../SOFTWARE-METERING.md)
 
 ---
 
