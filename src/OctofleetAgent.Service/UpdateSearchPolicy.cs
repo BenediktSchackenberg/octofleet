@@ -212,3 +212,32 @@ public static class UpdateSearchPolicy
         return updateId != null && chosenUpdateIds.Any(id => string.Equals(id, updateId, StringComparison.OrdinalIgnoreCase));
     }
 }
+
+
+/// <summary>An offered update that matches a requested KB (C9-13)</summary>
+public sealed record KbCandidate(string Kb, string? UpdateId, IReadOnlyList<string> Supersedes, DateTime? Changed);
+
+/// <summary>C9-13 (lab 2026-12-20): one KB can name several offered updates - the Malicious Software Removal Tool comes
+/// every month as a new update under KB890830 (WSUS offered v5.131 from July and v5.148 from December; the first match,
+/// v5.131, was installed and v5.148 stayed pending). Per KB one update: never one another offered update of that KB
+/// supersedes; the job's update ID when it names one of those; else the newest (LastDeploymentChangeTime).</summary>
+public static class KbChoice
+{
+    public static List<int> PickPerKb(IReadOnlyList<KbCandidate> candidates, IReadOnlyDictionary<string, string> updateIds)
+    {
+        var picks = new List<int>();
+        foreach (var group in candidates.Select((c, i) => (c, i)).GroupBy(x => x.c.Kb, StringComparer.OrdinalIgnoreCase))
+        {
+            var all = group.ToList();
+            var current = all.Where(x => !all.Any(o => o.i != x.i && x.c.UpdateId != null
+                && o.c.Supersedes.Contains(x.c.UpdateId, StringComparer.OrdinalIgnoreCase))).ToList();
+            var pool = current.Count > 0 ? current : all;
+            var wanted = updateIds.FirstOrDefault(p => string.Equals(p.Key, group.Key, StringComparison.OrdinalIgnoreCase)).Value;
+            var named = wanted != null
+                ? pool.Where(x => string.Equals(x.c.UpdateId, wanted, StringComparison.OrdinalIgnoreCase)).Select(x => (int?)x.i).FirstOrDefault()
+                : null;
+            picks.Add(named ?? pool.OrderByDescending(x => x.c.Changed ?? DateTime.MinValue).ThenBy(x => x.i).First().i);
+        }
+        return picks.OrderBy(i => i).ToList();
+    }
+}
