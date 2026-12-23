@@ -1,4 +1,4 @@
-# 📦 Content Repository & Lifecycle Management
+# Content Repository & Lifecycle Management
 
 > Introduced in **v0.6.0** (Epic E33)
 

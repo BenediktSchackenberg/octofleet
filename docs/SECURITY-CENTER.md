@@ -64,7 +64,7 @@ GET /api/v1/monitoring/nodes/{node_id}/effective-policy   # {"policy": {...} | n
 | Sensor | Events |
 |--------|--------|
 | `file_audit` | File changes (`file_events`) |
-| `process_monitor` | `process.create`, `process.terminate` (Windows: Security event 4688 when process creation is audited with the command line, else the kernel's process traces - nothing polled; without either WMI instance events every 10 s. See [Process starts with the command line](AGENT-SETUP.md#windows-agent-idle-by-default)) |
+| `process_monitor` | `process.create`, `process.terminate` (Windows: Security event 4688 when process creation is audited with the command line, else the kernel's process traces - nothing polled; without either WMI instance events every 10 s. See [Process starts with the command line](agents/load.md)) |
 | `network_monitor` | The network collector as a whole; `network.listen` (listening ports) |
 | `network_connections` | `network.connect`, `network.close` – **off by default** |
 | `registry_monitor` | Registry changes |
@@ -195,9 +195,9 @@ GET /api/v1/posture/compare/{node_id}?from=<snapshot_id>&to=<snapshot_id>
 ```
 
 The diff view highlights:
-- ✅ Added items (new software, new services)
-- ❌ Removed items
-- 🔄 Changed items (version changes, state changes)
+- Added items (new software, new services)
+- Removed items
+- Changed items (version changes, state changes)
 
 ### Automatic Drift Detection
 
@@ -327,7 +327,7 @@ Returns all created exports with download links and metadata.
 
 - **Keep (days):** older data is deleted by dropping whole chunks (one day of data per chunk for the first three tables, one week for hardware changes) – no row-by-row `DELETE`, so the cost does not grow with the amount of data. A chunk is dropped once all of its data is older than the setting, so up to one chunk more is kept.
 - **Compress after (days):** older chunks are stored compressed (TimescaleDB native compression, segmented by node and event type). Measured on one day of security events (400,000 rows): 180 MB → 11 MB. Compressed data stays searchable; late events can still be written.
-- **Cluster runs:** deleted like the event log, by the backend in batches through the `finished_at` index; a run's timeline and its cluster logs (the zip collected after a failed or stopped run) go with it. A run that has not ended is never deleted. See [CLUSTER-RUNS.md](CLUSTER-RUNS.md).
+- **Cluster runs:** deleted like the event log, by the backend in batches through the `finished_at` index; a run's timeline and its cluster logs (the zip collected after a failed or stopped run) go with it. A run that has not ended is never deleted. See [Cluster runs](cluster-runs/README.md).
 - **Legal hold:** no retention job – nothing is deleted while it is on. Compression stays on.
 - **Windows event log:** a plain table, not a hypertable (converting it would rewrite the whole table under a lock during the upgrade). The backend deletes its old rows itself once a day - first 10 minutes after it starts - in batches of 10,000 through the `event_time` index, each batch a short transaction with a pause after it, one backend at a time. Right after an upgrade, until that index is built, it waits instead of reading the whole table. Measured: 2,000,000 old rows (445 MB) in 44 s, 22 ms per batch. The page shows its size, the oldest entry and the last cleanup (`last_purge_at`, `last_purge_deleted`).
 - **Upgrades:** a fresh installation manages every data type at once; on an existing one each data type - also one a later release adds - waits for *Activate*, so an upgrade never starts deleting by itself.
@@ -390,7 +390,7 @@ Both endpoints support filtering by user, action type, and date range.
 
 ## Patch Management
 
-Octofleet now includes full Windows patch management. See [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md) for the complete guide, and [REMEDIATION.md](REMEDIATION.md) for fixing vulnerable applications (Auto-Fix).
+Octofleet now includes full Windows patch management. See [Patch management](patch-management/README.md) for the complete guide, and [REMEDIATION.md](REMEDIATION.md) for fixing vulnerable applications (Auto-Fix).
 
 ### Quick Overview
 

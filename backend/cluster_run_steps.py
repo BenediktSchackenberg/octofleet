@@ -1709,7 +1709,7 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
         auto = local.get("autoInstall")
         if auto is not False:
             # only a policy that says it never installs by itself will do: AUOptions 4 installs, and with no policy (the OS
-            # default), AUOptions 5, an unknown value or nothing read it is not known (docs/CLUSTER-RUNS.md, the table)
+            # default), AUOptions 5, an unknown value or nothing read it is not known (docs/cluster-runs/checks.md, the table)
             value = str(local.get("autoUpdate") or "the Windows Update policy was not read")[:256]
             out.append({"code": "staged_auto_install", "node": row["hostname"], "value": value,
                         "message": f"{row['hostname']}: " + ("Windows Update installs by itself" if auto is True

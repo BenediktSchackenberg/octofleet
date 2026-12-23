@@ -30,7 +30,7 @@ checkout's history and the commits since it. It sorts above that release and
 below the next one, so agents update to the build and later take the next
 release by themselves. It refuses a version that is not above the newest build
 in this folder; a local build is a ZIP only, no MSI
-([docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md#agent-versions)).
+([Agent updates](../docs/agents/updates.md#agent-versions)).
 
 `sudo` is only needed because a server installation's checkout, and with it this
 folder, belongs to root. To build as a user in the `docker` group, check the

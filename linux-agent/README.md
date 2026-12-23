@@ -5,7 +5,7 @@ Lightweight bash-based agent for Linux systems. Collects inventory and pushes to
 ## Features
 
 - **Inventory Collection**: Hardware, software, network, security info
-- **Job Polling**: Execute scheduled jobs from the backend - `run` (a command, e.g. from "Start job"), `script`/`shell`, `powershell` (with `pwsh` when PowerShell is installed on the node, as the Windows agent runs it; without it the job fails with exit code 127 and *PowerShell (pwsh) is not installed on this node*), `inventory` (push the inventory now), `restart-agent`, `service_reconcile`, `uninstall-agent`, `patch_scan` (refresh the package lists and report the updates), `patch_install` (install updates) and the package jobs `install_package`, `update_package` and `uninstall_package` (repository packages, see below). See [Patch Management](../docs/PATCH-MANAGEMENT.md#linux-nodes).
+- **Job Polling**: Execute scheduled jobs from the backend - `run` (a command, e.g. from "Start job"), `script`/`shell`, `powershell` (with `pwsh` when PowerShell is installed on the node, as the Windows agent runs it; without it the job fails with exit code 127 and *PowerShell (pwsh) is not installed on this node*), `inventory` (push the inventory now), `restart-agent`, `service_reconcile`, `uninstall-agent`, `patch_scan` (refresh the package lists and report the updates), `patch_install` (install updates) and the package jobs `install_package`, `update_package` and `uninstall_package` (repository packages, see below). See [Patch Management](../docs/patch-management/linux-updates.md).
   - **Time limit:** `run`, `script`/`shell`, `powershell` and the package jobs stop after the job's time limit - the payload's `timeout`, else the job's `timeoutSeconds` (the server's `timeout_seconds`, 300 by default), whole seconds from 1 to 86400 - and the output ends with *Stopped after N s (job time limit)* (exit code 124). A command that ignores the stop signal is killed 10 s later. `service_reconcile` bounds each package install and each post-config command the same way, so its packages take at most packages x limit. `patch_scan`/`patch_install` keep their own defaults (600 s / 3600 s).
   - **Service reconcile (`service_reconcile`):** installs the service's `requiredPackages`, writes its config files, runs its post-config commands and checks its health, then reports the service's state.
     - *Packages* install with the package manager the patch jobs use (apt, dnf - or yum where there is no dnf - or pacman), through the same transient systemd unit, outside the agent's sandbox (the service runs with `ProtectSystem=strict`, so `/usr`, `/etc` and `/var/lib` are read-only for it), with the same options (apt: no debconf questions, `DPkg::Lock::Timeout=120`, changed config files kept; pacman: `--needed`) and the job's time limit.
@@ -99,7 +99,7 @@ Otherwise only the performance data (CPU, memory, disk, network, logged-on users
 interval from its monitoring profile or the fleet default; the process list and the agent log are
 not collected then. Opening the live view wakes the agent through the long-poll, so the first full
 data arrives within seconds. A server that does not pace (an older version) gets everything every
-`LIVE_DATA_INTERVAL` seconds, as before. Details: [docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md#live-data-linux-agent).
+`LIVE_DATA_INTERVAL` seconds, as before. Details: [Load and live data](../docs/agents/load.md#live-data).
 
 ## Updates
 
@@ -142,7 +142,7 @@ reboot job's restart and an installation's restart itself instead of `shutdown -
 
 Logs: the plan, the answers and the restart in `/var/log/octofleet-agent/Updates.log`, the helper's own
 errors in `Notify.log`. What each desktop shows, the limits and how to test it:
-[Patch Management: Restart notifications on Linux](../docs/PATCH-MANAGEMENT.md#restart-notifications-on-linux-desktop-notice-postpone-deadline).
+[Patch Management: Restart notifications on Linux](../docs/patch-management/restart-notifications.md#linux-desktops).
 
 ```bash
 # the plan and the agent's lines about it
@@ -186,7 +186,7 @@ journalctl -u octofleet-agent -f
 
 One file per component in `/var/log/octofleet-agent/`, with the Windows agent's component names: `Agent.log` (start, configuration, long-poll – and every warning and error of all components), `Inventory.log`, `Jobs.log`, `Updates.log` (update searches, installations, reboots), `Remediation.log`, `Security.log` (file audit), `LiveData.log`, `RemoteTools.log` (terminal, screen) and `SelfUpdate.log`. Each line: ISO 8601 time with offset, level, component, message – e.g. `2026-11-15T16:26:04.561+01:00 WARN [Jobs] Job 8f2c… (run) failed: exit code 3 after 2 s: disk full`. Every line also goes to the journal.
 
-The level is `info`; `LOG_LEVEL` in `config.env` sets all components, `LOG_LEVEL_<COMPONENT>` one (`LOG_LEVEL_UPDATES=debug`, `LOG_LEVEL_REMOTETOOLS=warn`, …); restart the service after a change. logrotate rotates each file weekly or at 2 MB and keeps 4 (`LOG_ROTATE_MAXSIZE`, `LOG_ROTATE_COUNT`); the agent also runs logrotate itself after writing 2 MB. An older agent's `/var/log/octofleet-agent.log` moves into the folder as `octofleet-agent.log.0` and becomes a link to `Agent.log`. Details: [docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md#logs).
+The level is `info`; `LOG_LEVEL` in `config.env` sets all components, `LOG_LEVEL_<COMPONENT>` one (`LOG_LEVEL_UPDATES=debug`, `LOG_LEVEL_REMOTETOOLS=warn`, …); restart the service after a change. logrotate rotates each file weekly or at 2 MB and keeps 4 (`LOG_ROTATE_MAXSIZE`, `LOG_ROTATE_COUNT`); the agent also runs logrotate itself after writing 2 MB. An older agent's `/var/log/octofleet-agent.log` moves into the folder as `octofleet-agent.log.0` and becomes a link to `Agent.log`. Details: [Agent logs](../docs/agents/logs.md).
 
 ## Migration from OpenClaw Agent
 

@@ -259,4 +259,4 @@ done
 └──────────────┘
 ```
 
-> ⚠️ **Beta Notice**: PXE provisioning is under active development. Some features (Windows WIM deployment, cloud-init integration, auto-driver injection) are planned but not yet implemented. Please open issues for bugs or feature requests!
+> **Beta Notice**: PXE provisioning is under active development. Some features (Windows WIM deployment, cloud-init integration, auto-driver injection) are planned but not yet implemented. Please open issues for bugs or feature requests!

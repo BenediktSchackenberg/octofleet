@@ -1,178 +1,124 @@
-# Getting Started with Octofleet
+# Getting started
 
-Welcome to Octofleet! This guide will have you up and running in under 10 minutes.
+Install the Octofleet server, sign in and connect your first node.
 
-## Prerequisites
+## Before you start
 
-- **Docker** and **Docker Compose** installed ([Get Docker](https://docs.docker.com/get-docker/))
-- A machine with at least 2 GB RAM and 10 GB free disk space
-- A modern web browser (Chrome, Firefox, Edge)
+You need:
 
-## Step 1: Clone and Start
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
+- 2 GB of memory and 10 GB of free disk space
+- A current browser
+
+## 1. Start the server
 
 ```bash
 git clone https://github.com/BenediktSchackenberg/octofleet.git
 cd octofleet
 git checkout "$(git tag --sort=-v:refname | head -n1)"   # the latest release
-
-# Creates .env with random DB_PASSWORD, JWT_SECRET and API_KEY (mode 600, never overwrites a value)
 ./setup.sh
-# Optional: your own initial admin password in .env (12–72 characters, not "admin"): ADMIN_PASSWORD=
-
 docker compose up -d --build
 ```
 
-Use the [latest release tag](https://github.com/BenediktSchackenberg/octofleet/releases/latest) when installing a release; `main` can contain unreleased changes.
+`setup.sh` creates `.env` with random values for `DB_PASSWORD`, `JWT_SECRET` and `API_KEY`. You can run it again: it never changes existing values and does not show the new ones.
 
-`setup.sh` writes the three values only where they are missing or empty, so running it again changes nothing; it prints which ones it generated, never the values. If a database already exists (container `octofleet-inventory-db` or its volume), it refuses to invent a new `DB_PASSWORD` - put the one the database was created with into `.env`. Without `./setup.sh` you can write the three values yourself (`openssl rand -hex 32`); `docker compose` refuses to start while one is missing.
+> [!IMPORTANT]
+> Keep `.env` private. Agents sign in with `API_KEY`, and `JWT_SECRET` protects user sessions.
 
-Keep `.env` private: `API_KEY` is the key your agents use, `JWT_SECRET` signs login sessions.
-
-This starts three containers:
+After about 30 seconds, open **http://localhost:3000**.
 
 | Container | Purpose | Port |
-|-----------|---------|------|
-| `octofleet-inventory-db` | PostgreSQL + TimescaleDB | 5432 (localhost only) |
-| `octofleet-inventory-api` | FastAPI backend | 8080 |
-| `octofleet-inventory-ui` | Next.js frontend | 3000 |
+|---|---|---|
+| `octofleet-inventory-ui` | Web interface | 3000 |
+| `octofleet-inventory-api` | Backend | 8080 |
+| `octofleet-inventory-db` | PostgreSQL with TimescaleDB | 5432, local only |
 
-Wait about 30 seconds for everything to initialize, then open **http://localhost:3000** in your browser.
+## 2. Sign in
 
-## Step 2: First Login
+Sign in as `admin`. The backend creates a one-time password at the first start:
 
-Log in as `admin`. The password is set on the first start:
+```bash
+docker compose logs backend | grep "One-time admin password"
+```
 
-- If `ADMIN_PASSWORD` is set in `.env` (12–72 characters, not "admin"), use that password. It is only used on the very first start – changing it later has no effect; change the password in the UI instead. If it is too short, the backend does not start and says so in its log.
-- Otherwise the backend generates a one-time password and prints it to its log:
+You choose a new password right after that. The form shows the rules.
 
-  ```bash
-  docker compose logs backend | grep "One-time admin password"
-  ```
+To set the first password yourself, add `ADMIN_PASSWORD` to `.env` before the first start: 12 to 72 characters, not `admin`. Later changes in `.env` have no effect.
 
-  You are asked to choose a new password right after logging in. The form lists the password rules (Settings → Security; at least 12 characters by default) and marks each one while you type.
+## 3. Add a node
 
-## Step 3: Add Your First Node
+### Windows
 
-Nodes are the endpoints (servers, workstations) that Octofleet manages. You have two options:
+1. Open **Fleet → Nodes** and select **Add Device**.
+2. Choose **Windows** and copy the command.
+3. Run it in PowerShell as administrator.
 
-### Option A: Windows Agent
+The command contains the server address and the API key, so keep it private.
 
-In Octofleet, open **Nodes → Add Device**, choose **Windows**, and copy the command for your server. Run it in PowerShell as Administrator. The generated command includes the server URL and API key; keep it private. The agent installs as a Windows service and starts sending inventory data automatically. To deploy with GPO, Intune or ConfigMgr, use the **MSI** tab instead: it offers the agent MSI and the `msiexec` command line for your server.
+For GPO, Intune or ConfigMgr, use the **MSI** tab. It offers the agent MSI and the `msiexec` command for your server. See the [MSI guide](../installer/README.md).
 
-For GPO, Intune or ConfigMgr, use the signed MSI from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and follow the [MSI deployment guide](../installer/README.md).
-
-### Option B: Linux Agent
+### Linux
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BenediktSchackenberg/octofleet/main/linux-agent/install.sh -o ~/octofleet-install.sh && \
   sudo bash ~/octofleet-install.sh --api-url http://your-server:8080 --api-key your-api-key
 ```
 
-Replace `your-server` with your Octofleet server's IP/hostname and `your-api-key` with the `API_KEY` from your `.env`.
+Replace `your-server` with the address of your server and `your-api-key` with `API_KEY` from `.env`.
 
-> 📖 For detailed agent setup, see [AGENT-SETUP.md](AGENT-SETUP.md).
+The node appears in **Fleet → Nodes** after one or two minutes. All options are in [Agents](agents/README.md).
 
-### Verify the Node
+## 4. Run a job
 
-After a minute or two, your new node should appear in the **Dashboard** at http://localhost:3000. Click on it to see hardware, software, and system information.
+1. Open **Deploy → Jobs** and select **New job**.
+2. As job type, choose **Run a command**.
+3. Choose the target **Single device** and your node.
+4. Enter the command `echo "Hello from Octofleet!"`. It runs in PowerShell on Windows and in bash on Linux.
+5. Select **Create job**.
 
-## Step 4: Run Your First Job
+Open the job to see its output. An agent runs one job at a time, so a job can wait behind another one. The job page tells you which.
 
-Jobs let you execute commands remotely on your managed nodes.
+## Where to go next
 
-1. Navigate to **Jobs** in the sidebar
-2. Click **Create Job**
-3. Fill in:
-   - **Name:** `Hello World`
-   - **Target nodes:** Select your node
-   - **Script type:** PowerShell (Windows) or Bash (Linux)
-   - **Script:** `echo "Hello from Octofleet!"`
-4. Click **Run**
+| Goal | Page |
+|---|---|
+| <img src="images/icons/server.svg" width="16" alt=""> Know the node page | [Nodes and tasks](NODES.md) |
+| <img src="images/icons/shield-check.svg" width="16" alt=""> Install updates | [Patch management](patch-management/README.md) |
+| <img src="images/icons/bug.svg" width="16" alt=""> Find vulnerabilities | [Vulnerability scanning](VULNERABILITY-SCANNING.md) |
+| <img src="images/icons/shield.svg" width="16" alt=""> Watch security and baselines | [Security Center](SECURITY-CENTER.md) |
+| <img src="images/icons/radar.svg" width="16" alt=""> Find devices without an agent | [Discovery](discovery/README.md) |
+| <img src="images/icons/layers.svg" width="16" alt=""> Manage software repositories | [Content lifecycle](CONTENT-LIFECYCLE.md) |
+| <img src="images/icons/chart-column.svg" width="16" alt=""> Track licenses | [Software metering](SOFTWARE-METERING.md) |
+| <img src="images/icons/terminal.svg" width="16" alt=""> Ask questions about all nodes | [Query engine](QUERY-ENGINE.md) |
+| <img src="images/icons/network.svg" width="16" alt=""> Install operating systems over the network | [PXE provisioning](PXE-PROVISIONING.md) |
+| <img src="images/icons/settings.svg" width="16" alt=""> Change the server settings | [Configuration](CONFIGURATION.md) |
 
-The job will be picked up by the agent on its next poll cycle (default: 60 seconds). Check the job details page for output and status.
+All pages are in the [documentation index](README.md).
 
-An agent runs one job of its node at a time. A job sent while another one runs there (an update installation can take hours) waits until that one has ended; its run says so on the job page and in the job list - *"Waits behind Install updates "..." on NODE1, running since 21:20 - the agent runs one job at a time"*, with a link to that job. Scripts and PowerShell never run beside it: Octofleet cannot know that a script only reads (see API-REFERENCE.md *One job at a time*).
+## Before you use it in production
 
-## Step 5: Explore
+- Set `CORS_ORIGINS=https://your-domain.com` in `.env`. The default `*` allows every website.
+- Plan backups and read [Upgrading a server](UPGRADING.md).
 
-Now that you have a node reporting in, explore these features:
+## Start, stop and logs
 
-- **📊 Dashboard** - Fleet overview with health status and hotspot matrix; the first row answers "is my fleet safe and current?" (Critical threats: critical and high CVEs, each to the nodes that have them; Updates: nodes up to date, and pending, security, reboot, failed and stale searches, each to *Fleet updates* with that filter); its cards link to the pages they count (Fleet status → Nodes by status, Jobs (24h) → Jobs of the last 24 hours, all or by result, Fleet performance rows → the node's Performance tab with the flagged metric marked)
-- **✅ Tasks** - What needs attention: agents waiting for approval, failed jobs, remediations and alert deliveries (last 7 days), nodes with critical CVEs, critical security findings and offline devices – each with its status, time and a link to it. Failed jobs are one entry per node and job type ("Search for updates failed 6× on app-server-01", with the reason and since when); an entry drops out once a later run of the same kind succeeds on that node (*Show resolved job failures* shows them). The dashboard's "Open tasks" counts like the page and links to the matching filter. The sidebar badge next to Jobs counts failed jobs of the last 7 days (with a tooltip) and leads to the jobs page, which shows only failed jobs with `?status=failed`.
-- **🗂️ Fleet → Nodes** - The tree on the left groups the nodes by group, OS and release (and those in no group); pick a branch to list its nodes. The tree stays next to a node's page, so you keep your place.
-- **🖥️ Node Details** - Click any node for deep hardware/software inventory
-  - **Collect inventory** asks the agent for a fresh inventory, instead of waiting for the next scheduled push.
-  - The **Jobs** and **Patches** counts link to the node's own jobs and open patches.
-  - The **Services** tab lists the services of Windows and Linux nodes. On Windows the *Host process* column shows the process a service runs in - its svchost group (`svchost -k netsvcs`: the services of one group share one svchost.exe) or its program; a row expands to the full command line (with Copy) and the description, the search covers the command line too, and *Export CSV* saves the services shown (filter and search applied) with all fields. Linux nodes also have a **Linux** tab for their Linux-specific details.
-  - The **Updates** tab of Windows nodes shows the last update search (WSUS or Windows Update), the installed updates with their status, and the update history.
-  - A tab whose data the agent did not report stays visible with a notice, so a collection problem is not mistaken for an empty node.
-- **🔒 Vulnerabilities** - Scan for CVEs across your fleet
-- **📦 Packages** - Track and deploy software
-- **🔐 Security Center** - File audit, behavior rules, and compliance monitoring
-- **📈 Performance** - Real-time metrics and trend visualization
-- **🩹 Patch Management** - Manage Windows updates with rings and compliance tracking
-- **📐 Config Baselines** - CIS benchmarks with drift detection
-- **📦 Content Lifecycle** - Repository management with Dev → Test → Prod pipelines
-- **🔍 Query Engine** - Ask questions about your fleet with a visual query builder
-- **📊 Software Metering** - License tracking and compliance
+| To do this | Run |
+|---|---|
+| Stop | `docker compose down` |
+| Start | `docker compose up -d` |
+| Follow the log | `docker compose logs -f backend` |
 
-## Environment Variables
-
-`.env` in the project root (see Step 1) holds the settings. For production, also restrict CORS (default `*`):
-
-```bash
-DB_PASSWORD=a-strong-database-password
-JWT_SECRET=a-random-secret-for-jwt-tokens
-API_KEY=your-chosen-api-key
-CORS_ORIGINS=https://your-domain.com
-```
-
-See [CONFIGURATION.md](CONFIGURATION.md) for all available options.
-
-## Stopping and Restarting
-
-```bash
-# Stop all services
-docker compose down
-
-# Stop and remove data (⚠️ destructive)
-docker compose down -v
-
-# Restart
-docker compose up -d
-
-# View logs
-docker compose logs -f backend
-```
-
-To move to a newer version and keep your data, see [Upgrading a server](UPGRADING.md).
-
-## Next Steps
-
-- 📖 [Architecture Overview](ARCHITECTURE.md) - How the system works
-- 🔐 [Security Center Guide](SECURITY-CENTER.md) - File audit, behavior rules, findings
-- 🩹 [Patch Management](PATCH-MANAGEMENT.md) - Windows update orchestration
-- 📐 [Configuration Baselines](SECURITY-CENTER.md#configuration-baselines) - CIS benchmarks & drift detection
-- 📦 [Content Lifecycle](CONTENT-LIFECYCLE.md) - Repository & environment management
-- 🔍 [Query Engine](QUERY-ENGINE.md) - Fleet-wide query builder
-- 📊 [Software Metering](SOFTWARE-METERING.md) - License tracking
-- 🔧 [Configuration Reference](CONFIGURATION.md) - All environment variables
-- 📡 [API Reference](API-REFERENCE.md) - REST API documentation
-- 🌐 [PXE Provisioning](PXE-PROVISIONING.md) - Zero-touch OS deployment
-- 🤖 [Agent Setup](AGENT-SETUP.md) - Detailed agent installation guide
+> [!CAUTION]
+> `docker compose down -v` also deletes the database.
 
 ## Troubleshooting
 
-**Backend won't start?**
-```bash
-docker compose logs backend
-```
-Usually a database connection issue - make sure the `db` container is healthy first.
+| Problem | What to check |
+|---|---|
+| `setup.sh` refuses to create a `DB_PASSWORD` | A database already exists. Put its password into `.env`. |
+| `docker compose` does not start | A value in `.env` is missing. Run `./setup.sh`, or create one with `openssl rand -hex 32`. |
+| The backend does not start | `docker compose logs backend`. Often the database is not ready, or `ADMIN_PASSWORD` is too short. |
+| The agent does not appear | The server address must be reachable from the node, and the API key must match. Logs: see [Agents](agents/README.md), on Linux `journalctl -u octofleet-agent`. |
+| A port is in use | Change it in `docker-compose.yml`, for example `"3001:3000"`. |
 
-**Agent not showing up?**
-- Verify the API URL is reachable from the agent machine
-- Check that the API key matches between agent config and backend
-- Check agent logs: Windows Event Viewer or `journalctl -u octofleet-agent` on Linux
-
-**Port conflicts?**
-Edit `docker-compose.yml` to change the exposed ports (e.g., `"3001:3000"` for the frontend).
+More in [Troubleshooting](TROUBLESHOOTING.md).

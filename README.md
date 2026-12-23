@@ -53,7 +53,7 @@ The [release history](https://github.com/BenediktSchackenberg/octofleet/releases
 | Workflow | In Octofleet |
 | --- | --- |
 | **Know your fleet** | Windows and Linux inventory, hardware and software details, live metrics, node search, groups and fleet status. |
-| **Keep it current** | Windows Update and WSUS scans, optional Microsoft Update comparison and installation, Linux package approvals, patch rings, maintenance windows, planned reboots and fleet-wide actions. Failover clusters: their inventory and cluster-aware runs - pretend runs that say what an update would do, confirmed runs that do it one node and one clicked step at a time, and automatic runs once a cluster has passed enough confirmed ones ([docs/CLUSTER-RUNS.md](docs/CLUSTER-RUNS.md)). |
+| **Keep it current** | Windows Update and WSUS scans, optional Microsoft Update comparison and installation, Linux package approvals, patch rings, maintenance windows, planned reboots and fleet-wide actions. Failover clusters: their inventory and cluster-aware runs - pretend runs that say what an update would do, confirmed runs that do it one node and one clicked step at a time, and automatic runs once a cluster has passed enough confirmed ones ([Cluster runs](docs/cluster-runs/README.md)). |
 | **Find risk** | MSRC, NVD and OSV vulnerability checks, CISA KEV badges, scan coverage and feed health, verified mitigations, security events, posture, baselines and evidence. |
 | **Act on a node** | Remote jobs, browser-based shell, Windows screen sessions, services, remediation, software deployments and agent activity. |
 | **Provision systems** | PXE and OS image workflows, discovery, configurable addresses and storage paths under **Settings → Provisioning**. |
@@ -87,7 +87,7 @@ docker compose logs backend | grep "One-time admin password"
 
 Open **Nodes → Add Device** (or **Settings → Add Device**) in the web UI. Choose Windows or Linux and copy the command generated for *your* server. It includes the server address and agent key; treat it as a secret. The Windows command installs the service, and the Linux installer sets up a systemd service. For GPO, Intune or ConfigMgr, the **MSI** tab under Windows offers the server's agent MSI and the matching `msiexec` command line.
 
-For Windows deployments, download the signed MSI from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/AGENT-SETUP.md) and [MSI deployment guide](installer/README.md).
+For Windows deployments, download the signed MSI from the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest) and pass `SERVER_URL` and `API_KEY` to `msiexec`. A manually installed MSI agent can update itself from a newer signed MSI on the server. If Group Policy or Intune deploys the agent, upgrade it through that tool. See the [agent guide](docs/agents/README.md) and [MSI deployment guide](installer/README.md).
 
 ## How it fits together
 
@@ -119,9 +119,9 @@ The latest release includes SHA-256 checksums and `BUILD-INFO.json` with the sou
 | Start here | Go deeper |
 | --- | --- |
 | [Getting Started](docs/GETTING-STARTED.md) | [Architecture](docs/ARCHITECTURE.md) |
-| [Agent setup](docs/AGENT-SETUP.md) | [API reference](docs/API-REFERENCE.md) |
-| [Agentless discovery and client push](docs/discovery/README.md), [client push guide](docs/discovery/client-push.md), [operating it](docs/discovery/operations.md) | [Enrollment and installation](docs/AGENT-SETUP.md) |
-| [Patch management](docs/PATCH-MANAGEMENT.md) | [Security Center](docs/SECURITY-CENTER.md) |
+| [Agents](docs/agents/README.md) | [API reference](docs/API-REFERENCE.md) |
+| [Agentless discovery and client push](docs/discovery/README.md), [client push guide](docs/discovery/client-push.md), [operating it](docs/discovery/operations.md) | [Enrollment and installation](docs/agents/README.md) |
+| [Patch management](docs/patch-management/README.md) | [Security Center](docs/SECURITY-CENTER.md) |
 | [Vulnerability scanning](docs/VULNERABILITY-SCANNING.md) | [Remediation](docs/REMEDIATION.md) |
 | [Provisioning](docs/PROVISIONING-CONFIGURATION.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | [Manual release process](docs/MANUAL-RELEASE.md) | [Full documentation index](docs/README.md) |

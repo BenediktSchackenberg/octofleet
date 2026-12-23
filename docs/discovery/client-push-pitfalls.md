@@ -67,7 +67,7 @@ getent passwd octofleet-push | cut -d: -f6
 ```
 
 To see the installer's own error, run it by hand as root with a fresh enrollment token (Settings -> Enrollment
-tokens) as in [Agent setup](../AGENT-SETUP.md#linux-agent).
+tokens) as in [Agents](../agents/linux.md).
 
 ## The second push after "Remove access after install"
 

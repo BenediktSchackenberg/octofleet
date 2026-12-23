@@ -50,8 +50,8 @@ Read this before you set up client push:
 
 | You have | Install agents with |
 |---|---|
-| (a) A few hosts, by hand | the one-line command from **Fleet → Devices → Add device** ([Agent setup](../AGENT-SETUP.md#quick-install-one-liner)) |
-| (b) Ansible, Puppet, Salt, Intune, ConfigMgr, GPO or cloud-init | that tool: roll out the [enrollment-token](enrollment-tokens.md) one-liner (Linux) or the [MSI](../AGENT-SETUP.md#msi-gpo-intune-configmgr) (Windows) with it |
+| (a) A few hosts, by hand | the one-line command from **Fleet → Devices → Add device** ([Agents](../agents/windows.md#install-with-a-command)) |
+| (b) Ansible, Puppet, Salt, Intune, ConfigMgr, GPO or cloud-init | that tool: roll out the [enrollment-token](enrollment-tokens.md) one-liner (Linux) or the [MSI](../agents/windows.md#install-the-msi) (Windows) with it |
 | (c) An account that already exists on the targets | client push - with [an existing automation account's key](client-push-account.md#using-an-existing-automation-accounts-key), or an account your configuration management or golden image already put on every host |
 
 Client push is only worth it in case (c). It needs an SSH account with root rights on every target; creating that

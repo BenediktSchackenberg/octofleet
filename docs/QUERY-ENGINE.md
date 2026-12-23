@@ -1,4 +1,4 @@
-# 🔍 Query Engine
+# Query Engine
 
 > Introduced in **v0.6.0** (Epic E34)
 

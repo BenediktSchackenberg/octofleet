@@ -99,7 +99,7 @@ provisioning/
 
 ## Platform-Konfiguration
 
-### ✅ Hyper-V Gen2 (UEFI) - FUNKTIONIERT
+### Hyper-V Gen2 (UEFI) - FUNKTIONIERT
 
 **iPXE Script:**
 ```ipxe
@@ -119,19 +119,19 @@ boot
 - Network Adapter: Standard (nicht Legacy)
 - Disk: SCSI Controller
 
-### ⚠️ Hyper-V Gen1 (BIOS) - PROBLEME
+### Hyper-V Gen1 (BIOS) - PROBLEME
 
 wimboot hat "Bad CPIO magic" Fehler.
 **→ Gen2 verwenden!**
 
-### ✅ KVM/libvirt - FUNKTIONIERT
+### KVM/libvirt - FUNKTIONIERT
 
 **Unterschiede:**
 - VirtIO Treiber als initrd injizieren (vioscsi.inf/.sys/.cat)
 - SMB funktioniert (nach 3-5 Min Wartezeit)
 - Oder HTTP mit curl.exe
 
-### 🔧 Bare Metal - TODO
+### Bare Metal - TODO
 
 Benötigt:
 - Hardware-spezifische Treiber

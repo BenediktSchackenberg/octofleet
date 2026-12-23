@@ -83,7 +83,7 @@ Never upload its unsigned MSI as a production asset; MSI self-update rejects it.
   to `agent.sh` (pull request check); builds that are not releases use
   `<version>-linux.local.<n>`.
 
-Details: [AGENT-SETUP.md](AGENT-SETUP.md#agent-versions).
+Details: [Agent updates](agents/updates.md#agent-versions).
 
 ## Build the server images locally
 

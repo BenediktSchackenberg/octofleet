@@ -2,7 +2,7 @@
 
 Remediation turns vulnerability findings into fix jobs: it matches a vulnerable application to a **fix package** (how to update it), checks the **rules** (whether and when to fix it), creates a **remediation job** per node and update – one job per installed application version, listing all CVEs the update closes – and the Windows agent runs the fix command. Jobs can wait for an approval and for a maintenance window.
 
-**Windows only for now.** Remediation uses the findings of the NVD/CPE match (`match_source = nvd_cpe`), i.e. installed Windows applications. Findings of Linux distribution packages (`osv_distro`) never create remediation jobs; Linux packages are updated with **Install updates** on the node's Updates tab instead (see [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md)).
+**Windows only for now.** Remediation uses the findings of the NVD/CPE match (`match_source = nvd_cpe`), i.e. installed Windows applications. Findings of Linux distribution packages (`osv_distro`) never create remediation jobs; Linux packages are updated with **Install updates** on the node's Updates tab instead (see [Patch management](patch-management/README.md)).
 
 The page: **Secure → Auto-Fix** (`/remediation`), with the tabs *Dashboard*, *Packages*, *Rules* and *Jobs* (the tab is kept in the URL).
 
@@ -95,7 +95,7 @@ curl -X POST "$API/api/v1/maintenance-windows" -H "Authorization: Bearer $TOKEN"
 
 Jobs of rules with *Maintenance window only* wait (status *approved*) until a window is open for their node. Jobs without a rule (one-click fix) do not wait.
 
-**Failover cluster nodes always wait for a window**, whatever the rule says and also without a rule, and only one node of a cluster gets a fix at a time: a waiting job keeps status *approved* with `waiting_reason: cluster_maintenance_window` and `waiting_detail` (`wait`: `no_window`, `window_closed` or `cluster_busy`), shown in the job list. The rule covers every install path, not only Auto-Fix - see *Cluster nodes: installs only in a maintenance window, one node at a time* in [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md).
+**Failover cluster nodes always wait for a window**, whatever the rule says and also without a rule, and only one node of a cluster gets a fix at a time: a waiting job keeps status *approved* with `waiting_reason: cluster_maintenance_window` and `waiting_detail` (`wait`: `no_window`, `window_closed` or `cluster_busy`), shown in the job list. The rule covers every install path, not only Auto-Fix - see [Failover clusters](patch-management/failover-clusters.md#installations).
 
 **No window, no silent wait.** A job whose rule says *Maintenance window only* while no active window applies to its
 node (none for all nodes, its groups with their parents, or the node) would wait until one is added. The *Remediation*

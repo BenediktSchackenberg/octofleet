@@ -1,4 +1,4 @@
-# 📊 Software Metering & License Tracking
+# Software Metering & License Tracking
 
 > Introduced in **v0.6.0** (Epic E38)
 
@@ -69,9 +69,9 @@ The compliance engine compares license entitlements against actual software inst
 
 | Status | Meaning |
 |--------|---------|
-| ✅ **Compliant** | Installations ≤ Licensed quantity |
-| ⚠️ **Over-deployed** | Installations > Licensed quantity |
-| ❌ **Unlicensed** | No license record exists |
+| **Compliant** | Installations ≤ Licensed quantity |
+| **Over-deployed** | Installations > Licensed quantity |
+| **Unlicensed** | No license record exists |
 
 ### Usage Tracking
 

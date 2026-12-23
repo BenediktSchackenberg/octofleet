@@ -63,10 +63,11 @@ sc.exe start OctofleetNodeAgent
 ```
 
 ### Affected Systems
-- ✅ Windows Server 2022
-- ✅ Windows Server 2019 (likely)
-- ✅ Windows Server Core editions
-- ❌ Windows 10/11 Desktop (usually not affected)
+- Windows Server 2022
+- Windows Server 2019 (likely)
+- Windows Server Core editions
+
+Windows 10 and 11 are usually not affected.
 
 ---
 
@@ -81,7 +82,7 @@ sc.exe start OctofleetNodeAgent
 Older agents loaded every assembly from the single-file exe, and Defender scanned the whole exe at each load (about 36 scans of 0.9 s, more than the 30 seconds Windows waits for a service). Seen with `New-MpPerformanceRecording` / `Get-MpPerformanceReport`; no detection, only scan time.
 
 ### Solution
-Install a current agent: it unpacks its assemblies once to `C:\ProgramData\Octofleet\extract` and loads them from there (see [AGENT-SETUP.md](AGENT-SETUP.md#configuration-files)), and the MSI starts the service without waiting, so a slow first start no longer rolls back the install. For an older agent, a Defender exclusion for `C:\Program Files\Octofleet\OctofleetAgent.Service.exe` is a stopgap. See also [installer/README.md](../installer/README.md).
+Install a current agent: it unpacks its assemblies once to `C:\ProgramData\Octofleet\extract` and loads them from there (see [Windows agent](agents/windows.md#configure)), and the MSI starts the service without waiting, so a slow first start no longer rolls back the install. For an older agent, a Defender exclusion for `C:\Program Files\Octofleet\OctofleetAgent.Service.exe` is a stopgap. See also [installer/README.md](../installer/README.md).
 
 ## Service Won't Start After Update
 
@@ -333,7 +334,7 @@ Superseded updates can no longer be uninstalled afterwards. `/ResetBase` removes
 
 ### Windows
 
-The agent writes one log per component to `C:\Windows\Logs\Octofleet\` (`Agent.log`, `Inventory.log`, `Jobs.log`, `Updates.log`, `SelfUpdate.log`, ...; list and settings in [AGENT-SETUP.md](AGENT-SETUP.md#logs)). Start with `Agent.log`: it has every warning and error of all components. Open the files with **CMTrace** or **OneTrace** (warnings and errors highlighted, several logs merged by time); for more detail, set the component to `Debug` in `service-config.json` and restart the service:
+The agent writes one log per component to `C:\Windows\Logs\Octofleet\` (`Agent.log`, `Inventory.log`, `Jobs.log`, `Updates.log`, `SelfUpdate.log`, ...; list and settings in [Agent logs](agents/logs.md)). Start with `Agent.log`: it has every warning and error of all components. Open the files with **CMTrace** or **OneTrace** (warnings and errors highlighted, several logs merged by time); for more detail, set the component to `Debug` in `service-config.json` and restart the service:
 
 ```json
 "Logging": { "Levels": { "Updates": "Debug" } }

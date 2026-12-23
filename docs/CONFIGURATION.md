@@ -31,11 +31,11 @@ The database container uses these fixed values (change in `docker-compose.yml` i
 | `CORS_ORIGINS` | `*` | Allowed CORS origins. Use comma-separated URLs for production (e.g., `https://octofleet.example.com`). |
 | `TRUSTED_PROXIES` | *(empty)* | Reverse proxies whose `X-Forwarded-For` header names the client for the audit log: comma-separated addresses or networks (e.g. `172.16.0.0/12` for a proxy container on a Docker network). Empty: no proxy is trusted and the header is ignored - the audit log records the direct peer (behind a proxy: the proxy). The header is read from the right, so addresses a client sends itself are never taken. See [Reverse Proxy](#reverse-proxy-nginx-example). |
 | `LOG_LEVEL` | `info` | Backend log level until the setting from **Settings → Logging** is loaded at startup (`error`, `warning`, `info`, `debug`); see [Logging](#logging). |
-| `AGENT_WAIT_SECONDS` | `55` | Longest hold time of the agents' long-poll (`GET /api/v1/agent/wait/{node_id}`, see [AGENT-SETUP.md](AGENT-SETUP.md#long-poll)); keep it below the idle limit of a proxy in front of the backend. |
+| `AGENT_WAIT_SECONDS` | `55` | Longest hold time of the agents' long-poll (`GET /api/v1/agent/wait/{node_id}`, see [Load and live data](agents/load.md#how-the-agent-learns-about-work)); keep it below the idle limit of a proxy in front of the backend. |
 | `JOB_RUN_MARGIN_SECONDS` | `600` | Margin after a running job's time limit before a run without a result is marked failed (the agent was restarted or stopped); see *Runs without a result* in [API-REFERENCE.md](API-REFERENCE.md). Not in `docker-compose.yml`: add it to the backend's `environment` to change it. |
 | `JOB_UPKEEP_INTERVAL` / `JOB_UPKEEP_BATCH` | `60` / `1000` | How often (seconds) that check runs, and the most runs one statement changes. |
 | `AGENT_RELEASE_MIRROR` | `on` | Downloads GitHub's newest agent release (MSI and ZIP) into the volume `agent_release_mirror` and offers it next to `agent-releases/`. Unset or `on`: the setting in *Admin -> Agents* decides (on or off, every 1 h, 6 h, 24 h or week; default on, hourly; no restart). `off`: a hard off the setting cannot undo, for locked-down installs - nothing contacts GitHub. Needs outbound HTTPS to `api.github.com`, `github.com` and its download host; a proxy through `HTTPS_PROXY` / `NO_PROXY` on the backend container. See [agent-releases/README.md](../agent-releases/README.md#on-off-and-how-often). |
-| `KB_TITLE_LOOKUP` | `on` | Looks up names of installed updates no device names (Windows lists them only as "Update") at Microsoft: the Update Catalog search (`www.catalog.update.microsoft.com`), else the KB's support article (`support.microsoft.com`) - outbound HTTPS to both. **Only the KB number is sent**, nothing about nodes, users or the company. Unset or `on`: the admin setting decides (*Vulnerabilities -> Scans*, *Look up names of unnamed updates at Microsoft*, default on). `off`: nothing is sent whatever the setting says (offline installations). See [Patch management](PATCH-MANAGEMENT.md#installed-updates). |
+| `KB_TITLE_LOOKUP` | `on` | Looks up names of installed updates no device names (Windows lists them only as "Update") at Microsoft: the Update Catalog search (`www.catalog.update.microsoft.com`), else the KB's support article (`support.microsoft.com`) - outbound HTTPS to both. **Only the KB number is sent**, nothing about nodes, users or the company. Unset or `on`: the admin setting decides (*Vulnerabilities -> Scans*, *Look up names of unnamed updates at Microsoft*, default on). `off`: nothing is sent whatever the setting says (offline installations). See [Patch management](patch-management/windows-updates.md#installed-updates-and-history). |
 | `KB_TITLE_CATALOG_URL` / `KB_TITLE_SUPPORT_URL` | `https://www.catalog.update.microsoft.com` / `https://support.microsoft.com` | Where those names are looked up (`/Search.aspx?q=KB...`, `/help/<number>`). The CI stack points them at its fixture server (trimmed real pages), so CI never calls Microsoft. |
 | `AGENT_RELEASE_PUBLISHER` | `CN=Open Source Developer Jan-Benedikt Schackenberg` | The signer a downloaded MSI must have: every attribute given must match the certificate's subject (case-insensitive). |
 | `LOG_MAX_SIZE` / `LOG_MAX_FILE` | `20m` / `5` | Docker log rotation per container (db, backend, frontend): size of one log file and how many are kept. |
@@ -110,7 +110,7 @@ Findings of package versions that no node has any more are deleted at the end of
 
 The scan history shows per scan how many advisories were downloaded and how many came from the cache. A scan that downloaded everything (the first one, a full scan without cache, or the first after clearing) is marked **Cache rebuilt** or **Without cache** – it takes longer than the scans that use the cache. The cache card shows when it was last rebuilt.
 
-> ℹ️ **Note:** The backend uses `API_KEY` internally (with fallback to `INVENTORY_API_KEY` for backward compatibility). Use `API_KEY` for all new deployments. Both agent types reference this as their authentication token.
+> **Note:** The backend uses `API_KEY` internally (with fallback to `INVENTORY_API_KEY` for backward compatibility). Use `API_KEY` for all new deployments. Both agent types reference this as their authentication token.
 
 ### Frontend
 
@@ -168,12 +168,12 @@ LONG_POLL=true           # One held request instead of the idle polls (false: of
 | `API_URL` | *(required)* | Backend API URL |
 | `API_KEY` | *(required)* | API key for authentication |
 | `NODE_ID` | hostname | Unique node identifier |
-| `PUSH_INTERVAL` | `3600` | How often to push full inventory (seconds); spread over the interval (see AGENT-SETUP.md) |
+| `PUSH_INTERVAL` | `3600` | How often to push full inventory (seconds); spread over the interval (see agents/README.md) |
 | `JOB_POLL_INTERVAL` | `60` | How often to check for pending jobs (seconds) |
-| `LIVE_DATA_INTERVAL` | `5` | How often to push live data to a server that does not pace the agent (seconds). A current server sets the pace: everything every 5 s while the node's live view is open, else only the performance data at the node's interval ([Live data](AGENT-SETUP.md#live-data-linux-agent)) |
+| `LIVE_DATA_INTERVAL` | `5` | How often to push live data to a server that does not pace the agent (seconds). A current server sets the pace: everything every 5 s while the node's live view is open, else only the performance data at the node's interval ([Live data](agents/load.md#live-data)) |
 | `POLL_IDLE_INTERVAL` | `5` | How often to ask for terminal commands and screen sessions while none is open (seconds, ±1 s). While a terminal page for the node is open: every second. A new session waits up to this long |
 | `SESSION_ACTIVE_GRACE` | `60` | How long the agent keeps polling every second after a session (seconds) |
-| `LONG_POLL` | `true` | One request the server holds until there is work for the node; the job, terminal and screen polls then run only every `LONG_POLL_FALLBACK_INTERVAL` (`600`) seconds. Servers without it: the polls above. Details and further settings: [AGENT-SETUP.md](AGENT-SETUP.md#long-poll) |
+| `LONG_POLL` | `true` | One request the server holds until there is work for the node; the job, terminal and screen polls then run only every `LONG_POLL_FALLBACK_INTERVAL` (`600`) seconds. Servers without it: the polls above. Details and further settings: [Load and live data](agents/load.md#how-the-agent-learns-about-work) |
 
 ---
 
@@ -326,12 +326,12 @@ before a restart and how long it may wait. The built-in defaults:
 | Grace period after an absence (`grace_hours`) | 24 h: a PC away at the deadline for longer than the away threshold gets it after it comes back | 0-168 h (0: none) |
 | Away threshold (`away_hours`) | 24 h: online within it before the deadline - no grace, restart as soon as back | 1-336 h |
 
-None of these settings restarts a **failover cluster node**: Octofleet never restarts one, and there is no setting for it (not switchable on purpose). See *Cluster nodes are never restarted by Octofleet* in [PATCH-MANAGEMENT.md](PATCH-MANAGEMENT.md).
+None of these settings restarts a **failover cluster node**: Octofleet never restarts one, and there is no setting for it (not switchable on purpose). See [Failover clusters](patch-management/failover-clusters.md#restarts).
 
 Windows itself has no fixed restart limit without a deadline policy (Windows Update for Business / Intune:
 deadline days + grace period); the deadline here is the limit Octofleet keeps. Nothing a user does moves the restart
-past it. See [Patch management: Restart notifications on Windows](PATCH-MANAGEMENT.md#restart-notifications-on-windows-restart-toast-postpone-deadline)
-and [on Linux](PATCH-MANAGEMENT.md#restart-notifications-on-linux-desktop-notice-postpone-deadline).
+past it. See [Patch management: Restart notifications on Windows](patch-management/restart-notifications.md)
+and [on Linux](patch-management/restart-notifications.md#linux-desktops).
 
 ### Maintenance windows
 
@@ -351,7 +351,7 @@ and applying to nothing ("Deleted group" / "Deleted node"). The windows decide d
 maintenance windows* (handed to a node only while one of its windows is open) and, with `deadline_mode` `maintenance_window`, restarts after the deadline. The node page, the
 group page and the device-notification settings list the windows that apply. Links:
 `/settings/maintenance-windows?new=1&target=node&id=<uuid>` (or `target=group`, `target=all`) opens the form with
-the target preset, `?edit=<window id>` a window. See [Patch management: Maintenance windows](PATCH-MANAGEMENT.md#maintenance-windows).
+the target preset, `?edit=<window id>` a window. See [Patch management: Maintenance windows](patch-management/maintenance-windows.md).
 
 ### Failover clusters
 
@@ -371,7 +371,7 @@ restart. The short membership check (member, cluster name, nodes, S2D, state) al
 
 **Never affected by this setting:** Octofleet never restarts a cluster node (the restart guard), and cluster nodes
 install updates only in a maintenance window. Both use the membership check, not this setting. See
-[Patch management: Failover clusters](PATCH-MANAGEMENT.md#failover-clusters-read-only).
+[Patch management: Failover clusters](patch-management/failover-clusters.md#see-the-state-of-a-cluster).
 
 ---
 
