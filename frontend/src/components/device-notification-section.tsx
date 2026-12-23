@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { BusyButton } from "@/components/ui/busy-button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DeviceNotificationSettings, type FieldOrigin, type NotificationAnswer, type NotificationValues, type Resolved } from "@/components/device-notification-settings";
 import { apiClient } from "@/lib/api-client";
@@ -171,9 +172,9 @@ export function DeviceNotificationSection({ scope, id, canEdit }: {
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setConfirming(false)} disabled={removing}>{t("common.cancel")}</Button>
-            <Button type="button" variant="destructive" onClick={remove} disabled={removing} data-testid="dn-own-remove">
+            <BusyButton type="button" variant="destructive" onAction={remove} disabled={removing} data-testid="dn-own-remove">
               {d("confirm.remove")}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
