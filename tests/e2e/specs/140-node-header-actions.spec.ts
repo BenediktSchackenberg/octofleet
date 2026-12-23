@@ -131,3 +131,23 @@ test('node header: narrow screens stack the action bar under the name block', as
   expect(Math.abs(text.y - icon.y)).toBeLessThanOrEqual(4);
   await page.getByTestId('node-header').screenshot({ path: 'screenshots/node-header-narrow.png' });
 });
+
+// C9-12 (lab 2026-12-20): the facts line under the name wrapped inside a part ("Agent" on one line, "0.9.9" on the
+// next); it breaks only between whole parts - each part is one line box, even on a phone
+test('node header: the facts line breaks between whole parts, never inside one', async ({ page, request }) => {
+  const stamp = Date.now();
+  const { node } = await push(request, `e2e-hdr-facts-${stamp}`, WINDOWS);
+  await page.setViewportSize({ width: 360, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await open(page, node.id);
+  const parts = page.getByTestId('node-facts').getByTestId('node-fact');
+  await expect(parts.first()).toBeVisible();
+  // narrower than the longest part ("Last seen <date>, <time>"), so a part with spaces would wrap inside itself
+  await page.getByTestId('node-facts').evaluate((e) => { (e as HTMLElement).style.maxWidth = '140px'; });
+  const lines = await parts.evaluateAll((els) => els.map((e) => [e.textContent, e.getClientRects().length]));
+  expect(lines.length).toBeGreaterThanOrEqual(3);
+  for (const [text, rects] of lines) expect(rects, `"${text}" is one line`).toBe(1);
+  // and the line did wrap somewhere: the parts are not all on one row at 360 px
+  const tops = await parts.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBeGreaterThan(1);
+});

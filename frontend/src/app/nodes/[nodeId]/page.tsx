@@ -709,7 +709,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             </div>
             {node && <NodePresenceLine nodeId={String(node.id)} />}
             {node && (
-              <p className="mt-1 text-sm text-muted-foreground">
+              <p className="mt-1 text-sm text-muted-foreground" data-testid="node-facts">
                 {[nodeOsName || null,
                   node.agent_version ? (node.agent_update?.outdated && node.agent_update.latest
                     // behind what this server serves: amber, the reason it has not updated in the hover text
@@ -719,7 +719,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                       </span>
                     : t("nodeDetail.facts.agent", { version: node.agent_version })) : null,
                   lastSeen ? t("nodeDetail.facts.lastSeen", { time: formatDateTime(lastSeen) }) : null,
-                ].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && " · "}{part}</Fragment>)}
+                ].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && " · "}<span className="whitespace-nowrap" data-testid="node-fact">{part}</span></Fragment>)}
               </p>
             )}
             {/* Groups and tags, each labelled: they looked alike as coloured badges. A group opens its page,
