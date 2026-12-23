@@ -1,6 +1,8 @@
 # API: vulnerabilities
 
-What is checked and how: [Vulnerability scanning](../VULNERABILITY-SCANNING.md). How to send requests: [API reference](README.md).
+What is checked and how: [Vulnerability scanning](../VULNERABILITY-SCANNING.md). 
+
+Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
 ## All nodes
 

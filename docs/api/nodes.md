@@ -1,6 +1,6 @@
 # API: nodes and groups
 
-How to send requests: [API reference](README.md).
+Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
 ## Nodes
 

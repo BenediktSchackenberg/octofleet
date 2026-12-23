@@ -1,6 +1,8 @@
 # API: jobs
 
-A job has one run (*instance*) per node. How to send requests: [API reference](README.md).
+A job has one run (*instance*) per node. 
+
+Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
 ## Requests
 

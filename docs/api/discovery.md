@@ -1,6 +1,8 @@
 # API: discovery and client push
 
-How it works in the UI: [Discovery](../discovery/README.md). How to send requests: [API reference](README.md).
+How it works in the UI: [Discovery](../discovery/README.md). 
+
+Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
 ## Devices without an agent
 

@@ -1,6 +1,8 @@
 # API: provisioning
 
-Install operating systems and SQL Server, and move content through environments. How to send requests: [API reference](README.md).
+Install operating systems and SQL Server, and move content through environments. 
+
+Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
 ## Tasks
 

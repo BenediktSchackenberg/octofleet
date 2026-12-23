@@ -1,6 +1,8 @@
 # API: inventory
 
-The agents send the inventory, the UI reads it. How to send requests: [API reference](README.md).
+The agents send the inventory, the UI reads it. 
+
+Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
 ## Read
 
