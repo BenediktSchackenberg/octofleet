@@ -13,6 +13,7 @@ import agent_installation
 import cluster_guard
 import cluster_inventory
 import hotfix_dates
+import kb_titles
 import linux_rules
 import linux_updates
 import mitigations
@@ -310,6 +311,20 @@ async def get_hotfixes(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         for h in hotfixes:
             if not h.get("title") and h["hotfixId"] in facts:
                 h["msrc"] = facts[h["hotfixId"]]
+        # The rest: the name looked up at Microsoft (kb_titles.py) - the Update Catalog's row for the node's build and
+        # processor architecture, else the catalog's common form or the support article's heading - with its source
+        unnamed = [h["hotfixId"] for h in hotfixes if not h.get("title") and "msrc" not in h]
+        if unnamed:
+            arch_build = await conn.fetchrow("""
+                SELECT n.windows_build[1] AS build,
+                       CASE jsonb_typeof(hw.cpu) WHEN 'array' THEN hw.cpu->0->>'architecture' ELSE hw.cpu->>'architecture' END AS arch
+                FROM nodes n LEFT JOIN hardware_current hw ON hw.node_id = n.id WHERE n.id = $1""", node['id'])
+            looked_up = await kb_titles.titles_for(conn, unnamed, arch_build["build"] if arch_build else None,
+                                                   kb_titles.node_arch(arch_build["arch"]) if arch_build else None)
+            for h in hotfixes:
+                if h["hotfixId"] in looked_up and not h.get("title") and "msrc" not in h:
+                    h["title"] = looked_up[h["hotfixId"]]["title"]
+                    h["titleSource"] = looked_up[h["hotfixId"]]["source"]
         # Updates of products with their own setup (SQL Server, Exchange, Visual Studio): not Windows packages, so
         # neither Win32_QuickFixEngineering nor DISM lists them - their installed program does ("Hotfix 3525 for SQL
         # Server 2017 (KB5084818) (64-bit)", with its version). Update names only (not "Report Viewer ... (KB...)"),
@@ -547,6 +562,10 @@ async def submit_hotfixes(data: Dict[str, Any], db: asyncpg.Pool = Depends(get_d
                 await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, title, kind, state, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET description = EXCLUDED.description, installed_on = EXCLUDED.installed_on, installed_by = EXCLUDED.installed_by, title = EXCLUDED.title, kind = EXCLUDED.kind, state = EXCLUDED.state, updated_at = NOW()", uuid, kb_id, hf.get("description"), hotfix_dates.installed_on(hf.get("installedOn")), hf.get("installedBy"), title[:300] if title else None, kind, state)
             elif isinstance(hf, str) and hf:
                 await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, description, installed_on, installed_by, updated_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (node_id, kb_id) DO UPDATE SET updated_at = NOW()", uuid, hf, None, None, None)
+        # a KB without a package title the name lookup has not seen yet wakes it (in memory, no query; kb_titles.py)
+        kb_titles.notice_untitled([hf.get("kbId") or hf.get("hotfixId") for hf in hotfixes
+                                   if isinstance(hf, dict) and not (isinstance(hf.get("title"), str) and hf["title"].strip())]
+                                  + [hf for hf in hotfixes if isinstance(hf, str)])
         # .NET Framework findings (MSRC) depend on the installed .NET updates: the node's newest one per
         # .NET product, and the node's findings when that changed
         if await msrc_products.refresh_node_dotnet(conn, uuid):
@@ -656,8 +675,9 @@ async def ensure_indexes(pool: asyncpg.Pool) -> None:
     """Indexes built in the background after startup without blocking the agents' writes (CONCURRENTLY;
     an index left invalid by an interrupted build is dropped and built again). Until then the lookups work,
     only slower: the Updates tab's title lookup by KB over all nodes' history, and the node lookups of the
-    agents' routes (NODE_LOOKUP_INDEXES)."""
-    indexes = ((HISTORY_KB_INDEX, "update_history (kb_id) WHERE kb_id IS NOT NULL"), *NODE_LOOKUP_INDEXES)
+    agents' routes (NODE_LOOKUP_INDEXES), and the distinct KBs the update name lookup reads (kb_titles.py)."""
+    indexes = ((HISTORY_KB_INDEX, "update_history (kb_id) WHERE kb_id IS NOT NULL"), *NODE_LOOKUP_INDEXES,
+               kb_titles.HOTFIX_KB_INDEX)
     for name, target in indexes:
         try:
             async with pool.acquire() as conn:

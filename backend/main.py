@@ -89,6 +89,7 @@ import job_failures
 import job_types
 import job_upkeep
 import json_columns
+import kb_titles
 import linux_rules
 import logging_config
 import maintenance_windows
@@ -303,6 +304,9 @@ async def lifespan(app: FastAPI):
     vulnerability_cache_task = asyncio.create_task(vulnerability_cache.worker(db_pool))
     # Windows fixes from Microsoft's Security Update Guide (#192): first sync a minute after startup
     msrc_task = asyncio.create_task(msrc.worker(db_pool))
+    # names of installed updates no device names, from Microsoft (KB numbers only): a minute after startup, then 6-hourly
+    await kb_titles.ensure_schema(db_pool)
+    kb_titles_task = asyncio.create_task(kb_titles.worker(db_pool))
     mitigation_task = asyncio.create_task(mitigations.worker(db_pool))
     # A node's scan after its software changed (its first inventory included), debounced, one at a time
     vulnerability_autoscan_task = asyncio.create_task(vulnerability_autoscan.worker(db_pool))
@@ -451,6 +455,7 @@ async def lifespan(app: FastAPI):
     pool_watchdog_task.cancel()
     vulnerability_cache_task.cancel()
     msrc_task.cancel()
+    kb_titles_task.cancel()
     mitigation_task.cancel()
     vulnerability_autoscan_task.cancel()
     vulnerability_sync_task.cancel()

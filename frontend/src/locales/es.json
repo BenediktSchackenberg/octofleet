@@ -1824,6 +1824,10 @@
       "all": "Mostrar las {count}",
       "hint": "Actualizaciones de productos con instalador propio (SQL Server, Exchange, Visual Studio). Windows y DISM no las muestran; su entrada en los programas instalados sí: instalada mientras exista."
     },
+    "kbLookedUp": {
+      "catalog": "Nombre del Catálogo de Microsoft Update (ninguna fuente del dispositivo nombra esta actualización)",
+      "support": "Nombre de Soporte técnico de Microsoft (ninguna fuente del dispositivo nombra esta actualización)"
+    },
     "clusterAddresses": "También tiene la dirección del clúster de conmutación por error"
   },
   "navGroups": {
@@ -7248,7 +7252,17 @@
     "msrcHint": "Con qué frecuencia se lee la lista de documentos mensuales de Microsoft y cuándo se vuelve a descargar un documento revisado de los dos últimos meses. Microsoft añade las actualizaciones de seguridad fuera de banda al documento del mes como revisión: con 1 h aparecen en aproximadamente una hora.",
     "msrcSaved": "Guardado - se aplica de inmediato",
     "msrcError": "No se pudo guardar la configuración",
-    "msrcSave": "Guardar el intervalo de comprobación"
+    "msrcSave": "Guardar el intervalo de comprobación",
+    "kbNames": {
+      "title": "Nombres de actualizaciones sin nombre",
+      "switch": "Buscar en Microsoft los nombres de actualizaciones sin nombre",
+      "hint": "Algunas actualizaciones instaladas no tienen nombre en el dispositivo (Windows las muestra como \"Update\"). El servidor busca su número KB en el Catálogo de Microsoft Update y, si no, en Soporte técnico de Microsoft; solo se envía el número KB, nada sobre los dispositivos. En segundo plano, cada 6 horas y poco después de que un inventario traiga una nueva.",
+      "counts": "Nombres encontrados: {found} · desconocidos para Microsoft: {notFound}",
+      "lastRun": "última ejecución {time}",
+      "envOff": "Desactivado en este servidor (KB_TITLE_LOOKUP=off): no se envía nada.",
+      "saved": "Ajuste guardado",
+      "error": "No se pudo guardar el ajuste"
+    }
   },
   "vulnReview": {
     "noPermission": "Necesita el permiso de configuración para ver la lista de revisión.",

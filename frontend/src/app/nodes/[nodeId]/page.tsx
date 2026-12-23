@@ -1454,7 +1454,24 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
                               <TableCell className="font-mono">{hf.hotfixId}</TableCell>
                               {/* The title from the update history (server: same KB); Windows reports only
                                   "Update" / "Security Update" for a hotfix without a history entry */}
-                              {hf.title || entry?.title
+                              {hf.titleSource && !entry?.title
+                                // no source on a device names it: the name the server looked up at Microsoft (the Update
+                                // Catalog's row for this node's build, or the support article), muted, with where it is
+                                // from; the catalog link stays
+                                ? <TableCell className="truncate text-muted-foreground" data-testid="hotfix-looked-up"
+                                    title={`${hf.title}\n${t(`nodeDetail.kbLookedUp.${hf.titleSource}`)}`}>
+                                    {/* the name is cut, the catalog link stays visible */}
+                                    <span className="flex min-w-0 items-center">
+                                      <span className="truncate">{hf.title}</span>
+                                      {kbCatalogUrl(hf.hotfixId) && (
+                                        <a href={kbCatalogUrl(hf.hotfixId)!} target="_blank" rel="noopener noreferrer"
+                                          className="ml-2 inline-flex shrink-0 items-center gap-1 text-primary hover:underline">
+                                          {t("nodeDetail.kbCatalog")}<ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                        </a>
+                                      )}
+                                    </span>
+                                  </TableCell>
+                                : hf.title || entry?.title
                                 ? <TableCell className="truncate" title={hf.title || entry?.title}>{hf.title || entry?.title}</TableCell>
                                 // no source names it, but Microsoft's Security Update Guide knows the KB: its month,
                                 // release and the CVEs it fixes for the node's release

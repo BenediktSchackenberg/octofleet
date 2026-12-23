@@ -14,6 +14,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from pydantic import BaseModel, Field
 
 import client_ip
+import kb_titles
 import kev
 import msrc
 import vulnerability_cache
@@ -633,6 +634,49 @@ async def set_msrc_setting(data: MsrcSetting, user: SettingsUser):
         user_id = None
     await msrc.save_interval_hours(get_pool(), hours, user.username, user_id, client_ip.current())
     return {"interval_hours": hours, "choices": list(msrc.INTERVAL_HOURS)}
+
+
+class KbTitleSetting(BaseModel):
+    enabled: bool
+
+
+@router.get("/api/v1/vulnerabilities/kb-titles/setting", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])
+async def get_kb_title_setting():
+    """Look up names of installed updates no device names at Microsoft (kb_titles.py; only KB numbers are sent):
+    `enabled` (default on), `env_off` (KB_TITLE_LOOKUP=off: nothing is sent whatever the switch says), the last run
+    (`checked_at`, `succeeded_at`, `error`) and the cache (`found`, `not_found`, `errors`)."""
+    async with get_pool().acquire() as conn:
+        return await kb_titles.status(conn)
+
+
+@router.put("/api/v1/vulnerabilities/kb-titles/setting")
+async def set_kb_title_setting(data: KbTitleSetting, user: SettingsUser):
+    """Turn the lookup on or off; applies at once (on: the task wakes). Audited (`settings.kb_title_lookup`). Names
+    already looked up stay shown when it is off."""
+    try:
+        user_id = UUID(str(getattr(user, "id", "")))
+    except ValueError:
+        user_id = None
+    await kb_titles.save_enabled(get_pool(), data.enabled, user.username, user_id, client_ip.current())
+    async with get_pool().acquire() as conn:
+        return await kb_titles.status(conn)
+
+
+class KbTitleLookup(BaseModel):
+    kbs: list[str]
+
+
+@router.post("/api/v1/vulnerabilities/kb-titles/lookup")
+async def lookup_kb_titles(data: KbTitleLookup, user: SettingsUser):
+    """Look up the names of up to 10 KBs at Microsoft now, whatever their stored state (e.g. one Microsoft did not know
+    last week): `{"kbs": ["KB5050575"]}` -> `{"results": [{kb, status, title, source, error}]}`. Only the KB numbers are
+    sent. 400 for a bad list, 409 when the lookup is off (KB_TITLE_LOOKUP=off or the setting)."""
+    try:
+        return {"results": await kb_titles.lookup_now(get_pool(), data.kbs)}
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except kb_titles.TurnedOff as error:
+        raise HTTPException(status_code=409, detail=f"The lookup of update names is {error}") from None
 
 
 @router.get("/api/v1/vulnerabilities/kev", dependencies=[Depends(require_user_permission("vulnerabilities:read"))])

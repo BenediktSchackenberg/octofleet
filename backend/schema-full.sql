@@ -2481,3 +2481,27 @@ CREATE TABLE IF NOT EXISTS discovery_trusted_certificates (
   names TEXT[] NOT NULL DEFAULT '{}',
   expiry_alerted_at TIMESTAMPTZ
 );
+
+-- Names of installed updates no device names, looked up at Microsoft (backend/kb_titles.py: also created there for an
+-- existing database); the distinct KBs it reads by idx_hotfixes_current_kb
+CREATE TABLE IF NOT EXISTS kb_titles (
+  kb TEXT PRIMARY KEY CHECK (kb ~ '^KB[0-9]{6,8}$'),
+  title TEXT,
+  entries JSONB NOT NULL DEFAULT '[]'::jsonb,
+  source TEXT CHECK (source IN ('catalog', 'support')),
+  status TEXT NOT NULL CHECK (status IN ('found', 'not_found', 'error')),
+  error TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  retry_at TIMESTAMPTZ,
+  CHECK ((status = 'found') = (title IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS kb_title_lookup_status (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  checked_at TIMESTAMPTZ,
+  succeeded_at TIMESTAMPTZ,
+  looked_up INTEGER NOT NULL DEFAULT 0,
+  error TEXT
+);
+INSERT INTO kb_title_lookup_status (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+CREATE INDEX IF NOT EXISTS idx_hotfixes_current_kb ON hotfixes_current (kb_id);
