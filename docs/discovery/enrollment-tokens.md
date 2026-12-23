@@ -2,17 +2,37 @@
 
 [Discovery](README.md) › Enrollment tokens
 
-**Settings → Enrollment tokens** creates a named token with an optional expiry, maximum use
-count and static target group. The raw token appears only in the creation response; the database
-stores its SHA-256 digest. Revoking it stops new registrations. The Add Device dialog can create
-a one-use token valid for one hour; **Install agent** on a Windows row of Fleet → Discovered one valid for 24
-hours, named *Install on <device>*. The token replaces the fleet API key in the Windows and Linux
-installation commands. Agents register with `X-Enrollment-Token`, receive a one-time registration
-secret, fetch their configuration and then discard both secrets. Their agent key is protected by
-DPAPI on Windows or a root-only config file on Linux. An optional target group is assigned after
-the first inventory push.
+An enrollment token lets a new agent register. Use it in install commands instead of the API key of the fleet.
 
-The MSI accepts `SERVER_URL=https://octofleet.example.com ENROLL_TOKEN=...`. `ENROLL_TOKEN` is a
-secure, hidden MSI property; it and its deferred custom action data are omitted from MSI logs.
-Windows client push requires a newly built MSI (v0.11.1 or later). Existing v0.11.0 packages do
-not understand this property.
+## Create a token
+
+1. Open **Settings → Enrollment tokens** and press **Create token**.
+2. Enter a name. Optional: expiry, **Maximum uses** and a **Target group**. Agents join the group after their first inventory.
+3. Copy the token. It is shown only once.
+
+Two other places create a token for you:
+
+| Where | Valid |
+|---|---|
+| **Add device** | One use, 1 hour |
+| **Install agent** on a Windows device in **Fleet → Discovered** | One use, 24 hours. Named *Install on* and the device. |
+
+## Use it
+
+**Add device** shows the install commands for Windows and Linux. For the MSI, pass the token as a property:
+
+```powershell
+msiexec /i OctofleetAgent-v<version>.msi SERVER_URL=https://octofleet.example.com ENROLL_TOKEN=<token> /qn
+```
+
+`ENROLL_TOKEN` is not written to the MSI log. It needs an MSI of version 0.11.1 or later. For Group Policy, ConfigMgr and Intune, see [Deployment](../../installer/README.md#deployment).
+
+## Revoke a token
+
+Revoke it in the list of existing tokens. New agents can no longer register with it. Registered agents are not affected.
+
+## Security
+
+- The server stores only a SHA-256 hash of the token.
+- The agent sends the token as `X-Enrollment-Token`, gets a secret for one use and fetches its configuration with it. Then it deletes both.
+- The agent stores its own key encrypted (DPAPI) on Windows, or in a file only root can read on Linux.

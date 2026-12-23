@@ -1,43 +1,26 @@
-# Client push: the installation account on the targets
+# Installation accounts for client push
 
-[Discovery](README.md) › Client push: the installation account
+[Discovery](README.md) › [Client push](client-push.md) › Installation accounts
 
-What the installation account looks like on the targets: the key line, its restrictions, and how access is removed.
+An installation account is the SSH user that [client push](client-push.md) signs in with. Accounts are in **Settings → Discovery → Client push → Installation accounts (SSH)**.
 
-## Using an existing automation account's key
+> [!WARNING]
+> Every installation account can become root on its targets. Read [Protect the account](#protect-the-account) before you roll it out.
 
-Where an automation account already logs in on the targets - the user Ansible, Puppet Bolt or Salt SSH connects
-as, with its key in `authorized_keys` and `sudo` - client push can use that account instead of a new one: in the
-installation account form choose **Use an existing automation account's key** and paste the private key or read the
-key file, with its passphrase if it has one (needs `discovery:push`).
+## Settings of an account
 
-- **What it means:** Octofleet then holds a key that is root on every host that account reaches - the same trust
-  as ConfigMgr's client push account. Give the account a **scope** ([addresses, networks, domains or an OU](client-push.md#an-installation-accounts-scope)):
-  the form and the account warn while it has none, and a job outside the scope is refused.
-- **Accepted:** OpenSSH or PEM (PKCS#1, SEC1, PKCS#8) files; Ed25519, ECDSA (P-256, P-384, P-521) or RSA with at
-  least 3072 bits; no DSA. The key is loaded once to check it (a wrong or missing passphrase, a short RSA key or
-  another type is refused in words).
-- **Stored:** the key file and its passphrase, encrypted with `OCTOFLEET_DISCOVERY_KEY`. They are never shown,
-  returned by the API, logged or written to the audit log; the account shows only the key type and fingerprint.
-- **Never removed:** the key's line on the targets belongs to the automation account. **Remove access after
-  install** is off for it and cannot be switched on; Octofleet never touches the line.
-- **Rotated with the account:** when the automation account gets a new key, **Replace key** stores the new one
-  (the old one is deleted at once).
-- **Audited:** `discovery_credential.import_key`, `.replace_key` (old and new fingerprint), `.delete`, and
-  `discovery_credential.use` for every job that logs in with it (job and host, never the key).
+| Setting | Meaning |
+|---|---|
+| User | The user on the targets. Use `octofleet-push` if you use the commands from the page. |
+| [Scope](#limit-the-account-with-a-scope) | Devices the account may be used on. Empty: all. |
+| Key | **Octofleet creates a key** or **Use an existing automation account's key** |
+| [`from=`](#from-the-addresses-the-targets-see) | Addresses the key may be used from. Only for keys that Octofleet created. |
+| [**Remove access after install**](#remove-access-after-the-install) | On by default. Always off for an imported key. |
+| [Trust on first use](client-push-host-keys.md#trust-on-first-use) | Off by default |
 
-## The key line
+## Set up the targets
 
-A new SSH account has no password: the server creates an Ed25519 key pair for it. The private key is encrypted
-with `OCTOFLEET_DISCOVERY_KEY` and never leaves the server - the API does not return it, the audit log does not
-contain it. The account shows one `authorized_keys` line:
-
-```
-from="192.0.2.10",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAA... octofleet-push-<account id>
-```
-
-and the commands that set up a target (run them as root; **Copy** copies them - over plain HTTP too; if the browser
-refuses, the button says so and selects the text for Ctrl+C):
+For a new account, Octofleet creates an Ed25519 key pair. The private key stays encrypted on the server and is never shown. Under **SSH keys**, pick the account and copy its **Commands for a target (as root)**. Roll them out with your configuration management, cloud-init or a golden image:
 
 ```sh
 id octofleet-push >/dev/null 2>&1 || useradd --create-home --shell /bin/sh octofleet-push
@@ -47,62 +30,120 @@ chown octofleet-push: /home/octofleet-push/.ssh/authorized_keys && chmod 600 /ho
 echo 'octofleet-push ALL=(root) NOPASSWD: /home/octofleet-push/octofleet-stage/install.sh' > /etc/sudoers.d/octofleet-push && chmod 440 /etc/sudoers.d/octofleet-push && visudo -cf /etc/sudoers.d/octofleet-push
 ```
 
-Roll them out the way you roll out other configuration (Ansible, a golden image, cloud-init). The comment
-`octofleet-push-<account id>` names the account; the server finds the line by it. The section shows the commands of
-**one account** at a time, picked by its name and user (*Linux install (user octofleet-push)*): with every account's
-block on the page, the wrong one was easy to copy. A refused key login names the line it expected - *the key line
-ending octofleet-push-<account id> is missing in ~octofleet-push/.ssh/authorized_keys* - and the check to run on the
-host: `grep -c 'octofleet-push-<account id>' ~octofleet-push/.ssh/authorized_keys` (0: the line is not there; the
-job's log line says `~<user>` instead of the user name). **Rotate key** creates a new
-pair: pushes use it at once, and the old line stays shown until you have removed it from the targets and click
-**Removed from the targets**. Accounts created before keys keep logging in with their password and are marked
-*Password - switch to a key*; **Switch to a key** replaces the password with a key pair (the password is deleted,
-so put the new line on the targets first). A key account never sends a password, and the API refuses one for it.
+The **Key line** looks like this. Its last field names the account:
 
-**The sudoers file is per user name, not per account.** `/etc/sudoers.d/octofleet-push` serves every installation
-account whose user is `octofleet-push` - two accounts with the same user (two key pairs, say, for two sites) share
-it; the section says which other accounts use it. Its line is the same for all of them; removing the file stops the
-installs of all of them.
+```text
+from="198.51.100.10",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 AAAA... octofleet-push-<account id>
+```
+
+- The commands always use the user `octofleet-push`. For another user or home directory, change the user, the paths and the sudoers line. The line must name `<home>/octofleet-stage/install.sh` exactly.
+- Accounts with the same user share the file `/etc/sudoers.d/<user>`. Removing it stops the installations of all of them. The page names the other accounts.
+- You can run the commands again. They add the key line once more, which does no harm.
+
+Check a target:
+
+```sh
+grep -c 'octofleet-push-<account id>' ~octofleet-push/.ssh/authorized_keys   # 0: the key line is missing
+sudo -l -U octofleet-push
+visudo -cf /etc/sudoers.d/octofleet-push
+getent passwd octofleet-push | cut -d: -f6                                   # the home directory
+```
 
 ## from=: the addresses the targets see
 
-`from=` limits the key to the addresses the targets see the Octofleet server connect from; a stolen private key is
-useless from anywhere else. The default is `OCTOFLEET_PUSH_FROM` (a comma-separated list) if set, else empty:
-Octofleet never guesses from its own addresses. With the standard `docker compose` install the backend runs in a
-container, and the targets see the Docker host's address (or a NAT gateway's), never the container's - a line
-limited to the container's address (such as 172.18.0.2) could never log in.
+`from=` limits the key to the addresses from which targets see the Octofleet server connect. A stolen key is useless elsewhere.
 
-The account's **Test** logs in to a target and reads `$SSH_CLIENT` there - the address the target really sees - and
-offers *The target sees this server as 192.0.2.4 - use it for from=?*; **Use it** puts it into `from=` (replacing any address of
-the container's own networks). An empty list leaves out `from=` (any address) and the account shows a warning; a
-`from=` with an address of the backend container's own networks shows another one. **Save from=** confirms with
-*Saved*. When the server moves to another address, update `from=` and the line on the targets before the next push.
+In the Docker installation, targets see the address of the Docker host or of a NAT gateway, never the address of the container (such as `172.18.0.2`). Let the Test find the right one:
 
-## Removing access after the install
+1. Leave `from=` empty and put the key line on one target.
+2. Run **Test** against it. The result says *The target sees this server as 198.51.100.10 - use it for from=?*.
+3. Select **Use it**. This also removes addresses of the container networks. To enter addresses yourself, use **Save from=**.
+4. Replace the key line on every target. It does not change by itself:
 
-**Remove access after install** (per account, on by default): when the agent has checked in, the server logs in
-once more with the key and removes every line of `~/.ssh/authorized_keys` whose last field is this account's
-comment - its current and a rotated line, nothing else; the file keeps its owner and mode. The job's last step
-says what happened: *Access removed*, *the key line was not on the target*, or *Access was not removed: ...* with
-the reason (the removal is not retried; remove the line by hand). The removal only takes the key away: remove the
-user and its sudoers file yourself when you no longer push to that host:
+   ```sh
+   sed -i '/ octofleet-push-<account id>$/d' /home/octofleet-push/.ssh/authorized_keys
+   echo '<the new key line>' >> /home/octofleet-push/.ssh/authorized_keys
+   ```
+
+5. Test again. It says *Connection succeeded - the target sees this server as 198.51.100.10 (matches from=)*.
+
+`from=` takes up to 32 IPv4 or IPv6 addresses or networks, separated by commas. Host names are not possible. Empty means any address, and the account shows a warning.
+
+To set a default for new accounts, set `OCTOFLEET_PUSH_FROM=198.51.100.10` (or a comma-separated list) for the backend. If the server gets a new address, change `from=` and the key lines before the next installation.
+
+## Limit the account with a scope
+
+The scope limits tests, installations and the removal of the key line. Enter up to 32 entries, separated by commas:
+
+| Entry | Example | Matches |
+|---|---|---|
+| Address | `192.0.2.21`, `2001:db8::21` | This address |
+| Network | `192.0.2.0/24`, `2001:db8::/64` | Every address in it |
+| Domain | `*.example.com` or `example.com` | The name itself and every name under it |
+| OU | `ou:OU=Servers,DC=example,DC=com` | An AD computer in this OU or below |
+| Empty | | Every device |
+
+Rules:
+
+- One matching entry is enough.
+- A short name such as `srv-01` does not match `*.example.com`. A device known by its address only matches no domain.
+- Only a leading `*.` is a wildcard. `srv-*.example.com` and `192.0.2.*` are refused.
+- An OU matches only computers from Active Directory, not a target you typed in or a probe result.
+- For networks, a name is resolved first: from the discovery data, then from DNS (3 seconds). An outdated address in the discovery data is therefore used. Octofleet connects to exactly the address it checked.
+
+## Use the key of an automation account
+
+If Ansible, Puppet Bolt or Salt SSH already signs in to the targets, client push can use the same user and key. You need `discovery:push`.
+
+1. Select **Add SSH account** and enter the user of the automation account.
+2. Set a scope. Octofleet then holds a key that is root on every computer this account reaches.
+3. Choose **Use an existing automation account's key**. Paste the private key or read the key file (not the `.pub` file), and enter its passphrase if it has one.
+4. Save and compare the fingerprint with `ssh-keygen -lf <key file>.pub`.
+5. Make sure the user may run `sudo -n <home>/octofleet-stage/install.sh`. If it has no general sudo rights, add a line on the targets:
+
+   ```sh
+   echo 'svc-automation ALL=(root) NOPASSWD: /home/svc-automation/octofleet-stage/install.sh' > /etc/sudoers.d/svc-automation
+   chmod 440 /etc/sudoers.d/svc-automation && visudo -cf /etc/sudoers.d/svc-automation
+   ```
+
+6. Run **Test**.
+
+| | Imported key |
+|---|---|
+| Formats | OpenSSH or PEM (PKCS#1, SEC1, PKCS#8) |
+| Types | Ed25519, ECDSA (P-256, P-384, P-521), RSA with at least 3072 bits. No DSA. |
+| Storage | Key and passphrase are encrypted with `OCTOFLEET_DISCOVERY_KEY` and never shown, logged or returned. You see only type and fingerprint. |
+| Key line on the targets | Never changed or removed by Octofleet. Add `from=` yourself if you want it. |
+| New key | Select **Replace key** when the automation account gets a new one. The old key is deleted at once. |
+
+## Rotate a key
+
+1. Select **Rotate key**. Installations use the new key at once.
+2. Put the new key line on the targets.
+3. Remove the **Old key line** from the targets, then select **Removed from the targets**.
+
+An old account marked *Password - switch to a key* still works. Put the key line on the targets directly after **Switch to a key**, because this deletes the password.
+
+## Remove access after the install
+
+With **Remove access after install**, the server signs in once more when the agent has checked in. It removes the key lines of this account, including a rotated one, from `~/.ssh/authorized_keys` and nothing else. The installation shows the result. A failed removal is not repeated: remove the line by hand.
+
+To install on the same computer again, run the account's commands on it first. If you do this often, turn the option off for the account.
+
+### Clean up a target
+
+The user and its sudoers file stay. Remove them when no account uses them any more:
 
 ```sh
 userdel -r octofleet-push && rm -f /etc/sudoers.d/octofleet-push
 ```
 
-With removal on, a later push to the same host (a reinstall) needs the line again.
+## Protect the account
 
-## What the sudoers line really allows
+The sudoers line names one file, but that file is in the home directory of the account. Whoever signs in as `octofleet-push` can replace it and run anything as root. An agent installation needs these rights, so limit who can sign in:
 
-Be honest with yourself about this account: it is root. The sudoers line names one file, but that file is in the
-account's own home and the account writes it before every install - whoever can log in as `octofleet-push` can
-put anything there and run it as root. The same holds for any push account (an account with `sudo -n` for
-everything, or root itself). What the key setup buys is control over *who can log in*: only this server's key,
-only from `from=`, no forwarding, and with removal on, only until the agent is installed. Keep
-`OCTOFLEET_DISCOVERY_KEY` and the database backups as protected as a root password. ConfigMgr's client push
-account is the same: it must be a local administrator on every target.
+- Set `from=` and a scope.
+- Keep **Remove access after install** on.
+- Protect `OCTOFLEET_DISCOVERY_KEY` and the database backups like a root password.
 
-This follows Ansible and Puppet Bolt (a dedicated user that logs in with a key and becomes root with sudo) and
-ConfigMgr client push (a dedicated push account, honest that it is an administrator), and adds the removal after
-the install.
+The use of an account is [audited](client-push-logs.md#audit-log), without the key.
