@@ -112,6 +112,54 @@ def test_node_effective_with_origin_fleet_group_node(fleet_restored, node, group
     assert r.status_code == 200 and r.json()["effective"]["origins"]["max_postpones"]["source"] == "fleet"
 
 
+def test_group_levels_parent_source_and_delete(fleet_restored):
+    """A sub-group inherits from its parent group before the fleet (`inherited` and `effective` name the deciding
+    group); DELETE removes the group's own fields (audited), and it inherits again"""
+    stamp = uuid.uuid4().hex[:8]
+    parent = requests.post(f"{API_URL}/api/v1/groups", headers=HEADERS, timeout=10, json={"name": f"dn-parent-{stamp}"}).json()["group"]
+    child = requests.post(f"{API_URL}/api/v1/groups", headers=HEADERS, timeout=10,
+                          json={"name": f"dn-child-{stamp}", "parentId": parent["id"]}).json()["group"]
+    try:
+        assert put("", {"enabled": False, "deadline_hours": 48}).status_code == 200
+        answer = get(f"/groups/{child['id']}")
+        assert answer["own"] is False and answer["settings"] == {}
+        assert answer["effective"]["origins"]["enabled"] == {"source": "fleet", "group": None}
+        assert answer["effective"]["values"]["enabled"] is False
+
+        assert put(f"/groups/{parent['id']}", {"enabled": True}).status_code == 200
+        answer = get(f"/groups/{child['id']}")
+        assert answer["inherited"]["values"]["enabled"] is True
+        assert answer["inherited"]["origins"]["enabled"] == {"source": "group", "group": {"id": parent["id"], "name": parent["name"]}}
+        assert answer["inherited"]["origins"]["deadline_hours"]["source"] == "fleet"
+
+        assert put(f"/groups/{child['id']}", {"deadline_hours": 6}).status_code == 200
+        answer = get(f"/groups/{child['id']}")
+        assert answer["own"] is True and answer["settings"] == {"deadline_hours": 6}
+        assert answer["effective"]["values"]["deadline_hours"] == 6
+        assert answer["effective"]["origins"]["deadline_hours"] == {"source": "group", "group": {"id": child["id"], "name": child["name"]}}
+        assert answer["effective"]["origins"]["enabled"]["group"]["id"] == parent["id"]
+
+        # DELETE: the own fields go (audited with before/after), the answer is the GET's
+        r = requests.delete(f"{BASE}/groups/{child['id']}", headers=HEADERS, timeout=10)
+        assert r.status_code == 200, r.text
+        assert r.json()["own"] is False and r.json()["settings"] == {}
+        assert r.json()["effective"]["origins"]["deadline_hours"]["source"] == "fleet"
+        assert child["id"] not in {g["id"] for g in get("/groups")["groups"]}
+        audit = requests.get(f"{API_URL}/api/v1/audit-log", headers=HEADERS, timeout=10,
+                             params={"action": "settings.device_notifications", "resource_id": child["id"]}).json()
+        rows = audit.get("entries", audit.get("items", audit)) if isinstance(audit, dict) else audit
+        details = [json.loads(e["details"]) if isinstance(e.get("details"), str) else (e.get("details") or {}) for e in rows]
+        assert any(d.get("before") == {"deadline_hours": 6} and d.get("after") == {} for d in details), rows
+        # nothing left to remove: still 200; unknown and malformed groups as for PUT
+        assert requests.delete(f"{BASE}/groups/{child['id']}", headers=HEADERS, timeout=10).status_code == 200
+        assert requests.delete(f"{BASE}/groups/{uuid.uuid4()}", headers=HEADERS, timeout=10).status_code == 404
+        assert requests.delete(f"{BASE}/groups/not-a-uuid", headers=HEADERS, timeout=10).status_code == 400
+        assert requests.delete(f"{BASE}/groups/{parent['id']}", headers=AGENT, timeout=10).status_code in (401, 403)
+    finally:
+        for g in (child, parent):
+            requests.delete(f"{API_URL}/api/v1/groups/{g['id']}?confirm=true", headers=HEADERS, timeout=10)
+
+
 def test_unknown_group_and_node():
     assert put(f"/groups/{uuid.uuid4()}", {}).status_code == 404
     assert put("/groups/not-a-uuid", {}).status_code == 400

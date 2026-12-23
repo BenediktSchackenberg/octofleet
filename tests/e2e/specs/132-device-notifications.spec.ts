@@ -60,26 +60,39 @@ test(`device notifications: fleet, group, node and a postponed restart (${scheme
       .toContainText('Users get no restart notice: devices restart at the planned time without asking.');
     await page.getByTestId('device-notifications-fleet').getByRole('combobox', { name: 'Restart notice' }).selectOption('');
 
-    // the group that overrides the deadline
+    // fleet page: the Windows active hours and one line for Linux; the settings only the Windows agent acts on are marked
+    const fleetTable = page.getByTestId('device-notifications-fleet');
+    await expect(fleetTable.getByTestId('dn-linux-line')).toHaveText('Linux nodes: at the deadline');
+    await expect(fleetTable.getByTestId('dn-windows-only')).toHaveCount(5);
+    await expect(fleetTable.getByTestId('dn-row-restart_show').getByTestId('dn-windows-only')).toHaveCount(0);
+    await page.getByTestId('dn-fleet').screenshot({ path: `screenshots/device-notifications-fleet-${scheme}.png` });
+
+    // the group that overrides the deadline: listed here, set on its own page (by UUID, the name as text)
     const groups = page.getByTestId('dn-groups');
-    await groups.getByRole('button', { name: groupName }).click();
-    await expect(page).toHaveURL(new RegExp(`group=${group.id}`));
-    const groupTable = page.getByTestId('device-notifications-group');
+    await groups.screenshot({ path: `screenshots/device-notifications-group-${scheme}.png` });
+    const groupLink = groups.getByRole('link', { name: groupName });
+    await expect(groupLink).toHaveAttribute('href', `/groups/${group.id}#device-notifications`);
+    await groupLink.click();
+    await expect(page).toHaveURL(new RegExp(`/groups/${group.id}#device-notifications`));
+    const groupTable = page.getByTestId('group-device-notifications').getByTestId('device-notifications-group');
     await expect(groupTable.getByTestId('dn-effective-deadline_hours')).toHaveText('12 h');
     await expect(groupTable.getByTestId('dn-row-deadline_hours').getByRole('cell').last()).toHaveText(`Group ${groupName}`);
     await expect(groupTable.getByTestId('dn-row-max_postpones').getByRole('cell').last()).toHaveText('Fleet default');
-    // fleet and group pages: the Windows active hours and one line for Linux
     await expect(groupTable.getByTestId('dn-linux-line')).toHaveText('Linux nodes: at the deadline');
-    await expect(page.getByTestId('device-notifications-fleet').getByTestId('dn-linux-line')).toHaveText('Linux nodes: at the deadline');
-    // the settings only the Windows agent acts on are marked at every level
     await expect(groupTable.getByTestId('dn-row-screen_share_consent').getByTestId('dn-windows-only')).toHaveText('Windows only');
-    await expect(page.getByTestId('device-notifications-fleet').getByTestId('dn-windows-only')).toHaveCount(5);
-    await expect(page.getByTestId('device-notifications-fleet').getByTestId('dn-row-restart_show').getByTestId('dn-windows-only')).toHaveCount(0);
-    await page.getByTestId('dn-fleet').screenshot({ path: `screenshots/device-notifications-fleet-${scheme}.png` });
-    await groups.screenshot({ path: `screenshots/device-notifications-group-${scheme}.png` });
+    // an older link to the settings page with ?group= opens the group page
+    await page.goto(`/settings/device-notifications?group=${group.id}`, { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(new RegExp(`/groups/${group.id}#device-notifications`));
+    await expect(page.getByTestId('group-device-notifications').getByTestId('dn-own-switch')).toHaveAttribute('aria-checked', 'true');
 
     // the node: each value with where it comes from
     await page.goto(`/nodes/${node.id}?tab=updates&updates=notifications`, { waitUntil: 'domcontentloaded' });
+    // no own settings yet: one line (on, from its group: the nearest level that sets anything) and the switch; the table opens with it
+    const nodeSection = page.getByTestId('dn-section-node');
+    await expect(nodeSection.getByTestId('dn-summary')).toContainText(`Inherited from group ${groupName} (on:`);
+    await expect(nodeSection.getByTestId('dn-summary')).toContainText('restart deadline 12 h');
+    await expect(page.getByTestId('device-notifications-node')).toHaveCount(0);
+    await nodeSection.getByTestId('dn-own-switch').click();
     const nodeTable = page.getByTestId('device-notifications-node');
     await expect(nodeTable.getByTestId('dn-effective-deadline_hours')).toHaveText('12 h');
     await expect(nodeTable.getByTestId('dn-row-deadline_hours').getByRole('link', { name: `Group ${groupName}` })).toBeVisible();
@@ -227,6 +240,8 @@ test(`device notifications: a Linux node with a restart plan (${scheme})`, async
   await page.goto(`/nodes/${node.id}?tab=updates&updates=notifications`, { waitUntil: 'domcontentloaded' });
   const views = page.getByRole('tablist', { name: 'Updates views' });
   await expect(views.getByRole('tab')).toHaveText(['Available and installed', 'Device notifications']);
+  // no own settings: one line; the switch opens the table
+  await page.getByTestId('dn-section-node').getByTestId('dn-own-switch').click();
   const nodeTable = page.getByTestId('device-notifications-node');
   await expect(nodeTable.getByTestId('dn-effective-final_countdown_minutes')).toHaveText('15 min');
   await expect(nodeTable.getByTestId('dn-row-restart_show').getByText('Restart notice', { exact: true }))

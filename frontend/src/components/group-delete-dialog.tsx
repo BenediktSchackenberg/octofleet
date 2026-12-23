@@ -9,8 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 /** One use of a group and what deleting the group does to it (GET /groups/{id}/usage) */
 export interface GroupUse { kind: string; count: number; names: string[]; effect: string }
 
-const KINDS = ["members", "subgroups", "linux_approvals", "linux_exclusions", "patch_rings", "onboarding", "maintenance_windows",
-  "remediation_windows", "monitoring_assignments", "update_settings", "config_baselines", "software_baselines", "sql_server", "jobs", "deployments"];
+const KINDS = ["members", "subgroups", "linux_approvals", "linux_exclusions", "patch_rings", "onboarding", "enrollment_tokens", "maintenance_windows",
+  "remediation_windows", "monitoring_assignments", "update_settings", "notification_settings", "config_baselines", "software_baselines", "sql_server", "jobs", "deployments"];
 
 /** Delete a group: an unused one after a plain confirmation; a used one lists every use and what the
  *  delete does to it (members removed, sub-groups to the top, rules and rings fail-safe, assignments

@@ -86,13 +86,14 @@ async def list_groups():
 
 @router.get(BASE + "/groups/{group_id}", dependencies=[Depends(require_user_permission("settings:read"))])
 async def get_group(group_id: str):
-    """A group's own fields and what it inherits from the fleet (`inherited`: values and origins)"""
+    """A group's own fields (`settings`; `own`: whether it has any), what it inherits (`inherited`: from its parent
+    groups, nearest first, then the fleet default - values and origins) and what is in effect for its nodes
+    (`effective`: its own fields over that)"""
     async with get_pool().acquire() as conn:
         group = await _group_or_404(conn, group_id)
         settings = await dn.get_settings(conn, "group", group_id)
-        fleet = await dn.get_settings(conn, "all", None)
-    return {"group": {"id": str(group["id"]), "name": group["name"]}, "settings": settings,
-            "inherited": dn.resolve(None, None, fleet), **_describe()}
+        levels = await dn.group_levels(conn, group_id)
+    return {"group": {"id": str(group["id"]), "name": group["name"]}, "settings": settings, **levels, **_describe()}
 
 
 @router.put(BASE + "/groups/{group_id}")
@@ -102,6 +103,16 @@ async def put_group(group_id: str, data: dict = Body(...),
     async with get_pool().acquire() as conn:
         await _group_or_404(conn, group_id)
     return {"settings": await _save("group", group_id, data, user, group_id)}
+
+
+@router.delete(BASE + "/groups/{group_id}")
+async def delete_group(group_id: str, user: CurrentUser = Depends(require_user_permission("settings:write"))):
+    """Remove a group's own fields: it inherits everything again (as PUT with `{}`). Audited when it had any.
+    Answers like the GET."""
+    async with get_pool().acquire() as conn:
+        await _group_or_404(conn, group_id)
+    await _save("group", group_id, {"settings": {}}, user, group_id)
+    return await get_group(group_id)
 
 
 def _os(node) -> str:

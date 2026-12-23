@@ -4018,7 +4018,6 @@
     "added": "Added",
     "removeMember": "Remove {name} from the group",
     "allGroups": "All groups",
-    "restartSettings": "Device notifications for this group",
     "maintenanceHint": "Its own windows, its parent groups' and those for all nodes. A node can have its own windows too."
   },
   "addDevices": {
@@ -4542,10 +4541,12 @@
       "linux_exclusions": "Linux exclusion rules: {count}",
       "patch_rings": "Patch rings: {count}",
       "onboarding": "Default group for new nodes",
+      "enrollment_tokens": "Enrollment tokens: {count}",
       "maintenance_windows": "Maintenance windows: {count}",
       "remediation_windows": "Remediation window links: {count}",
       "monitoring_assignments": "Monitoring assignments: {count}",
       "update_settings": "Driver update setting",
+      "notification_settings": "Device notification settings",
       "config_baselines": "Configuration baseline assignments: {count}",
       "software_baselines": "Software baseline assignments: {count}",
       "sql_server": "SQL Server assignments: {count}",
@@ -4559,10 +4560,12 @@
       "linux_exclusions": "stay, and then exclude on all nodes (fail-safe)",
       "patch_rings": "stay without nodes: their approvals stop, their exclusions cover all nodes",
       "onboarding": "cleared; new nodes join no group",
+      "enrollment_tokens": "keep working; nodes enrolled with them join no group",
       "maintenance_windows": "deactivated; they apply to no node any more and show \"Deleted group\"",
       "remediation_windows": "removed; remediation on these nodes waits for another window",
       "monitoring_assignments": "deleted",
       "update_settings": "deleted; its nodes follow their other groups or the fleet default",
+      "notification_settings": "deleted; its nodes follow their other groups or the fleet default",
       "config_baselines": "deleted",
       "software_baselines": "deleted",
       "sql_server": "deleted",
@@ -7519,8 +7522,7 @@
       "group": "Group",
       "fields": "Own settings",
       "changed": "Changed",
-      "pick": "Group",
-      "editing": "Group {name}"
+      "where": "A group gets its own settings on its page, section Device notifications (switch \"Own settings for this group\")."
     },
     "graceNone": "none",
     "deadlineMode": {
@@ -7544,6 +7546,56 @@
       "noWindowNode": "No maintenance window applies to this node: it restarts at the deadline.",
       "linuxNote": "Linux nodes have no active hours - at the deadline",
       "linuxLine": "Linux nodes: at the deadline"
+    },
+    "section": {
+      "source": {
+        "builtIn": "Built-in default",
+        "inheritedBuiltIn": "Inherited: built-in default",
+        "fleet": "Fleet default",
+        "inheritedFrom": "Inherited from the",
+        "fleetDefault": "fleet default",
+        "inheritedFromGroup": "Inherited from group",
+        "own": {
+          "group": "Own settings of this group",
+          "node": "Own settings of this node",
+          "fleet": "Fleet default"
+        }
+      },
+      "off": "off",
+      "on": "on: {kinds}",
+      "onNone": "on, but no notice is shown",
+      "kinds": {
+        "restart": "restart notices",
+        "update_installed": "\"Updates installed\"",
+        "screen_share": "screen sharing"
+      },
+      "deadline": "restart deadline {hours} h",
+      "ownSwitch": {
+        "group": "Own settings for this group",
+        "node": "Own settings for this node"
+      },
+      "ownHint": {
+        "group": "Set the values this group should change and save. Until then it inherits everything.",
+        "node": "Set the values this node should change and save. Until then it inherits everything."
+      },
+      "show": "Show settings",
+      "hide": "Hide settings",
+      "confirm": {
+        "title": {
+          "group": "Remove the group's own settings?",
+          "node": "Remove the node's own settings?"
+        },
+        "text": {
+          "group": "The group's own settings are removed; it inherits again.",
+          "node": "The node's own settings are removed; it inherits again."
+        },
+        "remove": "Remove"
+      },
+      "removed": {
+        "group": "The group inherits its device notifications again.",
+        "node": "The node inherits its device notifications again."
+      },
+      "removeFailed": "Could not remove the own settings."
     }
   },
   "clusters": {

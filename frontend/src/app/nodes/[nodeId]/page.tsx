@@ -23,7 +23,7 @@ import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
 import { NodeLaps } from "@/components/node-laps";
 import { NodeUpdateClient } from "@/components/node-update-client";
-import { DeviceNotificationSettings } from "@/components/device-notification-settings";
+import { DeviceNotificationSection } from "@/components/device-notification-section";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
 import { InstallOutcomes } from "@/components/install-outcomes";
 import { explainCode, useErrorCodes } from "@/lib/error-codes";
@@ -1627,8 +1627,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             <TabsContent value="notifications">
               {node && (
                 <Section title={t("nodeDetail.updatesViews.notifications")} icon={BellRing} testId="node-device-notifications">
-                  <DeviceNotificationSettings scope="node" url={`/settings/device-notifications/nodes/${node.id}`}
-                    canEdit={hasPermission("settings:write")} />
+                  <DeviceNotificationSection scope="node" id={String(node.id)} canEdit={hasPermission("settings:write")} />
                 </Section>
               )}
             </TabsContent>

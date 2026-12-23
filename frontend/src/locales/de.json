@@ -4018,7 +4018,6 @@
     "added": "Hinzugefügt",
     "removeMember": "{name} aus der Gruppe entfernen",
     "allGroups": "Alle Gruppen",
-    "restartSettings": "Gerätebenachrichtigungen dieser Gruppe",
     "maintenanceHint": "Ihre eigenen Fenster, die der übergeordneten Gruppen und die für alle Nodes. Ein Node kann auch eigene Fenster haben."
   },
   "addDevices": {
@@ -4542,10 +4541,12 @@
       "linux_exclusions": "Linux-Ausschlussregeln: {count}",
       "patch_rings": "Patch-Ringe: {count}",
       "onboarding": "Standardgruppe für neue Nodes",
+      "enrollment_tokens": "Enrollment-Tokens: {count}",
       "maintenance_windows": "Wartungsfenster: {count}",
       "remediation_windows": "Verknüpfungen mit Behebungsfenstern: {count}",
       "monitoring_assignments": "Monitoring-Zuweisungen: {count}",
       "update_settings": "Einstellung für Treiberupdates",
+      "notification_settings": "Einstellungen für Gerätebenachrichtigungen",
       "config_baselines": "Konfigurations-Baseline-Zuweisungen: {count}",
       "software_baselines": "Software-Baseline-Zuweisungen: {count}",
       "sql_server": "SQL-Server-Zuweisungen: {count}",
@@ -4559,10 +4560,12 @@
       "linux_exclusions": "bleiben und schließen dann auf allen Nodes aus (ausfallsicher)",
       "patch_rings": "bleiben ohne Nodes: ihre Freigaben enden, ihre Ausschlüsse gelten für alle Nodes",
       "onboarding": "geleert; neue Nodes kommen in keine Gruppe",
+      "enrollment_tokens": "bleiben gültig; damit registrierte Nodes kommen in keine Gruppe",
       "maintenance_windows": "deaktiviert; sie gelten für keinen Node mehr und zeigen \"Gelöschte Gruppe\"",
       "remediation_windows": "entfernt; die Behebung auf diesen Nodes wartet auf ein anderes Fenster",
       "monitoring_assignments": "gelöscht",
       "update_settings": "gelöscht; die Nodes folgen ihren anderen Gruppen oder der Flottenvorgabe",
+      "notification_settings": "gelöscht; die Nodes folgen ihren anderen Gruppen oder der Flottenvorgabe",
       "config_baselines": "gelöscht",
       "software_baselines": "gelöscht",
       "sql_server": "gelöscht",
@@ -7519,8 +7522,7 @@
       "group": "Gruppe",
       "fields": "Eigene Einstellungen",
       "changed": "Geändert",
-      "pick": "Gruppe",
-      "editing": "Gruppe {name}"
+      "where": "Eigene Einstellungen bekommt eine Gruppe auf ihrer Seite, Abschnitt Gerätebenachrichtigungen (Schalter „Eigene Einstellungen für diese Gruppe“)."
     },
     "graceNone": "keine",
     "deadlineMode": {
@@ -7544,6 +7546,56 @@
       "noWindowNode": "Für dieses Gerät gilt kein Wartungsfenster: es startet zur Frist neu.",
       "linuxNote": "Linux-Geräte haben keine Nutzungszeit - zur Frist",
       "linuxLine": "Linux-Geräte: zur Frist"
+    },
+    "section": {
+      "source": {
+        "builtIn": "Eingebaute Vorgabe",
+        "inheritedBuiltIn": "Geerbt: eingebaute Vorgabe",
+        "fleet": "Flottenvorgabe",
+        "inheritedFrom": "Geerbt von der",
+        "fleetDefault": "Flottenvorgabe",
+        "inheritedFromGroup": "Geerbt von Gruppe",
+        "own": {
+          "group": "Eigene Einstellungen dieser Gruppe",
+          "node": "Eigene Einstellungen dieses Nodes",
+          "fleet": "Flottenvorgabe"
+        }
+      },
+      "off": "aus",
+      "on": "an: {kinds}",
+      "onNone": "an, aber es wird kein Hinweis angezeigt",
+      "kinds": {
+        "restart": "Neustart-Hinweise",
+        "update_installed": "„Updates installiert“",
+        "screen_share": "Bildschirmfreigabe"
+      },
+      "deadline": "Neustart-Frist {hours} h",
+      "ownSwitch": {
+        "group": "Eigene Einstellungen für diese Gruppe",
+        "node": "Eigene Einstellungen für diesen Node"
+      },
+      "ownHint": {
+        "group": "Die Werte setzen, die diese Gruppe ändern soll, und speichern. Bis dahin erbt sie alles.",
+        "node": "Die Werte setzen, die dieser Node ändern soll, und speichern. Bis dahin erbt er alles."
+      },
+      "show": "Einstellungen anzeigen",
+      "hide": "Einstellungen ausblenden",
+      "confirm": {
+        "title": {
+          "group": "Eigene Einstellungen der Gruppe entfernen?",
+          "node": "Eigene Einstellungen des Nodes entfernen?"
+        },
+        "text": {
+          "group": "Die eigenen Einstellungen der Gruppe werden entfernt; sie erbt wieder.",
+          "node": "Die eigenen Einstellungen des Nodes werden entfernt; er erbt wieder."
+        },
+        "remove": "Entfernen"
+      },
+      "removed": {
+        "group": "Die Gruppe erbt ihre Gerätebenachrichtigungen wieder.",
+        "node": "Der Node erbt seine Gerätebenachrichtigungen wieder."
+      },
+      "removeFailed": "Die eigenen Einstellungen konnten nicht entfernt werden."
     }
   },
   "clusters": {

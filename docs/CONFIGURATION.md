@@ -281,7 +281,8 @@ curl -X PUT -H "X-API-Key: your-key" -H "Content-Type: application/json" \
 
 ### Device notifications (restart toast and notice)
 
-*Settings -> Device notifications* (`/api/v1/settings/device-notifications`, fleet -> group -> node) decides what the
+*Settings -> Device notifications* (`/api/v1/settings/device-notifications`, fleet -> group -> node; a group's own settings on
+the group page, a node's on the node page) decides what the
 Windows agent (a toast) and the Linux agent 0.6.0 (a desktop notification, `wall` on terminals) show the signed-on user
 before a restart and how long it may wait. The built-in defaults:
 

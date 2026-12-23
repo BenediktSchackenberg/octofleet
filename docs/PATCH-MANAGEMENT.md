@@ -547,7 +547,7 @@ The agent keeps the restart time itself instead of `shutdown /r /t <seconds>` (t
 
 The toast runs in `OctofleetScreenHelper.exe --notify`, started in each signed-on user's session like the screen helper (one per session; a disconnected session gets one when its user reconnects). It waits on its session's pipe `octofleet-notify.session<N>` (same security as the screen helper's pipe; the agent checks that the pipe's server is the helper EXE in that session) and costs no CPU while nothing is shown - no polling: the agent sends the plan on each change (planned, postponed, left to the user, moved, failed), the helper updates its tray icon's text and redraws a card that is open from it - a card never stays at a time that no longer holds (*Restart in 0 s*): it either restarts or shows the new state; it ends with its tray icon when the agent closes the connection (the plan was cancelled or the machine restarts). The agent reports **planned**, **postponed** (who, to when, how many of how many, the deadline), **cancelled**, **failed** (the error and its code) and, after the boot, **restarted** (`POST /api/v1/agent/restart/{node_id}`). The node page shows a postponed restart in one line next to the reboot badge - *Restart postponed by CONTOSO\anna to 01:30 (2 of 3 postpones used, deadline 09.12. 06:00)*, the first planned time and when it was postponed as hover text - and *Reboot at <time>* moves to the new time there and in Fleet updates. A restart an update installation planned shows there too (*Reboot at <time>*, with *Cancel reboot*). The agent's log names the console user who cancelled (*Planned restart withdrawn by admin (job ..., it was due 2026-12-13 14:23:42 +01:00)*; the server adds `requested_by` to the cancel job, an older server's cancel is logged without it). Times in the agent's log lines are local with their offset, like the line's own time stamp; the reports to the server stay UTC. **Cancel reboot hides the planned restart only once the agent confirmed it** (the cancel job succeeded after the agent's report, and the agent reports *cancelled*); while the cancel waits, runs or failed, the restart stays on the node page.
 
-**Settings: Settings -> Device notifications** (`settings:read` / `settings:write`): a fleet default, groups that override it, and a node's own values (node page, *Updates -> Device notifications*, with the value in effect and where it comes from: this node, a group, the fleet default or the built-in default). Each setting is resolved on its own: the node's value, else its groups' (the nearest group first - a group of the node before its parent group - then by group name), else the fleet default, else the built-in default. The server resolves the policy and sends it with the job (`notifications` in the payload of `reboot` jobs and of `patch_install` jobs that may restart) - one query per job poll, and one statement for any number of nodes.
+**Settings: Settings -> Device notifications** (`settings:read` / `settings:write`): a fleet default, groups that override it (set on the group page, section *Device notifications*), and a node's own values (node page, *Updates -> Device notifications*, with the value in effect and where it comes from: this node, a group, the fleet default or the built-in default). Each setting is resolved on its own: the node's value, else its groups' (the nearest group first - a group of the node before its parent group - then by group name), else the fleet default, else the built-in default. The server resolves the policy and sends it with the job (`notifications` in the payload of `reboot` jobs and of `patch_install` jobs that may restart) - one query per job poll, and one statement for any number of nodes.
 
 | Setting | Default | What it does | Borrowed from |
 |---|---|---|---|
@@ -599,8 +599,18 @@ deadline*.
 | Level | Where | Applies to |
 |---|---|---|
 | Fleet | *Settings -> Device notifications* | every node without a group or node value |
-| Group | *Settings -> Device notifications*, *Groups*: pick the group | the group's nodes, also those in its child groups |
-| Node | the node page, *Updates -> Device notifications* | this node only |
+| Group | the group page, section *Device notifications*: switch *Own settings for this group* (*Settings -> Device notifications* lists the groups that have them, each linking there) | the group's nodes, also those in its child groups |
+| Node | the node page, *Updates -> Device notifications*: switch *Own settings for this node* | this node only |
+
+Each level starts with **one line**: the state in effect (on with the notices shown, or off; the restart deadline) and where it
+comes from (*Own settings of this group*, *Inherited from group <name>* - a parent group, linked -, *Inherited from the fleet
+default*, *Inherited: built-in default*). The table opens when the level has its own settings, when the switch is turned on
+(the inherited values are shown as the values in effect; only what is set and saved becomes the level's own), or with *Show
+settings* (read-only while the level has none). Turning the switch off asks first, then removes the level's own settings
+(`DELETE /api/v1/settings/device-notifications/groups/{id}`; a node: PUT `{}`), audited - the level inherits again. The
+fleet's table is open while notifications are on in effect and behind *Show settings* when they are off. Users without
+`settings:write` see the line and the table read-only, without the switch. **Deleting a group** deletes its own settings
+with it (the delete confirmation names them).
 
 The node's own value wins, then its groups', then the fleet default, then the built-in default. **A node in several
 groups:** the nearest group wins (a group the node is in directly before its parent group); among groups on the same
@@ -642,9 +652,9 @@ dialog; *Cancel* changes nothing.
 Where the windows that apply are shown, each with a link to it:
 - the node page, *Updates -> Device notifications*, row *When the deadline restart happens* (*Maintenance windows that
   apply*: "this node", "group <name>", "all nodes");
-- the group page, section *Maintenance windows* (its own, its parent groups', all nodes), with a link to the group's
-  device notifications;
-- *Settings -> Device notifications*: the fleet table (the windows for all nodes) and a group's table.
+- the group page, section *Maintenance windows* (its own, its parent groups', all nodes), and the group's table in the
+  section *Device notifications* below it;
+- *Settings -> Device notifications*: the fleet table (the windows for all nodes).
 
 When *In a maintenance window* is in effect and none applies, that row warns - "No maintenance window applies to this
 node: it restarts at the deadline." (for a group: "its nodes restart at the deadline unless a node has its own
