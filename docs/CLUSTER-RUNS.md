@@ -774,6 +774,12 @@ while it takes a result up undoes that transaction: the run is where it was, the
 sent again then moves the run once - one that is not sent again leaves the run to fail at the time limit (fail safe).
 A result sent again after the run moved on finds no run waiting for that job and changes nothing.
 
+**A stop after the end.** The answer of `POST /api/v1/cluster-runs/{id}/stop` is `outcome` (the text audited with
+`cluster_run.stop`), `state` (the run's state after the call: `stopping`, `stopped`, or the end it already had) and
+`alreadyEnded`. A run that had already ended (`finished`, `stopped`, `failed`) is not changed: 200 with
+`alreadyEnded: true` - the run page says "The run had already ended (finished) - nothing to stop" instead of "Stop
+asked" (a stop clicked just after the last node's answer, before the page read the end).
+
 **A confirmed run** (per node and step: the check, the click, the step; the phase in brackets). A **kill switch** does
 in every row what a stop does (with its reason); one that is on when the run gets to its next step or to a click stops
 it there too.

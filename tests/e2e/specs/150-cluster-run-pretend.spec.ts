@@ -298,6 +298,56 @@ test('cluster run: nothing to do is said once in each plan (C9-2)', async ({ pag
   await expect(plan.getByTestId('cluster-run-start')).toBeDisabled();
 });
 
+// A stop clicked after the run had ended (the page had not read the end yet - its last read is kept here): the page says
+// the run had already ended instead of "Stop asked"; the run stays as it ended
+test('cluster run: a stop after the run had ended says so', async ({ page, request }) => {
+  const tag = `ended-${Date.now()}`;
+  const name = `E2E-ENDED-${tag}`;
+  const clusterId = crypto.randomUUID();
+  const [n1, n2] = ['a', 'b'].map((x) => `e2e-fs${x}-${tag}`);
+  const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
+  const parts = {
+    nodes: { ok: true, ms: 8, items: [{ name: n1, state: 0, stateName: 'Up' }, { name: n2, state: 0, stateName: 'Up' }] },
+    roles: { ok: true, ms: 12, items: [
+      { name: 'FS-DATA', type: 100, typeName: 'File server', isCore: false, state: 0, stateName: 'Online', ownerNode: n1,
+        preferredOwners: [n1, n2], resources: [] }] },
+  };
+  for (const hostname of [n1, n2]) {
+    const cluster = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 9, local: local(),
+                      inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
+    expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
+      hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster } } })).ok()).toBeTruthy();
+  }
+  const started = await request.post(`${API_URL}/api/v1/clusters/${clusterId}/runs`, { headers, data: { mode: 'pretend' } });
+  expect(started.ok()).toBeTruthy();
+  const runId = (await started.json()).id as string;
+
+  // the page's reads of the run keep its first answer (running): it has not seen the end yet when the stop is clicked
+  let seen: string | undefined;
+  await page.route(new RegExp(`/cluster-runs/${runId}$`), async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    seen ??= await (await route.fetch()).text();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: seen });
+  });
+  await page.addInitScript(() => localStorage.setItem('locale', 'en'));
+  await page.goto(`/clusters/${clusterId}/runs/${runId}`, { waitUntil: 'domcontentloaded' });
+  const stopButton = page.getByTestId('cluster-run-stop');
+  await expect(stopButton).toBeVisible();
+
+  // both agents answer: the run finishes
+  await answer(request, n2, false);
+  await answer(request, n1, false);
+  await expect.poll(async () => (await (await request.get(`${API_URL}/api/v1/cluster-runs/${runId}`, { headers })).json()).state)
+    .toBe('finished');
+
+  await stopButton.click();
+  await page.getByTestId('cluster-run-stop-confirm-confirm').click();
+  await expect(page.getByText('The run had already ended (finished) - nothing to stop')).toBeVisible();
+  await expect(page.getByText('Stop asked', { exact: true })).toHaveCount(0);
+  const after = await (await request.get(`${API_URL}/api/v1/cluster-runs/${runId}`, { headers })).json();
+  expect([after.state, after.outcome, after.stopRequestedBy ?? null]).toEqual(['finished', 'would_complete', null]);
+});
+
 // A Hyper-V cluster: node b runs a VM that is no cluster role. The plan says it goes down with the restart (its stop
 // action), it is not counted on the others; ticked, the OK goes with the start and the run page shows it. An admin sets a
 // fixed node order, which wins over the rule.
