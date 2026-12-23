@@ -65,5 +65,5 @@ The script creates `.env` from `.env.example` with mode 600 and writes random va
 | Failover clusters | [Failover clusters](../patch-management/failover-clusters.md) |
 | Discovery | [Discovery](../discovery/README.md) |
 | PXE and storage | [Provisioning configuration](../PROVISIONING-CONFIGURATION.md) |
-| Vulnerability sources and schedule | [Vulnerability scanning](../VULNERABILITY-SCANNING.md), [Microsoft's security updates](../MICROSOFT-SECURITY-UPDATES.md) |
+| Vulnerability sources and schedule | [Vulnerability scanning](../vulnerabilities/README.md), [Microsoft's security updates](../vulnerabilities/microsoft.md) |
 | Settings through the API | [Settings API](../api/settings.md) |

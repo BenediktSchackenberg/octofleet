@@ -97,10 +97,10 @@ The other variables are on the page of their topic. All of them need the **+** s
 
 | Topic | Variables |
 |---|---|
-| [Scan of new nodes](../VULNERABILITY-SCANNING.md#the-automatic-scan-of-a-new-node) | `VULNERABILITY_AUTOSCAN`, `VULNERABILITY_AUTOSCAN_DELAY`, `VULNERABILITY_AUTOSCAN_FLEET_NODES` |
-| [Local data](../VULNERABILITY-SCANNING.md#the-local-vulnerability-store) | `VULN_STORE`, `OSV_STORE`, `NVD_SYNC`, `OSV_SYNC`, `CVE_ORG_SYNC`, `KEV_SYNC`, `NVD_API_URL`, `NVD_FEED_URL`, `CVE_ORG_URL`, `CVE_ORG_RELEASES`, `OSV_BUCKET_URL`, `OSV_API_URL`, `KEV_URL`, `VULNERABILITY_RETRY_PAUSES` |
-| [Schedule](../VULNERABILITY-SCANNING.md#the-scheduled-fleet-scan) | `VULNERABILITY_SCHEDULE`, `VULNERABILITY_SCHEDULE_DEFAULT`, `VULNERABILITY_WORKER_DELAY` |
-| [Self-check](../VULNERABILITY-SCANNING.md#canaries) | `VULNERABILITY_CANARY` |
+| [Scan of new nodes](../vulnerabilities/data-sources.md#variables) | `VULNERABILITY_AUTOSCAN`, `VULNERABILITY_AUTOSCAN_DELAY`, `VULNERABILITY_AUTOSCAN_FLEET_NODES` |
+| [Local data](../vulnerabilities/data-sources.md#local-copies) | `VULN_STORE`, `OSV_STORE`, `NVD_SYNC`, `OSV_SYNC`, `CVE_ORG_SYNC`, `KEV_SYNC`, `NVD_API_URL`, `NVD_FEED_URL`, `CVE_ORG_URL`, `CVE_ORG_RELEASES`, `OSV_BUCKET_URL`, `OSV_API_URL`, `KEV_URL`, `VULNERABILITY_RETRY_PAUSES` |
+| [Schedule](../vulnerabilities/README.md#change-the-schedule) | `VULNERABILITY_SCHEDULE`, `VULNERABILITY_SCHEDULE_DEFAULT`, `VULNERABILITY_WORKER_DELAY` |
+| [Self-check](../vulnerabilities/data-sources.md#variables) | `VULNERABILITY_CANARY` |
 
 `KB_TITLE_LOOKUP` sends only KB numbers, nothing about nodes, users or your company.
 
@@ -127,7 +127,7 @@ Scheduled reports are sent through this mail server.
 
 ## Outgoing connections
 
-The server works without internet access if you turn the sources off or [import their data](../VULNERABILITY-SCANNING.md#the-local-vulnerability-store). Otherwise the backend needs HTTPS to:
+The server works without internet access if you turn the sources off or [import their data](../vulnerabilities/data-sources.md#servers-without-internet-access). Otherwise the backend needs HTTPS to:
 
 | Host | For |
 |---|---|

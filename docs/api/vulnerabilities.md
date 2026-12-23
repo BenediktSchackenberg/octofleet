@@ -1,6 +1,6 @@
 # API: vulnerabilities
 
-What is checked and how: [Vulnerability scanning](../VULNERABILITY-SCANNING.md). 
+What is checked and how: [Vulnerability scanning](../vulnerabilities/README.md). 
 
 Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
@@ -180,7 +180,7 @@ For developers:
 
 ## Auto-Fix
 
-How it works in the UI: [Remediation](../REMEDIATION.md).
+How it works in the UI: [Auto-Fix](../vulnerabilities/auto-fix.md).
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|

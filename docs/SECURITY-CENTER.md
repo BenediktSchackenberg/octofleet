@@ -390,7 +390,7 @@ Both endpoints support filtering by user, action type, and date range.
 
 ## Patch Management
 
-Octofleet now includes full Windows patch management. See [Patch management](patch-management/README.md) for the complete guide, and [REMEDIATION.md](REMEDIATION.md) for fixing vulnerable applications (Auto-Fix).
+Octofleet now includes full Windows patch management. See [Patch management](patch-management/README.md) for the complete guide, and [vulnerabilities/auto-fix.md](vulnerabilities/auto-fix.md) for fixing vulnerable applications (Auto-Fix).
 
 ### Quick Overview
 

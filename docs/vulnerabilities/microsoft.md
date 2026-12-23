@@ -1,6 +1,6 @@
-# Vulnerabilities of Microsoft products
+# Microsoft products
 
-For Windows, Microsoft's server products and .NET, Octofleet uses Microsoft's [Security Update Guide](https://api.msrc.microsoft.com/cvrf/v3.0/) (MSRC). It names the update (KB) and the build that fix each vulnerability, usually on Patch Tuesday. Other programs are checked as described in [Vulnerability scanning](VULNERABILITY-SCANNING.md).
+For Windows, Microsoft's server products and .NET, Octofleet uses Microsoft's [Security Update Guide](https://api.msrc.microsoft.com/cvrf/v3.0/) (MSRC). It names the update (KB) and the build that fix each vulnerability, usually on Patch Tuesday. For other programs, see [Other Windows programs](programs.md).
 
 ## Set how often the data is read
 
@@ -26,8 +26,8 @@ The **Vulnerabilities** tab of the node shows the state in one line, for example
 
 1. Set `MSRC_SYNC=off`. This also turns off reading Microsoft's table of Exchange mitigations.
 2. Download the monthly document from `https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/<id>`, for example `2026-Dec`, on another computer.
-3. Import it with [`POST /vulnerabilities/msrc/documents`](api/vulnerabilities.md#microsofts-data).
-4. Import the mitigations with [`POST /vulnerabilities/mitigations/microsoft/import`](api/vulnerabilities.md#mitigations).
+3. Import it with [`POST /vulnerabilities/msrc/documents`](../api/vulnerabilities.md#microsofts-data).
+4. Import the mitigations with [`POST /vulnerabilities/mitigations/microsoft/import`](../api/vulnerabilities.md#mitigations).
 
 ## When Microsoft limits requests
 

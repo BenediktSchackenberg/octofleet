@@ -84,7 +84,7 @@ Open the job to see its output. An agent runs one job at a time, so a job can wa
 |---|---|
 | <img src="images/icons/server.svg" width="16" alt="">&nbsp;Know&nbsp;the&nbsp;node&nbsp;page | [Nodes and tasks](NODES.md) |
 | <img src="images/icons/shield-check.svg" width="16" alt="">&nbsp;Install&nbsp;updates | [Patch management](patch-management/README.md) |
-| <img src="images/icons/bug.svg" width="16" alt="">&nbsp;Find&nbsp;vulnerabilities | [Vulnerability scanning](VULNERABILITY-SCANNING.md) |
+| <img src="images/icons/bug.svg" width="16" alt="">&nbsp;Find&nbsp;vulnerabilities | [Vulnerability scanning](vulnerabilities/README.md) |
 | <img src="images/icons/shield.svg" width="16" alt="">&nbsp;Watch&nbsp;security&nbsp;and&nbsp;baselines | [Security Center](SECURITY-CENTER.md) |
 | <img src="images/icons/radar.svg" width="16" alt="">&nbsp;Find&nbsp;devices&nbsp;without&nbsp;an&nbsp;agent | [Discovery](discovery/README.md) |
 | <img src="images/icons/layers.svg" width="16" alt="">&nbsp;Manage&nbsp;software&nbsp;repositories | [Content lifecycle](CONTENT-LIFECYCLE.md) |
