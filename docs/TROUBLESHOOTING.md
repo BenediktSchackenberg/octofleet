@@ -28,6 +28,15 @@ All requests and background tasks share a small pool of database connections. Wh
 2. Restart the backend: `docker compose restart backend`.
 3. Report the issue with the saved log lines (remove host names and user names first).
 
+## Pages Stay "Loading" While Several Tabs Are Open
+
+Over HTTP/1.1 (ports 3000/8080, or a proxy without HTTP/2) a browser opens at most 6 connections to the API, and
+each open live stream holds one. The UI's own event stream is shared by all tabs of a browser, but every tab with
+a live view (a node's live data, the performance tab, patch or remediation progress) holds its own: with 6 of them
+the next request waits until one ends. Close live views you do not watch, or serve the UI through a reverse proxy
+with HTTP/2 ([Configuration](CONFIGURATION.md#reverse-proxy-nginx-example)); the browser's developer tools
+(Network, "Stalled") show the wait.
+
 ## Service Fails to Start on Windows Server (Error 1053)
 
 ### Symptoms

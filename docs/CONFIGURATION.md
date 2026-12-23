@@ -196,7 +196,7 @@ The PXE server remains a separate Compose stack. Export its configuration from t
    CORS_ORIGINS=https://octofleet.yourdomain.com
    ```
 
-3. **Use a reverse proxy with TLS** (nginx, Caddy, Traefik)
+3. **Use a reverse proxy with TLS** (nginx, Caddy, Traefik): see [HTTPS: what changes](#https-what-changes)
 
 4. **Keep the database port local** (already `127.0.0.1:5432` by default)
 
@@ -223,6 +223,7 @@ NVD_API_KEY=your-nvd-api-key
 ```nginx
 server {
     listen 443 ssl;
+    http2 on;                         # nginx 1.25.1+; older: "listen 443 ssl http2;" - see below
     server_name octofleet.example.com;
 
     ssl_certificate     /etc/ssl/certs/octofleet.pem;
@@ -260,7 +261,33 @@ server {
 }
 ```
 
+**HTTP/2.** Over HTTP/1.1 a browser opens at most 6 connections to one host and port, and every live stream
+(server-sent events: agent events, a node's live view, patch and remediation progress) holds one for as long as it
+is open. The UI shares its always-open stream between all tabs of a browser (one visible tab holds it, none while all
+are hidden), but a live view per tab still takes a connection each. Over HTTP/2 all requests share one connection
+and the limit does not apply: turn it on in the proxy (`http2 on;` above; Caddy and Traefik use HTTP/2 for HTTPS by
+default). The direct ports 3000 and 8080 serve HTTP/1.1 only.
+
 Open the UI at `https://octofleet.example.com` (not on port 3000) and leave `BROWSER_API_URL` empty: the UI then calls `https://octofleet.example.com/api/v1/...` and opens its WebSockets with `wss://` on the same address. Set `CORS_ORIGINS=https://octofleet.example.com`, and `TRUSTED_PROXIES` to the proxy's address as the backend sees it (so the audit log shows the client, not the proxy). Agents can keep using `http://<server>:8080` as long as that port stays reachable, or use `https://octofleet.example.com` as their API URL (with a certificate the node trusts).
+
+#### HTTPS: what changes
+
+Recommended: open the UI through a reverse proxy with TLS, as above. A default install answers on plain
+`http://<server>:3000` (UI) and `:8080` (API), and everything works there, but:
+
+| | Plain http (ports 3000 / 8080) | HTTPS behind the proxy |
+|---|---|---|
+| Sign-in, session token, API keys, passwords typed into forms | sent unencrypted over the network | encrypted |
+| Connections per browser | HTTP/1.1: at most 6 to one host and port, every open live view holds one | HTTP/2: one shared connection, no limit |
+| Live events (the toast of agent events) | shared by all tabs through a lease in `localStorage` and a `BroadcastChannel` | the same |
+| Copy buttons | work: they fall back to a hidden text field and the browser's copy command | the browser's clipboard API |
+| Secure-context browser features (Web Locks, reading the clipboard, `crypto.randomUUID`) | not available; the UI does not depend on them | available |
+
+The browser treats only `https://` and `http://localhost` as a secure context. Plain http from another machine is
+not one, whatever the network. The shared live stream therefore uses a `localStorage` lease, not Web Locks, and the
+copy buttons have the fallback - so the UI behaves the same on both, but only HTTPS protects the session and only
+HTTP/2 lifts the connection limit (symptom: pages stay *Loading* with many tabs open, see
+[Troubleshooting](TROUBLESHOOTING.md#pages-stay-loading-while-several-tabs-are-open)).
 
 ---
 
