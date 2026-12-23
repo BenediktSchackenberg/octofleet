@@ -48,6 +48,15 @@ class MicrosoftCodesTests(unittest.TestCase):
                 (12175, "ERROR_WINHTTP_SECURE_FAILURE", "")):
             self.assertEqual(w.microsoft_codes()[code], (symbol, meaning))
 
+    def test_only_the_values_windows_uses(self):
+        """winerror.h has E_* also as 0x80000001-0x80000009, for other platforms: an exit code 0x80000003 of a crashed
+        program (STATUS_BREAKPOINT) must not read "One or more arguments are invalid"."""
+        for code in range(0x80000001, 0x8000000A):
+            self.assertIsNone(w.describe(code), hex(code))
+        for code, symbol in ((0x80070057, "E_INVALIDARG"), (0x80240067, "WU_E_FEATURE_CONTAINMENT_NOT_ENABLED"),
+                             (0x8024202C, "WU_E_UH_COMMIT_FAILED"), (0x87AF1D0A, "SQLITE_E_IOERR_BEGIN_ATOMIC")):
+            self.assertEqual(w.microsoft_codes()[code][0], symbol)
+
     def test_a_win32_error_as_hresult(self):
         self.assertEqual(w.describe("0x800713A5"),
                          {"code": "0x800713A5", "symbol": "ERROR_CLUSTERLOG_CORRUPT", "meaning": "The cluster log is corrupt."})
