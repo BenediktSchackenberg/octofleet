@@ -382,13 +382,13 @@
       "phasedNoteOne": "1 gestaffeltes Update: Ubuntu verteilt es noch, apt hält es hier vorerst zurück - nicht als ausstehend gezählt; die nächste Installation, sobald der Node an der Reihe ist, nimmt es mit.",
       "none": "Keine Updates verfügbar",
       "search": "Nach Updates suchen",
-      "searching": "Suche läuft… (warte auf den Agent)",
+      "searching": "Suche läuft… (warte auf den Agenten)",
       "searchRunning": "Suche läuft…",
       "searchHint": "Aktualisiert die Paketlisten auf dem Node und meldet die verfügbaren Updates",
       "searchDone": "Update-Suche abgeschlossen",
       "searchFailed": "Die Update-Suche ist fehlgeschlagen",
       "install": "Updates installieren",
-      "installing": "Installation läuft… (warte auf den Agent)",
+      "installing": "Installation läuft… (warte auf den Agenten)",
       "installRunning": "Installation läuft…",
       "rowInstalling": "Wird installiert",
       "installConfirmTitle": "Alle Updates installieren?",
@@ -499,16 +499,16 @@
           "error": "Windows Update meldete einen Fehler ({code})"
         },
         "blockedHint": "Der Zugriff auf Windows Update ist per Richtlinie ausgeschaltet: \"Windows Update-Richtlinie ignorieren\" ankreuzen, um diesmal Microsoft Update zu durchsuchen",
-        "needsAgent": "Braucht einen neueren Agent: Der Agent dieses Nodes kann Microsoft Update nicht durchsuchen - er würde nur WSUS durchsuchen."
+        "needsAgent": "Braucht einen neueren Agenten: Der Agent dieses Nodes kann Microsoft Update nicht durchsuchen - er würde nur WSUS durchsuchen."
       },
       "anyway": {
         "label": "Windows-Update-Richtlinie ignorieren (diese Suche oder Installation)",
         "hint": "Die Richtlinie \"Zugriff auf alle Windows Update-Funktionen deaktivieren\" ist auf diesem Node gesetzt. Sie sperrt die Windows-eigenen Update-Funktionen: Windows Update in den Einstellungen und Suchen in Windows Update oder Microsoft Update (ein WSUS-Client erhält seine genehmigten Updates weiter vom WSUS). Suchen und Installationen über die Windows Update API lässt Windows zu: angehakt ignoriert die nächste hier gestartete Suche oder Installation die Richtlinie. Ohne WSUS ist es vorausgewählt, da die Richtlinie dort alles sperrt. Am Node wird nichts geändert: Die Richtlinie bleibt gesetzt, geplante Suchen und Installationen halten sich weiter daran.",
-        "needsAgent": "Braucht einen neueren Agent: Der Agent dieses Nodes kann die Richtlinie für eine Suche nicht ignorieren."
+        "needsAgent": "Braucht einen neueren Agenten: Der Agent dieses Nodes kann die Richtlinie für eine Suche nicht ignorieren."
       },
       "muInstall": {
         "buttonHint": "Installiert die angekreuzten Updates direkt aus Microsoft Update, nur auf diesem Node. Der Node bleibt WSUS-Client.",
-        "needsAgent": "benötigt einen neueren Agent",
+        "needsAgent": "benötigt einen neueren Agenten",
         "select": "{name} auswählen",
         "selectAll": "Alle nicht von WSUS angebotenen Updates auswählen",
         "noId": "Erneut suchen: Dieser Eintrag hat keine Update-ID",
@@ -519,8 +519,8 @@
         "historyNote": "aus Microsoft Update (nicht in WSUS freigegeben)",
         "confirmText": "Der Agent installiert {count} Updates aus Microsoft Update: {updates}. Danach sucht er erneut nach Updates.",
         "confirmTextOne": "Der Agent installiert 1 Update aus Microsoft Update: {updates}. Danach sucht er erneut nach Updates.",
-        "needsAgentBoth": "Beide Listen in einer Installation: braucht einen neueren Agent",
-        "needsAgentBothHint": "Der Agent dieses Knotens installiert jede Liste für sich; in beiden Listen angehakte Updates gehen mit einem neueren Agent in einen Auftrag. Entferne die Haken in einer Liste oder installiere sie nacheinander.",
+        "needsAgentBoth": "Beide Listen in einer Installation: braucht einen neueren Agenten",
+        "needsAgentBothHint": "Der Agent dieses Knotens installiert jede Liste für sich; in beiden Listen angehakte Updates gehen mit einem neueren Agenten in einen Auftrag. Entferne die Haken in einer Liste oder installiere sie nacheinander.",
         "ticked": "{count} angehakt - \"Ausgewählte installieren\" installiert sie",
         "confirmTextBoth": "Der Agent installiert {count} Updates in einer Installation: zuerst von WSUS, dann von Microsoft Update. Danach sucht er erneut nach Updates.",
         "groupWsus": "Von WSUS ({count})",
@@ -676,7 +676,7 @@
       "uninstallAndDeleteText": "Sobald der Agent die Deinstallation bestätigt, werden der Node und alle seine Daten gelöscht.",
       "offlineHint": "Bestätigt der Agent nicht (Rechner offline oder nicht mehr vorhanden), lässt sich der Node nach einer Wartezeit trotzdem löschen.",
       "confirmHostname": "Zur Bestätigung {hostname} eingeben",
-      "statePending": "Deinstallation am {time} von {user} angefordert – wartet auf den Agent.",
+      "statePending": "Deinstallation am {time} von {user} angefordert – wartet auf den Agenten.",
       "statePendingDelete": "Deinstallation und Löschung am {time} von {user} angefordert – der Node wird gelöscht, sobald der Agent bestätigt.",
       "stateFailed": "Der Agent hat bei der Deinstallation einen Fehler gemeldet. Anforderung abbrechen und erneut versuchen, oder den Node nach der Wartezeit trotzdem löschen.",
       "stateUninstalled": "Der Agent wurde am {time} deinstalliert. Der Node meldet sich nicht mehr.",
@@ -767,7 +767,7 @@
   },
   "onboarding": {
     "title": "Neues Gerät hinzufügen",
-    "description": "Installiere den Octofleet-Agent auf einem Windows- oder Linux-Rechner, um ihn zu verwalten.",
+    "description": "Installiere den Octofleet-Agenten auf einem Windows- oder Linux-Rechner, um ihn zu verwalten.",
     "automatic": "Automatische Installation",
     "manual": "Manuelle Einrichtung",
     "copy": "Kopieren",
@@ -782,7 +782,7 @@
     "whatThisDoes": "Was passiert dabei:",
     "windows": {
       "step1": "PowerShell auf dem Zielrechner als Administrator öffnen.",
-      "whatText": "Lädt den Installer von diesem Octofleet-Server. Der Installer nimmt das neueste Agent-Release von diesem Server (GitHub nur, wenn der Server keines hat), prüft die SHA256-Prüfsumme, installiert den Agent als Windows-Dienst und konfiguriert ihn mit Server-URL und API-Schlüssel."
+      "whatText": "Lädt den Installer von diesem Octofleet-Server. Der Installer nimmt das neueste Agent-Release von diesem Server (GitHub nur, wenn der Server keines hat), prüft die SHA256-Prüfsumme, installiert den Agenten als Windows-Dienst und konfiguriert ihn mit Server-URL und API-Schlüssel."
     },
     "msi": {
       "tab": "MSI",
@@ -805,7 +805,7 @@
     "linux": {
       "step1": "Auf dem Zielrechner eine Shell mit sudo-Rechten öffnen.",
       "requirements": "Distribution mit systemd; fehlende Werkzeuge (curl, jq) werden über den Paketmanager installiert.",
-      "whatText": "Lädt den Installer von diesem Octofleet-Server. Der Installer nimmt Agent und systemd-Unit von diesem Server und prüft ihre SHA256-Prüfsummen (GitHub nur, wenn der Server keinen Linux-Agent hat), installiert den Agent als systemd-Dienst octofleet-agent und konfiguriert ihn mit Server-URL und API-Schlüssel. Als Node-ID dient der Hostname des Rechners."
+      "whatText": "Lädt den Installer von diesem Octofleet-Server. Der Installer nimmt Agent und systemd-Unit von diesem Server und prüft ihre SHA256-Prüfsummen (GitHub nur, wenn der Server keinen Linux-Agenten hat), installiert den Agenten als systemd-Dienst octofleet-agent und konfiguriert ihn mit Server-URL und API-Schlüssel. Als Node-ID dient der Hostname des Rechners."
     },
     "manualSteps": {
       "step1": "Konfigurationsdatei herunterladen",
@@ -1236,7 +1236,7 @@
       "softwarePattern": "Software (optional)",
       "softwarePatternHelp": "Nur Software, deren Name zu diesem Muster passt; leer = jede Software mit Fix-Paket.",
       "requireApproval": "Jobs brauchen eine Freigabe, bevor sie laufen",
-      "noApprovalWarning": "Ohne Freigabe gehen Jobs dieser Regel sofort an die Agents.",
+      "noApprovalWarning": "Ohne Freigabe gehen Jobs dieser Regel sofort an die Agenten.",
       "autoRemediate": "Nach jedem Scan automatisch Jobs erstellen",
       "maintenanceWindowOnly": "Nur in Wartungsfenstern"
     },
@@ -1699,7 +1699,7 @@
         "unknown": "Unbekannt"
       },
       "notReported": "Dieser Agent meldet App Control, AppLocker und virtualisierungsbasierte Sicherheit noch nicht.",
-      "notReportedSome": "Von diesem Agent nicht gemeldet: {names}."
+      "notReportedSome": "Von diesem Agenten nicht gemeldet: {names}."
     },
     "cookieWarnings": {
       "notSecure": "Einige kritische Cookies sind nicht als Secure markiert (anfällig für Man-in-the-Middle-Angriffe)",
@@ -1738,8 +1738,8 @@
       "noDisks": "smartctl hat keine Datenträger mit SMART-Daten gefunden."
     },
     "collect": {
-      "hint": "Fordert beim Agent ein neues Inventar an und zeigt es, sobald er es gesendet hat",
-      "waiting": "Warte auf den Agent…",
+      "hint": "Fordert beim Agenten ein neues Inventar an und zeigt es, sobald er es gesendet hat",
+      "waiting": "Warte auf den Agenten…",
       "collected": "Inventar erfasst und aktualisiert",
       "failed": "Der Agent konnte das Inventar nicht erfassen",
       "timeout": "Der Agent hat nicht innerhalb von 3 Minuten geantwortet – ist er online?",
@@ -2902,8 +2902,8 @@
     },
     "policyOverridden": "trotz der Windows Update-Richtlinie gesucht",
     "policyOverriddenHint": "Diese Suche hat die Windows Update-Richtlinie \"Zugriff auf alle Windows Update-Features deaktivieren\" ignoriert (nur diese Suche); die Richtlinie bleibt gesetzt",
-    "blockedKeep": "Die automatische Suche des Agents ({at}) wurde durch eine Richtlinie blockiert - sie zählt nicht als fehlgeschlagen; die Liste stammt von der letzten Suche, die gelaufen ist.",
-    "blockedNone": "Die automatische Suche des Agents ({at}) wird durch eine Richtlinie blockiert, und noch keine Suche ist gelaufen - mit \"Windows Update-Richtlinie ignorieren (nur diese Suche)\" suchen.",
+    "blockedKeep": "Die automatische Suche des Agenten ({at}) wurde durch eine Richtlinie blockiert - sie zählt nicht als fehlgeschlagen; die Liste stammt von der letzten Suche, die gelaufen ist.",
+    "blockedNone": "Die automatische Suche des Agenten ({at}) wird durch eine Richtlinie blockiert, und noch keine Suche ist gelaufen - mit \"Windows Update-Richtlinie ignorieren (nur diese Suche)\" suchen.",
     "blockedShort": "Automatische Suche durch Richtlinie blockiert ({at})"
   },
   "tasksPage": {
@@ -2987,7 +2987,7 @@
     "deploymentBody": "Nicht begonnene Installationen werden abgebrochen und nie mehr ausgegeben; laufende Installationen halten vor ihrem nächsten Update an (Windows Update wird nie unterbrochen; ein älterer Agent beendet seine Installation).",
     "deploymentButton": "Bereitstellung abbrechen",
     "deploymentDone": "Bereitstellung abgebrochen: {cancelled} Läufe abgebrochen, {requested} laufende Installationen - Abbruch angefordert",
-    "deploymentOlder": "{count} der laufenden Installationen laufen auf Agents ohne diese Funktion: Sie beenden ihre Installation.",
+    "deploymentOlder": "{count} der laufenden Installationen laufen auf Agenten ohne diese Funktion: Sie beenden ihre Installation.",
     "button": "Abbrechen",
     "title": "Lauf auf {node} abbrechen?",
     "bodyNotStarted": "Der Lauf hat auf dem Knoten noch nicht begonnen: Er wird abgebrochen und danach nie mehr ausgegeben.",
@@ -3188,7 +3188,7 @@
       },
       "reason": {
         "not_windows": "kein Windows",
-        "agent_too_old": "braucht einen neueren Agent",
+        "agent_too_old": "braucht einen neueren Agenten",
         "not_wsus": "der Node nutzt kein WSUS",
         "policy": "durch die Windows Update-Richtlinie blockiert - \"Windows Update-Richtlinie ignorieren\" ankreuzen"
       }
@@ -3248,7 +3248,7 @@
     "categories": {
       "security_events": {
         "title": "Sicherheitsereignisse",
-        "description": "Ereignisse der Sicherheitssensoren der Agents (Anmeldungen, Prozesse, Dienste, Netzwerk) – Sicherheit → Ereignisse"
+        "description": "Ereignisse der Sicherheitssensoren der Agenten (Anmeldungen, Prozesse, Dienste, Netzwerk) – Sicherheit → Ereignisse"
       },
       "file_events": {
         "title": "Dateiaudit-Ereignisse",
@@ -3306,7 +3306,7 @@
     },
     "fleetDefault": {
       "title": "Flottenstandard: Netzwerkverbindungs-Ereignisse",
-      "connectionsHelp": "Jede geöffnete und geschlossene TCP-Verbindung als Ereignis (network.connect / network.close) – sehr viele Ereignisse (ein ausgelasteter Server: ~400.000 am Tag). Gilt für alle Nodes, deren Profil es nicht festlegt; lauschende Ports werden in jedem Fall gemeldet. Agents übernehmen eine Änderung innerhalb einer Stunde, der Server verwirft diese Ereignisse innerhalb einer Minute.",
+      "connectionsHelp": "Jede geöffnete und geschlossene TCP-Verbindung als Ereignis (network.connect / network.close) – sehr viele Ereignisse (ein ausgelasteter Server: ~400.000 am Tag). Gilt für alle Nodes, deren Profil es nicht festlegt; lauschende Ports werden in jedem Fall gemeldet. Agenten übernehmen eine Änderung innerhalb einer Stunde, der Server verwirft diese Ereignisse innerhalb einer Minute.",
       "connectionsOn": "Werden erfasst",
       "connectionsOff": "Werden nicht erfasst"
     },
@@ -3428,20 +3428,20 @@
   },
   "agentMonitor": {
     "title": "Agent-Monitor",
-    "subtitle": "Was die Agents beim Server anfragen: Status je Agent und ihre letzten Anfragen",
+    "subtitle": "Was die Agenten beim Server anfragen: Status je Agent und ihre letzten Anfragen",
     "updatedAt": "Aktualisiert {time}",
     "paused": "Angehalten",
     "pause": "Anhalten",
     "resume": "Fortsetzen",
     "notReachable": "Server nicht erreichbar",
     "cards": {
-      "active": "Aktive Agents",
-      "total": "Agents",
+      "active": "Aktive Agenten",
+      "total": "Agenten",
       "withErrors": "Mit Fehlern",
       "runningJobs": "Laufende Jobs",
       "remediation": "Behebung"
     },
-    "agents": "Agents ({count})",
+    "agents": "Agenten ({count})",
     "searchPlaceholder": "Hostname suchen (* und ? möglich)",
     "statusFilter": "Status",
     "sortBy": "Sortieren nach",
@@ -3460,7 +3460,7 @@
       "errors": "Fehler"
     },
     "noAgents": "Kein Agent passt zum Filter.",
-    "filterByAgent": "Nur die Anfragen dieses Agents zeigen",
+    "filterByAgent": "Nur die Anfragen dieses Agenten zeigen",
     "noVersion": "Version unbekannt",
     "notRegistered": "nicht registriert",
     "errorCount": "{count} Fehler",
@@ -3470,7 +3470,7 @@
     "next": "Weiter",
     "range": "{from}–{to} von {total}",
     "activity": "Aktivität",
-    "clearAgentFilter": "Alle Agents zeigen",
+    "clearAgentFilter": "Alle Agenten zeigen",
     "actionFilter": "Aktion",
     "allActions": "Alle Aktionen",
     "timeRange": "Zeitraum",
@@ -3513,7 +3513,7 @@
     "minutesAgo": "vor {count} min",
     "hoursAgo": "vor {count} h",
     "daysAgo": "vor {count} Tagen",
-    "outdatedSummary": "{count} von {total} Agents veraltet",
+    "outdatedSummary": "{count} von {total} Agenten veraltet",
     "outdated": "Veraltet",
     "outdatedTitle": "Update verfügbar: {version}",
     "outdatedNoMsi": "Mit dem MSI installiert; dieser Server hat kein neueres MSI ({version} gibt es)"
@@ -3539,17 +3539,17 @@
       "debug": "Debug"
     },
     "componentInfo": {
-      "Api": "Alles Übrige: vom Server abgelehnte Anfragen (ungültige Daten von Agents, mit Node und Grund), unbehandelte Fehler, der Webserver",
-      "Agent": "Agent-Registrierung, Zustand und Long-Poll der Agents",
+      "Api": "Alles Übrige: vom Server abgelehnte Anfragen (ungültige Daten von Agenten, mit Node und Grund), unbehandelte Fehler, der Webserver",
+      "Agent": "Agent-Registrierung, Zustand und Long-Poll der Agenten",
       "Alerts": "Alarme, Benachrichtigungen und Monitoring",
       "Auth": "Anmeldung, Benutzer, Rollen und Passwortrichtlinie",
-      "Inventory": "Inventar und Live-Daten der Agents",
-      "Jobs": "An die Agents ausgegebene Jobs und ihre Ergebnisse, Verteilungen, Pakete",
+      "Inventory": "Inventar und Live-Daten der Agenten",
+      "Jobs": "An die Agenten ausgegebene Jobs und ihre Ergebnisse, Verteilungen, Pakete",
       "Remediation": "Auto-Fix: ausgegebene Remediation-Jobs und ihre Ergebnisse",
       "RemoteTools": "Remote-Terminal, Shell- und Bildschirmsitzungen",
       "Retention": "Aufbewahrung und Komprimierung der Daten",
       "Security": "Sicherheitsereignisse, Härtung und Ereigniszähler",
-      "SelfUpdate": "Agent-Versionen für das Selbst-Update der Agents",
+      "SelfUpdate": "Agent-Versionen für das Selbst-Update der Agenten",
       "Updates": "Patches, Windows- und Linux-Updates, Freigaberegeln, Neustarts",
       "Vulnerabilities": "Schwachstellenabgleich und CVE-Daten (NVD, OSV, Microsoft MSRC)",
       "Cluster": "Failovercluster: ihr Inventar und Clusterläufe (eine Zeile pro Schritt)"
@@ -3562,7 +3562,7 @@
     },
     "slowMs": "Schwelle für langsame Anfragen in Millisekunden",
     "slowMsUnit": "ms",
-    "accessHint": "Jede Zeile enthält Methode, Pfad (ohne Query-String), Status, Dauer und Client-Adresse. Agents fragen alle paar Sekunden an – bei vielen Nodes heißt jede Anfrage sehr viele Zeilen.",
+    "accessHint": "Jede Zeile enthält Methode, Pfad (ohne Query-String), Status, Dauer und Client-Adresse. Agenten fragen alle paar Sekunden an – bei vielen Nodes heißt jede Anfrage sehr viele Zeilen.",
     "rotationHint": "Mit Docker Compose rotiert Docker die Log-Dateien (LOG_MAX_SIZE, LOG_MAX_FILE in .env; Standard 5 Dateien à 20 MB pro Container). Ohne Docker übernimmt das der Dienstmanager – das systemd-Journal rotiert nach seinen eigenen Grenzen (journald.conf).",
     "saved": "Protokollierung gespeichert – gilt ab sofort",
     "saveFailed": "Die Protokollierung konnte nicht gespeichert werden",
@@ -4615,7 +4615,7 @@
     "securityChanges": "Sicherheitsänderungen",
     "securityChangesHelp": "Änderungen aus dem Windows-Sicherheitsprotokoll: 1102 Protokoll gelöscht, 4719 Überwachungsrichtlinie, 4720-4726 Konten und Kennwörter, 4728/4729, 4732/4733, 4756/4757 Gruppenmitglieder, 4740 Sperrung, 4697 Dienst installiert, 4698 geplante Aufgabe erstellt",
     "byAgent": "Octofleet-Agent",
-    "byAgentHelp": "Vom Octofleet-Agent gestartet (seine Inventarisierung, Jobs) oder von einem Prozess, den er gestartet hat",
+    "byAgentHelp": "Vom Octofleet-Agenten gestartet (seine Inventarisierung, Jobs) oder von einem Prozess, den er gestartet hat",
     "filterEventId": "Nur Ereignis-ID {id} anzeigen",
     "filters": "Filter",
     "removeFilter": "Filter {name} entfernen",
@@ -5369,7 +5369,7 @@
     "mapping": "CPE-Zuordnung",
     "unknown": "unbekannt",
     "notChecked": "Nicht geprüft",
-    "linuxHint": "CPE-Überschreibungen gelten für Windows-Anwendungen; Linux-Pakete werden über Distribution und Quellpaket des Agents abgeglichen.",
+    "linuxHint": "CPE-Überschreibungen gelten für Windows-Anwendungen; Linux-Pakete werden über Distribution und Quellpaket des Agenten abgeglichen.",
     "vendorFor": "CPE-Hersteller für {name}",
     "productFor": "CPE-Produkt für {name}",
     "vendor": "CPE-Hersteller",
@@ -5504,7 +5504,7 @@
     "costByCategory": "Kosten nach Kategorie",
     "noCosts": "Noch keine Lizenzkosten erfasst.",
     "unused": "Ungenutzt (Kandidaten zur Rückgewinnung)",
-    "noUsage": "Noch keine Nutzungsdaten - die Agents melden sie.",
+    "noUsage": "Noch keine Nutzungsdaten - die Agenten melden sie.",
     "daysUnused": "{days} Tage ungenutzt",
     "recentChanges": "Letzte Änderungen",
     "noChanges": "Keine Änderungen.",
@@ -5838,7 +5838,7 @@
     "noData": "Keine Daten",
     "chartSoon": "Diese Diagrammart gibt es noch nicht - Tabelle, Zahl, Balken oder Liste verwenden.",
     "title": "Abfragen",
-    "description": "Die Inventardatenbank abfragen oder die Agents direkt fragen.",
+    "description": "Die Inventardatenbank abfragen oder die Agenten direkt fragen.",
     "rowsIn": "{count} Zeilen in {ms} ms",
     "stats": {
       "total": "Ausgeführte Abfragen:",
@@ -5866,7 +5866,7 @@
     "public": "Öffentlich",
     "rowsReturned": "{count} Zeilen",
     "live": {
-      "title": "Die Agents fragen",
+      "title": "Die Agenten fragen",
       "beta": "Beta",
       "text": "Jeder erreichbare Agent antwortet; die Ergebnisse erscheinen, sobald sie eintreffen.",
       "processes": "Laufende Prozesse",
@@ -5875,8 +5875,8 @@
       "env": "Umgebungsvariablen",
       "files": "Zuletzt geänderte Dateien",
       "hotfixes": "Installierte Hotfixes",
-      "run": "Agents fragen",
-      "waiting": "Warte auf die Antworten der Agents…"
+      "run": "Agenten fragen",
+      "waiting": "Warte auf die Antworten der Agenten…"
     },
     "history": {
       "title": "Verlauf",
@@ -7173,7 +7173,7 @@
       },
       "push": {
         "label": "Agent installieren",
-        "description": "Den Agent auf gefundenen Geräten installieren (Client-Push)"
+        "description": "Den Agenten auf gefundenen Geräten installieren (Client-Push)"
       }
     }
   },
@@ -7299,9 +7299,9 @@
       "off": "Die Selbstaktualisierung ist auf diesem Node aus.",
       "offBecause": "Die Selbstaktualisierung ist aus: {reason}",
       "failed": "Das letzte Update auf {version} ist am {date} fehlgeschlagen:",
-      "waiting": "Wartet auf die nächste Update-Prüfung des Agents (alle {hours} Stunden).",
-      "waitingUntil": "Wartet auf die nächste Update-Prüfung des Agents (alle {hours} Stunden) - bis {time}.",
-      "overdue": "Der Agent prüft alle {hours} Stunden und hätte sich bis {time} aktualisieren sollen - siehe das Log des Agents."
+      "waiting": "Wartet auf die nächste Update-Prüfung des Agenten (alle {hours} Stunden).",
+      "waitingUntil": "Wartet auf die nächste Update-Prüfung des Agenten (alle {hours} Stunden) - bis {time}.",
+      "overdue": "Der Agent prüft alle {hours} Stunden und hätte sich bis {time} aktualisieren sollen - siehe das Log des Agenten."
     }
   },
   "agentReleases": {
@@ -7744,7 +7744,7 @@
   },
   "clusterSetting": {
     "title": "Failover-Cluster",
-    "description": "Ob Flotte -> Cluster angezeigt wird und ob die Agents die Details der Cluster lesen.",
+    "description": "Ob Flotte -> Cluster angezeigt wird und ob die Agenten die Details der Cluster lesen.",
     "sectionTitle": "Flotte -> Cluster",
     "modeLabel": "Failover-Cluster anzeigen",
     "modes": {
@@ -7755,7 +7755,7 @@
     "modeHints": {
       "auto": "Flotte -> Cluster erscheint, sobald ein Agent einen Failover-Cluster gemeldet hat.",
       "on": "Flotte -> Cluster wird immer angezeigt, auch bevor ein Cluster bekannt ist.",
-      "off": "Die Cluster-Seiten und der Link sind ausgeblendet, und die Agents lesen kein detailliertes Cluster-Inventar mehr (Rollen, CSVs, S2D-Pool, Datenträger und Speicherjobs). Die kurze Mitgliedschaftsprüfung (Mitglied, Clustername, Knoten, S2D, Status) läuft immer."
+      "off": "Die Cluster-Seiten und der Link sind ausgeblendet, und die Agenten lesen kein detailliertes Cluster-Inventar mehr (Rollen, CSVs, S2D-Pool, Datenträger und Speicherjobs). Die kurze Mitgliedschaftsprüfung (Mitglied, Clustername, Knoten, S2D, Status) läuft immer."
     },
     "known": "Ein Knoten hat einen Failover-Cluster gemeldet.",
     "noneKnown": "Noch kein Knoten hat einen Failover-Cluster gemeldet.",
@@ -7823,7 +7823,7 @@
     "trustHostKey": "SSH-Hostschlüssel freigeben",
     "retryNow": "Jetzt erneut versuchen",
     "settingsTitle": "Discovery-Einstellungen",
-    "settingsDescription": "Rechner ohne Agent finden: Active Directory, Nachbartabellen der Agents und optionale Subnetz-Scans; optional den Agent über SSH installieren.",
+    "settingsDescription": "Rechner ohne Agent finden: Active Directory, Nachbartabellen der Agenten und optionale Subnetz-Scans; optional den Agenten über SSH installieren.",
     "intro": "Passive Nachbarerkennung und die Subnetz-Prüfung brauchen nur einen Schalter. Active Directory braucht ein Lesekonto und LDAPS auf den Domänencontrollern; Client Push braucht ein SSH-Konto auf den Zielen.",
     "adTitle": "Active Directory",
     "adAccounts": "Lesekonten",
@@ -7908,7 +7908,7 @@
     "noSshAccounts": "Noch keine SSH-Konten. Fügen Sie eines mit SSH-Konto hinzufügen hinzu, um Agenten auf Linux-Rechnern zu installieren.",
     "addSshAccount": "SSH-Konto hinzufügen",
     "usernameHelp": "AD-Konten: svc-octofleet@example.com (Benutzer@Domäne), angemeldet innerhalb von LDAPS. NTLM (EXAMPLE\\svc-octofleet) wird nicht unterstützt.",
-    "windowsPushOff": "Client Push installiert Linux-Agents über SSH. Windows-Push ist nicht verfügbar: Er bräuchte NTLM, das Octofleet nicht unterstützt - installieren Sie Windows-Agents mit einem Registrierungstoken.",
+    "windowsPushOff": "Client Push installiert Linux-Agenten über SSH. Windows-Push ist nicht verfügbar: Er bräuchte NTLM, das Octofleet nicht unterstützt - installieren Sie Windows-Agenten mit einem Registrierungstoken.",
     "loadFailed": "Konnte nicht geladen werden: {error}",
     "scopeColumn": "Geltungsbereich",
     "scopeHelp": "Optional; mehrere Einträge durch Kommas getrennt, z. B. {examples}. IPv6 geht auch. Ein Hostname wird über die Adresse geprüft, in die er aufgelöst wird (Discovery-Daten, sonst DNS), und die Anmeldung geht an diese Adresse.",
@@ -7949,7 +7949,7 @@
     "lastScan": "Letzter Scan",
     "enable": "Aktivieren",
     "disable": "Deaktivieren",
-    "noGroups": "Noch keine Gruppen. Legen Sie unter Gruppen eine an, damit deren Agents Nachbarn melden.",
+    "noGroups": "Noch keine Gruppen. Legen Sie unter Gruppen eine an, damit deren Agenten Nachbarn melden.",
     "probeEnabled": "Subnetz-Scans erlauben",
     "subnet": "Subnetz",
     "subnetHelp": "Privates IPv4, /16 oder kleiner.",
@@ -8045,12 +8045,12 @@
       "day7": "So"
     },
     "skipInterfaces": "Übersprungene Schnittstellen",
-    "skipInterfacesNote": "Nachbarn an Container- und virtuellen Bridges sind keine Geräte Ihres Netzes. Agents lassen diese Schnittstellen in ihrem Bericht weg, der Server prüft für ältere Agents noch einmal. Broadcast-, Multicast- und unaufgelöste Einträge werden immer gefiltert; der Status zählt jeden Grund.",
+    "skipInterfacesNote": "Nachbarn an Container- und virtuellen Bridges sind keine Geräte Ihres Netzes. Agenten lassen diese Schnittstellen in ihrem Bericht weg, der Server prüft für ältere Agenten noch einmal. Broadcast-, Multicast- und unaufgelöste Einträge werden immer gefiltert; der Status zählt jeden Grund.",
     "skipInterfacesField": "Muster, eines pro Zeile",
     "skipInterfacesHelp": "* beliebige Zeichen, ? genau eines; Groß- und Kleinschreibung zählt wie bei Schnittstellennamen - z. B. br-* oder vEthernet (WSL*)",
     "saveSkipInterfaces": "Muster speichern",
     "defaultSkipInterfaces": "Standard verwenden",
-    "skipInterfacesSaved": "Gespeichert - Agents verwenden die Muster ab ihrem nächsten Bericht.",
+    "skipInterfacesSaved": "Gespeichert - Agenten verwenden die Muster ab ihrem nächsten Bericht.",
     "misses": {
       "title": "Nicht mehr gefundene Geräte",
       "note": "Ein Gerät, das eine Methode nicht mehr findet, bleibt in der Liste - ein ausgeschalteter Laptop oder ein abgeschaltetes Gerät darf nicht verschwinden. Ein Scan, der seine Adresse ohne Antwort abgefragt hat, zählt eine Verfehlung; eine Nachbarzeile zählt eine je Zeitraum, in dem der Agent, der sie gemeldet hat, weiter ohne sie meldet. AD-Zeilen folgen dem Verzeichnis und werden nie gezählt. Ein wieder gesehenes Gerät beginnt bei 0. Nach den Verfehlungen unten gilt es als \"länger nicht gesehen\": nicht mehr unter Handlungsbedarf und ohne Installationsangebot. Die Aufbewahrung (Einstellungen -> Aufbewahrung) löscht weiterhin Zeilen, die ihre Frist lang nicht gesehen wurden.",
@@ -8127,7 +8127,7 @@
       "testOffer": "Das Ziel hat den Host-Schlüssel {fingerprint} gezeigt. Vergleichen Sie ihn mit dem Ziel und bestätigen Sie ihn; der Test läuft dann weiter.",
       "firstUse": "Dem ersten Host-Schlüssel eines Ziels im Bereich dieses Kontos vertrauen (Trust on first use)",
       "firstUseRisk": "Risiko: wer sich bei der ersten Verbindung als der Host ausgibt, bekommt einen Root-Push. Aus, außer der Netzweg zu neuen Hosts ist vertrauenswürdig; known_hosts, eine Host-CA oder DNSSEC-validiertes SSHFP sind sicherer.",
-      "firstUseConfirm": "Trust on first use: der erste Schlüssel jedes neuen Ziels wird ohne Prüfung bestätigt. Wer sich in dem Moment als der Host ausgibt, bekommt den Agent als root installiert. Einschalten?",
+      "firstUseConfirm": "Trust on first use: der erste Schlüssel jedes neuen Ziels wird ohne Prüfung bestätigt. Wer sich in dem Moment als der Host ausgibt, bekommt den Agenten als root installiert. Einschalten?",
       "waiting": "{n} Installationen warten auf die Bestätigung eines Host-Schlüssels",
       "waitingOne": "{n} Installation wartet auf die Bestätigung eines Host-Schlüssels"
     },
@@ -8188,9 +8188,9 @@
       "replaced": "Schlüssel ersetzt; der alte ist gelöscht."
     },
     "installWays": {
-      "title": "Wie Agents installiert werden",
+      "title": "Wie Agenten installiert werden",
       "have": "Sie haben",
-      "use": "Agents installieren mit",
+      "use": "Agenten installieren mit",
       "fewHave": "Einige Hosts, von Hand",
       "fewUse": "dem Einzeiler aus Gerät hinzufügen:",
       "fewLink": "Flotte - Geräte",
@@ -8319,8 +8319,8 @@
       "revokedJobsOnOne": "{n} Auftrag in den letzten {days} Tagen wegen eines widerrufenen Schlüssels gestoppt: {hosts}"
     },
     "presence": {
-      "title": "Entfernte oder verlorene Agents",
-      "note": "Ein Agent, der auf dem Gerät deinstalliert wird, meldet das dem Server (Windows-MSI, das Linux-Deinstallationsskript): Der Node wird als \"Agent auf dem Gerät entfernt\" markiert, nicht gelöscht, und das Gerät erscheint wieder unter Entdeckt. Ein Node, der länger als seine Grenze nichts gemeldet hat, während die Erkennung sein Gerät noch antworten sieht (AD-Anmeldung, ein Nachbar-Eintrag im Zustand Reachable oder ein Probe über Adresse und Name - mindestens 30 Minuten nach dem letzten Kontakt des Agents), gilt als \"Agent verloren\". Nichts wird gelöscht. Ein Gerät, das weg ist - im Urlaub, ausgeschaltet, nicht im Büro - ist nicht verloren: Die Erkennung sieht es dann auch nicht antworten.",
+      "title": "Entfernte oder verlorene Agenten",
+      "note": "Ein Agent, der auf dem Gerät deinstalliert wird, meldet das dem Server (Windows-MSI, das Linux-Deinstallationsskript): Der Node wird als \"Agent auf dem Gerät entfernt\" markiert, nicht gelöscht, und das Gerät erscheint wieder unter Entdeckt. Ein Node, der länger als seine Grenze nichts gemeldet hat, während die Erkennung sein Gerät noch antworten sieht (AD-Anmeldung, ein Nachbar-Eintrag im Zustand Reachable oder ein Probe über Adresse und Name - mindestens 30 Minuten nach dem letzten Kontakt des Agenten), gilt als \"Agent verloren\". Nichts wird gelöscht. Ein Gerät, das weg ist - im Urlaub, ausgeschaltet, nicht im Büro - ist nicht verloren: Die Erkennung sieht es dann auch nicht antworten.",
       "after": "Agent verloren nach",
       "days": "Tage",
       "daysUnit": "Tagen ohne Kontakt",
@@ -8332,16 +8332,16 @@
       "lost": "Agent verloren: Das Gerät ist im Netz, sein Agent meldet sich nicht mehr",
       "seenBy": "(gesehen von {source} {time})",
       "filter": "Agent verloren ({count})",
-      "lostNote": "Diese Nodes melden sich nicht mehr, ihr Gerät wird aber noch erkannt. Neu installieren installiert den Agent erneut per SSH.",
+      "lostNote": "Diese Nodes melden sich nicht mehr, ihr Gerät wird aber noch erkannt. Neu installieren installiert den Agenten erneut per SSH.",
       "account": "Installationskonto",
       "chooseAccount": "Konto wählen",
-      "noneLost": "Keine verlorenen Agents.",
+      "noneLost": "Keine verlorenen Agenten.",
       "node": "Node",
       "lastContact": "Letzter Kontakt",
       "seen": "Gerät gesehen",
       "reinstall": "Neu installieren",
       "reinstallWith": "Neu installieren mit {account}",
-      "reinstallConfirm": "Den Agent auf {host} mit dem Konto {account} erneut installieren?",
+      "reinstallConfirm": "Den Agenten auf {host} mit dem Konto {account} erneut installieren?",
       "servers": "Server",
       "workstations": "Arbeitsplätze",
       "kindNote": "Arbeitsplätze sind, was Windows als Arbeitsstation meldet (Windows 10/11); Windows Server, Domänencontroller, Linux und Unbekannte zählen als Server. Arbeitsplätze bekommen die längere Grenze für Urlaub; für Linux-Desktops oder absichtlich stille Geräte eine Ausnahme pro Gruppe anlegen.",
@@ -8364,7 +8364,7 @@
     },
     "pushDocsLink": "Dokumentation: Client-Push-Leitfaden",
     "waitingApprovalOne": "{n} Installation wartet auf die Freigabe eines Host-Schlüssels",
-    "hasAgent": "{target} hat bereits einen Agent: {node}",
+    "hasAgent": "{target} hat bereits einen Agenten: {node}",
     "deleteAccount": {
       "title": "Das Konto {name} löschen?",
       "ad": "AD-Quellen, die es verwenden, scannen nicht mehr.",
@@ -8391,7 +8391,7 @@
     "os": "Betriebssystem",
     "ou": "OU",
     "resetFilters": "Filter zurücksetzen",
-    "noInstallAccount": "Noch kein Installationskonto: Lege unter Einstellungen -> Discovery -> Client Push ein SSH-Konto an, um Agents aus dieser Liste zu installieren.",
+    "noInstallAccount": "Noch kein Installationskonto: Lege unter Einstellungen -> Discovery -> Client Push ein SSH-Konto an, um Agenten aus dieser Liste zu installieren.",
     "noMatches": "Kein Gerät passt zu den Filtern.",
     "empty": "Noch kein Gerät ohne Agent gefunden. Schalte unter Einstellungen -> Discovery eine Methode ein.",
     "device": "Gerät",
@@ -8414,7 +8414,7 @@
       "running": "Wird installiert",
       "retry": "Wiederholung geplant",
       "awaiting_host_key": "Host-Schlüssel muss bestätigt werden",
-      "waiting_for_agent": "Warte auf den Agent",
+      "waiting_for_agent": "Warte auf den Agenten",
       "succeeded": "Installiert",
       "failed": "Fehlgeschlagen",
       "accessRemoved": "Zugang entfernt: Die Schlüsselzeile ist auf dem Ziel gelöscht",
@@ -8877,7 +8877,7 @@
       "guides": "Anleitungen zur Verteilung",
       "orMsi": "- oder nehmen Sie den MSI-Befehl aus",
       "addDevice": "Nodes -> Gerät hinzufügen -> Windows -> MSI",
-      "requested": "Installation angefordert von {by} am {date} - wartet auf den Agent.",
+      "requested": "Installation angefordert von {by} am {date} - wartet auf den Agenten.",
       "notInstalledYet": "Noch nicht installiert (angefordert von {by} am {date}).",
       "cancelRequest": "Anforderung zurücknehmen",
       "keptUnmanaged": "Als nicht verwaltetes Gerät behalten von {by} am {date}.",
@@ -9005,8 +9005,8 @@
       "chooseAccount": "Konto wählen",
       "accountOption": "{name} - Benutzer {user} - Bereich {scope}",
       "noScope": "keiner",
-      "sentenceOne": "Installiert den Agent auf {host} als {account}.",
-      "sentenceMany": "Installiert den Agent auf {n} Geräten als {account}.",
+      "sentenceOne": "Installiert den Agenten auf {host} als {account}.",
+      "sentenceMany": "Installiert den Agenten auf {n} Geräten als {account}.",
       "checking": "Bereich und Hostschlüssel werden geprüft...",
       "keyKnown": "Der SSH-Hostschlüssel ist bekannt: die Installation startet ohne Rückfrage.",
       "keyFirstUse": "Der SSH-Hostschlüssel ist noch nicht bekannt: dieses Konto vertraut ihm bei der ersten Verbindung.",
@@ -9022,17 +9022,17 @@
       "problem": {
         "outside_scope": "Außerhalb des Kontobereichs ({scope}).",
         "unresolved": "Der Name löst gerade nicht auf: jeder Versuch löst ihn erneut auf.",
-        "has_agent": "Hat schon einen Agent: {node}.",
+        "has_agent": "Hat schon einen Agenten: {node}.",
         "active_job": "Eine Installation läuft bereits oder wartet.",
         "windows": "Windows: kein Client-Push - den Anmeldebefehl verwenden.",
         "no_address": "Keine Adresse zum Verbinden.",
         "wrong_kind": "Kein SSH-Installationskonto.",
         "not_found": "Nicht mehr in der Liste.",
         "disabled": "Das Computerkonto ist im AD deaktiviert: kein Agent zu installieren.",
-        "cluster": "Ein Failover-Cluster-Name: den Agent auf den Knoten des Clusters installieren.",
+        "cluster": "Ein Failover-Cluster-Name: den Agenten auf den Knoten des Clusters installieren.",
         "not_seen": "Zuletzt nicht gesehen: zuerst prüfen, ob es noch existiert."
       },
-      "sentenceManyOne": "Installiert den Agent auf 1 Gerät als {account}.",
+      "sentenceManyOne": "Installiert den Agenten auf 1 Gerät als {account}.",
       "summaryApprovalOne": "1 wartet auf eine Hostschlüssel-Freigabe."
     }
   },
@@ -9112,20 +9112,20 @@
     "active": "Aktiv",
     "revoked": "Widerrufen",
     "revoke": "Widerrufen",
-    "createNote": "Ein Token lässt Agents sich ohne den Flotten-API-Schlüssel registrieren. Begrenzen Sie es nach Nutzungen und Ablauf; es wird nur einmal angezeigt.",
+    "createNote": "Ein Token lässt Agenten sich ohne den Flotten-API-Schlüssel registrieren. Begrenzen Sie es nach Nutzungen und Ablauf; es wird nur einmal angezeigt.",
     "ex": {
       "name": "Rollout Arbeitsplätze"
     },
     "expiresHelp": "Leer: kein Ablauf.",
     "maxUsesHelp": "Leer: unbegrenzt.",
-    "groupHelp": "Registrierte Agents kommen in diese statische Gruppe.",
-    "existingNote": "Ein widerrufenes Token verhindert neue Registrierungen; bereits registrierte Agents arbeiten weiter.",
+    "groupHelp": "Registrierte Agenten kommen in diese statische Gruppe.",
+    "existingNote": "Ein widerrufenes Token verhindert neue Registrierungen; bereits registrierte Agenten arbeiten weiter.",
     "noTokens": "Noch keine Token.",
     "uses": "Nutzungen",
     "usesOf": "{used} von {max}",
     "usesUnlimited": "{used} (unbegrenzt)",
     "state": "Status",
-    "confirmRevoke": "Token {name} widerrufen? Damit können sich keine Agents mehr registrieren.",
+    "confirmRevoke": "Token {name} widerrufen? Damit können sich keine Agenten mehr registrieren.",
     "tokenLabel": "Token",
     "windowsCommand": "Windows (PowerShell)",
     "linuxCommand": "Linux"
@@ -9186,7 +9186,7 @@
       "driver_needs_ok": "{node}: Ein Treiber-, Firmware- oder Update unbekannter Art wird nur mit Ihrem OK für diesen Knoten installiert (Braucht Ihr OK)",
       "mode": "Unbekannte Art von Lauf.",
       "mode_not_available": "Automatische Läufe gibt es in dieser Version noch nicht.",
-      "setting_off": "Einstellungen -> Failovercluster ist Aus: Die Agents lesen den Cluster nicht.",
+      "setting_off": "Einstellungen -> Failovercluster ist Aus: Die Agenten lesen den Cluster nicht.",
       "nodes_unknown": "Die Knoten des Clusters wurden nicht gelesen.",
       "roles_unknown": "Die Rollen des Clusters wurden nicht gelesen - ob Windows Cluster-Aware Updating eingerichtet ist, ist unbekannt.",
       "cau_configured": "Auf diesem Cluster ist Windows Cluster-Aware Updating eingerichtet ({roles}): Zwei Update-Mechanismen dürfen nie auf einem Cluster laufen.",
@@ -9196,7 +9196,7 @@
         "one": "{count} Datenträger von {node} ist in Speicherwartung: gemeldet, nicht angefasst.",
         "other": "{count} Datenträger von {node} sind in Speicherwartung: gemeldet, nicht angefasst."
       },
-      "node_without_agent": "Knoten {node} hat keinen Octofleet-Agent, der diesen Cluster meldet.",
+      "node_without_agent": "Knoten {node} hat keinen Octofleet-Agenten, der diesen Cluster meldet.",
       "agent_too_old": "Der Agent auf {node} ist für diese Version der Clusterläufe zu alt; zuerst aktualisieren.",
       "too_few_nodes": "Ein Clusterlauf braucht mindestens zwei Knoten.",
       "run_active": "Ein anderer Lauf dieses Clusters ist aktiv.",
@@ -9241,7 +9241,7 @@
       "one": "{count} Knoten",
       "other": "{count} Knoten"
     },
-    "pretendLine": "Probelauf: Die Agents lesen nur. Am Cluster wurde nichts geändert.",
+    "pretendLine": "Probelauf: Die Agenten lesen nur. Am Cluster wurde nichts geändert.",
     "resultTitle": "Ergebnis",
     "atNode": "Bei Knoten {node} ({position} von {count}).",
     "stopRequested": "Anhalten angefordert von {by}, {time}",
@@ -10197,7 +10197,7 @@
     "steps.event.storage_wait": "{node}, {step}: Windows arbeitet noch am Speicher ({what}); erneute Prüfung in {seconds} s (höchstens bis {until})",
     "steps.event.not_back_yet": "{node} ist nach dem Neustart noch nicht zurück ({why}); die Prüfungen vor {step} gehen in {seconds} s erneut raus (höchstens bis {until})",
     "steps.not_back.old_boot": "es antwortete aus dem Start um {booted}, vor dem Neustart",
-    "steps.event.cancel_sent": "Anhalten an {node} gesendet: sein {step} endet bei der nächsten Abfrage des Agents",
+    "steps.event.cancel_sent": "Anhalten an {node} gesendet: sein {step} endet bei der nächsten Abfrage des Agenten",
     "steps.event.confirm_unused": "Bestätigung durch {by} nicht verwendet: {why}",
     "steps.event.confirmed": "{step} auf {node} bestätigt von {by}",
     "steps.event.install": "Installation auf {node}: {reason}",
@@ -10408,7 +10408,7 @@
     "steps.script.failed": "das Skript ist fehlgeschlagen (Exit-Code {code}): {error}",
     "steps.script.none": "kein Skript",
     "steps.script.ok": "das Skript endete mit Exit-Code 0",
-    "steps.script.reason": "das eigene Skript des Clusters (Einstellungen der Clusterläufe), vom Agent als PowerShell-Auftrag ausgeführt",
+    "steps.script.reason": "das eigene Skript des Clusters (Einstellungen der Clusterläufe), vom Agenten als PowerShell-Auftrag ausgeführt",
     "steps.script.stop_post": "das Nachher-Skript ist auf {node} fehlgeschlagen ({why}); der Knoten ist zurück im Cluster; der Lauf hält hier an",
     "steps.script.stop_pre": "das Vorher-Skript ist auf {node} fehlgeschlagen ({why}); am Knoten wurde nichts geändert",
     "steps.stop.window_closed": "kein Wartungsfenster von {node} ist mehr offen: nichts wird installiert; der Knoten bleibt, wie er ist",
