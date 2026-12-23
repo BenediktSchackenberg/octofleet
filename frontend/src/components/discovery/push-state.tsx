@@ -11,6 +11,7 @@ import { HostKeyDialog } from "./host-key-approval";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PushJobDetailDialog } from "./push-job-detail";
 import { HOST_KEYS_HREF } from "./host-keys-block";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type PushJob = { id: string; status: string; step: string; attempt: number; error: string | null;
   /** after a host key refusal: whether a host key decision changed since (only then a retry can work) */
@@ -136,10 +137,10 @@ export function PushState({ job, canPush, onChanged, target, openApproval = fals
       {job.account_gone && (job.status === "failed" || job.status === "retry") && <div data-testid="push-account-gone">
         <StateText tone="warn">{d("push.accountGone")}</StateText></div>}
       {canPush && !stateOnly && retryable(job) &&
-        <Button size="sm" variant="outline" onClick={() => void retry()}>{t("discovery.retryNow")}</Button>}
+        <BusyButton size="sm" variant="outline" onAction={() => retry()}>{t("discovery.retryNow")}</BusyButton>}
       {canPush && !stateOnly && OPEN_PUSH_STATES.includes(job.status) &&
-        <Button size="sm" variant="outline" onClick={() => void cancel(job.id, target)} data-testid="push-cancel">
-          {d("push.cancel.action")}</Button>}
+        <BusyButton size="sm" variant="outline" onAction={() => cancel(job.id, target)} data-testid="push-cancel">
+          {d("push.cancel.action")}</BusyButton>}
       {cancelDialog}
       <button type="button" className="block underline hover:text-foreground" onClick={() => setDetails(true)}
         data-testid="push-details">{d("push.details")}</button>

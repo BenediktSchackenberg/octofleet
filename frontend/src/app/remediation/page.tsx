@@ -25,6 +25,7 @@ import { CveLink, type CveSource } from "@/components/cve-link";
 import {
   CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
 } from "@/components/cluster-install-wait";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface RemediationJob {
   id: number;
@@ -314,12 +315,12 @@ export default function RemediationPage() {
                 {liveConnected ? t("remediation.page.live") : t("remediation.page.notLive")}
               </span>
               {canScan && <>
-                <Button size="sm" variant="outline" onClick={() => runScan(true)} disabled={scanning}>
+                <BusyButton size="sm" variant="outline" onAction={() => runScan(true)} disabled={scanning}>
                   <RefreshCw className={scanning ? 'animate-spin' : ''} aria-hidden="true" />{t("remediation.page.dryRun")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => runScan(false)} disabled={scanning}>
+                </BusyButton>
+                <BusyButton size="sm" variant="outline" onAction={() => runScan(false)} disabled={scanning}>
                   <Play aria-hidden="true" />{t("remediation.page.run")}
-                </Button>
+                </BusyButton>
               </>}
             </div>
           }
@@ -383,9 +384,9 @@ export default function RemediationPage() {
                   className="h-9 w-full rounded-md border bg-background pl-8 pr-3 text-sm" />
               </div>
               {selectedJobs.size > 0 && (
-                <Button size="sm" variant="outline" className="h-9" onClick={() => approveJobs([...selectedJobs])} disabled={approving}>
+                <BusyButton size="sm" variant="outline" className="h-9" onAction={() => approveJobs([...selectedJobs])} disabled={approving}>
                   {t("remediation.jobs.approveSelected", { count: selectedJobs.size })}
-                </Button>
+                </BusyButton>
               )}
               <span className="ml-auto text-sm text-muted-foreground">{t("remediation.page.shown", { shown: filteredJobs.length, total: jobs.length })}</span>
             </div>
@@ -476,7 +477,7 @@ export default function RemediationPage() {
                       </TableCell>
                       <TableCell>
                         {approvable(job) ? (
-                          <Button size="sm" variant="outline" onClick={() => approveJobs([job.id])} disabled={approving}>{t("remediation.jobs.approve")}</Button>
+                          <BusyButton size="sm" variant="outline" onAction={() => approveJobs([job.id])} disabled={approving}>{t("remediation.jobs.approve")}</BusyButton>
                         ) : job.requires_approval && job.approved_at ? (
                           <span className="text-muted-foreground">{t("remediation.jobs.approved")}</span>
                         ) : null}

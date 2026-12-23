@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { SearchSelect, groupOptions } from "@/components/search-select";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type Token = {
   id: string; name: string; expiresAt: string | null; maxUses: number | null;
@@ -107,7 +108,7 @@ export default function EnrollmentPage() {
                   emptyText={groups ? undefined : t("common.loading")} />
               </FormField>
             </div>
-            <Button className="mt-2" onClick={() => void create()} disabled={busy || !name.trim()}>{e("create")}</Button>
+            <BusyButton className="mt-2" onAction={() => create()} disabled={busy || !name.trim()}>{e("create")}</BusyButton>
           </Section>
         )}
 
@@ -150,7 +151,7 @@ export default function EnrollmentPage() {
                       <TableCell>{groupName(token.targetGroupId) ?? <span className="text-muted-foreground">-</span>}</TableCell>
                       <TableCell>{active ? <StateText tone="good">{e("active")}</StateText> : <span className="text-muted-foreground">{e("revoked")}</span>}</TableCell>
                       <TableCell className="text-right">
-                        {canEdit && active && <Button variant="outline" size="sm" onClick={() => void revoke(token)}>{e("revoke")}</Button>}
+                        {canEdit && active && <BusyButton variant="outline" size="sm" onAction={() => revoke(token)}>{e("revoke")}</BusyButton>}
                       </TableCell>
                     </TableRow>
                   );

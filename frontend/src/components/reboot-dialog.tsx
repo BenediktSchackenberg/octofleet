@@ -21,6 +21,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { formatDate, formatDateTime, formatDateTimeMinutes, formatTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** A planned reboot until the node has reported after it (GET /nodes/{id}/reboot, fleet `reboot_job`) */
 export interface RebootJobState {
@@ -497,9 +498,9 @@ export function RebootDialog({ nodes, open, onOpenChange, onDone }: {
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>{t("common.cancel")}</Button>
-          <Button variant="destructive" onClick={submit} disabled={!canSubmit}>
+          <BusyButton variant="destructive" onAction={submit} disabled={!canSubmit}>
             {busy ? <><LoaderCircle className="animate-spin" aria-hidden="true" />{t("reboot.submitting")}</> : many ? t("reboot.submitMany", { count: rebootable.length }) : t("reboot.submitOne")}
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -537,13 +538,13 @@ export function CancelRebootButton({ nodeId, hostname, onDone, compact = false }
   const icon = cancelling ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />;
   if (compact) {
     return (
-      <Button size="sm" variant="ghost" className="h-6 px-2" onClick={cancel} disabled={cancelling}
+      <BusyButton size="sm" variant="ghost" className="h-6 px-2" onAction={cancel} disabled={cancelling}
         aria-label={t("reboot.cancelRow", { name: hostname })} title={t("reboot.cancelRow", { name: hostname })}>
         {icon}{t("reboot.cancel")}
-      </Button>
+      </BusyButton>
     );
   }
-  return <Button size="sm" variant="outline" onClick={cancel} disabled={cancelling}>{icon}{t("reboot.cancel")}</Button>;
+  return <BusyButton size="sm" variant="outline" onAction={cancel} disabled={cancelling}>{icon}{t("reboot.cancel")}</BusyButton>;
 }
 
 /** A reboot is planned (not failed): Cancel reboot applies */

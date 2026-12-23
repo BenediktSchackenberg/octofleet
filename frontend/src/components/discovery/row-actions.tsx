@@ -10,6 +10,7 @@ import { StateText } from "@/components/ui/facts";
 import { SELECT_FIELD } from "@/components/ui/form-field";
 import { Button } from "@/components/ui/button";
 import { KINDS } from "@/components/discovery/kinds";
+import { BusyButton, BusyTextButton } from "@/components/ui/busy-button";
 
 /** Who decided something about a row, and when */
 export type Decision = { at: string; by: string | null };
@@ -45,7 +46,7 @@ export function InstallPanel({ rowId, onDone }: { rowId: string; onDone: () => v
       {!issued ? <>
         <p>{d("installIntro")}</p>
         <div className="flex gap-2">
-          <Button size="sm" disabled={busy} onClick={() => void request()}>{d("createCommand")}</Button>
+          <BusyButton size="sm" disabled={busy} onAction={() => request()}>{d("createCommand")}</BusyButton>
           <Button size="sm" variant="outline" onClick={onDone}>{t("common.cancel")}</Button>
         </div>
       </> : <>
@@ -80,13 +81,13 @@ export function RowDecisions({ rowId, install, unmanaged, kindSet, canPush, canW
     {install && <div className="text-xs font-normal" data-testid="discovered-install-requested">
       {install.pending ? <span>{d("requested", who(install))}</span>
         : <StateText tone="warn">{d("notInstalledYet", who(install))}</StateText>}
-      {canPush && <> <button type="button" className={linkClass} onClick={() => void cancel()}>{d("cancelRequest")}</button></>}</div>}
+      {canPush && <> <BusyTextButton className={linkClass} onAction={cancel}>{d("cancelRequest")}</BusyTextButton></>}</div>}
     {unmanaged && <div className="text-xs font-normal text-muted-foreground" data-testid="discovered-unmanaged">
       {d("keptUnmanaged", who(unmanaged))}
-      {canWrite && <> <button type="button" className={linkClass} onClick={() => void manage()}>{d("manageAgain")}</button></>}</div>}
+      {canWrite && <> <BusyTextButton className={linkClass} onAction={manage}>{d("manageAgain")}</BusyTextButton></>}</div>}
     {kindSet && <div className="text-xs font-normal text-muted-foreground" data-testid="discovered-kind-set">
       {d("kindSetBy", { ...who(kindSet), kind: t(`discovered.kinds.${kindSet.kind}`) })}
-      {canWrite && <> <button type="button" className={linkClass} onClick={() => void rules()}>{d("backToRules")}</button></>}</div>}
+      {canWrite && <> <BusyTextButton className={linkClass} onAction={rules}>{d("backToRules")}</BusyTextButton></>}</div>}
   </>;
 }
 
@@ -114,9 +115,9 @@ export function BulkBar({ keys, onClear, onDone, onInstall }: {
         <option value="">{d("setKind")}</option>
         {KINDS.filter((k) => k !== "unknown").map((k) => <option key={k} value={k}>{t(`discovered.kinds.${k}`)}</option>)}
       </select>
-      <Button size="sm" variant="outline" onClick={() => void run("unmanaged")}>{d("keepUnmanaged")}</Button>
-      <Button size="sm" variant="outline" onClick={() => void run("ignore")}>{t("discovered.ignore")}</Button>
-      <Button size="sm" variant="outline" onClick={() => void exportRows()}>{t("discovered.export")}</Button>
+      <BusyButton size="sm" variant="outline" onAction={() => run("unmanaged")}>{d("keepUnmanaged")}</BusyButton>
+      <BusyButton size="sm" variant="outline" onAction={() => run("ignore")}>{t("discovered.ignore")}</BusyButton>
+      <BusyButton size="sm" variant="outline" onAction={() => exportRows()}>{t("discovered.export")}</BusyButton>
       {onInstall && <Button size="sm" variant="outline" disabled={!keys.some((key) => key.startsWith("host:"))} onClick={onInstall}
         data-testid="discovered-bulk-install">{t("discovered.install")}</Button>}
       <button type="button" className="text-muted-foreground underline hover:text-foreground" onClick={onClear}>{d("clearChoice")}</button>

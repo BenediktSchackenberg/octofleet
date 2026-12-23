@@ -14,6 +14,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CveLink, type CveSource } from "@/components/cve-link";
 import { CoverageLine, KevBadge, StaleFeedsLine, type Coverage, type KevEntry, type StaleFeed } from "@/components/vulnerability-reliability";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export interface NodeVulnerability {
   cve_id: string;
@@ -649,10 +650,10 @@ export function UpdateNodes({ unit, version }: { unit: string; version: string }
         </TableBody>
       </Table>
       {remaining > 0 && (
-        <Button variant="outline" size="sm" disabled={loading} onClick={() => load(nodes.length)}>
+        <BusyButton variant="outline" size="sm" disabled={loading} onAction={() => load(nodes.length)}>
           {loading && <Loader2 className="animate-spin" />}
           {t("nodes.vulnerabilities.moreNodes", { count: Math.min(NODES_PAGE, remaining), remaining })}
-        </Button>
+        </BusyButton>
       )}
     </div>
   );
@@ -832,7 +833,7 @@ function GroupCves({ nodeId, group }: { nodeId: string; group: VulnerabilityGrou
   const { t } = useI18n();
   const { data, failed, loading, loadMore } = useCvePages(
     `/vulnerabilities/node/${encodeURIComponent(nodeId)}?unit=${encodeURIComponent(group.fix_unit)}&unit_version=${encodeURIComponent(group.fix_unit_version)}`);
-  if (failed && !data) return <Button variant="outline" onClick={loadMore}>{t("nodes.vulnerabilities.error")}</Button>;
+  if (failed && !data) return <BusyButton variant="outline" busy={loading} onAction={loadMore}>{t("nodes.vulnerabilities.error")}</BusyButton>;
   if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
   const rows = data.vulnerabilities;
   const total = data.matching ?? data.count;
@@ -861,9 +862,9 @@ function GroupCves({ nodeId, group }: { nodeId: string; group: VulnerabilityGrou
         </TableBody>
       </Table>
       {total > rows.length && (
-        <Button variant="outline" size="sm" disabled={loading} onClick={loadMore}>
+        <BusyButton variant="outline" size="sm" busy={loading} onAction={loadMore}>
           {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, total - rows.length), remaining: total - rows.length })}
-        </Button>
+        </BusyButton>
       )}
     </div>
   );
@@ -978,7 +979,7 @@ function CveList({ nodeId, severity, query, version, total, onShowAll }: {
   if (severity !== "ALL") params.set("severity", severity);
   if (query.trim()) params.set("q", query.trim());
   const { data, failed, loading, loadMore } = useCvePages(`/vulnerabilities/node/${encodeURIComponent(nodeId)}?${params}`, version);
-  if (failed && !data) return <Button variant="outline" onClick={loadMore}>{t("nodes.vulnerabilities.error")}</Button>;
+  if (failed && !data) return <BusyButton variant="outline" busy={loading} onAction={loadMore}>{t("nodes.vulnerabilities.error")}</BusyButton>;
   if (!data) return <p className="text-sm text-muted-foreground animate-pulse">{t("nodes.vulnerabilities.loading")}</p>;
   const rows = data.vulnerabilities;
   const matching = data.matching ?? rows.length;
@@ -1036,9 +1037,9 @@ function CveList({ nodeId, severity, query, version, total, onShowAll }: {
         </TableBody>
       </Table>
       {matching > rows.length && (
-        <Button variant="outline" size="sm" disabled={loading} onClick={loadMore}>
+        <BusyButton variant="outline" size="sm" busy={loading} onAction={loadMore}>
           {t("nodes.vulnerabilities.showMore", { count: Math.min(PAGE_SIZE, matching - rows.length), remaining: matching - rows.length })}
-        </Button>
+        </BusyButton>
       )}
     </div>
   );
@@ -1364,7 +1365,7 @@ export function NodeVulnerabilities({ nodeId }: { nodeId: string }) {
       <Section title={t("nodes.vulnerabilities.sectionTitle")} icon={Bug}
         action={hasPermission("settings:write") && (
           <Button size="sm" variant="outline" className="shrink-0" onClick={scan.start} disabled={busy}
-            title={t("nodes.vulnerabilities.scanNowHint")}>
+            aria-busy={busy || undefined} data-busy={busy ? "true" : undefined} title={t("nodes.vulnerabilities.scanNowHint")}>
             <RefreshCw className={busy ? "animate-spin" : ""} aria-hidden="true" />
             {busy ? t("nodes.vulnerabilities.scanning") : t("nodes.vulnerabilities.scanNow")}
           </Button>

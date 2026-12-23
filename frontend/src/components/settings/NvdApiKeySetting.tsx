@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Check, Eye, EyeOff, Save } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 const FIELD = "h-9 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -62,10 +62,10 @@ export function NvdApiKeySetting() {
             </button>
           )}
         </div>
-        <Button size="sm" className="h-9" onClick={save} disabled={saving || !nvdApiKey || saved}>
+        <BusyButton size="sm" className="h-9" onAction={save} disabled={saving || !nvdApiKey || saved}>
           <Save aria-hidden="true" />
           {saving ? t("settingsPage.saving") : saved ? t("settingsPage.saved") : t("common.save")}
-        </Button>
+        </BusyButton>
       </div>
       <p className="text-xs text-muted-foreground">
         {t("settingsPage.nvd.get")}{" "}

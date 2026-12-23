@@ -9,12 +9,12 @@ import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EXAMPLES } from "@/components/discovery/examples";
 import { LOADING, LoadedList, load, type Loaded } from "@/components/discovery/loaded";
 import { StateText } from "@/components/ui/facts";
 import { FINAL_PUSH_STATES, PushState, type PushJob } from "@/components/discovery/push-state";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type Job = PushJob & { host_id: string; hostname: string | null; fqdn: string | null; ip: string | null; created_at: string };
 type Account = { id: string; name: string; kind: string };
@@ -149,8 +149,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
             <Input id={`${testId}-target`} value={target} placeholder={EXAMPLES.manualTarget}
               onChange={(ev) => { setTarget(ev.target.value); setRefused(null); }} />
           </FormField>
-          <Button className="mt-6" variant="outline" disabled={!pickedAccount || !target.trim()} onClick={() => void pushManual()}>
-            {t("discovery.install")}</Button>
+          <BusyButton className="mt-6" variant="outline" disabled={!pickedAccount || !target.trim()} onAction={() => pushManual()}>
+            {t("discovery.install")}</BusyButton>
           {(!pickedAccount || !target.trim()) && <p className="mt-8 text-sm text-muted-foreground" data-testid={`${testId}-missing`}>
             {!pickedAccount && !target.trim() ? t("discovery.installMissingBoth")
               : !pickedAccount ? t("discovery.installMissingAccount") : t("discovery.installMissingHost")}</p>}
@@ -160,8 +160,8 @@ export function PushJobsBlock({ manual = false, testId = "push-jobs", title, acc
       )}
       {waiting > 0 && <div className="flex flex-wrap items-center gap-3 text-sm" role="status" data-testid={`${testId}-waiting`}>
         <StateText tone="warn">{t(waiting === 1 ? "discovery.waitingApprovalOne" : "discovery.waitingApproval", { n: waiting })}</StateText>
-        {canPush && <Button size="sm" variant="outline" onClick={() => void approveKnown()} data-testid={`${testId}-approve-known`}>
-          {t("discovery.knownHosts.approveWaiting")}</Button>}
+        {canPush && <BusyButton size="sm" variant="outline" onAction={() => approveKnown()} data-testid={`${testId}-approve-known`}>
+          {t("discovery.knownHosts.approveWaiting")}</BusyButton>}
         {approval && <span data-testid={`${testId}-approve-known-result`}>{approval}</span>}</div>}
       {stopped && <p className="text-sm" role="status" data-testid={`${testId}-stopped-filter`}>
         <StateText tone="warn">{t(`discovery.stoppedFilter.${stopped}`)}</StateText>{" - "}

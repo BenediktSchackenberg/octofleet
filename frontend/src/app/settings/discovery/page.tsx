@@ -12,6 +12,8 @@ import { BackToSettings } from "@/components/ui/BackToSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/ui/busy-button";
+import { usePollWhile, useRunEnds } from "@/hooks/usePollWhile";
 import { type Account } from "@/components/discovery/accounts-block";
 import { MethodStatusBlock, adSourcesHref, dcReasonShort, methodName, methodPage, methodSummary, type MethodStatus } from "@/components/discovery/method-status";
 import { type DataSources } from "@/components/discovery/data-sources-block";
@@ -20,7 +22,7 @@ import { type EolOverride } from "@/components/discovery/eol";
 import { type FingerprintSettings } from "@/components/discovery/fingerprint-block";
 import { type ProbeSettings } from "@/components/discovery/probe-settings-block";
 import { type IgnoreRule } from "@/components/discovery/ignore-rules-block";
-import { type Source } from "@/components/discovery/sources-block";
+import { ScanRunning, scanActive, type Source } from "@/components/discovery/sources-block";
 import { LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { More, SettingsCard } from "@/components/discovery/settings-layout";
 import { HOST_KEYS_HREF, hostKeysCountsText, stoppedJobLinks, useHostKeysSummary } from "@/components/discovery/host-keys-block";
@@ -79,7 +81,7 @@ export default function DiscoverySettingsPage() {
   const { hasPermission } = useAuth();
 
   // each card shows "-" until its own answer; a failed load leaves the card without numbers, never "off"
-  const reload = async () => {
+  const loadAll = async () => {
     const [methods, src, creds, policy, probes, fp, pushSettings, dataSources, ruleList, ignoreList, eolList] = await Promise.all([
       load("/discovery/status", (r: { methods: MethodStatus[] }) => r.methods),
       load("/discovery/sources", (r: { sources: Source[] }) => r.sources),
@@ -96,8 +98,19 @@ export default function DiscoverySettingsPage() {
     setStatus(methods); setSources(src.data); setSshAccounts(creds.data); setNeighborGroups(policy.data);
     setProbe(probes.data); setFingerprint(fp.data); setPush(pushSettings.data); setData(dataSources.data);
     setRules(ruleList.data); setIgnore(ignoreList.data); setEol(eolList.data);
+    return [methods, src, creds, policy, probes, fp, pushSettings, dataSources, ruleList, ignoreList, eolList].every((r) => r.error === null);
   };
-  useEffect(() => { void Promise.resolve().then(reload); }, []);
+  const reload = async () => { await loadAll(); };
+  useEffect(() => { void Promise.resolve().then(loadAll); }, []);
+
+  // an AD scan runs: the AD card says so with its time; only the sources load again meanwhile, then everything once
+  const reloadSources = async () => {
+    const src = await load("/discovery/sources", (r: { sources: Source[] }) => r.sources);
+    if (src.error === null) setSources(src.data);
+  };
+  usePollWhile(Boolean(sources?.some(scanActive)), reloadSources);
+  useRunEnds(sources, (s) => s.id, scanActive, () => void reload());
+  const scanningSource = sources?.filter(scanActive).sort((a, b) => Number(b.running) - Number(a.running))[0];
 
   // the sections of the former long page moved to pages of their own: old links (anchors) land there
   const router = useRouter();
@@ -137,14 +150,15 @@ export default function DiscoverySettingsPage() {
       <div>
         <BackToSettings />
         <PageHeader title={d("settingsTitle")} description={d("settingsDescription")}
-          actions={<Button size="sm" variant="outline" onClick={() => void reload()}>{d("refresh")}</Button>} />
+          actions={<RefreshButton onRefresh={loadAll} label={d("refresh")} />} />
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="discovery-overview">
         <MethodCard title={d("adTitle")} icon={FolderTree} href="/settings/discovery/ad" testId="discovery-card-ad"
           on={sources === null ? null : (sourcesOn ?? 0) > 0}
           onText={sources ? o(countKey("adOn", sources.length), { n: sourcesOn ?? 0, total: sources.length }) : undefined}
           lastRun={latest(ad.filter((s) => s.method.startsWith("ad:")))?.lastRunAt}
-          result={short(latest(ad.filter((s) => s.method.startsWith("ad:"))))} problem={adProblem} />
+          result={short(latest(ad.filter((s) => s.method.startsWith("ad:"))))} problem={adProblem}
+          running={scanningSource && <ScanRunning source={scanningSource} testId="discovery-card-ad-running" />} />
         <MethodCard title={d("passive")} icon={Network} href="/settings/discovery/neighbors" testId="discovery-card-neighbors"
           on={neighborGroups === null ? null : neighborGroups > 0}
           onText={neighborGroups ? o(countKey("neighborsOn", neighborGroups), { n: neighborGroups }) : undefined}
@@ -195,8 +209,10 @@ export default function DiscoverySettingsPage() {
 }
 
 /** One method on the overview: on/off, last run, a one-line result, at most one problem line, "Configure" */
-function MethodCard({ title, icon: Icon, href, on, onText, lastRun, result, problem, children, testId }: {
+function MethodCard({ title, icon: Icon, href, on, onText, lastRun, result, problem, running, children, testId }: {
   title: string; icon: LucideIcon; href: string; on?: boolean | null; onText?: string; lastRun?: string | null; result?: string;
+  /** work of the method that runs now ("Scanning... 0:42") */
+  running?: React.ReactNode;
   problem?: Problem | Problem[]; children?: React.ReactNode; testId: string;
 }) {
   const { t } = useI18n();
@@ -213,6 +229,7 @@ function MethodCard({ title, icon: Icon, href, on, onText, lastRun, result, prob
       {onText && <p className="truncate text-xs text-muted-foreground" title={onText}>{onText}</p>}
       {lastRun !== undefined && <p className="text-xs text-muted-foreground">
         {o("lastRun")}: {lastRun ? formatDateTime(lastRun) : o("never")}</p>}
+      {running && <p className="text-sm">{running}</p>}
       {result && <p className="line-clamp-2 text-sm" title={result} data-testid={`${testId}-result`}>{result}</p>}
       {children}
       {/* a problem with a count links to what it counts (the jobs, the source with the skipped DC, the failed method) */}

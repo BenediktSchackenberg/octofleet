@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { usePollWhile, useRunEnds } from "@/hooks/usePollWhile";
 import { Database } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n-context";
@@ -21,6 +22,14 @@ export default function DiscoveryReferencePage() {
     setVersion((v) => v + 1);
   };
   useEffect(() => { void Promise.resolve().then(reload); }, []);
+  // a sync runs: the sources load again (backing off, none while nothing runs), once more with the status at its end
+  const running = sources.data ? Object.entries(sources.data).filter(([, s]) => s.running).map(([name]) => name) : null;
+  usePollWhile(Boolean(running?.length), async () => {
+    const next = await load("/discovery/data-sources", (r: DataSources) => r);
+    if (next.error === null) setSources(next);
+  });
+  const names = useMemo(() => (sources.data ? Object.entries(sources.data).map(([name, s]) => ({ name, running: s.running })) : null), [sources.data]);
+  useRunEnds(names, (s) => s.name, (s) => s.running, () => setVersion((v) => v + 1));
   return (
     <DiscoverySubPage title={t("discovered.data.title")} help={t("discovery.referenceHelp")} testId="discovery-data">
       <SettingsCard title={t("discovered.data.title")} icon={Database} testId="discovery-data-sources">

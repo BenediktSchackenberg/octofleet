@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface Policy { id: string; name: string; description: string; version: number; definition: Record<string, unknown>; enabled: boolean; severity: string; created_at: string; }
 
@@ -124,9 +125,9 @@ export default function PoliciesPage() {
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => togglePolicy(p)}>{p.enabled ? t("policiesPage.disable") : t("policiesPage.enable")}</Button>
-                      <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onClick={() => deletePolicy(p)} aria-label={t("policiesPage.deletePolicy", { name: p.name })}>
+                      <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500" onAction={() => deletePolicy(p)} aria-label={t("policiesPage.deletePolicy", { name: p.name })}>
                         <Trash2 aria-hidden="true" />
-                      </Button>
+                      </BusyButton>
                     </div>
                   </TableCell>
                 </TableRow>

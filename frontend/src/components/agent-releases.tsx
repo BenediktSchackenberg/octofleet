@@ -138,7 +138,7 @@ export function AgentReleases() {
       <label className="inline-flex items-center gap-2" title={status.env_off ? t("agentReleases.envOff") : undefined}>
         <button type="button" role="switch" aria-checked={status.enabled} data-testid="agent-mirror-switch"
           aria-label={t("agentReleases.switchLabel")}
-          disabled={!canEdit || status.env_off || saving}
+          disabled={!canEdit || status.env_off || saving} aria-busy={saving || undefined}
           onClick={() => saveSetting({ enabled: !setting.enabled })}
           className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${status.enabled ? "border-primary bg-primary" : "border-border bg-muted"}`}>
           <span aria-hidden="true" className={`inline-block size-3.5 rounded-full bg-background shadow transition-transform ${status.enabled ? "translate-x-4" : "translate-x-0.5"}`} />

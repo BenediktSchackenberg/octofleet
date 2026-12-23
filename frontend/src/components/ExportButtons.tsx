@@ -165,7 +165,7 @@ export function ExportDropdown() {
                         <button
                           key={format}
                           onClick={() => download(exp.type, format)}
-                          disabled={exporting === `${exp.type}:${format}`}
+                          disabled={exporting === `${exp.type}:${format}`} aria-busy={exporting === `${exp.type}:${format}` || undefined}
                           data-testid={`export-${exp.type}-${format}`}
                           className={`flex-1 text-center px-2 py-1 text-xs rounded disabled:opacity-50 ${
                             format === "excel" ? "bg-green-600 hover:bg-green-700 text-white" : "bg-secondary hover:bg-secondary/80"

@@ -23,6 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { BusyButton } from "@/components/ui/busy-button";
 
 // Two units, as the API names them: patches (catalog KBs, like the table) and node entries (one per node and patch)
 interface ComplianceData {
@@ -380,7 +381,7 @@ export default function PatchesPage() {
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             {!p.is_approved && !p.is_excluded && (
-                              <Button size="sm" variant="outline" onClick={() => approvePatch(p)}>{t("patchesPage.approve")}</Button>
+                              <BusyButton size="sm" variant="outline" onAction={() => approvePatch(p)}>{t("patchesPage.approve")}</BusyButton>
                             )}
                             {p.is_approved && !p.is_excluded && (
                               <Button size="sm" variant="outline" onClick={() => askToStop(p, "withdraw-approval")}>{t("patchesPage.withdrawApproval")}</Button>
@@ -402,9 +403,9 @@ export default function PatchesPage() {
               <div className="flex items-center gap-3 text-sm text-muted-foreground">
                 <span data-testid="patch-shown">{t("patchesPage.bulk.shown", { count: formatNumber(patches.length), total: formatNumber(total) })}</span>
                 {patches.length < total && (
-                  <Button size="sm" variant="outline" onClick={loadMore} disabled={loadingMore}>
+                  <BusyButton size="sm" variant="outline" onAction={loadMore} disabled={loadingMore}>
                     {loadingMore && <Loader2 className="animate-spin" aria-hidden="true" />}{t("patchesPage.bulk.loadMore")}
-                  </Button>
+                  </BusyButton>
                 )}
               </div>
               </>
@@ -441,7 +442,7 @@ export default function PatchesPage() {
                         : <span className="text-muted-foreground">{t("patchesPage.rings.noGroup")}</span>}</TableCell>
                       <TableCell>{t("patchesPage.facts.hours", { hours: r.delay_hours ?? 0 })}</TableCell>
                       <TableCell>{r.priority}</TableCell>
-                      {canWrite && <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => deleteRing(r)}>{t("common.delete")}</Button></TableCell>}
+                      {canWrite && <TableCell className="text-right"><BusyButton size="sm" variant="outline" onAction={() => deleteRing(r)}>{t("common.delete")}</BusyButton></TableCell>}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -560,7 +561,7 @@ export default function PatchesPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowRingForm(false)}>{t("common.cancel")}</Button>
-            <Button onClick={createRing} disabled={!ringForm.name.trim()}>{t("patchesPage.rings.create")}</Button>
+            <BusyButton onAction={createRing} disabled={!ringForm.name.trim()}>{t("patchesPage.rings.create")}</BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -4,7 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
-import { Button } from "@/components/ui/button";
+import { BusyButton } from "@/components/ui/busy-button";
 import { type Loaded } from "@/components/discovery/loaded";
 
 export type DataSource = { enabled: boolean; envOff: boolean; source: "synced" | "snapshot"; rows: number;
@@ -56,8 +56,8 @@ export function DataSourcesBlock({ sources, canEdit, onChanged }: {
               <input type="checkbox" disabled={!canEdit || s.envOff} checked={s.enabled && !s.envOff}
                 onChange={(e) => void toggle(name, e.target.checked)} />{t("discovered.data.enabled")}
             </label>
-            {canEdit && !s.envOff && <Button size="sm" variant="outline" disabled={s.running} onClick={() => void syncNow(name)}>
-              {s.running ? t("discovered.data.running") : t("discovered.data.syncNow")}</Button>}
+            {canEdit && !s.envOff && <BusyButton size="sm" variant="outline" busy={s.running} onAction={() => syncNow(name)}
+              busyText={t("discovered.data.running")} data-testid={`discovery-data-${name}-sync`}>{t("discovered.data.syncNow")}</BusyButton>}
           </div>
         </div>
       ))}

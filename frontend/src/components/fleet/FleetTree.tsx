@@ -12,6 +12,7 @@ import {
   ALL_NODES, UNASSIGNED, branchKey, sameScope, scopeAncestors, scopeFromSearch, scopeHref, scopeToUrl,
   type FleetScope, type FleetTreeSummary, type TreeBranch,
 } from "@/lib/fleet-scope";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /**
  * Fleet workspace: the tree of groups → OS → release on the left of Fleet → Nodes and of each node
@@ -23,7 +24,7 @@ interface FleetTreeState {
   tree: FleetTreeSummary | null;
   loading: boolean;
   failed: boolean;
-  reload: () => void;
+  reload: () => Promise<void> | void;
   scope: FleetScope;
   selectScope: (scope: FleetScope) => void;
 }
@@ -61,7 +62,7 @@ export function FleetTreeProvider({ children }: { children: React.ReactNode }) {
 
   const reload = useCallback(() => {
     setLoading(true);
-    fetchTree();
+    return fetchTree();
   }, [fetchTree]);
 
   useEffect(fetchTree, [fetchTree]);
@@ -217,10 +218,8 @@ export function FleetTree() {
     <nav aria-label={t("fleetTree.title")} className="text-sm select-none">
       <div className="flex items-center justify-between px-3 py-2 border-b">
         <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{t("fleetTree.title")}</h2>
-        <button type="button" onClick={reload} title={t("common.refresh")} aria-label={t("common.refresh")}
-          className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
-          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-        </button>
+        <BusyButton variant="ghost" size="icon-xs" onAction={reload} busy={loading} title={t("common.refresh")} aria-label={t("common.refresh")}
+          className="text-muted-foreground" icon={<RefreshCw aria-hidden="true" />} />
       </div>
 
       {!tree ? (

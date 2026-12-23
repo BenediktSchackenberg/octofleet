@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export interface RemediationPackageForm {
   id?: number;
@@ -188,7 +189,7 @@ export function PackageDialog({ open, initial, onClose, onSaved }: {
           <div>{form.id && <DeleteButton onDelete={remove} busy={busy} />}</div>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>{t("remediation.form.cancel")}</Button>
-            <Button type="button" onClick={save} disabled={busy || !valid}>{t("remediation.form.save")}</Button>
+            <BusyButton type="button" onAction={save} disabled={busy || !valid}>{t("remediation.form.save")}</BusyButton>
           </div>
         </DialogFooter>
       </DialogContent>
@@ -281,7 +282,7 @@ export function RuleDialog({ open, initial, onClose, onSaved }: {
           <div>{form.id && <DeleteButton onDelete={remove} busy={busy} />}</div>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>{t("remediation.form.cancel")}</Button>
-            <Button type="button" onClick={save} disabled={busy || !form.name.trim()}>{t("remediation.form.save")}</Button>
+            <BusyButton type="button" onAction={save} disabled={busy || !form.name.trim()}>{t("remediation.form.save")}</BusyButton>
           </div>
         </DialogFooter>
       </DialogContent>

@@ -25,6 +25,7 @@ import {
 import { CancelRebootButton, RebootDialog, type ClusterNode, type RebootJobState } from "@/components/reboot-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { SearchInput } from "@/components/ui/search-input";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type FleetReboot = "pending" | "needed" | "maybe" | "unknown" | "none";
 
@@ -433,9 +434,9 @@ export default function FleetUpdatesPage() {
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
             <span className="font-medium">{t("fleetUpdates.bulk.selected", { count: selected.size })}</span>
-            <Button size="sm" variant="outline" disabled={busy} onClick={startSearch}>
+            <BusyButton size="sm" variant="outline" disabled={busy} onAction={startSearch}>
               <Search className="h-4 w-4" aria-hidden="true" /> {t("fleetUpdates.bulk.search", { count: selected.size })}
-            </Button>
+            </BusyButton>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setIncludeDefinitions(false); setRetry(false); setConfirming(true); }}>
               <Download className="h-4 w-4" aria-hidden="true" /> {t("fleetUpdates.bulk.install")}
             </Button>

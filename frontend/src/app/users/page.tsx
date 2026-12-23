@@ -28,6 +28,7 @@ import { useAuth } from "@/lib/auth-context";
 import { PasswordRuleList } from "@/components/PasswordRuleList";
 import { checkPassword, firstBrokenRule, translatePasswordError, usePasswordRules } from "@/lib/password-rules";
 import { SearchInput } from "@/components/ui/search-input";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** The audit log page, filtered to users and roles */
 const USERS_AUDIT_HREF = "/audit?resource_type=user,role";
@@ -307,7 +308,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowCreate(false)}>{t("common.cancel")}</Button>
-              <Button onClick={createUser} disabled={!newUser.username || !newUser.password || firstBrokenRule(newUserChecks) !== null}>{t("common.create")}</Button>
+              <BusyButton onAction={createUser} disabled={!newUser.username || !newUser.password || firstBrokenRule(newUserChecks) !== null}>{t("common.create")}</BusyButton>
             </DialogFooter>
           </DialogContent>
         </Dialog>}
@@ -358,7 +359,7 @@ function UsersTab({ users, roles, refresh }: { users: User[]; roles: Role[]; ref
                     <Button variant="ghost" size="sm" asChild title={t("audit.actionsByUser")}>
                       <Link href={`/audit?user=${user.id}`}><ScrollText className="h-4 w-4" /></Link>
                     </Button>
-                    {canWrite && <Button variant="ghost" size="sm" onClick={() => deleteUser(user.id, user.username)} aria-label={t("users.deleteUser", { name: user.username })} className="text-red-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></Button>}
+                    {canWrite && <BusyButton variant="ghost" size="sm" onAction={() => deleteUser(user.id, user.username)} aria-label={t("users.deleteUser", { name: user.username })} className="text-red-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></BusyButton>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -564,7 +565,7 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowCreate(false)}>{t("common.cancel")}</Button>
-              <Button onClick={createRole} disabled={!newRole.name}>{t("common.create")}</Button>
+              <BusyButton onAction={createRole} disabled={!newRole.name}>{t("common.create")}</BusyButton>
             </DialogFooter>
           </DialogContent>
         </Dialog>}
@@ -581,9 +582,9 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
                 <div className="flex items-center gap-2">
                   {role.isSystem && <Badge variant="outline">{t("users.roleEditor.system")}</Badge>}
                   {canWrite && !role.isSystem && (
-                    <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); deleteRole(role.id, role.name); }} aria-label={t("users.roleEditor.deleteRole")} className="text-red-500 hover:text-red-400">
+                    <BusyButton variant="ghost" size="sm" onAction={e => { e.stopPropagation(); return deleteRole(role.id, role.name); }} aria-label={t("users.roleEditor.deleteRole")} className="text-red-500 hover:text-red-400">
                       <Trash2 className="h-4 w-4" />
-                    </Button>
+                    </BusyButton>
                   )}
                 </div>
               </div>
@@ -614,7 +615,7 @@ function RolesTab({ roles, refresh }: { roles: Role[]; refresh: () => void }) {
                   <Label>{t("users.roleEditor.permissionsCount", { count: formatNumber(editPerms.length) })}</Label>
                   <PermissionPicker selected={editPerms} onChange={setEditPerms} />
                 </div>
-                <Button onClick={updateRole} className="w-full">{t("users.roleEditor.saveChanges")}</Button>
+                <BusyButton onAction={updateRole} className="w-full">{t("users.roleEditor.saveChanges")}</BusyButton>
 
                 {roleUsers.length > 0 && (
                   <div>

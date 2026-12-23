@@ -185,7 +185,7 @@ export default function CreateBaseline() {
                     </Badge>
                     <button
                       onClick={() => importTemplate(tpl.id)}
-                      disabled={!!importing}
+                      disabled={!!importing} aria-busy={importing === tpl.id || undefined}
                       className="flex items-center gap-1 px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 text-sm disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted"
                     >
                       <Download className="w-3 h-3" />
@@ -253,7 +253,7 @@ export default function CreateBaseline() {
         </CardContent>
       </Card>
 
-      <button onClick={save} disabled={saving || !name}
+      <button onClick={save} aria-busy={saving || undefined} disabled={saving || !name}
         className="flex items-center gap-2 px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted">
         <Save className="w-4 h-4" /> {saving ? t("baselineNew.saving") : t("baselineNew.save")}
       </button>

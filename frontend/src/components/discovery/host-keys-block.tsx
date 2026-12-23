@@ -15,6 +15,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LOADING, LoadedList, load, type Loaded } from "./loaded";
 import { jobHref, stoppedHref } from "./host-key-approval";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** One decision of an entry: a key pinned for one name - by an account's Test or by a push job (`origin`; older pins
  * have none) -, or an imported known_hosts line */
@@ -260,8 +261,8 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
       {canEdit && chosen.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="discovery-host-keys-bulk">
           <span>{plural(k, "chosen", chosen.length)}</span>
-          <Button size="sm" variant="outline" onClick={() => void act("forget", chosen)}>{k("forget")}</Button>
-          <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => void act("revoke", chosen)}>{k("revoke")}</Button>
+          <BusyButton size="sm" variant="outline" onAction={() => act("forget", chosen)}>{k("forget")}</BusyButton>
+          <BusyButton size="sm" variant="outline" className="text-red-600 dark:text-red-500" onAction={() => act("revoke", chosen)}>{k("revoke")}</BusyButton>
           <Button size="sm" variant="ghost" onClick={() => setChosen([])}>{t("common.cancel")}</Button>
         </div>)}
       {result && <p role={result.ok ? "status" : "alert"} className="text-sm" data-testid="discovery-host-keys-result">
@@ -301,9 +302,9 @@ export function TrustedHostKeys({ canEdit, version, onChanged }: { canEdit: bool
                     : <span className="text-muted-foreground">{k("never")}</span>)}</TableCell>
                 <TableCell className="text-right">
                   {canEdit && <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="outline" onClick={() => void act("forget", [row.key])}>{k("forget")}</Button>
-                    {row.kind !== "revoked" && <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500"
-                      onClick={() => void act("revoke", [row.key])}>{k("revoke")}</Button>}
+                    <BusyButton size="sm" variant="outline" onAction={() => act("forget", [row.key])}>{k("forget")}</BusyButton>
+                    {row.kind !== "revoked" && <BusyButton size="sm" variant="outline" className="text-red-600 dark:text-red-500"
+                      onAction={() => act("revoke", [row.key])}>{k("revoke")}</BusyButton>}
                   </div>}
                 </TableCell>
               </TableRow>

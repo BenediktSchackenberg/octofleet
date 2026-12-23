@@ -16,6 +16,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { copyText } from "@/lib/clipboard";
 import { NvdApiKeySetting } from "@/components/settings/NvdApiKeySetting";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -205,9 +206,9 @@ export default function ApiKeysPage() {
               </div>
             </div>
             <div className="flex gap-2 mt-4">
-              <Button onClick={createKey} disabled={!newKeyName}>
+              <BusyButton onAction={createKey} disabled={!newKeyName}>
                 {t("apiKeys.createKey")}
-              </Button>
+              </BusyButton>
               <Button variant="outline" onClick={() => setShowCreate(false)}>
                 {t("common.cancel")}
               </Button>
@@ -276,14 +277,14 @@ export default function ApiKeysPage() {
                     </TableCell>
                     <TableCell className="text-right">
                       {canWrite && key.is_active && (
-                        <Button
+                        <BusyButton
                           variant="ghost"
                           size="sm"
-                          onClick={() => revokeKey(key.id, key.name)}
+                          onAction={() => revokeKey(key.id, key.name)}
                           className="text-red-500 hover:text-red-400"
                         >
                           <Trash2 className="h-4 w-4" />
-                        </Button>
+                        </BusyButton>
                       )}
                     </TableCell>
                   </TableRow>

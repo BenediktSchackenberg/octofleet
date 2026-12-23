@@ -8,7 +8,7 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { Briefcase, RefreshCw, Activity, AlertCircle, Monitor, Shield, ShieldAlert, TrendingUp, Bug, Bell as BellIcon, Zap, Star, Clock, Download, Database, type LucideIcon } from "lucide-react";
+import { Briefcase, Activity, AlertCircle, Monitor, Shield, ShieldAlert, TrendingUp, Bug, Bell as BellIcon, Zap, Star, Clock, Download, Database, type LucideIcon } from "lucide-react";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
 import { useAuth } from "@/lib/auth-context";
@@ -20,6 +20,8 @@ import { useI18n } from "@/lib/i18n-context";
 import { VulnerabilitySummaryFreshness } from "@/components/vulnerability-summary-freshness";
 import { routeLabel } from "@/lib/routes";
 import { CRIT_PERCENT, WARN_PERCENT, performanceHref, worstMetric } from "@/lib/node-health";
+import { BusyButton } from "@/components/ui/busy-button";
+import { RefreshButton } from "@/components/ui/busy-button";
 
 // Skeleton Components for Loading State
 function Skeleton({ className = "" }: { className?: string }) {
@@ -293,16 +295,15 @@ export default function HomePage() {
           {isAdmin() && (
             <>
               <Button asChild size="sm" variant="outline"><Link href="/jobs?new=true"><Zap aria-hidden="true" />{t("dashboard.newJob")}</Link></Button>
-              <Button size="sm" variant="outline" onClick={async () => {
+              <BusyButton size="sm" variant="outline" onAction={async () => {
                 const res = await apiClient.post("/vulnerabilities/scan", {});
                 if (res) toast.success(t("dashboard.scanStarted"));
-              }}><Bug aria-hidden="true" />{t("dashboard.scanVulnerabilities")}</Button>
+              }}><Bug aria-hidden="true" />{t("dashboard.scanVulnerabilities")}</BusyButton>
               <Button asChild size="sm" variant="outline"><Link href="/alerts"><BellIcon aria-hidden="true" />{t("dashboard.viewAlerts")}</Link></Button>
             </>
           )}
-          <Button variant="outline" size="sm" onClick={() => { fetchSummary(); fetchMetrics(); fetchTimeseries(); fetchSqlCatalog(); fetchTaskCounts(); fetchFleetUpdates(); fetchJobCounts(); }}>
-            <RefreshCw aria-hidden="true" /> {t("common.refresh")}
-          </Button>
+          <RefreshButton onRefresh={() => Promise.all([fetchSummary(), fetchMetrics(), fetchTimeseries(), fetchSqlCatalog(),
+            fetchTaskCounts(), fetchFleetUpdates(), fetchJobCounts()])} />
         </div>
       </div>
 

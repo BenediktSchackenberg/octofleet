@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SearchSelect, type SearchOption } from "@/components/search-select";
 import { OsIcon } from "@/components/ui/os-icon";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 // Types
@@ -316,7 +317,7 @@ export default function ProvisioningPage() {
         title={t("provisioningPage.title")}
         description={t("provisioningPage.description")}
         actions={<>
-          <Button size="sm" variant="outline" onClick={loadData}><RefreshCw className={isLoading ? "animate-spin" : ""} aria-hidden="true" />{t("common.refresh")}</Button>
+          <BusyButton size="sm" variant="outline" onAction={loadData}><RefreshCw className={isLoading ? "animate-spin" : ""} aria-hidden="true" />{t("common.refresh")}</BusyButton>
           <Button size="sm" variant="outline" asChild><Link href="/provisioning/admin"><HardDrive aria-hidden="true" />{t("provisioningPage.manage")}</Link></Button>
           {canRevealBootUrl && <Button size="sm" variant="outline" onClick={() => setShowNewJob(true)}><Plus aria-hidden="true" />{t("provisioningPage.newJob")}</Button>}
         </>}

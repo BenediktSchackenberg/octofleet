@@ -24,6 +24,7 @@ import {
 import { formatNumber, formatTime } from "@/lib/format";
 import { SearchInput } from "@/components/ui/search-input";
 import { useI18n } from "@/lib/i18n-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 // ============== Components ==============
 
@@ -370,9 +371,8 @@ export default function PerformancePage() {
           </h1>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             {lastRefresh && <span>{t("performancePage.updated", { time: formatTime(lastRefresh) })}</span>}
-            <Button variant="ghost" size="sm" onClick={fetchData} aria-label={t("common.refresh")} title={t("common.refresh")}>
-              <RefreshCw className="h-4 w-4" />
-            </Button>
+            <BusyButton variant="ghost" size="sm" onAction={fetchData} aria-label={t("common.refresh")} title={t("common.refresh")}
+              icon={<RefreshCw className="h-4 w-4" />} />
           </div>
         </div>
         

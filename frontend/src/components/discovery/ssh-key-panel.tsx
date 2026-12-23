@@ -13,6 +13,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { EXAMPLES } from "./examples";
 import { FirstUseSetting } from "./host-key-approval";
 import type { Account } from "./accounts-block";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** A key line or the setup commands with Copy (over plain HTTP too; a failed copy says so and selects the text) */
 function CopyBlock({ text, label, testId }: { text: string; label: string; testId: string }) {
@@ -94,7 +95,7 @@ function ImportedKeyPanel({ account, canEdit, onChanged }: { account: Account; c
           <ImportedKeyFields privateKey={privateKey} passphrase={passphrase} onKey={setPrivateKey} onPassphrase={setPassphrase}
             idPrefix={`discovery-imported-replace-form-${account.id}`} scopeMissing={false} />
           <div className="flex gap-2">
-            <Button size="sm" disabled={!privateKey.trim()} onClick={() => void replace()}>{d("replaceSave")}</Button>
+            <BusyButton size="sm" disabled={!privateKey.trim()} onAction={() => replace()}>{d("replaceSave")}</BusyButton>
             <Button size="sm" variant="outline" onClick={close}>{t("common.cancel")}</Button>
           </div>
         </div>
@@ -151,7 +152,7 @@ export function SshKeyPanel({ account, canEdit, onChanged, sameUser = [] }: {
         {dialog}
         <div className="text-sm font-medium">{account.name}</div>
         <p className="text-sm"><StateText tone="warn">{d("passwordWarning")}</StateText></p>
-        {canEdit && <Button size="sm" onClick={() => void newKey(d("confirmSwitch", { name: account.name }), d("switch"))}>{d("switch")}</Button>}
+        {canEdit && <BusyButton size="sm" onAction={() => newKey(d("confirmSwitch", { name: account.name }), d("switch"))}>{d("switch")}</BusyButton>}
         {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
       </div>
     );
@@ -177,7 +178,7 @@ export function SshKeyPanel({ account, canEdit, onChanged, sameUser = [] }: {
             <Input id={`discovery-key-from-${account.id}`} value={from ?? (account.keyFrom ?? []).join(", ")} placeholder={EXAMPLES.keyFrom}
               onChange={(e) => { setFrom(e.target.value); setSaved(false); }} />
           </FormField>
-          <Button className="mt-6" variant="outline" disabled={from === null} onClick={() => void saveFrom()}>{d("saveFrom")}</Button>
+          <BusyButton className="mt-6" variant="outline" disabled={from === null} onAction={() => saveFrom()}>{d("saveFrom")}</BusyButton>
           {saved && <p role="status" className="mt-8 text-sm" data-testid={`discovery-key-from-saved-${account.id}`}>
             <StateText tone="good">{d("fromSaved")}</StateText></p>}
         </div>
@@ -187,12 +188,12 @@ export function SshKeyPanel({ account, canEdit, onChanged, sameUser = [] }: {
           onChange={(e) => void patch({ removeAfterInstall: e.target.checked })} />{d("removeAfter")}
       </label>
       <p className="max-w-4xl text-sm text-muted-foreground">{d("removeAfterHelp")}</p>
-      {canEdit && <Button size="sm" variant="outline" onClick={() => void newKey(d("confirmRotate", { name: account.name }), d("rotate"))}>{d("rotate")}</Button>}
+      {canEdit && <BusyButton size="sm" variant="outline" onAction={() => newKey(d("confirmRotate", { name: account.name }), d("rotate"))}>{d("rotate")}</BusyButton>}
       {account.previousKeyLine && (
         <div className="space-y-2" data-testid={`discovery-key-previous-${account.id}`}>
           <p className="text-sm"><StateText tone="warn">{d("previousNote")}</StateText></p>
           <CopyBlock text={account.previousKeyLine} label={d("previous")} testId={`discovery-key-previous-line-${account.id}`} />
-          {canEdit && <Button size="sm" variant="outline" onClick={() => void dismissPrevious()}>{d("previousDone")}</Button>}
+          {canEdit && <BusyButton size="sm" variant="outline" onAction={() => dismissPrevious()}>{d("previousDone")}</BusyButton>}
         </div>
       )}
       <FirstUseSetting account={account} canEdit={canEdit} onChanged={onChanged} />

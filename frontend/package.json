@@ -13,6 +13,7 @@
     "check:clipboard": "node scripts/check-clipboard.mjs",
     "check:group-pickers": "node scripts/check-group-pickers.mjs",
     "check:de-terms": "node scripts/check-de-terms.mjs",
+    "check:busy": "node scripts/check-busy-buttons.mjs",
     "lint:popups": "eslint -c eslint.popups.config.mjs .",
     "test": "playwright test",
     "test:regressions": "playwright test --config playwright.regression.config.ts",

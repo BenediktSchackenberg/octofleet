@@ -485,7 +485,7 @@ export default function ProvisioningAdminPage() {
                 />
                 <button
                   onClick={scanIsos}
-                  disabled={isoLoading}
+                  disabled={isoLoading} aria-busy={isoLoading || undefined}
                   className="flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white"
                 >
                   {isoLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}

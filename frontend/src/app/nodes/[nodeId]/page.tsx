@@ -58,6 +58,7 @@ import { jobToast } from "@/lib/job-toast";
 import { agentUpdateHint } from "@/lib/agent-update";
 import { bootInstant, formatUptime, uptimeParts } from "@/lib/uptime";
 import { NodeClusterAddresses } from "@/components/discovery/node-cluster-addresses";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -768,10 +769,10 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
           <div className="flex flex-wrap items-center gap-2 self-start @4xl:flex-nowrap @4xl:justify-end" data-testid="node-actions">
             {/* shell and screen sessions need terminal:write - the server refuses them without it */}
             {hasPermission("terminal:write") && <RemoteMenu nodeId={nodeId} screenSupported={node?.remote?.screen !== false} />}
-            <Button
+            <BusyButton
               variant="outline"
               size="sm"
-              onClick={async () => {
+              onAction={async () => {
                 if (!node) return;
                 const result = await collectInventory(String(node.id));
                 // The popup names the node: it can outlive this page
@@ -786,7 +787,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             >
               {collecting || refreshing ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <ClipboardList aria-hidden="true" />}
               {collecting ? t("nodeDetail.collect.waiting") : refreshing ? t("common.loading") : t("nodeDetail.collectInventory")}
-            </Button>
+            </BusyButton>
             {node && !node.removalState && <RebootButton size="sm" nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
             {node && !node.removalState && <CancelRebootSlot nodeId={String(node.id)} hostname={node.hostname || nodeId} />}
             <ActionsMenu nodeId={nodeId} node={node} canRemove={!!node && !node.removalState && hasPermission("nodes:delete")}

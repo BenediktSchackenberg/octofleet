@@ -6,9 +6,9 @@ import { useI18n } from "@/lib/i18n-context";
 import { StateText } from "@/components/ui/facts";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { SUBHEADING } from "./accounts-block";
 import { EXAMPLES } from "./examples";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type ProbeWindow = { start: string; end: string; days: number[]; timezone: string };
 export type ProbeSettings = { enabled: boolean; rate: number; concurrency: number; maxRunMinutes: number; exclude: string[];
@@ -106,7 +106,7 @@ export function ProbeSettingsBlock({ settings, canEdit, onChanged, bare = false 
       {settings.window && <p className="text-sm" data-testid="discovery-probe-window-state">
         <StateText tone={settings.inWindow ? "good" : "warn"}>{settings.inWindow ? d("inWindow") : d("outsideWindow")}</StateText></p>}
       {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
-      {canEdit && <Button onClick={() => void save()}>{d("save")}</Button>}
+      {canEdit && <BusyButton onAction={() => save()}>{d("save")}</BusyButton>}
     </div>
   );
 }

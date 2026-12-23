@@ -6,13 +6,13 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LoadedList, LOADING, load, type Loaded } from "@/components/discovery/loaded";
 import { SearchSelect, groupOptions } from "@/components/search-select";
 import { plural } from "@/components/discovery/host-keys-block";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** Where the device was last seen alive (backend agent_presence.EVIDENCE) */
 export type Evidence = { at: string; source: "ad" | "neighbor" | "probe"; host: string };
@@ -109,8 +109,8 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-1"><input type="checkbox" checked={bell} disabled={!canEdit}
             data-testid="discovery-agent-presence-bell" onChange={(e) => changed(setBell)(e.target.checked)} />{d("bell")}</label>
-          <Button size="sm" disabled={!canEdit || !validLimit(servers) || !validLimit(workstations)} onClick={() => void save()}
-            data-testid="discovery-agent-presence-save">{t("common.save")}</Button>
+          <BusyButton size="sm" disabled={!canEdit || !validLimit(servers) || !validLimit(workstations)} onAction={() => save()}
+            data-testid="discovery-agent-presence-save">{t("common.save")}</BusyButton>
           {saved && <StateText tone="good">{d("saved")}</StateText>}
         </div>
       </div>
@@ -127,8 +127,8 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
               <TableCell className="font-medium"><Link className="underline" href={`/groups/${rule.group}`}>{pathOf.get(rule.group) ?? rule.name}</Link></TableCell>
               <TableCell>{rule.lostDays === null ? d("off") : d("daysValue", { days: rule.lostDays })}</TableCell>
               <TableCell className="text-muted-foreground">{nodes(rule.nodes)}</TableCell>
-              <TableCell className="text-right">{canEdit && <Button size="sm" variant="outline"
-                onClick={() => void removeRule(rule.group)}>{d("removeRule")}</Button>}</TableCell>
+              <TableCell className="text-right">{canEdit && <BusyButton size="sm" variant="outline"
+                onAction={() => removeRule(rule.group)}>{d("removeRule")}</BusyButton>}</TableCell>
             </TableRow>))}
           </TableBody>
         </Table>}
@@ -136,7 +136,7 @@ export function AgentPresenceSetting({ canEdit }: { canEdit: boolean }) {
           <div className="w-80"><SearchSelect options={free} value={newGroup || null} onChange={(id) => setNewGroup(id ?? "")}
             label={d("chooseGroup")} placeholder={d("searchGroup")} emptyText={groups ? undefined : t("common.loading")} /></div>{d("after")}
           <LimitInput label={d("group")} limit={newLimit} onChange={setNewLimit} disabled={false} testId="discovery-agent-presence-new" />
-          <Button size="sm" disabled={!newGroup || !validLimit(newLimit)} onClick={() => void putRule(newGroup, newLimit)}>{d("addRule")}</Button>
+          <BusyButton size="sm" disabled={!newGroup || !validLimit(newLimit)} onAction={() => putRule(newGroup, newLimit)}>{d("addRule")}</BusyButton>
         </div>}
       </div>
       <p className="text-muted-foreground" data-testid="discovery-agent-presence-count">{d("count", { count: settings.lost })}</p>
@@ -209,9 +209,9 @@ export function LostAgents({ accounts, canPush }: { accounts: { id: string; name
               <TableCell className="text-xs">{formatDateTime(row.lastContact)}</TableCell>
               <TableCell className="text-xs">{d("seenBy", { source: t(`discovered.sources.${row.evidence.source}`),
                 time: formatDateTime(row.evidence.at) })}</TableCell>
-              <TableCell className="text-right">{canPush && <Button size="sm" disabled={!chosen}
+              <TableCell className="text-right">{canPush && <BusyButton size="sm" disabled={!chosen}
                 title={chosen ? d("reinstallWith", { account: chosen.name }) : d("chooseAccount")}
-                onClick={() => void reinstall(row)}>{d("reinstall")}</Button>}</TableCell>
+                onAction={() => reinstall(row)}>{d("reinstall")}</BusyButton>}</TableCell>
             </TableRow>))}
           </TableBody>
         </Table>)}

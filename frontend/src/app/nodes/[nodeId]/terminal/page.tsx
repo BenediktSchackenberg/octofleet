@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, Terminal, Play, Square, Trash2 } from "lucide-react";
 import { INLINE_ICON, ColorDot } from "@/components/ui/inline-icon";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -143,10 +144,10 @@ export default function TerminalPage() {
                     <option value="cmd">CMD</option>{/* i18n-ignore */}
                     <option value="bash">Bash</option>{/* i18n-ignore */}
                   </select>
-                  <Button onClick={startSession} disabled={loading}>
+                  <BusyButton onAction={startSession} disabled={loading}>
                     <Play className="h-4 w-4 mr-1" />
                     {t("nodeTools.terminalPage.startSession")}
-                  </Button>
+                  </BusyButton>
                 </>
               ) : (
                 <>

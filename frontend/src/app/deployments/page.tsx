@@ -15,6 +15,7 @@ import { useTabParam } from "@/hooks/useTabParam";
 import { formatDate, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -110,9 +111,9 @@ export default function DeploymentsPage() {
           icon={Rocket}
           actions={
             <>
-              <Button size="sm" variant="outline" onClick={fetchDeployments}>
+              <BusyButton size="sm" variant="outline" onAction={fetchDeployments}>
                 <RefreshCw aria-hidden="true" />{t("common.refresh")}
-              </Button>
+              </BusyButton>
               {canWrite && (
                 <Button size="sm" onClick={() => setShowCreate(true)}>
                   <Plus aria-hidden="true" />{t("deploymentsPage.newDeployment")}

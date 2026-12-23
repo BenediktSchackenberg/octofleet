@@ -22,6 +22,7 @@ import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
 import { updateName, type RebootBehavior } from "@/lib/update-tables";
 import { parsePatchResult, patchResultSentence } from "@/lib/patch-result";
 import { cachedErrorCodes, useErrorCodes } from "@/lib/error-codes";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** An update search or installation of the node that has not finished (GET /patches/open-jobs/{node}) */
 export interface OpenUpdateJob {
@@ -456,12 +457,12 @@ export function UpdateActions({ os, nodeUuid, nodeName, updateCount, packageMana
             </Link>
           </span>
         )}
-        <Button variant="outline" size="sm" disabled={!nodeUuid || busy !== null}
-          title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onClick={() => run("scan")}>
+        <BusyButton variant="outline" size="sm" disabled={!nodeUuid || busy !== null}
+          title={t(os === "windows" ? "nodes.updates.searchHintWindows" : "nodes.updates.searchHint")} onAction={() => run("scan")}>
           {busy === "scan" ? <><Loader2 className="animate-spin" aria-hidden="true" />
             {t(openScan?.status === "running" ? "nodes.updates.searchRunning" : "nodes.updates.searching")}</>
             : <><Search aria-hidden="true" />{t("nodes.updates.search")}</>}
-        </Button>
+        </BusyButton>
         {mixBlocked && (
           <span className="text-xs text-muted-foreground" data-testid="install-both-needs-agent">
             {t("nodes.updates.muInstall.needsAgentBoth")}

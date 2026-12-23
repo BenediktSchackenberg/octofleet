@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EXAMPLES } from "@/components/discovery/examples";
 import { KINDS } from "./kinds";
 import { countKey } from "@/lib/plural";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type IgnoreRule = { id: string; name: string; enabled: boolean; cidr: string | null; namePattern: string | null;
   kind: string | null; source: string | null; hides?: number };
@@ -113,7 +114,7 @@ export function IgnoreRuleEditor({ draft, onClose, onSaved }: { draft: IgnoreDra
           </div>}
           {error && <p role="alert" className="text-sm"><StateText tone="bad">{error}</StateText></p>}
           <div className="flex gap-2">
-            <Button disabled={!any} onClick={() => void save()}>{rule ? d("rules.save") : d("ignoreRules.addButton")}</Button>
+            <BusyButton disabled={!any} onAction={() => save()}>{rule ? d("rules.save") : d("ignoreRules.addButton")}</BusyButton>
             <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
           </div>
         </div>
@@ -162,8 +163,8 @@ export function IgnoreRuleList({ rules, canEdit, onEdit, onChanged }: { rules: I
               <TableCell className="text-right">
                 {canEdit && <div className="flex justify-end gap-2">
                   <Button size="sm" variant="outline" onClick={() => onEdit(rule)}>{d("rules.edit")}</Button>
-                  <Button size="sm" variant="outline" onClick={() => void toggle(rule)}>{rule.enabled ? d("rules.switchOff") : d("rules.switchOn")}</Button>
-                  <Button size="sm" variant="outline" className="text-red-600 dark:text-red-500" onClick={() => void remove(rule)}>{t("common.delete")}</Button>
+                  <BusyButton size="sm" variant="outline" onAction={() => toggle(rule)}>{rule.enabled ? d("rules.switchOff") : d("rules.switchOn")}</BusyButton>
+                  <BusyButton size="sm" variant="outline" className="text-red-600 dark:text-red-500" onAction={() => remove(rule)}>{t("common.delete")}</BusyButton>
                 </div>}
               </TableCell>
             </TableRow>

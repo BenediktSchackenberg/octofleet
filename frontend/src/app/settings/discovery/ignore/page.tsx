@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { load } from "@/components/discovery/loaded";
 import { IgnoreRuleEditor, IgnoreRuleList, IGNORE_SOURCES, useConditions, type IgnoreDraft, type IgnoreRule }
   from "@/components/discovery/ignore-rules-block";
+import { BusyButton } from "@/components/ui/busy-button";
 
 type ByHand = { key: string; origin: string; id: string; fqdn: string | null; hostname: string | null; ip: string | null;
   source: string; kind: string | null; ignoredBy: { at: string; by: string | null } | null };
@@ -133,7 +134,7 @@ export default function DiscoveryIgnorePage() {
                   ? d("ignoreRules.ignoredBy", { by: row.ignoredBy.by ?? "-", date: formatDate(row.ignoredBy.at) })
                   : <span className="text-muted-foreground">{d("ignoreRules.ignoredBefore")}</span>}</TableCell>
                 <TableCell className="text-right">{canEdit &&
-                  <Button size="sm" variant="outline" onClick={() => void showAgain(row)}>{d("ignoreRules.showAgain")}</Button>}</TableCell>
+                  <BusyButton size="sm" variant="outline" onAction={() => showAgain(row)}>{d("ignoreRules.showAgain")}</BusyButton>}</TableCell>
               </TableRow>
             ))}
           </TableBody>

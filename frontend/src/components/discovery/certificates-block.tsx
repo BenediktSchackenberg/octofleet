@@ -16,6 +16,7 @@ import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
 import { AddButton } from "./add-button";
 import { More } from "./settings-layout";
+import { BusyButton } from "@/components/ui/busy-button";
 
 export type TrustedCertificate = { id: string; kind: "ca" | "server"; subject: string; issuer: string; names: string[];
   notAfter: string; fingerprint: string; expiring: boolean };
@@ -104,9 +105,9 @@ export function CertificatesBlock({ certificates, canEdit, onChanged, bare = fal
                 <TableCell className="max-w-56 truncate font-mono text-xs" title={fingerprintText(certificate.fingerprint)}>
                   {fingerprintText(certificate.fingerprint)}</TableCell>
                 <TableCell className="text-right">
-                  {canEdit && <Button size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
-                    onClick={() => void remove(certificate)} aria-label={d("deleteNamed", { name: certificate.subject })}>
-                    <Trash2 aria-hidden="true" /></Button>}
+                  {canEdit && <BusyButton size="sm" variant="ghost" className="text-red-600 dark:text-red-500"
+                    onAction={() => remove(certificate)} aria-label={d("deleteNamed", { name: certificate.subject })}>
+                    <Trash2 aria-hidden="true" /></BusyButton>}
                 </TableCell>
               </TableRow>
             ))}
@@ -125,7 +126,7 @@ export function CertificatesBlock({ certificates, canEdit, onChanged, bare = fal
               className="font-mono text-xs" onChange={(e) => setPem(e.target.value)} />
           </FormField>
           <div className="flex gap-2">
-            <Button disabled={!pem.trim()} onClick={() => void add()}>{d("addCertificate")}</Button>
+            <BusyButton disabled={!pem.trim()} onAction={() => add()}>{d("addCertificate")}</BusyButton>
             <Button variant="outline" onClick={() => { setFormOpen(false); setResult(null); }}>{t("common.cancel")}</Button>
           </div>
           {result && <p role={result.ok ? "status" : "alert"} className="text-sm" data-testid="discovery-certificate-result">

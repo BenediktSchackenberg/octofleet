@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface CancelResult {
   status: "cancelled" | "cancel_requested";
@@ -86,10 +87,10 @@ export function CancelRunButton({ jobId, runId, node, status, installs, onDone }
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>{t("common.cancel")}</Button>
-            <Button variant="destructive" onClick={submit} disabled={busy} data-testid="run-cancel-confirm">
+            <BusyButton variant="destructive" onAction={submit} disabled={busy} data-testid="run-cancel-confirm">
               {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Square aria-hidden="true" />}
               {t("cancelRun.confirm")}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

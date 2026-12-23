@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { BusyButton, RunningSince } from "@/components/ui/busy-button";
 import { FormField, SELECT_FIELD } from "@/components/ui/form-field";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -17,6 +18,7 @@ export type DiscoverySource = {
   id: string; name: string; mode?: string; base_dns: string[]; enabled: boolean; search_scope?: string;
   ldap_filter?: string | null; schedule_minutes?: number; stale_days?: number;
   last_run_at: string | null; last_error: string | null; running: boolean;
+  running_started_at?: string | null; scan_requested?: boolean;
 };
 type AgentNode = { id: string; hostname: string; position: number; online: boolean };
 type AgentStatus = {
@@ -153,7 +155,11 @@ export function AgentSourcesBlock({ sources, onChange, canEdit = true, bare = fa
                   { node: info.failover.node ?? "-", from: info.failover.from ?? "-", reason: info.failover.reason ?? "-" })}
                 {info.failover.retryAt && !info.scanningNode && ` · ${t("discoveryAgent.retryAt", { time: formatDateTime(info.failover.retryAt) })}`}
               </div>}
-              {info?.scanningNode ? info.failover?.node === info.scanningNode ? null : <span>{t("discoveryAgent.scanningOn", { node: info.scanningNode })}</span>
+              {/* a running scan with its time from the server's start; Scan now before a node took it: waiting */}
+              {info?.scanningNode || s.running ? info?.failover?.node && info.failover.node === info.scanningNode ? null
+                : <RunningSince since={s.running_started_at} testId={`agent-source-running-${s.id}`}
+                  text={info?.scanningNode ? t("discoveryAgent.scanningOn", { node: info.scanningNode }) : t("discovery.scanning")} />
+                : s.scan_requested && s.enabled ? <RunningSince text={t("discoveryAgent.scanWaiting")} testId={`agent-source-running-${s.id}`} />
                 : s.last_run_at ? <>
                   <div>{formatDateTime(s.last_run_at)}</div>
                   {info?.lastObjects != null && <div className="text-xs text-muted-foreground">
@@ -165,8 +171,9 @@ export function AgentSourcesBlock({ sources, onChange, canEdit = true, bare = fa
             {canEdit && <TableCell className="align-top">
               <div className="flex flex-wrap justify-end gap-2">
                 <Button size="sm" variant="outline" onClick={() => edit(s)}>{t("discoveryAgent.edit")}</Button>
-                <Button size="sm" variant="outline" onClick={() => void act(apiClient.patch(`/discovery/sources/${s.id}`, { enabled: !s.enabled }))}>{s.enabled ? t("discovery.disable") : t("discovery.enable")}</Button>
-                <Button size="sm" variant="outline" onClick={() => void act(apiClient.post(`/discovery/sources/${s.id}/scan`, {}))}>{t("discovery.scan")}</Button>
+                <BusyButton size="sm" variant="outline" onAction={() => act(apiClient.patch(`/discovery/sources/${s.id}`, { enabled: !s.enabled }))}>{s.enabled ? t("discovery.disable") : t("discovery.enable")}</BusyButton>
+                <BusyButton size="sm" variant="outline" busy={s.running || Boolean(s.scan_requested && s.enabled)}
+                  onAction={() => act(apiClient.post(`/discovery/sources/${s.id}/scan`, {}))} data-testid={`agent-source-scan-${s.id}`}>{t("discovery.scan")}</BusyButton>
                 <Button size="sm" variant="outline" className="text-red-600 dark:text-red-400" onClick={() => setDeleting(s)} data-testid="agent-source-delete">{t("common.delete")}</Button>
               </div>
             </TableCell>}
@@ -226,7 +233,7 @@ export function AgentSourcesBlock({ sources, onChange, canEdit = true, bare = fa
       <AgentPreview query={previewQuery} disabled={nodes.length === 0 || !baseDns.trim()} />
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{t("discovery.enabled")}</label>
       <div className="flex gap-2">
-        <Button disabled={!name || nodes.length === 0 || !baseDns.trim()} onClick={() => void save()} data-testid="agent-source-save">{editing ? t("discoveryAgent.save") : t("discovery.addSource")}</Button>
+        <BusyButton disabled={!name || nodes.length === 0 || !baseDns.trim()} onAction={save} data-testid="agent-source-save">{editing ? t("discoveryAgent.save") : t("discovery.addSource")}</BusyButton>
         <Button variant="outline" onClick={reset}>{t("discoveryAgent.cancel")}</Button>
       </div>
     </div>}

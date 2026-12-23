@@ -4,12 +4,14 @@ import { apiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n-context";
 import { formatDateTime } from "@/lib/format";
 import { StateText } from "@/components/ui/facts";
-import { Button } from "@/components/ui/button";
+import { BusyButton, RunningSince } from "@/components/ui/busy-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ResultText, ptrReason } from "./method-status";
 import { LoadedList, type Loaded } from "./loaded";
 
 export type Probe = { id: string; cidr: string; status: string; found: number; created_at?: string; error?: string | null;
+  /** when the current run started (server time) */
+  started_at?: string | null;
   progress?: { done: number; of: number } | null;
   stats?: { addresses: number; hits: number;
     ptr: { total: number; named: number; nxdomain: number; failed: number; reasons: Record<string, number>; resolverDown?: string };
@@ -17,6 +19,9 @@ export type Probe = { id: string; cidr: string; status: string; found: number; c
     fingerprint?: { hosts: number; ports?: Record<string, number> } } | null };
 
 const PROBE_STATES = ["queued", "running", "paused", "completed", "failed", "timed_out", "cancelled"];
+
+/** A probe waits for its turn or runs (a paused one waits for its window: no polling for that) */
+export const probeActive = (p: Pick<Probe, "status">) => p.status === "queued" || p.status === "running";
 
 /** Settings -> Discovery -> Subnet probe: the probe runs with their state, progress, Cancel/Resume and results */
 export function ProbeRuns({ probes, canEdit, onChanged }: { probes: Loaded<Probe[]>; canEdit: boolean; onChanged: () => Promise<void> }) {
@@ -38,13 +43,16 @@ export function ProbeRuns({ probes, canEdit, onChanged }: { probes: Loaded<Probe
             <TableRow key={probe.id}>
               <TableCell className="font-mono text-xs">{probe.cidr}</TableCell>
               <TableCell data-testid={`discovery-probe-state-${probe.id}`}>
-                <div>{PROBE_STATES.includes(probe.status) ? d(`probe.state.${probe.status}`) : probe.status}</div>
+                <div>{probeActive(probe)
+                  ? <RunningSince since={probe.status === "running" ? probe.started_at : null} text={d(`probe.state.${probe.status}`)}
+                    testId={`discovery-probe-running-${probe.id}`} />
+                  : PROBE_STATES.includes(probe.status) ? d(`probe.state.${probe.status}`) : probe.status}</div>
                 {probe.progress && probe.status !== "completed" && <div className="text-xs text-muted-foreground">
                   {d("probe.progress", { done: probe.progress.done, of: probe.progress.of })}</div>}
                 {canEdit && ["queued", "running", "paused"].includes(probe.status) &&
-                  <Button size="sm" variant="outline" onClick={() => void probeAction(probe.id, "cancel")}>{d("probe.cancel")}</Button>}
+                  <BusyButton size="sm" variant="outline" onAction={() => probeAction(probe.id, "cancel")}>{d("probe.cancel")}</BusyButton>}
                 {canEdit && ["timed_out", "failed", "cancelled"].includes(probe.status) && (probe.progress?.done ?? 0) < (probe.progress?.of ?? 0) &&
-                  <Button size="sm" variant="outline" onClick={() => void probeAction(probe.id, "resume")}>{d("probe.resume")}</Button>}
+                  <BusyButton size="sm" variant="outline" onAction={() => probeAction(probe.id, "resume")}>{d("probe.resume")}</BusyButton>}
               </TableCell>
               <TableCell>{probe.found}</TableCell>
               <TableCell>{probe.created_at ? formatDateTime(probe.created_at) : "-"}</TableCell>

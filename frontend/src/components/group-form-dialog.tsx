@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { TAG_COLORS, TagColorPicker } from "@/components/tag-color-picker";
 import { EMPTY_RULE, GroupRuleBuilder, ruleComplete, type GroupRule } from "@/components/group-rule-builder";
 import { SearchSelect, groupOptions } from "@/components/search-select";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface GroupOption { id: string; name: string; parent_id: string | null; color?: string | null }
 export interface GroupFormValue {
@@ -161,9 +162,9 @@ export function GroupFormDialog({ group, parentId, onClose, onSaved }: {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={save} disabled={!valid || busy}>
+          <BusyButton onAction={save} disabled={!valid || busy}>
             {busy && <Loader2 className="animate-spin" aria-hidden="true" />}{editing ? g("save") : g("create")}
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

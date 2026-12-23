@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import Link from "next/link";
 import { API_BASE } from '@/lib/api-config';
 import { formatTime } from "@/lib/format";
+import { BusyButton } from "@/components/ui/busy-button";
 
 
 
@@ -798,9 +799,9 @@ function PerformanceChart({ nodeId }: { nodeId: string }) {
               <option value="15m">15 min</option>{/* i18n-ignore */}
               <option value="1h">{t("nodeTools.livePage.oneHour")}</option>
             </select>
-            <Button variant="outline" size="sm" onClick={fetchHistory}>
+            <BusyButton variant="outline" size="sm" onAction={fetchHistory}>
               <RefreshCw aria-hidden="true" />{t("common.refresh")}
-            </Button>
+            </BusyButton>
           </div>
         </div>
         <CardDescription>

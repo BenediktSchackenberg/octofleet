@@ -8049,7 +8049,9 @@
       "day4": "Do",
       "day5": "Fr",
       "day6": "Sa",
-      "day7": "So"
+      "day7": "So",
+      "ended": "Probe von {cidr} beendet: {found} gefunden",
+      "endedState": "Probe von {cidr}: {state}"
     },
     "skipInterfaces": "Übersprungene Schnittstellen",
     "skipInterfacesNote": "Nachbarn an Container- und virtuellen Bridges sind keine Geräte Ihres Netzes. Agenten lassen diese Schnittstellen in ihrem Bericht weg, der Server prüft für ältere Agenten noch einmal. Broadcast-, Multicast- und unaufgelöste Einträge werden immer gefiltert; der Status zählt jeden Grund.",
@@ -8379,7 +8381,11 @@
       "openJobsOne": "Es bricht seine 1 offene Installation ab (eingereiht, wartend oder laufend); ihr Anmeldetoken wird widerrufen.",
       "openJobs": "Es bricht seine {n} offenen Installationen ab (eingereiht, wartend oder laufend); ihre Anmeldetokens werden widerrufen."
     },
-    "trustHostKeyTitle": "Den SSH-Hostschlüssel von {host} freigeben?"
+    "trustHostKeyTitle": "Den SSH-Hostschlüssel von {host} freigeben?",
+    "scanning": "Scannt...",
+    "scanQueued": "Scan angefordert - wartet auf den Start...",
+    "scanEnded": "{name}: Scan beendet",
+    "scanEndedError": "{name}: Der Scan endete mit einem Fehler"
   },
   "discovered": {
     "title": "Entdeckt",
@@ -9098,7 +9104,8 @@
       "time_limit": "Zeitlimit",
       "upload_failed": "Upload fehlgeschlagen",
       "agent_error": "Agentenfehler"
-    }
+    },
+    "scanWaiting": "Scan angefordert - wartet auf den Discovery-Knoten..."
   },
   "enrollment": {
     "title": "Enrollment-Tokens",
@@ -10453,5 +10460,9 @@
     "needsPermission": "Zum Herunterladen ist die Berechtigung clusters:run nötig.",
     "download": "Cluster-Logs herunterladen",
     "downloadFailed": "Die Cluster-Logs konnten nicht heruntergeladen werden."
+  },
+  "busy": {
+    "failed": "Die Aktion ist fehlgeschlagen",
+    "updated": "Aktualisiert {time}"
   }
 }

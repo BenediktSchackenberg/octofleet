@@ -5,13 +5,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ArrowLeft } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface PasswordPolicy {
   min_length: number;
@@ -78,7 +78,7 @@ export default function SecuritySettingsPage() {
           <Input type="number" min={0} max={10} value={policy.history_count}
             onChange={e => setPolicy({ ...policy, history_count: Number(e.target.value) })} />
         </label>
-        <Button onClick={save} disabled={saving || policy.min_length < 12 || policy.min_length > 72 || policy.history_count < 0 || policy.history_count > 10}>{p("save")}</Button>
+        <BusyButton onAction={save} disabled={saving || policy.min_length < 12 || policy.min_length > 72 || policy.history_count < 0 || policy.history_count > 10}>{p("save")}</BusyButton>
       </div></Section>}
     </div>
   );

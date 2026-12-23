@@ -26,6 +26,7 @@ import {
 import { JobStateText, JobTarget, formatDuration, useJobTypeLabel } from "@/components/job-ui";
 import { WaitsBehindLine, type WaitsBehind } from "@/components/job-waits-behind";
 import { CancelRunButton } from "@/components/cancel-run";
+import { BusyButton } from "@/components/ui/busy-button";
 
 /** A job's page (docs/UI-STYLE.md; the node page is the reference): the job's name, state and facts in
  *  the header with its actions; *Details* with the command; *Runs* - one row per node, by state, one page
@@ -419,18 +420,18 @@ export default function JobDetailPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {c.failed > 0 && canExecute && (
-              <Button variant="outline" size="sm" onClick={retryAllFailed} disabled={busy !== null}>
+              <BusyButton variant="outline" size="sm" onAction={retryAllFailed} disabled={busy !== null}>
                 <RotateCcw aria-hidden="true" />{t("jobDetail.retryAllFailed", { count: c.failed })}
-              </Button>
+              </BusyButton>
             )}
             {!canCancel ? null : unfinished ? (
-              <Button variant="outline" size="sm" className="text-red-500 hover:text-red-500" onClick={() => cancelOrDelete(true)} disabled={busy !== null}>
+              <BusyButton variant="outline" size="sm" className="text-red-500 hover:text-red-500" onAction={() => cancelOrDelete(true)} disabled={busy !== null}>
                 <Square aria-hidden="true" />{t("jobsPage.detail.cancel")}
-              </Button>
+              </BusyButton>
             ) : (
-              <Button variant="outline" size="sm" className="text-red-500 hover:text-red-500" onClick={() => cancelOrDelete(false)} disabled={busy !== null}>
+              <BusyButton variant="outline" size="sm" className="text-red-500 hover:text-red-500" onAction={() => cancelOrDelete(false)} disabled={busy !== null}>
                 <Trash2 aria-hidden="true" />{t("jobsPage.detail.delete")}
-              </Button>
+              </BusyButton>
             )}
           </div>
         </div>
@@ -539,10 +540,10 @@ export default function JobDetailPage() {
                             <TableCell className="text-muted-foreground">{run.attempt ?? "-"}</TableCell>
                             <TableCell className="text-right">
                               {(run.status === "failed" || run.status === "cancelled") && canExecute && (
-                                <Button variant="ghost" size="sm" disabled={busy !== null}
-                                  onClick={(e) => { e.stopPropagation(); retryRun(run.id); }}>
+                                <BusyButton variant="ghost" size="sm" disabled={busy !== null}
+                                  onAction={(e) => { e.stopPropagation(); return retryRun(run.id); }}>
                                   <RotateCcw aria-hidden="true" />{t("jobsPage.detail.retry")}
-                                </Button>
+                                </BusyButton>
                               )}
                               {canCancel && ["pending", "queued", "running"].includes(run.status) && !run.cancelRequestedAt && (
                                 <CancelRunButton jobId={job.id} runId={run.id} node={run.hostname || run.nodeId} status={run.status}

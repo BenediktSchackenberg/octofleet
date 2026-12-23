@@ -152,6 +152,8 @@ export default function BackupAmpelPage() {
         <button
           onClick={fetchData}
           disabled={loading}
+          aria-busy={loading || undefined}
+          data-busy={loading ? "true" : undefined}
           className="flex items-center gap-2 px-3 py-2 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />

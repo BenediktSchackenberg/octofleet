@@ -11,6 +11,7 @@ import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Download, Copy, Check, Terminal, FileJson, Monitor, Eye, EyeOff, Package, AlertTriangle } from "lucide-react";
+import { BusyButton } from "@/components/ui/busy-button";
 
 interface OnboardingData {
   command: string;
@@ -275,7 +276,7 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Button size="sm" variant="outline" onClick={() => void createOneTimeToken()}>{t("enrollment.createOneTime")}</Button>
+          <BusyButton size="sm" variant="outline" onAction={() => createOneTimeToken()}>{t("enrollment.createOneTime")}</BusyButton>
           <Link href="/settings/enrollment" className="text-purple-400 hover:underline" onClick={() => setDialogOpen(false)}>{t("enrollment.manage")}</Link>
           {issued && <span className="text-amber-500">{t("enrollment.oneTime")}</span>}
         </div>
@@ -326,9 +327,9 @@ export function OnboardingDialog({ trigger, open, onOpenChange }: OnboardingDial
         {os === "windows" && activeTab === "manual" && (
           <div className="space-y-4">
             <Step n={1} title={t("onboarding.manualSteps.step1")}>
-              <Button variant="outline" size="sm" onClick={downloadConfig}>
+              <BusyButton variant="outline" size="sm" onAction={downloadConfig}>
                 <Download className="h-4 w-4 mr-2" /> {t("onboarding.manualSteps.download")}
-              </Button>
+              </BusyButton>
             </Step>
             <Step n={2} title={t("onboarding.manualSteps.step2")}>
               <CodeLine
