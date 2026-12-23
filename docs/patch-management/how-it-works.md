@@ -1,6 +1,6 @@
 # How patch management works
 
-For developers and for troubleshooting. To use patch management, start with the [overview](README.md). Routes and their fields are in the [API reference](../API-REFERENCE.md).
+For developers and for troubleshooting. To use patch management, start with the [overview](README.md). Routes and their fields are in the [API reference](../api/README.md).
 
 - [Windows search](#windows-search)
 - [Catalog states](#catalog-states)

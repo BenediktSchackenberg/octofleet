@@ -8,7 +8,7 @@
 # First start creates an admin account. Set ADMIN_PASSWORD or read the one-time password from the backend log.
 
 # Docker keeps each container log in a JSON file; without a limit it grows until the container is
-# recreated. Rotated at LOG_MAX_SIZE, LOG_MAX_FILE files kept per container (docs/CONFIGURATION.md).
+# recreated. Rotated at LOG_MAX_SIZE, LOG_MAX_FILE files kept per container (docs/configuration/logging.md).
 x-logging: &logging
   driver: json-file
   options:

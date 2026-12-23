@@ -6,7 +6,7 @@ The login page names the cause:
 
 - **Invalid username or password** – the server checked the credentials and rejected them (401). Failed attempts are in the audit log (`auth.login_failed`).
 - **This account is disabled** – the user exists but is not active (403).
-- **The Octofleet server at … cannot be reached – your password was not checked** – the request never got an answer: the backend is down, the address is wrong, or something between blocks it. Check that the address shown is reachable from the browser (`curl <address>/health`), that `CORS_ORIGINS` contains the address the UI is opened with (e.g. `http://octofleet-host:3000`), `BROWSER_API_URL` (see [Configuration](CONFIGURATION.md)), and proxies or browser extensions. Some embedded browsers block a page on port 3000 from calling port 8080; a reverse proxy that serves UI and API on one address avoids it.
+- **The Octofleet server at … cannot be reached – your password was not checked** – the request never got an answer: the backend is down, the address is wrong, or something between blocks it. Check that the address shown is reachable from the browser (`curl <address>/health`), that `CORS_ORIGINS` contains the address the UI is opened with (e.g. `http://octofleet-host:3000`), `BROWSER_API_URL` (see [Configuration](configuration/environment.md)), and proxies or browser extensions. Some embedded browsers block a page on port 3000 from calling port 8080; a reverse proxy that serves UI and API on one address avoids it.
 - **The server could not sign you in (error N)** – another error, e.g. 500 or 429 from a proxy; the backend log (`docker compose logs backend`) has the reason.
 
 ## The Server Stops Answering (Database Pool Full)
@@ -34,7 +34,7 @@ Over HTTP/1.1 (ports 3000/8080, or a proxy without HTTP/2) a browser opens at mo
 each open live stream holds one. The UI's own event stream is shared by all tabs of a browser, but every tab with
 a live view (a node's live data, the performance tab, patch or remediation progress) holds its own: with 6 of them
 the next request waits until one ends. Close live views you do not watch, or serve the UI through a reverse proxy
-with HTTP/2 ([Configuration](CONFIGURATION.md#reverse-proxy-nginx-example)); the browser's developer tools
+with HTTP/2 ([Configuration](configuration/reverse-proxy.md)); the browser's developer tools
 (Network, "Stalled") show the wait.
 
 ## Service Fails to Start on Windows Server (Error 1053)

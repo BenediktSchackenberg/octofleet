@@ -73,4 +73,4 @@ curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
 curl -H "X-API-Key: $KEY" "$API/compliance"
 ```
 
-All routes are in the [API reference](../API-REFERENCE.md).
+All routes are in the [API reference](../api/README.md).

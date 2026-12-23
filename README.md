@@ -101,7 +101,7 @@ flowchart LR
     API --> PXE["Provisioning service"]
 ```
 
-The web UI, API and database run in Docker Compose. Windows and Linux agents report to the API and pick up work from it. The provisioning service is optional. See the [architecture guide](docs/ARCHITECTURE.md) and [configuration reference](docs/CONFIGURATION.md).
+The web UI, API and database run in Docker Compose. Windows and Linux agents report to the API and pick up work from it. The provisioning service is optional. See the [architecture guide](docs/ARCHITECTURE.md) and [configuration reference](docs/configuration/README.md).
 
 ## Downloads and upgrades
 
@@ -119,7 +119,7 @@ The latest release includes SHA-256 checksums and `BUILD-INFO.json` with the sou
 | Start here | Go deeper |
 | --- | --- |
 | [Getting Started](docs/GETTING-STARTED.md) | [Architecture](docs/ARCHITECTURE.md) |
-| [Agents](docs/agents/README.md) | [API reference](docs/API-REFERENCE.md) |
+| [Agents](docs/agents/README.md) | [API reference](docs/api/README.md) |
 | [Agentless discovery and client push](docs/discovery/README.md), [client push guide](docs/discovery/client-push.md), [operating it](docs/discovery/operations.md) | [Enrollment and installation](docs/agents/README.md) |
 | [Patch management](docs/patch-management/README.md) | [Security Center](docs/SECURITY-CENTER.md) |
 | [Vulnerability scanning](docs/VULNERABILITY-SCANNING.md) | [Remediation](docs/REMEDIATION.md) |
@@ -127,7 +127,7 @@ The latest release includes SHA-256 checksums and `BUILD-INFO.json` with the sou
 | [Manual release process](docs/MANUAL-RELEASE.md) | [Full documentation index](docs/README.md) |
 | [Roles and permissions](docs/PERMISSIONS.md) | [Upgrading a server](docs/UPGRADING.md) |
 
-The running server also exposes interactive API documentation at `http://localhost:8080/docs`.
+The running server also exposes interactive API documentation at `http://<server>:8080/docs` ([details](docs/api/README.md)).
 
 ## Contributing
 

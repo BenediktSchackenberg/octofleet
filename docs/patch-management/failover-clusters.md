@@ -118,4 +118,4 @@ The data comes with the inventory, by default every hour. Each section shows its
 | On | It is always shown. |
 | Off | It is hidden, and agents stop collecting cluster details. |
 
-The rules for restarts and installations stay in force in every case. See also [Configuration](../CONFIGURATION.md#failover-clusters).
+The rules for restarts and installations stay in force in every case.

@@ -123,6 +123,6 @@ The **Updates** tab also lists:
 - **Update history**: up to 2,000 entries of the Windows Update history, with only the newest Defender signature
 - **Installations from Octofleet**: the result of each KB that Octofleet installed
 
-Some updates have no name in Windows. Octofleet then looks up the name at Microsoft and marks it as such. Only the KB number is sent. To turn this off, open **Vulnerabilities → Scans** and clear *Look up names of unnamed updates at Microsoft*, or set [`KB_TITLE_LOOKUP=off`](../CONFIGURATION.md).
+Some updates have no name in Windows. Octofleet then looks up the name at Microsoft and marks it as such. Only the KB number is sent. To turn this off, open **Vulnerabilities → Scans** and clear *Look up names of unnamed updates at Microsoft*, or set [`KB_TITLE_LOOKUP=off`](../configuration/environment.md#vulnerability-scan).
 
 Updates installed by Octofleet do not appear in **Settings → Windows Update → Update history** on the PC. They do appear in `Get-HotFix` and `dism /online /get-packages`.

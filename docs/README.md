@@ -9,7 +9,7 @@ planned, not how they work now.
 | Page | What it covers |
 |---|---|
 | <img src="images/icons/rocket.svg" width="16" alt=""> [Getting started](GETTING-STARTED.md) | Install the server with Docker Compose and add the first devices |
-| <img src="images/icons/settings.svg" width="16" alt=""> [Configuration](CONFIGURATION.md) | Every environment variable of the backend, frontend and provisioning service |
+| <img src="images/icons/settings.svg" width="16" alt=""> [Configuration](configuration/README.md) | Environment variables, HTTPS, backup, retention, logging |
 | <img src="images/icons/refresh-cw.svg" width="16" alt=""> [Upgrading a server](UPGRADING.md) | Bring a server to a newer version and keep its data |
 | <img src="images/icons/cpu.svg" width="16" alt=""> [Supported runtimes](SUPPORTED-RUNTIMES.md) | The runtimes in the images and the Windows agent, and their support ends |
 | <img src="images/icons/wrench.svg" width="16" alt=""> [Troubleshooting](TROUBLESHOOTING.md) | Login problems, a full database pool, agents that do not report, pages that stay loading |
@@ -31,6 +31,7 @@ planned, not how they work now.
 | <img src="images/icons/shield-check.svg" width="16" alt=""> [Patch management](patch-management/README.md) | Windows and Linux updates, approvals, restarts, maintenance windows, failover clusters |
 | <img src="images/icons/workflow.svg" width="16" alt=""> [Cluster runs](cluster-runs/README.md) | Cluster-aware updates of Windows failover clusters, one node at a time |
 | <img src="images/icons/bug.svg" width="16" alt=""> [Vulnerability scanning](VULNERABILITY-SCANNING.md) | What a vulnerability scan checks and where its data comes from |
+| <img src="images/icons/shield-check.svg" width="16" alt=""> [Microsoft security updates](MICROSOFT-SECURITY-UPDATES.md) | How Windows, Exchange, SharePoint, SQL Server and .NET are checked with Microsoft's data |
 | <img src="images/icons/wrench.svg" width="16" alt=""> [Remediation](REMEDIATION.md) | Auto-Fix: from a vulnerability finding to a fix job |
 | <img src="images/icons/shield.svg" width="16" alt=""> [Security Center](SECURITY-CENTER.md) | Security events, detection rules, compliance and posture |
 | <img src="images/icons/activity.svg" width="16" alt=""> [Events](EVENTS.md) | Secure -> Events: the events of all nodes in one list |
@@ -49,7 +50,7 @@ planned, not how they work now.
 | Page | What it covers |
 |---|---|
 | <img src="images/icons/book-open.svg" width="16" alt=""> [Architecture](ARCHITECTURE.md) | The components, how they talk and the main data flows |
-| <img src="images/icons/code.svg" width="16" alt=""> [API reference](API-REFERENCE.md) | The REST API; the interactive documentation is at `/docs` on the backend |
+| <img src="images/icons/code.svg" width="16" alt=""> [API reference](api/README.md) | Every request of the REST API by topic, with the permission it needs |
 | <img src="images/icons/key-round.svg" width="16" alt=""> [Permissions](PERMISSIONS.md) | Who may call which route, the built-in roles and the permissions of custom roles |
 | <img src="images/icons/palette.svg" width="16" alt=""> [UI style guide](UI-STYLE.md) | How pages look and read; the node page is the reference |
 | <img src="images/icons/flask-conical.svg" width="16" alt=""> [Testing](TESTING.md) | The E2E and regression tests and how to run them |

@@ -91,7 +91,7 @@ Open the job to see its output. An agent runs one job at a time, so a job can wa
 | <img src="images/icons/chart-column.svg" width="16" alt=""> Track licenses | [Software metering](SOFTWARE-METERING.md) |
 | <img src="images/icons/terminal.svg" width="16" alt=""> Ask questions about all nodes | [Query engine](QUERY-ENGINE.md) |
 | <img src="images/icons/network.svg" width="16" alt=""> Install operating systems over the network | [PXE provisioning](PXE-PROVISIONING.md) |
-| <img src="images/icons/settings.svg" width="16" alt=""> Change the server settings | [Configuration](CONFIGURATION.md) |
+| <img src="images/icons/settings.svg" width="16" alt=""> Change the server settings | [Configuration](configuration/README.md) |
 
 All pages are in the [documentation index](README.md).
 

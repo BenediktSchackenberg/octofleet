@@ -40,7 +40,7 @@ revoked one stopped the job must not read as the job's decision), every host key
 server version (`OCTOFLEET_VERSION`, baked into the backend image at build - docs/UPGRADING.md), the Linux agent version this server offers and the paramiko version,
 and this backend process's log lines of the job (the last 5000 lines of all jobs since the backend started; older
 ones are in the container log - the file names the command: `docker logs <OCTOFLEET_CONTAINER_NAME>`, the container
-id, or the systemd unit, docs/CONFIGURATION.md). A finished job has no `next_attempt_at`; `fqdnNote` explains an
+id, or the systemd unit, docs/configuration/logging.md). A finished job has no `next_attempt_at`; `fqdnNote` explains an
 empty `fqdn` (discovery knows no DNS name for the device). No password, key, token or enrollment token: the file is masked once more as a
 whole. `GET /api/v1/client-push/jobs/{id}` (`discovery:read`) answers the detail as JSON.
 

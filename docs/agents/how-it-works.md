@@ -1,6 +1,6 @@
 # How the agents work
 
-For developers and for troubleshooting. To install and use the agents, start with the [overview](README.md). Routes are in the [API reference](../API-REFERENCE.md).
+For developers and for troubleshooting. To install and use the agents, start with the [overview](README.md). Routes are in the [API reference](../api/README.md).
 
 - [Services of the Windows agent](#services-of-the-windows-agent)
 - [Files of the Windows agent](#files-of-the-windows-agent)

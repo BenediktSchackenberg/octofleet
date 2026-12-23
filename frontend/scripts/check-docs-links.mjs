@@ -7,7 +7,7 @@
 //   - every relative link in docs/discovery/*.md and the old discovery pages that point there;
 //   - in every other Markdown file of the repository, the relative links into docs/discovery or to an old page;
 //   - in every Markdown file: every relative link and image resolves, and no literal "\n" stands outside code;
-//   - every page under docs/ is in docs/README.md (docs/discovery/, patch-management/, cluster-runs/ and agents/ in their own README), every image there is used.
+//   - every page under docs/ is in docs/README.md (docs/discovery/, patch-management/, cluster-runs/, agents/, configuration/ and api/ in their own README), every image there is used.
 // Anchors follow GitHub's rule: the heading text in lower case, markup and punctuation out, spaces to "-", a repeated
 // heading gets "-1", "-2", ...
 // usage: node scripts/check-docs-links.mjs [repository root]   (default: the parent of frontend/)
@@ -129,7 +129,7 @@ for (const file of allMd) {
 }
 
 // 5. every current page is in its index: docs/*.md in docs/README.md, the pages of a folder with its own
-//    index (discovery, patch-management, cluster-runs, agents) in the README.md there
+//    index (discovery, patch-management, cluster-runs, agents, configuration, api) in the README.md there
 //    (the archive is not indexed page by page); every image or video under docs/ is used somewhere
 const linkedFrom = (index) => {
   const out = new Set();
@@ -137,7 +137,7 @@ const linkedFrom = (index) => {
   return out;
 };
 const indexes = [[join(docs, "README.md"), (n) => n.endsWith(".md"), docs], [join(docs, "discovery", "README.md"), (n) => n.endsWith(".md"), join(docs, "discovery")],
-  ...["patch-management", "cluster-runs", "agents"].map((d) => [join(docs, d, "README.md"), (n) => n.endsWith(".md"), join(docs, d)])];
+  ...["patch-management", "cluster-runs", "agents", "configuration", "api"].map((d) => [join(docs, d, "README.md"), (n) => n.endsWith(".md"), join(docs, d)])];
 for (const [index, test, dir] of indexes) {
   if (!existsSync(index)) { problems.push(`${relative(root, index)} is missing`); continue; }
   const linked = linkedFrom(index);

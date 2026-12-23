@@ -1,6 +1,6 @@
 # How cluster runs work
 
-For developers and for troubleshooting. To use cluster runs, start with the [overview](README.md). Routes and fields are in the [API reference](../API-REFERENCE.md).
+For developers and for troubleshooting. To use cluster runs, start with the [overview](README.md). Routes and fields are in the [API reference](../api/README.md).
 
 - [Jobs](#jobs)
 - [Run states](#run-states)

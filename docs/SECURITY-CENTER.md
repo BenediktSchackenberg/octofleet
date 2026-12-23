@@ -442,4 +442,4 @@ Import a template to create a baseline with pre-configured rules for registry ke
 | POST | `/api/v1/baselines/drift/{id}/remediate` | Auto-remediate |
 | GET | `/api/v1/baselines/compliance/trends` | Compliance trends |
 
-See [API-REFERENCE.md](API-REFERENCE.md#configuration-baselines) for the full endpoint list.
+See the [API reference](api/security.md#configuration-baselines) for all requests.

@@ -19,7 +19,7 @@ Both keep the same database volume, Compose project, `.env`, secrets and mounts.
    ```
 
    `0` means nothing is running. Pending jobs (waiting for a node that is offline, or for their start time) do not matter: they stay in the database and are handed out after the restart.
-3. **Back up** the database and the configuration (see [Configuration - Persistent Data](CONFIGURATION.md#persistent-data)):
+3. **Back up** the database and the configuration (see [Data, backup and limits](configuration/data.md)):
 
    ```bash
    docker exec octofleet-inventory-db pg_dump -U octofleet inventory | gzip > octofleet-db-$(date +%Y%m%d-%H%M).sql.gz

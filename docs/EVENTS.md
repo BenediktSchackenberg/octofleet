@@ -95,4 +95,4 @@ The two sources are counted at the same time. The event log figures are a worst 
 
 ## API
 
-`GET /api/v1/events/search` and `GET /api/v1/events/recurring` (`eventlog:read`) - see [API reference](API-REFERENCE.md).
+`GET /api/v1/events/search` and `GET /api/v1/events/recurring` (`eventlog:read`) - see [API reference](api/security.md#events).

@@ -8,7 +8,7 @@
  * (Web Locks would be simpler, but need a secure context - a default install is plain http on port 3000). A hidden
  * tab never holds a stream: it gives up the lead and another visible tab takes it over; with no tab visible, no
  * stream is open. After an error the leader retries after RETRY_MS. HTTP/2 behind a reverse proxy lifts the limit as
- * well (docs/CONFIGURATION.md, Reverse Proxy); this keeps a plain install working.
+ * well (docs/configuration/reverse-proxy.md, Reverse Proxy); this keeps a plain install working.
  *
  * Messages stay in this browser (same origin); the lease holds a random tab id, nothing about the user. Where
  * localStorage cannot be used (blocked storage), each tab keeps its own stream as before.
