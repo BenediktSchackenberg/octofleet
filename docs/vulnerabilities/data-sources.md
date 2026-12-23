@@ -84,7 +84,7 @@ Add them to the `environment:` of the `backend` service, see [Configuration](../
 | `NVD_SYNC`, `OSV_SYNC`, `CVE_ORG_SYNC`, `KEV_SYNC` | on | `off`: do not update this source |
 | `VULN_STORE` | `auto` | `auto`: the local copy as soon as it is imported. `local`: always the copy. `live`: always ask NVD. |
 | `OSV_STORE` | `auto` | The same for OSV, per Linux release |
-| `NVD_API_URL` | `https://services.nvd.nist.gov/rest/json` | Address of NVD |
+| `NVD_API_URL` | the public address | Address of NVD, normally https://services.nvd.nist.gov/rest/json |
 | `NVD_FEED_URL`, `CVE_ORG_URL`, `CVE_ORG_RELEASES`, `OSV_BUCKET_URL`, `OSV_API_URL`, `KEV_URL` | the public addresses | Addresses of mirrors |
 | `VULNERABILITY_RETRY_PAUSES` | `15,60,180` | Seconds between tries after a failed download |
 | `VULNERABILITY_WORKER_DELAY` | `120` | Seconds from the server start to the first update |

@@ -80,18 +80,18 @@ Open the job to see its output. An agent runs one job at a time, so a job can wa
 
 ## Where to go next
 
-| Goal | Page |
-|---|---|
-| <img src="images/icons/server.svg" width="16" alt="">&nbsp;Know&nbsp;the&nbsp;node&nbsp;page | [Nodes and tasks](NODES.md) |
-| <img src="images/icons/shield-check.svg" width="16" alt="">&nbsp;Install&nbsp;updates | [Patch management](patch-management/README.md) |
-| <img src="images/icons/bug.svg" width="16" alt="">&nbsp;Find&nbsp;vulnerabilities | [Vulnerability scanning](vulnerabilities/README.md) |
-| <img src="images/icons/shield.svg" width="16" alt="">&nbsp;Watch&nbsp;security&nbsp;and&nbsp;baselines | [Security Center](security/README.md) |
-| <img src="images/icons/radar.svg" width="16" alt="">&nbsp;Find&nbsp;devices&nbsp;without&nbsp;an&nbsp;agent | [Discovery](discovery/README.md) |
-| <img src="images/icons/layers.svg" width="16" alt="">&nbsp;Manage&nbsp;software&nbsp;repositories | [Content lifecycle](CONTENT-LIFECYCLE.md) |
-| <img src="images/icons/chart-column.svg" width="16" alt="">&nbsp;Track&nbsp;licenses | [Software metering](SOFTWARE-METERING.md) |
-| <img src="images/icons/terminal.svg" width="16" alt="">&nbsp;Ask&nbsp;questions&nbsp;about&nbsp;all&nbsp;nodes | [Query engine](QUERY-ENGINE.md) |
-| <img src="images/icons/network.svg" width="16" alt="">&nbsp;Install&nbsp;operating&nbsp;systems&nbsp;over&nbsp;the&nbsp;network | [PXE provisioning](PXE-PROVISIONING.md) |
-| <img src="images/icons/settings.svg" width="16" alt="">&nbsp;Change&nbsp;the&nbsp;server&nbsp;settings | [Configuration](configuration/README.md) |
+| &nbsp;&nbsp;&nbsp;&nbsp; | Goal | Page |
+|---|---|---|
+| <img src="images/icons/server.svg" width="16" alt=""> | Know&nbsp;the&nbsp;node&nbsp;page | [Nodes and tasks](NODES.md) |
+| <img src="images/icons/shield-check.svg" width="16" alt=""> | Install&nbsp;updates | [Patch management](patch-management/README.md) |
+| <img src="images/icons/bug.svg" width="16" alt=""> | Find&nbsp;vulnerabilities | [Vulnerability scanning](vulnerabilities/README.md) |
+| <img src="images/icons/shield.svg" width="16" alt=""> | Watch&nbsp;security&nbsp;and&nbsp;baselines | [Security Center](security/README.md) |
+| <img src="images/icons/radar.svg" width="16" alt=""> | Find&nbsp;devices&nbsp;without&nbsp;an&nbsp;agent | [Discovery](discovery/README.md) |
+| <img src="images/icons/layers.svg" width="16" alt=""> | Manage&nbsp;software&nbsp;repositories | [Content lifecycle](CONTENT-LIFECYCLE.md) |
+| <img src="images/icons/chart-column.svg" width="16" alt=""> | Track&nbsp;licenses | [Software metering](SOFTWARE-METERING.md) |
+| <img src="images/icons/terminal.svg" width="16" alt=""> | Ask&nbsp;questions&nbsp;about&nbsp;all&nbsp;nodes | [Query engine](QUERY-ENGINE.md) |
+| <img src="images/icons/network.svg" width="16" alt=""> | Install&nbsp;operating&nbsp;systems&nbsp;over&nbsp;the&nbsp;network | [PXE provisioning](PXE-PROVISIONING.md) |
+| <img src="images/icons/settings.svg" width="16" alt=""> | Change&nbsp;the&nbsp;server&nbsp;settings | [Configuration](configuration/README.md) |
 
 All pages are in the [documentation index](README.md).
 

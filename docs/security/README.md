@@ -12,14 +12,14 @@ The agents report what happens on the nodes: sign-ins, processes, services, netw
 
 ## Pages
 
-| Page | What it covers |
-|---|---|
-| <img src="../images/icons/activity.svg" width="16" alt="">&nbsp;[Events](events.md) | Search, filter and export the events of all nodes |
-| <img src="../images/icons/radar.svg" width="16" alt="">&nbsp;[Monitoring](monitoring.md) | Which sensors run on which nodes, file audit |
-| <img src="../images/icons/triangle-alert.svg" width="16" alt="">&nbsp;[Rules&nbsp;and&nbsp;findings](findings.md) | Turn events into findings and work on them |
-| <img src="../images/icons/list-checks.svg" width="16" alt="">&nbsp;[Baselines&nbsp;and&nbsp;posture](baselines.md) | Check settings against a standard, see what changed on a node |
-| <img src="../images/icons/calendar-clock.svg" width="16" alt="">&nbsp;[Retention&nbsp;and&nbsp;legal&nbsp;hold](retention.md) | How long data is kept |
-| <img src="../images/icons/book-open.svg" width="16" alt="">&nbsp;[How&nbsp;it&nbsp;works](how-it-works.md) | Tables and counters, for developers |
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | What it covers |
+|---|---|---|
+| <img src="../images/icons/activity.svg" width="16" alt=""> | [Events](events.md) | Search, filter and export the events of all nodes |
+| <img src="../images/icons/radar.svg" width="16" alt=""> | [Monitoring](monitoring.md) | Which sensors run on which nodes, file audit |
+| <img src="../images/icons/triangle-alert.svg" width="16" alt=""> | [Rules&nbsp;and&nbsp;findings](findings.md) | Turn events into findings and work on them |
+| <img src="../images/icons/list-checks.svg" width="16" alt=""> | [Baselines&nbsp;and&nbsp;posture](baselines.md) | Check settings against a standard, see what changed on a node |
+| <img src="../images/icons/calendar-clock.svg" width="16" alt=""> | [Retention&nbsp;and&nbsp;legal&nbsp;hold](retention.md) | How long data is kept |
+| <img src="../images/icons/book-open.svg" width="16" alt=""> | [How&nbsp;it&nbsp;works](how-it-works.md) | Tables and counters, for developers |
 
 Related: [Vulnerabilities](../vulnerabilities/README.md), [Auto-Fix](../vulnerabilities/auto-fix.md), [Patch management](../patch-management/README.md), [API](../api/security.md).
 

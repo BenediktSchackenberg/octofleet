@@ -59,13 +59,13 @@ Create a rule under **Alerts** for these events:
 
 ## Pages
 
-| Page | What it covers |
-|---|---|
-| <img src="../images/icons/server.svg" width="16" alt="">&nbsp;[What&nbsp;is&nbsp;checked&nbsp;and&nbsp;where&nbsp;the&nbsp;data&nbsp;comes&nbsp;from](data-sources.md) | Sources, local copies, servers without internet access |
-| <img src="../images/icons/monitor.svg" width="16" alt="">&nbsp;[Microsoft&nbsp;products](microsoft.md) | Windows, Exchange, SharePoint, SQL Server, .NET |
-| <img src="../images/icons/layers.svg" width="16" alt="">&nbsp;[Other&nbsp;Windows&nbsp;programs](programs.md) | How programs are recognized, assigning them by hand |
-| <img src="../images/icons/shield.svg" width="16" alt="">&nbsp;[Mitigations](mitigations.md) | Workarounds that close a vulnerability without an update |
-| <img src="../images/icons/wrench.svg" width="16" alt="">&nbsp;[Auto-Fix](auto-fix.md) | Update vulnerable Windows programs automatically |
-| <img src="../images/icons/book-open.svg" width="16" alt="">&nbsp;[How&nbsp;it&nbsp;works](how-it-works.md) | For developers |
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | What it covers |
+|---|---|---|
+| <img src="../images/icons/server.svg" width="16" alt=""> | [What&nbsp;is&nbsp;checked&nbsp;and&nbsp;where&nbsp;the&nbsp;data&nbsp;comes&nbsp;from](data-sources.md) | Sources, local copies, servers without internet access |
+| <img src="../images/icons/monitor.svg" width="16" alt=""> | [Microsoft&nbsp;products](microsoft.md) | Windows, Exchange, SharePoint, SQL Server, .NET |
+| <img src="../images/icons/layers.svg" width="16" alt=""> | [Other&nbsp;Windows&nbsp;programs](programs.md) | How programs are recognized, assigning them by hand |
+| <img src="../images/icons/shield.svg" width="16" alt=""> | [Mitigations](mitigations.md) | Workarounds that close a vulnerability without an update |
+| <img src="../images/icons/wrench.svg" width="16" alt=""> | [Auto-Fix](auto-fix.md) | Update vulnerable Windows programs automatically |
+| <img src="../images/icons/book-open.svg" width="16" alt=""> | [How&nbsp;it&nbsp;works](how-it-works.md) | For developers |
 
 All requests are in the [API reference](../api/vulnerabilities.md).

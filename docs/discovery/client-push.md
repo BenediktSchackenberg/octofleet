@@ -98,14 +98,14 @@ Installed agents stay. To remove one, see [Remove an agent](../agents/remove.md)
 
 ## Pages
 
-| Page | Read it to |
-|---|---|
-| <img src="../images/icons/key-round.svg" width="16" alt="">&nbsp;[Installation&nbsp;accounts](client-push-account.md) | Set up keys, `from=`, scope and removal of access |
-| <img src="../images/icons/shield-check.svg" width="16" alt="">&nbsp;[SSH&nbsp;host&nbsp;keys](client-push-host-keys.md) | Approve, import, forget or revoke host keys |
-| <img src="../images/icons/triangle-alert.svg" width="16" alt="">&nbsp;[Problems](client-push-troubleshooting.md) | Fix a failed installation |
-| <img src="../images/icons/book-open.svg" width="16" alt="">&nbsp;[Messages](client-push-messages.md) | Look up messages of dialogs, imports and accounts |
-| <img src="../images/icons/activity.svg" width="16" alt="">&nbsp;[Details&nbsp;and&nbsp;logs](client-push-logs.md) | Read the timeline, diagnostics, logs and audit entries |
-| <img src="../images/icons/code.svg" width="16" alt="">&nbsp;[How&nbsp;it&nbsp;works](client-push-how-it-works.md) | For developers: states, steps and time limits |
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | Read it to |
+|---|---|---|
+| <img src="../images/icons/key-round.svg" width="16" alt=""> | [Installation&nbsp;accounts](client-push-account.md) | Set up keys, `from=`, scope and removal of access |
+| <img src="../images/icons/shield-check.svg" width="16" alt=""> | [SSH&nbsp;host&nbsp;keys](client-push-host-keys.md) | Approve, import, forget or revoke host keys |
+| <img src="../images/icons/triangle-alert.svg" width="16" alt=""> | [Problems](client-push-troubleshooting.md) | Fix a failed installation |
+| <img src="../images/icons/book-open.svg" width="16" alt=""> | [Messages](client-push-messages.md) | Look up messages of dialogs, imports and accounts |
+| <img src="../images/icons/activity.svg" width="16" alt=""> | [Details&nbsp;and&nbsp;logs](client-push-logs.md) | Read the timeline, diagnostics, logs and audit entries |
+| <img src="../images/icons/code.svg" width="16" alt=""> | [How&nbsp;it&nbsp;works](client-push-how-it-works.md) | For developers: states, steps and time limits |
 
 ## Permissions
 

@@ -14,17 +14,17 @@ The agent runs on each node. It reports the inventory, runs jobs and installs up
 
 ## Pages
 
-| Page | Read it to |
-|---|---|
-| <img src="../images/icons/monitor.svg" width="16" alt="">&nbsp;[Windows&nbsp;agent](windows.md) | Install by script, MSI or hand, configure it, manage the service |
-| <img src="../images/icons/terminal.svg" width="16" alt="">&nbsp;[Linux&nbsp;agent](linux.md) | Install and configure it |
-| <img src="../images/icons/refresh-cw.svg" width="16" alt="">&nbsp;[Agent&nbsp;updates](updates.md) | Keep agents current, understand versions |
-| <img src="../images/icons/list-checks.svg" width="16" alt="">&nbsp;[Agent&nbsp;logs](logs.md) | Find the right log, change its level |
-| <img src="../images/icons/wrench.svg" width="16" alt="">&nbsp;[Remove&nbsp;an&nbsp;agent](remove.md) | Uninstall an agent or delete a node |
-| <img src="../images/icons/triangle-alert.svg" width="16" alt="">&nbsp;[Agent&nbsp;problems](troubleshooting.md) | Solve connection, job and service problems |
-| <img src="../images/icons/activity.svg" width="16" alt="">&nbsp;[Load&nbsp;and&nbsp;live&nbsp;data](load.md) | See what an idle agent does and how fast it reacts |
-| <img src="../images/icons/shield.svg" width="16" alt="">&nbsp;[Process&nbsp;auditing&nbsp;on&nbsp;Windows](process-auditing.md) | Get complete command lines of short processes |
-| <img src="../images/icons/code.svg" width="16" alt="">&nbsp;[How&nbsp;it&nbsp;works](how-it-works.md) | For developers: services, sources of the values, update steps |
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | Read it to |
+|---|---|---|
+| <img src="../images/icons/monitor.svg" width="16" alt=""> | [Windows&nbsp;agent](windows.md) | Install by script, MSI or hand, configure it, manage the service |
+| <img src="../images/icons/terminal.svg" width="16" alt=""> | [Linux&nbsp;agent](linux.md) | Install and configure it |
+| <img src="../images/icons/refresh-cw.svg" width="16" alt=""> | [Agent&nbsp;updates](updates.md) | Keep agents current, understand versions |
+| <img src="../images/icons/list-checks.svg" width="16" alt=""> | [Agent&nbsp;logs](logs.md) | Find the right log, change its level |
+| <img src="../images/icons/wrench.svg" width="16" alt=""> | [Remove&nbsp;an&nbsp;agent](remove.md) | Uninstall an agent or delete a node |
+| <img src="../images/icons/triangle-alert.svg" width="16" alt=""> | [Agent&nbsp;problems](troubleshooting.md) | Solve connection, job and service problems |
+| <img src="../images/icons/activity.svg" width="16" alt=""> | [Load&nbsp;and&nbsp;live&nbsp;data](load.md) | See what an idle agent does and how fast it reacts |
+| <img src="../images/icons/shield.svg" width="16" alt=""> | [Process&nbsp;auditing&nbsp;on&nbsp;Windows](process-auditing.md) | Get complete command lines of short processes |
+| <img src="../images/icons/code.svg" width="16" alt=""> | [How&nbsp;it&nbsp;works](how-it-works.md) | For developers: services, sources of the values, update steps |
 
 To install the agent on computers that Octofleet has discovered, see [Client push](../discovery/client-push.md).
 
