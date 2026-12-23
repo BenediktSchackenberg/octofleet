@@ -85,6 +85,17 @@ The UI is available in English, German and Spanish.
 
 ## Documentation
 
+Write for an admin who wants to get something done.
+
+- **Order:** what it is in one or two sentences, the steps, a table of settings and limits, troubleshooting.
+- **Short:** paragraphs of at most about 60 words, pages of at most about 2,000. Use a table instead of a list of cases.
+- **Leave out:** design reasons, history and comparisons with other tools. They belong in the PR text.
+- **Big topics:** a folder with an index (`README.md`), one page per task, a reference page if needed, and `how-it-works.md` for developers. Example: [docs/cluster-runs/](docs/cluster-runs/README.md).
+- **Changes:** edit the existing text instead of adding another block. When you shorten a page, check that no setting, limit or step gets lost.
+- **Look:** Mermaid for diagrams, the icons in `docs/images/icons/` instead of emojis, screenshots in light and dark with example data only.
+
+Rules for the files:
+
 - **Current pages only:** every page under `docs/` is listed in the [docs index](docs/README.md) (discovery pages in [docs/discovery/README.md](docs/discovery/README.md)). A PR that adds, moves or renames a page updates the index and every link to it - no "this page moved" stubs. Plans, reports and old setups go to `docs/archive/`.
 - **Images:** only ones a page uses, showing the current UI; a replaced screenshot or logo is removed (it stays in the history).
 - **Check:** `npm run check:docs-links` (part of the frontend CI job) fails on a broken link, image or heading anchor in any Markdown file, a page missing from its index, an unused image under `docs/` and a literal `\n` outside code.
