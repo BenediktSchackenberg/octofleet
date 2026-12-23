@@ -43,7 +43,7 @@ Change the times in **Settings → Retention**.
 | Hardware changes | 365 days | not compressed |
 | Windows event log | 90 days | not compressed |
 
-New installations use these values at once. After an upgrade, nothing is deleted until an admin activates each type of data in **Settings → Retention**. This includes types that a later release adds. See [Retention and legal hold](../SECURITY-CENTER.md#retention--legal-hold).
+New installations use these values at once. After an upgrade, nothing is deleted until an admin activates each type of data in **Settings → Retention**. This includes types that a later release adds. See [Retention and legal hold](../security/retention.md).
 
 **Disk space:** one Windows node with the network sensor turned on produced about 400,000 security events a day in a test. That is about 180 MB, or 11 MB compressed.
 

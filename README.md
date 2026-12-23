@@ -121,7 +121,7 @@ The latest release includes SHA-256 checksums and `BUILD-INFO.json` with the sou
 | [Getting Started](docs/GETTING-STARTED.md) | [Architecture](docs/ARCHITECTURE.md) |
 | [Agents](docs/agents/README.md) | [API reference](docs/api/README.md) |
 | [Agentless discovery and client push](docs/discovery/README.md), [client push guide](docs/discovery/client-push.md), [operating it](docs/discovery/operations.md) | [Enrollment and installation](docs/agents/README.md) |
-| [Patch management](docs/patch-management/README.md) | [Security Center](docs/SECURITY-CENTER.md) |
+| [Patch management](docs/patch-management/README.md) | [Security Center](docs/security/README.md) |
 | [Vulnerabilities](docs/vulnerabilities/README.md) | [Auto-Fix](docs/vulnerabilities/auto-fix.md) |
 | [Provisioning](docs/PROVISIONING-CONFIGURATION.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | [Manual release process](docs/MANUAL-RELEASE.md) | [Full documentation index](docs/README.md) |

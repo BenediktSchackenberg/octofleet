@@ -5,7 +5,7 @@ The events of a time range are grouped by what they are - the Windows event log 
 and of nodes, first and last seen, and the nodes with the most of them. Sorted by nodes or events:
 "which error do 800 servers have?" and "which one floods the log?".
 
-Sized for 10,000 nodes (measured on a copy, see docs/EVENTS.md):
+Sized for 10,000 nodes (measured on a copy, see docs/security/how-it-works.md):
 
 - Windows event log (eventlog_entries, each entry stored once): up to ~300,000 entries a day.
   Whole past days come from the daily counts per group and node (eventlog_summary.py), the rest

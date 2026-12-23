@@ -1,26 +1,21 @@
 # Dashboard: where each number comes from
 
-The start page shows a dashboard per role (the user's first role; *Viewing as ... · Switch* shows another one). Every
-number on it comes from the same source as the list it links to, so a click shows the nodes or jobs behind it and the
-two never disagree. One request per card, each answered by the server's counts (no lists are loaded to count them);
-the Fleet updates counts are kept in memory by the server (refreshed every 2 minutes, about 1 s at 10,000 nodes).
+The start page shows a dashboard for the first role of the user. *Viewing as ... · Switch* shows another one. Each number uses the same source as the list it opens.
 
 | Dashboard | Card | Source | Opens |
 |---|---|---|---|
-| Admin | Critical threats, Updates, Fleet status, Jobs (24 h) | `GET /api/v1/dashboard/summary`, `GET /api/v1/patches/fleet/summary`, `GET /api/v1/jobs?since_hours=24&limit=1` | the row's list |
-| Operator | Failed jobs (24 h) | `GET /api/v1/jobs?since_hours=24&limit=1` (`counts.failed`: failed within 24 h) | Jobs, failed, 24 h |
-| Operator | Running jobs | the same request (`counts.running`: running or queued, whatever their age) | Jobs, running |
-| Operator | Offline nodes | `GET /api/v1/dashboard/summary` (`counts.offline`, the Nodes list's status) | Nodes, offline |
-| Operator | Open findings | the same request (`vulnerabilities.total`, the Vulnerabilities page's counts) | Vulnerabilities |
-| Operator | Updates: nodes up to date | `GET /api/v1/patches/fleet/summary` (`current` of `nodes`: nothing pending, the last search worked and is at most 7 days old - the Fleet updates *Up to date* card) | Fleet updates |
-| Auditor | Critical / High / Total findings | `GET /api/v1/dashboard/summary` (`vulnerabilities`) | Vulnerabilities (by node, by severity) |
-| Auditor | Audit events | `GET /api/v1/audit?limit=15` (`total`; the newest entries in *Recent audit log*) | Audit log |
-| Viewer | Total / Online / Away / Offline | `GET /api/v1/dashboard/summary` (`counts`) | Nodes, by status |
+| Admin | Critical threats, Updates, Fleet status, Jobs (24 h) | `/dashboard/summary`, `/patches/fleet/summary`, `/jobs?since_hours=24&limit=1` | The list of the row |
+| Operator | Failed jobs (24 h) | `/jobs?since_hours=24&limit=1` (`counts.failed`) | Jobs, failed, 24 h |
+| Operator | Running jobs | The same (`counts.running`: running or waiting, of any age) | Jobs, running |
+| Operator | Offline nodes | `/dashboard/summary` (`counts.offline`) | Nodes, offline |
+| Operator | Open findings | The same (`vulnerabilities.total`) | Vulnerabilities |
+| Operator | Updates: nodes up to date | `/patches/fleet/summary` (`current` of `nodes`) | Fleet updates |
+| Auditor | Critical, High, Total findings | `/dashboard/summary` (`vulnerabilities`) | Vulnerabilities |
+| Auditor | Audit events | `/audit?limit=15` (`total`) | Audit log |
+| Viewer | Total, Online, Away, Offline | `/dashboard/summary` (`counts`) | Nodes, by status |
 
-A card whose source the user may not read (for example the Fleet updates counts without `packages:read`, the jobs
-without `jobs:read`, the audit log without `audit:read`) shows `-` without a link, or - the updates gauge - is left out.
+- A node is *up to date* when nothing is pending and its last search worked and is at most 7 days old.
+- The counts of **Fleet updates** are refreshed every 2 minutes.
+- A card shows `-` if you may not read its source: `packages:read` for updates, `jobs:read` for jobs, `audit:read` for the audit log. The updates gauge is then left out.
 
-Before, the Operator dashboard's *Patch compliance* was the share of low findings among all findings (not updates),
-*Open findings* came from a route the server does not have (always 0), and *Running jobs* counted only runs created in
-the last 24 hours with the status *running* (`GET /api/v1/dashboard/summary` `jobs`, kept for older pages); the
-Auditor's *Audit events* and *Recent audit log* read a route that does not exist either.
+The paths start with `/api/v1`, see the [API reference](api/README.md).

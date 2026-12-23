@@ -1,6 +1,6 @@
 # API: security and compliance
 
-How it works in the UI: [Security Center](../SECURITY-CENTER.md). 
+How it works in the UI: [Security Center](../security/README.md). 
 
 Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How to sign in and send requests: [API reference](README.md).
 
@@ -125,7 +125,7 @@ Which sensors the agents use.
 | GET | `/monitoring/defaults` | `compliance:read` | Defaults for all nodes |
 | PUT | `/monitoring/defaults` | `settings:write` | Defaults for all nodes |
 
-The defaults turn [sensors](../SECURITY-CENTER.md#sensors) on or off (`network_connections` is off by default). `sampling.performance_seconds` sets how often performance data is sent: 10 to 3600, `null` for the default of 60 (`performanceSecondsDefault`). A profile can have its own value. See [Load of the agents](../agents/load.md).
+The defaults turn [sensors](../security/monitoring.md#sensors) on or off (`network_connections` is off by default). `sampling.performance_seconds` sets how often performance data is sent: 10 to 3600, `null` for the default of 60 (`performanceSecondsDefault`). A profile can have its own value. See [Load of the agents](../agents/load.md).
 
 ## Posture
 
@@ -140,7 +140,7 @@ Snapshots of security-relevant settings of a node.
 
 ## Configuration baselines
 
-Rules for settings, checked against the inventory. See [Configuration baselines](../SECURITY-CENTER.md#configuration-baselines).
+Rules for settings, checked against the inventory. See [Configuration baselines](../security/baselines.md).
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
@@ -187,7 +187,7 @@ Rules for settings, checked against the inventory. See [Configuration baselines]
 | `legal_hold` | Delete nothing |
 | `management_enabled` | After an upgrade, send `true` once per type. Nothing is deleted before. |
 
-Types with `kind: rows` have `index_ready`, `last_purge_at` and `last_purge_deleted` instead of database jobs. See [Retention and legal hold](../SECURITY-CENTER.md#retention--legal-hold).
+Types with `kind: rows` have `index_ready`, `last_purge_at` and `last_purge_deleted` instead of database jobs. See [Retention and legal hold](../security/retention.md).
 
 ## Older paths
 

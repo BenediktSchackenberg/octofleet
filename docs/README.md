@@ -31,8 +31,7 @@ not describe the current version.
 | <img src="images/icons/workflow.svg" width="16" alt="">&nbsp;[Cluster&nbsp;runs](cluster-runs/README.md) | Cluster-aware updates of Windows failover clusters, one node at a time |
 | <img src="images/icons/bug.svg" width="16" alt="">&nbsp;[Vulnerabilities](vulnerabilities/README.md) | Find vulnerable software, data sources, Microsoft products, mitigations |
 | <img src="images/icons/wrench.svg" width="16" alt="">&nbsp;[Auto-Fix](vulnerabilities/auto-fix.md) | Auto-Fix: from a vulnerability finding to a fix job |
-| <img src="images/icons/shield.svg" width="16" alt="">&nbsp;[Security&nbsp;Center](SECURITY-CENTER.md) | Security events, detection rules, compliance and posture |
-| <img src="images/icons/activity.svg" width="16" alt="">&nbsp;[Events](EVENTS.md) | The events of all nodes in one list |
+| <img src="images/icons/shield.svg" width="16" alt="">&nbsp;[Security&nbsp;Center](security/README.md) | Events, monitoring, rules, baselines, retention |
 
 ## Software and fleet data
 
