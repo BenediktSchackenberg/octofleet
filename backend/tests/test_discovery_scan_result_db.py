@@ -61,6 +61,28 @@ class ScanResult(unittest.IsolatedAsyncioTestCase):
         listed = await agentless_discovery.list_sources(self.pool, USER)
         return next(s for s in listed["sources"] if s["id"] == str(self.source))
 
+    async def test_the_reason_of_a_failed_scan_is_kept_whole(self):
+        # two DCs, each with what to do about it: more than the 500 characters that were kept before (cut mid-word)
+        help_text = ("closed the TLS handshake - the server has no certificate for LDAPS (a domain controller needs one from a "
+                     "Domain Controller or Kerberos Authentication template of AD CS, or, without a CA, create a self-signed "
+                     "certificate on the DC and pin it under Trusted certificates)")
+        dcs = ["dc01.example.com", "dc02.example.com"]
+        message = f"no domain controller answered ({'; '.join(f'{dc}: {dc}:636 {help_text}' for dc in dcs)})"
+        assert len(message) > 500
+
+        def fail(source, username, password, want_full, trusted=None, out=None):
+            out.extend((dc, f"{dc}:636 {help_text}" + " more" * 20) for dc in dcs)
+            raise RuntimeError("not shown")
+        with mock.patch.object(agentless_discovery, "ldap_records", fail), \
+                mock.patch.object(agentless_discovery.discovery_trust, "ldap_error_message", return_value=message):
+            await agentless_discovery.scan_source(self.pool, self.source)
+        async with self.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT last_error FROM discovery_sources WHERE id = $1", self.source) == message
+            status = {r["method"]: r["last_error"] for r in await conn.fetch("SELECT method, last_error FROM discovery_method_status")}
+        assert status[f"ad:{self.source}"] == message
+        for dc in dcs:
+            assert status[f"addc:{self.source}:{dc}"] == f"{dc}:636 {help_text}" + " more" * 20
+
     async def test_found_new_removed_full_dc_duration_and_skipped(self):
         first, second, third = (str(uuid.uuid4()) for _ in range(3))
         skipped = [("dc01.example.com", "dc01.example.com:636 closed the TLS handshake - the server has no certificate")]

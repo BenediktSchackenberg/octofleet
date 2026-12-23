@@ -1,5 +1,7 @@
 {
   "common": {
+    "howTo": "Cómo:",
+    "docsSuffix": "(documentación)",
     "loading": "Cargando...",
     "save": "Guardar",
     "cancel": "Cancelar",
@@ -7871,8 +7873,8 @@
     "pinnedDc": "fijo: {dc}",
     "answeredBy": "respondió {dc}",
     "skippedDc": "omitido: {dc}",
-    "noCaDocs": "Cómo: certificado autofirmado del DC (documentación)",
-    "ldapsDocs": "Cómo: certificado LDAPS en el DC (documentación)",
+    "noCaHowTo": "Certificado autofirmado del DC",
+    "ldapsHowTo": "Certificado LDAPS en el DC",
     "editSource": "Editar origen {name}",
     "saveSource": "Guardar origen",
     "editSourceNote": "La vista previa comprueba el origen modificado antes de guardar. Un dominio, DC fijo, DN base, ámbito o filtro nuevo hace que el siguiente escaneo sea completo.",

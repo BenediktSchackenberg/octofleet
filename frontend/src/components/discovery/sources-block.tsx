@@ -16,7 +16,7 @@ import { SUBHEADING, type Account } from "./accounts-block";
 import { AddButton } from "./add-button";
 import { EXAMPLES } from "./examples";
 import { LoadedList, type Loaded } from "./loaded";
-import { NoCaDocsLink, SkippedDcs, type SkippedDc } from "./dc-messages";
+import { DcHowTo, SkippedDcs, type SkippedDc } from "./dc-messages";
 import { countKey } from "@/lib/plural";
 import { DeleteSourceDialog } from "@/components/discovery/delete-source-dialog";
 
@@ -164,7 +164,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
                   {source.certificate_expires && <div className="text-xs" data-testid="discovery-source-certificate">
                     <StateText tone="warn">{d("sourceCertificateExpires", { date: formatDate(source.certificate_expires) })}</StateText></div>}
                   {source.last_error && <div className="text-xs" data-testid="discovery-source-error">
-                    <StateText tone="bad">{source.last_error}</StateText><NoCaDocsLink text={source.last_error} /></div>}
+                    <StateText tone="bad">{source.last_error}</StateText><DcHowTo text={source.last_error} /></div>}
                 </TableCell>
                 <TableCell className="text-right">
                   {canEdit && <div className="flex justify-end gap-2">
@@ -259,7 +259,7 @@ export function SourcesBlock({ sources, accounts, canEdit, onChanged, bare = fal
           </div>
           {preview && <div role="status" className="text-sm" data-testid="discovery-preview-result">
             <StateText tone={preview.ok ? "good" : "bad"}>{preview.text}</StateText>
-            {!preview.ok && <NoCaDocsLink text={preview.text} />}
+            {!preview.ok && <DcHowTo text={preview.text} />}
             <SkippedDcs skipped={preview.skipped} testId="discovery-preview-skipped" /></div>}
           {saveError && <p role="alert" className="text-sm"><StateText tone="bad">{saveError}</StateText></p>}
         </div>

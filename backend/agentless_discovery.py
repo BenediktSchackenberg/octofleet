@@ -1011,14 +1011,14 @@ async def record_dcs(conn, source_id, skipped: list[tuple[str, str]], answered: 
     failure with its reason, the DC that answered a success. A DC skipped in ALERT_AFTER_FAILURES scans in a row raises
     discovery_method_failing (discovery_status.alert_failing) although the scan itself worked through another DC."""
     for name, reason in skipped:
-        await discovery_status.record(conn, f"addc:{source_id}:{name.lower()}", error=reason[:300])
+        await discovery_status.record(conn, f"addc:{source_id}:{name.lower()}", error=reason)
     if answered:
         await discovery_status.record(conn, f"addc:{source_id}:{answered.lower()}", counts={"answered": True})
 
 
 def skipped_out(failures: list[tuple[str, str]]) -> list[dict]:
     """Skipped DCs for the API and the stored last result: name and reason in words (never a raw exception)."""
-    return [{"dc": dc, "reason": reason[:300]} for dc, reason in failures]
+    return [{"dc": dc, "reason": discovery_status.clip_reason(reason)} for dc, reason in failures]
 
 
 def ldap_records(source: dict, username: str, password: str, full: bool,
@@ -1240,7 +1240,7 @@ async def scan_source(pool, source_id: UUID):
             await conn.execute("""
                 UPDATE discovery_sources SET running = false, running_started_at = NULL, last_run_at = now(),
                     last_error = $2 WHERE id = $1
-            """, source_id, message[:500])
+            """, source_id, discovery_status.clip_reason(message))
             await discovery_status.record(conn, f"ad:{source_id}", error=message,
                                           duration=(datetime.now(timezone.utc) - source["running_started_at"]).total_seconds())
             await record_dcs(conn, source_id, skipped, None)

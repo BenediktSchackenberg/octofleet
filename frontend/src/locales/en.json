@@ -1,5 +1,7 @@
 {
   "common": {
+    "howTo": "How to:",
+    "docsSuffix": "(docs)",
     "loading": "Loading...",
     "save": "Save",
     "cancel": "Cancel",
@@ -7871,8 +7873,8 @@
     "pinnedDc": "pinned: {dc}",
     "answeredBy": "answered by {dc}",
     "skippedDc": "skipped: {dc}",
-    "noCaDocs": "How to: a self-signed DC certificate (docs)",
-    "ldapsDocs": "How to: an LDAPS certificate on the DC (docs)",
+    "noCaHowTo": "Self-signed DC certificate",
+    "ldapsHowTo": "LDAPS certificate on the DC",
     "editSource": "Edit source {name}",
     "saveSource": "Save source",
     "editSourceNote": "Preview checks the changed source before you save. A new domain, pinned DC, base DN, scope or filter makes the next scan a full one.",
