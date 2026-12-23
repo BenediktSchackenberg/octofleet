@@ -52,7 +52,7 @@ tftp-root=/srv/tftp
 ```nginx
 server {
     listen 9080;
-    root /home/benedikt/.openclaw/workspace/octofleet-work/provisioning;
+    root /path/to/octofleet/provisioning;   # the provisioning directory of your checkout
     autoindex on;
 }
 ```

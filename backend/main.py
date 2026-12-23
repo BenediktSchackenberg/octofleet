@@ -3718,39 +3718,6 @@ async def get_agent_version(request: Request):
 
 
 # =============================================================================
-# Software Repository Endpoints (Epic #57)
-# =============================================================================
-import hashlib
-
-import aiofiles
-
-REPO_BASE_PATH = os.environ.get("OCTOFLEET_REPO_PATH", os.path.expanduser("~/.openclaw/repo"))
-MAX_REPO_FILE_SIZE = int(os.environ.get("OCTOFLEET_MAX_FILE_SIZE", 5 * 1024 * 1024 * 1024))  # 5GB
-
-
-def get_repo_storage_path(file_type: str, filename: str) -> str:
-    """Get the full storage path for a file based on its type."""
-    type_dirs = {'msi': 'msi', 'exe': 'exe', 'sql-cu': 'sql-cu', 'script': 'scripts', 'ps1': 'scripts', 'other': 'other'}
-    subdir = type_dirs.get(file_type, 'other')
-    return os.path.join(REPO_BASE_PATH, subdir, filename)
-
-
-def detect_repo_file_type(filename: str) -> str:
-    """Detect file type from extension."""
-    ext = filename.lower().rsplit('.', 1)[-1] if '.' in filename else ''
-    return {'msi': 'msi', 'exe': 'exe', 'zip': 'zip', 'ps1': 'ps1', 'cab': 'cab'}.get(ext, 'other')
-
-
-async def compute_file_sha256(filepath: str) -> str:
-    """Compute SHA256 hash of a file."""
-    sha256_hash = hashlib.sha256()
-    async with aiofiles.open(filepath, 'rb') as f:
-        while chunk := await f.read(8192):
-            sha256_hash.update(chunk)
-    return sha256_hash.hexdigest()
-
-
-# =============================================================================
 # Export Endpoints (Epic #19 - Reporting & Exports)
 # =============================================================================
 

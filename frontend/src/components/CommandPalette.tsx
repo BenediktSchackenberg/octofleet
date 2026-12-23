@@ -390,10 +390,10 @@ export function CommandPalette() {
       setOpen(prev => !prev);
     }
     window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("openclaw:command-palette", handleCustomOpen);
+    window.addEventListener("octofleet:command-palette", handleCustomOpen);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("openclaw:command-palette", handleCustomOpen);
+      window.removeEventListener("octofleet:command-palette", handleCustomOpen);
     };
   }, []);
 

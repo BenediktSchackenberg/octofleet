@@ -31,7 +31,7 @@ export function GlobalBar({ onHamburgerClick }: { onHamburgerClick?: () => void 
 
       {/* Right side actions */}
       <button
-        onClick={() => window.dispatchEvent(new CustomEvent("openclaw:command-palette"))}
+        onClick={() => window.dispatchEvent(new CustomEvent("octofleet:command-palette"))}
         className="hidden lg:flex items-center gap-2 px-2 py-1 rounded-md bg-muted/50 border border-border/50 text-muted-foreground hover:text-foreground hover:border-border transition-all text-xs group"
       >
         <Search className="h-3.5 w-3.5 group-hover:scale-110 transition-transform" />
