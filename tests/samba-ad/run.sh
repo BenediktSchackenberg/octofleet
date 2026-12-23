@@ -35,8 +35,17 @@ for i in $(seq 1 120); do
 done
 docker exec "$ID-dc" test -f /ready || { echo "the DC did not come up"; docker logs "$ID-dc" | tail -30; exit 1; }
 IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$ID\").IPAddress}}" "$ID-dc")
-echo "DC ready after $(( $(date +%s) - start )) s"
-docker run --rm -u root --network "$ID" --dns "$IP" -e SAMBA_AD_IP="$IP" -e SAMBA_AD_CA=/tls/ca.pem \
+echo "DC ready after $(( $(date +%s) - start )) s; tests start $(date -u +%H:%M:%S.%N | cut -c1-15) UTC"
+if ! docker run --rm -u root --network "$ID" --dns "$IP" -e SAMBA_AD_IP="$IP" -e SAMBA_AD_CA=/tls/ca.pem \
   -e JWT_SECRET=samba-ad-test-only -v "$TLS:/tls:ro" octo-samba-ad-backend:test \
-  python -m pytest tests/test_samba_ad.py -q -p no:cacheprovider -rs
+  python -m pytest tests/test_samba_ad.py -q -p no:cacheprovider -rs; then
+  # what the DC saw, to line up with the failing test's start time and forwarder events (UTC both): each search
+  # with the client's address and port, TLS errors on a connection, and the pid of the worker that served it
+  echo "----- the DC's log (log level 1 ldapsrv:5), last 300 lines"
+  docker exec "$ID-dc" tail -n 300 /var/log/samba/log.samba || true
+  echo "----- the DC's processes: pid, start (clock ticks after boot; a worker restarted during the tests starts later), command"
+  docker exec "$ID-dc" sh -c 'for d in /proc/[0-9]*; do echo "${d#/proc/} $(cut -d" " -f22 "$d/stat") $(tr "\0" " " < "$d/cmdline")"; done' || true
+  echo "----- load average and memory of the machine: $(cut -d' ' -f1-3 /proc/loadavg), $(grep -E '^MemAvailable' /proc/meminfo | tr -s ' ')"
+  exit 1
+fi
 echo "done after $(( $(date +%s) - start )) s"
