@@ -46,7 +46,7 @@ An installation is finished only when the node reports after its restart.
 |---|---|
 | *Installing…* | The job runs. |
 | *Restarting to finish the installation* | A restart is planned or in progress. |
-| *Installed – restart pending* | The updates need a restart, but none was ordered. |
+| *Installed - restart pending* | The updates need a restart, but none was ordered. |
 
 Nodes in these states are skipped by the next installation. To include the last two, tick **Install again on nodes whose last installation has not finished**.
 

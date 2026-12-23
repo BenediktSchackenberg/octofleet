@@ -63,7 +63,9 @@ One read-only job per node, phase `evaluate`.
 | `stopping` | Report of the node | `stopped` |
 | `stopping` | No answer in time | `failed` |
 
-**It cannot change anything.** The agent runs it in its own code path, `Cluster/Run/ClusterPretendExecutor`, which has a reader with the single method `Read()`. Unit tests check that the compiled code references no process, PowerShell, registry-write or restart API, and that no file on the path calls a changing cmdlet. The only WMI method it may call is `Diagnose`, which reads the faults.
+**It cannot change anything.** The agent runs it in its own code path, `Cluster/Run/ClusterPretendExecutor`, which has a reader with the single method `Read()`. Unit tests check that the compiled code references no process, PowerShell, registry-write or restart API, and that no file on the path calls a changing cmdlet.
+
+The only WMI method it may call is `Diagnose`, which reads the faults.
 
 ## Confirmed run
 
@@ -168,7 +170,9 @@ A script is a normal PowerShell job. The run stores its length and SHA-256; the 
 | The server crashes while it takes a result | The transaction is undone. The result can be sent again. |
 | The agent restarts during a step | No result arrives. The run fails at the time limit. The step is not repeated. |
 
-**Agent updates:** on a cluster node, or if the membership is unknown, the agent updates itself only when the server confirms that no run is active. The confirmation is `clusterRun` in `GET /api/v1/jobs/pending/{node}`, at most 10 minutes old. The agent asks before the update check and again before installing. A held update is tried again at the next check, every 6 hours.
+**Agent updates:** on a cluster node, or if the membership is unknown, the agent updates itself only when the server confirms that no run is active. The confirmation is `clusterRun` in `GET /api/v1/jobs/pending/{node}`, at most 10 minutes old.
+
+The agent asks before the update check and again before installing. A held update is tried again at the next check, every 6 hours.
 
 **Waiting jobs:** the health wait and the update check run in the background, so the agent keeps polling. They do not count in `waits_behind`. Jobs that change a node are held by the server for all nodes of the cluster, and by the agent while a step runs.
 
@@ -235,7 +239,9 @@ Always in English: logs, diagnostics, alerts, PowerShell commands and `GET .../t
 Cluster run <id> cluster=<name> node=<name> step=<step> mode=<pretend|confirm|auto> attempt=1 duration_ms=<n> result=<decision> reason=<text>
 ```
 
-**Agent log** `Cluster.log`: checks, decisions, commands with exit code and output (4,000 characters each), reads of the health wait, the restart permit, and the time of every query. Windows counts CPU time in ticks of about 15.6 ms, so smaller values appear as *<16 ms*. *Agent CPU* covers the whole agent process; the value for the read's own queries is shown separately.
+**Agent log** `Cluster.log`: checks, decisions, commands with exit code and output (4,000 characters each), reads of the health wait, the restart permit, and the time of every query.
+
+Windows counts CPU time in ticks of about 15.6 ms, so smaller values appear as *<16 ms*. *Agent CPU* covers the whole agent process; the value for the read's own queries is shown separately.
 
 **Database:** `cluster_runs` and `cluster_run_events`, kept for 90 days after the end of the run. They contain node names and the names of users who started, confirmed or stopped it.
 

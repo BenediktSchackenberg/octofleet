@@ -67,7 +67,9 @@ Look for issues labeled `good first issue` - these are specifically chosen for n
 
 ## Windows Codes (CIM/WMI, Win32, HRESULT, exit codes)
 
-Standing rule: **look every code up, never write one from memory.** Every status, state, type or error code the code decides by or shows - CIM/WMI ValueMaps (`MSFT_PhysicalDisk.OperationalStatus`, `MSCluster_Node.State`, ...), Win32 and cluster error codes, HRESULTs, Windows Update result codes, exit codes - comes from the vendor's documentation (learn.microsoft.com) and, where a real machine can read it, is matched against a real read (Windows' own class definition or a value read on the lab). A memorised code was wrong before: the agent took `0xD012` for "In Maintenance Mode" (it is `MSFT_Disk`'s "No Media"); Windows says `0xD016`, and a whole cluster run stopped on it.
+**Look every code up, never write one from memory.** This covers every status, state, type or error code that the code shows or decides by: CIM/WMI ValueMaps (`MSFT_PhysicalDisk.OperationalStatus`, `MSCluster_Node.State`), Win32 and cluster errors, HRESULTs, Windows Update results and exit codes.
+
+Take it from the vendor's documentation (learn.microsoft.com). Where a real machine can read it, compare it with a real read: Windows' own class definition or a value read in the lab.
 
 - **Where they live:** one file per class with the doc URL in a comment - agent `src/OctofleetAgent.Service/Cluster/Codes/`, backend `backend/cim_codes/`, frontend `frontend/src/lib/cim-codes/`. Use the named constants; no bare numbers in the code that decides.
 - **Decide by codes, never by names:** Windows gives the names in the server's language ("In Ordnung" on a German server). A value without a code is unknown, and unknown is never healthy.
@@ -78,10 +80,23 @@ Standing rule: **look every code up, never write one from memory.** Every status
 
 The UI is available in English, German and Spanish.
 
-- **Layout:** follow [docs/UI-STYLE.md](docs/UI-STYLE.md) – sections instead of boxes, facts in groups, one table style; a page that is changed moves to it.
-- **Text:** add every key to `frontend/src/locales/en.json`, `de.json` and `es.json` and show it with `t("…")` from `useI18n()` – no hardcoded text in components.
-- **Dates and numbers:** use `formatDateTime`, `formatDate`, `formatTime` and `formatNumber` from `frontend/src/lib/format.ts` (`formatLocalDate` for a date without a time, such as a release date, so it is not shown as the day before west of UTC) – never the browser's `toLocaleString()`, `toLocaleDateString()` or `toLocaleTimeString()`, which ignore these settings. They follow the language, the time format (12/24 hours) and the date format each user picks in the language menu of the top bar (31.12.2026, 12/31/2026 or 2026-12-31 in every language; "Automatic" follows the language). Where a locale must be passed directly (e.g. `Intl.NumberFormat`), use `localeTag()` – it carries the language and the time format, not the date order. Never a fixed tag such as `"de-DE"`.
-- **Check:** `npm run check:i18n` (part of the frontend CI job) parses the components and counts lines that show text without `t()` – JSX text, `placeholder`/`title`/`label`/`description`/`alt`/`aria-label`, messages in `confirm()`, `alert()`, `toast()`, `setError()`, `label`/`title`/`description` in option lists – plus German text and `"de-DE"` in any string. It fails if a file gets more such lines than recorded in `frontend/i18n-baseline.json`; that baseline is empty (`{}`) since the last pages were translated, so any such line fails it. Any `toLocaleString()`, `toLocaleDateString()` or `toLocaleTimeString()` call fails it without a baseline. Mark text that must not be translated (product names, units, code samples) with an `i18n-ignore` comment on the same line. `node scripts/check-i18n.mjs --list` shows every matching line.
+- **Layout:** follow [docs/UI-STYLE.md](docs/UI-STYLE.md): sections instead of boxes, facts in groups, one table style; a page that is changed moves to it.
+- **Text:** add every key to `frontend/src/locales/en.json`, `de.json` and `es.json` and show it with `t("…")` from `useI18n()`. No hardcoded text in components.
+- **Dates and numbers:** use the functions of `frontend/src/lib/format.ts`, never `toLocaleString()`, `toLocaleDateString()` or `toLocaleTimeString()`. They follow the language and the time and date format that each user picks in the language menu.
+
+  | Function | For |
+  |---|---|
+  | `formatDateTime`, `formatDate`, `formatTime` | Points in time |
+  | `formatLocalDate` | A date without a time, such as a release date. It is not shown as the day before west of UTC. |
+  | `formatNumber` | Numbers |
+  | `localeTag()` | Where a locale must be passed, for example `Intl.NumberFormat`. It carries language and time format, not the date order. Never use a fixed tag such as `"de-DE"`. |
+
+- **Check:** `npm run check:i18n` is part of the frontend CI job. It fails on:
+  - text shown without `t()`: JSX text, `placeholder`, `title`, `label`, `description`, `alt`, `aria-label`, messages in `confirm()`, `alert()`, `toast()` and `setError()`, and option lists
+  - German text or `"de-DE"` in any string
+  - any `toLocaleString()`, `toLocaleDateString()` or `toLocaleTimeString()`
+
+  `node scripts/check-i18n.mjs --list` shows every matching line. `frontend/i18n-baseline.json` lists known exceptions and is empty (`{}`). Mark text that must not be translated, such as product names, units and code samples, with an `i18n-ignore` comment on the same line.
 
 ## Documentation
 

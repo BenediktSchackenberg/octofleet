@@ -190,7 +190,9 @@ A KB gets its name from the first source that has one:
 5. MSRC: month, release and number of CVEs
 6. The lookup at Microsoft
 
-The lookup (`backend/kb_titles.py`) asks the Microsoft Update Catalog, then Microsoft Support. Only the KB number is sent. It runs one minute after the start, every 6 hours, and one minute after an unknown KB arrives: at most 50 KBs per run, one request per second, one backend at a time. Names are stored in `kb_titles`. An unknown KB is asked again after 7 days, an error after 1 hour, doubling up to 7 days. Some updates that Windows setup installs (KB5050575, KB5054273, KB5059093) have a name only there.
+The lookup (`backend/kb_titles.py`) asks the Microsoft Update Catalog, then Microsoft Support. Only the KB number is sent. It runs one minute after the start, every 6 hours, and one minute after an unknown KB arrives: at most 50 KBs per run, one request per second, one backend at a time. Names are stored in `kb_titles`.
+
+An unknown KB is asked again after 7 days, an error after 1 hour, doubling up to 7 days. Some updates that Windows setup installs (KB5050575, KB5054273, KB5059093) have a name only there.
 
 The setting is `GET`/`PUT /api/v1/vulnerabilities/kb-titles/setting` (`settings:write`, audited as `settings.kb_title_lookup`).
 
@@ -218,7 +220,9 @@ The update list comes with the inventory: name (`name.arch` on dnf and yum), new
 
 ## Linux approval rules
 
-`linux_package_versions` stores each version once per release, package, architecture, version and repository, with the time it was first seen on any node. The release is `id:versionId` (`debian:13`, `rocky:9.8`), or only `id` on rolling releases (`cachyos`). A point release counts as its own release. If apt lists a version in several suites, the security suite is used, otherwise the first. A security flag is never removed again.
+`linux_package_versions` stores each version once per release, package, architecture, version and repository, with the time it was first seen on any node. The release is `id:versionId` (`debian:13`, `rocky:9.8`), or only `id` on rolling releases (`cachyos`). A point release counts as its own release.
+
+If apt lists a version in several suites, the security suite is used, otherwise the first. A security flag is never removed again.
 
 `linux_node_updates` holds the pending updates per node. Agents that do not report their release get no rows, so nothing can be approved for them.
 
@@ -285,7 +289,9 @@ For a Linux node, the API returns `deadline_mode` `deadline` with `configured: a
 
 ## Notification helper
 
-**Windows:** `OctofleetScreenHelper.exe --notify` runs in each signed-on session. It waits on the pipe `octofleet-notify.session<N>` and uses no CPU while nothing is shown. The agent checks that the program at the pipe is the helper. Windows tells the agent about logon, reconnect and unlock. If the helper does not start, it is tried again at the next sign-on or stage. The helper follows the light or dark mode of Windows.
+**Windows:** `OctofleetScreenHelper.exe --notify` runs in each signed-on session. It waits on the pipe `octofleet-notify.session<N>` and uses no CPU while nothing is shown. The agent checks that the program at the pipe is the helper.
+
+Windows tells the agent about logon, reconnect and unlock. If the helper does not start, it is tried again at the next sign-on or stage. The helper follows the light or dark mode of Windows.
 
 **Linux:** the notice uses `org.freedesktop.Notifications`, sent as the user through `systemd-run --uid=<user> --pipe` to `/run/user/<uid>/bus`.
 
