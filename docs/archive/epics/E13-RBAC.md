@@ -102,7 +102,7 @@ Moved to [PERMISSIONS.md - Permissions a custom role can hold](../../PERMISSIONS
 - `DELETE /api/v1/api-keys/{id}` - Revoke key
 
 ### Audit
-- `GET /api/v1/audit` - Query audit log (filters: see [API reference](../../API-REFERENCE.md#audit-log))
+- `GET /api/v1/audit` - Query audit log (filters: see [API reference](../../api/users.md#audit-log))
 
 ## Commits
 

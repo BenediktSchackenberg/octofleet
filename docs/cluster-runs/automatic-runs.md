@@ -1,0 +1,78 @@
+# Automatic runs, scripts and alerts
+
+## Automatic runs
+
+An automatic run does the same as a [confirmed run](confirmed-runs.md), without the clicks. All checks still apply. Automatic runs are off by default.
+
+### Switch them on
+
+1. Complete the required number of confirmed runs on the cluster. The default is 3; change it in **Settings → Failover clusters**.
+2. Open **Fleet → Clusters** and select the cluster.
+3. Open the automatic runs in the section **Cluster runs** and switch them on.
+4. Create an [alert](#alerts) for stopped runs.
+
+You need `clusters:run`.
+
+### When a run starts
+
+Octofleet checks every minute. A run starts when all of this is true:
+
+- Installations wait for a node of the cluster.
+- The maintenance windows of all nodes are open.
+- The turn of the first node [fits into its window](confirmed-runs.md#maintenance-window).
+- No other run is active and no kill switch is on.
+- The last automatic start was at least 6 hours ago.
+
+You can also start one yourself with **Automatic run**.
+
+### Differences from a confirmed run
+
+| Topic | Automatic run |
+|---|---|
+| Drivers, firmware, updates of an unknown kind | Refused. Use a confirmed run. |
+| Staged | Not available |
+| A run that fails or is stopped | Switches off automatic runs for the cluster and shows the reason. Look at the cause, then switch them on again. |
+
+A run that only pauses for a window stays switched on.
+
+## Pre and post scripts
+
+You can run your own PowerShell script on each node, before and after its turn.
+
+| Script | Runs | If it fails |
+|---|---|---|
+| Pre script | Before the first step of the node | The run stops. Nothing on the node has changed. |
+| Post script | After the roles have moved back | The run stops. The node is already back in the cluster. |
+
+1. Open the cluster page and edit the scripts in the section **Cluster runs**. You need `settings:write`.
+2. End the script with an exit code other than 0 to stop the run.
+
+- Scripts run as local system, on touched nodes only.
+- In a confirmed run, each script waits for your click.
+- A script may take 15 minutes. Change this in **Settings → Failover clusters**.
+- A run uses the scripts as they were when it started.
+
+> [!WARNING]
+> Do not print passwords. Up to 20,000 characters of the output are stored with the run.
+
+The scripts work like `PreUpdateScript` and `PostUpdateScript` of Windows Cluster-Aware Updating. Use them for checks that Octofleet cannot make, for example the state of an application or a running backup. Start with scripts that only read.
+
+## Alerts
+
+Create a rule in **Settings → Alerts**, section **Rules**, with one of these events:
+
+| Event | When |
+|---|---|
+| `cluster_run_waiting_for_confirmation` | A confirmed run waits for a click |
+| `cluster_run_stopped` | A run stopped or failed |
+| `cluster_run_finished` | A run ended successfully |
+
+To limit a rule, set a condition: `{"mode": "auto"}` or `{"cluster_id": "<id>"}`. Alerts are sent in English.
+
+All events contain `run_id`, `cluster`, `cluster_id`, `mode` and `message`. In addition:
+
+| Event | Fields |
+|---|---|
+| `cluster_run_waiting_for_confirmation` | `node`, `step` |
+| `cluster_run_stopped` | `node`, `step`, `state`, `outcome` |
+| `cluster_run_finished` | `state`, `outcome` |

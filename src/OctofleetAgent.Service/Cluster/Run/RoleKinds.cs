@@ -11,7 +11,7 @@ public sealed record RoleKind(string Key, Tx LabelText, string Move, Tx HowText,
     public string How => HowText.En;
 }
 
-/// <summary>The role type table (docs/CLUSTER-RUNS.md "Role types"; the server keeps the same table in cluster_run.py
+/// <summary>The role type table (docs/cluster-runs/plan.md "How roles move"; the server keeps the same table in cluster_run.py
 /// ROLE_KINDS): by the group type (MSCluster_ResourceGroup.GroupType) and, for SQL Server, the resource types (registered
 /// type names, never translated). Decided by codes and type names only, never by a role's own name.</summary>
 public static class RoleKinds

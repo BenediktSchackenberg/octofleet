@@ -1,4 +1,4 @@
-"""The run's state machine (docs/CLUSTER-RUNS.md, "Run states") on a real TimescaleDB (TEST_DATABASE_URL must permit
+"""The run's state machine (docs/cluster-runs/how-it-works.md, "Run states") on a real TimescaleDB (TEST_DATABASE_URL must permit
 CREATE DATABASE): every state and transition of a pretend, a confirmed and an automatic run with what ends it - the node's
 answer, a click, a stop, a kill switch, the time limit, a result or a click sent twice or late, the server's crash
 while it took a result up, the server away. Each walk counts the jobs a node got: a step is never handed out twice,

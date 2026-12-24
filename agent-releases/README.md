@@ -1,154 +1,72 @@
 # Agent releases
 
-Windows agent releases served by the backend at `/api/v1/agent/releases/latest`.
-The installer and the agent's auto-updater check this server first and only fall
-back to GitHub when no release is published here (see `UpdateFromServer` /
-`UpdateFallbackToGitHub` in `service-config.json`).
+This folder holds Windows agent packages that your server offers to agents and installers. In most cases you leave it empty: the server [mirrors the newest release](#mirror-of-the-github-releases) from GitHub.
 
-Each release is a pair of files, as produced by `scripts/Build-Release.ps1`:
+| You want to | Go to |
+|---|---|
+| Run a server without internet access | [A server without internet access](#a-server-without-internet-access) |
+| Turn the mirror on or off | [On, off and how often](#on-off-and-how-often) |
+| Offer your own build | [Build from the checkout](#build-from-the-checkout) |
 
-```
-OctofleetAgent-v<version>.zip
-OctofleetAgent-v<version>.sha256
-```
+**Admin → Agent Monitor** shows what the server offers, where it comes from, and which agents are older.
 
-This folder is yours: the backend reads it and never writes to it. Next to it the
-server keeps a **mirror** of the newest GitHub release (below); per package the
-newest version of both is offered, and a file here wins over the mirror's copy
-of the same version.
+## Files
 
-The newest version in this folder is offered to agents (`<version>`: the release number without the `v`, as in the file names). To build one from the
-current checkout, run on the Octofleet server (Linux; the script builds the
-Windows agent in a .NET SDK container, so it needs Docker):
+| Package | Files | Used by |
+|---|---|---|
+| ZIP | `OctofleetAgent-v<version>.zip`, `OctofleetAgent-v<version>.sha256` | Installer script and agents installed with it |
+| MSI | `OctofleetAgent-v<version>.msi`, `OctofleetAgent-v<version>.msi.sha256.txt` | Agents installed with the MSI |
 
-```bash
-sudo bash scripts/publish-local-agent-release.sh
-```
-
-The script sets the version from git: `<version>.<n>`, the newest release in the
-checkout's history and the commits since it. It sorts above that release and
-below the next one, so agents update to the build and later take the next
-release by themselves. It refuses a version that is not above the newest build
-in this folder; a local build is a ZIP only, no MSI
-([docs/AGENT-SETUP.md](../docs/AGENT-SETUP.md#agent-versions)).
-
-`sudo` is only needed because a server installation's checkout, and with it this
-folder, belongs to root. To build as a user in the `docker` group, check the
-version against this folder, write the files to another folder and copy them in:
-
-```bash
-version=$(bash scripts/publish-local-agent-release.sh --version-only)
-AGENT_RELEASES_DIR=~/agent-staging bash scripts/publish-local-agent-release.sh "$version"
-sudo install -m 644 ~/agent-staging/OctofleetAgent-v"$version".* agent-releases/
-```
-
-Only the newest version is needed for updates; older pairs can be deleted
-(each ZIP is about 100 MB).
-
-Official releases do not have to be copied here: the mirror (below) downloads
-them. To serve one by hand (a server without internet access), see
-[A server without internet access](#a-server-without-internet-access).
-
-## MSI
-
-Agents installed with the MSI (double-click, `msiexec`) update with the MSI:
-they ask `/api/v1/agent/releases/latest?package=msi` for the newest MSI here
-and install it with `msiexec` (a major upgrade; the configuration stays).
-Put the MSI and its checksum file next to the ZIPs, with the names the GitHub
-release uses:
-
-```
-OctofleetAgent-v<version>.msi
-OctofleetAgent-v<version>.msi.sha256.txt
-```
-
-The MSI is built on Windows only (`scripts/Build-Release.ps1 -Msi`; the
-Actions workflow makes unsigned test packages only); `publish-local-agent-release.sh` builds the ZIP. ZIPs and
-MSIs are looked up separately, so a folder may hold an MSI for some versions
-only. For self-update, publish a code-signed MSI from a production release:
-the agent verifies its Windows signature and requires the installed agent's
-trusted publisher. An unsigned build or a checksum from the same server is
-not enough. Agents deployed by Group Policy, Intune or ConfigMgr do not update
-themselves: that tool installs the new MSI (see `installer/README.md`).
+- The newest version of this folder and the mirror is offered, separately for ZIP and MSI. If both have the same version, the file in this folder wins.
+- The server never changes or deletes files here. You can delete old versions; a ZIP has about 100 MB.
+- Agents ask this server first. They use GitHub only if nothing is published here, see `UpdateFromServer` and `UpdateFallbackToGitHub` in the [agent configuration](../docs/agents/windows.md#configure).
+- An agent installs an MSI only if it has a valid signature of the same publisher as the installed agent.
+- Agents deployed by another tool are updated there, see [Agent updates](../docs/agents/updates.md#agents-deployed-by-another-tool).
 
 ## Mirror of the GitHub releases
 
-The backend keeps the newest release of GitHub's `BenediktSchackenberg/octofleet`
-(not drafts or prereleases) in its own folder, `/app/agent-releases-mirror` in the
-backend container (the Docker volume `agent_release_mirror`): the MSI with its
-`.msi.sha256.txt` and the ZIP with its `.sha256`, under the same names as here. So a
-server no longer pins agents to the version someone once copied into this folder.
+The backend downloads the newest release of `BenediktSchackenberg/octofleet`, without drafts and prereleases. The files are in the volume `agent_release_mirror`, in the container at `/app/agent-releases-mirror`. The newest two versions of each package are kept.
 
-- **When:** 90 seconds after the backend starts, then every hour, 6 hours, day or
-  week (*Admin -> Agents*, below; an unchanged release costs one request, answered
-  *304 Not Modified*), and with **Check now** in *Admin -> Agents*. GitHub's rate
-  limits are respected.
-- **Checks before a file is offered:** it is downloaded to a temporary name; its
-  SHA256 must match the release's checksum file; the MSI's Authenticode signature
-  must be valid (`osslsigncode`; when the certificate authority's revocation list
-  cannot be read, the signature is checked without it and the page says so) and
-  its signer must be the pinned publisher (`AGENT_RELEASE_PUBLISHER`, by default
-  `CN=Open Source Developer Jan-Benedikt Schackenberg`) - and the signer of the MSI
-  the server offers now, if that one is signed; its version must be newer than what
-  the server offers (never a downgrade). Then it is renamed into place. A file that
-  fails a check is deleted and not offered; the error stays on the page.
-- **ZIPs** are not Authenticode-signed: their trust is GitHub's (HTTPS from
-  github.com and the SHA256 from the same release). The agent checks the ZIP's
-  SHA256 again before it installs it; an MSI is checked again by the agent itself
-  (Windows signature, same publisher as the installed agent).
-- **Kept:** the newest two versions per package; older mirror files are deleted.
-  Nothing in this folder is ever deleted or replaced.
-- **Off:** the switch in *Admin -> Agents*, or `AGENT_RELEASE_MIRROR=off` in `.env`
-  (below). Nothing is downloaded; the server keeps offering the packages the
-  mirror downloaded before and what is in this folder.
-- **Upgrade:** nothing to do. `docker compose up -d` creates the new volume; files
-  in this folder keep being offered as before (a newer release from the mirror
-  wins).
+It checks 90 seconds after the start of the backend, then at the interval you set, and when you select **Check now**.
 
-*Admin -> Agents* shows what the server offers (ZIP, MSI, Linux agent and where
-each comes from), the mirror's last check and error, and the agents that are
-older than that.
+A file is offered only if:
+
+1. its SHA-256 matches the checksum file of the release,
+2. it is newer than what the server offers,
+3. for an MSI: the signature is valid, and the signer is the one in `AGENT_RELEASE_PUBLISHER`, by default `CN=Open Source Developer Jan-Benedikt Schackenberg`, and the same as for the MSI offered now.
+
+Otherwise the file is deleted and the page shows the error. If the revocation list of the certificate cannot be read, the page says so and the file is still offered. ZIP files have no signature; they are trusted through HTTPS and the checksum.
 
 ### On, off and how often
 
-*Admin -> Agents -> Agent releases on this server -> Release mirror* has a switch
-and the interval (every hour - the default -, every 6 hours, daily, weekly).
-Changing them needs `settings:write`, is written to the audit log
-(`settings.agent_release_mirror`) and applies at once, without a restart: a
-change wakes the scheduler, so a shorter interval or turning the mirror on starts
-a check that is due right away. The setting is stored in `system_settings`
-(key `agent_release_mirror`, `{"enabled": true, "interval_hours": 1}`);
-the API is `GET`/`PUT /api/v1/admin/agent-releases/setting`.
+Open **Admin → Agent Monitor → Agent releases on this server → Release mirror**. Set the switch and the interval: every hour (default), every 6 hours, daily or weekly. This needs `settings:write`, applies at once and is in the audit log as `settings.agent_release_mirror`.
 
-`AGENT_RELEASE_MIRROR` in `.env` decides first:
+To forbid the mirror for everyone, set `AGENT_RELEASE_MIRROR=off` in `.env`:
 
-| `AGENT_RELEASE_MIRROR` | Setting | Mirror |
+| `AGENT_RELEASE_MIRROR` | Setting on the page | Mirror |
 |---|---|---|
-| unset or `on` | on (default) | checks GitHub at the chosen interval |
-| unset or `on` | off | off |
-| `off` | any | off - the switch is disabled with *Turned off by the server configuration (AGENT_RELEASE_MIRROR=off)* |
+| Not set, or `on` | On (default) | Checks at the interval |
+| Not set, or `on` | Off | Off |
+| `off` | Any | Off. The switch says *Turned off by the server configuration (AGENT_RELEASE_MIRROR=off)*. |
 
-Use `AGENT_RELEASE_MIRROR=off` for locked-down installs where nobody may turn the
-mirror on from the web interface. Off - either way - means no request to GitHub at
-all (no DNS lookup, no signature check). The packages the mirror downloaded before
-keep being offered (*Off - serving the packages already downloaded (<versions>)*),
-and files you put into this folder are offered as always.
+When the mirror is off, the server sends no request to GitHub. It still offers this folder and what it downloaded before: *Off - serving the packages already downloaded (...)*.
+
+The setting is stored in `system_settings`, key `agent_release_mirror`: `{"enabled": true, "interval_hours": 1}`. Requests are in the [API reference](../docs/api/agents.md#agent-releases-on-this-server).
 
 ### When GitHub cannot be reached
 
-A failed check is tried again after 15 minutes, then 30 minutes, 1 hour, 2 hours
-and so on, never later than the interval. The backend log gets **one** WARNING
-when checks start failing (`GitHub not reachable: <reason>; retrying, next at
-<time>`), the further failures at DEBUG, and one INFO when a check works again
-(`GitHub reachable again (<n> failed checks since <time>)`). *Admin -> Agents*
-shows *GitHub not reachable since <time> (<n> failed checks), next try <time>*.
-Agents are not affected: they get what the server offers. A rate limit from
-GitHub (403/429, `Retry-After`) is waited out as before.
+The page shows *GitHub not reachable since ...* with the time of the next try. The server tries again after 15 minutes, 30 minutes, 1 hour, 2 hours and so on, at most at the interval. Rate limits of GitHub (403, 429) are waited out. Agents still get what the server has.
+
+| Line in the backend log | Level |
+|---|---|
+| `GitHub not reachable: <reason>; retrying, next at <time>` | WARNING, once. Further failures are DEBUG. |
+| `GitHub reachable again (<n> failed checks since <time>)` | INFO |
+
+The backend needs HTTPS to `api.github.com`, `github.com` and `release-assets.githubusercontent.com`.
 
 ### Through a proxy
 
-The backend uses the standard proxy variables. Set them on the backend container,
-e.g. in `docker-compose.override.yml`:
+Set the proxy for the backend, for example in `docker-compose.override.yml`:
 
 ```yaml
 services:
@@ -158,18 +76,30 @@ services:
       NO_PROXY: localhost,127.0.0.1,db
 ```
 
-The mirror needs outbound HTTPS to `api.github.com`, `github.com` and the host
-GitHub redirects downloads to (`release-assets.githubusercontent.com`).
-
 ### A server without internet access
 
-1. Turn the mirror off: the switch in *Admin -> Agents*, or
-   `AGENT_RELEASE_MIRROR=off` in `.env` (then `docker compose up -d backend`).
-2. On a computer with internet access, download from the release page
-   (https://github.com/BenediktSchackenberg/octofleet/releases/latest)
-   the packages your agents use, each with its checksum file:
-   - MSI: `OctofleetAgent-v<version>.msi` and `OctofleetAgent-v<version>.msi.sha256.txt`
-   - ZIP: `OctofleetAgent-v<version>.zip` and `OctofleetAgent-v<version>.sha256`
-3. Copy them into this folder (`agent-releases/` of the server's checkout). They
-   are offered at once; *Admin -> Agents* shows the new version with the source
-   *agent-releases folder*.
+1. Turn the mirror off on the page, or set `AGENT_RELEASE_MIRROR=off` in `.env` and run `docker compose up -d backend`.
+2. On a computer with internet access, download the [latest release](https://github.com/BenediktSchackenberg/octofleet/releases/latest): the packages your agents use, each with its checksum file. The names are in the [table above](#files).
+3. Copy the files into the folder `agent-releases/` of the server's checkout.
+
+They are offered at once. **Admin → Agent Monitor** shows the new version with the source *agent-releases folder*.
+
+## Build from the checkout
+
+On the Octofleet server (Linux with Docker), build a ZIP from the current source:
+
+```bash
+sudo bash scripts/publish-local-agent-release.sh
+```
+
+The version is `<version>.<n>`: the newest release and the number of commits since then. Agents update to it and later take the next release. The script refuses a version that is not newer than the builds in this folder.
+
+To build without root, as a user of the group `docker`, build in another folder and copy the files:
+
+```bash
+version=$(bash scripts/publish-local-agent-release.sh --version-only)
+AGENT_RELEASES_DIR=~/agent-staging bash scripts/publish-local-agent-release.sh "$version"
+sudo install -m 644 ~/agent-staging/OctofleetAgent-v"$version".* agent-releases/
+```
+
+An MSI is built on Windows with `scripts/Build-Release.ps1 -Msi`, see [Build a release locally](../docs/MANUAL-RELEASE.md). For updates it must be signed.

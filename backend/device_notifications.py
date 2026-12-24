@@ -7,7 +7,7 @@ its own: the node's value, else its groups' (the nearest group first - a group o
 parent group - then by group name), else the fleet default, else the built-in default. The node page shows
 each effective value with its origin.
 
-What the fields borrow (named in docs/PATCH-MANAGEMENT.md too):
+What the fields borrow (named in docs/patch-management/restart-notifications.md too):
 - ConfigMgr client settings, *Computer restart*: the final countdown that cannot be dismissed (15 min
   there and here), "show a temporary notification"; *Computer agent*: show notifications for new
   deployments (here: one switch per kind, plus one for all).

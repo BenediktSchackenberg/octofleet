@@ -1,4 +1,4 @@
-"""C8-18: the cluster logs of a confirmed or automatic run that failed or was stopped (docs/CLUSTER-RUNS.md, "Cluster logs").
+"""C8-18: the cluster logs of a confirmed or automatic run that failed or was stopped (docs/cluster-runs/when-a-run-stops.md, "Cluster logs").
 
 When such a run ends (`cluster_run.finish`, the one place every failure, stop and time limit of a run goes through), one
 collection is queued: a `cluster_logs` job for the agent of the node the run was at (the affected node) - or, when that

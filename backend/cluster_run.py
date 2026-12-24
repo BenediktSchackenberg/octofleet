@@ -241,7 +241,7 @@ RUN_PROTOCOL = 4
 # Online marked to wait)
 MODE_PROTOCOL = {"pretend": 9, "confirm": 9, "auto": 9}
 VM_GROUP_TYPE = resource_group.VIRTUAL_MACHINE
-# Capacity (docs/CLUSTER-RUNS.md): what a destination node keeps free for itself, how old a node's values may be
+# Capacity (docs/cluster-runs/plan.md): what a destination node keeps free for itself, how old a node's values may be
 CAPACITY_RESERVE_MB = 4096
 LOCAL_MAX_AGE_MINUTES = 180
 CAU_GROUP_TYPE = resource_group.CLUSTER_UPDATE_AGENT

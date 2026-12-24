@@ -32,7 +32,7 @@ Environment=LOG_LEVEL=info
 WantedBy=default.target
 ```
 
-The backend logs to stdout, so systemd keeps its log in the journal (`journalctl --user -u openclaw-inventory -f`), rotated by journald's own limits. Log level and the per-request access line are set under **Settings → Logging** – see [Configuration: Logging](../../CONFIGURATION.md#logging).
+The backend logs to stdout, so systemd keeps its log in the journal (`journalctl --user -u openclaw-inventory -f`), rotated by journald's own limits. Log level and the per-request access line are set under **Settings → Logging** – see [Configuration: Logging](../../configuration/logging.md).
 
 ### Frontend UI Service
 
@@ -57,7 +57,7 @@ StartLimitBurst=10
 Environment=NODE_ENV=production
 Environment=PORT=3000
 Environment=HOSTNAME=0.0.0.0
-# Optional, see docs/CONFIGURATION.md#frontend (default: same host, port 8080)
+# Optional, see docs/configuration/environment.md#web-ui (default: same host, port 8080)
 # Environment=BROWSER_API_URL=https://api.example.com
 
 [Install]

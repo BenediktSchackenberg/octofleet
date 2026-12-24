@@ -81,7 +81,7 @@ The answer is the last data each online node sent, not a new reading. Processes 
 
 ## Use the API
 
-For scripts, send the query as JSON. All requests are in the [API reference](API-REFERENCE.md#query-engine).
+For scripts, send the query as JSON. All requests are in the [API reference](api/reports.md#query-engine).
 
 ```bash
 curl -X POST http://<server>:8080/api/v1/query/execute \

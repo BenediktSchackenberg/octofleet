@@ -1,48 +1,80 @@
 # Discovery
 
-Discovery finds devices that have no agent yet and lists them in **Fleet → Discovered**; client push installs the Linux
-agent on them. Every method starts switched off and is set up under **Settings → Discovery**.
+Discovery finds devices that have no Octofleet agent and lists them in **Fleet → Discovered**. From there you can install the agent. All methods are off until you turn them on under **Settings → Discovery**.
 
-| Method | Finds | Needs | Switch it on |
+## Choose a method
+
+| &nbsp;&nbsp;&nbsp;&nbsp; | Method | Finds | Needs |
 |---|---|---|---|
-| [Passive neighbor discovery](neighbor.md) | devices in the agents' neighbor (ARP) tables | nothing | select groups |
-| [Active subnet probe](subnet-probe.md) | addresses that answer on SSH or WinRM HTTPS | nothing | switch on, queue a subnet |
-| [Fingerprinting](fingerprinting.md) | printers, BMCs, hypervisors, storage, web pages | the probe | switch on |
-| [Active Directory](active-directory.md) | computer objects in AD | a domain-joined Windows node with the agent ([recommended](ad-agent.md)), or the discovery key, a read account and [LDAPS](ldaps.md) | add a source |
-| [Client push](client-push.md) | - (installs the Linux agent on what was found) | the discovery key, an SSH account on the targets | switch on, add an account |
+| <img src="../images/icons/network.svg" width="16" alt=""> | [Neighbor&nbsp;discovery](neighbor.md) | Devices that your agents have talked to on the network | A group of nodes with agents |
+| <img src="../images/icons/radar.svg" width="16" alt=""> | [Subnet&nbsp;probe](subnet-probe.md) | Addresses that answer on SSH or WinRM | A private IPv4 subnet |
+| <img src="../images/icons/cpu.svg" width="16" alt=""> | [Fingerprinting](fingerprinting.md) | Printers, server management boards, hypervisors, storage, web pages | The subnet probe |
+| <img src="../images/icons/server.svg" width="16" alt=""> | [Active&nbsp;Directory](active-directory.md) | Computer accounts of your domain | A Windows node in the domain, or a read account and LDAPS |
 
-Each method's page starts with a quick start; troubleshooting and how to undo it are at its end.
+Computers that boot from the network (**Provisioning**) are listed too, with the source *PXE*.
+
+## Get started
+
+1. Open **Settings → Discovery** and choose a method. Neighbor discovery is the easiest: it only needs a group.
+2. Open **Fleet → Discovered** and [work through the list](discovered-list.md).
+3. Install the agent with [client push](client-push.md) on Linux, or with an [enrollment token](enrollment-tokens.md) on Windows.
+
+If nothing appears, see [Troubleshooting](operations.md#troubleshooting).
+
+## Pages
+
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | What it covers |
+|---|---|---|
+| <img src="../images/icons/list-checks.svg" width="16" alt=""> | [Discovered&nbsp;devices](discovered-list.md) | Views, filters, install, ignore, set the kind, export |
+| <img src="../images/icons/layers.svg" width="16" alt=""> | [Classification](classification.md) | What kind of device it is, and your own rules for it |
+| <img src="../images/icons/arrow-left-right.svg" width="16" alt=""> | [Names&nbsp;and&nbsp;addresses](names-and-addresses.md) | Old computer accounts, DNS aliases, cluster names |
+| <img src="../images/icons/triangle-alert.svg" width="16" alt=""> | [Removed&nbsp;and&nbsp;lost&nbsp;agents](agent-removed.md) | Devices whose agent was removed or stopped reporting |
+| <img src="../images/icons/calendar-clock.svg" width="16" alt=""> | [Reference&nbsp;data](reference-data.md) | MAC vendors and end-of-life dates |
+
+### Active Directory
+
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | What it covers |
+|---|---|---|
+| <img src="../images/icons/server.svg" width="16" alt=""> | [Through&nbsp;an&nbsp;agent](ad-agent.md) | Recommended: a Windows node in the domain reads AD |
+| <img src="../images/icons/network.svg" width="16" alt=""> | [From&nbsp;the&nbsp;server](active-directory.md) | The Octofleet server reads AD over LDAPS |
+| <img src="../images/icons/shield-check.svg" width="16" alt=""> | [LDAPS](ldaps.md) | Certificates for the domain controllers |
+
+### Install the agent
+
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | What it covers |
+|---|---|---|
+| <img src="../images/icons/rocket.svg" width="16" alt=""> | [Client&nbsp;push](client-push.md) | Install the Linux agent over SSH |
+| <img src="../images/icons/key-round.svg" width="16" alt=""> | [Installation&nbsp;account](client-push-account.md) | The SSH account on the devices |
+| <img src="../images/icons/shield-check.svg" width="16" alt=""> | [Host&nbsp;keys](client-push-host-keys.md) | Approve, import and revoke SSH host keys |
+| <img src="../images/icons/triangle-alert.svg" width="16" alt=""> | [Troubleshooting](client-push-troubleshooting.md) | When an installation fails |
+| <img src="../images/icons/book-open.svg" width="16" alt=""> | [Look&nbsp;up&nbsp;messages](client-push-messages.md) | Every message of client push and what to do |
+| <img src="../images/icons/activity.svg" width="16" alt=""> | [Logs](client-push-logs.md) | Timeline, diagnostics and logs of an installation |
+| <img src="../images/icons/terminal.svg" width="16" alt=""> | [Enrollment&nbsp;tokens](enrollment-tokens.md) | Tokens for installing agents |
+
+### Operate
+
+| &nbsp;&nbsp;&nbsp;&nbsp; | Page | What it covers |
+|---|---|---|
+| <img src="../images/icons/settings.svg" width="16" alt=""> | [Operating&nbsp;discovery](operations.md) | Discovery key, permissions, network traffic, alerts, audit log |
+| <img src="../images/icons/bell.svg" width="16" alt=""> | [Status&nbsp;messages](messages.md) | What the status of each method means |
+| <img src="../images/icons/shield.svg" width="16" alt=""> | [Data&nbsp;protection](data-protection.md) | What is stored, for how long, and who sees it |
+| <img src="../images/icons/code.svg" width="16" alt=""> | [How&nbsp;discovery&nbsp;works](how-it-works.md) | For developers |
+| <img src="../images/icons/code.svg" width="16" alt=""> | [How&nbsp;client&nbsp;push&nbsp;works](client-push-how-it-works.md) | For developers |
+
+All requests are in the [API reference](../api/discovery.md).
 
 ## Settings → Discovery
 
-One card per method with its switch, last run, result and at most one amber (warning) or red (failed) line;
-a line with a count links to what it counts. **Discovery schedule** below the cards says when each method
-runs next; **Status** opens the table of every method. Each method has a page of its own:
+The overview has one card per method with its switch, last run and result. A card shows at most one warning (amber) or error (red). Below the cards are **Discovery schedule**, which says when each method runs next, and **Status**, with all methods in one table.
 
 | Page | Path |
 |---|---|
 | Active Directory | `/settings/discovery/ad` |
 | Passive neighbor discovery | `/settings/discovery/neighbors` |
-| Active subnet probe (and fingerprinting) | `/settings/discovery/probe` |
+| Active subnet probe and fingerprinting | `/settings/discovery/probe` |
 | Client push | `/settings/discovery/push` |
 | Trusted host keys | `/settings/discovery/host-keys` |
 | Reference data | `/settings/discovery/reference` |
-| Classification rules, ignore rules, end-of-life dates | `/settings/discovery/rules`, `/ignore`, `/eol` |
-
-## Reference
-
-- [Fleet → Discovered: the list](discovered-list.md): **Fleet → Discovered**: one row per device, views, filters, actions
-- [Names and addresses](names-and-addresses.md): how AD names and network addresses become one device
-- [Classification](classification.md): kinds, the rules and how sure a kind is
-- [Status and failure messages](messages.md): every status and failure message
-- [Reference data](reference-data.md): MAC vendors and OS end-of-life dates
-- [Enrollment tokens](enrollment-tokens.md): tokens for installing agents (Windows MSI, Linux one-liner)
-- [When an agent is removed or stops reporting](agent-removed.md): what a row shows when an agent is removed or lost
-- [Client push: the installation account on the targets](client-push-account.md): client push: the key line, from=, sudoers, removing access
-- [Client push: SSH host keys](client-push-host-keys.md): client push: SSH host keys, known_hosts, host CAs
-- [Client push: failure messages](client-push-troubleshooting.md): client push: failure messages
-- [Client push: timeline, diagnostics and logs](client-push-logs.md): client push: timeline, diagnostics, logs, audit
-- [Client push: pitfalls](client-push-pitfalls.md): client push: pitfalls
-- [Client push: hands-on lab](client-push-lab.md): client push: a test lab with a complete revert
-- [Data protection (GDPR)](data-protection.md): what is stored, for how long, and GDPR
-- [Operating discovery](operations.md): the discovery key (backup, rotation), permissions, sizing, traffic, monitoring, retention
+| Classification rules | `/settings/discovery/rules` |
+| Ignore rules | `/settings/discovery/ignore` |
+| End-of-life dates | `/settings/discovery/eol` |

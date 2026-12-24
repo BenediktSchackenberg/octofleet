@@ -47,10 +47,25 @@ Built-in roles (`backend/auth.py`, `ROLE_PERMISSIONS`; they cannot be changed or
 
 **Services run on their nodes.** A service template and a service define packages, config files and commands that the agents install, write and run as root / SYSTEM. Creating or changing them, assigning nodes and reconciling therefore need `jobs:create` (the right to run commands on nodes) as well as `settings:write`; deleting needs `settings:write`.
 
-Not in operator or viewer: remote shell and screen (`terminal:read`, `terminal:write`), users and roles, API keys, audit log, `settings:write`, starting, confirming or stopping cluster runs, their per-cluster kill switch, automatic runs and downloading a run's cluster logs (`clusters:run`), changing discovery and installing agents on discovered devices (`discovery:manage`, `discovery:push`; see [Agentless discovery - Permissions](discovery/operations.md#permissions)). Give them through a custom role (*Users -> Roles*); the editor offers the permissions listed under [Permissions a custom role can hold](#permissions-a-custom-role-can-hold). A user's permissions are the union of their roles'.
+Operator and viewer do not have:
+
+| Area | Permission |
+|---|---|
+| Remote shell and screen | `terminal:read`, `terminal:write` |
+| Users, roles, API keys, audit log | Only admin, or a custom role |
+| Changing settings | `settings:write` |
+| Starting, confirming or stopping cluster runs, the kill switch of a cluster, automatic runs, downloading the cluster logs of a run | `clusters:run` |
+| Changing discovery, installing agents on discovered devices | `discovery:manage`, `discovery:push`, see [Permissions of discovery](discovery/operations.md#permissions) |
+
+Give them through a custom role under **Users → Roles**. The editor offers the permissions listed under [Permissions a custom role can hold](#permissions-a-custom-role-can-hold). A user has the permissions of all their roles together.
 
 - **Nobody hands out more than they have.** Creating, changing, assigning or deleting a role needs every permission the role grants (before and after a change); the names of the built-in roles cannot be used for a custom role. Only an administrator changes an administrator's account (password, roles, deactivation, deletion).
-- **Revocation.** A change to a role's permissions or name, deleting a role, and adding or removing a role of a user end the affected users' sessions: their next request answers 401 and they sign in again with the new permissions. A deactivated or deleted user is refused at the next request. A password reset ends the user's sessions too. Personal API keys with the `read`, `write` or `admin` scope are resolved on every request, so they follow the owner's roles at once.
+- **Revocation.** These changes end the sessions of the affected users. Their next request answers 401, and they sign in again with the new permissions:
+  - a role gets other permissions or another name, or is deleted
+  - a user gets or loses a role
+  - a password is reset
+
+  A deactivated or deleted user is refused at the next request. Personal API keys with the `read`, `write` or `admin` scope follow the roles of their owner at once.
 - **Audit.** In the audit log (*Settings -> Audit*): role changes (`role.updated`), group-scope changes and password resets. Creating and deleting roles, assigning and removing roles, and creating, changing and deleting users are not recorded yet.
 
 ### Permissions a custom role can hold
@@ -87,7 +102,12 @@ A role can only be created, changed or assigned by someone who has every permiss
 
 ### Group-scoped roles
 
-`POST /roles/{id}/scopes` was meant to give a user a role for one group's nodes only. It is **not available**: no schema or migration creates its table (`role_scopes`), no route enforces a scope (`require_scoped_permission` in `backend/dependencies.py` is not used) and the sign-in ignores scopes. The scope routes answer 501 (assign, remove) and an empty list (`GET /users/{id}/scopes`), and a scope never grants anything. Making them work needs a decision on what a scope restricts - node routes by the node's groups, list routes filtered, jobs and deployments limited to the group - before it is built.
+Limiting a role to the nodes of one group is **not available**. A scope never grants or restricts anything.
+
+| Route | Answer |
+|---|---|
+| Assign or remove a scope (`POST /roles/{id}/scopes` and its removal) | 501 |
+| `GET /users/{id}/scopes` | An empty list |
 
 ## The web UI
 

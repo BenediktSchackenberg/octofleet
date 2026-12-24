@@ -1,262 +1,160 @@
-# PXE Zero-Touch Provisioning Setup Guide
+# PXE provisioning
 
-## Quick start
+Install Windows or Ubuntu over the network on a known computer or a new virtual machine.
 
-Configure **Settings → Provisioning**, prepare storage and bootloaders, then export `pxe.env` into the `provisioning/` directory of a checkout on your Linux PXE host:
+> [!NOTE]
+> PXE provisioning is beta. Test it on a spare computer or VM first.
 
-```bash
-./provisioning/setup-pxe.sh
+```mermaid
+sequenceDiagram
+  participant C as Computer
+  participant D as DHCP server
+  participant P as PXE host
+  participant O as Octofleet
+  participant N as NFS server
+  C->>D: Address?
+  D-->>C: Address, PXE host, boot file
+  C->>P: TFTP: load iPXE
+  C->>P: HTTP: boot script with the token of the job
+  P->>O: Ask for the job
+  O-->>C: Boot script for the platform and image
+  C->>N: Ubuntu only: live system over NFS
+  C->>O: Progress, then done
 ```
 
-See [Provisioning configuration](PROVISIONING-CONFIGURATION.md) for required paths, environment compatibility, container mounts, NFS and WinPE migration. The setup script uses this export and the maintained Compose stack. ISO imports and image registration are managed in **Provisioning → Administration**.
+If there is no job for the computer, iPXE shows a menu: boot WinPE, local disk, iPXE shell or restart. After 10 seconds it boots from the local disk.
 
-Point the existing DHCP server at the PXE host and select `undionly.kpxe` (BIOS) or `ipxe.efi` (UEFI). ProxyDHCP is optional and must be configured explicitly in the menu. The examples below illustrate a network layout; replace their example addresses with your configuration.
+## Set up the PXE host
 
-## Protected task boot
+You need a Linux host with Docker Engine and its Compose plugin.
 
-Each provisioning task has a task-specific credential. An operator with `nodes:write` can reveal its **protected boot URL** with the eye button in the Provisioning queue or through `GET /api/v1/provisioning/tasks/{task_id}/bootstrap`. Assign that URL to the intended machine in your iPXE/DHCP configuration, or `chain` it from the iPXE shell. The generic `boot.ipxe` also accepts an iPXE variable named `provisioning-token` and uses it when chaining the MAC-specific script. Booting solely by MAC no longer starts a task.
+1. Fill in **Settings → Provisioning**. All fields are explained in [Provisioning configuration](PROVISIONING-CONFIGURATION.md).
+2. Prepare the folders, mount the ISO files and put `ipxe.efi` and `undionly.kpxe` into the TFTP folder.
+3. Select **Export PXE configuration** and save the file as `provisioning/pxe.env` in a checkout on the PXE host.
+4. Start the service:
 
-The Ubuntu NoCloud URL in the protected boot script carries the token through to `user-data` and `meta-data`. WinPE and installer status callbacks must send `X-Provisioning-Token: <token>` on `POST /api/v1/provisioning/tasks/{mac}/status`, `POST /api/v1/provisioning/tasks/{task_id}/events`, and `POST /api/v1/pxe/callback`. Windows iPXE templates may use `${PROVISIONING_TOKEN}` to pass it to their scripts. The token stops working when the task completes or fails. Keep boot URLs private and use HTTPS for the PXE/API path; installer command lines and upstream proxies can otherwise expose them.
+   ```bash
+   ./provisioning/setup-pxe.sh
+   ```
 
-Ubuntu autoinstall locks the local `octofleet` password and disables SSH password login. Set public keys under **Settings → Provisioning → Ubuntu SSH-Schlüssel** before provisioning if you need SSH access. The SSH server is installed only when keys are configured; key-authenticated operators can use passwordless `sudo`. Existing machines installed with the old shared password need their password changed or their account locked separately.
+5. Point your DHCP server to the PXE host, see below.
+6. Add the operating systems in **Provision → Provisioning → Images and boot server**.
 
-## Architecture Overview
+| Service | Port | Purpose |
+|---|---|---|
+| TFTP | 69 UDP | iPXE |
+| HTTP | 9080 TCP | Boot scripts, menu, images, requests to Octofleet |
+| NFS | 2049 TCP | Live system of Ubuntu, on your NFS server |
 
-```
-PXE Client (BIOS/UEFI)
-    │
-    ├── DHCP → points to TFTP server (iPXE boot)
-    │
-    ├── TFTP → serves iPXE bootloader
-    │
-    ├── HTTP → serves iPXE scripts + boot menu
-    │   └── Queries Octofleet API for MAC → template assignment
-    │
-    └── NFS → serves Ubuntu live filesystem (casper requires NFS)
-```
+### DHCP
 
-### How it works end-to-end:
-
-1. **New machine boots** → DHCP tells it where the PXE server is
-2. **iPXE loads** via TFTP → shows boot menu
-3. **Auto-provision mode**: iPXE presents the task boot token and MAC address to the Octofleet API
-4. If a **provisioning task** exists for that MAC → boots the assigned template
-5. If no task → shows manual menu (select OS interactively)
-6. **Octofleet tracks** progress via provisioning events API
-
-### Port Summary
-
-| Service | Port | Protocol | Purpose |
-|---------|------|----------|---------|
-| TFTP    | 69   | UDP      | iPXE bootloader delivery |
-| HTTP    | 9080 | TCP      | iPXE scripts, boot menu, API proxy |
-| NFS     | 2049 | TCP      | Ubuntu live filesystem (casper) |
-
-## Manual Setup (Step by Step)
-
-<details>
-<summary>Click to expand manual instructions</summary>
-
-### 1. Database Setup
-
-The provisioning feature requires these tables. They are included in `schema-full.sql`, but if you need to add them manually:
-
-```sql
-CREATE TABLE IF NOT EXISTS provisioning_images (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    name text NOT NULL,
-    display_name text,
-    wim_path text,
-    wim_index integer DEFAULT 1,
-    os_type text,
-    os_version text,
-    edition text,
-    architecture text DEFAULT 'x64',
-    size_bytes bigint,
-    is_active boolean DEFAULT true,
-    created_at timestamptz DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS provisioning_templates (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    platform text NOT NULL,
-    display_name text,
-    ipxe_template text,
-    drivers text,
-    notes text,
-    image_id uuid REFERENCES provisioning_images(id),
-    is_active boolean DEFAULT true,
-    created_at timestamptz DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS provisioning_tasks (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    mac_address text,
-    template_id uuid REFERENCES provisioning_templates(id),
-    status text DEFAULT 'pending',
-    node_id uuid,
-    hostname text,
-    ip_address text,
-    progress integer DEFAULT 0,
-    started_at timestamptz,
-    completed_at timestamptz,
-    error_message text,
-    created_at timestamptz DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS provisioning_events (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    task_id uuid REFERENCES provisioning_tasks(id),
-    event_type text NOT NULL,
-    message text,
-    details jsonb,
-    created_at timestamptz DEFAULT now()
-);
-```
-
-### 2. PXE Server Container
-
-```yaml
-  octofleet-pxe:
-    build: ./pxe
-    ports:
-      - "69:69/udp"
-      - "9080:80"
-    volumes:
-      - ./pxe/config:/config
-      - /mnt/isos:/isos:ro
-    environment:
-      - API_URL=http://octofleet-inventory-api:8080
-    networks:
-      - octofleet
-```
-
-### 3. NFS Server (Required for Ubuntu)
-
-Ubuntu's casper live boot system **requires NFS** - HTTP `url=` does not work.
-
-```bash
-sudo apt install nfs-kernel-server
-
-# Mount the ISO
-sudo mkdir -p /mnt/ubuntu-24.04
-sudo mount -o loop /path/to/ubuntu-24.04-live-server-amd64.iso /mnt/ubuntu-24.04
-
-# Configure exports - insecure option is REQUIRED for PXE clients
-echo '/mnt/ubuntu-24.04 *(ro,sync,no_subtree_check,insecure)' | sudo tee -a /etc/exports
-sudo exportfs -ra
-```
-
-### 4. ISO Storage
-
-```bash
-sudo mkdir -p /mnt/isos
-echo '192.168.0.24:/mnt/user/isos /mnt/isos nfs defaults,_netdev 0 0' | sudo tee -a /etc/fstab
-sudo mount -a
-```
-
-### 5. DHCP Configuration
-
-ISC DHCP example:
+Use `undionly.kpxe` for BIOS and `ipxe.efi` for UEFI. Example for ISC DHCP:
 
 ```
-next-server 192.168.0.5;
+next-server 192.0.2.5;
 
 if option arch = 00:07 {
-    filename "ipxe-x86_64.efi";
+    filename "ipxe.efi";
 } else {
     filename "undionly.kpxe";
 }
 ```
 
-### 6. Creating Provisioning Templates
+If you cannot change the DHCP server, enter a **ProxyDHCP network address** in the settings.
 
-Via API:
+### NFS for Ubuntu
+
+The live system of Ubuntu starts over NFS only. HTTP (`url=`) does not work.
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/provisioning/images \
-  -H "X-API-Key: $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "ubuntu-24.04-server",
-    "display_name": "Ubuntu 24.04 LTS Server",
-    "os_type": "linux",
-    "os_version": "24.04",
-    "architecture": "x64"
-  }'
+sudo apt install nfs-kernel-server
+sudo mkdir -p /mnt/ubuntu-24.04
+sudo mount -o loop /path/to/ubuntu-24.04-live-server-amd64.iso /mnt/ubuntu-24.04
+
+# "insecure" is required for PXE clients
+echo '/mnt/ubuntu-24.04 *(ro,sync,no_subtree_check,insecure)' | sudo tee -a /etc/exports
+sudo exportfs -ra
 ```
 
-Or use the Octofleet web UI at `/provisioning`.
+### ISO files on a network share
 
-</details>
-
-## Provisioning a New Machine
-
-### Via Web UI (easiest)
-
-1. Go to **Provisioning** → **New Task**
-2. Enter the target machine's **MAC address**
-3. Select a **template** (OS + config)
-4. Click **Create Task**
-5. Boot the target machine via PXE - it auto-picks up the assignment
-
-### Via API
+Mount the share in **Images and boot server → NFS Shares**, or by hand:
 
 ```bash
-# Create provisioning task for a specific MAC
-curl -X POST http://localhost:8080/api/v1/provisioning/tasks \
-  -H "X-API-Key: $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "mac_address": "aa:bb:cc:dd:ee:ff",
-    "template_id": "your-template-uuid",
-    "hostname": "new-server-01"
-  }'
+sudo mkdir -p /mnt/isos
+echo '192.0.2.24:/export/isos /mnt/isos nfs defaults,_netdev 0 0' | sudo tee -a /etc/fstab
+sudo mount -a
 ```
 
-### Bulk provisioning
+Then open **ISO Files**, select **Scan** and **Setup** for each ISO. This registers its images.
+
+## Install a computer
+
+1. Open **Provision → Provisioning** and select **New job**.
+2. Choose **Known machine** and enter the MAC address, or **New virtual machine** and choose the Hyper-V or KVM host.
+3. Choose the platform and the operating system.
+4. Set the network and the options, then select **Create job**.
+5. Select the eye button of the job to show its **protected boot URL**. Use this URL in the boot configuration of this computer, or enter it in the iPXE shell with `chain`.
+6. Start the computer from the network.
+
+The tab **Jobs** shows the progress. A MAC address can have only one active job.
+
+| Platform | Value in the API |
+|---|---|
+| Hyper-V, generation 2 | `hyperv-gen2` |
+| KVM | `kvm-libvirt` |
+| VMware | `vmware` |
+| Physical computer, UEFI or BIOS | `baremetal-uefi`, `baremetal-bios` |
+
+### Create many jobs
 
 ```bash
-# Provision 10 machines at once
-for mac in aa:bb:cc:11:11:01 aa:bb:cc:11:11:02 ... ; do
-  curl -sX POST http://localhost:8080/api/v1/provisioning/tasks \
-    -H "X-API-Key: $API_KEY" \
-    -H "Content-Type: application/json" \
-    -d "{\"mac_address\": \"$mac\", \"template_id\": \"$TEMPLATE_ID\"}"
+for mac in 00:00:5E:00:53:01 00:00:5E:00:53:02; do
+  curl -sX POST http://<server>:8080/api/v1/provisioning/tasks \
+    -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+    -d "{\"mac_address\": \"$mac\", \"platform\": \"baremetal-uefi\", \"image_name\": \"ubuntu-24.04-server\"}"
 done
 ```
 
+Without `hostname`, the name is made from the MAC address. All fields are in the [API reference](api/provisioning.md#tasks).
+
+## The boot token
+
+Each job has its own token. Without it, a computer does not get its job, even if the MAC address matches.
+
+- Keep boot URLs private, and use HTTPS for the PXE and API addresses.
+- The token stops working when the job is done or has failed.
+- The general `boot.ipxe` uses the token from the iPXE variable `provisioning-token`.
+- Own Windows boot templates can use `${PROVISIONING_TOKEN}`.
+- Own installation scripts send it as the header `X-Provisioning-Token`, see [Requests during an installation](api/provisioning.md#requests-during-an-installation).
+
+## Ubuntu: sign in after the installation
+
+The password of the local user `octofleet` is locked, and SSH accepts no passwords. For access, enter public keys in **Settings → Provisioning → Ubuntu SSH keys** before you create the job. Without keys, no SSH server is installed. Users with a key can use `sudo` without a password.
+
+Computers that were installed with the old shared password keep it. Change it or lock the account there.
+
 ## Troubleshooting
 
-| Problem | Solution |
-|---------|----------|
-| "Failed to fetch" on `/provisioning` page | Run main `docker-compose.yml` (not just PXE container) |
-| PXE client gets no IP / no boot | Check DHCP `next-server` points to PXE server |
-| Ubuntu boot hangs at NFS | Add `insecure` to `/etc/exports`, run `exportfs -ra` |
-| "casper" not found / kernel panic | Use `nfs://` in iPXE template, not `http://` |
-| CORS errors on provisioning page | Backend must be running; check `docker logs octofleet-inventory-api` |
+| Problem | What to do |
+|---|---|
+| The computer gets no address or does not boot | Check `next-server` and the boot file on the DHCP server. |
+| It shows the menu instead of installing | The token is missing or the job is closed. Use the protected boot URL. |
+| *Configure Settings > Provisioning: ...* | Fill in the settings named in the message. |
+| Ubuntu hangs at NFS | Add `insecure` to `/etc/exports` and run `sudo exportfs -ra`. |
+| *casper* not found, or a kernel panic | The live system must come from NFS, not HTTP. Check the NFS server and export path. |
+| *Active task already exists for MAC ...* | Delete the old job or wait for it. |
+| *No platform templates.* | Create a template per platform with the [API](api/provisioning.md#images-and-templates). Examples are in `backend/schema-provisioning.sql`. |
+| The page cannot load its data | The backend must run. Check `docker logs octofleet-inventory-api`. |
+| WinPE problems | See the [provisioning folder](../provisioning/README.md#troubleshooting). |
 
-## Network Diagram
+## Permissions
 
-```
-┌─────────────┐     DHCP      ┌──────────────┐
-│  PXE Client │ ─────────────│  DHCP Server  │
-│  (new node) │              │  (router)     │
-└──────┬──────┘              └──────────────┘
-       │
-       │  TFTP (port 69)
-       ▼
-┌──────────────┐    HTTP (9080)    ┌──────────────────┐
-│  PXE Server  │ ◄──────────────── │  Octofleet API   │
-│  (container) │                   │  (port 8080)     │
-└──────┬───────┘                   └──────────────────┘
-       │
-       │  NFS (2049)
-       ▼
-┌──────────────┐
-│  NFS Server  │
-│  (ISO mount) │
-└──────────────┘
-```
+| To do this | You need |
+|---|---|
+| See jobs | `nodes:read` |
+| Create and delete jobs, show the boot URL | `nodes:write` |
+| See images and settings | `settings:read` |
+| Change images and settings, export the configuration | `settings:write` |
 
-> ⚠️ **Beta Notice**: PXE provisioning is under active development. Some features (Windows WIM deployment, cloud-init integration, auto-driver injection) are planned but not yet implemented. Please open issues for bugs or feature requests!
+The menu entry **Provisioning** needs `services:read`.

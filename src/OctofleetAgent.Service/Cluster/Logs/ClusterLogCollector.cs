@@ -62,7 +62,7 @@ public sealed record LogPart(string Name, string File, string Command, bool Writ
 /// The commands of a collection - only reads: Get-* cmdlets, formatting (Select-Object, ConvertTo-Json, ForEach-Object)
 /// and Out-Null; Get-ClusterLog writes into this collection's own folder only. Every name is checked (a cluster node
 /// name: letters, digits, dot, hyphen) and quoted; the server sends names, never a command. The same commands collect by
-/// hand (docs/CLUSTER-RUNS.md, "Cluster logs").
+/// hand (docs/cluster-runs/when-a-run-stops.md, "Cluster logs").
 /// </summary>
 public static class ClusterLogCommands
 {
@@ -283,7 +283,7 @@ public sealed class ClusterLogManifest
 public sealed record ClusterLogResult(ClusterLogManifest Manifest, byte[]? Zip);
 
 /// <summary>
-/// C8-18: collects the cluster logs after a confirmed run failed or stopped (docs/CLUSTER-RUNS.md, "Cluster logs"): the
+/// C8-18: collects the cluster logs after a confirmed run failed or stopped (docs/cluster-runs/when-a-run-stops.md, "Cluster logs"): the
 /// parts of ClusterLogCommands one after the other within the collection's time limit (a part not started in time is
 /// left out and says so), then one zip with manifest.json - at most the size cap: while it is larger, the biggest part
 /// is cut (keeping its end, the newest lines); as the last resort every part is left out and only the manifest stays.
