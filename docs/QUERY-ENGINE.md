@@ -1,177 +1,172 @@
-# 🔍 Query Engine
+# Query engine
 
-> Introduced in **v0.6.0** (Epic E34)
+Ask questions about all nodes, for example "which servers have less than 10 % free disk?". You build the query in the UI; no SQL is needed.
 
-The Real-time Query Engine lets you ask questions about your fleet using a safe DSL (Domain-Specific Language) that gets translated to parameterized SQL. No direct SQL access - all queries go through a whitelist-based security layer.
+You need the permission `query:execute`, which the roles admin and operator have.
 
-## Overview
+## Run a query
 
-- **DSL-to-SQL builder** - Structured JSON queries translated to safe, parameterized SQL
-- **22 queryable tables** - Fleet, software, security, metrics, events, jobs, and more
-- **18 pre-built templates** - Common fleet questions ready to use
-- **Live agent queries** - Query running processes, services, and open ports in real-time
-- **CSV export** - Download query results for external analysis
-- **Visual WHERE clause builder** - Frontend UI for building queries without writing code
+1. Open **Operate → Query Engine**.
+2. On the tab **Templates**, choose a ready query, or build one on **Query builder**: choose the table, the columns and the sort order.
+3. Select **Add filter** to limit the result, for example `os_name` `ilike` `%Server%`.
+4. Select **Run query**.
+5. Download the result with **CSV**, copy it as JSON, or keep the query with **Save query**.
 
----
+| Tab | What it is for |
+|---|---|
+| **Query builder** | Build and run a query |
+| **Live query** | Look at the online nodes (beta), see [below](#live-query) |
+| **Templates** | 18 ready queries |
+| **History** | Queries that ran before |
+| **Saved** | Your saved queries and the public ones |
+| **Schedules** | Saved queries with an interval, see [below](#schedules-and-dashboards) |
+| **Dashboards** | Results as tables, numbers, bars or lists |
 
-## DSL Syntax
+## Filters
 
-Queries are JSON objects with the following structure:
+| Operator | Meaning | Example value |
+|---|---|---|
+| `=`, `!=` | Equal, not equal | `failed` |
+| `>`, `>=`, `<`, `<=` | Compare | `9.0`, `-24h` |
+| `like`, `ilike` | Text with `%` as wildcard. `ilike` ignores upper and lower case. | `%Windows%` |
+| `in`, `not_in` | One of a list, none of a list | `critical, high` (API: also `["critical", "high"]`) |
+| `is_null`, `is_not_null` | Empty, not empty | - |
 
-```json
-{
-  "from": "nodes",
-  "select": ["hostname", "os_name", "last_seen"],
-  "where": [
-    {"field": "is_online", "op": "=", "value": true},
-    {"field": "os_name", "op": "ilike", "value": "%Windows%"}
-  ],
-  "join": [
-    {"table": "hardware_current", "on": "nodes.id = hardware_current.node_id"}
-  ],
-  "groupBy": ["os_name"],
-  "orderBy": [{"field": "hostname", "direction": "asc"}],
-  "limit": 100
-}
-```
+On the page, **contains** finds the text anywhere; `%` is only needed for your own pattern.
 
-### Supported Operators
+| Column type | Values |
+|---|---|
+| Time, date | `2026-01-31`, `2026-01-31T08:00:00Z` (UTC without a time zone), `now`, or back from now: `-30m`, `-24h`, `-7d`, `-2w` |
+| Yes or no | `true`, `false` |
+| JSON | Only `is_null` and `is_not_null` |
 
-| Operator | Description | Example |
-|----------|-------------|---------|
-| `=` | Equals | `{"field": "status", "op": "=", "value": "online"}` |
-| `!=` | Not equals | `{"field": "status", "op": "!=", "value": "resolved"}` |
-| `>`, `>=`, `<`, `<=` | Comparison | `{"field": "cvss_score", "op": ">=", "value": 9.0}` |
-| `ilike` | Case-insensitive LIKE | `{"field": "os_name", "op": "ilike", "value": "%Server%"}` |
-| `in` | IN list | `{"field": "severity", "op": "in", "value": ["critical","high"]}` |
-| `is_null` | IS NULL | `{"field": "resolved_at", "op": "is_null"}` |
-| `is_not_null` | IS NOT NULL | `{"field": "agent_version", "op": "is_not_null"}` |
+## Count
 
----
+Choose the column `count` (rows) or `node_count` (different nodes) together with the columns to count by. Example: `os_name` and `count` show how many nodes run each system. You can also filter and sort by both.
 
-## Available Tables
+## Limits
 
-### Fleet
-| Table | Key Columns |
-|-------|------------|
-| `nodes` | hostname, node_id, os_name, os_version, is_online, last_seen, agent_version |
-| `hardware_current` | node_id, cpu, ram, gpu, mainboard, disks (JSONB) |
-| `network_current` | node_id, adapters, connections, listening_ports (JSONB; the DNS servers are in each adapter's `dnsServers`) |
-| `physical_disks` | node_id, disk_number, model, media_type, size_gb, health_status |
+| What | Limit |
+|---|---|
+| Rows | 100 by default, 10,000 at most |
+| Duration | 10 seconds, then *Query exceeded 10 s timeout* (504) |
+| Tables and columns | Only those in the [list below](#tables) |
 
-### Software
-| Table | Key Columns |
-|-------|------------|
-| `software_current` | node_id, name, version, publisher, install_date |
-| `hotfixes_current` | node_id, hotfix_id, description, installed_on |
-| `software_changes` | node_id, change_type, name, version, detected_at |
+## Templates
 
-### Security
-| Table | Key Columns |
-|-------|------------|
-| `vulnerabilities` | cve_id, title, severity, cvss_score, published_date |
-| `node_vulnerabilities` | node_id, vulnerability_id, status, detected_at |
-| `findings` | node_id, finding_type, severity, title, status |
-| `security_current` | node_id, antivirus, firewall, uac, bitlocker (JSONB) |
+| Category | Templates |
+|---|---|
+| Fleet | Nodes offline for more than 24 hours, All nodes running Windows Server, Node count by OS, Nodes per agent version |
+| Metrics | Volumes more than 90% full, Nodes with high CPU usage (last hour) |
+| Software | Recently installed software (last 7 days), Software installed on more than N nodes, Nodes with specific software version, Hotfixes per node |
+| Security | Vulnerability summary by severity, Critical vulnerabilities, Open vulnerabilities per node, Open security findings |
+| Jobs | Failed job instances |
+| Events | Critical & error events (last 24h) |
+| System | Stopped services across fleet, Nodes by domain |
 
-### System
-| Table | Key Columns |
-|-------|------------|
-| `system_current` | node_id, os_name, domain, last_boot, uptime_hours |
-| `services` | node_id, name, display_name, status, start_type |
+Linux packages have no install date, so *Recently installed software* lists Windows software only.
 
-### Metrics
-| Table | Key Columns |
-|-------|------------|
-| `node_metrics` | node_id, cpu_percent, ram_percent, disk_percent, time |
+## Live query
 
-### Events
-| Table | Key Columns |
-|-------|------------|
-| `eventlog_entries` | node_id, log_name, event_id, level_name, source, message, event_time |
+1. Open the tab **Live query** and choose what you want to see.
+2. Choose nodes, or leave the selection empty for all online nodes.
+3. Select **Ask the agents**.
 
-### Groups & Tags
-| Table | Key Columns |
-|-------|------------|
-| `groups` | name, color, icon |
-| `device_groups` | node_id, group_id |
-| `tags` | name, color |
-| `device_tags` | node_id, tag_id |
+The answer is the last data each online node sent, not a new reading. Processes and services work. Open ports, files and installed hotfixes are not available yet.
 
-### Jobs
-| Table | Key Columns |
-|-------|------------|
-| `jobs` | name, description, target_type, command_type, created_by |
-| `job_instances` | job_id, node_id, status, exit_code, duration_ms |
+## Schedules and dashboards
 
-### Deployments & Alerting
-| Table | Key Columns |
-|-------|------------|
-| `deployments` | name, status, created_at |
-| `deployment_status` | deployment_id, node_id, status |
-| `alert_rules` | name, severity, enabled |
-| `alert_history` | rule_id, node_id, severity, message |
+- **Schedules** stores an interval (every hour, every 6 hours, daily at midnight, weekly on Monday, monthly on the 1st), an output format and an email address. Schedules do not run by themselves yet, and no email is sent. Use **Run now** and **Recent results**.
+- **Dashboards** shows saved queries as **Table**, **Number**, **Bar** or **List**. Pie and line charts are not available yet.
 
----
+## Use the API
 
-## Pre-Built Templates (18)
-
-| Template | Category | Description |
-|----------|----------|-------------|
-| Offline nodes (24h) | Fleet | Nodes that stopped reporting in the last 24 hours |
-| All Windows Servers | Fleet | Nodes running Windows Server |
-| Node count by OS | Fleet | Distribution of operating systems |
-| Outdated agents | Fleet | Nodes not on the latest agent version |
-| Disk usage > 90% | Metrics | Nodes with critically high disk usage |
-| High CPU nodes | Metrics | Nodes with CPU > 80% |
-| Recently installed software | Software | Software changes in the last 7 days |
-| Software by install count | Software | Widely-deployed software |
-| Specific software version | Software | Search for a particular software |
-| Hotfixes per node | Software | All installed hotfixes/patches |
-| Vulnerability by severity | Security | Vulnerability count by severity |
-| Critical vulnerabilities | Security | CVEs with CVSS ≥ 9 |
-| Unresolved vulns per node | Security | Open vulnerability findings |
-| Open security findings | Security | Unresolved security findings |
-| Failed jobs | Jobs | Job instances that failed |
-| Critical event log entries | Events | Error/Critical eventlog entries |
-| Stopped auto-start services | System | Services that should be running but aren't |
-| Nodes by domain | System | Group nodes by domain membership |
-
----
-
-## Live Queries
-
-Live queries execute directly on agents in real-time, returning current process lists, service states, or open ports - data that isn't stored in the database.
+For scripts, send the query as JSON. All requests are in the [API reference](API-REFERENCE.md#query-engine).
 
 ```bash
-curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
-  -d '{"node_ids": ["node-1", "node-2"], "query_type": "processes"}' \
-  http://localhost:8080/api/v1/query/live
+curl -X POST http://<server>:8080/api/v1/query/execute \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d '{
+    "from": "nodes",
+    "select": ["hostname", "os_name", "last_seen"],
+    "where": [
+      {"field": "is_online", "op": "=", "value": true},
+      {"field": "os_name", "op": "ilike", "value": "%Windows%"}
+    ],
+    "orderBy": [{"field": "hostname", "direction": "asc"}],
+    "limit": 100
+  }'
 ```
 
-Supported live query types:
-- `processes` - Running processes
-- `services` - Service status
-- `ports` - Open network ports
+| Field | Meaning |
+|---|---|
+| `from`, `select`, `where`, `orderBy` | Table, columns, filters and sort order |
+| `groupBy` | Columns to group by. Without it, a query with `count` or `node_count` groups by its other columns. |
+| `joins` | A second table: `[{"table": "hardware_current", "type": "left"}]`. Types: `inner`, `left` (default), `right`. The server sets the condition. |
+| `limit`, `offset` | Number of rows, and rows to skip |
+| `explain` | `true` returns the SQL text as well |
 
----
+A live query sends `command` (`processes` or `services`) and `targets`, a list of node IDs or host names:
 
-## Security Model
+```bash
+curl -N -X POST http://<server>:8080/api/v1/query/live \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"command": "processes", "targets": ["srv-01", "srv-02"]}'
+```
 
-- **Table whitelist** - Only the 22 tables listed above can be queried
-- **Column whitelist** - Only declared columns are accessible per table
-- **Parameterized SQL** - All user values are bound as parameters (no SQL injection)
-- **Join whitelist** - Only pre-defined foreign key relationships are allowed
-- **Result limits** - Maximum row count enforced
+### Tables that can be joined
 
----
+Each join works in both directions. Write columns of the second table as `table.column`, for example `nodes.hostname`.
 
-## API Reference
+| Table | With |
+|---|---|
+| `nodes` | `hardware_current`, `network_current`, `physical_disks`, `disk_volumes`, `software_current`, `hotfixes_current`, `node_vulnerabilities`, `security_current`, `system_current`, `services`, `node_metrics`, `device_groups`, `device_tags`, `deployment_status`, `alerts`, `eventlog_entries`, `job_instances` |
+| `groups` | `device_groups` |
+| `tags` | `device_tags` |
+| `jobs` | `job_instances` |
+| `deployments` | `deployment_status` |
+| `alert_rules` | `alert_history`, `alerts` |
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/v1/query/execute` | Execute a DSL query |
-| GET | `/api/v1/query/schema` | Get schema (tables, columns, types) by category |
-| GET | `/api/v1/query/templates` | Get 18 pre-built query templates |
-| POST | `/api/v1/query/live` | Execute live query on agents |
+## Tables
+
+`node_id` is the internal ID of the node (`nodes.id`). In `eventlog_entries` it is the text ID (`nodes.node_id`).
+
+With `*` or without chosen columns, you get all columns of this list. JSON columns are marked with `*`.
+
+| Table | Columns |
+|---|---|
+| `nodes` | `id`, `node_id`, `hostname`, `os_name`, `os_version`, `os_build`, `first_seen`, `last_seen`, `is_online`, `agent_version`, `created_at`, `updated_at` |
+| `hardware_current` | `node_id`, `cpu`*, `ram`*, `gpu`*, `mainboard`*, `bios`*, `disks`*, `updated_at` |
+| `network_current` | `node_id`, `adapters`*, `connections`*, `listening_ports`*, `updated_at` |
+| `physical_disks` | `node_id`, `device_id`, `model`, `serial_number`, `media_type`, `bus_type`, `size_gb`, `health_status`, `updated_at` |
+| `disk_volumes` | `node_id`, `drive`, `label`, `file_system`, `size_gb`, `free_gb`, `used_percent`, `updated_at` |
+| `software_current` | `node_id`, `name`, `version`, `publisher`, `install_date`, `install_path`, `updated_at` |
+| `hotfixes_current` | `node_id`, `kb_id`, `title`, `kind`, `state`, `description`, `installed_on`, `updated_at` |
+| `node_vulnerabilities` | `node_id`, `cve_id`, `severity`, `cvss_score`, `software`, `software_version`, `description` |
+| `vulnerabilities` | `id`, `cve_id`, `software_name`, `software_version`, `severity`, `cvss_score`, `description`, `fixed_version`, `published_date`, `discovered_at` |
+| `security_findings` | `id`, `node_id`, `finding_type`, `severity`, `risk_score`, `title`, `description`, `status`, `user_name`, `first_seen`, `last_seen`, `closed_at` |
+| `findings` | `id`, `node_id`, `type`, `severity`, `title`, `description`, `status`, `first_seen`, `last_seen` |
+| `security_current` | `node_id`, `antivirus`*, `firewall`*, `uac`*, `bitlocker`*, `updated_at` |
+| `system_current` | `node_id`, `os_name`, `os_version`, `os_build`, `computer_name`, `domain`, `last_boot_time`, `uptime_hours`, `updated_at` |
+| `services` | `node_id`, `name`, `display_name`, `status`, `start_type`, `account`, `updated_at` |
+| `node_metrics` | `time`, `node_id`, `cpu_percent`, `ram_percent`, `disk_percent`, `network_in_mb`, `network_out_mb` |
+| `eventlog_entries` | `id`, `node_id`, `log_name`, `event_id`, `level`, `level_name`, `source`, `message`, `event_time`, `collected_at` |
+| `groups` | `id`, `name`, `color`, `icon`, `created_at` |
+| `device_groups` | `node_id`, `group_id` |
+| `tags` | `id`, `name`, `color` |
+| `device_tags` | `node_id`, `tag_id` |
+| `jobs` | `id`, `name`, `description`, `target_type`, `command_type`, `priority`, `created_by`, `created_at` |
+| `job_instances` | `id`, `job_id`, `node_id`, `status`, `exit_code`, `duration_ms`, `started_at`, `completed_at` |
+| `deployments` | `id`, `name`, `status`, `created_at`, `updated_at` |
+| `deployment_status` | `id`, `deployment_id`, `node_id`, `status`, `exit_code`, `started_at`, `completed_at` |
+| `alerts` | `id`, `rule_id`, `rule_name`, `event_type`, `severity`, `title`, `message`, `node_id`, `node_name`, `status`, `fired_at`, `resolved_at` |
+| `alert_rules` | `id`, `name`, `severity`, `enabled`, `created_at` |
+| `alert_history` | `id`, `rule_id`, `event_type`, `status`, `error_message`, `created_at` |
+
+| Table | What it holds |
+|---|---|
+| `node_vulnerabilities` | The open vulnerabilities of each node, as on the **Vulnerabilities** pages |
+| `vulnerabilities` | All matches of software versions and CVEs, without nodes |
+| `security_findings` | The findings of the **Security Center** |
+| `findings` | Agent health findings |
+| `services` | Windows services from the last inventory |
+| `disk_volumes`, `physical_disks` | Volumes and disks from the last hardware inventory |

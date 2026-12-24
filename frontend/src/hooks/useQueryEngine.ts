@@ -12,6 +12,7 @@ export interface SchemaTable {
   name: string;
   description: string;
   columns: SchemaColumn[];
+  joins?: string[];
 }
 
 export interface SchemaColumn {
@@ -42,11 +43,12 @@ export interface WhereClause {
 
 export interface QueryDSL {
   from: string;
-  join?: string;
+  joins?: { table: string; type?: string }[];
+  join?: string; // saved by older versions
   select?: string[];
   where?: WhereClause[];
   groupBy?: string[];
-  orderBy?: { field: string; dir?: string }[];
+  orderBy?: { field: string; direction?: string; dir?: string }[]; // dir: saved by older versions
   limit?: number;
 }
 
@@ -148,8 +150,9 @@ export const OP_LABELS: Record<string, string> = {
   "<": "less than",
   ">=": "≥",
   "<=": "≤",
-  like: "contains",
+  ilike: "contains",
   in: "in list",
+  not_in: "not in list",
   is_null: "is empty",
   is_not_null: "is not empty",
 };

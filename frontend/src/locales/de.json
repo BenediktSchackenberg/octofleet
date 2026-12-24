@@ -5961,8 +5961,9 @@
       "<": "kleiner als",
       ">=": "≥",
       "<=": "≤",
-      "like": "enthält",
+      "ilike": "enthält",
       "in": "in Liste",
+      "not_in": "nicht in Liste",
       "is_null": "ist leer",
       "is_not_null": "ist nicht leer"
     },

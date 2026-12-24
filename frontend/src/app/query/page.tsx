@@ -59,11 +59,21 @@ function tableGroupLabel(t: (key: string) => string, name: string): string {
 export default function QueryEnginePage() {
   const { t } = useI18n();
   const tq = (key: string, vars?: Record<string, string | number>) => t(`queryPage.${key}`, vars);
+  /** Columns, filters and sort order belong to the table before */
+  const chooseTable = (table: string) => {
+    setSelectedTable(table);
+    setSelectedJoin("");
+    setSelectedColumns([]);
+    setWhereClauses([]);
+    setOrderBy("");
+    setGroupBy("");
+  };
   const cronLabel = (cron: string) => {
     const i = CRON_PRESETS.findIndex((p) => p.value === cron);
     return i >= 0 ? tq(`cron.${i}`) : cron;
   };
   const q = useQueryEngine();
+  const joinable = q.schema.flatMap((c) => c.tables).find((tbl) => tbl.name === q.selectedTable)?.joins ?? [];
   const {
     schema, templates, expandedCat, setExpandedCat, expandedTable, setExpandedTable,
     selectedTable, setSelectedTable, selectedJoin, setSelectedJoin,
@@ -289,7 +299,7 @@ export default function QueryEnginePage() {
                           <button
                             onClick={() => {
                               setExpandedTable(expandedTable === table.name ? null : table.name);
-                              setSelectedTable(table.name);
+                              if (selectedTable !== table.name) chooseTable(table.name);
                             }}
                             className={`w-full flex items-center gap-2 pl-8 pr-3 py-1.5 hover:bg-muted text-xs text-left ${
                               selectedTable === table.name ? "bg-muted text-foreground" : "text-muted-foreground"
@@ -339,9 +349,7 @@ export default function QueryEnginePage() {
                       <select
                         value={selectedTable}
                         onChange={(e) => {
-                          setSelectedTable(e.target.value);
-                          setSelectedColumns([]);
-                          setWhereClauses([]);
+                          chooseTable(e.target.value);
                         }}
                         className="w-full bg-background border rounded-md px-3 py-2 text-sm text-foreground"
                       >
@@ -364,7 +372,7 @@ export default function QueryEnginePage() {
                         <option value="">{tq("noJoin")}</option>
                         {schema
                           .flatMap((c) => c.tables)
-                          .filter((tbl) => tbl.name !== selectedTable)
+                          .filter((tbl) => joinable.includes(tbl.name))
                           .map((tbl) => (
                             <option key={tbl.name} value={tbl.name}>
                               {tbl.name}
@@ -800,7 +808,7 @@ export default function QueryEnginePage() {
                     <p className="text-xs text-muted-foreground">{tpl.description}</p>
                     <div className="mt-2 text-[10px] font-mono text-muted-foreground/70">
                       FROM {tpl.query.from}{/* i18n-ignore: SQL keyword */}
-                      {tpl.query.join && ` JOIN ${tpl.query.join}`}{/* i18n-ignore: SQL keyword */}
+                      {tpl.query.joins?.map((j) => ` JOIN ${j.table}`)}{/* i18n-ignore: SQL keyword */}
                       {tpl.query.where && ` WHERE ${tq("filters", { count: tpl.query.where.length })}`}{/* i18n-ignore: SQL keyword */}
                     </div>
                   </button>
@@ -838,7 +846,7 @@ export default function QueryEnginePage() {
                               }`}>{h.status}</span>
                               <code className="text-xs font-mono text-muted-foreground truncate">
                                 FROM {h.query_dsl.from}{/* i18n-ignore: SQL keyword */}
-                                {h.query_dsl.join && ` JOIN ${h.query_dsl.join}`}{/* i18n-ignore: SQL keyword */}
+                                {(h.query_dsl.joins?.map((j) => j.table) ?? (h.query_dsl.join ? [h.query_dsl.join] : [])).map((j) => ` JOIN ${j}`)}{/* i18n-ignore: SQL keyword */}
                                 {h.query_dsl.where && ` WHERE ${tq("filters", { count: h.query_dsl.where.length })}`}{/* i18n-ignore: SQL keyword */}
                                 {h.query_dsl.select && ` SELECT ${tq("cols", { count: h.query_dsl.select.length })}`}{/* i18n-ignore: SQL keyword */}
                               </code>
