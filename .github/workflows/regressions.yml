@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /tmp/samba-ad-image.tar
           key: samba-ad-${{ hashFiles('tests/samba-ad/Dockerfile', 'tests/samba-ad/provision.sh') }}
@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /tmp/samba-ad-images.tar
           key: samba-ad-agent-${{ hashFiles('tests/samba-ad-agent/Dockerfile', 'tests/samba-ad-agent/provision.sh', 'tests/samba-ad-agent/agent/Dockerfile') }}
