@@ -41,6 +41,24 @@ def test_the_table_needs_a_signed_in_user():
     assert r.status_code in (401, 403)
 
 
+def lookup(codes, headers=None):
+    return requests.get(f"{API_URL}/api/v1/reference/error-codes/lookup", params={"codes": codes}, timeout=10,
+                        headers=headers if headers is not None else user_headers())
+
+
+def test_a_code_outside_the_table_is_looked_up():
+    r = lookup("0x800713A5, 8BADF00D,nonsense")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"codes": {"0x800713A5": {"symbol": "ERROR_CLUSTERLOG_CORRUPT", "meaning": "The cluster log is corrupt."}}}
+    assert "max-age" in r.headers["Cache-Control"]
+
+
+def test_the_lookup_has_limits_and_needs_a_user():
+    assert lookup(",".join(["5"] * 101)).status_code == 400
+    assert lookup("0" * 2001).status_code == 422
+    assert lookup("0x800713A5", headers={}).status_code in (401, 403)
+
+
 def test_history_entries_keep_windows_code_and_message():
     hostname = f"hotfix-codes-{uuid.uuid4().hex[:8]}"
     title = "2026-12 Cumulative Update (KB5140001)"

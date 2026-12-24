@@ -1,11 +1,19 @@
 """What Windows' error codes mean: Windows Update (WU_E_*), component servicing (CBS_E_*), common
 Windows/COM and network codes seen during updates, and installer exit codes.
 
-Codes and symbols as Microsoft documents them (Windows Update error reference on Microsoft Learn,
-winerror.h, wuerror.h); the one-line meanings are our own wording. Served to the UI by
-GET /api/v1/reference/error-codes, which shows them next to every code it displays.
+Two tables:
+- CODES and EXIT_CODES here: the codes seen during updates and installations, with one-line meanings in our
+  own words. Served to the UI as a whole by GET /api/v1/reference/error-codes.
+- data/windows-error-codes.tsv: about 7,900 more codes from the Windows SDK headers with Microsoft's own
+  descriptions (source and licence in its first lines). Read at the first lookup of a code that is not in
+  CODES; the UI asks for such codes one by one (GET /api/v1/reference/error-codes/lookup).
 """
 from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+DATA_FILE = Path(__file__).parent / "data" / "windows-error-codes.tsv"
 
 # code -> (symbol, meaning). Keys are the HRESULT as an unsigned 32-bit number.
 CODES: dict[int, tuple[str, str]] = {
@@ -329,7 +337,7 @@ CODES: dict[int, tuple[str, str]] = {
     0x80072EE7: ("ERROR_INTERNET_NAME_NOT_RESOLVED", "A server name could not be resolved (DNS)."),
     0x80072EFD: ("ERROR_INTERNET_CANNOT_CONNECT", "No connection to the server."),
     0x80072EFE: ("ERROR_INTERNET_CONNECTION_ABORTED", "The connection was aborted."),
-    0x80072F8F: ("ERROR_INTERNET_SECURE_FAILURE", "The TLS connection failed (certificate, time or TLS settings)."),
+    0x80072F8F: ("ERROR_WINHTTP_SECURE_FAILURE", "The TLS connection failed (certificate, time or TLS settings)."),
     0x80190194: ("BG_E_HTTP_ERROR_404", "The download server answered HTTP 404 (not found)."),
 }
 
@@ -383,19 +391,43 @@ def hex_code(value) -> str | None:
     return f"0x{number:08X}" if number else None
 
 
+@lru_cache(maxsize=1)
+def microsoft_codes() -> dict[int, tuple[str, str]]:
+    """data/windows-error-codes.tsv: code -> (symbol, description or "")"""
+    codes = {}
+    with DATA_FILE.open(encoding="utf-8") as lines:
+        for line in lines:
+            if not line.startswith("#"):
+                code, symbol, *text = line.rstrip("\n").split("\t")
+                codes[int(code, 16)] = (symbol, text[0] if text else "")
+    return codes
+
+
 def describe(value) -> dict | None:
-    """{"code", "symbol", "meaning"} for a known HRESULT, else None."""
+    """{"code", "symbol", "meaning"} for a known code, else None. Our own table first, then Microsoft's;
+    0x8007xxxx is the Win32 error xxxx as an HRESULT. The meaning is "" when only the symbol is known."""
     number = parse_code(value)
-    if number is None or number not in CODES:
+    if not number:
         return None
-    symbol, meaning = CODES[number]
-    return {"code": f"0x{number:08X}", "symbol": symbol, "meaning": meaning}
+    entry = CODES.get(number) or microsoft_codes().get(number)
+    if entry is None and number >> 16 == 0x8007:
+        entry = microsoft_codes().get(number & 0xFFFF)
+    if entry is None:
+        return None
+    return {"code": f"0x{number:08X}", "symbol": entry[0], "meaning": entry[1]}
+
+
+def installer_exit_codes() -> dict[int, tuple[str, str]]:
+    """EXIT_CODES and the rest of Windows Installer's range. Other exit codes are left out: a script's
+    exit code 1 or 5 is its own and no Win32 error."""
+    known = microsoft_codes()
+    return {**{c: known[c] for c in range(1601, 1655) if c in known and known[c][1]}, **EXIT_CODES}
 
 
 def table() -> dict:
     """The whole reference for the UI: HRESULTs by "0x........", exit codes by their decimal number."""
     return {
         "codes": {f"0x{c:08X}": {"symbol": s, "meaning": m} for c, (s, m) in CODES.items()},
-        "exitCodes": {str(c): {"symbol": s, "meaning": m} for c, (s, m) in EXIT_CODES.items()},
-        "source": "Codes and symbols as documented by Microsoft (Windows Update error reference, winerror.h); meanings in our own words.",
+        "exitCodes": {str(c): {"symbol": s, "meaning": m} for c, (s, m) in installer_exit_codes().items()},
+        "source": "Codes and symbols as documented by Microsoft (Windows Update error reference, winerror.h); meanings in our own words, further descriptions (c) Microsoft, CC BY 4.0.",
     }
