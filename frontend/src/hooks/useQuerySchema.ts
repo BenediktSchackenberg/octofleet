@@ -2,11 +2,12 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { apiClient } from "@/lib/api-client";
-import type { SchemaCategory, SchemaTable, SchemaColumn, QueryTemplate, QueryStats, TabId } from "./useQueryEngine";
+import { queryApi, type QueryStats } from "@/lib/query-api";
+import type { SchemaCategory, SchemaTable, SchemaColumn, QueryTemplate } from "./useQueryEngine";
 
 // ─── Hook ────────────────────────────────────────────────────────────
 
-export function useQuerySchema(activeTab: TabId) {
+export function useQuerySchema() {
   const [schema, setSchema] = useState<SchemaCategory[]>([]);
   const [templates, setTemplates] = useState<QueryTemplate[]>([]);
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
@@ -48,14 +49,10 @@ export function useQuerySchema(activeTab: TabId) {
     load();
   }, []);
 
-  // Fetch stats when tab changes
-  useEffect(() => {
-    async function loadStats() {
-      const res = await apiClient.richGet<QueryStats>(`/query/stats`);
-      if (res.ok && res.data) setStats(res.data);
-    }
-    loadStats();
-  }, [activeTab]);
+  const loadStats = useCallback(async () => {
+    const res = await queryApi.stats();
+    if (res.data) setStats(res.data);
+  }, []);
 
   // Column helpers
   const getTableColumns = useCallback(
@@ -69,7 +66,7 @@ export function useQuerySchema(activeTab: TabId) {
     templates,
     expandedCat, setExpandedCat,
     expandedTable, setExpandedTable,
-    stats,
+    stats, loadStats,
     getTableColumns,
   };
 }

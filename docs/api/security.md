@@ -183,7 +183,7 @@ Rules for settings, checked against the inventory. See [Configuration baselines]
 | Field | Meaning |
 |---|---|
 | `keep_days` | Days to keep |
-| `compress_after_days` | `null`: do not compress. Must be `null` for `windows_event_log` and `cluster_runs`. |
+| `compress_after_days` | `null`: do not compress. Must be `null` for types with `kind: rows`. |
 | `legal_hold` | Delete nothing |
 | `management_enabled` | After an upgrade, send `true` once per type. Nothing is deleted before. |
 

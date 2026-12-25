@@ -30,8 +30,8 @@
       "reason": "The Retry link inside the load-error line; the page shows its loading state while it loads."
     },
     "src/app/query/page.tsx": {
-      "count": 18,
-      "reason": "Query builder still built from hand-styled <button>s; several flagged ones are local (loadTemplate, removeWhere, loadDSLIntoBuilder, exportCsv of rows on screen). Moves with the page's restyle."
+      "count": 3,
+      "reason": "False positives: loadTemplate, removeWhere and exportCsv (rows on screen) work in the browser, no server call."
     },
     "src/app/security/activity/page.tsx": {
       "count": 1,

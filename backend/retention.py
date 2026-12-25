@@ -82,6 +82,9 @@ TARGETS: dict[str, RetentionTarget] = {t.category: t for t in (
     RetentionTarget("discovery_probe_runs", "discovery_probe_jobs", "created_at", 365, None, "", "", 0,
                     kind="rows", time_index="discovery_probe_jobs_created_idx",
                     where="status IN ('completed', 'failed', 'cancelled', 'timed_out')"),
+    # the query engine's history: who ran which query (query_schema.py)
+    RetentionTarget("query_history", "query_history", "created_at", 90, None, "", "", 0,
+                    kind="rows", time_index="query_history_created_idx"),
 )}
 
 # Purge of plain tables: rows per DELETE, the pause between batches, the first run after startup

@@ -42,6 +42,7 @@ Change the times in **Settings → Retention**.
 | Performance data | 30 days | 7 days |
 | Hardware changes | 365 days | not compressed |
 | Windows event log | 90 days | not compressed |
+| History of the query engine | 90 days | not compressed |
 
 New installations use these values at once. After an upgrade, nothing is deleted until an admin activates each type of data in **Settings → Retention**. This includes types that a later release adds. See [Retention and legal hold](../security/retention.md).
 

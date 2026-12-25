@@ -3287,6 +3287,10 @@
       "cluster_runs": {
         "title": "Clusterläufe",
         "description": "Clusterläufe mit vollständigem Verlauf, Prüfungen und Agent-Logauszügen - Flotte -> Cluster; aktive Läufe bleiben erhalten"
+      },
+      "query_history": {
+        "title": "Abfrageverlauf",
+        "description": "Wer welche Abfrage mit welchen Filtern ausgeführt hat - Abfragen → Verlauf"
       }
     },
     "activateConfirmBody": "Dies ersetzt bestehende Datenbankregeln. Ältere Daten können beim nächsten Lauf unwiderruflich gelöscht werden.",
@@ -5849,7 +5853,7 @@
     "description": "Die Inventardatenbank abfragen oder die Agenten direkt fragen.",
     "rowsIn": "{count} Zeilen in {ms} ms",
     "stats": {
-      "total": "Ausgeführte Abfragen:",
+      "total": "Ihre Abfragen:",
       "avg": "Durchschnittliche Laufzeit:",
       "today": "Heute:",
       "top": "Meistabgefragte Tabelle:"
@@ -5888,23 +5892,42 @@
     },
     "history": {
       "title": "Verlauf",
-      "clear": "Leeren",
-      "empty": "Noch keine Abfragen - jede ausgeführte Abfrage steht hier."
+      "clear": "Verlauf leeren",
+      "empty": "Noch keine Abfragen - jede ausgeführte Abfrage steht hier.",
+      "text": "Nur Sie sehen diese Liste.",
+      "clearTitle": "Ihren Verlauf leeren?",
+      "clearText": "Alle Einträge Ihrer Liste werden gelöscht. Gespeicherte Abfragen bleiben.",
+      "search": "Tabelle, Spalte, Wert oder Fehler suchen",
+      "allStates": "Alle Status",
+      "time": "Zeit",
+      "query": "Abfrage",
+      "rows": "Zeilen",
+      "duration": "Dauer",
+      "sql": "SQL anzeigen",
+      "saveTitle": "Diese Abfrage speichern",
+      "saveText": "Sie finden sie unter Gespeichert. Nur Sie sehen sie, bis Sie sie öffentlich machen."
     },
-    "filters": "({count} Filter)",
     "cols": "{count} Spalten",
     "rerunHint": "Im Abfrage-Editor öffnen",
     "rerun": "Öffnen",
     "saveAs": "Als gespeicherte Abfrage sichern",
     "saved": {
-      "search": "Gespeicherte Abfragen durchsuchen",
+      "search": "Name und Beschreibung durchsuchen",
       "allCategories": "Alle Kategorien",
-      "runs": "{count} Ausführungen",
-      "avg": "{ms} ms im Schnitt",
-      "edit": "Gespeicherte Abfrage bearbeiten"
+      "runs": "Läufe",
+      "edit": "Gespeicherte Abfrage bearbeiten",
+      "tag": "Tag",
+      "allTags": "Alle Tags",
+      "owner": "Gespeichert von",
+      "average": "Im Schnitt",
+      "averageHint": "Durchschnittliche Laufzeit aller Ausführungen",
+      "lastRun": "Zuletzt ausgeführt",
+      "empty": "Noch keine gespeicherten Abfragen. Eine Abfrage erstellen und \"Abfrage speichern\" wählen.",
+      "editText": "Um die Abfrage selbst zu ändern, öffnen Sie sie im Abfrage-Editor.",
+      "deleteTitle": "Gespeicherte Abfrage \"{name}\" löschen?",
+      "deleteText": "Ihre Zeitpläne und ihre Widgets auf Dashboards werden mit gelöscht."
     },
     "private": "Privat",
-    "last": "Zuletzt: {time}",
     "run": "Ausführen",
     "duplicate": "Duplizieren",
     "schedules": {
@@ -5915,10 +5938,14 @@
       "format": "Ausgabeformat",
       "email": "E-Mail",
       "empty": "Noch keine Zeitpläne.",
-      "formatValue": "Format: {format}",
       "runNow": "Jetzt ausführen",
       "recent": "Letzte Ergebnisse",
-      "noResults": "Noch keine Ergebnisse"
+      "noResults": "Noch keine Ergebnisse",
+      "lastState": "Ergebnis",
+      "activeFor": "{name} ist aktiv",
+      "deleteTitle": "Zeitplan \"{name}\" löschen?",
+      "deleteText": "Seine Ergebnisse werden mit gelöscht. Die gespeicherte Abfrage bleibt.",
+      "formatShort": "Format"
     },
     "chooseSaved": "Gespeicherte Abfrage wählen…",
     "next": "Nächste: {time}",
@@ -5931,7 +5958,16 @@
       "position": "Position",
       "noWidgets": "Noch keine Widgets.",
       "pick": "Oben ein Dashboard wählen.",
-      "none": "Noch keine Dashboards."
+      "none": "Noch keine Dashboards.",
+      "show": "Anzeigen als",
+      "edit": "Dashboard bearbeiten",
+      "delete": "Dashboard löschen",
+      "deleteTitle": "Dashboard \"{name}\" löschen?",
+      "deleteText": "Es wird für alle gelöscht, mit seinen Widgets. Die gespeicherten Abfragen bleiben.",
+      "removeTitle": "Widget \"{name}\" entfernen?",
+      "removeText": "Es wird für alle entfernt. Die gespeicherte Abfrage bleibt.",
+      "positionHelp": "Die Widgets sind nach dieser Zahl sortiert.",
+      "hidden": "Dieses Widget verwendet eine private Abfrage einer anderen Person."
     },
     "descriptionField": "Beschreibung",
     "category": "Kategorie",
@@ -5987,7 +6023,22 @@
       "jobs": "Jobs",
       "deployments": "Deployments",
       "alerting": "Alarmierung"
-    }
+    },
+    "ms": "{ms} ms",
+    "loadFailed": "Laden fehlgeschlagen: {reason}",
+    "noMatch": "Mit diesen Filtern wurde nichts gefunden.",
+    "savedToast": "\"{name}\" gespeichert",
+    "savedQuery": "Gespeicherte Abfrage",
+    "saveChanges": "Änderungen an {name} speichern",
+    "publicHelp": "Alle, die Abfragen nutzen dürfen, können sie sehen, ausführen und ändern. Sonst sehen nur Sie sie.",
+    "publicFixed": "Das kann nur ändern, wer die Abfrage gespeichert hat, oder ein Admin.",
+    "status": {
+      "success": "OK",
+      "error": "Fehlgeschlagen",
+      "timeout": "Zeitlimit",
+      "cancelled": "Abgebrochen"
+    },
+    "filters": "({count} Filter)"
   },
   "contentPage": {
     "searchRepositories": "Repositories durchsuchen",

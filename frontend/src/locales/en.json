@@ -3287,6 +3287,10 @@
       "cluster_runs": {
         "title": "Cluster runs",
         "description": "Cluster runs with their full timeline, checks and agent log excerpts - Fleet -> Clusters; runs that are still active are kept"
+      },
+      "query_history": {
+        "title": "Query history",
+        "description": "Who ran which query in the query engine, with its filters - Query Engine → History"
       }
     },
     "activateConfirmBody": "This replaces existing database policies. Older data may be permanently deleted by the next run.",
@@ -5849,7 +5853,7 @@
     "description": "Query the inventory database or ask the online agents directly.",
     "rowsIn": "{count} rows in {ms} ms",
     "stats": {
-      "total": "Queries run:",
+      "total": "Your queries:",
       "avg": "Average runtime:",
       "today": "Today:",
       "top": "Most queried table:"
@@ -5888,23 +5892,42 @@
     },
     "history": {
       "title": "Query history",
-      "clear": "Clear",
-      "empty": "No queries yet - every query you run is listed here."
+      "clear": "Clear history",
+      "empty": "No queries yet - every query you run is listed here.",
+      "text": "Only you see this list.",
+      "clearTitle": "Clear your query history?",
+      "clearText": "All entries of your list are deleted. Saved queries stay.",
+      "search": "Search table, column, value or error",
+      "allStates": "All states",
+      "time": "Time",
+      "query": "Query",
+      "rows": "Rows",
+      "duration": "Duration",
+      "sql": "Show the SQL",
+      "saveTitle": "Save this query",
+      "saveText": "You find it under Saved. Only you see it until you make it public."
     },
-    "filters": "({count} filters)",
     "cols": "{count} columns",
     "rerunHint": "Open it in the query builder",
     "rerun": "Open",
     "saveAs": "Save as a saved query",
     "saved": {
-      "search": "Search saved queries",
+      "search": "Search name and description",
       "allCategories": "All categories",
-      "runs": "{count} runs",
-      "avg": "{ms} ms on average",
-      "edit": "Edit saved query"
+      "runs": "Runs",
+      "edit": "Edit saved query",
+      "tag": "Tag",
+      "allTags": "All tags",
+      "owner": "Saved by",
+      "average": "Average",
+      "averageHint": "Average runtime of all runs",
+      "lastRun": "Last run",
+      "empty": "No saved queries yet. Build a query and select Save query.",
+      "editText": "To change the query itself, open it in the query builder.",
+      "deleteTitle": "Delete the saved query \"{name}\"?",
+      "deleteText": "Its schedules and its widgets on dashboards are deleted too."
     },
     "private": "Private",
-    "last": "Last: {time}",
     "run": "Run",
     "duplicate": "Duplicate",
     "schedules": {
@@ -5915,10 +5938,14 @@
       "format": "Output format",
       "email": "Email",
       "empty": "No schedules yet.",
-      "formatValue": "Format: {format}",
       "runNow": "Run now",
       "recent": "Recent results",
-      "noResults": "No results yet"
+      "noResults": "No results yet",
+      "lastState": "Result",
+      "activeFor": "{name} is active",
+      "deleteTitle": "Delete the schedule \"{name}\"?",
+      "deleteText": "Its results are deleted too. The saved query stays.",
+      "formatShort": "Format"
     },
     "chooseSaved": "Choose a saved query…",
     "next": "Next: {time}",
@@ -5931,7 +5958,16 @@
       "position": "Position",
       "noWidgets": "No widgets yet.",
       "pick": "Choose a dashboard above.",
-      "none": "No dashboards yet."
+      "none": "No dashboards yet.",
+      "show": "Show as",
+      "edit": "Edit dashboard",
+      "delete": "Delete dashboard",
+      "deleteTitle": "Delete the dashboard \"{name}\"?",
+      "deleteText": "It is deleted for everyone, with its widgets. The saved queries stay.",
+      "removeTitle": "Remove the widget \"{name}\"?",
+      "removeText": "It is removed for everyone. The saved query stays.",
+      "positionHelp": "Widgets are sorted by this number.",
+      "hidden": "This widget uses a private query of someone else."
     },
     "descriptionField": "Description",
     "category": "Category",
@@ -5987,7 +6023,22 @@
       "jobs": "Jobs",
       "deployments": "Deployments",
       "alerting": "Alerting"
-    }
+    },
+    "ms": "{ms} ms",
+    "loadFailed": "Could not load: {reason}",
+    "noMatch": "Nothing found with these filters.",
+    "savedToast": "\"{name}\" saved",
+    "savedQuery": "Saved query",
+    "saveChanges": "Save changes to {name}",
+    "publicHelp": "Everyone who may use the query engine can see, run and change it. Otherwise only you see it.",
+    "publicFixed": "Only the person who saved it, or an admin, can change this.",
+    "status": {
+      "success": "OK",
+      "error": "Failed",
+      "timeout": "Timeout",
+      "cancelled": "Cancelled"
+    },
+    "filters": "({count} filters)"
   },
   "contentPage": {
     "searchRepositories": "Search repositories",
