@@ -43,6 +43,7 @@ import {
 } from "@/hooks/useQueryEngine";
 import { StandardPage } from "@/components/ui/StandardPage";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BuilderResultTable } from "@/components/query/builder-result-table";
 import { useI18n } from "@/lib/i18n-context";
 import { formatNumber } from "@/lib/format";
 
@@ -631,60 +632,10 @@ export default function QueryEnginePage() {
                         </code>
                       )}
                     </div>
-                    <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
-                      <table className="w-full text-sm">
-                        <thead className="bg-muted/50 sticky top-0">
-                          <tr>
-                            <th className="px-3 py-2 text-left text-xs text-muted-foreground font-medium w-10">#</th>
-                            {result.columns.map((col) => (
-                              <th
-                                key={col}
-                                className="px-3 py-2 text-left text-xs text-muted-foreground font-medium cursor-pointer hover:text-primary"
-                                onClick={() => {
-                                  setOrderBy(col);
-                                  setOrderDir(orderDir === "ASC" ? "DESC" : "ASC");
-                                }}
-                              >
-                                {col}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border/50">
-                          {result.rows.map((row, i) => (
-                            <tr key={i} className="hover:bg-muted/30">
-                              <td className="px-3 py-1.5 text-xs text-muted-foreground/70">{i + 1}</td>
-                              {result.columns.map((col) => {
-                                const val = row[col];
-                                const display =
-                                  val === null || val === undefined
-                                    ? "-"
-                                    : typeof val === "object"
-                                    ? JSON.stringify(val)
-                                    : String(val);
-                                return (
-                                  <td
-                                    key={col}
-                                    className="px-3 py-1.5 text-xs text-foreground font-mono max-w-xs truncate"
-                                    title={display}
-                                  >
-                                    {val === null || val === undefined ? (
-                                      <span className="text-muted-foreground/70 italic">null{/* i18n-ignore: JSON literal value */}</span>
-                                    ) : typeof val === "boolean" ? (
-                                      <span className={val ? "text-green-400" : "text-red-400"}>
-                                        {val ? "true" : "false"}{/* i18n-ignore: JSON literal value */}
-                                      </span>
-                                    ) : (
-                                      display.length > 80 ? display.slice(0, 80) + "…" : display
-                                    )}
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <BuilderResultTable result={result} onSort={(col) => {
+                      setOrderBy(col);
+                      setOrderDir(orderDir === "ASC" ? "DESC" : "ASC");
+                    }} />
                   </div>
                 )}
               </>

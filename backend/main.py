@@ -294,6 +294,7 @@ async def lifespan(app: FastAPI):
     await agentless_discovery.cleanup_junk(db_pool)
     await agent_mirror.ensure_schema(db_pool)
     await query_schema.ensure_schema(db_pool)
+    await query_schema.add_examples(db_pool)
     # provisioning platforms: the values the templates and tasks use (task create was a 500)
     await ensure_provisioning_schema(db_pool)
     # the stored log level and access log (defaults: info, every request)

@@ -61,7 +61,7 @@ For delivery by e-mail, set `delivery_config.email` and configure a [mail server
 
 ## Query engine
 
-Language and tables: [Query engine](../QUERY-ENGINE.md).
+Language and tables: [Query engine](../QUERY-ENGINE.md). One row per node with the most important values: table `node_overview`, the missing updates: `missing_updates`.
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|

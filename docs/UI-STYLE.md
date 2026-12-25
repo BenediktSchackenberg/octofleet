@@ -125,6 +125,14 @@ The page **Vulnerabilities** (`/vulnerabilities`) is the reference.
 - **A count says what it counts:** *Nodes with update*, not *Offered on*. The hover text of the header says what is counted and why the rest is not. Such headers have a dotted underline.
 - **Show counts, not lists.** If an update can affect 10,000 nodes, show the number and load the names on request.
 
+### Tables with many columns
+
+Example: **Query Engine**, the result of *Node overview*.
+
+- The table scrolls inside its frame, never the page. The header and the host name stay visible.
+- Dates, numbers and yes or no follow the user's language. An empty value is `-`.
+- The host name links to the node.
+
 ## Settings
 
 ### One table for many items

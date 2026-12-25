@@ -22,6 +22,23 @@ You need the permission `query:execute`, which the roles admin and operator have
 | **Schedules** | Saved queries with an interval, see [below](#schedules-and-dashboards) |
 | **Dashboards** | Results as tables, numbers, bars or lists |
 
+## See all nodes at a glance
+
+1. On the tab **Templates**, choose **Node overview** and select **Run query**. You get one row per node.
+2. Select a host name to open the node.
+3. To narrow it down, add a filter, for example `uptime_days` `>` `30` or `definition_age_days` `>` `7`.
+
+A new installation also has it on the tab **Saved**. After an upgrade it is added there once; if you delete it, it stays deleted.
+
+| Empty cell in | Means |
+|---|---|
+| `missing_updates` | Not known: the node was never searched for updates, or the last search failed. `0` means that a search found none. |
+| `uptime_days` | The node is offline |
+| `antivirus` and `definition_*` | Unknown, or another product than Microsoft Defender protects the node (definitions only). Always empty on Linux. |
+| `missing_driver_updates` | Always empty on Linux |
+
+`missing_updates` is the number on the node's tab **Updates**. For the updates behind it, use the template **Missing updates per node**. Agents do not report installed drivers, only the driver updates that are missing.
+
 ## Filters
 
 | Operator | Meaning | Example value |
@@ -56,10 +73,10 @@ Choose the column `count` (rows) or `node_count` (different nodes) together with
 
 | Category | Templates |
 |---|---|
-| Fleet | Nodes offline for more than 24 hours, All nodes running Windows Server, Node count by OS, Nodes per agent version |
+| Fleet | Node overview, Virtual and physical machines, Nodes not restarted for more than 30 days, Nodes offline for more than 24 hours, All nodes running Windows Server, Node count by OS, Nodes per agent version |
 | Metrics | Volumes more than 90% full, Nodes with high CPU usage (last hour) |
-| Software | Recently installed software (last 7 days), Software installed on more than N nodes, Nodes with specific software version, Hotfixes per node |
-| Security | Vulnerability summary by severity, Critical vulnerabilities, Open vulnerabilities per node, Open security findings |
+| Software | Missing updates per node, Missing driver updates, Recently installed software (last 7 days), Software installed on more than N nodes, Nodes with specific software version, Hotfixes per node |
+| Security | Nodes with outdated virus definitions, Vulnerability summary by severity, Critical vulnerabilities, Open vulnerabilities per node, Open security findings |
 | Jobs | Failed job instances |
 | Events | Critical & error events (last 24h) |
 | System | Stopped services across fleet, Nodes by domain |
@@ -119,7 +136,9 @@ Each join works in both directions. Write columns of the second table as `table.
 
 | Table | With |
 |---|---|
-| `nodes` | `hardware_current`, `network_current`, `physical_disks`, `disk_volumes`, `software_current`, `hotfixes_current`, `node_vulnerabilities`, `security_current`, `system_current`, `services`, `node_metrics`, `device_groups`, `device_tags`, `deployment_status`, `alerts`, `eventlog_entries`, `job_instances` |
+| `nodes` | `node_overview`, `missing_updates`, `hardware_current`, `network_current`, `physical_disks`, `disk_volumes`, `software_current`, `hotfixes_current`, `node_vulnerabilities`, `security_current`, `system_current`, `services`, `node_metrics`, `device_groups`, `device_tags`, `deployment_status`, `alerts`, `eventlog_entries`, `job_instances` |
+| `node_overview` | `missing_updates`, `device_groups`, `device_tags` |
+| `missing_updates` | `device_groups`, `device_tags` |
 | `groups` | `device_groups` |
 | `tags` | `device_tags` |
 | `jobs` | `job_instances` |
@@ -135,6 +154,8 @@ With `*` or without chosen columns, you get all columns of this list. JSON colum
 | Table | Columns |
 |---|---|
 | `nodes` | `id`, `node_id`, `hostname`, `os_name`, `os_version`, `os_build`, `first_seen`, `last_seen`, `is_online`, `agent_version`, `created_at`, `updated_at` |
+| `node_overview` | `hostname`, `node_id`, `is_online`, `last_seen`, `agent_version`, `os_name`, `os_version`, `os_build`, `domain`, `last_boot`, `uptime_days`, `memory_gb`, `processor`, `cpu_cores`, `manufacturer`, `model`, `serial_number`, `bios_version`, `bios_date`, `is_virtual`, `hypervisor`, `antivirus`, `antivirus_on`, `definition_version`, `definition_date`, `definition_age_days`, `missing_updates`, `missing_driver_updates`, `restart_pending`, `last_update_scan`, `update_scan_status`, `critical_vulnerabilities`, `high_vulnerabilities`, `groups`, `tags` |
+| `missing_updates` | `node_id`, `kb_id`, `title`, `category`, `severity`, `source`, `restart`, `missing_since`, `installed_version`, `available_version`, `driver_model`, `driver_class`, `driver_provider`, `driver_date`, `update_scan_status` |
 | `hardware_current` | `node_id`, `cpu`*, `ram`*, `gpu`*, `mainboard`*, `bios`*, `disks`*, `updated_at` |
 | `network_current` | `node_id`, `adapters`*, `connections`*, `listening_ports`*, `updated_at` |
 | `physical_disks` | `node_id`, `device_id`, `model`, `serial_number`, `media_type`, `bus_type`, `size_gb`, `health_status`, `updated_at` |
@@ -164,6 +185,8 @@ With `*` or without chosen columns, you get all columns of this list. JSON colum
 
 | Table | What it holds |
 |---|---|
+| `node_overview` | One row per node, also for a node without inventory |
+| `missing_updates` | One row per node and update that is offered and not installed, Windows and Linux |
 | `node_vulnerabilities` | The open vulnerabilities of each node, as on the **Vulnerabilities** pages |
 | `vulnerabilities` | All matches of software versions and CVEs, without nodes |
 | `security_findings` | The findings of the **Security Center** |

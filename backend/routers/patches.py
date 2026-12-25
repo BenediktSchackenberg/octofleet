@@ -1884,9 +1884,10 @@ async def _fleet_rows(conn, node_ids: list | None = None) -> list:
 # grouped pass over node_available_updates (not a JSON list per node), the Linux list's stored summary,
 # and the last search - no job history, no approval cache. _state_row derives pending, security and
 # reboot from it with the same functions as _fleet_rows.
-# is_definition_update in SQL; never NULL (an update without KB ID or title is not a definition update)
+# is_definition_update in SQL; never NULL (an update without KB ID or title is not a definition update).
+# COLLATE "C": only A-Z change to small letters, several times faster on 200,000 titles
 DEFINITION_SQL = ("(COALESCE(u.kb_id, '') = 'KB2267602'"
-                  " OR strpos(lower(COALESCE(u.title, '')), 'security intelligence update') > 0)")
+                  " OR strpos(lower(COALESCE(u.title, '') COLLATE \"C\"), 'security intelligence update') > 0)")
 FLEET_STATE_SQL = f"""
     SELECT n.id, n.hostname, n.os_name, n.is_online,
            s.scanned_at, s.status AS search_status, s.blocked_at, s.reboot_pending,
