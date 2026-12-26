@@ -17,8 +17,8 @@ You need the permission `query:execute`, which the roles admin and operator have
 | **Query builder** | Build and run a query |
 | **Live query** | Look at the online nodes (beta), see [below](#live-query) |
 | **Templates** | 18 ready queries |
-| **History** | Queries that ran before |
-| **Saved** | Your saved queries and the public ones |
+| **History** | The queries you ran, see [below](#history) |
+| **Saved** | Your saved queries and the public ones, see [below](#saved-queries) |
 | **Schedules** | Saved queries with an interval, see [below](#schedules-and-dashboards) |
 | **Dashboards** | Results as tables, numbers, bars or lists |
 
@@ -66,6 +66,38 @@ Choose the column `count` (rows) or `node_count` (different nodes) together with
 
 Linux packages have no install date, so *Recently installed software* lists Windows software only.
 
+## History
+
+Every query you run is listed, newest first, with its rows, duration and error. Only you see your list.
+
+| To | Do this |
+|---|---|
+| Find an entry | Search for a table, column, filter value or error, or choose a state |
+| See the SQL | Select the query |
+| Run it again | **Open** puts it into the query builder |
+| Keep it | **Save**, then enter a name |
+| Delete your list | **Clear history** |
+
+Entries are kept for 90 days. An admin changes this in **Settings → Retention**; after an upgrade, nothing is deleted before the retention is activated there.
+
+## Saved queries
+
+1. Build a query and select **Save query**.
+2. Enter a name. Description, category and tags help to find it again.
+3. Turn on **Public** to share it.
+
+| | Private | Public |
+|---|---|---|
+| See, run, change, copy, delete | You | Everyone with `query:execute` |
+| Make it public or private | You | You and admins |
+| Use in schedules and dashboards | You | Everyone with `query:execute` |
+
+- The search looks at name and description. Category and tag are filters of their own.
+- To change the query itself, select its name, change it in the query builder and select **Save changes to ...**.
+- **Duplicate** makes a copy that belongs to you.
+- Deleting a saved query also deletes its schedules and widgets.
+- Private queries without an owner are shown to admins. These are queries from before an upgrade, and those of deleted users.
+
 ## Live query
 
 1. Open the tab **Live query** and choose what you want to see.
@@ -79,9 +111,11 @@ The answer is the last data each online node sent, not a new reading. Processes 
 - **Schedules** stores an interval (every hour, every 6 hours, daily at midnight, weekly on Monday, monthly on the 1st), an output format and an email address. Schedules do not run by themselves yet, and no email is sent. Use **Run now** and **Recent results**.
 - **Dashboards** shows saved queries as **Table**, **Number**, **Bar** or **List**. Pie and line charts are not available yet.
 
+Everyone with `query:execute` sees and changes all dashboards. A widget with a private query shows its data only to the owner of the query. A widget reads at most 100 rows and shows the first 25 in a table, 10 as bars or 20 in a list. **Number** shows the first value. **Bar** uses the first column as the name and the second as the value.
+
 ## Use the API
 
-For scripts, send the query as JSON. All requests are in the [API reference](api/reports.md#query-engine).
+For scripts, send the query as JSON. All requests are in the [API reference](api/reports.md#query-engine). An API key acts for the user it belongs to: it sees the private queries and the history of this user.
 
 ```bash
 curl -X POST http://<server>:8080/api/v1/query/execute \

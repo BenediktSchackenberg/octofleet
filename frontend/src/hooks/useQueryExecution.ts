@@ -3,9 +3,9 @@
 import { useState, useCallback } from "react";
 import { apiClient } from "@/lib/api-client";
 import { translate } from "@/lib/i18n-context";
-import type { QueryDSL, QueryResult, LiveResult, WhereClause, QueryTemplate, SchemaColumn } from "./useQueryEngine";
+import type { LiveResult, SchemaColumn } from "./useQueryEngine";
 import { copyText } from "@/lib/clipboard";
-import { formatTime } from "@/lib/format";
+import type { QueryDSL, QueryResult, WhereClause } from "@/lib/query-api";
 
 // "contains" finds the text anywhere, unless it has wildcards of its own
 const withWildcards = (w: WhereClause): WhereClause =>
@@ -34,9 +34,6 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
   const [liveCommand, setLiveCommand] = useState("processes");
   const [liveResults, setLiveResults] = useState<LiveResult[]>([]);
   const [liveRunning, setLiveRunning] = useState(false);
-
-  // Local history fallback
-  const [history, setHistory] = useState<{ query: QueryDSL; time: string; ms: number; rows: number }[]>([]);
 
   // Derived columns
   const tableColumns = getTableColumns(selectedTable);
@@ -70,12 +67,7 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
         setError(res.error || translate("queryPage.executeFailed"));
         return;
       }
-      const data = res.data;
-      setResult(data);
-      setHistory((prev) => [
-        { query, time: formatTime(new Date()), ms: data.executionMs, rows: data.rowCount },
-        ...prev.slice(0, 49),
-      ]);
+      setResult(res.data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -100,19 +92,20 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
     }
   }, [liveCommand]);
 
-  // Load template / DSL into builder
+  // Load a query (readQuery: today's names) into the builder; the result of the query before goes
   const loadDSLIntoBuilder = (dsl: QueryDSL) => {
     const order = dsl.orderBy?.[0];
+    setResult(null);
+    setError(null);
     setSelectedTable(dsl.from);
-    setSelectedJoin(dsl.joins?.[0]?.table || dsl.join || "");
-    setSelectedColumns((dsl.select || []).filter((c) => c !== "*"));
+    setSelectedJoin(dsl.joins?.[0]?.table || "");
+    setSelectedColumns(dsl.select || []);
     setWhereClauses((dsl.where || []).map((w) => ({ ...w, op: w.op.toLowerCase() === "like" ? "ilike" : w.op.toLowerCase() })));
     setGroupBy(dsl.groupBy?.join(", ") || "");
     setOrderBy(order?.field || "");
-    setOrderDir((order?.direction || order?.dir || "asc").toUpperCase());
+    setOrderDir((order?.direction || "asc").toUpperCase());
     setLimit(dsl.limit || 100);
   };
-  const loadTemplate = (t: QueryTemplate) => loadDSLIntoBuilder(t.query);
 
   // Where clause helpers
   const addWhere = () => {
@@ -162,12 +155,10 @@ export function useQueryExecution(getTableColumns: (table: string) => SchemaColu
     // Live
     liveMode, setLiveMode, liveCommand, setLiveCommand,
     liveResults, liveRunning, executeLiveQuery,
-    // Local history
-    history,
     // Columns
     tableColumns, joinTableColumns, allColumns,
     // Actions
-    buildCurrentDSL, executeQuery, loadTemplate, loadDSLIntoBuilder,
+    buildCurrentDSL, executeQuery, loadDSLIntoBuilder,
     addWhere, removeWhere, updateWhere,
     exportCsv, copyJson,
   };

@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useQuerySchema } from "./useQuerySchema";
 import { useQueryExecution } from "./useQueryExecution";
-import { useQueryHistory } from "./useQueryHistory";
-import { formatDateTime } from "@/lib/format";
+import { useTabParam } from "./useTabParam";
+import { clearUrlFilters } from "@/components/query/use-url-filters";
+import { readQuery, type QueryDSL, type SavedQuery } from "@/lib/query-api";
 
 // ─── Types (re-exported for consumers) ───────────────────────────────
 
@@ -35,110 +36,11 @@ export interface QueryTemplate {
   query: QueryDSL;
 }
 
-export interface WhereClause {
-  field: string;
-  op: string;
-  value: string | number | string[];
-}
-
-export interface QueryDSL {
-  from: string;
-  joins?: { table: string; type?: string }[];
-  join?: string; // saved by older versions
-  select?: string[];
-  where?: WhereClause[];
-  groupBy?: string[];
-  orderBy?: { field: string; direction?: string; dir?: string }[]; // dir: saved by older versions
-  limit?: number;
-}
-
-export interface QueryResult {
-  columns: string[];
-  rows: Record<string, unknown>[];
-  rowCount: number;
-  executionMs: number;
-  query?: string;
-}
-
 export interface LiveResult {
   nodeId: string;
   hostname: string;
   data: Record<string, unknown>[];
   error?: string;
-}
-
-export interface SavedQuery {
-  id: string;
-  name: string;
-  description: string;
-  category: string;
-  tags: string[];
-  query_dsl: QueryDSL;
-  is_public: boolean;
-  run_count: number;
-  avg_runtime_ms: number;
-  last_run?: string;
-  created_at: string;
-}
-
-export interface ScheduleEntry {
-  id: string;
-  name: string;
-  saved_query_id: string;
-  saved_query_name?: string;
-  cron_expression: string;
-  cron_human?: string;
-  output_format: string;
-  enabled: boolean;
-  next_run?: string;
-  last_run?: string;
-  status: string;
-}
-
-export interface ScheduleResult {
-  id: string;
-  ran_at: string;
-  status: string;
-  row_count: number;
-  runtime_ms: number;
-}
-
-export interface DashboardMeta {
-  id: string;
-  name: string;
-  description: string;
-  widget_count?: number;
-}
-
-export interface DashboardWidget {
-  id: string;
-  saved_query_id: string;
-  title: string;
-  visualization: string;
-  position: number;
-  config?: Record<string, unknown>;
-  data?: QueryResult;
-}
-
-export interface Dashboard extends DashboardMeta {
-  widgets: DashboardWidget[];
-}
-
-export interface HistoryEntry {
-  id: string;
-  query_dsl: QueryDSL;
-  sql?: string;
-  status: string;
-  runtime_ms: number;
-  row_count: number;
-  created_at: string;
-}
-
-export interface QueryStats {
-  total_queries: number;
-  avg_runtime_ms: number;
-  queries_today: number;
-  top_table: string;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
@@ -157,41 +59,33 @@ export const OP_LABELS: Record<string, string> = {
   is_not_null: "is not empty",
 };
 
-// Labels: queryPage.cron.<index> in the locale files
-export const CRON_PRESETS = [
-  { value: "0 * * * *" },
-  { value: "0 */6 * * *" },
-  { value: "0 0 * * *" },
-  { value: "0 0 * * 1" },
-  { value: "0 0 1 * *" },
-];
-
-export function formatTime(iso?: string): string {
-  if (!iso) return "-";
-  return formatDateTime(iso);
-}
-
-export type TabId = "builder" | "live" | "templates" | "history" | "saved" | "schedules" | "dashboards";
+export const TABS = ["builder", "live", "templates", "history", "saved", "schedules", "dashboards"] as const;
+export type TabId = (typeof TABS)[number];
 
 // ─── Orchestrator Hook ───────────────────────────────────────────────
 
 export function useQueryEngine() {
-  const [activeTab, setActiveTab] = useState<TabId>("builder");
+  const [activeTab, selectTab] = useTabParam<TabId>("builder", TABS);
+  // the saved query that is open in the builder, to save changes to it
+  const [openedSaved, setOpenedSaved] = useState<{ id: string; name: string } | null>(null);
 
-  const schemaHook = useQuerySchema(activeTab);
+  const schemaHook = useQuerySchema();
   const execHook = useQueryExecution(schemaHook.getTableColumns);
-  const historyHook = useQueryHistory(activeTab, execHook.buildCurrentDSL, execHook.setError);
 
-  // loadTemplate and loadDSLIntoBuilder need to also switch tab
-  const loadTemplate = (t: QueryTemplate) => {
-    execHook.loadTemplate(t);
-    setActiveTab("builder");
+  /** Each tab has its own filters in the URL */
+  const setActiveTab = (tab: string) => {
+    clearUrlFilters();
+    selectTab(tab);
   };
 
-  const loadDSLIntoBuilder = (dsl: QueryDSL) => {
-    execHook.loadDSLIntoBuilder(dsl);
+  const openQuery = (query: QueryDSL, saved: SavedQuery | null = null) => {
+    execHook.loadDSLIntoBuilder(query);
+    // the builder shows one more table and one sort order: a query with more must not be overwritten with less
+    const complete = (query.joins?.length ?? 0) <= 1 && (query.orderBy?.length ?? 0) <= 1 && !query.offset;
+    setOpenedSaved(saved && complete ? { id: saved.id, name: saved.name } : null);
     setActiveTab("builder");
   };
+  const loadTemplate = (t: QueryTemplate) => openQuery(readQuery(t.query));
 
   return {
     // Schema
@@ -199,7 +93,7 @@ export function useQueryEngine() {
     templates: schemaHook.templates,
     expandedCat: schemaHook.expandedCat, setExpandedCat: schemaHook.setExpandedCat,
     expandedTable: schemaHook.expandedTable, setExpandedTable: schemaHook.setExpandedTable,
-    stats: schemaHook.stats,
+    stats: schemaHook.stats, loadStats: schemaHook.loadStats,
     // Query builder
     selectedTable: execHook.selectedTable, setSelectedTable: execHook.setSelectedTable,
     selectedJoin: execHook.selectedJoin, setSelectedJoin: execHook.setSelectedJoin,
@@ -217,8 +111,6 @@ export function useQueryEngine() {
     liveCommand: execHook.liveCommand, setLiveCommand: execHook.setLiveCommand,
     liveResults: execHook.liveResults, liveRunning: execHook.liveRunning,
     executeLiveQuery: execHook.executeLiveQuery,
-    // History (local)
-    history: execHook.history,
     // Tab
     activeTab, setActiveTab,
     // Columns
@@ -226,11 +118,9 @@ export function useQueryEngine() {
     allColumns: execHook.allColumns,
     // Actions
     buildCurrentDSL: execHook.buildCurrentDSL, executeQuery: execHook.executeQuery,
-    loadTemplate, loadDSLIntoBuilder,
+    loadTemplate, openQuery, openedSaved, setOpenedSaved,
     addWhere: execHook.addWhere, removeWhere: execHook.removeWhere,
     updateWhere: execHook.updateWhere,
     exportCsv: execHook.exportCsv, copyJson: execHook.copyJson,
-    // Saved queries
-    ...historyHook,
   };
 }

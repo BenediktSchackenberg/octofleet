@@ -10,6 +10,7 @@
 | Hardware changes | `hardware_changes` | 365 days | Off |
 | Windows event log | `windows_event_log` | 90 days | Not possible |
 | Cluster runs, with timeline and logs | `cluster_runs` | 90 days after the end | Not possible |
+| History of the query engine | `query_history` | 90 days | Not possible |
 
 ## Change a setting
 

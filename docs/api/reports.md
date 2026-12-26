@@ -69,16 +69,16 @@ Language and tables: [Query engine](../QUERY-ENGINE.md).
 | POST | `/query/live` | `query:execute` | Ask the agents directly, as a stream |
 | GET | `/query/schema` | `query:execute` | Tables and columns |
 | GET | `/query/templates` | `query:execute` | Ready-made queries |
-| GET | `/query/stats` | `query:execute` | Numbers |
-| GET | `/query/saved` | `query:execute` | Saved queries |
+| GET | `/query/stats` | `query:execute` | Numbers of your history |
+| GET | `/query/saved` | `query:execute` | Your saved queries and the public ones: `q`, `category`, `tag`, `is_public`, `limit`, `offset` |
 | POST | `/query/saved` | `query:execute` | Save a query |
 | GET | `/query/saved/{query_id}` | `query:execute` | One saved query |
 | PUT | `/query/saved/{query_id}` | `query:execute` | Change it |
 | DELETE | `/query/saved/{query_id}` | `query:execute` | Delete it |
 | POST | `/query/saved/{query_id}/run` | `query:execute` | Run it |
 | POST | `/query/saved/{query_id}/duplicate` | `query:execute` | Copy it |
-| GET | `/query/history` | `query:execute` | Queries that ran |
-| DELETE | `/query/history` | `query:execute` | Clear the history |
+| GET | `/query/history` | `query:execute` | Queries you ran: `q`, `status`, `from_date`, `to_date`, `limit`, `offset` |
+| DELETE | `/query/history` | `query:execute` | Clear your history, or only entries before `older_than` |
 | GET | `/query/schedules` | `query:execute` | Schedules |
 | POST | `/query/schedules` | `query:execute` | Create a schedule |
 | PUT | `/query/schedules/{schedule_id}` | `query:execute` | Change a schedule |
@@ -93,6 +93,19 @@ Language and tables: [Query engine](../QUERY-ENGINE.md).
 | POST | `/query/dashboards/{dashboard_id}/widgets` | `query:execute` | Add a widget |
 | PUT | `/query/dashboards/{dashboard_id}/widgets/{widget_id}` | `query:execute` | Change a widget |
 | DELETE | `/query/dashboards/{dashboard_id}/widgets/{widget_id}` | `query:execute` | Remove a widget |
+| GET | `/query/dashboards/{dashboard_id}/widgets/{widget_id}/data` | `query:execute` | The first 100 rows of its query. Not a run: no history entry |
+
+| Field or parameter | Meaning |
+|---|---|
+| `limit` of `/query/saved` | With it, the answer is one page: `items`, `total`, and all `categories` and `tags`. Without it, a plain list of all. |
+| `q` | Words that must all occur. Saved queries: name and description. History: table, columns, filters and error. |
+| `query_dsl`, `layout`, `position`, `config`, `output_config`, `result_summary` | JSON, sent as text |
+| `can_share` | You may change `is_public` of this query |
+| `query_visible` | `false`: the widget uses a private query of someone else |
+| `position` | `{"x": 0, "y": 1, "w": 6, "h": 4}`. The page sorts by `y`, then `x`. |
+| `output_format` | `json`, `csv` or `email` |
+
+A private query of someone else answers 404, like one that does not exist. See [Saved queries](../QUERY-ENGINE.md#saved-queries).
 
 ## Software metering
 

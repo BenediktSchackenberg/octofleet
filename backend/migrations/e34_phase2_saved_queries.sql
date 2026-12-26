@@ -75,6 +75,15 @@ CREATE TABLE IF NOT EXISTS query_dashboard_widgets (
     created_at TIMESTAMPTZ DEFAULT now()
 );
 
+-- Who saved or ran it: created_by and run_by are names to show, these are the accounts. NULL: not known, for admins.
+-- The history of a deleted account goes with it.
+ALTER TABLE saved_queries ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE query_history ADD COLUMN IF NOT EXISTS run_by_id UUID REFERENCES users(id) ON DELETE CASCADE;
+
+-- One user's history, newest first; the retention's daily cleanup
+CREATE INDEX IF NOT EXISTS query_history_run_by_idx ON query_history (run_by_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS query_history_created_idx ON query_history (created_at);
+
 -- Seed saved queries
 INSERT INTO saved_queries (name, description, query_dsl, category, tags, is_public) VALUES
 ('Online Windows Nodes', 'All Windows nodes currently online', '{"from": "nodes", "select": ["hostname", "os_name", "agent_version", "last_seen"], "where": [{"field": "is_online", "op": "=", "value": true}, {"field": "os_name", "op": "LIKE", "value": "%Windows%"}]}', 'Fleet', '{fleet,windows}', true),

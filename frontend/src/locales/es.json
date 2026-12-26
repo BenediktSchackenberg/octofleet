@@ -3287,6 +3287,10 @@
       "cluster_runs": {
         "title": "Ejecuciones de clúster",
         "description": "Ejecuciones de clúster con su historial completo, comprobaciones y extractos del registro del agente - Flota -> Clústeres; las ejecuciones activas se conservan"
+      },
+      "query_history": {
+        "title": "Historial de consultas",
+        "description": "Quién ejecutó qué consulta y con qué filtros - Consultas → Historial"
       }
     },
     "activateConfirmBody": "Esto reemplaza las políticas existentes. Los datos antiguos podrían eliminarse permanentemente en la próxima ejecución.",
@@ -5849,7 +5853,7 @@
     "description": "Consulta la base de datos de inventario o pregunta directamente a los agentes.",
     "rowsIn": "{count} filas en {ms} ms",
     "stats": {
-      "total": "Consultas ejecutadas:",
+      "total": "Tus consultas:",
       "avg": "Duración media:",
       "today": "Hoy:",
       "top": "Tabla más consultada:"
@@ -5888,23 +5892,42 @@
     },
     "history": {
       "title": "Historial",
-      "clear": "Vaciar",
-      "empty": "Todavía no hay consultas - aquí aparece cada consulta que ejecutes."
+      "clear": "Vaciar historial",
+      "empty": "Todavía no hay consultas - aquí aparece cada consulta que ejecutes.",
+      "text": "Solo tú ves esta lista.",
+      "clearTitle": "¿Vaciar tu historial de consultas?",
+      "clearText": "Se eliminan todas las entradas de tu lista. Las consultas guardadas se conservan.",
+      "search": "Buscar tabla, columna, valor o error",
+      "allStates": "Todos los estados",
+      "time": "Hora",
+      "query": "Consulta",
+      "rows": "Filas",
+      "duration": "Duración",
+      "sql": "Mostrar el SQL",
+      "saveTitle": "Guardar esta consulta",
+      "saveText": "La encuentras en Guardadas. Solo la ves tú hasta que la hagas pública."
     },
-    "filters": "({count} filtros)",
     "cols": "{count} columnas",
     "rerunHint": "Abrir en el editor de consultas",
     "rerun": "Abrir",
     "saveAs": "Guardar como consulta guardada",
     "saved": {
-      "search": "Buscar consultas guardadas",
+      "search": "Buscar en nombre y descripción",
       "allCategories": "Todas las categorías",
-      "runs": "{count} ejecuciones",
-      "avg": "{ms} ms de media",
-      "edit": "Editar consulta guardada"
+      "runs": "Usos",
+      "edit": "Editar consulta guardada",
+      "tag": "Etiqueta",
+      "allTags": "Todas las etiquetas",
+      "owner": "Guardada por",
+      "average": "Media",
+      "averageHint": "Duración media de todas las ejecuciones",
+      "lastRun": "Última ejecución",
+      "empty": "Todavía no hay consultas guardadas. Crea una consulta y elige Guardar consulta.",
+      "editText": "Para cambiar la consulta en sí, ábrela en el editor de consultas.",
+      "deleteTitle": "¿Eliminar la consulta guardada \"{name}\"?",
+      "deleteText": "También se eliminan sus programaciones y sus widgets en los paneles."
     },
     "private": "Privada",
-    "last": "Última: {time}",
     "run": "Ejecutar",
     "duplicate": "Duplicar",
     "schedules": {
@@ -5915,10 +5938,14 @@
       "format": "Formato de salida",
       "email": "Correo",
       "empty": "Todavía no hay programaciones.",
-      "formatValue": "Formato: {format}",
       "runNow": "Ejecutar ahora",
       "recent": "Resultados recientes",
-      "noResults": "Todavía no hay resultados"
+      "noResults": "Todavía no hay resultados",
+      "lastState": "Resultado",
+      "activeFor": "{name} está activa",
+      "deleteTitle": "¿Eliminar la programación \"{name}\"?",
+      "deleteText": "También se eliminan sus resultados. La consulta guardada se conserva.",
+      "formatShort": "Formato"
     },
     "chooseSaved": "Elige una consulta guardada…",
     "next": "Siguiente: {time}",
@@ -5931,7 +5958,16 @@
       "position": "Posición",
       "noWidgets": "Todavía no hay widgets.",
       "pick": "Elige un panel arriba.",
-      "none": "Todavía no hay paneles."
+      "none": "Todavía no hay paneles.",
+      "show": "Mostrar como",
+      "edit": "Editar panel",
+      "delete": "Eliminar panel",
+      "deleteTitle": "¿Eliminar el panel \"{name}\"?",
+      "deleteText": "Se elimina para todos, con sus widgets. Las consultas guardadas se conservan.",
+      "removeTitle": "¿Quitar el widget \"{name}\"?",
+      "removeText": "Se quita para todos. La consulta guardada se conserva.",
+      "positionHelp": "Los widgets se ordenan por este número.",
+      "hidden": "Este widget usa una consulta privada de otra persona."
     },
     "descriptionField": "Descripción",
     "category": "Categoría",
@@ -5987,7 +6023,22 @@
       "jobs": "Trabajos",
       "deployments": "Despliegues",
       "alerting": "Alertas"
-    }
+    },
+    "ms": "{ms} ms",
+    "loadFailed": "No se pudo cargar: {reason}",
+    "noMatch": "No se encontró nada con estos filtros.",
+    "savedToast": "\"{name}\" guardada",
+    "savedQuery": "Consulta guardada",
+    "saveChanges": "Guardar los cambios en {name}",
+    "publicHelp": "Todos los que pueden usar las consultas pueden verla, ejecutarla y cambiarla. Si no, solo la ves tú.",
+    "publicFixed": "Solo puede cambiarlo quien la guardó o un administrador.",
+    "status": {
+      "success": "OK",
+      "error": "Fallida",
+      "timeout": "Tiempo agotado",
+      "cancelled": "Cancelada"
+    },
+    "filters": "({count} filtros)"
   },
   "contentPage": {
     "searchRepositories": "Buscar repositorios",

@@ -724,6 +724,7 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 | `/api/v1/query/dashboards/{dashboard_id}` | DELETE: user `query:execute`<br>GET: user `query:execute`<br>PUT: user `query:execute` |
 | `/api/v1/query/dashboards/{dashboard_id}/widgets` | POST: user `query:execute` |
 | `/api/v1/query/dashboards/{dashboard_id}/widgets/{widget_id}` | DELETE: user `query:execute`<br>PUT: user `query:execute` |
+| `/api/v1/query/dashboards/{dashboard_id}/widgets/{widget_id}/data` | GET: user `query:execute` |
 | `/api/v1/query/execute` | POST: user `query:execute` |
 | `/api/v1/query/history` | DELETE: user `query:execute`<br>GET: user `query:execute` |
 | `/api/v1/query/live` | POST: user `query:execute` |
