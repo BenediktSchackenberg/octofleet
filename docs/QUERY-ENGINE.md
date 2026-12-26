@@ -16,7 +16,7 @@ You need the permission `query:execute`, which the roles admin and operator have
 |---|---|
 | **Query builder** | Build and run a query |
 | **Live query** | Look at the online nodes (beta), see [below](#live-query) |
-| **Templates** | 18 ready queries |
+| **Templates** | 24 ready queries |
 | **History** | The queries you ran, see [below](#history) |
 | **Saved** | Your saved queries and the public ones, see [below](#saved-queries) |
 | **Schedules** | Saved queries with an interval, see [below](#schedules-and-dashboards) |
