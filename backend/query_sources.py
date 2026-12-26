@@ -10,9 +10,24 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict
 
 from node_status import ONLINE_MINUTES
+from routers.patches import _LINUX_REBOOT_ALWAYS, _LINUX_REBOOT_CAN, DEFINITION_SQL
 
 TABLE_CATEGORIES: Dict[str, Dict[str, Dict[str, str]]] = {
     "Fleet": {
+        "node_overview": {
+            "hostname": "text", "node_id": "uuid", "is_online": "boolean", "last_seen": "timestamptz", "agent_version": "text",
+            "os_name": "text", "os_version": "text", "os_build": "text", "domain": "text",
+            "last_boot": "timestamptz", "uptime_days": "numeric",
+            "memory_gb": "numeric", "processor": "text", "cpu_cores": "integer",
+            "manufacturer": "text", "model": "text", "serial_number": "text", "bios_version": "text", "bios_date": "date",
+            "is_virtual": "boolean", "hypervisor": "text",
+            "antivirus": "text", "antivirus_on": "boolean",
+            "definition_version": "text", "definition_date": "timestamptz", "definition_age_days": "numeric",
+            "missing_updates": "integer", "missing_driver_updates": "integer", "restart_pending": "boolean",
+            "last_update_scan": "timestamptz", "update_scan_status": "text",
+            "critical_vulnerabilities": "integer", "high_vulnerabilities": "integer",
+            "groups": "text", "tags": "text",
+        },
         "nodes": {
             "id": "uuid", "node_id": "text", "hostname": "text",
             "os_name": "text", "os_version": "text", "os_build": "text",
@@ -48,6 +63,12 @@ TABLE_CATEGORIES: Dict[str, Dict[str, Dict[str, str]]] = {
         "hotfixes_current": {
             "node_id": "uuid", "kb_id": "text", "title": "text", "kind": "text", "state": "text",
             "description": "text", "installed_on": "date", "updated_at": "timestamptz",
+        },
+        "missing_updates": {
+            "node_id": "uuid", "kb_id": "text", "title": "text", "category": "text", "severity": "text", "source": "text",
+            "restart": "text", "missing_since": "timestamptz", "installed_version": "text", "available_version": "text",
+            "driver_model": "text", "driver_class": "text", "driver_provider": "text", "driver_date": "date",
+            "update_scan_status": "text",
         },
     },
     "Security": {
@@ -167,8 +188,167 @@ def _number(key: str) -> str:
     return f"CASE WHEN jsonb_typeof(e->'{key}') = 'number' THEN (e->>'{key}')::numeric END"
 
 
+# ─── The node overview and the missing updates ─────────────────────────────
+# Agents of every version send this JSON: a value of another type or format is unknown (NULL), never an error.
+
+def _json_text(value: str) -> str:
+    """A text or number of the JSON inventory, NULL when empty"""
+    return f"CASE WHEN jsonb_typeof({value}) IN ('string', 'number') THEN NULLIF(btrim({value} #>> '{{}}'), '') END"
+
+
+def _json_number(value: str, most: int) -> str:
+    return (f"CASE WHEN jsonb_typeof({value}) = 'number' AND ({value} #>> '{{}}')::numeric BETWEEN 0 AND {most} "
+            f"THEN ({value} #>> '{{}}')::numeric END")
+
+
+def _json_bool(value: str) -> str:
+    return f"CASE WHEN jsonb_typeof({value}) = 'boolean' THEN ({value})::boolean END"
+
+
+def _json_list(value: str) -> str:
+    return f"jsonb_array_elements(CASE WHEN jsonb_typeof({value}) = 'array' THEN {value} ELSE '[]'::jsonb END)"
+
+
+def _json_time(value: str) -> str:
+    """`/Date(ms)/` (Windows agent) or ISO 8601, of this century: 1601, 0001 or 1970 stand for "never\""""
+    text = f"({value} #>> '{{}}')"
+    return (f"CASE WHEN {text} ~ '^/Date\\((9[5-9][0-9]{{10}}|[1-3][0-9]{{12}})([+-][0-9]{{4}})?\\)/$' "
+            f"THEN to_timestamp(substring({text} from '[0-9]{{12,13}}')::numeric / 1000) "
+            f"WHEN {text} ~ '^20[0-9]{{2}}-[0-9]{{2}}-[0-9]{{2}}' AND pg_input_is_valid({text}, 'timestamptz') "
+            f"THEN {text}::timestamptz END")
+
+
+def _json_date(value: str) -> str:
+    text = f"left({value} #>> '{{}}', 10)"
+    return (f"CASE WHEN {text} ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}$' AND pg_input_is_valid({text}, 'date') "
+            f"THEN {text}::date END")
+
+
+def _days_since(time: str) -> str:
+    return f"round((extract(epoch FROM now() - {time}) / 86400)::numeric, 1)"
+
+
+_ONLINE = "COALESCE(n.last_seen > now() - interval '{} minutes', false)".format(ONLINE_MINUTES)
+_IS_WINDOWS = "n.os_name ILIKE '%windows%'"
+# The boot time has no time zone: the Linux agent sends UTC, the Windows agent the node's local time. The uptime of the
+# same report says how far that is from UTC, in quarters of an hour. Without it a Windows node's boot time is unknown.
+_BOOT_SHIFT = ("round(extract(epoch FROM s.last_boot_time - ((s.updated_at AT TIME ZONE 'UTC')"
+               " - make_interval(secs => s.uptime_hours * 3600))) / 900) * 900")
+_LAST_BOOT = f"""CASE WHEN NOT COALESCE({_IS_WINDOWS}, false) THEN s.last_boot_time AT TIME ZONE 'UTC'
+            WHEN s.uptime_hours BETWEEN 0 AND 1000000 THEN
+                CASE WHEN abs({_BOOT_SHIFT}) <= 50400
+                     THEN (s.last_boot_time - make_interval(secs => {_BOOT_SHIFT}::float8)) AT TIME ZONE 'UTC' END END"""
+
+# Which updates count as missing, as on the node's Updates tab (available-updates.tsx, relevantUpdateCount): not
+# replaced by a newer one, not a Defender signature update. Linux: not held back by apt (phased).
+MISSING_SQL = f"u.superseded_by IS NULL AND NOT {DEFINITION_SQL}"
+# The Linux agent's list, without the entries that say nothing here (patches.linux_updates_for_list)
+_LINUX_LIST = "COALESCE(l.updates_for_list, l.updates)"
+_LINUX_PHASED = f"(SELECT count(*) FROM {_json_list(_LINUX_LIST + '->' + chr(39) + 'updates' + chr(39))} e WHERE e->'phased' = 'true')"
+_LINUX_MISSING = f"""(SELECT GREATEST(0, listed.total - {_LINUX_PHASED}) FROM (SELECT
+                COALESCE({_json_number(_LINUX_LIST + "->'totalUpdates'", 1000000)},
+                CASE WHEN jsonb_typeof({_LINUX_LIST}->'updates') = 'array' THEN jsonb_array_length({_LINUX_LIST}->'updates') END)
+                AS total) listed WHERE listed.total IS NOT NULL)"""
+_IS_LINUX = f"COALESCE({_LINUX_LIST}->>'packageManager', '') <> ''"
+
+# A Linux node without a search from Octofleet: known once the package lists were refreshed. Without lists there are "0" updates.
+_LINUX_CHECKED = _json_time("l.updates->'lastCheckTime'")
+_LINUX_KNOWN = f"CASE WHEN p.node_id IS NULL THEN {_LINUX_CHECKED} IS NOT NULL ELSE p.status IN ('succeeded', 'partial') END"
+
+
+def _missing_count(windows_filter: str, linux: str) -> str:
+    """Unknown (NULL) without a search that worked, never 0"""
+    return f"""CASE WHEN {_IS_LINUX} THEN CASE WHEN {_LINUX_KNOWN} THEN {linux} END
+            WHEN {_IS_WINDOWS} AND p.status IN ('succeeded', 'partial')
+            THEN (SELECT count(*) FROM node_available_updates u WHERE u.node_id = n.id AND {MISSING_SQL}{windows_filter}) END::integer"""
+
+
+# Which virus protection is on. Windows Security Center (`products`, not on servers) knows other products: one that is on
+# counts, not Defender. `|| '{}'` unpacks the JSON once instead of for every value read from it.
+def _protection(value: str) -> str:
+    """A value of the virus protection: from `other` (its name), `is_on` (Defender: true, false, NULL unknown) and `d.status`"""
+    return f"""(SELECT {value}
+          FROM (SELECT COALESCE(NULLIF(sec.defender, 'null'), sec.antivirus->'windowsDefender') || '{{}}' AS status OFFSET 0) d
+          CROSS JOIN LATERAL (SELECT CASE d.status->>'antivirusEnabled'
+                WHEN 'true' THEN COALESCE(d.status->>'realTimeProtectionEnabled', '') <> 'false'
+                WHEN 'false' THEN CASE WHEN COALESCE(d.status->>'error', '') = '' THEN false END END AS is_on) defender
+          CROSS JOIN LATERAL (SELECT string_agg(DISTINCT e->>'name', ', ') FILTER (WHERE e->'enabled' = 'true'
+                    AND e->>'name' !~* '(windows|microsoft) defender') AS other, bool_or(e->'enabled' = 'true') AS any_on
+                FROM jsonb_path_query(sec.antivirus, 'lax $.products[*]') e) products)"""
+
+
+_DEFINITION_DATE = _json_time("d.status->'signatureLastUpdated'")
+# No aggregate in a join: PostgreSQL would compute it for every node before it sorts. In an expression, what is not sorted
+# or filtered by is only computed for the rows of the result.
+_NODE_OVERVIEW = f"""SELECT n.hostname::text AS hostname, n.id AS node_id, {_ONLINE} AS is_online, n.last_seen,
+        n.agent_version, n.os_name::text AS os_name, n.os_version::text AS os_version, n.os_build::text AS os_build,
+        NULLIF(s.domain, '') AS domain, boot.at AS last_boot,
+        CASE WHEN {_ONLINE} THEN {_days_since("boot.at")} END AS uptime_days,
+        {_json_number("h.ram->'totalGB'", 1000000)} AS memory_gb,
+        {_json_text("h.cpu->'name'")} AS processor,
+        ({_json_number("h.cpu->'cores'", 1000000)})::integer AS cpu_cores,
+        {_json_text("h.virtualization->'manufacturer'")} AS manufacturer,
+        {_json_text("h.virtualization->'model'")} AS model,
+        {_json_text("h.bios->'serialNumber'")} AS serial_number,
+        -- older Linux agents send the version of the SMBIOS standard as smbiosVersion
+        COALESCE(CASE WHEN l.node_id IS NULL THEN {_json_text("h.bios->'smbiosVersion'")} END,
+                 {_json_text("h.bios->'version'")}) AS bios_version,
+        {_json_date("h.bios->'releaseDate'")} AS bios_date,
+        virt.is_virtual,
+        CASE WHEN virt.is_virtual THEN {_json_text("h.virtualization->'hypervisor'")} END AS hypervisor,
+        {_protection("COALESCE(other, CASE WHEN is_on THEN 'Microsoft Defender' END)")} AS antivirus,
+        {_protection("CASE WHEN other IS NOT NULL THEN true ELSE COALESCE(is_on, any_on) END")} AS antivirus_on,
+        {_protection(f"""CASE WHEN is_on AND other IS NULL THEN {_json_text("d.status->'signatureVersion'")} END""")} AS definition_version,
+        {_protection(f"CASE WHEN is_on AND other IS NULL THEN {_DEFINITION_DATE} END")} AS definition_date,
+        {_protection(f"CASE WHEN is_on AND other IS NULL THEN {_days_since(_DEFINITION_DATE)} END")} AS definition_age_days,
+        {_missing_count("", _LINUX_MISSING)} AS missing_updates,
+        {_missing_count(" AND u.category = 'driver'", "NULL::bigint")} AS missing_driver_updates,
+        CASE WHEN {_IS_LINUX} THEN {_json_bool(_LINUX_LIST + "->'rebootRequired'")} ELSE p.reboot_pending END AS restart_pending,
+        CASE WHEN p.node_id IS NULL THEN {_LINUX_CHECKED} ELSE p.scanned_at END AS last_update_scan, p.status AS update_scan_status,
+        v.critical AS critical_vulnerabilities, v.high AS high_vulnerabilities,
+        (SELECT string_agg(g.name, ', ' ORDER BY g.name) FROM device_groups dg JOIN groups g ON g.id = dg.group_id
+          WHERE dg.node_id = n.id) AS groups,
+        (SELECT string_agg(t.name, ', ' ORDER BY t.name) FROM device_tags dt JOIN tags t ON t.id = dt.tag_id
+          WHERE dt.node_id = n.id) AS tags
+        FROM nodes n
+        LEFT JOIN system_current s ON s.node_id = n.id
+        LEFT JOIN hardware_current h ON h.node_id = n.id
+        LEFT JOIN security_current sec ON sec.node_id = n.id
+        LEFT JOIN node_patch_scans p ON p.node_id = n.id
+        LEFT JOIN linux_data_current l ON l.node_id = n.id::text
+        LEFT JOIN node_vulnerability_counts v ON v.node_id = n.id
+        CROSS JOIN LATERAL (SELECT {_LAST_BOOT} AS at) boot
+        -- a failed check reports isVirtual false and the error
+        CROSS JOIN LATERAL (SELECT CASE WHEN COALESCE(h.virtualization->>'error', '') = ''
+                                        THEN {_json_bool("h.virtualization->'isVirtual'")} END AS is_virtual) virt"""
+
+# Python's \b is \y in PostgreSQL
+_REBOOT_ALWAYS, _REBOOT_CAN = (r.pattern.replace(r"\b", r"\y") for r in (_LINUX_REBOOT_ALWAYS, _LINUX_REBOOT_CAN))
+# The catalog is read above the UNION, so only for the rows of the result
+_MISSING_UPDATES = f"""SELECT m.node_id, m.kb_id, m.title, m.category, m.severity, m.source, m.restart,
+        -- every search writes the Windows list anew: the catalog keeps when the node was first offered the update
+        COALESCE((SELECT min(e.detected_at) FROM patch_catalog c JOIN patch_catalog_nodes e ON e.patch_id = c.id
+                   WHERE c.kb_id = m.key AND e.node_id = m.node_id::text), m.found_at) AS missing_since,
+        m.installed_version, m.available_version, m.driver_model, m.driver_class, m.driver_provider, m.driver_date,
+        p.status AS update_scan_status
+        FROM (SELECT u.node_id, u.kb_id AS key, CASE WHEN u.kb_id !~* '^UPDATE-' THEN u.kb_id END AS kb_id, u.title,
+        u.category, lower(u.severity) AS severity, u.source, u.reboot_behavior AS restart,
+        u.discovered_at AS found_at, u.installed_version, u.available_version, u.driver_model, u.driver_class, u.driver_provider,
+        u.driver_ver_date AS driver_date FROM node_available_updates u
+        WHERE u.node_id IS NOT NULL AND {MISSING_SQL}
+        UNION ALL
+        SELECT u.node_id, NULL, NULL, u.package, CASE WHEN pv.security THEN 'security' ELSE 'update' END, lower(pv.severity),
+        {_LINUX_LIST}->>'packageManager',
+        CASE WHEN u.package ~ '{_REBOOT_ALWAYS}' THEN 'always' WHEN u.package ~ '{_REBOOT_CAN}' THEN 'can' ELSE 'never' END,
+        u.first_seen_at, u.installed_version, pv.version, NULL, NULL, NULL, NULL
+        FROM linux_node_updates u JOIN linux_package_versions pv ON pv.id = u.version_id
+        LEFT JOIN linux_data_current l ON l.node_id = u.node_id::text
+        WHERE NOT u.phased) m LEFT JOIN node_patch_scans p ON p.node_id = m.node_id"""
+
 # Tables that are read from somewhere else than a database table of the same name
 TABLE_SQL: Dict[str, str] = {
+    "node_overview": _NODE_OVERVIEW,
+    "missing_updates": _MISSING_UPDATES,
     "services": f"""SELECT system_current.node_id, e->>'name' AS name, e->>'displayName' AS display_name,
         e->>'state' AS status, e->>'startMode' AS start_type, e->>'startName' AS account, system_current.updated_at
         FROM {_elements('system_current', 'services', 'services')}""",
@@ -196,9 +376,12 @@ COLUMN_SQL: Dict[str, Dict[str, str]] = {
 # Tables that may be joined, in both directions
 _NODE_TABLES = ("hardware_current", "network_current", "physical_disks", "disk_volumes", "software_current",
                 "hotfixes_current", "node_vulnerabilities", "security_current", "system_current", "services",
-                "node_metrics", "device_groups", "device_tags", "deployment_status", "alerts")
+                "node_metrics", "device_groups", "device_tags", "deployment_status", "alerts", "node_overview",
+                "missing_updates")
 _JOINS: Dict[tuple, str] = {
     **{("nodes", t): f"nodes.id = {t}.node_id" for t in _NODE_TABLES},
+    ("node_overview", "missing_updates"): "node_overview.node_id = missing_updates.node_id",
+    **{(t, m): f"{t}.node_id = {m}.node_id" for t in ("node_overview", "missing_updates") for m in ("device_groups", "device_tags")},
     ("nodes", "eventlog_entries"): "nodes.node_id = eventlog_entries.node_id",
     ("nodes", "job_instances"): "nodes.id::text = job_instances.node_id",
     ("groups", "device_groups"): "device_groups.group_id = groups.id",
@@ -226,6 +409,36 @@ def aggregates(table: str) -> Dict[str, str]:
 
 
 COLUMN_DESCRIPTIONS: Dict[str, Dict[str, str]] = {
+    "node_overview": {
+        "hostname": "Computer name", "node_id": "Internal ID of the node",
+        "is_online": f"Reported in the last {ONLINE_MINUTES} minutes", "last_seen": "Last contact of the agent",
+        "agent_version": "Octofleet agent version", "os_name": "Operating system", "os_version": "Version of the operating system",
+        "os_build": "Windows build or Linux kernel", "domain": "Active Directory domain (Windows)",
+        "last_boot": "Last start of the operating system", "uptime_days": "Days since the last start, only while the node is online",
+        "memory_gb": "Installed memory in GB", "processor": "Processor name", "cpu_cores": "Processor cores",
+        "manufacturer": "Manufacturer of the computer", "model": "Model of the computer",
+        "serial_number": "Serial number from the BIOS", "bios_version": "BIOS or UEFI version", "bios_date": "Date of the BIOS or UEFI version",
+        "is_virtual": "Virtual machine", "hypervisor": "What the virtual machine runs on, for example Hyper-V",
+        "antivirus": "The virus protection that is on (Windows)", "antivirus_on": "A virus protection is on. Empty: not reported",
+        "definition_version": "Version of the virus definitions, only if Microsoft Defender is the active protection",
+        "definition_date": "Date of these virus definitions", "definition_age_days": "Age of these virus definitions in days",
+        "missing_updates": "Number of missing updates, as on the node's Updates tab. Empty: no successful search",
+        "missing_driver_updates": "How many of them are drivers (Windows)", "restart_pending": "The node waits for a restart",
+        "last_update_scan": "Last search for updates", "update_scan_status": "Result of this search: succeeded, partial, failed or blocked",
+        "critical_vulnerabilities": "Open critical vulnerabilities", "high_vulnerabilities": "Open high vulnerabilities",
+        "groups": "Names of its groups", "tags": "Names of its tags",
+    },
+    "missing_updates": {
+        "node_id": "Internal ID of the node", "kb_id": "KB number. Empty: an update without one, or Linux",
+        "title": "Title of the update, on Linux the package", "category": "security, feature, driver or update",
+        "severity": "critical, important, moderate or low. Empty: the vendor gives none",
+        "source": "Where the search found it: wsus, windows_update or the package manager",
+        "restart": "always, can or never needs a restart. Empty: not reported",
+        "missing_since": "When Octofleet first saw it missing on this node",
+        "installed_version": "Installed version (Linux)", "available_version": "New version (Linux)",
+        "driver_model": "Device of the driver", "driver_class": "Kind of device", "driver_provider": "Vendor of the driver",
+        "driver_date": "Date of the driver", "update_scan_status": "Result of the node's last search. failed: the list is older",
+    },
     "nodes": {
         "id": "Internal UUID", "node_id": "Agent-assigned node identifier",
         "hostname": "Computer hostname", "os_name": "Operating system name",
@@ -333,7 +546,23 @@ def _template(id: str, category: str, name: str, description: str, table: str, s
 
 
 HOST = "nodes.hostname"
+NODE_OVERVIEW_COLUMNS = [
+    "hostname", "is_online", "last_seen", "agent_version", "os_name", "os_version", "os_build", "uptime_days",
+    "restart_pending", "missing_updates", "missing_driver_updates", "last_update_scan", "update_scan_status",
+    "antivirus", "definition_version", "definition_age_days", "memory_gb", "processor", "manufacturer", "model",
+    "is_virtual", "node_id"]
 QUERY_TEMPLATES = [
+    _template("node-overview", "Fleet", "Node overview",
+              "One row per node: agent, system, hardware, uptime, virus definitions and missing updates",
+              "node_overview", NODE_OVERVIEW_COLUMNS, order="hostname"),
+    _template("virtual-physical", "Fleet", "Virtual and physical machines",
+              "Every node with its manufacturer and model, and the hypervisor of virtual machines",
+              "node_overview", ["hostname", "is_virtual", "hypervisor", "manufacturer", "model", "processor", "cpu_cores",
+                                "memory_gb", "node_id"], order="is_virtual"),
+    _template("uptime-30d", "Fleet", "Nodes not restarted for more than 30 days",
+              "Online nodes whose last start is more than 30 days ago",
+              "node_overview", ["hostname", "uptime_days", "last_boot", "restart_pending", "os_name", "node_id"],
+              [("uptime_days", ">", 30)], "uptime_days", "desc"),
     _template("offline-nodes-24h", "Fleet", "Nodes offline for more than 24 hours",
               "Nodes that have not reported in the last 24 hours",
               "nodes", ["hostname", "os_name", "last_seen", "agent_version"],
@@ -370,6 +599,18 @@ QUERY_TEMPLATES = [
     _template("hotfixes-installed", "Software", "Hotfixes per node", "The installed Windows updates of every node",
               "hotfixes_current", [HOST, "kb_id", "title", "installed_on"],
               order="installed_on", direction="desc", join="nodes"),
+    _template("missing-updates", "Software", "Missing updates per node",
+              "Every missing update of every node, on Windows and Linux",
+              "missing_updates", [HOST, "kb_id", "title", "category", "severity", "restart", "missing_since",
+                                  "update_scan_status", "node_id"], order=HOST, join="nodes"),
+    _template("missing-drivers", "Software", "Missing driver updates", "Drivers that Windows Update or WSUS offers",
+              "missing_updates", [HOST, "title", "driver_model", "driver_class", "driver_provider", "driver_date",
+                                  "missing_since", "node_id"], [("category", "=", "driver")], HOST, join="nodes"),
+    _template("old-virus-definitions", "Security", "Nodes with outdated virus definitions",
+              "Nodes with Microsoft Defender definitions older than 7 days (other products do not report their date)",
+              "node_overview", ["hostname", "definition_age_days", "definition_version", "definition_date", "antivirus",
+                                "is_online", "last_seen", "node_id"],
+              [("definition_age_days", ">", 7)], "definition_age_days", "desc"),
     _template("vuln-summary-severity", "Security", "Vulnerability summary by severity",
               "Open vulnerabilities and affected nodes per severity",
               "node_vulnerabilities", ["severity", "count", "node_count"], order="count", direction="desc", limit=100),
