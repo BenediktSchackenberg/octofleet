@@ -101,6 +101,14 @@ class ScheduleTests(unittest.TestCase):
         # Friday is not a day of it
         self.assertFalse(cw.is_open([6], time(9), time(17), datetime(2026, 12, 11, 12, 0)))
 
+    def test_the_end_second_counts_to_its_end(self):
+        # an all-day window is open in the last second of the day too, and a window is closed right after its end second
+        day = datetime(2026, 12, 12, 23, 59, 59, 500000)
+        self.assertTrue(cw.is_open([6], time(0), time(23, 59, 59), day))
+        self.assertTrue(cw.is_open([5], time(22), time(6), datetime(2026, 12, 12, 6, 0, 0, 999999)))
+        self.assertFalse(cw.is_open([5], time(22), time(6), datetime(2026, 12, 12, 6, 0, 1)))
+        self.assertEqual(cw.open_stretch([(None, time(0), time(23, 59, 59), day)]), cw.WINDOW_HORIZON)
+
     def test_past_midnight_belongs_to_the_day_it_starts(self):
         # Saturday 22:00 - Sunday 06:00: Sunday 02:00 is open, Monday 02:00 is not (it started Sunday, not listed)
         self.assertTrue(cw.is_open([6], time(22), time(6), datetime(2026, 12, 13, 2, 0)))

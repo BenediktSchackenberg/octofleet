@@ -68,6 +68,12 @@ class OpenWindowTests(unittest.IsolatedAsyncioTestCase):
         found = await open_maintenance_window(Pool(open_window, []), NODE)
         self.assertEqual((found["id"], found["name"]), (open_window["id"], "Patch night"))
 
+    async def test_an_all_day_window_is_open_in_the_last_second_of_the_day(self):
+        all_day = window("all", start_time=time(0, 0), end_time=time(23, 59, 59))
+        for local_now, is_open in ((datetime(2026, 11, 16, 23, 59, 59, 500000), True), (datetime(2026, 11, 17, 0, 0), False)):
+            found = await open_maintenance_window(Pool({**all_day, "local_now": local_now}, []), NODE)
+            self.assertEqual(found is not None, is_open, local_now)
+
     async def test_none_outside_the_window_or_its_scope(self):
         self.assertIsNone(await open_maintenance_window(Pool(window("node", OTHER), []), NODE))
         evening = window("all", start_time=time(20, 0), end_time=time(22, 0))
