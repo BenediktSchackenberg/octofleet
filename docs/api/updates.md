@@ -217,7 +217,7 @@ Audited as `update_settings.changed`.
 | POST | `/patches/explorer/scan` | `packages:deploy` | Search for updates on nodes |
 | POST | `/patches/explorer/deploy` | `packages:deploy` | Install chosen updates: up to 500 nodes and 5,000 updates |
 | GET | `/patches/explorer/deployment-history` | `packages:read` | Past installations |
-| GET | `/patches/explorer/deployment-status/{deployment_id}` | `packages:read` | State of an installation |
+| GET | `/patches/explorer/deployment-status/{deployment_id}` | `packages:read` | State of an installation: `status`, `progress` (`total`, `completed`, `failed`, `excluded`, `pending`), `results`. `excluded`: not needed on the node, left out or cancelled |
 | GET | `/patches/explorer/deploy-stream/{deployment_id}` | `packages:read` (`?token=`) | The same as a stream |
 | POST | `/patches/explorer/verify/{deployment_id}` | `packages:deploy` | Search again on its nodes and compare |
 | POST | `/patches/explorer/agent-updates` | agent: `inventory:write` | Report software updates, for the agent |

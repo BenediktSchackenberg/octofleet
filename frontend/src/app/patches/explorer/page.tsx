@@ -130,7 +130,7 @@ interface DeploymentStatus {
   deploymentId: string;
   name: string;
   status: string;
-  progress: { total: number; completed: number; failed: number; pending: number };
+  progress: { total: number; completed: number; failed: number; pending: number; excluded: number };
   results: DeploymentResult[];
 }
 
@@ -1081,12 +1081,13 @@ export default function PatchExplorerPage() {
                   <div className="w-full bg-zinc-800 rounded-full h-2 mb-3">
                     <div
                       className="h-2 rounded-full bg-emerald-500 transition-all duration-500"
-                      style={{ width: `${deployStatus.progress.total > 0 ? ((deployStatus.progress.completed + deployStatus.progress.failed) / deployStatus.progress.total * 100) : 0}%` }}
+                      style={{ width: `${deployStatus.progress.total > 0 ? ((deployStatus.progress.total - deployStatus.progress.pending) / deployStatus.progress.total * 100) : 0}%` }}
                     />
                   </div>
                   <div className="text-xs text-zinc-500 mb-2">
                     {t("patchExplorer.completedOf", { completed: deployStatus.progress.completed, total: deployStatus.progress.total })}
                     {deployStatus.progress.failed > 0 && <span className="text-red-400 ml-2">{t("patchExplorer.failedCount", { count: deployStatus.progress.failed })}</span>}
+                    {deployStatus.progress.excluded > 0 && <span className="ml-2">{status("excluded")}: {deployStatus.progress.excluded}</span>}
                   </div>
                   <div className="space-y-1">
                     {deployStatus.results.map(r => (
@@ -1603,16 +1604,17 @@ function DeploymentDetailPanel({ detail, onClose, onVerify }: { detail: Deployme
       <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 mb-4">
         <div className="flex items-center justify-between text-xs text-zinc-400 mb-2">
           <span>{t("patchDeploymentDetail.progress")}</span>
-          <span>{detail.progress.completed + detail.progress.failed}/{detail.progress.total}</span>
+          <span>{detail.progress.total - detail.progress.pending}/{detail.progress.total}</span>
         </div>
         <div className="w-full bg-zinc-800 rounded-full h-2 mb-3">
           <div className="h-2 rounded-full bg-emerald-500 transition-all duration-500"
-            style={{ width: `${detail.progress.total > 0 ? ((detail.progress.completed + detail.progress.failed) / detail.progress.total * 100) : 0}%` }}
+            style={{ width: `${detail.progress.total > 0 ? ((detail.progress.total - detail.progress.pending) / detail.progress.total * 100) : 0}%` }}
           />
         </div>
-        <div className="grid grid-cols-3 gap-2 text-xs">
+        <div className="grid grid-cols-4 gap-2 text-xs">
           <div className="text-center"><span className="text-green-400 font-medium">{detail.progress.completed}</span><br /><span className="text-zinc-500">{status("completed")}</span></div>
           <div className="text-center"><span className="text-red-400 font-medium">{detail.progress.failed}</span><br /><span className="text-zinc-500">{status("failed")}</span></div>
+          <div className="text-center"><span className="text-zinc-300 font-medium">{detail.progress.excluded}</span><br /><span className="text-zinc-500">{status("excluded")}</span></div>
           <div className="text-center"><span className="text-zinc-300 font-medium">{detail.progress.pending}</span><br /><span className="text-zinc-500">{status("pending")}</span></div>
         </div>
       </div>

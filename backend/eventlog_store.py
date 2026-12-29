@@ -51,14 +51,18 @@ DELETE_DUPLICATES_SQL = """
 """
 
 
+# which one-time work ran on this database (also job_results.repair_explorer_deployments_once)
+MAINTENANCE_ONCE_DDL = """
+    CREATE TABLE IF NOT EXISTS maintenance_once (
+        name text PRIMARY KEY,
+        done_at timestamptz NOT NULL DEFAULT now(),
+        details jsonb
+    )"""
+
+
 async def ensure_schema(conn) -> None:
     await conn.execute("ALTER TABLE eventlog_entries ADD COLUMN IF NOT EXISTS record_id bigint")
-    await conn.execute("""
-        CREATE TABLE IF NOT EXISTS maintenance_once (
-            name text PRIMARY KEY,
-            done_at timestamptz NOT NULL DEFAULT now(),
-            details jsonb
-        )""")
+    await conn.execute(MAINTENANCE_ONCE_DDL)
 
 
 def event_row(node_id: str, event: dict, sanitize) -> tuple:
