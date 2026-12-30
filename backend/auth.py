@@ -222,9 +222,7 @@ async def get_current_user(
                             if "*" in scoped_permissions:
                                 permissions = owner_permissions
                             else:
-                                agent_permissions = set(_permissions_for_scopes(["agent"])) if "agent" in scopes else set()
-                                permissions = [p for p in scoped_permissions
-                                               if p in agent_permissions or owner_user.has_permission(p)]
+                                permissions = [p for p in scoped_permissions if owner_user.has_permission(p)]
                         else:
                             # Legacy unowned keys may only act as agents.
                             if set(scopes) != {"agent"}:

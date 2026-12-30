@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Personal API keys**: a key with the `agent` scope loses the agent permissions as soon as its owner no longer has them; it kept them until the owner was deactivated or deleted. An agent that uses such a key of a former administrator is refused: give it the shared agent key, or a key of a current administrator.
+- **Terminal output**: `POST /api/v1/terminal/output/{session_id}` needs the agent permission `terminal:pending`. It accepted every signed-in user, and keys of deactivated accounts.
+
 ## [0.13.0] - 2026-12-30
 
 ### Changed

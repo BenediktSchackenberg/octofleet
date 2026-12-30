@@ -13,7 +13,7 @@ from auth import CurrentUser, get_current_user
 from dependencies import verify_api_key
 from main import app
 
-AUTH_DEPENDENCIES = {"verify_api_key", "verify_api_key_or_query", "require_auth", "permission_checker", "scope_checker", "require_provisioning_token"}
+AUTH_DEPENDENCIES = {"verify_api_key", "verify_api_key_or_query", "require_auth", "permission_checker", "require_provisioning_token"}
 
 # Setup only works while no user exists; registration creates pending nodes that need approval.
 OPEN_BY_DESIGN = {

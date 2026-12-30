@@ -323,31 +323,6 @@ SCOPES = {
 }
 
 
-def require_scope(scope: str):
-    """Dependency that checks if the current API key has the required scope.
-    Must be used after verify_api_key has run (which sets request.state.api_key_scopes).
-    JWT-authenticated users (human auth) bypass scope checks.
-    """
-    async def scope_checker(request: Request, auth=Depends(verify_api_key)):
-        # JWT users bypass scope checks (they use role-based permissions)
-        if isinstance(auth, dict) and "scopes" not in auth:
-            return auth
-        # The central agent key (env var) has the agent scope only
-        if isinstance(auth, str):
-            if scope == "agent":
-                return auth
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"API key missing required scope: {scope}")
-        # Check scopes from API key
-        scopes = getattr(request.state, "api_key_scopes", [])
-        if "admin" in scopes or scope in scopes:
-            return auth
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"API key missing required scope: {scope}"
-        )
-    return scope_checker
-
-
 def sanitize_for_postgres(value: Any) -> Any:
     """`value` with NUL, lone surrogates (in every string, nested ones and dict keys included) and
     non-finite floats removed: PostgreSQL text/jsonb cannot store them (storable_text.py)."""

@@ -7,7 +7,7 @@ Who may call which API route in Octofleet, which routes are open on purpose, and
 | Caller | Sends | Gets |
 |---|---|---|
 | A signed-in user | `Authorization: Bearer <access token>` | The permissions of the user's roles, resolved at sign-in and carried in the token. Every request checks that the account is active and that the session was not ended (see *Revocation*). |
-| A personal API key | `X-API-Key: <key>` (*API Keys* page) | Its scopes: `read`, `write`, `admin` - limited to what its owner may do at the time of the request - or `agent` (the agent's permissions). Nothing once the owner is deactivated or deleted. |
+| A personal API key | `X-API-Key: <key>` (*API Keys* page) | Its scopes: `read`, `write`, `admin` or `agent` (the agent's permissions), limited to what its owner may do at the time of the request. Nothing once the owner is deactivated or deleted. |
 | The shared agent key | `X-API-Key: <agent key>` | The agent's permissions only: `inventory:write`, `jobs:read`, `jobs:poll`, `terminal:pending`, `nodes:heartbeat`. Every managed machine stores it, so it is never enough for an administrative or user-facing route. |
 
 ## The checks
@@ -65,7 +65,7 @@ Give them through a custom role under **Users → Roles**. The editor offers the
   - a user gets or loses a role
   - a password is reset
 
-  A deactivated or deleted user is refused at the next request. Personal API keys with the `read`, `write` or `admin` scope follow the roles of their owner at once.
+  A deactivated or deleted user is refused at the next request. Personal API keys, whatever their scope, follow the roles of their owner at once.
 - **Audit.** In the audit log (*Settings -> Audit*): role changes (`role.updated`), group-scope changes and password resets. Creating and deleting roles, assigning and removing roles, and creating, changing and deleting users are not recorded yet.
 
 ### Permissions a custom role can hold
@@ -927,7 +927,7 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 
 | Route | Check |
 |---|---|
-| `/api/v1/terminal/output/{session_id}` | POST: key scope `agent` |
+| `/api/v1/terminal/output/{session_id}` | POST: agent `terminal:pending` |
 | `/api/v1/terminal/pending/{node_id}` | GET: agent `terminal:pending` |
 | `/api/v1/terminal/session/{session_id}` | DELETE: `terminal:write` |
 | `/api/v1/terminal/session/{session_id}/input` | POST: `terminal:write` |

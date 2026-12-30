@@ -13,7 +13,7 @@ import agent_wait
 import client_ip
 import device_notifications
 from auth import require_permission
-from dependencies import API_KEY, _active_access_token, get_pool, require_scope, verify_api_key
+from dependencies import API_KEY, _active_access_token, get_pool, verify_api_key
 from node_ref import agent_id as node_agent_id
 from node_ref import find_node
 from remote_capabilities import (
@@ -866,7 +866,7 @@ async def get_pending_terminal_commands(node_id: str, _=Depends(verify_api_key))
 
 
 @router.post("/api/v1/terminal/output/{session_id}")
-async def post_terminal_output(session_id: str, request: Request, _=Depends(require_scope("agent"))):
+async def post_terminal_output(session_id: str, request: Request, _=Depends(require_permission("terminal:pending"))):
     """Agent posts command output here."""
     if session_id not in _terminal_sessions:
         raise HTTPException(404, "Session not found")

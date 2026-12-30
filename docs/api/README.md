@@ -40,7 +40,7 @@ curl -X POST http://<server>:8080/api/v1/auth/login \
   -d '{"username": "admin", "password": "<password>"}'
 ```
 
-A personal key has a scope: `read`, `write` or `admin`, never more than its owner may do, or `agent`.
+A personal key has a scope: `read`, `write`, `admin` or `agent`, never more than its owner may do.
 
 ## Permissions
 

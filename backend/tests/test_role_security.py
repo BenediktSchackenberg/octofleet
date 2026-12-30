@@ -15,7 +15,7 @@ import httpx
 
 import dependencies
 import main
-from auth import CurrentUser, hash_password
+from auth import CurrentUser, hash_api_key, hash_password
 from dependencies import _active_access_token, get_db
 from routers import rbac
 from routers.auth import get_my_permissions
@@ -222,3 +222,54 @@ class RoleSecurityTests(unittest.IsolatedAsyncioTestCase):
                 response = await self.request(method, path, token, json=body)
                 self.assertEqual(response.status_code, 403, response.text)
 
+    async def agent_scope_key(self, token, scopes=("agent",)):
+        response = await self.request("POST", "/api-keys", token, json={"name": "agent", "scopes": list(scopes)})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["key"]
+
+    async def status_with_key(self, key, method, path, **kwargs):
+        response = await self.client.request(method, "/api/v1" + path, headers={"X-API-Key": key}, **kwargs)
+        return response.status_code
+
+    async def agent_key_statuses(self, key):
+        # 404: allowed, but there is no such session
+        return [await self.status_with_key(key, "GET", "/terminal/pending/unknown-node"),
+                await self.status_with_key(key, "POST", f"/terminal/output/{uuid4()}", json={"output": "x"}),
+                await self.status_with_key(key, "GET", "/remediation/jobs")]
+
+    async def test_agent_scope_key_works_while_its_owner_has_the_permissions(self):
+        self.assertEqual(await self.agent_key_statuses(await self.agent_scope_key(self.admin_token)), [200, 404, 200])
+
+    async def test_agent_scope_key_loses_the_permissions_its_owner_loses(self):
+        admin_role = await self.role(["*"], name="admin")
+        viewer_role = await self.role(["jobs:read"])
+        for scopes in (("agent",), ("agent", "read"), ("admin",)):
+            with self.subTest(scopes=scopes):
+                user_id, token = await self.user(admin_role)
+                key = await self.agent_scope_key(token, scopes)
+                self.assertEqual(await self.agent_key_statuses(key), [200, 404, 200])
+                self.assertEqual((await self.request("POST", f"/users/{user_id}/roles/{viewer_role[1]}")).status_code, 200)
+                self.assertEqual((await self.request("DELETE", f"/users/{user_id}/roles/admin")).status_code, 200)
+                self.assertEqual(await self.agent_key_statuses(key), [403, 403, 200])  # jobs:read is still theirs
+                self.assertEqual((await self.request("DELETE", f"/users/{user_id}/roles/{viewer_role[1]}")).status_code, 200)
+                self.assertEqual(await self.agent_key_statuses(key), [401, 401, 401])
+
+    async def test_agent_scope_key_ends_with_its_owners_account(self):
+        user_id, token = await self.user(superuser=True)
+        key = await self.agent_scope_key(token)
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE users SET is_active = false WHERE id = $1", user_id)
+        self.assertEqual(await self.agent_key_statuses(key), [401, 401, 401])
+
+    async def test_unowned_agent_key_and_the_shared_key_keep_working(self):
+        async with self.pool.acquire() as conn:
+            await conn.execute("INSERT INTO api_keys(user_id, key_hash, name, scopes) VALUES(NULL, $1, 'legacy', '{agent}')",
+                               hash_api_key("legacy-key"))
+        with patch.object(dependencies, "API_KEY", "shared-key"):
+            for key in ("legacy-key", "shared-key"):
+                self.assertEqual(await self.agent_key_statuses(key), [200, 404, 403])
+
+    async def test_terminal_output_refuses_a_user_without_the_agent_permission(self):
+        _, token = await self.user(await self.role(["jobs:read"]))
+        response = await self.request("POST", f"/terminal/output/{uuid4()}", token, json={"output": "x"})
+        self.assertEqual(response.status_code, 403, response.text)
