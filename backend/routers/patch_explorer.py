@@ -33,6 +33,11 @@ SOFTWARE_CVE_COUNT = f"""SELECT COUNT(DISTINCT f.cve_id) FROM node_vulnerability
 # Helpers
 # ---------------------------------------------------------------------------
 
+# a deployment result that is not finished; the others are installed, failed or excluded (replaced, not offered,
+# left out, cancelled)
+OPEN_RESULTS = ("pending", "downloading", "installing", "running")
+
+
 def _node_status(total_updates: int, critical_count: int) -> str:
     if critical_count > 0:
         return "critical"
@@ -486,7 +491,7 @@ async def explorer_deployment_status(deployment_id: str):
         total = len(results)
         completed = sum(1 for r in results if r["status"] in ("installed", "completed"))
         failed = sum(1 for r in results if r["status"] == "failed")
-        pending = total - completed - failed
+        pending = sum(1 for r in results if r["status"] in OPEN_RESULTS)
 
         overall = "completed" if pending == 0 and failed == 0 else "failed" if pending == 0 and failed > 0 else "running" if completed > 0 or failed > 0 else "pending"
         # (jobs has no status column - the status read here made this route fail; the job results
@@ -501,6 +506,7 @@ async def explorer_deployment_status(deployment_id: str):
                 "completed": completed,
                 "failed": failed,
                 "pending": pending,
+                "excluded": total - completed - failed - pending,
             },
             "results": [
                 {
@@ -665,7 +671,7 @@ async def deploy_stream(deployment_id: str):
                             "error_message": r["error_message"],
                         })
 
-                    pending = total - completed - failed
+                    pending = sum(1 for r in node_results if r["status"] in OPEN_RESULTS)
                     overall = "completed" if pending == 0 and failed == 0 and total > 0 else \
                               "failed" if pending == 0 and failed > 0 else \
                               "running" if completed > 0 or failed > 0 else "pending"
@@ -674,7 +680,8 @@ async def deploy_stream(deployment_id: str):
                         "deployment_id": deployment_id,
                         "name": dep["name"],
                         "status": overall,
-                        "progress": {"total": total, "completed": completed, "failed": failed, "pending": pending},
+                        "progress": {"total": total, "completed": completed, "failed": failed, "pending": pending,
+                                     "excluded": total - completed - failed - pending},
                         "results": node_results,
                     }
 
@@ -768,7 +775,7 @@ async def deployment_history(limit: int = Query(50, le=200), offset: int = Query
                    COUNT(pdr.id) AS node_count,
                    COUNT(pdr.id) FILTER (WHERE pdr.status IN ('installed', 'completed')) AS completed_count,
                    COUNT(pdr.id) FILTER (WHERE pdr.status = 'failed') AS failed_count,
-                   COUNT(pdr.id) FILTER (WHERE pdr.status = 'pending') AS pending_count
+                   COUNT(pdr.id) FILTER (WHERE pdr.status IN ('pending', 'downloading', 'installing')) AS pending_count
             FROM patch_deployments pd
             LEFT JOIN patch_deployment_results pdr ON pdr.deployment_id = pd.id
             GROUP BY pd.id

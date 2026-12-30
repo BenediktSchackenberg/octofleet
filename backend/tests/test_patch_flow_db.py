@@ -43,8 +43,9 @@ CREATE INDEX IF NOT EXISTS idx_pdr_node ON patch_deployment_results(node_id);
 """
 
 
-@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
-class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
+class PatchDb(unittest.IsolatedAsyncioTestCase):
+    """A database of its own with three Windows nodes, a Linux node and a small catalog"""
+
     async def asyncSetUp(self):
         self.admin = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
         self.name = "patchflow_" + uuid.uuid4().hex
@@ -90,6 +91,9 @@ class PatchFlowDb(unittest.IsolatedAsyncioTestCase):
             await coro
         return e.exception.status_code, e.exception.detail
 
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "requires isolated TimescaleDB")
+class PatchFlowDb(PatchDb):
     # -- upgrade ------------------------------------------------------------------------------------
 
     async def test_upgrade_from_v081_text_node_ids_keeps_every_row(self):

@@ -169,6 +169,10 @@ async def left_out(conn, node_id, payload: dict) -> dict:
     return {r["kb_id"]: "superseded" if r["superseded"] else "driver" for r in rows if r["superseded"] or (r["driver"] and not include)}
 
 
+# the note of a deployment result whose update was left out when its job was handed out (job_results keeps it)
+LEFT_OUT = "Left out on this node: a driver (Include driver updates is off) or superseded"
+
+
 async def node_install_payload(conn, node_id, payload: dict) -> dict:
     """A Windows patch_install payload as this node may run it, when the agent polls the job: a job for a
     group, a ring or the fleet names the same KBs for every node, so drivers (the node's "Include driver
@@ -195,9 +199,9 @@ async def node_install_payload(conn, node_id, payload: dict) -> dict:
         patch_ids = [str(r["patch_id"]) for r in drop.values() if r["patch_id"]]
         await conn.execute("""
             UPDATE patch_deployment_results SET status = 'excluded', completed_at = NOW(),
-                   error_message = 'Left out on this node: a driver (Include driver updates is off) or superseded'
+                   error_message = $4
              WHERE deployment_id = $1::uuid AND node_id = $2::uuid AND patch_id = ANY($3::uuid[]) AND status = 'pending'
-        """, deployment, str(node_id), patch_ids)
+        """, deployment, str(node_id), patch_ids, LEFT_OUT)
     kept = [kb for kb in kb_ids if kb not in drop]
     update_ids = payload.get("update_ids")
     return {**payload, "kb_ids": kept, "skipped": skipped,

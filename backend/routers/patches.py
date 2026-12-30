@@ -16,6 +16,7 @@ import cluster_guard
 import cluster_window
 import fleet_search_options
 import job_cancel
+import job_results
 import linux_rules
 import msrc
 import node_reboot
@@ -321,6 +322,7 @@ async def ensure_schema(pool) -> None:
         # job_failures.ensure_schema runs first). Built once: ~2 s per 2.5 million instances.
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_job_instances_node_kind_queued "
                            "ON job_instances (node_id, run_kind, queued_at DESC)")
+        await job_results.repair_explorer_deployments_once(conn)
 
 
 def scan_info(data: dict):
