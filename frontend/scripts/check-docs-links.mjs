@@ -12,9 +12,11 @@
 // heading gets "-1", "-2", ...
 // usage: node scripts/check-docs-links.mjs [repository root]   (default: the parent of frontend/)
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = resolve(process.argv[2] ?? new URL("../..", import.meta.url).pathname);
+const root = resolve(process.argv[2] ?? fileURLToPath(new URL("../..", import.meta.url)));
+const lines = (text) => text.split(/\r?\n/);
 const BLOB = "https://github.com/BenediktSchackenberg/octofleet/blob/main/";
 const problems = [];
 let checked = 0;
@@ -23,7 +25,7 @@ export function anchorsOf(file) {
   const seen = new Map();
   const out = new Set();
   let fence = false;
-  for (const line of readFileSync(file, "utf8").split("\n")) {
+  for (const line of lines(readFileSync(file, "utf8"))) {
     if (line.trimStart().startsWith("```")) fence = !fence;
     if (!fence) for (const a of line.matchAll(/<a (?:name|id)="([^"]+)"/g)) out.add(a[1]);
     const m = !fence && /^(#{1,6}) (.*)$/.exec(line);
@@ -71,7 +73,7 @@ for (const file of walk(join(root, "frontend/src"), (n) => /\.(ts|tsx|js|jsx|mjs
   if (base === BLOB.replace(/\/$/, "")) {
     links.push(...[...text.matchAll(/\$\{REPO_DOCS\}\/([^"'`\s)<>]+)/g)].map((m) => m[1]));
   }
-  text.split("\n").forEach((line, i) => {
+  lines(text).forEach((line, i) => {
     for (const link of links) if (line.includes(link)) check(join(root, link), `${relative(root, file)}:${i + 1}`);
   });
 }
@@ -85,13 +87,13 @@ for (const old of ["agentless-discovery.md", "client-push-guide.md", "discovery-
 // 3. every other Markdown file of the repository (README.md, linux-agent/README.md, docs/*.md ...): its relative links
 //    that point into docs/discovery or to an old discovery page (a moved heading is a dead anchor there too)
 const intoDiscovery = (path) =>
-  path.startsWith(join(docs, "discovery") + "/") ||
+  path.startsWith(join(docs, "discovery") + sep) ||
   ["agentless-discovery.md", "client-push-guide.md", "discovery-operations.md"].some((o) => path === join(docs, o));
 const others = walk(root, (n) => n.endsWith(".md")).filter((f) => !pages.includes(f));
 for (const file of [...pages, ...others]) {
   const own = pages.includes(file);
   let fence = false;
-  readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+  lines(readFileSync(file, "utf8")).forEach((line, i) => {
     if (line.trimStart().startsWith("```")) fence = !fence;
     if (fence) return;
     for (const m of line.matchAll(/\]\(([^)\s]+)\)/g)) {
@@ -111,7 +113,7 @@ for (const file of [...pages, ...others]) {
 const allMd = walk(root, (n) => n.endsWith(".md"));
 for (const file of allMd) {
   let fence = false;
-  readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+  lines(readFileSync(file, "utf8")).forEach((line, i) => {
     if (line.trimStart().startsWith("```")) fence = !fence;
     if (fence) return;
     const where = `${relative(root, file)}:${i + 1}`;
@@ -147,11 +149,12 @@ for (const [index, test, dir] of indexes) {
     if (!linked.has(path)) problems.push(`${relative(root, path)} is not in ${relative(root, index)} - add it there, or move it to docs/archive`);
   }
 }
-const media = walk(docs, (n) => /\.(png|jpe?g|gif|svg|webp|mp4)$/i.test(n)).filter((f) => !f.startsWith(join(docs, "archive") + "/"));
+const media = walk(docs, (n) => /\.(png|jpe?g|gif|svg|webp|mp4)$/i.test(n)).filter((f) => !f.startsWith(join(docs, "archive") + sep));
 if (media.length) {
   const texts = walk(root, (n) => /\.(md|tsx?|jsx?|html|mjs)$/.test(n)).map((f) => [f, readFileSync(f, "utf8")]);
   for (const file of media) {
-    const used = texts.some(([f, text]) => f !== file && (text.includes(relative(dirname(f), file)) || text.includes(relative(root, file))));
+    const used = texts.some(([f, text]) => f !== file &&
+      (text.includes(relative(dirname(f), file).split(sep).join("/")) || text.includes(relative(root, file).split(sep).join("/"))));
     if (!used) problems.push(`${relative(root, file)} is used nowhere - remove it (it stays in the history)`);
   }
 }

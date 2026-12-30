@@ -1,3 +1,5 @@
 *.sh text eol=lf
 /provisioning/*.sh text eol=lf
 /provisioning/scripts/*.sh text eol=lf
+tests/e2e/specs/fixtures/cluster-run-texts.json text eol=lf
+tests/e2e/specs/fixtures/cluster-step-texts.json text eol=lf
