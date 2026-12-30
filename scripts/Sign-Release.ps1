@@ -68,8 +68,7 @@ if (-not $buildPath) {
 
 $filesToSign = @(
     "OctofleetAgent.Service.exe",
-    "OctofleetScreenHelper.exe",
-    "OctofleetAgent.exe"
+    "OctofleetScreenHelper.exe"
 )
 
 $signedCount = 0

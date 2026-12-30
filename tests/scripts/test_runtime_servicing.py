@@ -42,8 +42,7 @@ OLD_DIGEST = "sha256:" + "9" * 64
 
 
 def fixture(name: str):
-    path = FIXTURES / name
-    return path.read_text() if path.suffix == ".nuspec" else json.loads(path.read_text())
+    return json.loads((FIXTURES / name).read_text())
 
 
 def git(root: Path, *args: str, when: str = "2026-12-01T12:00:00Z") -> None:
@@ -52,7 +51,7 @@ def git(root: Path, *args: str, when: str = "2026-12-01T12:00:00Z") -> None:
                    cwd=root, env=env, check=True, capture_output=True)
 
 
-def make_repo(root: Path, ps="7.6.11", node=NODE_DIGEST, python=PY_DIGEST, ts=(TS_DIGEST, TS_DIGEST, TS_DIGEST),
+def make_repo(root: Path, node=NODE_DIGEST, python=PY_DIGEST, ts=(TS_DIGEST, TS_DIGEST, TS_DIGEST),
               pinned_on="2026-12-01T12:00:00Z") -> Path:
     """A minimal repository with the files the script reads, committed on pinned_on."""
     def pin(d):
@@ -64,8 +63,6 @@ def make_repo(root: Path, ps="7.6.11", node=NODE_DIGEST, python=PY_DIGEST, ts=(T
         "docker-compose.yml": f"services:\n  db:\n    image: timescale/timescaledb:2.31.0-pg16{pin(ts[0])}\n  backend:\n    build: ./backend\n",
         "docker-compose.ci.yml": f"services:\n  db:\n    image: timescale/timescaledb:2.31.0-pg16{pin(ts[1])}\n",
         ".github/workflows/regressions.yml": f"jobs:\n  backend:\n    services:\n      postgres:\n        image: timescale/timescaledb:2.31.0-pg16{pin(ts[2])}\n",
-        "src/OctofleetAgent/OctofleetAgent.csproj": f'<Project><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup>'
-                                                    f'<ItemGroup><PackageReference Include="Microsoft.PowerShell.SDK" Version="{ps}" /></ItemGroup></Project>\n',
         "src/OctofleetAgent.Service/OctofleetAgent.Service.csproj": "<Project><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup></Project>\n",
     }
     for rel, text in files.items():
@@ -80,15 +77,11 @@ def make_repo(root: Path, ps="7.6.11", node=NODE_DIGEST, python=PY_DIGEST, ts=(T
 class FakeFetcher:
     """Answers from the recorded fixtures; any other URL fails like an unreachable host."""
 
-    def __init__(self, ps="7.6.11"):
-        pkg = "microsoft.powershell.sdk"
+    def __init__(self):
         self.routes = {
             rs.DOTNET_INDEX_URL: fixture("dotnet-releases-index.json"),
             rs.DOTNET_RELEASES_URL.format(channel="10.0"): fixture("dotnet-10.0-releases.json"),
             rs.DOTNET_RELEASES_URL.format(channel="8.0"): fixture("dotnet-8.0-releases.json"),
-            rs.NUGET_INDEX_URL.format(package=pkg): fixture("nuget-index.json"),
-            rs.NUGET_LEAF_URL.format(package=pkg, version="7.6.11"): fixture("nuget-leaf-7.6.11.json"),
-            rs.NUGET_NUSPEC_URL.format(package=pkg, version=ps): fixture("nuget-7.6.11.nuspec"),
             rs.NODE_SCHEDULE_URL: fixture("node-schedule.json"),
             rs.PYTHON_CYCLE_URL: fixture("python-release-cycle.json"),
             rs.ALPINE_RELEASES_URL: fixture("alpine-releases.json"),
@@ -116,9 +109,6 @@ class FakeFetcher:
         if url not in self.routes:
             raise rs.CheckError(f"GET {url} failed: unreachable (test)")
         return copy.deepcopy(self.routes[url])
-
-    def get_text(self, url):
-        return self.get_json(url)
 
     def send_json(self, url, method, payload):
         self.sent.append((method, url, payload))
@@ -155,7 +145,6 @@ class CurrentState(Base):
     def test_real_repository_is_read_and_pinned(self):
         state = rs.read_repo(ROOT)
         self.assertIn("10.0", state.dotnet_channels)
-        self.assertRegex(state.ps_sdk_version, r"^7\.6\.\d+$")
         for image in state.images:
             self.assertRegex(image.digest or "", r"^sha256:[0-9a-f]{64}$", f"{image.name} in {image.file}")
         self.assertEqual(len({i.digest for i in state.images_of("timescale/timescaledb")}), 1)
@@ -215,28 +204,10 @@ class SupportEnds(Base):
         make_repo(self.root)
         ends = {e.component: e.ends for e in rs.support_ends(self.fetcher, rs.read_repo(self.root))}
         self.assertEqual(ends, {
-            ".NET": date(2028, 11, 14), "PowerShell SDK": date(2028, 11, 14), "Node.js": date(2028, 4, 30),
+            ".NET": date(2028, 11, 14), "Node.js": date(2028, 4, 30),
             "Python": date(2028, 10, 31),  # "2028-10" in the PEP data: end of that month
             "Alpine": date(2028, 11, 1), "PostgreSQL": date(2028, 11, 9),
         })
-
-
-class PowerShellPatch(Base):
-    def setUp(self):
-        super().setUp()
-        self.fetcher = FakeFetcher(ps="7.6.10")  # 7.6.11 was published 2026-12-08
-
-    def test_patch_pending_15_days_is_stuck(self):
-        found = self.of(self.run_check(today=date(2026, 12, 23), ps="7.6.10"), "powershell")
-        self.assertEqual([f.title for f in found], ["Runtime servicing: PowerShell SDK 7.6.11 pending for more than 14 days"])
-
-    def test_patch_pending_14_days_is_quiet(self):
-        self.assertEqual(self.of(self.run_check(today=date(2026, 12, 22), ps="7.6.10"), "powershell"), [])
-
-    def test_prerelease_is_ignored(self):
-        # 7.6.99-rebuild.99 (unlisted pre-release) is in the recorded index; 7.6.11 is current
-        self.fetcher = FakeFetcher()
-        self.assertEqual(self.of(self.run_check(today=date(2027, 6, 1)), "powershell"), [])
 
 
 class BaseImages(Base):
@@ -273,11 +244,8 @@ class BaseImages(Base):
 class Simulation(Base):
     def test_simulated_old_versions_report_every_check(self):
         make_repo(self.root)
-        pkg = "microsoft.powershell.sdk"  # the simulation uses 7.6.0
-        self.fetcher.routes[rs.NUGET_LEAF_URL.format(package=pkg, version="7.6.1")] = {"listed": True, "published": "2026-01-13T18:00:00Z"}
-        self.fetcher.routes[rs.NUGET_NUSPEC_URL.format(package=pkg, version="7.6.0")] = fixture("nuget-7.6.11.nuspec")
         findings = rs.run(self.root, self.fetcher, TODAY, rs.DEFAULT_RELEASE_REPOSITORY, simulate=True)
-        self.assertEqual({f.check for f in findings}, {"dotnet", "powershell", "support-end", "base-image"})
+        self.assertEqual({f.check for f in findings}, {"dotnet", "support-end", "base-image"})
 
 
 class IssueFiling(Base):

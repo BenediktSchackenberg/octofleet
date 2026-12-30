@@ -4,10 +4,8 @@
 Checks, against the vendors' own data:
   (a) .NET: a .NET security release newer than the latest Windows agent's bundled runtime,
       or a published agent still targeting the previous .NET major.
-  (b) PowerShell SDK: a newer patch of the tray app's Microsoft.PowerShell.SDK that has been on NuGet
-      for more than 14 days (Dependabot proposes it; this only reports a stuck update).
-  (c) Support ends: each runtime of docs/SUPPORTED-RUNTIMES.md whose support end is within 90 days or past.
-  (d) Base images: digest pins (image:tag@sha256:...) that are behind the tag's current digest
+  (b) Support ends: each runtime of docs/SUPPORTED-RUNTIMES.md whose support end is within 90 days or past.
+  (c) Base images: digest pins (image:tag@sha256:...) that are behind the tag's current digest
       for more than 14 days, floating tags without a digest, and pins that differ between files.
 
 The versions in use are read from the repository (Dockerfiles, compose files, workflows, csproj files).
@@ -42,9 +40,6 @@ from pathlib import Path
 
 DOTNET_INDEX_URL = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 DOTNET_RELEASES_URL = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/{channel}/releases.json"
-NUGET_INDEX_URL = "https://api.nuget.org/v3-flatcontainer/{package}/index.json"
-NUGET_NUSPEC_URL = "https://api.nuget.org/v3-flatcontainer/{package}/{version}/{package}.nuspec"
-NUGET_LEAF_URL = "https://api.nuget.org/v3/registration5-gz-semver2/{package}/{version}.json"
 NODE_SCHEDULE_URL = "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json"
 PYTHON_CYCLE_URL = "https://peps.python.org/api/release-cycle.json"
 ALPINE_RELEASES_URL = "https://alpinelinux.org/releases.json"
@@ -54,7 +49,6 @@ DOCKER_HUB_TAG_URL = "https://hub.docker.com/v2/repositories/{repo}/tags/{tag}"
 GITHUB_API = "https://api.github.com"
 
 DEFAULT_RELEASE_REPOSITORY = "BenediktSchackenberg/octofleet"
-PS_SDK_PACKAGE = "Microsoft.PowerShell.SDK"
 SUPPORT_END_WARN_DAYS = 90
 STUCK_UPDATE_DAYS = 14
 # A pin older than this while its tag has moved means digest updates are not being merged,
@@ -83,7 +77,7 @@ class CheckError(Exception):
 
 
 class Fetcher:
-    """Reads JSON and text over HTTPS. Every failure raises CheckError."""
+    """Reads JSON over HTTPS. Every failure raises CheckError."""
 
     def __init__(self, github_token: str | None = None, timeout: float = 30, attempts: int = 2):
         self.github_token = github_token
@@ -128,9 +122,6 @@ class Fetcher:
         except ValueError as exc:
             raise CheckError(f"{url} did not return JSON: {exc}") from exc
 
-    def get_text(self, url: str) -> str:
-        return self._request(url).decode("utf-8", "replace")
-
     def send_json(self, url: str, method: str, payload: dict):
         body = self._request(url, method=method, payload=payload)
         return json.loads(body) if body else None
@@ -159,7 +150,6 @@ class ImageRef:
 class RepoState:
     images: list[ImageRef]
     dotnet_channels: list[str]  # e.g. ["10.0"]
-    ps_sdk_version: str
     pin_dates: dict[str, date] = field(default_factory=dict)  # digest -> date it was committed
 
     def images_of(self, repo: str) -> list[ImageRef]:
@@ -206,7 +196,6 @@ def read_repo(root: Path) -> RepoState:
             raise CheckError(f"no {repo} image found in {', '.join(IMAGE_FILES)}")
 
     channels: set[str] = set()
-    ps_versions: set[str] = set()
     for pattern in CSPROJ_GLOBS:
         for path in sorted(root.glob(pattern)):
             text = path.read_text(encoding="utf-8")
@@ -215,13 +204,9 @@ def read_repo(root: Path) -> RepoState:
                     m = re.match(r"\s*net(\d+\.\d+)", one)
                     if m:
                         channels.add(m.group(1))
-            for v in re.findall(r'Include="Microsoft\.PowerShell\.SDK"\s+Version="([^"]+)"', text):
-                ps_versions.add(v)
     if not channels:
         raise CheckError("no .NET TargetFramework found in the csproj files")
-    if len(ps_versions) != 1:
-        raise CheckError(f"expected one Microsoft.PowerShell.SDK version in the csproj files, found {sorted(ps_versions)}")
-    return RepoState(images=images, dotnet_channels=sorted(channels, key=_vkey), ps_sdk_version=ps_versions.pop())
+    return RepoState(images=images, dotnet_channels=sorted(channels, key=_vkey))
 
 
 def git_pin_dates(root: Path, images: list[ImageRef]) -> dict[str, date]:
@@ -254,10 +239,6 @@ class Finding:
 
 def _vkey(v: str) -> tuple:
     return tuple(int(p) if p.isdigit() else 0 for p in re.split(r"[.\-]", v))
-
-
-def _stable(v: str) -> bool:
-    return re.fullmatch(r"\d+(\.\d+)*", v) is not None
 
 
 def _date(value: str, what: str) -> date:
@@ -398,39 +379,7 @@ def check_dotnet(fetcher: Fetcher, state: RepoState, agent: AgentRelease) -> lis
     return findings
 
 
-# --------------------------------------------------------------------------- (b) PowerShell SDK
-
-
-def check_powershell(fetcher: Fetcher, state: RepoState, today: date) -> list[Finding]:
-    package = PS_SDK_PACKAGE.lower()
-    current = state.ps_sdk_version
-    line = ".".join(current.split(".")[:2])
-    versions = _require(fetcher.get_json(NUGET_INDEX_URL.format(package=package)), "versions", "NuGet index")
-    newer = sorted((v for v in versions if _stable(v) and v.startswith(line + ".") and _vkey(v) > _vkey(current)), key=_vkey)
-    # How long an update has been pending: since the first newer patch that is listed (unlisted ones were pulled)
-    for v in newer:
-        leaf = fetcher.get_json(NUGET_LEAF_URL.format(package=package, version=v))
-        if leaf.get("listed", True):
-            first_v, first_published = v, _date(_require(leaf, "published", f"NuGet {v}"), f"NuGet {v} published")
-            break
-    else:
-        return []
-    pending = (today - first_published).days
-    if pending <= STUCK_UPDATE_DAYS:
-        return []
-    latest = newer[-1]
-    return [Finding(
-        "powershell",
-        f"{TITLE_PREFIX}PowerShell SDK {latest} pending for more than {STUCK_UPDATE_DAYS} days",
-        f"The tray app uses {PS_SDK_PACKAGE} {current} (src/OctofleetAgent/OctofleetAgent.csproj). "
-        f"{first_v} has been on NuGet since {first_published} ({pending} days); the newest {line} patch is {latest}.\n\n"
-        "Dependabot proposes PowerShell SDK patches weekly, so its pull request is stuck or was closed.\n\n"
-        f"**To do:** merge or redo the Dependabot NuGet update, then release the agent.\n\n"
-        f"Source: {NUGET_INDEX_URL.format(package=package)}",
-    )]
-
-
-# --------------------------------------------------------------------------- (c) support ends
+# --------------------------------------------------------------------------- (b) support ends
 
 
 @dataclass
@@ -462,16 +411,6 @@ def support_ends(fetcher: Fetcher, state: RepoState) -> list[SupportEnd]:
 
     for channel in state.dotnet_channels:
         ends.append(SupportEnd(".NET", channel, dotnet_end(channel), DOTNET_INDEX_URL))
-
-    # PowerShell LTS support ends with the .NET it is built on: the package's own target framework says which
-    package = PS_SDK_PACKAGE.lower()
-    nuspec = fetcher.get_text(NUGET_NUSPEC_URL.format(package=package, version=state.ps_sdk_version))
-    tfms = sorted({m for m in re.findall(r'targetFramework="net(\d+\.\d+)"', nuspec)}, key=_vkey)
-    if not tfms:
-        raise CheckError(f"{PS_SDK_PACKAGE} {state.ps_sdk_version}: no target framework in the nuspec")
-    ps_line = ".".join(state.ps_sdk_version.split(".")[:2])
-    ends.append(SupportEnd("PowerShell SDK", f"{ps_line} (on .NET {tfms[-1]})", dotnet_end(tfms[-1]),
-                           NUGET_NUSPEC_URL.format(package=package, version=state.ps_sdk_version)))
 
     if state.tags_of("node"):
         schedule = fetcher.get_json(NODE_SCHEDULE_URL)
@@ -534,7 +473,7 @@ def check_support_ends(fetcher: Fetcher, state: RepoState, today: date) -> list[
     return findings
 
 
-# --------------------------------------------------------------------------- (d) base images
+# --------------------------------------------------------------------------- (c) base images
 
 
 def check_images(fetcher: Fetcher, state: RepoState, today: date) -> list[Finding]:
@@ -634,8 +573,7 @@ def simulate_old(state: RepoState, agent: AgentRelease) -> tuple[RepoState, Agen
         if i.repo == "timescale/timescaledb":
             tag = i.tag  # same tag, old digest: the database is never simulated with another tag
         images.append(ImageRef(i.file, i.repo, tag, old_digest))
-    old = RepoState(images=images, dotnet_channels=["8.0"] + state.dotnet_channels, ps_sdk_version="7.6.0",
-                    pin_dates={old_digest: date(2025, 1, 1)})
+    old = RepoState(images=images, dotnet_channels=["8.0"] + state.dotnet_channels, pin_dates={old_digest: date(2025, 1, 1)})
     return old, AgentRelease(agent.tag, date(2025, 11, 1), "simulated", agent.url)
 
 
@@ -647,7 +585,6 @@ def run(root: Path, fetcher: Fetcher, today: date, release_repo: str, simulate: 
         state, agent = simulate_old(state, agent)
     findings: list[Finding] = []
     findings += check_dotnet(fetcher, state, agent)
-    findings += check_powershell(fetcher, state, today)
     findings += check_support_ends(fetcher, state, today)
     findings += check_images(fetcher, state, today)
     return findings

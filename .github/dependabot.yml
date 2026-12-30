@@ -49,9 +49,6 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "System.*"
         update-types: [version-update:semver-major]
-      # PowerShell 7.6 is the LTS on .NET 10; 7.7 needs .NET 11
-      - dependency-name: "Microsoft.PowerShell.SDK"
-        update-types: [version-update:semver-major, version-update:semver-minor]
       # WiX 6/7 binary packages require a separate licensing review.
       - dependency-name: "WixToolset.*"
         update-types: [version-update:semver-major]

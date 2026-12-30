@@ -13,11 +13,10 @@ Checked 2026-12-10.
 | pip | backend image, upgraded at build (`pip>=26.2`) | current | - | [pypi.org/project/pip](https://pypi.org/project/pip/) |
 | PostgreSQL / TimescaleDB | `docker-compose.yml`, `docker-compose.ci.yml`, `regressions.yml` (`timescale/timescaledb:2.31.0-pg16`) | PostgreSQL 16, TimescaleDB 2.31.0 | PostgreSQL 16: 2028-11-09 | [endoflife.date/postgresql](https://endoflife.date/postgresql) |
 | Alpine | `provisioning/Dockerfile` | 3.25 | 2028-11-01 | [Alpine release branches](https://www.alpinelinux.org/releases/) |
-| .NET | Windows agent, screen helper, tray app and agent tests (`net10.0`, `net10.0-windows`); CI `dotnet-version` | 10 (LTS) | 2028-11-14 | [.NET support](https://learn.microsoft.com/en-us/dotnet/core/releases-and-support) |
-| PowerShell SDK | tray app (`Microsoft.PowerShell.SDK`) | 7.6 (LTS, on .NET 10) | 2028-11-14 | [PowerShell support lifecycle](https://learn.microsoft.com/en-us/powershell/scripting/install/powershell-support-lifecycle) |
+| .NET | Windows agent, screen helper and agent tests (`net10.0`, `net10.0-windows`); CI `dotnet-version` | 10 (LTS) | 2028-11-14 | [.NET support](https://learn.microsoft.com/en-us/dotnet/core/releases-and-support) |
 | GitHub Actions | `.github/workflows` | checkout v7, setup-node v7, setup-python v7, setup-dotnet v6, upload-artifact v7, setup-buildx-action v4 | - | each action's releases page |
 
-- Choose LTS versions of Node.js, .NET and PowerShell.
+- Choose LTS versions of Node.js and .NET.
 - The Windows agent brings its own .NET runtime. A new runtime needs an agent release, but no installation on the nodes.
 
 ### TimescaleDB
@@ -60,7 +59,7 @@ docker run --rm -v "$PWD:/w" -w /w mcr.microsoft.com/dotnet/sdk:10.0 \
   dotnet list src/OctofleetAgent.Service/OctofleetAgent.Service.csproj package --vulnerable --include-transitive
 ```
 
-Repeat the last command for `src/OctofleetScreenHelper` and `src/OctofleetAgent`. With `--outdated` instead of `--vulnerable`, it lists newer versions.
+Repeat the last command for `src/OctofleetScreenHelper`. With `--outdated` instead of `--vulnerable`, it lists newer versions.
 
 Running versions on a server:
 
@@ -78,11 +77,10 @@ Support ends as JSON: `https://endoflife.date/api/<product>.json`.
 | Part | How it is updated |
 |---|---|
 | Packages of npm, pip, NuGet, Dockerfiles and GitHub Actions | Dependabot opens weekly pull requests, grouped for minor and patch versions (`.github/dependabot.yml`). |
-| Major versions of Node.js, Python, .NET, PowerShell and `@types/node` | By hand, with this page. Dependabot ignores them. |
+| Major versions of Node.js, Python, .NET and `@types/node` | By hand, with this page. Dependabot ignores them. |
 | Base images of the three Dockerfiles | They are pinned by digest (`node:24-alpine@sha256:...`). Dependabot proposes the new digest. Merge it; the next release uses it. |
 | TimescaleDB image | By hand, see [above](#timescaledb) |
 | .NET in the Windows agent | After each .NET security release, rebuild and release the agent with the new SDK, see [Manual release](MANUAL-RELEASE.md). |
-| PowerShell SDK of the tray app | Merge the pull request of Dependabot, then release the agent. |
 
 Without `.github/dependabot.yml`, these pull requests stop. Nothing else changes.
 
@@ -94,7 +92,6 @@ Without `.github/dependabot.yml`, these pull requests stop. Nothing else changes
 |---|---|---|
 | `.NET 10.0.x security release missing from agent vX` | The newest agent has an older .NET runtime than the newest security release. | Rebuild and release the agent. |
 | `agent vX uses .NET 8.0; source targets .NET 10.0` | The newest agent uses the previous major version of .NET. | Release an agent from the current source. |
-| `PowerShell SDK 7.6.x pending for more than 14 days` | The pull request of Dependabot is stuck or closed. | Merge or repeat the update, release the agent. |
 | `<runtime> <version> support end (<date>)` | Support ends within 90 days, or has ended. | Move to the next version and add a row to the history. |
 | `base image <image> pin is behind` | The tag has had a new digest for over 14 days, or the pin is older than 45 days and the tag moved. | Merge the pull request. TimescaleDB: by hand. |
 | `base image <image> is not pinned by digest` / `is pinned to different digests` | A tag without a digest, or files that differ. | Pin the current digest everywhere. |
@@ -104,7 +101,6 @@ Without `.github/dependabot.yml`, these pull requests stop. Nothing else changes
 | Runtime | Source |
 |---|---|
 | .NET | `releases-index.json` and `releases.json` of the .NET release metadata |
-| PowerShell SDK | NuGet. Its support ends with that of its .NET version. |
 | Node.js | `schedule.json` of nodejs/Release |
 | Python | `release-cycle.json` of the PEPs |
 | Alpine | `releases.json` |
