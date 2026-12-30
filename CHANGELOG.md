@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **File repository**: `POST /api/v1/repo/cache` downloads only from public addresses, also after a redirect; it could otherwise read HTTP services in the server's own network. For an internal package server, name its address or network in `REPO_CACHE_ALLOWED_NETWORKS`.
 - **Auto-fix job list**: `GET /api/v1/remediation/jobs` and `/remediation/jobs/{id}` need a signed-in user (or personal key) with `jobs:read`; the agents never read them.
 - **User management**: changing an account (password reset, deactivate, delete, add or remove a role) needs every permission that account has; a user manager could otherwise act on accounts with more rights than their own.
 

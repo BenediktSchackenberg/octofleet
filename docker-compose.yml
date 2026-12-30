@@ -66,6 +66,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       # reverse proxies whose X-Forwarded-For names the client in the audit log (empty: none)
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      REPO_CACHE_ALLOWED_NETWORKS: ${REPO_CACHE_ALLOWED_NETWORKS:-}
       # level until the setting from Admin -> Settings -> Logging is loaded (error/warning/info/debug)
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # GitHub's newest agent release, checked hourly and kept in agent_release_mirror (off: no internet access)

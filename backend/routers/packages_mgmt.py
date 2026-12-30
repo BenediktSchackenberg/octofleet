@@ -16,6 +16,7 @@ from auth import (
 )
 from dependencies import get_db, get_pool, not_found
 from json_columns import decode_json
+from outbound_guard import guarded_connector
 
 MAX_REPO_FILE_SIZE = int(os.environ.get("OCTOFLEET_MAX_FILE_SIZE", 5 * 1024 * 1024 * 1024))
 import json
@@ -761,7 +762,7 @@ async def repo_cache_remote_file(
     
     file_size = 0
     try:
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(connector=guarded_connector()) as session:
             async with session.get(url) as response:
                 if response.status != 200:
                     raise HTTPException(400, f"Download failed: HTTP {response.status}")
@@ -771,10 +772,12 @@ async def repo_cache_remote_file(
                         if file_size > MAX_REPO_FILE_SIZE:
                             raise HTTPException(413, "File too large")
                         await f.write(chunk)
-    except aiohttp.ClientError as e:
+    except Exception as e:
         if os.path.exists(storage_path):
             os.remove(storage_path)
-        raise HTTPException(400, f"Download failed: {str(e)}")
+        if isinstance(e, (aiohttp.ClientError, TimeoutError)):
+            raise HTTPException(400, f"Download failed: {str(e) or 'timeout'}")
+        raise
     
     sha256_hash = await compute_file_sha256(storage_path)
     if data.get("expected_hash") and sha256_hash.lower() != data["expected_hash"].lower():

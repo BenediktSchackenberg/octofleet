@@ -39,7 +39,7 @@ Paths start with `/api/v1`: `/nodes` is `http://<server>:8080/api/v1/nodes`. How
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | POST | `/repo/upload` | `packages:write` | Upload a file |
-| POST | `/repo/cache` | `packages:write` | Download a file from the internet into the repository: `url`, `display_name`, `version`, `category`, `file_type`, `expected_hash` |
+| POST | `/repo/cache` | `packages:write` | Download a file from the internet into the repository: `url`, `display_name`, `version`, `category`, `file_type`, `expected_hash`. Internal addresses are refused unless [`REPO_CACHE_ALLOWED_NETWORKS`](../configuration/environment.md) names them. |
 | GET | `/repo/files` | `packages:read` | List files |
 | GET | `/repo/files/{file_id}` | `packages:read` | One file |
 | GET | `/repo/download/{file_id}` | none | Download a file. Agents download without a key. |

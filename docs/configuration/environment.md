@@ -22,6 +22,7 @@ Variables marked with **+** are not passed on by `docker-compose.yml`. Add them 
 | `ADMIN_PASSWORD` | empty | Password of the user `admin`, used on the very first start only: 12 to 72 characters, not `admin`. With an invalid password the backend does not start. Empty: the backend writes a one-time password to its log and asks for a new one after the first sign-in. |
 | `CORS_ORIGINS` | `*` | Addresses that may call the API from a browser, separated by commas |
 | `TRUSTED_PROXIES` | empty | Reverse proxies whose `X-Forwarded-For` header names the client in the audit log: addresses or networks, separated by commas. Empty: the header is ignored. |
+| `REPO_CACHE_ALLOWED_NETWORKS` | empty | Internal servers from which the file repository may download by URL: addresses or networks, separated by commas. Empty: public addresses only. |
 | `DATABASE_URL` | set by `docker-compose.yml` | PostgreSQL connection: `postgresql://octofleet:<DB_PASSWORD>@db:5432/inventory` |
 
 ## Web UI
