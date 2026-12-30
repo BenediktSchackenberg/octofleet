@@ -10,7 +10,7 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25  # the suite takes 9 minutes alone and 14 beside the other jobs on one machine
     services:
       postgres:
         image: timescale/timescaledb:2.31.0-pg16@sha256:322ae364eca3321cf2a48f1ef31213b87843413b3cf8feeebf54e999a26bb731
@@ -31,8 +31,26 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - run: pip install -r backend/requirements.txt pytest
-      - run: python -m pytest tests -q
+      - run: pip install -r backend/requirements.txt pytest 'pytest-xdist==3.9.0'
+      # The database is thrown away with the job: it need not wait for the disk at every commit. The tests create a
+      # database each, so this is most of what they wait for.
+      - name: Test database without waiting for the disk
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:regression-tests-only@localhost:5432/regression
+        run: |
+          python - <<'PY'
+          import asyncio, os, asyncpg
+          async def main():
+              conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+              for name in ("fsync", "synchronous_commit", "full_page_writes"):
+                  await conn.execute(f"ALTER SYSTEM SET {name} = off")
+              await conn.execute("SELECT pg_reload_conf()")
+              await conn.close()
+          asyncio.run(main())
+          PY
+      # Four processes, each file in one of them. Most of the time is spent creating a database per test, which the tests
+      # of different files do independently: one after another would take longer than the job may.
+      - run: python -m pytest tests -q -n 4 --dist loadfile
         working-directory: backend
         env:
           TEST_DATABASE_URL: postgresql://postgres:regression-tests-only@localhost:5432/regression

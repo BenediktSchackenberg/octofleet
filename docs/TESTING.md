@@ -87,6 +87,7 @@ You need Python 3.12. For the database tests, set `TEST_DATABASE_URL` to a Times
 pip install -r backend/requirements.txt pytest
 cd backend
 JWT_SECRET=regression-tests-only python -m pytest tests -q
+# as in CI, about four times as fast (pip install pytest-xdist): add  -n 4 --dist loadfile
 ```
 
 ## Windows agent tests

@@ -203,7 +203,7 @@ test('blocked by the access policy without WSUS: "Ignore the Windows Update poli
 
   // the option in place of the (hidden) Microsoft Update option; what the policy is on hover
   const anyway = page.getByTestId('search-ignore-policy');
-  await expect(anyway).toHaveText('Ignore the Windows Update policy (this search or installation)');
+  await expect(anyway).toHaveText('Ignore the Windows Update policy (this search or installation)', { timeout: 15_000 });  // the page's first load
   await expect(anyway).toHaveAttribute('title', /The policy "Turn off access to all Windows Update features" is set on this node\. It blocks .* Windows still allows searches and installations .* Without WSUS it is ticked by default.* Nothing on the node is changed/);
   // without WSUS the policy blocks everything: a search started here by hand is meant (user 2026-12-11)
   await expect(anyway.getByRole('checkbox')).toBeChecked();
