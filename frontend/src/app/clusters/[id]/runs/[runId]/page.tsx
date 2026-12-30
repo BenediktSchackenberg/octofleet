@@ -15,10 +15,12 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { GuestClusterNodes, RelatedClusters, refusalText, runStateText } from "@/components/cluster-runs";
+import { GuestClusterNodes, RelatedClusters, refusalText, runPlaceText, runStateText } from "@/components/cluster-runs";
 import { RunOutline } from "@/components/cluster-run-mode";
 import { RestartWaitPanel } from "@/components/cluster-run-restart-wait";
 import { HeldPanel } from "@/components/cluster-run-held";
+import { NodeRunStatus } from "@/components/cluster-run-node-status";
+import { runProgressText } from "@/lib/run-node-status";
 import { ClusterRunLogsSection } from "@/components/cluster-run-logs";
 import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
@@ -60,6 +62,13 @@ export default function ClusterRunPage() {
     const timer = setInterval(() => { if (document.visibilityState === "visible") setTick((n) => n + 1); }, ACTIVE_POLL_MS);
     return () => clearInterval(timer);
   }, [active]);
+
+  // a link to a node of the run (#node-2, from the cluster's page): it is there only once the run is loaded
+  const loaded = run !== null;
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (loaded && /^(node-\d+|stopped)$/.test(id)) (document.getElementById(id) ?? document.getElementById("stopped"))?.scrollIntoView();
+  }, [loaded]);
 
   // C7-1: the text in the reader's language, from the run as loaded (the server's /text stays English, for scripts)
   const copyText = async () => {
@@ -178,18 +187,14 @@ export default function ClusterRunPage() {
           canRun={hasPermission("clusters:run") && !run.stopRequestedAt} onOk={restartOk} />}
         {run.waiting && <WaitingPanel t={t} lang={locale} waiting={run.waiting} canConfirm={hasPermission("clusters:run") && !run.stopRequestedAt}
           busy={confirming} onConfirm={confirmStep} />}
-        {!active && run.stopDetail && <StoppedPanel t={t} reason={run.reason ? fieldText(locale, run, "reason") : null} detail={run.stopDetail} />}
+        {/* a completed run keeps its last step's manual commands: nothing to continue or roll back there */}
+        {(run.state === "stopped" || run.state === "failed") && run.stopDetail && <StoppedPanel t={t} reason={run.reason ? fieldText(locale, run, "reason") : null} detail={run.stopDetail} />}
         {/* C8-18: a confirmed or automatic run that failed or stopped - its cluster logs */}
         {run.mode !== "pretend" && <ClusterRunLogsSection t={t} runId={runId} runActive={active} />}
         <Section title={t("clusterRuns.resultTitle")} icon={History} testId="cluster-run-result">
           <p className="text-sm" data-testid="cluster-run-reason">
             {active
-              ? (current
-                ? (run.mode === "pretend" || !run.currentStep
-                  ? t("clusterRuns.atNode", { node: current, position: run.position ?? 0, count: run.plan.length })
-                  : t(`clusterRuns.atStep.${run.phase ?? "execute"}`, { node: current, position: run.position ?? 0, count: run.plan.length,
-                      step: t(`clusterRuns.step.${run.currentStep}`) }))
-                : t("clusterRuns.state.running"))
+              ? runPlaceText(t, { ...run, node: current ?? null, count: run.plan.length })
               : run.wouldStop.length > 0 ? null : <StateText tone={outcomeTone(run.outcome)}>{run.reason ? fieldText(locale, run, "reason") : "-"}</StateText>}
           </p>
           {run.windowWait?.message && (
@@ -213,6 +218,7 @@ export default function ClusterRunPage() {
         </Section>
 
         <Section title={t("clusterRuns.orderTitle")} icon={ListOrdered} testId="cluster-run-plan-order">
+          {run.progress && <p className="mb-3 text-sm font-medium" data-testid="cluster-run-progress">{runProgressText(t, run.progress)}</p>}
           <Table>
             <TableHeader><TableRow>
               <TableHead className="w-12">#</TableHead>
@@ -225,9 +231,9 @@ export default function ClusterRunPage() {
                 <TableRow key={n.position}>
                   <TableCell>{n.position}</TableCell>
                   <TableCell>{n.nodeId ? <Link href={`/nodes/${n.nodeId}`} className="hover:underline">{n.name}</Link> : n.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{fieldText(locale, n, "reason")}</TableCell>
+                  <TableCell className="whitespace-normal text-muted-foreground">{fieldText(locale, n, "reason")}</TableCell>
                   <TableCell>{run.mode !== "pretend"
-                    ? <NodeProgress t={t} node={n} />
+                    ? n.status && <NodeRunStatus t={t} lang={locale} status={n.status} detailsHref={(n.results ?? []).length > 0 ? `#node-${n.position}` : "#stopped"} />
                     : n.report
                     ? <StateText tone={outcomeTone(n.report.result)}>{t(`clusterRuns.outcome.${n.report.result}`)}</StateText>
                     : <span className="text-muted-foreground">{t("clusterRuns.notEvaluated")}</span>}</TableCell>
@@ -245,13 +251,6 @@ export default function ClusterRunPage() {
       </div>
     </div>
   );
-}
-
-/** A confirmed run's node in the order table: its last result (step and outcome), or not reached */
-function NodeProgress({ t, node }: { t: T; node: RunNode }) {
-  const last = [...(node.results ?? [])].reverse().find((r) => r.kind === "step_result");
-  if (!last) return <span className="text-muted-foreground">{t("clusterRuns.notReached")}</span>;
-  return <StateText tone={outcomeTone(last.result)}>{t(`clusterRuns.step.${last.step}`)}: {t(`clusterRuns.resultName.${last.result}`)}</StateText>;
 }
 
 /** The step the run waits for: the agent's fresh read-only check of exactly that step (the same preconditions it checks
@@ -297,7 +296,7 @@ function CommandBlock({ t, lines, testId }: { t: T; lines: string[]; testId?: st
 function StoppedPanel({ t, reason, detail }: { t: T; reason: string | null; detail: StopDetail }) {
   return (
     <Section title={t("clusterRuns.stoppedTitle", { node: detail.node ?? "-", step: detail.step ? t(`clusterRuns.step.${detail.step}`) : "-" })}
-      icon={OctagonAlert} testId="cluster-run-stopped">
+      id="stopped" icon={OctagonAlert} testId="cluster-run-stopped">
       <div className="space-y-3 text-sm">
         <p className="text-red-700 dark:text-red-400" role="alert">{reason ?? "-"}</p>
         <p className="text-muted-foreground">{t("clusterRuns.stoppedText")}</p>
@@ -317,7 +316,7 @@ function StoppedPanel({ t, reason, detail }: { t: T; reason: string | null; deta
 /** What a confirmed run did on a node: each click (who, when) and each step's result with the state before and after */
 function NodeDone({ t, lang, node, count }: { t: T; lang: L; node: RunNode; count: number }) {
   return (
-    <Section title={t("clusterRuns.nodeTitle", { node: node.name, position: node.position, count })} icon={Server} testId={`cluster-run-node-${node.position}`}>
+    <Section title={t("clusterRuns.nodeTitle", { node: node.name, position: node.position, count })} id={`node-${node.position}`} icon={Server} testId={`cluster-run-node-${node.position}`}>
       <Table>
         <TableHeader><TableRow>
           <TableHead className="w-44">{t("clusterRuns.time")}</TableHead>
@@ -331,7 +330,7 @@ function NodeDone({ t, lang, node, count }: { t: T; lang: L; node: RunNode; coun
               <TableCell className="whitespace-nowrap align-top text-muted-foreground">{formatDateTime(r.at)}</TableCell>
               <TableCell className="align-top font-medium">{t(`clusterRuns.step.${r.step}`)}</TableCell>
               <TableCell className="align-top"><StateText tone={outcomeTone(r.result)}>{t(`clusterRuns.resultName.${r.result}`)}</StateText></TableCell>
-              <TableCell className="align-top">
+              <TableCell className="whitespace-normal align-top">
                 {r.kind === "confirm"
                   ? <span>{t("clusterRuns.confirmedBy", { by: r.by ?? "-" })}</span>
                   : <div className="space-y-1">

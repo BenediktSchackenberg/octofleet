@@ -126,7 +126,7 @@ class ViewTests(unittest.TestCase):
     def row(self, parts, s2d=False, members=None):
         return {"id": uuid.UUID(CID), "name": "FSCLU", "fqdn": None, "s2d": s2d, "id_source": "wmi", "reported_at": NOW,
                 "first_seen": NOW - timedelta(days=1), "parts": json.dumps(parts), "members": json.dumps(members or []),
-                "total": 1}
+                "total": 1, "run_id": None, "global_kill": None, "cluster_kill": None}
 
     def test_detail_marks_and_links(self):
         parts = ci.normalize(fs_inventory(), NODE, "FSN1", NOW)["parts"]
@@ -312,7 +312,8 @@ class OneQueryTests(unittest.TestCase):
     def row(self):
         parts = ci.normalize(fs_inventory(), NODE, "FSN1", NOW)["parts"]
         return {"id": uuid.UUID(CID), "name": "FSCLU", "fqdn": None, "s2d": False, "id_source": "wmi", "reported_at": NOW,
-                "first_seen": NOW, "parts": json.dumps(parts), "members": 2, "total": 7}
+                "first_seen": NOW, "parts": json.dumps(parts), "members": 2, "total": 7,
+                "run_id": None, "global_kill": None, "cluster_kill": None}
 
     def test_list_and_detail(self):
         import asyncio

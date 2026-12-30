@@ -4,6 +4,7 @@
 import { relatedText, runStateText, touchText } from "@/components/cluster-runs";
 import { formatDateTime } from "@/lib/format";
 import type { ClusterRunDetail, RunCheck, RunResult, StateSummary } from "@/lib/cluster-runs";
+import { nodeStatusLine, runProgressText } from "@/lib/run-node-status";
 import { fieldText, listText, type RunTextLocale } from "@/lib/run-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -49,6 +50,10 @@ export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): s
     const touch = n.touch && n.touch !== "unknown" ? ` - ${touchText(t, n)}` : "";
     lines.push(`  ${n.position}. ${n.name} - ${fieldText(locale, n, "reason")}${touch}`);
   }
+  if (run.progress) {
+    lines.push("", t("clusterRuns.nodeStatus.copy", { progress: runProgressText(t, run.progress) }));
+    for (const n of run.nodes) if (n.status) lines.push(`  ${n.position}. ${n.name}: ${nodeStatusLine(t, locale, n.status)}`);
+  }
   const accepted = run.settings.accept;
   if (accepted && (accepted.vms.length > 0 || accepted.roles.length > 0)) {
     lines.push(t("clusterRuns.accepted", { items: [...accepted.vms.map((vm) => t("clusterRuns.copy.acceptedVm", { vm })),
@@ -79,7 +84,7 @@ export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): s
           query: q.query, rows: q.rows ?? "-", ms: q.ms ?? "-", cpu: q.cpuMs == null ? "-" : Math.round(q.cpuMs),
         }) + (q.error ? t("clusterRuns.copy.queryFailed") : "")).join(", ") })}`;
       }
-    } else {
+    } else if (run.mode === "pretend") {
       head += ` - ${t("clusterRuns.notEvaluated")}`;
     }
     lines.push(head);

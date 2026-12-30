@@ -77,8 +77,8 @@ test(`cluster run: confirmed run, step by step, stops with the manual commands (
     await expect(node.getByTestId('cluster-run-done-step_result-resume')).toContainText('failed');
     await expect(node.getByTestId('cluster-run-done-step_result-resume').getByTestId('cluster-run-error-output'))
       .toContainText('resume: the node is not in a state to do this (fixture)');
-    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Resume (roles stay where they are): failed');
-    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(2)).toContainText('not reached');
+    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Failed: Resume (roles stay where they are)');
+    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(2)).toContainText('Not reached');
     // a failed result is red, not the text colour
     const textColor = await page.locator('body').evaluate((el) => getComputedStyle(el).color);
     const failed = node.getByTestId('cluster-run-done-step_result-resume').getByText('failed', { exact: true });
@@ -128,7 +128,7 @@ test('cluster run: the update check after the restart, its values, a failed chec
     await expect(result.getByTestId('cluster-run-update-values')).toContainText('build: 20348.2849 -> 20348.2849');
     await expect(result.getByTestId('cluster-run-update-values')).toContainText('restart pending: yes');
     // the roles were not moved back: the failback is not reached
-    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Check the updates: failed');
+    await expect(page.getByTestId('cluster-run-plan-order').getByRole('row').nth(1)).toContainText('Failed: Check the updates');
     await page.screenshot({ path: 'screenshots/cluster-run-update-check-failed.png', fullPage: true });
   } finally {
     for (const w of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${w}`, { headers });

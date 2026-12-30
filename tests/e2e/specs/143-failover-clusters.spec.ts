@@ -69,7 +69,7 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   // Fleet -> Clusters
   await page.goto(`/clusters?q=${encodeURIComponent(name)}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Failover clusters' })).toBeVisible();
-  await expect(page.getByTestId('cluster-read-only')).toContainText('A pretend run below only says what a cluster run would do');
+  await expect(page.getByTestId('cluster-read-only')).toContainText('Open a cluster to start a run');
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toContainText('2 of 3 up');
   await expect(row).toContainText('1 paused');

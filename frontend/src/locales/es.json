@@ -7683,6 +7683,7 @@
     "title": "Clústeres de conmutación por error",
     "description": "Clústeres de conmutación por error de Windows tal como los informan sus nodos: nodos, roles, CSV y estado de Storage Spaces Direct.",
     "readOnly": "Esta página muestra lo que informan los nodos del clúster. Una ejecución de prueba abajo solo dice lo que haría una ejecución de clúster: en el clúster no cambia nada. Una ejecución confirmada cambia el clúster paso a paso, cada paso solo tras un clic.",
+    "readOnlyList": "Esta página muestra lo que informan los nodos de los clústeres y, para cada clúster, si una ejecución de clúster está trabajando, le espera a usted o salió mal. Abra un clúster para iniciar una ejecución.",
     "search": "Buscar clústeres",
     "loadError": "No se pudieron cargar los clústeres.",
     "notFound": "Este clúster no es conocido.",
@@ -9459,7 +9460,6 @@
       "restart_ok": "Los {count} nodos: la primera parte está hecha. La ejecución espera el visto bueno para reiniciar.",
       "restart_check": "Se comprueban los {count} nodos antes del primer reinicio."
     },
-    "notReached": "no alcanzado",
     "resultName": {
       "done": "hecho",
       "skipped": "omitido",
@@ -9532,7 +9532,17 @@
       "stays": "- en {owner}, que no se toca: ningún paso de esta ejecución lo mueve según el plan (se pregunta igualmente: la comprobación antes de cada vaciado decide de nuevo)."
     },
     "turnLimits": "Turno: hasta {duration} (aún no se midió ningún turno: la suma de los límites de tiempo de los pasos).",
-    "turnMeasured": "Turno: hasta {duration} (el más largo medido {measured} + {margin}).",
+    "turnMeasured": "Turno: hasta {duration} (el más largo medido {measured} + {margin}{adds}).",
+    "turnScripts": " + scripts previo/posterior {duration}",
+    "turnRebalance": " + roles a su primer propietario preferido tras el último nodo {duration}",
+    "list": {
+      "column": "Ejecución de clúster",
+      "waitingForYou": "Esperándole",
+      "onHold": "Retenida",
+      "lastFailed": "La última ejecución falló",
+      "lastStopped": "La última ejecución se detuvo",
+      "since": "desde {time}"
+    },
     "windowNone": "Ninguna ventana abierta ahora: espera a una.",
     "windowFits": "Ventana abierta {left} más: cabe.",
     "windowShort": "Ventana abierta solo {left} más: la ejecución espera una ventana en la que quepa todo.",
@@ -9816,7 +9826,70 @@
     },
     "autoBlocked": "Hay actualizaciones en espera, pero no empezó ninguna ejecución automática ({time}):",
     "autoHintStaged": "Activadas: cuando hay actualizaciones en espera, Octofleet inicia una ejecución automática (como mucho cada 6 horas). Una detenida o fallida las desactiva.",
-    "autoBlockedShort": "hay actualizaciones en espera, no empezó ninguna ejecución"
+    "autoBlockedShort": "hay actualizaciones en espera, no empezó ninguna ejecución",
+    "nodeStatus": {
+      "waiting": "Espera su turno",
+      "waiting_for_you": "Esperándole",
+      "on_hold": "Retenido",
+      "window": "Espera una ventana de mantenimiento",
+      "staged": "Actualizaciones instaladas, reinicio pendiente",
+      "stagedEnded": "Actualizaciones instaladas, no reiniciado por esta ejecución",
+      "done": "Terminado",
+      "nothing_to_do": "Nada que hacer",
+      "failed": "Fallido",
+      "stopped": "Detenido",
+      "skipped": "Omitido: no se reinicia",
+      "not_reached": "No alcanzado",
+      "checksBefore": "Comprobaciones antes del siguiente paso",
+      "storageWait": "Espera a que Windows termine el trabajo en el almacenamiento",
+      "letGoOn": "La parada de emergencia ya no está activada: deje que la ejecución siga",
+      "nothingInstalled": "Ninguna actualización que instalar",
+      "restartedOnly": "Reiniciado, ninguna actualización que instalar",
+      "wentOn": "la ejecución siguió",
+      "since": "desde {time}",
+      "ended": "terminado {time}",
+      "took": "duración {duration}",
+      "build": "nueva compilación de Windows {build}",
+      "updates": {
+        "one": "{count} actualización",
+        "other": "{count} actualizaciones"
+      },
+      "doing": {
+        "stage_install": "Instala actualizaciones",
+        "stage_health": "Comprueba el clúster tras la instalación",
+        "pre_script": "Ejecuta el script previo",
+        "drain": "Mueve sus roles a los otros nodos",
+        "maintenance_on": "Inicia el mantenimiento del almacenamiento",
+        "install": "Instala actualizaciones",
+        "restart": "Se reinicia",
+        "maintenance_off": "Termina el mantenimiento del almacenamiento",
+        "resume": "Devuelve el nodo al clúster",
+        "wait_healthy": "Espera a que el clúster esté en buen estado",
+        "update_check": "Comprueba las actualizaciones",
+        "failback": "Recupera sus roles",
+        "post_script": "Ejecuta el script posterior"
+      },
+      "progress": {
+        "install": {
+          "one": "{done} de {count} nodo instalado",
+          "other": "{done} de {count} nodos instalados"
+        },
+        "restart": {
+          "one": "{done} de {count} nodo reiniciado",
+          "other": "{done} de {count} nodos reiniciados"
+        },
+        "turn": {
+          "one": "{done} de {count} nodo terminado",
+          "other": "{done} de {count} nodos terminados"
+        },
+        "nothing": "{count} sin nada que hacer",
+        "failed": "{count} con fallo"
+      },
+      "details": "Detalles",
+      "active": "Ejecución de clúster: {progress}",
+      "last": "Última ejecución de clúster ({time}): {progress}",
+      "copy": "Estado de los nodos: {progress}"
+    }
   },
   "runText": {
     "cap.and_more": " y {count} más",
@@ -10392,6 +10465,8 @@
     "steps.duration.minutes": "{minutes} min",
     "steps.estimate.limits": "{duration} (aún no se ha medido ningún turno: la suma de los límites de tiempo de los pasos)",
     "steps.estimate.measured": "{duration} (turno más largo medido en este clúster {measured} + {margin})",
+    "steps.estimate.measured_last": "{duration} (turno más largo medido en este clúster {measured} + {margin} + roles a su primer propietario preferido tras el último nodo {rebalance})",
+    "steps.estimate.measured_scripts_last": "{duration} (turno más largo medido en este clúster {measured} + {margin} + scripts previo/posterior {scripts} + roles a su primer propietario preferido tras el último nodo {rebalance})",
     "steps.event.boot_wait": "{node} se reinicia; sus comprobaciones antes de {step} se entregan en {seconds} s (debe responder en {minutes} min, arrancado después del reinicio)",
     "steps.event.storage_wait": "{node}, {step}: Windows sigue trabajando en el almacenamiento ({what}); se comprueba de nuevo en {seconds} s (como máximo hasta {until})",
     "steps.event.not_back_yet": "{node} aún no ha vuelto tras su reinicio ({why}); sus comprobaciones antes de {step} se envían de nuevo en {seconds} s (como máximo hasta {until})",

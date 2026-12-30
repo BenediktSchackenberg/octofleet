@@ -427,6 +427,12 @@ def test_r3_4_the_measured_turn_comes_as_a_decimal_from_the_database():
     assert steps.estimate_text(with_scripts) == \
         "55 min (longest turn measured on this cluster 20 min + 5 min + pre/post scripts 30 min)"
     assert steps.estimate_text(with_scripts).node["c"] == "steps.estimate.measured_scripts"  # C7-1: in the reader's language
+    # after the last node the roles move to their first preferred owner: part of the number, so named in the text
+    assert steps.estimate_text(est) == ("1 h 25 min (longest turn measured on this cluster 20 min + 5 min + roles to their first preferred "
+                                        "owner after the last node 1 h 0 min)")
+    both = asyncio.run(steps.turn_estimate(Conn(), "c1", {"scripts": {"pre": {"length": 3}}, "timeouts": {"pre_script": 10}}, True))
+    assert steps.estimate_text(both) == ("1 h 35 min (longest turn measured on this cluster 20 min + 5 min + pre/post scripts 10 min + roles to "
+                                         "their first preferred owner after the last node 1 h 0 min)")
 
 
 

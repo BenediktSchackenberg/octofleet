@@ -22,6 +22,7 @@ import cluster_run
 import cluster_run_auto
 import cluster_run_hold
 import cluster_run_logs
+import cluster_run_nodes
 import cluster_run_staged
 import cluster_run_steps
 import cluster_window
@@ -30,7 +31,7 @@ from auth import creator, require_user_permission
 from dependencies import get_db, not_found
 
 router = APIRouter(tags=["clusters"])
-_read = [Depends(require_user_permission("inventory:read"))]
+_read = [Depends(require_user_permission(cluster_run.READ_PERMISSION))]
 MAX_DIAGNOSTIC_EVENTS = 5000
 
 
@@ -71,6 +72,17 @@ async def list_runs(cluster_id: str, limit: int = Query(20, ge=1, le=200), offse
     return {"total": rows[0]["total"] if rows else 0, "limit": limit, "offset": offset,
             "runs": [{k: v for k, v in cluster_run.run_row(r).items() if k != "plan"} | {"nodes": len(cluster_run._json(r["plan"]) or [])}
                      for r in rows]}
+
+
+@router.get("/api/v1/clusters/{cluster_id}/run-nodes", dependencies=_read)
+async def get_run_nodes(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
+    """The status of every node in the cluster's active run, else in its newest one (never a pretend run): `run` (null:
+    there was none), `progress` and `nodes` with the same `status` as GET /cluster-runs/{id}. One query."""
+    key = _uuid(cluster_id, "Cluster")
+    row = await db.fetchrow(cluster_run_nodes.CLUSTER_SQL, key)
+    if row is None and not await db.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
+        raise not_found("Cluster", cluster_id)
+    return cluster_run_nodes.cluster_view(row)
 
 
 @router.post("/api/v1/clusters/{cluster_id}/runs")

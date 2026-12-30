@@ -382,16 +382,42 @@ async def store(conn, node_id: str, hostname: Optional[str], report) -> Optional
     return str(inventory["id"])
 
 
-# The list: one query per page; per part only its state and summary (not the items)
+# The list: one query per page; per part only its state and summary (not the items).
+# Each cluster comes with its run: the active one, else its newest real run (a pretend run changed nothing) - and whether
+# a kill switch is on. Clusters with an active run first, then by name.
 LIST_SQL = """
+WITH page AS (
+    SELECT c.id, r.id AS active_run, COUNT(*) OVER () AS total,
+           ROW_NUMBER() OVER (ORDER BY (r.id IS NULL), LOWER(COALESCE(c.name, '')), c.id) AS place
+      FROM failover_clusters c
+      LEFT JOIN cluster_runs r ON r.cluster_id = c.id AND r.state IN ('running', 'waiting', 'stopping')
+     WHERE ($3::text IS NULL OR c.name ILIKE '%' || $3 || '%' OR c.fqdn ILIKE '%' || $3 || '%')
+     ORDER BY place
+     LIMIT $1 OFFSET $2)
 SELECT c.id, c.name, c.fqdn, c.s2d, c.id_source, c.reported_at, c.first_seen,
        (SELECT COALESCE(jsonb_object_agg(p.key, p.value - 'items'), '{}'::jsonb) FROM jsonb_each(c.parts) p) AS parts,
        (SELECT COUNT(*) FROM failover_cluster_nodes m WHERE m.cluster_id = c.id) AS members,
-       COUNT(*) OVER () AS total
-  FROM failover_clusters c
- WHERE ($3::text IS NULL OR c.name ILIKE '%' || $3 || '%' OR c.fqdn ILIKE '%' || $3 || '%')
- ORDER BY LOWER(COALESCE(c.name, '')), c.id
- LIMIT $1 OFFSET $2
+       page.total,
+       run.id AS run_id, run.mode AS run_mode, run.state AS run_state, run.phase AS run_phase, run.current_step AS run_step,
+       run.position AS run_position, run.plan -> (run.position - 1) ->> 'name' AS run_node, jsonb_array_length(run.plan) AS run_nodes,
+       run.started_at AS run_started_at, run.finished_at AS run_finished_at,
+       run.settings ->> 'when' AS run_when, run.settings -> 'staged' = 'true'::jsonb AS run_staged,
+       -- since when it waits: for the OK to restart since the last installation, else since its last "waiting" entry
+       CASE WHEN run.phase = 'restart_ok' THEN run.settings #>> '{restartWait,since}'
+            WHEN run.phase = 'held' THEN to_jsonb(run.held_at) #>> '{}'
+            WHEN run.phase IN ('confirm', 'window') THEN (SELECT to_jsonb(e.at) #>> '{}' FROM cluster_run_events e
+                                                          WHERE e.run_id = run.id AND e.kind = 'waiting' ORDER BY e.id DESC LIMIT 1)
+        END AS run_since,
+       (SELECT value FROM system_settings WHERE key = 'cluster_runs_kill') AS global_kill,
+       (SELECT jsonb_build_object('on', s.kill, 'by', s.kill_by, 'at', s.kill_at) FROM cluster_run_settings s
+         WHERE s.cluster_id = c.id) AS cluster_kill
+  FROM page
+  JOIN failover_clusters c ON c.id = page.id
+  LEFT JOIN LATERAL (
+       SELECT r.* FROM cluster_runs r WHERE r.id = COALESCE(page.active_run, (
+              SELECT n.id FROM cluster_runs n WHERE n.cluster_id = c.id AND n.mode <> 'pretend'
+               ORDER BY n.started_at DESC LIMIT 1))) run ON TRUE
+ ORDER BY page.place
 """
 
 # The detail: the cluster with its members (Octofleet nodes) in one query
@@ -463,7 +489,44 @@ def list_row(row) -> dict:
     parts = _json(row["parts"]) or {}
     return {"id": str(row["id"]), "name": row["name"], "fqdn": row["fqdn"], "s2d": row["s2d"], "idSource": row["id_source"],
             "reportedAt": _when(row["reported_at"]), "firstSeen": _when(row["first_seen"]), "members": row["members"],
-            "parts": {name: part_view(name, parts.get(name), row["s2d"]) for name in PARTS}}
+            "parts": {name: part_view(name, parts.get(name), row["s2d"]) for name in PARTS}, **list_run(row)}
+
+
+# phases of a run in which nothing goes on until a person acts (docs/cluster-runs/how-it-works.md)
+WAITS_FOR_A_PERSON = ("confirm", "restart_ok", "held")
+
+
+def run_status(state: str, phase: Optional[str], kill: bool) -> Optional[str]:
+    """What the list says of a cluster's run; None: nothing to say (its newest real run ended well). A held run whose kill
+    switch is off again waits for the person who lets it go on."""
+    if state in ("failed", "stopped"):
+        return state
+    if state not in ("running", "waiting", "stopping"):
+        return None
+    if kill:
+        return "on_hold"
+    if state == "waiting" and phase in WAITS_FOR_A_PERSON:
+        return "waiting_for_you"
+    return "window" if state == "waiting" and phase == "window" else "running"
+
+
+def list_run(row) -> dict:
+    """The cluster's `run` (active, or the newest real one when it failed or was stopped; else None) and the `kill` switch
+    that is on (the global one first; else None)"""
+    kill = None
+    for scope in ("global", "cluster"):
+        found = _json(row[f"{scope}_kill"])
+        if kill is None and isinstance(found, dict) and found.get("on") is True:
+            kill = {"scope": scope, "by": found.get("by"), "at": found.get("at")}
+    # a kill switch does not hold a pretend run: it changes nothing
+    status = run_status(row["run_state"], row["run_phase"], kill is not None and row["run_mode"] != "pretend") if row["run_id"] else None
+    if status is None:
+        return {"run": None, "kill": kill}
+    return {"kill": kill, "run": {
+        "id": str(row["run_id"]), "status": status, "mode": row["run_mode"], "state": row["run_state"], "phase": row["run_phase"],
+        "step": row["run_step"], "node": row["run_node"], "position": row["run_position"], "nodes": row["run_nodes"],
+        "startedAt": _when(row["run_started_at"]), "finishedAt": _when(row["run_finished_at"]), "since": row["run_since"],
+        "settings": {"when": row["run_when"] or "window", "staged": bool(row["run_staged"])}}}
 
 
 def _short(name: Optional[str]) -> str:

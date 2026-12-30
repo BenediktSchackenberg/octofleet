@@ -311,6 +311,29 @@ async def alerts(conn) -> int:
     return sent
 
 
+# what the install step's own text says of it (the agent's code): its decision where a later step stops the run
+INSTALL_DECISIONS = {"install.line": "would_do", "install.none": "skip", "install.restart_only": "skip"}
+
+
+def staged_order(steps: list) -> list:
+    """A pretend run's steps of one node in the order a staged run takes them: the checks, the installation, then the rest.
+    The agent evaluates a node's whole turn in the usual order; its checks stay as they are. An installation "not reached"
+    only because a step stops that comes after it here gets the decision its own text says."""
+    install = next((s for s in steps if s.get("step") == "install"), None)
+    if install is None:
+        return steps
+    rest = [s for s in steps if s is not install]
+    install = {**install, "step": "stage_install"}
+    checks_stop = any(s.get("step") == "precheck" and s.get("decision") == "would_stop" for s in rest)
+    if install.get("decision") == "not_reached" and not checks_stop:
+        action = (install.get("t") or {}).get("action")
+        decision = INSTALL_DECISIONS.get(action.get("c")) if isinstance(action, dict) else None
+        if decision:
+            install.update(decision=decision, reason=None, t={k: v for k, v in install["t"].items() if k != "reason"})
+    first = next((i for i, s in enumerate(rest) if s.get("step") != "precheck"), len(rest))
+    return rest[:first] + [install] + rest[first:]
+
+
 def view(row) -> Optional[dict]:
     """The run page's `restartWait`: since when the installations are done, who gave the OK, what the last checks found, the
     node being checked, which nodes wait for their restart"""

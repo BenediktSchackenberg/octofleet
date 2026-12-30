@@ -19,8 +19,9 @@ import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSettings, type ClusterRunSummary, type GuestNodes, type KillAnswer, type KillState,
-  type NodeCapacity, type PlannedNode, type Refusal, type RelatedCluster, type RestartWait, type RunAccept, type RunHeld, type RunMode, type RunPlan } from "@/lib/cluster-runs";
+  type NodeCapacity, type PlannedNode, type PlannedTurn, type Refusal, type RelatedCluster, type RestartWait, type RunAccept, type RunHeld, type RunMode, type RunPlan } from "@/lib/cluster-runs";
 import * as Node from "@/lib/cim-codes/mscluster-node";
+import { minutesText } from "@/lib/run-node-status";
 import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
 import { ClusterAuOptions } from "@/components/au-options";
 import { RunModeFields, runModeSuffix, type RunModeChoice } from "@/components/cluster-run-mode";
@@ -40,6 +41,15 @@ export function runStateText(t: T, run: { mode: string; state: string; outcome: 
     : `clusterRuns.state.${run.state}`)];
   if (run.outcome && run.outcome !== run.state) parts.push(t(`clusterRuns.outcome.${run.outcome}`));
   return parts.join(" · ");
+}
+
+/** Where an active run is: "NODE2 (2 of 3): Drain runs." - on the run's page and in the cluster list */
+export function runPlaceText(t: T, run: { mode: string; phase: string | null; currentStep: string | null; node: string | null;
+  position: number | null; count: number }): string {
+  if (!run.node) return t("clusterRuns.state.running");
+  const place = { node: run.node, position: run.position ?? 0, count: run.count };
+  return run.mode === "pretend" || !run.currentStep ? t("clusterRuns.atNode", place)
+    : t(`clusterRuns.atStep.${run.phase ?? "execute"}`, { ...place, step: t(`clusterRuns.step.${run.currentStep}`) });
 }
 
 /** A refusal in the reader's language (the server's English message as its hover text); a value the server wrote
@@ -603,13 +613,13 @@ function AutoRunsBlock({ t, locale, clusterId, state, canRun, canScripts, onChan
 
 type RunOptions = RunModeChoice & { maxRetriesPerNode: number; maxFailedNodes: number; stagedOnFail: "stop" | "skip_node" };
 
-/** What a run does with a node: install N updates, restart only, not touched, or unknown */
-/** R3-4: a duration as "6 h 25 min" / "45 min" (the units are the same in en, de and es) */
-function minutesText(seconds: number): string {
-  const minutes = Math.round(seconds / 60);
-  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+/** What a measured turn's time adds to the longest turn and its margin: the scripts, and after the last node the rebalance */
+function turnAdds(t: T, turn: PlannedTurn): string {
+  return (turn.scripts ? t("clusterRuns.turnScripts", { duration: minutesText(turn.scripts) }) : "")
+    + (turn.rebalance ? t("clusterRuns.turnRebalance", { duration: minutesText(turn.rebalance) }) : "");
 }
 
+/** What a run does with a node: install N updates, restart only, not touched, or unknown */
 /** C8-10: what the run would install on the node and where it comes from (the same source as the install step):
  *  "Deployment <name>: KB1, KB2", "Job <name>: ..."; approved updates nothing waits for: "nothing waits - create a
  *  deployment first" */
@@ -741,7 +751,7 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
                         <span className="block" data-testid="cluster-run-turn">
                           <StateText tone={n.turn.fitsNow || options.when === "now" ? undefined : "warn"}>
                             {t(n.turn.source === "measured" ? "clusterRuns.turnMeasured" : "clusterRuns.turnLimits", {
-                              duration: minutesText(n.turn.seconds), measured: minutesText(n.turn.measured ?? 0), margin: minutesText(n.turn.margin) })}
+                              duration: minutesText(n.turn.seconds), measured: minutesText(n.turn.measured ?? 0), margin: minutesText(n.turn.margin), adds: turnAdds(t, n.turn) })}
                             {" "}{options.when === "now" ? "" : n.turn.windowLeft === null ? t("clusterRuns.windowNone") : t(n.turn.fitsNow ? "clusterRuns.windowFits" : "clusterRuns.windowShort", { left: minutesText(n.turn.windowLeft) })}
                           </StateText>
                         </span>

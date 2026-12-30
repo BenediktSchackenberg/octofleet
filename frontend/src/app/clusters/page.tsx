@@ -14,12 +14,13 @@ import { SearchInput } from "@/components/ui/search-input";
 import { StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ListPager } from "@/components/list-pager";
+import { ClusterRunCell } from "@/components/cluster-run-cell";
 import { ReadOnlyLine } from "@/components/cluster-parts";
 import { healthTone, type ClusterPart, type ClusterSummary } from "@/lib/clusters";
 
 const PAGE = 50;
 
-/** Fleet -> Clusters: the failover clusters the nodes report, one row each (read-only) */
+/** Fleet -> Clusters: the failover clusters the nodes report, one row each, with its cluster run: the active ones on top (the server's order) */
 export default function ClustersPage() {
   return <Suspense fallback={null}><ClustersList /></Suspense>;
 }
@@ -65,7 +66,7 @@ function ClustersList() {
   return (
     <div className="space-y-4 p-6">
       <PageHeader title={t("clusters.title")} description={t("clusters.description")} icon={Network} />
-      <ReadOnlyLine />
+      <ReadOnlyLine list />
       <SearchInput {...query.field} label={t("clusters.search")} className="max-w-sm" testId="clusters-search" />
       {loading ? (
         <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
@@ -79,6 +80,7 @@ function ClustersList() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("clusters.cluster")}</TableHead>
+                <TableHead>{t("clusterRuns.list.column")}</TableHead>
                 <TableHead>{t("clusters.nodes")}</TableHead>
                 <TableHead>{t("clusters.roles")}</TableHead>
                 <TableHead>{t("clusters.storage")}</TableHead>
@@ -93,6 +95,7 @@ function ClustersList() {
                     <Link href={`/clusters/${c.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{c.name ?? c.id}</Link>
                     {c.s2d && <span className="ml-2 text-xs text-muted-foreground">S2D</span>}
                   </TableCell>
+                  <TableCell className="min-w-48 max-w-xs whitespace-normal wrap-anywhere"><ClusterRunCell t={t} cluster={c} /></TableCell>
                   <TableCell><NodesCell part={c.parts.nodes} /></TableCell>
                   <TableCell><RolesCell part={c.parts.roles} /></TableCell>
                   <TableCell><StorageCell cluster={c} /></TableCell>
