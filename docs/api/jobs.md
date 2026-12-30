@@ -116,7 +116,7 @@ An installation on a failover cluster node waits for a maintenance window. It th
 
 | Field | Meaning |
 |---|---|
-| `wait` | `no_window`, `window_closed`, `cluster_busy`, `cluster_run`, `cluster_run_node`, `cluster_not_healthy`, `cluster_runs_only` |
+| `wait` | `no_window`, `window_closed`, `cluster_busy`, `cluster_run`, `cluster_run_node`, `cluster_not_healthy`, `cluster_runs_only`, `restart_pending`, `install_running` |
 | `cluster`, `cluster_state`, `windows`, `busy_node`, `reason` | Details |
 | `problems` | With `cluster_not_healthy`: `unknown`, `s2d_unknown`, `node`, `draining`, `maintenance`, `jobs`, `virtual_disks`, `run_left` |
 | `as_of` | Time of the cluster data |

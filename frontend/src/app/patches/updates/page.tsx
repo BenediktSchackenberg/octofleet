@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { RebootChoice, useRebootChoice } from "@/components/reboot-choice";
 import {
-  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, type ClusterInstallWait,
+  CLUSTER_WAIT_REASON, canInstallNow, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, type ClusterInstallWait,
   type InstallForced,
 } from "@/components/cluster-install-wait";
 import { CancelRebootButton, RebootDialog, type ClusterNode, type RebootJobState } from "@/components/reboot-dialog";
@@ -568,7 +568,7 @@ export default function FleetUpdatesPage() {
                         {node.installation?.waiting_reason === CLUSTER_WAIT_REASON && node.installation.waiting_detail && (
                           <>
                             <ClusterInstallWaitLine detail={node.installation.waiting_detail} />
-                            {!node.installation.forced && (
+                            {!node.installation.forced && canInstallNow(node.installation.waiting_detail) && (
                               <InstallNowButton nodeId={node.id} hostname={node.hostname} kind="job_instance"
                                 id={node.installation.job_id} onDone={load} compact />
                             )}

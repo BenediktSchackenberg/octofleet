@@ -58,6 +58,7 @@ from typing import Optional
 import agent_wait
 import cluster_run as cr
 import cluster_window
+import pending_restart
 import run_text
 import update_settings
 from run_text import Tx, join, stored, tx
@@ -148,6 +149,11 @@ TEXTS = run_text.register({
     "steps.nothing_done": "no node had anything to install or a restart pending: nothing was done",
     "steps.driver_not_ok": "{node}: {updates} - a driver, firmware or unknown-kind update without the OK given at the start; nothing was installed",
     "steps.no_install": "no installation waits for this node",
+    "steps.restart_first": "{node} already waits for a restart: {kbs} not installed now - no cumulative update goes in before that "
+                           "restart. This run restarts the node; the installation goes with the next run",
+    "steps.restart_unknown_install": "install of {node} not started: it is not known whether Windows waits for a restart, and no "
+                                     "cumulative update ({kbs}) is installed then",
+    "steps.restart_first_stop": "install of {node} stopped: Windows waits for a restart, and no cumulative update is installed before it",
     "steps.event.released": ("{count} installation of {node} let through the maintenance-window gate (at most {minutes} min): {updates}",
                              "{count} installations of {node} let through the maintenance-window gate (at most {minutes} min): {updates}"),
     "steps.install.done": ("{count} installation finished, every update confirmed by Windows Update: {updates}",
@@ -1401,7 +1407,27 @@ async def start_install(conn, run) -> None:
         await stop(conn, run, tx("steps.stop.window_closed", node=node["name"]), outcome="stopped",
                    detail=await last_manual(conn, run))
         return
-    ids = [r["id"] for r in await node_installs(conn, node["nodeId"])]
+    rows = await node_installs(conn, node["nodeId"])
+    ids = [r["id"] for r in rows]
+    if run["current_step"] == "install" and rows:
+        # no cumulative update on top of a pending one: the check before the drain read the node's restart. Pending - such
+        # an installation stays waiting, the run restarts the node; not known - nothing is installed
+        held = {r["id"]: kbs for r in rows if (kbs := await pending_restart.cumulative_among(conn, node["nodeId"], row_kbs(r))) or not row_kbs(r)}
+        restart = ((cr._json(run["settings"]) or {}).get("restartPending") or {}).get(node["name"])
+        names = ", ".join(dict.fromkeys(k for kbs in held.values() for k in kbs)) or "-"
+        if held and restart is None:
+            await stop(conn, run, tx("steps.restart_unknown_install", node=node["name"], kbs=names), detail=await last_manual(conn, run))
+            return
+        if held and restart is True:
+            await cr.event(conn, run["id"], "install", node_id=node["nodeId"], node=node["name"], position=run["position"], step="install",
+                           result="held", message=tx("steps.restart_first", node=node["name"], kbs=names),
+                           detail={"instances": [str(i) for i in held]})
+            ids = [i for i in ids if i not in held]
+            if not ids:
+                await _nothing_installed(conn, run, node)
+                await record_skip(conn, run, node, tx("steps.restart_first", node=node["name"], kbs=names))
+                await go_next(conn, await _reload(conn, run["id"]))
+                return
     # R3-3: a driver, firmware or unknown-kind update the admin did not OK for this node at the start (added since):
     # nothing is let through, the run stops (the node is drained: the manual commands say how to go on)
     oked = {k.upper() for k in ((cr._json(run["settings"]) or {}).get("driverOks") or {}).get(node["name"]) or []}
@@ -1435,7 +1461,7 @@ KB_CONFIRMED = ("installed", "already_installed")
 OUTCOME_GRACE_SECONDS = 60
 _KB_ANY = re.compile(r"^\s*(?:KB)?(\d{4,10})\s*$", re.IGNORECASE)
 INSTALL_ROWS_SQL = """
-SELECT ji.id, ji.status, ji.error_message, ji.completed_at, ji.cancel_requested_at, ji.cancel_requested_by, ji.cancel_reason,
+SELECT ji.id, ji.status, ji.error_message, ji.completed_at, ji.waiting_detail, ji.waiting_checked_at, ji.cancel_requested_at, ji.cancel_requested_by, ji.cancel_reason,
        j.command_type, j.command_data,
        CASE WHEN j.command_type = 'patch_install' AND jsonb_typeof(j.command_data->'patches') = 'array' THEN
            (SELECT COALESCE(array_agg(pc.kb_id ORDER BY pc.kb_id) FILTER (WHERE pc.kb_id IS NOT NULL), '{}'::text[])
@@ -1516,6 +1542,24 @@ async def check_install(conn, run) -> bool:
     its updates (R3-1). True when the run moved on."""
     ids = list(run["install_instances"] or [])
     rows = await conn.fetch(INSTALL_ROWS_SQL, ids)
+    # the hand-out holds a cumulative update: Windows waits for a restart by now (pending_restart). Another installation of
+    # this step ended well before it: this one stays waiting for the next run. Else (nothing went in, or a retry): stop.
+    # The release empties waiting_checked_at: a note without it is from before the release and says nothing about now
+    held = [r["id"] for r in rows if r["status"] == "pending" and r["waiting_checked_at"] is not None
+            and (cluster_window.detail_of(r["waiting_detail"]) or {}).get("wait") == pending_restart.WAIT]
+    if held and not any(r["status"] in ("queued", "running") for r in rows):
+        node = await _node(run)
+        if len(held) == len(rows) or run["node_retries"]:
+            await stop(conn, run, tx("steps.restart_first_stop", node=node["name"]), detail=await last_manual(conn, run))
+            return True
+        ids = [i for i in ids if i not in held]
+        await _set(conn, run["id"], install_instances=ids)
+        run = await _reload(conn, run["id"])
+        kbs = ", ".join(_updates(await with_left_out(conn, node["nodeId"], await conn.fetch(RELEASED_UPDATES_SQL, held)))) or "-"
+        await cr.event(conn, run["id"], "install", node_id=node["nodeId"], node=node["name"], position=run["position"],
+                       step=run["current_step"], result="held", message=tx("steps.restart_first", node=node["name"], kbs=kbs),
+                       detail={"instances": [str(i) for i in held]})
+        rows = [r for r in rows if r["id"] not in held]
     if any(r["status"] in ("pending", "queued", "running") for r in rows):
         # the next released installation of the node is due at its next poll (not only at the gate's next recheck)
         pending = [r["id"] for r in rows if r["status"] == "pending"]
@@ -1729,6 +1773,11 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
                             "message": f"{node['name']}: {row['name'] or row['command_type']} is no Windows update - staged runs install updates only"})
                 continue
             kbs += row_kbs(row)
+        if waits and (pending := (await pending_restart.state(conn, node["nodeId"]))["pending"]) is not False:
+            # the updates go in before any restart: never on top of a cumulative update that still waits for its own
+            out.append({"code": "staged_restart_pending", "node": node["name"],
+                        "message": f"{node['name']}: " + ("Windows already waits for a restart - no cumulative update goes in before it"
+                                   if pending else "not known whether Windows waits for a restart - no cumulative update is installed then")})
         # R3-3: a driver, firmware or servicing stack update - or one whose kind is not known - only on a drained node
         for u in await update_kinds(conn, node["nodeId"], kbs):
             what = ("an update whose kind is not known (not on the node's update list) - it may be a driver or firmware"

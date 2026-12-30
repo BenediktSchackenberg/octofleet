@@ -3667,7 +3667,9 @@
       "run": "Waiting: a cluster run of {cluster} is active - only the node at its install step installs",
       "runNode": "Waiting: a cluster run of {cluster} is active - this job changes the node and runs after the run ended (the whole cluster is held)",
       "notHealthy": "Waiting: cluster {cluster} is not healthy - no node installs until it is: {problems}",
-      "runsOnly": "Waiting: Windows updates on cluster {cluster} go only through a cluster run - they install with the run's install step on this node (start a run on the cluster's page)"
+      "runsOnly": "Waiting: Windows updates on cluster {cluster} go only through a cluster run - they install with the run's install step on this node (start a run on the cluster's page)",
+      "restartPending": "Waiting: Windows needs a restart first. No cumulative update is installed on top of one that still waits for its restart. Restart the node - the installation then goes by itself",
+      "installRunning": "Waiting: another Windows Update installation runs on this node - one at a time"
     },
     "node": {
       "none": "Cluster node - installs only in a maintenance window, none applies to this node",
@@ -9293,7 +9295,8 @@
       "driver_in_auto": "{node}: drivers, firmware and unknown-kind updates install only in a confirmed run, with your OK for the node - never in an automatic run",
       "auto_not_enabled": "Automatic runs are not switched on for this cluster ({count} of {required} successful confirmed runs).",
       "auto_needs_confirmed_runs": "Automatic runs need {required} successful confirmed runs of this cluster; it has {count}.",
-      "staged_auto": "Staged (install first, then the rolling restarts) is for confirmed runs only"
+      "staged_auto": "Staged (install first, then the rolling restarts) is for confirmed runs only",
+      "staged_restart_pending": "{node}: Windows already waits for a restart, or that is not known. No cumulative update goes in before that restart - restart the node first"
     },
     "copyText": "Copy as text",
     "copied": "The run is in the clipboard as text",
@@ -9453,7 +9456,8 @@
       "confirmed": "confirmed",
       "released": "released",
       "deadline_moved": "deadline moved",
-      "cancelled": "cancelled"
+      "cancelled": "cancelled",
+      "held": "held"
     },
     "waitingTitle": "Waiting for you: {step} on {node}",
     "waitingText": "The agent checked again at {time}: this is what it found and what it would run. Nothing happens until you confirm.",
@@ -9563,7 +9567,8 @@
       "waiting": "waiting",
       "waiting_for_confirmation": "waiting for confirmation",
       "window": "waiting for a window",
-      "window_open": "window open"
+      "window_open": "window open",
+      "held": "held"
     },
     "copy": {
       "head": "Octofleet cluster run {id} - {mode}",
@@ -10489,7 +10494,10 @@
     "steps.script.stop_post": "the post script failed on {node} ({why}); the node is back in the cluster; the run stops here",
     "steps.script.stop_pre": "the pre script failed on {node} ({why}); nothing on the node was changed",
     "steps.stop.window_closed": "no maintenance window of {node} is open any more: nothing is installed; the node is left as it is",
-    "steps.untouched_auto": "nothing to install and no restart pending: the node is not touched"
+    "steps.untouched_auto": "nothing to install and no restart pending: the node is not touched",
+    "steps.restart_first": "{node} already waits for a restart: {kbs} not installed now - no cumulative update goes in before that restart. This run restarts the node; the installation goes with the next run",
+    "steps.restart_unknown_install": "install of {node} not started: it is not known whether Windows waits for a restart, and no cumulative update ({kbs}) is installed then",
+    "steps.restart_first_stop": "install of {node} stopped: Windows waits for a restart, and no cumulative update is installed before it"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",

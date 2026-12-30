@@ -2071,10 +2071,10 @@ async def upkeep_once(pool) -> int:
             log.exception("Cluster logs upkeep failed")
         # installs of a confirmed run: moved on as soon as they ended (also when routers/jobs missed it)
         for row in await conn.fetch("""
-            SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND current_step = 'install' AND phase = 'execute'
+            SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND current_step IN ('install', 'stage_install') AND phase = 'execute'
         """):
             async with conn.transaction():
-                run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 AND phase = 'execute' AND current_step = 'install' "
+                run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 AND phase = 'execute' AND current_step IN ('install', 'stage_install') "
                                           "AND state IN ('running', 'stopping') FOR UPDATE SKIP LOCKED", row["id"])
                 if run is not None:
                     import cluster_run_steps

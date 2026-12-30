@@ -266,8 +266,11 @@ public static class PatchInstaller
 
                 // --- Install --- SQL Server updates first and alone (InstallOrder): their setup refuses to run while
                 // a restart is pending, and Windows then cancels everything after them in the same installation;
-                // while Windows already waits for a restart they are postponed
-                var order = InstallOrder.Plan(installKeys.Select(k => (string?)matched[k]).ToList(), PatchScanner.RebootPending() == true);
+                // while Windows already waits for a restart they are postponed. A cumulative update never goes in while a
+                // restart is pending or not known (PendingRestart): read here, and again right before each installer call
+                var restartBefore = PendingRestartReader.Read(logger);
+                logger.LogInformation("PatchInstaller: restart pending before the installation: {State}", restartBefore);
+                var order = InstallOrder.Plan(installKeys.Select(k => (string?)matched[k]).ToList(), restartBefore.Pending != false);
                 foreach (int i in order.Postponed)
                 {
                     string kb = installKeys[i];
@@ -281,8 +284,19 @@ public static class PatchInstaller
                 // one installation call per batch; before each the job's cancel is asked - a call that started always
                 // finishes (Windows Update is never interrupted), the batches after a cancel do not start
                 var batches = new[] { order.First, order.Others }.Where(b => b.Count > 0).Select(b => (IReadOnlyList<int>)b).ToList();
-                var notRun = cancel.RunBatches(batches, batch =>
+                var notRun = cancel.RunBatches(batches, planned =>
                 {
+                    var hold = PendingRestart.Hold(restartBefore, PendingRestartReader.Read(logger));
+                    var (batch, held) = InstallOrder.Split(planned,
+                        i => PendingRestart.MayBeCumulative(installKeys[i], matched[installKeys[i]], WindowsUpdateItems.CategoryIds((object)toInstall.Item(i))), hold);
+                    foreach (int i in held)
+                    {
+                        string kb = installKeys[i];
+                        result.Outcomes[kb] = new PatchOutcome(CombinedPatchInstall.PostponedOutcome);
+                        result.Reasons[kb] = hold!;
+                        logger.LogWarning("PatchInstaller: {KB} postponed - {Reason}", kb, hold);
+                    }
+                    if (batch.Count == 0) return;
                     dynamic part = Activator.CreateInstance(updateCollType!)!;
                     foreach (int i in batch) part.Add(toInstall.Item(i));
                     logger.LogInformation("PatchInstaller: Installing {Count} updates ({KBs})...", batch.Count,
@@ -320,6 +334,8 @@ public static class PatchInstaller
                     foreach (var kb in notStarted) result.Reasons[kb] = PatchInstallCheck.NotStartedReason(stoppedAt);
                 }, batch => $"installing {string.Join(", ", batch.Select(i => installKeys[i]))}");
                 InstallCancel.MarkCancelled(result, notRun.Select(i => installKeys[i]));
+                // the job's error says why updates were left (each also has its reason in the outcomes)
+                result.ErrorMessage = InstallOrder.PostponedMessage(result, result.ErrorMessage);
                 result.RebootRequired = PatchInstallCheck.RebootNeeded(installationSays, installedSay,
                     result.InstalledKBs.Count > 0, result.InstalledKBs.Count > 0 && PatchScanner.RebootPending() == true);
 

@@ -22,6 +22,7 @@ class CancelReleasedInstall(states.ConfirmedRunStates):
     async def released(self, settings=None):
         """A confirmed run at node 1's install step with one installation let through"""
         self.skipped.pop("install", None)
+        self.restart_pending = False
         run_id, plan = await self.confirmed_run(2, settings=settings)
         install = await self.install_job(plan[0]["nodeId"])
         await self.at(run_id, plan, "confirm", "install")

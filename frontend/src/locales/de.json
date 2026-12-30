@@ -3667,7 +3667,9 @@
       "run": "Wartet: ein Clusterlauf von {cluster} ist aktiv - nur der Knoten in seinem Installationsschritt installiert",
       "runNode": "Wartet: ein Clusterlauf von {cluster} ist aktiv - dieser Auftrag ändert den Knoten und läuft nach dem Ende des Laufs (der ganze Cluster wird gehalten)",
       "notHealthy": "Wartet: Cluster {cluster} ist nicht fehlerfrei - kein Knoten installiert, bis er es ist: {problems}",
-      "runsOnly": "Wartet: Windows-Updates auf Cluster {cluster} laufen nur über einen Clusterlauf - sie installieren mit dem Installationsschritt des Laufs auf diesem Knoten (Lauf auf der Seite des Clusters starten)"
+      "runsOnly": "Wartet: Windows-Updates auf Cluster {cluster} laufen nur über einen Clusterlauf - sie installieren mit dem Installationsschritt des Laufs auf diesem Knoten (Lauf auf der Seite des Clusters starten)",
+      "restartPending": "Wartet: Windows braucht zuerst einen Neustart. Kein kumulatives Update wird über einem installiert, das noch auf seinen Neustart wartet. Starten Sie den Knoten neu - danach läuft die Installation von selbst",
+      "installRunning": "Wartet: Auf diesem Knoten läuft eine andere Windows-Update-Installation - immer nur eine zur Zeit"
     },
     "node": {
       "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
@@ -9293,7 +9295,8 @@
       "driver_in_auto": "{node}: Treiber, Firmware und Updates unbekannter Art werden nur in einem bestätigten Lauf mit Ihrem OK für den Knoten installiert - nie in einem automatischen Lauf",
       "auto_not_enabled": "Automatische Läufe sind für diesen Cluster nicht eingeschaltet ({count} von {required} erfolgreichen bestätigten Läufen).",
       "auto_needs_confirmed_runs": "Automatische Läufe brauchen {required} erfolgreiche bestätigte Läufe dieses Clusters; er hat {count}.",
-      "staged_auto": "Gestaffelt (zuerst installieren, dann die rollierenden Neustarts) gibt es nur für bestätigte Läufe"
+      "staged_auto": "Gestaffelt (zuerst installieren, dann die rollierenden Neustarts) gibt es nur für bestätigte Läufe",
+      "staged_restart_pending": "{node}: Windows wartet schon auf einen Neustart, oder das ist nicht bekannt. Vor diesem Neustart wird kein kumulatives Update installiert - starten Sie den Knoten zuerst neu"
     },
     "copyText": "Als Text kopieren",
     "copied": "Der Lauf ist als Text in der Zwischenablage",
@@ -9453,7 +9456,8 @@
       "confirmed": "bestätigt",
       "released": "freigegeben",
       "deadline_moved": "Frist verschoben",
-      "cancelled": "abgebrochen"
+      "cancelled": "abgebrochen",
+      "held": "zurückgehalten"
     },
     "waitingTitle": "Wartet auf Sie: {step} auf {node}",
     "waitingText": "Der Agent hat um {time} noch einmal geprüft: das hat er vorgefunden und das würde er ausführen. Nichts passiert, bevor Sie bestätigen.",
@@ -9563,7 +9567,8 @@
       "waiting": "wartet",
       "waiting_for_confirmation": "wartet auf Bestätigung",
       "window": "wartet auf ein Fenster",
-      "window_open": "Fenster offen"
+      "window_open": "Fenster offen",
+      "held": "zurückgehalten"
     },
     "copy": {
       "head": "Octofleet-Clusterlauf {id} - {mode}",
@@ -10489,7 +10494,10 @@
     "steps.script.stop_post": "das Nachher-Skript ist auf {node} fehlgeschlagen ({why}); der Knoten ist zurück im Cluster; der Lauf hält hier an",
     "steps.script.stop_pre": "das Vorher-Skript ist auf {node} fehlgeschlagen ({why}); am Knoten wurde nichts geändert",
     "steps.stop.window_closed": "kein Wartungsfenster von {node} ist mehr offen: nichts wird installiert; der Knoten bleibt, wie er ist",
-    "steps.untouched_auto": "nichts zu installieren und kein Neustart ausstehend: der Knoten wird nicht angefasst"
+    "steps.untouched_auto": "nichts zu installieren und kein Neustart ausstehend: der Knoten wird nicht angefasst",
+    "steps.restart_first": "{node} wartet schon auf einen Neustart: {kbs} jetzt nicht installiert - vor diesem Neustart wird kein kumulatives Update installiert. Dieser Lauf startet den Knoten neu; die Installation läuft mit dem nächsten Lauf",
+    "steps.restart_unknown_install": "Installation von {node} nicht gestartet: Es ist nicht bekannt, ob Windows auf einen Neustart wartet, und dann wird kein kumulatives Update ({kbs}) installiert",
+    "steps.restart_first_stop": "Installation von {node} angehalten: Windows wartet auf einen Neustart, und vorher wird kein kumulatives Update installiert"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",

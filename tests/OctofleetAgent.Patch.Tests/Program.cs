@@ -561,6 +561,62 @@ Assert(waiting.First.Count == 0 && waiting.Others.SequenceEqual(new[] { 0, 2, 3 
 var none = InstallOrder.Plan(new string?[] { titles[0] }, restartPending: true);
 Assert(none.First.Count == 0 && none.Others.SequenceEqual(new[] { 0 }) && none.Postponed.Count == 0, "without SQL Server nothing changes");
 
+// --- No cumulative update while Windows waits for a restart (PendingRestart), whatever the node's language ---
+var clean = new PendingRestartRead(false, false, false, Array.Empty<string>());
+var rollup = new[] { "Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.34034.1.5" };
+Assert(clean.Pending == false && PendingRestart.Hold(clean, clean) == null, "nothing pending: a cumulative update may go in");
+foreach (var (what, state) in new (string, PendingRestartRead)[] {
+    ("the Windows Update Agent", clean with { UpdateAgent = true }), ("the RebootRequired key", clean with { UpdateKey = true }),
+    ("the servicing key", clean with { ServicingKey = true }), ("a pending RollupFix package", clean with { PendingPackages = rollup }) })
+{
+    Assert(state.Pending == true && PendingRestart.Hold(state, state) == PendingRestart.Postponed, $"pending by {what}: held");
+}
+foreach (var (what, state) in new (string, PendingRestartRead)[] {
+    ("the Windows Update Agent", clean with { UpdateAgent = null }), ("the RebootRequired key", clean with { UpdateKey = null }),
+    ("the servicing key", clean with { ServicingKey = null }), ("the packages", clean with { PendingPackages = null }) })
+    Assert(state.Pending == null && PendingRestart.Hold(state, state) == PendingRestart.PostponedUnknown, $"{what} not readable: held, never taken for \"no\"");
+Assert((clean with { UpdateAgent = null, ServicingKey = true }).Pending == true, "one part says pending: pending, though another was not read");
+// the same job installed SQL Server first: Windows Update's flag is its own - servicing decides
+Assert(PendingRestart.Hold(clean, clean with { UpdateAgent = true, UpdateKey = true }) == null, "a flag this job's SQL Server update set does not hold the cumulative update");
+Assert(PendingRestart.Hold(clean, clean with { ServicingKey = true }) == PendingRestart.Postponed, "servicing pending since the job began: held");
+Assert(PendingRestart.Hold(clean, clean with { PendingPackages = rollup }) == PendingRestart.Postponed, "a cumulative update that went in since the job began: held");
+Assert(PendingRestart.Hold(clean, clean with { PendingPackages = null }) == PendingRestart.PostponedUnknown, "not readable right before the call: held");
+Assert(PendingRestart.Hold(clean with { UpdateAgent = true }, clean) == PendingRestart.Postponed, "pending when the job began: held");
+
+Assert(PendingRestart.PendingRollups(new (string, int?)[] {
+    ("Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.1.1.1", 0x60), ("Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.2.1.1", 0x70),
+    ("Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.3.1.1", 0x05), ("Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.4.1.1", 0x50),
+    ("Package_for_KB5054156~31bf3856ad364e35~amd64~~26100.5.1.1", 0x60), ("Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.6.1.1", null) })
+    .Select(n => n.Split("26100.")[1][0]).SequenceEqual("13"), "install pending and uninstall pending cumulative packages wait; installed, superseded and others do not");
+
+string[] security = { "0fa1201d-4330-4fa8-8ae9-b877473b6441" }, definition = { "{E0789628-CE08-4437-BE74-2495B842F43B}" }, driverIds = { "ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0" };
+foreach (var t in new[] { "2026-12 Cumulative Update for Microsoft server operating system version 24H2 (KB5143580)",
+    "2026-12 Kumulatives Update für Microsoft Server-Betriebssystem, Version 24H2 (KB5143580)",
+    "Actualización acumulativa 2026-12 (KB5143580)", "2026-12 累積更新プログラム (KB5143580)", null })
+    Assert(PendingRestart.MayBeCumulative("KB5143580", t, security), $"held in every language: {t ?? "no title"}");
+Assert(PendingRestart.MayBeCumulative("KB5143580", "x", null), "categories not readable: held");
+Assert(!PendingRestart.MayBeCumulative("KB2267602", "Security Intelligence-Update für Microsoft Defender Antivirus", definition), "a definition update is none (its classification ID)");
+Assert(!PendingRestart.MayBeCumulative("UPDATE-12345678", "Intel - net - 1.2", driverIds), "a driver is none");
+Assert(!PendingRestart.MayBeCumulative("KB890830", "Windows-Tool zum Entfernen bösartiger Software", security), "the removal tool is none");
+Assert(!PendingRestart.MayBeCumulative("KB5137383", "2026-12 Kumulatives Update für .NET Framework 3.5 und 4.8.1", security), ".NET is none (the product name is not translated)");
+Assert(PendingRestart.MayBeCumulative("KB1", "Contoso.NETwork 2026-12", security), "a word that only contains .net is not .NET");
+
+var (goes, held) = InstallOrder.Split(new[] { 0, 2, 3 }, i => PendingRestart.MayBeCumulative($"KB{i}", titles[i], security), PendingRestart.Postponed);
+Assert(goes.SequenceEqual(new[] { 2 }) && held.SequenceEqual(new[] { 0, 3 }), "a restart pending: only the .NET update goes, the cumulative one and the unknown one are held");
+var (all, noneHeld) = InstallOrder.Split(new[] { 0, 2, 3 }, _ => true, null);
+Assert(all.Count == 3 && noneHeld.Count == 0, "nothing pending: all go in one call, as before");
+var heldResult = new PatchInstallResult();
+heldResult.Outcomes["KB5143580"] = new PatchOutcome(CombinedPatchInstall.PostponedOutcome);
+heldResult.Reasons["KB5143580"] = PendingRestart.Postponed;
+heldResult.ErrorMessage = InstallOrder.PostponedMessage(heldResult, null);
+PatchInstallCheck.FillOutcomes(heldResult);
+Assert(!heldResult.Success && heldResult.FailedKBs.Count == 0 && heldResult.ErrorMessage == "KB5143580: " + PendingRestart.Postponed, "the job says which update waits and why");
+Assert(InstallOrder.PostponedMessage(new PatchInstallResult(), null) == null && InstallOrder.PostponedMessage(new PatchInstallResult(), "x") == "x", "none postponed: the error stays as it was");
+
+// the category IDs are read one by one: an entry that throws costs that entry only
+Assert(WindowsUpdateItems.CategoryIds(new { Categories = new object[] { new { CategoryID = driverIds[0] }, new { Other = 1 } } }).SequenceEqual(new string?[] { driverIds[0], null }), "category IDs, unreadable ones null");
+Assert(WindowsUpdateItems.CategoryIds(new { Title = "x" }).Count == 0, "no categories: none, no exception");
+
 // Not started: the installer's result code 0 after an earlier update failed - its own outcome with the reason
 var cancelled = new PatchInstallResult();
 cancelled.InstalledKBs.Add("KB5143580"); cancelled.Details["KB5143580"] = new PatchDetail(2, 0, "installer");

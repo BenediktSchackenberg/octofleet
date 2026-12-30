@@ -20,7 +20,7 @@ import { formatDateTime } from "@/lib/format";
 import { JsonDetails, parseJsonValue } from "@/components/JsonDetails";
 import { DecodedPowerShell } from "@/components/decoded-powershell";
 import {
-  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
+  CLUSTER_WAIT_REASON, canInstallNow, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
   type InstallForced,
 } from "@/components/cluster-install-wait";
 import { JobStateText, JobTarget, formatDuration, useJobTypeLabel } from "@/components/job-ui";
@@ -511,7 +511,7 @@ export default function JobDetailPage() {
                               {run.waiting && (
                                 <div className="mt-0.5 flex flex-wrap items-center gap-2 pl-5" onClick={(e) => e.stopPropagation()}>
                                   <ClusterInstallWaitLine detail={run.waiting} />
-                                  {!run.forced && (
+                                  {!run.forced && canInstallNow(run.waiting) && (
                                     <InstallNowButton nodeId={run.nodeUuid ?? run.nodeId} hostname={run.hostname}
                                       kind="job_instance" id={run.id} onDone={fetchJob} compact />
                                   )}

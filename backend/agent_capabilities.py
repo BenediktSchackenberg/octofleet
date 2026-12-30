@@ -20,6 +20,8 @@ Names the server gates on:
   Update step and is reported cancelled; older agents finish the installation.
 - `install_ignore_policy`: a manual installation (patch_install) honors `ignore_access_policy` too; older agents
   honored it only for Microsoft Update installations, and a plain installation stayed blocked.
+- `pending_restart_check`: patch_install checks right before each installer call whether Windows waits for a restart, and
+  installs no cumulative update then; for older agents the server's hold (pending_restart) is the only one.
 """
 import re
 
