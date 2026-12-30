@@ -76,6 +76,28 @@ Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Up
 | A node is *Up* before the resume step | Someone resumed it by hand. Check who works on the cluster. |
 | The Health Service reports a fault | See [Health Service](checks.md#health-service). |
 
+## Events of the nodes
+
+During a run, every node reads a few Windows events of its own. This is read-only and takes a second or two.
+
+Before each step that changes something on a node, the run asks for these events in the System log:
+
+| Event | What the run does | Reason |
+|---|---|---|
+| 1177, FailoverClustering | Stops before the next step | The node lost the quorum. |
+| 7031 for the cluster service | Stops before the next step | The cluster service ended unexpectedly. |
+| 1135, FailoverClustering | Shows a warning and goes on | A node was removed from the cluster. The next checks need every node *Up*. |
+
+Events of a node that the run restarts do not count. The run waits at most 45 seconds for the answers. A node that does not answer is named, and the run goes on.
+
+If the clock of a node differs from the server by more than 30 seconds, Octofleet takes the difference into account when it judges its events. The page shows the times as the node wrote them.
+
+**When a role did not move**, every node sends its Hyper-V errors and warnings since the step began. The run page shows them with time, node, event ID and text. Some have a hint with the probable cause, based on [Troubleshoot live migration issues](https://learn.microsoft.com/en-us/troubleshoot/windows-server/virtualization/troubleshoot-live-migration-issues) (Microsoft, CC BY 4.0).
+
+**While a drain runs**, the page shows the roles and resources that Windows still waits for.
+
+With an older agent the page says *Cluster events not read on* and names the nodes. Update their agents.
+
 ## Installations wait after a failed run
 
 A run that changed a node and then failed or was stopped may leave the node drained. Therefore no node of the cluster installs anything, not even with **Install now**.
@@ -100,13 +122,17 @@ When a confirmed or automatic run fails or stops, Octofleet collects the Windows
 
 | File | Content |
 |---|---|
-| `<node>_cluster.log` | Cluster log of the affected node and of the core group's owner, since the step began |
+| `<node>_cluster.log` | Cluster log of the node, since the step began |
 | `events_FailoverClustering_<node>.json`, `events_Health_<node>.json`, `events_StorageSpaces-Driver_<node>.json` | Windows events since the start of the run |
+| `events_Hyper-V-VMMS-Admin_<node>.json`, `events_Hyper-V-High-Availability-Admin_<node>.json`, `events_Hyper-V-Worker-Admin_<node>.json` | Hyper-V events since the start of the run |
+| `events_System_<node>.json` | Events of failover clustering in the System log, for example a lost quorum |
 | `storage_jobs.json`, `virtual_disks.json`, `physical_disks.json`, `storage_scale_units.json` | State of the storage |
 | `cluster_state.json` | Nodes, roles and resources |
 | `manifest.json` | The commands, their results, and what was shortened or left out |
 
-The file is at most 20 MB. If it would be larger, the oldest lines are removed.
+Every node collects only its own logs, because Windows does not let an agent read the cluster log of another node. Up to three more nodes send their own ZIP file. The page lists them.
+
+The file is at most 20 MB, and the other nodes share another 20 MB. If a file would be larger, the oldest lines are removed.
 
 > [!NOTE]
 > The logs contain names of hosts, roles and volumes. They can also contain user names, service accounts, IP addresses and paths. Share them only with people who may see the event logs of the cluster. Every download is stored in the audit log.

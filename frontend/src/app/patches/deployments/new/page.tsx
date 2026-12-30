@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Shield, CheckCircle } from 'lucide-react';
+import { StateText } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
 import { isKblessKey } from "@/lib/update-tables";
 import { codeLabel } from "../../patch-labels";
@@ -12,7 +13,7 @@ import { codeLabel } from "../../patch-labels";
 interface PatchItem { id: string; kb_id: string; title: string; severity: string; is_approved: boolean; }
 interface Ring { id: string; name: string; description: string; node_group_id: string | null; }
 /** The server's answer to a dry run: how many Windows nodes the target reaches */
-interface Preview { node_count: number; skipped: number; }
+interface Preview { node_count: number; skipped: number; restart_pending?: number; }
 // The whole fleet is a choice of its own, never the default (and needs a confirmation naming the count)
 const ALL_NODES = '__all__';
 // The reboot policies the server accepts
@@ -182,6 +183,9 @@ export default function NewDeploymentPage() {
                 : previewError ? <span className="text-red-500">{previewError}</span>
                 : <span className="text-muted-foreground">{t("patchDeployment.counting")}</span>}
             </div>
+            {!!preview?.restart_pending && (
+              <p className="text-sm" data-testid="deployment-restart-first"><StateText tone="warn">{t("patchDeployment.restartFirst", { count: preview.restart_pending })}</StateText></p>
+            )}
             {allNodes && preview && (
               <label className="flex items-center gap-2 text-sm text-amber-500">
                 <input type="checkbox" checked={confirmAll} onChange={e => setConfirmAll(e.target.checked)} className="rounded border-border" />

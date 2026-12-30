@@ -2,6 +2,7 @@
 and the number of missing updates is the one on the node's Updates tab."""
 import json
 import os
+import random
 import re
 import unittest
 import uuid
@@ -10,9 +11,12 @@ from pathlib import Path
 
 import asyncpg
 
+import cluster_inventory
+import cluster_run
 import job_failures
 import linux_updates
 import node_removal
+import pending_restart
 import query_schema
 import query_sources as qs
 import vulnerability
@@ -46,6 +50,9 @@ class NodeOverview(unittest.IsolatedAsyncioTestCase):
         await vulnerability.ensure_schema(self.pool)
         await inventory.ensure_schema(self.pool)
         await patches.ensure_schema(self.pool)
+        # as main.py: a pending restart is read from the cluster node and its runs too
+        await cluster_inventory.ensure_schema(self.pool)
+        await cluster_run.ensure_schema(self.pool)
         await query_schema.ensure_schema(self.pool)
 
     async def asyncTearDown(self):
@@ -221,7 +228,65 @@ class NodeOverview(unittest.IsolatedAsyncioTestCase):
             rows = (await patches.get_available_updates(str(node)))["updates"]
         finally:
             patches.get_pool = original
-        return len([u for u in rows if not u["definition"] and not u["superseded_by"]])
+        return len([u for u in rows if not u["definition"] and not u["superseded_by"] and not u["awaiting_restart"]])
+
+    async def test_updates_that_only_wait_for_the_restart_are_counted_like_the_updates_tab(self):
+        """Many made-up nodes, each with a random state of everything pending_restart reads: the same updates are left out"""
+        rnd = random.Random(275)
+
+        def ago(hours):
+            return NOW - timedelta(hours=hours)
+
+        cluster = await self.pool.fetchval("INSERT INTO failover_clusters (id, name, reported_at) VALUES (gen_random_uuid(), 'c', now()) RETURNING id")
+        job = await self.pool.fetchval("INSERT INTO jobs (name, target_type, command_type, command_data) VALUES ('j', 'device', 'patch_install', '{}') RETURNING id")
+        outputs = (None, "", "{}", '{"reboot_required": true, "x": 1}', '{"reboot_required": false}', 'log\n{"reboot_required" : true, "cut": "',
+                   "done\nReboot required: yes", "Reboot required: no", '{"reboot_required": "true"}')
+        found = 0
+        for i in range(150):
+            node = await self.node(f"n{i:03}")
+            for kb in ("KB1", "kb2", "KB3", None):
+                await self.update(node, kb)
+            await self.put("node_patch_scans", node, status=rnd.choice(("succeeded", "succeeded", "partial")), scanned_at=ago(rnd.randint(1, 9)),
+                           reboot_pending=rnd.choice((True, True, False, None)))
+            if rnd.random() < .7:
+                await self.put("system_current", node, last_boot_time=ago(rnd.randint(1, 60)).replace(tzinfo=None))
+            if rnd.random() < .5:
+                await self.put("hotfixes_current", node, kb_id=rnd.choice(("KB1", "KB2")), state=rnd.choice(("installPending", "installed", None)))
+            for _ in range(rnd.randint(0, 4)):
+                await self.put("patch_install_outcomes", node, kb_id=rnd.choice(("KB1", "KB2", "kb3")), recorded_at=ago(rnd.randint(1, 60)),
+                               outcome=rnd.choice(("installed", "already_installed", "failed")))
+            if rnd.random() < .5:
+                await self.put("failover_cluster_nodes", node, cluster_id=cluster, local=rnd.choice((
+                    None, {}, {"readAt": ago(rnd.randint(1, 9)).isoformat(), "restartPending": rnd.choice((True, False, None))},
+                    {"readAt": ago(rnd.randint(1, 9)).isoformat(), "restartPending": True, "bootedAt": ago(rnd.randint(1, 60)).isoformat()})))
+            if rnd.random() < .3:
+                await self.pool.execute(
+                    "INSERT INTO cluster_runs (cluster_id, mode, state, started_by, plan, settings, current_node_id, current_step, phase, step_started_at) "
+                    "VALUES ((SELECT id FROM failover_clusters LIMIT 1), 'confirm', $1, 'x', $2, $3, $4, $5, 'execute', $6)", rnd.choice(("finished", "failed")),
+                    json.dumps([{"nodeId": str(node), "name": f"n{i:03}"}]), json.dumps({"restartPending": {f"n{i:03}": rnd.choice((True, False))}}),
+                    node, rnd.choice(("install", "drain")), ago(rnd.randint(1, 9)))
+            for _ in range(rnd.randint(0, 2)):
+                await self.pool.execute("INSERT INTO job_instances (job_id, node_id, status, run_kind, queued_at, completed_at, stdout) "
+                                        "VALUES ($1, $2, 'success', 'patch_install', $3, $4, $5)", job, rnd.choice((str(node), f"n{i:03}")),
+                                        ago(rnd.randint(1, 30)), rnd.choice((None, ago(rnd.randint(1, 9)))), rnd.choice(outputs))
+        # only one run of a cluster may be active: some of them in turn
+        states = await self.pool.fetch("SELECT id FROM cluster_runs")
+        for run in [None, *(r["id"] for r in states[:15])]:
+            await self.pool.execute("UPDATE cluster_runs SET state = 'finished'")
+            await self.pool.execute("UPDATE cluster_runs SET state = 'running' WHERE id = $1", run)
+            counts = {r["node_id"]: r["missing_updates"] for r in await self.query({"from": "node_overview", "select": ["node_id", "missing_updates"], "limit": 1000})}
+            listed = {}
+            for r in await self.query({"from": "missing_updates", "select": ["node_id", "kb_id"], "limit": 1000}):
+                listed.setdefault(r["node_id"], set()).add(r["kb_id"])
+            async with self.pool.acquire() as conn:
+                for node, count in counts.items():
+                    waiting = set(await pending_restart.installed_waiting(conn, node))
+                    found += bool(waiting)
+                    self.assertEqual(listed[node], {kb for kb in ("KB1", "kb2", "KB3", None) if (kb or "").upper() not in waiting}, node)
+                    self.assertEqual(count, 4 - len(waiting), node)
+        self.assertGreater(found, 300)
+        for node in list(counts)[:25]:
+            self.assertEqual(await self.tab(node), counts[node])
 
     async def test_the_number_is_the_one_on_the_updates_tab(self):
         win, clean = await self.node("win"), await self.node("clean")

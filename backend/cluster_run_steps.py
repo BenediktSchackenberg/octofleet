@@ -454,7 +454,7 @@ WITH ev AS (
                      OR (e.kind = 'continue' AND e.step = 'drain' AND r.settings->'staged' = 'true'::jsonb)
                 THEN LEAD(e.at) OVER (PARTITION BY e.run_id, e.position ORDER BY e.id) END AS waited_until
       FROM cluster_run_events e JOIN cluster_runs r ON r.id = e.run_id
-     WHERE r.cluster_id = $1 AND r.mode <> 'pretend' AND e.position IS NOT NULL
+     WHERE r.cluster_id = $1 AND r.mode <> 'pretend' AND e.position IS NOT NULL AND e.kind <> 'cluster_event'
        -- a staged run's turns have no installation in them
        AND ($4::boolean IS NULL OR COALESCE(r.settings->'staged' = 'true'::jsonb, false) = $4)),
 spans AS (
@@ -790,6 +790,14 @@ async def dispatch_preview(conn, run) -> None:
                    step=run["current_step"], result="handed_out", instance_id=instance_id,
                    message=tx("steps.event.preview_out", node=node["name"], step=step_tx(run["current_step"]), minutes=minutes),
                    detail={"payload": payload})
+    if run["current_step"] in CHANGING:
+        import cluster_run_watch
+        await cluster_run_watch.ask_watch(conn, run)
+
+
+# job_instances.waiting_reason of a check answered while its node still restarted: ended without a result, never "failed"
+NODE_RESTARTING = "node_restarting"
+NODE_RESTARTING_TEXT = "The node was still restarting. The cluster run reads it again."
 
 
 async def _not_back_yet(conn, run, node: dict, why) -> bool:
@@ -807,6 +815,11 @@ async def _not_back_yet(conn, run, node: dict, why) -> bool:
     if retry_at >= until:
         return False
     settings["bootRetryAt"] = retry_at.isoformat()
+    # Windows restarts twice after a cumulative update: a read that failed meanwhile is a wait, not a failed job
+    await conn.execute("""
+        UPDATE job_instances SET status = 'cancelled', waiting_reason = $2, error_message = $3, updated_at = NOW()
+         WHERE id = $1 AND status = 'failed'
+    """, run["current_instance"], NODE_RESTARTING, NODE_RESTARTING_TEXT)
     await _set(conn, run["id"], phase="boot_wait", current_instance=None, step_deadline=until, settings=json.dumps(settings))
     await cr.event(conn, run["id"], "boot_wait", node_id=node["nodeId"], node=node["name"], position=run["position"],
                    step=run["current_step"], result="waiting",
@@ -1017,6 +1030,10 @@ async def on_preview(conn, run, report: Optional[dict], success: bool, error: Op
             run = await _reload(conn, run["id"])
         await record_skip(conn, run, node, agent_text(first, "reason", tx("steps.nothing_to_do")))
         await go_next(conn, run)
+        return
+    if step in CHANGING:
+        import cluster_run_watch
+        await cluster_run_watch.before_step(conn, run, agent_text(first, "action", "-"), _manual_from(report), first, duration)
         return
     await wait_click(conn, run, node, agent_text(first, "action", "-"), _manual_from(report), first, duration)
 
@@ -1311,6 +1328,8 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
     if kind == "refused" and await _storage_wait(conn, run, node, result):
         return  # nothing was done: Windows began to work on the storage after the checks; they are made again
     if kind not in ("done", "skipped"):
+        import cluster_run_watch
+        await cluster_run_watch.ask_moves(conn, run, kind)
         # cancelled: the run's stop ended a step that waited in the background - a stop, not a failure
         stopped = kind == "cancelled" and run["stop_requested_at"] is not None
         # the reason the stop was asked for (a user's own words, a kill switch's text) stays with it
@@ -1993,6 +2012,10 @@ async def upkeep(conn, run) -> None:
         await cluster_run_staged.no_answer(conn, run)
         return
     if run["current_step"] in cluster_run_stage.STEPS and await cluster_run_stage.overdue(conn, run):
+        return
+    import cluster_run_watch
+    if cluster_run_watch.waits(run):
+        await cluster_run_watch.go_on(conn, run)
         return
     node = await _node(run)
     step = run["current_step"]

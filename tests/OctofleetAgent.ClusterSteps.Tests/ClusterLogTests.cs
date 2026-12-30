@@ -23,7 +23,7 @@ public static class ClusterLogTests
         {
             var cmdlet = m.Value;
             if (cmdlet == "Out-Null" || cmdlet.StartsWith("Microsoft-Windows", StringComparison.Ordinal) || cmdlet is "Windows-FailoverClustering"
-                or "Windows-Health" or "Windows-StorageSpaces" or "StorageSpaces-Driver")
+                or "Windows-Health" or "Windows-StorageSpaces" or "StorageSpaces-Driver" or "VMMS-Admin" or "High-Availability" or "Worker-Admin")
                 continue;
             if (!ReadVerbs.Contains(m.Groups[1].Value))
                 found.Add(cmdlet);
@@ -110,11 +110,13 @@ public static class ClusterLogTests
         assert(plan.Count(p => p.WritesItself) == 2 && plan.Where(p => p.WritesItself).All(p => p.Command.StartsWith("Get-ClusterLog -Node ", StringComparison.Ordinal)
             && p.Command.Contains($"-Destination '{folder}' -TimeSpan 17 -UseLocalTime", StringComparison.Ordinal)),
             "cluster logs: Get-ClusterLog for the affected node and the core group owner, into the own folder, the step's minutes + 5 (12 + 5)");
-        assert(plan.Count(p => p.Name.StartsWith("events:", StringComparison.Ordinal)) == 6
+        assert(plan.Count(p => p.Name.StartsWith("events:", StringComparison.Ordinal)) == 13
             && plan.Where(p => p.Name.StartsWith("events:", StringComparison.Ordinal)).All(p => p.Command.Contains("'2026-12-19T20:55:00.0000000Z'", StringComparison.Ordinal))
-            && plan.Count(p => p.Command.Contains("-ComputerName 'S2N3'", StringComparison.Ordinal)) == 3
+            && plan.Count(p => p.Command.Contains("-ComputerName 'S2N3'", StringComparison.Ordinal)) == 6
+            && plan.Single(p => p.Command.Contains("LogName = 'System'", StringComparison.Ordinal)).Command.Contains("ProviderName = 'Microsoft-Windows-FailoverClustering'", StringComparison.Ordinal)
+            && plan.Count(p => p.Command.Contains("LogName = 'Microsoft-Windows-Hyper-V-", StringComparison.Ordinal)) == 6
             && ClusterLogCommands.EventLogs.All(l => plan.Count(p => p.Command.Contains($"LogName = '{l}'", StringComparison.Ordinal)) == 2),
-            "cluster logs: the three event logs since the run started (5 min before), of this node and of the affected node");
+            "cluster logs: the six event logs (three of Hyper-V) since the run started (5 min before), of this node and of the affected node, and the cluster's events of the System log");
         assert(new[] { "storage_jobs", "virtual_disks", "physical_disks", "storage_scale_units", "cluster_state" }.All(n => plan.Any(p => p.Name == n))
             && plan.Single(p => p.Name == "physical_disks").Command.Contains("@{n='Node';e={$node}}", StringComparison.Ordinal)
             && plan.Single(p => p.Name == "physical_disks").Command.Contains("OperationalStatus", StringComparison.Ordinal),
@@ -260,8 +262,8 @@ public static class ClusterLogTests
         assert(!ClusterBackgroundStep.Changing.Contains(ClusterLogCollector.CommandType),
             "cluster logs: not held while a cluster step waits in the background (read-only)");
         var report = JsonSerializer.Serialize(new ClusterReport(), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-        assert(report.Contains("\"logsVersion\":1", StringComparison.Ordinal) && ClusterLogProtocol.Version == 1,
-            "cluster logs: the agent reports logsVersion 1 with its cluster membership");
+        assert(report.Contains("\"logsVersion\":2", StringComparison.Ordinal) && ClusterLogProtocol.Version == 2,
+            "cluster logs: the agent reports logsVersion 2 with its cluster membership");
         var zipBytes = new byte[] { 1, 2, 3 };
         var bundle = ClusterLogBundle.Of(zipBytes);
         assert(bundle.Base64 == "AQID" && bundle.Sha256 == "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",

@@ -60,6 +60,7 @@ The server never compares agent versions for these features. The agent lists the
 | `install_cancel` | Stop before the next update |
 | `pending_restart_check` | Look for a pending restart right before a cumulative update |
 | `au_options` | Report and set `AUOptions` |
+| `cluster_events` | Read its own events for a cluster run |
 
 Without the capability, the server refuses the job with 400. The page reads `agent.mu_search` (`GET /api/v1/patches/available/{node_id}`) and `comparison.install.supported`.
 

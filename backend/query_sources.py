@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict
 
 from node_status import ONLINE_MINUTES
+from pending_restart import awaiting_sql
 from routers.patches import _LINUX_REBOOT_ALWAYS, _LINUX_REBOOT_CAN, DEFINITION_SQL
 
 TABLE_CATEGORIES: Dict[str, Dict[str, Dict[str, str]]] = {
@@ -240,7 +241,8 @@ _LAST_BOOT = f"""CASE WHEN NOT COALESCE({_IS_WINDOWS}, false) THEN s.last_boot_t
                      THEN (s.last_boot_time - make_interval(secs => {_BOOT_SHIFT}::float8)) AT TIME ZONE 'UTC' END END"""
 
 # Which updates count as missing, as on the node's Updates tab (available-updates.tsx, relevantUpdateCount): not
-# replaced by a newer one, not a Defender signature update. Linux: not held back by apt (phased).
+# replaced by a newer one, not a Defender signature update. Linux: not held back by apt (phased). What is installed and only
+# waits for the restart (pending_restart.awaiting_sql) is taken off where this is used.
 MISSING_SQL = f"u.superseded_by IS NULL AND NOT {DEFINITION_SQL}"
 # The Linux agent's list, without the entries that say nothing here (patches.linux_updates_for_list)
 _LINUX_LIST = "COALESCE(l.updates_for_list, l.updates)"
@@ -260,7 +262,9 @@ def _missing_count(windows_filter: str, linux: str) -> str:
     """Unknown (NULL) without a search that worked, never 0"""
     return f"""CASE WHEN {_IS_LINUX} THEN CASE WHEN {_LINUX_KNOWN} THEN {linux} END
             WHEN {_IS_WINDOWS} AND p.status IN ('succeeded', 'partial')
-            THEN (SELECT count(*) FROM node_available_updates u WHERE u.node_id = n.id AND {MISSING_SQL}{windows_filter}) END::integer"""
+            THEN (SELECT count(*) FROM node_available_updates u WHERE u.node_id = n.id AND {MISSING_SQL}{windows_filter})
+                - (SELECT count(*) FROM ({awaiting_sql("n.id")}) a JOIN node_available_updates u
+                     ON u.node_id = n.id AND UPPER(u.kb_id) = a.kb AND {MISSING_SQL}{windows_filter}) END::integer"""
 
 
 # Which virus protection is on. Windows Security Center (`products`, not on servers) knows other products: one that is on
@@ -336,6 +340,7 @@ _MISSING_UPDATES = f"""SELECT m.node_id, m.kb_id, m.title, m.category, m.severit
         u.discovered_at AS found_at, u.installed_version, u.available_version, u.driver_model, u.driver_class, u.driver_provider,
         u.driver_ver_date AS driver_date FROM node_available_updates u
         WHERE u.node_id IS NOT NULL AND {MISSING_SQL}
+          AND (u.node_id, COALESCE(UPPER(u.kb_id), '')) NOT IN ({awaiting_sql()})
         UNION ALL
         SELECT u.node_id, NULL, NULL, u.package, CASE WHEN pv.security THEN 'security' ELSE 'update' END, lower(pv.severity),
         {_LINUX_LIST}->>'packageManager',

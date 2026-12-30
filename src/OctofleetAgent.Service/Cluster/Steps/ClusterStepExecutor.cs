@@ -37,6 +37,11 @@ public sealed class ClusterStepExecutor
     /// <summary>Why a cancelled step was cancelled (the run's stop); null: the agent stops</summary>
     public Func<string?>? CancelledBecause { get; init; }
 
+    /// <summary>drain: what still waits on the node, and where to tell it (DrainWatch); null: not shown</summary>
+    public Func<string, DrainState?>? ReadDrain { get; init; }
+    public Func<DrainState, bool>? DrainProgress { get; init; }
+    public TimeSpan? DrainInterval { get; init; }
+
     /// <param name="restart">restarts with the permit; null when initiated, else why not (the guard's refusal, an error)</param>
     public ClusterStepExecutor(IClusterReader reader, IClusterActions actions, Func<ClusterRestartPermit, string?> restart,
         Action<TimeSpan, CancellationToken> sleep, Func<DateTimeOffset> now, Action<string, string> log)
@@ -292,7 +297,10 @@ public sealed class ClusterStepExecutor
             result.Command = command;
             Log("info", $"{tag}: run [{command.Replace("\n", "; ")}]");
             var remaining = deadline - _now();
-            var action = _actions.Run(command, remaining > TimeSpan.FromSeconds(10) ? remaining : TimeSpan.FromSeconds(10), ct);
+            ActionResult action;
+            using (r.Step == RunSteps.Drain && ReadDrain is { } look && DrainProgress is { } tell
+                       ? new DrainWatch(() => look(r.Node), tell, DrainInterval) : null)
+                action = _actions.Run(command, remaining > TimeSpan.FromSeconds(10) ? remaining : TimeSpan.FromSeconds(10), ct);
             result.ExitCode = action.ExitCode;
             result.Output = string.IsNullOrWhiteSpace(action.Output) ? null : action.Output;
             result.Error = action.Error;

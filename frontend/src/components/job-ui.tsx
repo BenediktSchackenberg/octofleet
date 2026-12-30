@@ -7,7 +7,7 @@ import { useI18n } from "@/lib/i18n-context";
 /** Shared parts of the Jobs list and the job page: states as coloured text with an icon, readable job
  *  types, the target with its kind's icon, durations (docs/UI-STYLE.md: colour carries state). */
 
-export type JobState = "running" | "queued" | "pending" | "success" | "failed" | "cancelled";
+export type JobState = "running" | "queued" | "pending" | "success" | "failed" | "cancelled" | "restarting";
 
 const STATE_LOOK: Record<JobState, { icon: LucideIcon; color: string; spin?: boolean }> = {
   running: { icon: LoaderCircle, color: "text-blue-500", spin: true },
@@ -16,6 +16,8 @@ const STATE_LOOK: Record<JobState, { icon: LucideIcon; color: string; spin?: boo
   success: { icon: CheckCircle2, color: "text-green-500" },
   failed: { icon: XCircle, color: "text-red-500" },
   cancelled: { icon: Ban, color: "text-muted-foreground" },
+  // a cluster run's check answered while its node still restarted: the run reads it again
+  restarting: { icon: Clock, color: "text-amber-500" },
 };
 
 /** A job's or a run's state: icon and word in the state's colour */

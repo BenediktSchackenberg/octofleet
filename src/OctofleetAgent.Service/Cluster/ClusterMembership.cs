@@ -64,8 +64,9 @@ public sealed class ClusterReport
 /// only to an agent that reports it (an older agent would run an unknown job type as a script)</summary>
 public static class ClusterLogProtocol
 {
-    /// <summary>1: cluster_logs (C8-18) - the read-only collection after a confirmed run failed or stopped</summary>
-    public const int Version = 1;
+    /// <summary>1: cluster_logs (C8-18) - the read-only collection after a confirmed run failed or stopped;
+    /// 2: with the Hyper-V logs and the cluster's events of the System log</summary>
+    public const int Version = 2;
 }
 
 /// <summary>The cluster run protocol of this agent, reported with the membership</summary>

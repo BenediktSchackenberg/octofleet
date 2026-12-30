@@ -528,7 +528,9 @@
         "groupWsus": "From WSUS ({count})",
         "groupMu": "From Microsoft Update - not approved in WSUS ({count})"
       },
-      "restartingAt": "Restarting at {time}"
+      "restartingAt": "Restarting at {time}",
+      "awaitingRestart": "Installed, waits for the restart",
+      "restartFirst": "Windows waits for a restart. Restart the node first: no cumulative update is installed before that."
     },
     "vulnerabilities": {
       "tab": "Vulnerabilities ({count})",
@@ -1867,7 +1869,11 @@
     "patches": "Patches",
     "selectedCount": "{count} selected",
     "creating": "Creating...",
-    "create": "Create deployment"
+    "create": "Create deployment",
+    "restartFirst": {
+      "one": "{count} of these nodes waits for a restart. Cumulative updates go in there after the restart, by themselves.",
+      "other": "{count} of these nodes wait for a restart. Cumulative updates go in there after the restart, by themselves."
+    }
   },
   "provisioningSecurity": {
     "bootUrlError": "Could not get boot URL",
@@ -2730,7 +2736,8 @@
       "queued": "Queued",
       "pending": "Pending",
       "success": "Successful",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "restarting": "Waited for the restart"
     },
     "range": {
       "24h": "last 24 hours",
@@ -3074,7 +3081,8 @@
     "packageNames": "Packages",
     "dependents": "Dependent packages",
     "dependentsRemoved": "Removed too",
-    "dependentsKept": "Not removed - the removal fails if it would take them"
+    "dependentsKept": "Not removed - the removal fails if it would take them",
+    "nodeRestartingNote": "The node was still restarting. The cluster run reads it again by itself."
   },
   "fleetUpdates": {
     "title": "Fleet updates",
@@ -9405,7 +9413,8 @@
       "restart_check": "Check before the restarts",
       "stage_done": "Installations ended",
       "stage_read": "Nodes read",
-      "stage_watch": "Cluster while the nodes install"
+      "stage_watch": "Cluster while the nodes install",
+      "cluster_event": "Event of a node"
     },
     "allRuns": {
       "one": "The {count} run",
@@ -9602,7 +9611,10 @@
       "asked": "asked to wait",
       "continued": "goes on",
       "taken_back": "taken back",
-      "ok": "fine"
+      "ok": "fine",
+      "no_answer": "no answer",
+      "stop": "stops the run",
+      "warn": "warning"
     },
     "copy": {
       "head": "Octofleet cluster run {id} - {mode}",
@@ -9649,7 +9661,16 @@
       "approvedAlso": {
         "one": "also approved, not waiting - not installed by this run: {updates}",
         "other": "also approved, not waiting ({count}) - not installed by this run: {updates}"
-      }
+      },
+      "installedWaiting": {
+        "one": "{count} update is installed and waits for the restart: {updates}",
+        "other": "{count} updates are installed and wait for the restart: {updates}"
+      },
+      "restartFirst": {
+        "one": "{count} approved update ({updates}): restart the node first, then create the deployment",
+        "other": "{count} approved updates ({updates}): restart the node first, then create the deployment"
+      },
+      "afterRestart": "(not in this run: the node must restart first)"
     },
     "runsOnly": {
       "title": "Windows updates on this cluster",
@@ -9952,7 +9973,83 @@
       },
       "toast": "The nodes install their updates. None restarts."
     },
-    "stageWatch": "No further node starts to install. The running installations go on to their end."
+    "stageWatch": "No further node starts to install. The running installations go on to their end.",
+    "moveHints": {
+      "not_owner": {
+        "cause": "The other node is not a possible owner of the virtual machine.",
+        "action": "Allow every node as possible owner of the virtual machine and of its configuration resource."
+      },
+      "cluster_network": {
+        "cause": "No cluster network was available for the move.",
+        "action": "Check with Get-ClusterNetwork that a network allows cluster communication."
+      },
+      "blocked": {
+        "cause": "Windows was not allowed to open the connection.",
+        "action": "Check the firewall and the antivirus exclusions, and that TCP ports 6600 and 3343 listen on both nodes."
+      },
+      "refused": {
+        "cause": "The other node refused or closed the connection.",
+        "action": "Check that TCP ports 6600 and 3343 listen on both nodes, and the cluster networks with Get-ClusterNetwork."
+      },
+      "memory": {
+        "cause": "The other node did not have enough free memory.",
+        "action": "Free memory there: turn off virtual machines or give this one less."
+      },
+      "iso": {
+        "cause": "An ISO file is still attached to the virtual machine and cannot be opened on the other node.",
+        "action": "Set the virtual machine's DVD drive to None."
+      },
+      "credentials": {
+        "cause": "The nodes could not sign in to each other for the move.",
+        "action": "Use Kerberos for live migrations on both nodes and set up constrained delegation for them in Active Directory."
+      },
+      "no_switch": {
+        "cause": "A virtual switch of the virtual machine does not exist on the other node.",
+        "action": "Give the virtual switch the same name on every node, then refresh the virtual machine's configuration in the cluster."
+      },
+      "processor": {
+        "cause": "The virtual machine uses processor features that the other node does not have.",
+        "action": "Turn on processor compatibility in the virtual machine's settings and compare the BIOS settings of the nodes."
+      },
+      "limit": {
+        "cause": "Too many moves ran at the same time.",
+        "action": "Wait for the other moves, or allow more simultaneous live migrations in the Hyper-V settings."
+      }
+    },
+    "events": {
+      "title": "Events of the nodes since \"{step}\" began",
+      "id": "Event ID",
+      "event": "event {id}",
+      "none": "No errors or warnings",
+      "reading": "still being read",
+      "notRead": "not read",
+      "source": "source",
+      "hintsFrom": "Hints based on",
+      "truncated": "Not every event is shown. The rest is in the cluster logs.",
+      "unwatched": "Cluster events not read on: {nodes}",
+      "why": {
+        "no_agent": "no Octofleet agent",
+        "agent_too_old": "its agent is too old, update it",
+        "not_seen": "its agent was not seen for 10 min",
+        "no_answer": "no answer in time"
+      },
+      "microsoft": "Microsoft Learn (CC BY 4.0)"
+    },
+    "drainWait": {
+      "waits": "Windows is waiting for:",
+      "resource": "{name} ({role}): {state}",
+      "state": {
+        "pending": "pending",
+        "online": "going online",
+        "offline": "going offline"
+      },
+      "roles": {
+        "one": "Still on the node: {names}",
+        "other": "{count} roles still on the node: {names}"
+      },
+      "noRoles": "No role left on the node",
+      "at": "read {time}"
+    }
   },
   "runText": {
     "cap.and_more": " and {count} more",
@@ -10833,7 +10930,12 @@
     "stage.read_failed": "whether the restart is pending could not be read on {nodes}; no node restarts",
     "stage.read_fine": "{node}: read after its installation",
     "stage.no_answer": "no answer from {node} in time; no node restarts",
-    "stage.checked": "{node} read the whole cluster ({ms} ms)"
+    "stage.checked": "{node} read the whole cluster ({ms} ms)",
+    "watch.quorum": "{node} lost its quorum at {time} (event 1177)",
+    "watch.service": "the cluster service on {node} ended unexpectedly at {time} (event 7031)",
+    "watch.removed": "{about} was removed from the cluster at {time}, seen by {node} (event 1135). The next checks need every node to be up",
+    "watch.stop": "{what} while this run worked on the cluster. The run stops before {step} of {at}; look into it before the next run",
+    "watch.no_answer": "{nodes}: no answer with the cluster events within {seconds} s; the run goes on without them"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",
@@ -10851,7 +10953,8 @@
       "agent_too_old": "its agent does not know cluster logs - update it",
       "not_seen": "its agent was not seen for {minutes} min",
       "never_seen": "its agent was never seen",
-      "not_up": "not Up in the cluster ({state})"
+      "not_up": "not Up in the cluster ({state})",
+      "not_seen_now": "its agent was not seen for 10 min"
     },
     "reason": {
       "no_file": "the agent sent no file",
@@ -10866,7 +10969,11 @@
     "partsFailed": "Parts with errors (see manifest.json): {parts}",
     "needsPermission": "Downloading needs the permission clusters:run.",
     "download": "Download cluster logs",
-    "downloadFailed": "The cluster logs could not be downloaded."
+    "downloadFailed": "The cluster logs could not be downloaded.",
+    "others": "Collected by the other nodes themselves:",
+    "otherReady": "ready, {size}",
+    "otherCollecting": "collecting",
+    "downloadNode": "Download"
   },
   "busy": {
     "failed": "The action failed",

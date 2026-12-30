@@ -71,6 +71,9 @@ public static class ClusterLogCommands
         "Microsoft-Windows-FailoverClustering/Operational",
         "Microsoft-Windows-Health/Operational",
         "Microsoft-Windows-StorageSpaces-Driver/Operational",
+        "Microsoft-Windows-Hyper-V-VMMS-Admin",
+        "Microsoft-Windows-Hyper-V-High-Availability-Admin",
+        "Microsoft-Windows-Hyper-V-Worker-Admin",
     };
     public const int MaxEvents = 20000;
     public const int MinutesAfter = 5;
@@ -118,6 +121,9 @@ public static class ClusterLogCommands
                 var who = host ?? Short(localNode);
                 parts.Add(new LogPart($"events:{key}:{who}", $"events_{key}_{who}.json", Events(log, since, host), false, ReadLimit));
             }
+        // a lost quorum (1177), a node that dropped out (1135): only in the System log, not in the cluster's own
+        parts.Add(new LogPart($"events:System:{Short(localNode)}", $"events_System_{Short(localNode)}.json",
+            Events("System", since, null, "Microsoft-Windows-FailoverClustering"), false, ReadLimit));
         parts.Add(new LogPart("storage_jobs", "storage_jobs.json",
             "ConvertTo-Json -Depth 3 -InputObject @(Get-StorageJob | Select-Object Name, @{n='JobState';e={\"$($_.JobState)\"}}, " +
             "PercentComplete, BytesProcessed, BytesTotal, @{n='ElapsedTime';e={\"$($_.ElapsedTime)\"}}, IsBackgroundTask)", false, ReadLimit));
@@ -145,13 +151,14 @@ public static class ClusterLogCommands
     }
 
     /// <summary>The events of one log since `since` (UTC, round trip), of this node or of `host`; none found: []</summary>
-    public static string Events(string log, string since, string? host) =>
+    public static string Events(string log, string since, string? host, string? provider = null) =>
         "try { ConvertTo-Json -Depth 2 -InputObject @(Get-WinEvent -FilterHashtable @{ LogName = " + Quote(log) +
+        (provider == null ? "" : "; ProviderName = " + Quote(provider)) +
         "; StartTime = [datetime]::Parse(" + Quote(since) + ", [cultureinfo]::InvariantCulture, 'RoundtripKind') }" +
         (host == null ? "" : " -ComputerName " + Quote(host)) +
         $" -MaxEvents {MaxEvents} -ErrorAction Stop | Select-Object @{{n='TimeCreated';e={{$_.TimeCreated.ToUniversalTime().ToString('o')}}}}, " +
         "Id, LevelDisplayName, ProviderName, MachineName, Message) } " +
-        "catch { if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { '[]' } else { throw } }";
+        "catch { if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*' -or $_.FullyQualifiedErrorId -like 'NoMatchingLogsFound*') { '[]' } else { throw } }";
 
     public static string Short(string name) => name.Split('.')[0];
 }

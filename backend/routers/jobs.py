@@ -18,6 +18,7 @@ import cluster_run
 import cluster_run_auto
 import cluster_run_logs
 import cluster_run_steps
+import cluster_run_watch
 import cluster_window
 import job_cancel
 import job_failures
@@ -159,7 +160,7 @@ def _bind(sql: str, values: dict) -> tuple:
 
 
 # behind: waiting runs whose node's agent runs another job now (job_queue)
-RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled", "waiting", "behind")
+RUN_COUNT_KEYS = ("total_instances", "pending", "queued", "running", "success", "failed", "cancelled", "waiting", "behind", "restarting")
 
 
 async def _run_counts(conn, job_ids: list) -> dict:
@@ -176,7 +177,9 @@ async def _run_counts(conn, job_ids: list) -> dict:
                COUNT(*) FILTER (WHERE status = 'failed') AS failed,
                COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled,
                -- pending runs that wait for a cluster node's maintenance window (cluster_window)
-               COUNT(*) FILTER (WHERE status = 'pending' AND waiting_reason IS NOT NULL) AS waiting
+               COUNT(*) FILTER (WHERE status = 'pending' AND waiting_reason IS NOT NULL) AS waiting,
+               -- a cluster run's check answered while the node still restarted (cluster_run_steps): neither failed nor cancelled by anyone
+               COUNT(*) FILTER (WHERE status = 'cancelled' AND waiting_reason = 'node_restarting') AS restarting
         FROM job_instances WHERE job_id = ANY($1::uuid[]) GROUP BY job_id""", job_ids)}
     behind = await job_queue.behind_counts(conn, [k for k, c in counts.items() if c["pending"] + c["queued"] > 0])
     for k, c in counts.items():
@@ -305,6 +308,7 @@ async def _list_node_jobs(conn, node_row, limit: int, offset: int, status: Optio
             SELECT DISTINCT ON (job_id) job_id, id, status, exit_code, started_at, completed_at,
                    CASE WHEN status = 'pending' THEN waiting_reason END AS waiting_reason,
                    CASE WHEN status = 'pending' AND waiting_reason IS NOT NULL THEN waiting_detail END AS waiting_detail,
+                   status = 'cancelled' AND waiting_reason IS NOT DISTINCT FROM 'node_restarting' AS node_restarting,
                    COALESCE(completed_at, updated_at) AS finished,
                    CASE WHEN status = 'failed' THEN
                        LEFT(COALESCE(NULLIF(error_message, ''), NULLIF(stderr, ''), stdout), 300) END AS error
@@ -344,7 +348,7 @@ async def _list_node_jobs(conn, node_row, limit: int, offset: int, status: Optio
         job = {**_job_row(r, runs),
                "node_result": {"instance_id": r["id"], "status": r["status"], "exit_code": r["exit_code"],
                                "started_at": r["started_at"], "finished_at": r["completed_at"], "error": r["error"],
-                               "waiting_reason": r["waiting_reason"],
+                               "node_restarting": r["node_restarting"], "waiting_reason": r["waiting_reason"],
                                "waiting_detail": decode_json(r["waiting_detail"]),
                                "waits_behind": job_queue.detail(behind) if behind is not None else None}}
         if failed_only:
@@ -411,7 +415,8 @@ async def get_job(job_id: str, instance_status: Optional[str] = None,
                    COUNT(*) FILTER (WHERE status IN ('running', 'queued')) AS running,
                    COUNT(*) FILTER (WHERE status = 'pending') AS pending,
                    COUNT(*) FILTER (WHERE status = 'success') AS success,
-                   COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled
+                   COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled,
+                   COUNT(*) FILTER (WHERE status = 'cancelled' AND waiting_reason = 'node_restarting') AS restarting
             FROM job_instances WHERE job_id = $1""", job_id)
         res["instance_counts"] = dict(counts)
         if limit is None:
@@ -439,8 +444,9 @@ async def get_job(job_id: str, instance_status: Optional[str] = None,
 
 def _instance(row) -> dict:
     """A run as the job page gets it: `waiting_reason` (cluster_maintenance_window) and `waiting_detail` (an object)
-    only while it waits"""
-    return cluster_window.public(row, ("pending",))
+    only while it waits; `node_restarting`: a cluster run's check answered while its node still restarted"""
+    return {**cluster_window.public(row, ("pending",)),
+            "node_restarting": row["status"] == "cancelled" and row["waiting_reason"] == cluster_run_steps.NODE_RESTARTING}
 
 
 RUN_LOG_LIMIT = 200
@@ -850,6 +856,20 @@ async def job_instance_state(instance_id: str, db: asyncpg.Pool = Depends(get_db
             "cancelRequested": row["status"] == "cancelled" or row["cancel_requested_at"] is not None}
 
 
+@agent_router.post("/jobs/instances/{instance_id}/progress", dependencies=[Depends(require_permission("jobs:poll"))])
+async def job_progress(instance_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db)):
+    """Agent endpoint: what a cluster node's drain still waits for ({roles: [{name, type}], resources: [{name, type, role,
+    state}]}), shown on the run's page. 404 when no such step runs: the agent stops telling."""
+    try:
+        uuid.UUID(instance_id)
+    except ValueError:
+        raise not_found("Job instance", instance_id)
+    async with db.acquire() as conn:
+        if not await cluster_run_watch.on_progress(conn, instance_id, sanitize_for_postgres(data)):
+            raise not_found("Job instance", instance_id)
+    return {"ok": True}
+
+
 @agent_router.post("/jobs/instances/{instance_id}/result", dependencies=[Depends(require_permission("jobs:poll"))])
 async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.Pool = Depends(get_db),
                             request: Request = None):
@@ -920,6 +940,15 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
                     await cluster_run_logs.on_result(conn, instance_id, success, data, error_message)
             except Exception:  # the result itself is stored; the upkeep fails the collection when it gets no answer
                 logger.exception("Cluster logs: processing the result of job instance %s failed", instance_id)
+            return {"status": status, "instanceId": instance_id}
+        # a node's own events for a cluster run
+        if job and job["command_type"] == cluster_run_watch.JOB_TYPE:
+            try:
+                async with conn.transaction():
+                    await cluster_run_watch.on_result(conn, instance_id, success, data.get("stdout"), error_message or (stderr or "")[:500] or None)
+            except Exception:  # the result itself is stored; the run goes on without it
+                logger.exception("Cluster run: the events of job instance %s were not taken up", instance_id)
+            cluster_run_auto.flush_soon(db)
             return {"status": status, "instanceId": instance_id}
         # (also the cluster's pre/post script: a powershell job marked with the run)
         script_of_run = job is not None and job["command_type"] == cluster_run_steps.SCRIPT_JOB \

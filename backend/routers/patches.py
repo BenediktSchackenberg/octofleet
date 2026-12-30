@@ -24,6 +24,7 @@ import patch_approval
 import patch_bulk
 import patch_outcomes
 import patch_withdraw
+import pending_restart
 import update_comparison
 import update_settings
 from auth import CurrentUser, creator, require_permission, require_user_permission
@@ -756,7 +757,8 @@ async def get_available_updates(node_id: str):
     from Microsoft Update); `access_policy`: "Turn off access to all Windows Update features" is set (the
     page offers "Ignore the Windows Update policy"), `policy_overridden`: the last search was made despite it.
     `agent.mu_search`: the node's agent can search Microsoft Update and ignore the policy on request (else the
-    page disables both options: "needs a newer agent"). `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
+    page disables both options: "needs a newer agent"). `awaiting_restart`: the update is installed and only waits for the
+    node's restart (the search still lists it); `restart_pending`: Windows waits for a restart. `comparison`: the last "Also search Microsoft Update" search ({searched_at, status, reason, error,
     policy_overridden, install: {supported, combined}, updates}: the updates Microsoft Update offers that
     WSUS does not, with `approved`; they can be installed from Microsoft Update on this node with an agent that
     supports it - update_comparison.checked_install), null without one.
@@ -780,6 +782,8 @@ async def get_available_updates(node_id: str):
         policy = decode_json(scan["policy"]) if scan else None
         comparison = await update_comparison.read(conn, node["id"])
         capabilities = await conn.fetchval("SELECT agent_capabilities FROM nodes WHERE id = $1", node["id"])
+        restart = await pending_restart.state(conn, node["id"])
+        installed = set(await pending_restart.installed_waiting(conn, node["id"])) if rows else set()
     titles = {r["kb_id"]: r["title"] for r in rows if r["kb_id"]}
     policy = policy if isinstance(policy, dict) else {}
     # the agent's automatic search was blocked after the last search that ran (record_blocked): the policy is set now
@@ -796,6 +800,8 @@ async def get_available_updates(node_id: str):
         **{k: r.get(k) for k in ("kb_id", "title", "severity", "category", "source", "reboot_behavior", "update_id",
                                  "approved", "superseded_by")},
         "is_reboot_required": bool(r["is_reboot_required"]),
+        # installed, only the node's restart is missing: listed by the search, never offered for installation
+        "awaiting_restart": (r["kb_id"] or "").upper() in installed,
         "discovered_at": r["discovered_at"].isoformat() if r["discovered_at"] else None,
         "definition": is_definition_update(r["kb_id"], r["title"]),
         "superseded_by_title": titles.get(r.get("superseded_by")) if r.get("superseded_by") else None,
@@ -816,6 +822,8 @@ async def get_available_updates(node_id: str):
         "policy_overridden": policy.get("policy_overridden") is True,
         "wsus_offers_none": wsus_offers_none,
     }, "comparison": comparison,
+        # Windows waits for a restart (true, false, null: not known): no cumulative update is installed before it
+        "restart_pending": restart["pending"],
         # the agent searches Microsoft Update on request and honors "Ignore the Windows Update policy"
         # (agent_capabilities.can_search_microsoft_update): without, the page disables both options
         # and a manual installation can ignore the policy too (agent_capabilities.can_install_ignoring_policy)
@@ -1322,7 +1330,10 @@ async def create_patch_deployment(data: dict, user: CurrentUser = Depends(requir
                     f"The fleet changed: {len(node_ids)} Windows nodes now, {expected} confirmed - confirm again"))
         if data.get("dry_run") is True:
             return {"dry_run": True, "target": target["kind"], "node_count": len(node_ids),
-                    "skipped": target["skipped"], "kb_ids": kb_ids}
+                    "skipped": target["skipped"], "kb_ids": kb_ids,
+                    # nodes that wait for a restart (last update search): cumulative updates go in after it (pending_restart)
+                    "restart_pending": await conn.fetchval(
+                        "SELECT count(*) FROM node_patch_scans WHERE reboot_pending AND node_id = ANY($1::uuid[])", node_ids)}
         row = await conn.fetchrow("""
             INSERT INTO patch_deployments (name, patches, ring_id, reboot_policy, reboot_schedule_time, created_by)
             VALUES ($1, $2::uuid[], $3::uuid, $4, $5, $6) RETURNING *
@@ -2290,7 +2301,9 @@ async def fleet_install(data: dict, user: CurrentUser = Depends(require_user_per
             drivers = (settings.get(node_uuid) or {}).get("include_drivers", update_settings.DEFAULT_INCLUDE_DRIVERS)
             wanted, kb_ids = await patch_approval.windows_install_selection(conn, node_uuid, include_definitions, drivers)
             if not kb_ids:
-                skipped.append({"node": node_uuid, "reason": "not_approved" if wanted else "no pending updates"})
+                waits = not wanted and await pending_restart.installed_waiting(conn, node_uuid)
+                skipped.append({"node": node_uuid, "reason": "awaiting_restart" if waits else "not_approved" if wanted
+                                else "no pending updates"})
                 continue
             payload = {"kb_ids": kb_ids, "timeout": 1800, **reboot,
                        "update_ids": {r["kb_id"]: r["update_id"] for r in wanted if r["kb_id"] in kb_ids and r["update_id"]}}

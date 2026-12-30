@@ -33,6 +33,10 @@ export interface PlannedNode {
   installs?: PlannedInstall[] | null;
   /** C8-10: approved updates no installation waits for - no run installs them */
   approvedNotWaiting?: string[] | null;
+  /** updates that are installed and only wait for the node's restart: no run and no deployment installs them again */
+  installedWaiting?: string[] | null;
+  /** Windows waits for a restart on the node: no cumulative update goes in before it */
+  restartFirst?: boolean | null;
   restartPending?: boolean | null;
   build?: string | null;
   /** R3-4 (confirmed plans): how long the node's turn takes at most and how long its windows stay open from now */
@@ -43,6 +47,8 @@ export interface PlannedNode {
 export interface PlannedInstall {
   instance: string; status: string; kind: string; job: string; jobId: string;
   deployment: { id: string; name: string } | null; updates: string[]; leftOut: string[];
+  /** it stays waiting: the node must restart before a cumulative update goes in */
+  afterRestart?: boolean;
 }
 
 /** R3-4: the estimate of a node's turn - measured (longest turn on this cluster + max(25 %, 5 min)) or limits (none
@@ -315,6 +321,27 @@ export interface ClusterRun extends ClusterRunSummary {
   windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null;
     t?: RunTexts } | null;
   guests?: GuestNodes[];
+  eventReads?: EventRead[];
+  drainState?: DrainState | null;
+}
+
+/** An event of a node's own log; hint: a key of clusterRuns.moveHints */
+export interface NodeEvent {
+  id: number; time: string; log?: string | null; provider?: string | null; recordId?: number | null; level?: number | null;
+  text: string | null; about?: string | null; hint?: string | null;
+}
+
+/** What one node's logs said: "moves" after a role did not move, "watch" between the steps (only what matters) */
+export interface EventRead {
+  purpose: "watch" | "moves"; position: number | null; step: string; node: string; nodeId: string | null;
+  state: "waiting" | "read" | "failed" | "skipped"; reasonCode: string | null; reason: string | null; at: string | null;
+  truncated: boolean | null; events: NodeEvent[] | null;
+}
+
+/** What is still on the node while Windows drains it, as its agent saw it last */
+export interface DrainState {
+  at: string; roles: { name: string; type: number | null }[];
+  resources: { name: string; type: string | null; role: string | null; state: number }[];
 }
 
 export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[]; progress?: RunProgress | null };

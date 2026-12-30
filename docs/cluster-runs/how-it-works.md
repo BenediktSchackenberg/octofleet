@@ -27,6 +27,7 @@ The server creates all jobs of a run. `POST /api/v1/jobs` refuses these types.
 | `cluster_step` | Runs one step |
 | `cluster_cancel` | Ends the health wait or the update check |
 | `cluster_logs` | Collects the cluster logs after a run failed or stopped |
+| `cluster_events` | Reads the node's own events. Needs the agent capability `cluster_events`. |
 
 - A step gets one job. The job upkeep never sets it back to *pending*.
 - A result moves the run only while the run waits for exactly this job. A click counts only for the current step and node.
@@ -220,7 +221,7 @@ The agent asks before the update check and again before installing. A held updat
 ## Cluster logs
 
 - **When:** after a confirmed or automatic run ended as `failed` or `stopped`. The job is created after the end is stored, in its own savepoint. An error there never changes the result of the run.
-- **Where:** on the affected node, if its agent reported within the last 10 minutes. Otherwise on another node that is *Up*: first the core group's owner, then by name. The agent must report a `logsVersion`.
+- **Where:** on the affected node, if its agent reported within the last 10 minutes. Otherwise on another node that is *Up*: first the core group's owner, then by name. The agent must report a `logsVersion`. Up to three more nodes get a job of their own: the core group's owner, after a failed move the nodes that have the roles, then the rest.
 - **Time limits:** 10 minutes in all, 5 for the cluster log, 2 for each other part, 30 seconds for the ZIP file. Without an answer, the collection fails after 25 minutes.
 - **Size:** while the file is larger than 20 MB, the largest part is shortened. Its newest lines are kept.
 - **Folder:** `C:\ProgramData\Octofleet\cluster-logs\<job>`, deleted after the upload.

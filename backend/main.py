@@ -65,6 +65,7 @@ import client_push
 import cluster_guard
 import cluster_run
 import cluster_run_logs
+import cluster_run_watch
 import cluster_setting
 import cluster_window
 import cpu_inventory
@@ -266,6 +267,7 @@ async def lifespan(app: FastAPI):
     await ensure_inventory_schema(db_pool)
     await cluster_run.ensure_schema(db_pool)  # cluster-aware runs (after inventory: failover_clusters)
     await cluster_run_logs.ensure_schema(db_pool)  # C8-18: a failed or stopped run's cluster logs (after cluster_run)
+    await cluster_run_watch.ensure_schema(db_pool)  # the nodes' own events for a run, what a drain waits for
     await cluster_window.ensure_schema(db_pool)  # installs on cluster nodes wait for a window (after inventory: system_current.cluster)
     await retention.ensure_schema(db_pool)
     await retention.apply_on_startup(db_pool)

@@ -66,8 +66,11 @@ class ClusterLogsDb(StepRunDb):
         await self.agents(plan, **agents)
         return run_id, plan
 
-    async def collections(self, run_id) -> list:
-        return [j for j in await self.jobs(run_id) if j["type"] == logs.JOB_TYPE]
+    async def collections(self, run_id, others: bool = False) -> list:
+        """The affected node's collection; others=True: with the other nodes' own ones"""
+        async with self.pool.acquire() as conn:
+            own = {str(r["instance_id"]) for r in await conn.fetch("SELECT instance_id FROM cluster_run_node_logs WHERE run_id = $1", run_id)}
+        return [j for j in await self.jobs(run_id) if j["type"] == logs.JOB_TYPE and (others or j["id"] not in own)]
 
     async def logs_row(self, run_id):
         async with self.pool.acquire() as conn:
@@ -238,8 +241,8 @@ class WhoCollects(ClusterLogsDb):
         await self.fail_at_drain(run_id, plan)
         job = await self.one_collection(run_id, plan, position=2)
         payload = await self.payload(job["id"])
-        self.assertEqual(payload["affected"], plan[0]["name"])
-        self.assertEqual(payload["nodes"][0], plan[0]["name"])
+        # only its own logs: another node's are "Access is denied" from there
+        self.assertEqual((payload["affected"], payload["nodes"]), (plan[1]["name"], [plan[1]["name"]]))
         row = await self.logs_row(run_id)
         self.assertEqual(row["collector"], plan[1]["name"])
         self.assertEqual(cr._json(row["detail"])["passed"], [{"node": plan[0]["name"], "why": "not_seen", "minutes": 30}])
@@ -287,6 +290,48 @@ class WhoCollects(ClusterLogsDb):
         self.assertNotIn(logs.JOB_TYPE, cluster_window.NODE_CHANGING_TYPES)
 
 
+    async def test_every_node_collects_its_own_after_a_failed_move(self):
+        """2026-12-25: the affected node's agent asked for the second node's log and got "Access is denied" """
+        run_id, plan = await self.confirmed_run(3)
+        await self.agents(plan)
+        await self.agents(plan, seen_minutes=30, only={3})
+        await self.at(run_id, plan, "execute", "drain", picked=True)
+        await self.answer((await self.pending(run_id))["id"], step_result(str(run_id), "drain", "failed"), False)
+        self.assertEqual((await self.row(run_id))["state"], "failed")
+        jobs = await self.collections(run_id, others=True)
+        self.assertEqual(sorted(j["position"] for j in jobs), [1, 2])
+        for j in jobs:
+            payload = await self.payload(j["id"])
+            name = plan[j["position"] - 1]["name"]
+            self.assertEqual((payload["nodes"], payload["affected"]), ([name], name))
+        async with self.pool.acquire() as conn:
+            rows = {r["node"]: r for r in await conn.fetch("SELECT * FROM cluster_run_node_logs WHERE run_id = $1", run_id)}
+            total = sum([(await self.payload(j["id"]))["maxZipBytes"] for j in jobs])
+        self.assertEqual({n: (r["state"], r["reason_code"]) for n, r in rows.items()},
+                         {plan[1]["name"]: ("collecting", None), plan[2]["name"]: ("skipped", "not_seen")})
+        self.assertLessEqual(total, 2 * logs.MAX_ZIP_BYTES)
+        # the second node's zip: stored and downloaded by its name, the first one still open
+        second = next(j for j in jobs if j["position"] == 2)
+        await self.picked_up(second["id"])
+        from routers import jobs as jobs_router
+        sent = bundle()
+        await jobs_router.submit_job_result(second["id"], {"success": True, "exitCode": 0, "stdout": MANIFEST, "stderr": "", "bundle": sent}, db=self.pool)
+        async with self.pool.acquire() as conn:
+            view = logs.view(await conn.fetchrow(logs.VIEW_SQL, run_id))
+            user_id = await conn.fetchval("INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id", "ben-" + uuid.uuid4().hex[:6])
+        user = SimpleNamespace(id=str(user_id), username="ben")
+        self.assertEqual((view["state"], [(o["node"], o["state"]) for o in view["others"]]),
+                         ("collecting", sorted([(plan[1]["name"], "ready"), (plan[2]["name"], "skipped")])))
+        got = await runs_router.download_logs(str(run_id), node=plan[1]["name"], db=self.pool, user=user)
+        self.assertEqual((got.status_code, got.body), (200, base64.b64decode(sent["base64"])))
+        self.assertEqual((await runs_router.download_logs(str(run_id), node=plan[2]["name"], db=self.pool, user=user)).status_code, 409)
+        # the first one never answers: only it fails
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE cluster_run_logs SET queued_at = NOW() - interval '26 minutes' WHERE run_id = $1", run_id)
+        await cr.upkeep_once(self.pool)
+        self.assertEqual((await self.logs_row(run_id))["reason_code"], "no_answer")
+
+
 class StoredAndDownloaded(ClusterLogsDb):
     async def failed_run_with_collection(self):
         run_id, plan = await self.logged_run(2)
@@ -309,7 +354,7 @@ class StoredAndDownloaded(ClusterLogsDb):
     async def test_the_zip_is_stored_and_its_download_is_audited(self):
         run_id, plan, job = await self.failed_run_with_collection()
         # before the file: 409 for a user who may download
-        answer = await runs_router.download_logs(str(run_id), db=self.pool, user=await self.user())
+        answer = await runs_router.download_logs(str(run_id), node=None, db=self.pool, user=await self.user())
         self.assertEqual(answer.status_code, 409)
         self.assertEqual(json.loads(answer.body)["state"], "collecting")
         await self.picked_up(job["id"])
@@ -335,7 +380,7 @@ class StoredAndDownloaded(ClusterLogsDb):
         self.assertEqual(((await self.row(run_id))["state"], (await self.row(run_id))["outcome"]), ("failed", "failed"))
         # the download: the zip, audited with who, the run and the file
         user = await self.user()
-        answer = await runs_router.download_logs(str(run_id), db=self.pool, user=user)
+        answer = await runs_router.download_logs(str(run_id), node=None, db=self.pool, user=user)
         self.assertEqual((answer.status_code, answer.body, answer.media_type), (200, raw, "application/zip"))
         self.assertIn(row["file_name"], answer.headers["content-disposition"])
         async with self.pool.acquire() as conn:

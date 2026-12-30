@@ -37,7 +37,7 @@ A new installation also has it on the tab **Saved**. After an upgrade it is adde
 | `antivirus` and `definition_*` | Unknown, or another product than Microsoft Defender protects the node (definitions only). Always empty on Linux. |
 | `missing_driver_updates` | Always empty on Linux |
 
-`missing_updates` is the number on the node's tab **Updates**. For the updates behind it, use the template **Missing updates per node**. Agents do not report installed drivers, only the driver updates that are missing.
+`missing_updates` is the number on the node's tab **Updates**. Updates that are installed and only wait for a restart are not in it. For the updates behind it, use the template **Missing updates per node**. Agents do not report installed drivers, only the driver updates that are missing.
 
 ## Filters
 

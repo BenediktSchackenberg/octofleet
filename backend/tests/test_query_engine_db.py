@@ -10,11 +10,14 @@ from pathlib import Path
 import asyncpg
 from fastapi import HTTPException
 
+import cluster_run
+import job_failures
 import node_removal
 import query_schema
 import query_sources as qs
 import vulnerability
-from routers import inventory
+from app.db import group_tree
+from routers import inventory, patches
 from routers.query_engine import QueryRequest, _build_query
 
 SERVICES = {"total": 2, "services": [
@@ -62,6 +65,10 @@ class QueryEngine(unittest.IsolatedAsyncioTestCase):
         await node_removal.ensure_schema_on(self.pool)
         await vulnerability.ensure_schema(self.pool)
         await inventory.ensure_schema(self.pool)
+        await job_failures.ensure_schema(self.pool)
+        await group_tree.ensure_schema(self.pool)
+        await patches.ensure_schema(self.pool)
+        await cluster_run.ensure_schema(self.pool)  # missing_updates leaves out what only waits for a restart
         await query_schema.ensure_schema(self.pool)
 
     async def asyncTearDown(self):

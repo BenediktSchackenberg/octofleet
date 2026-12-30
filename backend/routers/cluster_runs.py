@@ -221,17 +221,23 @@ async def get_logs(run_id: str, db: asyncpg.Pool = Depends(get_db)):
 
 
 @router.get("/api/v1/cluster-runs/{run_id}/logs/download")
-async def download_logs(run_id: str, db: asyncpg.Pool = Depends(get_db),
+async def download_logs(run_id: str, node: Optional[str] = Query(None, max_length=255), db: asyncpg.Pool = Depends(get_db),
                         user=Depends(require_user_permission("clusters:run"))):
-    """C8-18: the run's cluster logs as one zip (`clusters:run`: they hold host and account names and event texts).
-    404 for an unknown run, 409 while there is no file (collecting, failed, not collected). Every download is audited
-    (cluster_run.logs_download: who, the run, the file)."""
+    """C8-18: the run's cluster logs as one zip (`clusters:run`: they hold host and account names and event texts); `node`:
+    another node's own ones (`others` in `.../logs`). 404 for an unknown run or node, 409 while there is no file
+    (collecting, failed, not collected). Every download is audited (cluster_run.logs_download: who, the run, the file)."""
     key = _uuid(run_id, "Cluster run")
     async with db.acquire() as conn:
-        row = await conn.fetchrow("""
-            SELECT r.cluster_name, l.state, l.file_name, l.size_bytes, l.sha256, l.content FROM cluster_runs r
-              LEFT JOIN cluster_run_logs l ON l.run_id = r.id WHERE r.id = $1
-        """, key)
+        if node is None:
+            row = await conn.fetchrow("""
+                SELECT r.cluster_name, l.state, l.file_name, l.size_bytes, l.sha256, l.content FROM cluster_runs r
+                  LEFT JOIN cluster_run_logs l ON l.run_id = r.id WHERE r.id = $1
+            """, key)
+        else:
+            row = await conn.fetchrow("""
+                SELECT r.cluster_name, l.state, l.file_name, l.size_bytes, l.sha256, l.content FROM cluster_runs r
+                  JOIN cluster_run_node_logs l ON l.run_id = r.id AND l.node = $2 WHERE r.id = $1
+            """, key, node)
         if row is None:
             raise not_found("Cluster run", run_id)
         if row["state"] != "ready" or row["content"] is None:

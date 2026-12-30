@@ -6,6 +6,7 @@ import { stageLimitText } from "@/components/cluster-run-stage";
 import { formatDateTime } from "@/lib/format";
 import type { ClusterRunDetail, RunCheck, RunResult, StateSummary } from "@/lib/cluster-runs";
 import { nodeStatusLine, runProgressText } from "@/lib/run-node-status";
+import { eventLines } from "@/lib/run-events";
 import { fieldText, listText, type RunTextLocale } from "@/lib/run-text";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -123,6 +124,7 @@ export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): s
       if (r.detail?.after) lines.push(`      ${t("clusterRuns.after")}: ${stateText(t, locale, r.detail.after)}`);
     }
   }
+  lines.push(...eventLines(t, run.eventReads));
   const stop = run.stopDetail;
   if ((run.state === "stopped" || run.state === "failed") && stop && ((stop.manualContinue ?? []).length > 0 || (stop.manualRollback ?? []).length > 0)) {
     lines.push("", t("clusterRuns.copy.stopped", { node: stop.node ?? "-", step: stop.step ? known(t, `clusterRuns.step.${stop.step}`, stop.step) : "-" }));

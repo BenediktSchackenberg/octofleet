@@ -22,6 +22,7 @@ import { RestartWaitPanel } from "@/components/cluster-run-restart-wait";
 import { HeldPanel } from "@/components/cluster-run-held";
 import { NodeRunStatus } from "@/components/cluster-run-node-status";
 import { stageCounts, runProgressText } from "@/lib/run-node-status";
+import { DrainWait, MoveEvents, UnwatchedNodes } from "@/components/cluster-run-events";
 import { ClusterRunLogsSection } from "@/components/cluster-run-logs";
 import { CLUSTER_STEPS, isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
@@ -58,11 +59,12 @@ export default function ClusterRunPage() {
 
   // an active run follows the agents' answers; a finished one does not change
   const active = isActive(run?.state);
+  const reading = (run?.eventReads ?? []).some((r) => r.state === "waiting"); // after the end the nodes still tell why
   useEffect(() => {
-    if (!active) return;
+    if (!active && !reading) return;
     const timer = setInterval(() => { if (document.visibilityState === "visible") setTick((n) => n + 1); }, ACTIVE_POLL_MS);
     return () => clearInterval(timer);
-  }, [active]);
+  }, [active, reading]);
 
   // a link to a node of the run (#node-2, from the cluster's page): it is there only once the run is loaded
   const loaded = run !== null;
@@ -191,6 +193,7 @@ export default function ClusterRunPage() {
           busy={confirming} onConfirm={confirmStep} />}
         {/* a completed run keeps its last step's manual commands: nothing to continue or roll back there */}
         {(run.state === "stopped" || run.state === "failed") && run.stopDetail && <StoppedPanel t={t} reason={run.reason ? fieldText(locale, run, "reason") : null} detail={run.stopDetail} />}
+        <MoveEvents t={t} reads={run.eventReads} />
         {/* C8-18: a confirmed or automatic run that failed or stopped - its cluster logs */}
         {run.mode !== "pretend" && <ClusterRunLogsSection t={t} runId={runId} runActive={active} />}
         <Section title={t("clusterRuns.resultTitle")} icon={History} testId="cluster-run-result">
@@ -199,7 +202,9 @@ export default function ClusterRunPage() {
               ? runPlaceText(t, { ...run, node: current ?? null, count: run.plan.length, stage: stageCounts(run.stage) })
               : run.wouldStop.length > 0 ? null : <StateText tone={outcomeTone(run.outcome)}>{run.reason ? fieldText(locale, run, "reason") : "-"}</StateText>}
           </p>
+          {active && <DrainWait t={t} state={run.drainState} />}
           {active && <StageWatch t={t} stage={run.stage} />}
+          <UnwatchedNodes t={t} reads={run.eventReads} />
           {run.windowWait?.message && (
             // R3-4: paused until a maintenance window where the step (a node's whole turn) fits
             <p className="mt-1 text-sm text-amber-700 dark:text-amber-400" data-testid="cluster-run-window-wait">{fieldText(locale, run.windowWait, "message")}</p>

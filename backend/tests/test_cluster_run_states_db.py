@@ -22,6 +22,7 @@ import cluster_run as cr
 import cluster_run_auto
 import cluster_run_logs
 import cluster_run_steps as steps
+import cluster_run_watch
 import cluster_window
 import job_failures
 import job_types
@@ -62,6 +63,7 @@ class RunDb(unittest.IsolatedAsyncioTestCase):
         await inventory.ensure_schema(self.pool)
         await cr.ensure_schema(self.pool)  # with the automatic runs' part (cluster_run_auto)
         await cluster_run_logs.ensure_schema(self.pool)  # as main.py: else every upkeep logs "relation cluster_run_logs does not exist"
+        await cluster_run_watch.ensure_schema(self.pool)
         await cluster_window.ensure_schema(self.pool)
 
     async def asyncTearDown(self):
@@ -740,10 +742,19 @@ class ConfirmedRunStates(StepRunDb):
             job = await self.pending(run_id)
             self.assertEqual((job["type"], job["step"]), (cr.PRETEND_JOB, "maintenance_off"))
             await self.picked_up(job["id"])
-            await self.answer(job["id"], "=== CLUSTER ===\n" + going_down)
+            await self.answer(job["id"], "=== CLUSTER ===\n" + going_down, success=False)
             run = await self.row(run_id)
             self.assertEqual((run["state"], run["phase"]), ("running", "boot_wait"), (dict(run), await self.kinds(run_id)))
         self.assertNotIn(("error", "failed"), await self.kinds(run_id))
+        # ... and its jobs are no failed jobs (each restart left a red one)
+        async with self.pool.acquire() as conn:
+            asked = [tuple(r) for r in await conn.fetch("""
+                SELECT ji.status, ji.waiting_reason FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+                 WHERE j.command_data->>'runId' = $1 AND j.command_type = 'cluster_pretend' AND ji.waiting_reason IS NOT NULL""", str(run_id))]
+            failed = await conn.fetchval("""
+                SELECT COUNT(*) FROM job_instances ji JOIN jobs j ON j.id = ji.job_id
+                 WHERE j.command_data->>'runId' = $1 AND ji.status = 'failed'""", str(run_id))
+        self.assertEqual((asked, failed), ([("cancelled", "node_restarting")] * 2, 0))
         async with self.pool.acquire() as conn:
             texts = [r["message"] for r in await conn.fetch(
                 "SELECT message FROM cluster_run_events WHERE run_id = $1 AND kind = 'boot_wait' ORDER BY at, id", run_id)]
