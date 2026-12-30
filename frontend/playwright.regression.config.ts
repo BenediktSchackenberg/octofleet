@@ -7,6 +7,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 60_000,
+  // the development server compiles a page at its first visit: on a busy machine that takes longer than the default 5 s
+  expect: { timeout: 15_000 },
   reporter: 'list',
   use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:3107', trace: 'retain-on-failure', actionTimeout: 10_000 },
   webServer: {

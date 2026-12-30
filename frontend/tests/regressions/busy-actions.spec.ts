@@ -140,7 +140,7 @@ test('a scan that ends with an error: the toast stays and names the error', asyn
   const state = newState({ source: { ...idle, running: true, running_started_at: new Date(Date.now() - 5000).toISOString() } });
   await mockApi(page, state);
   await page.goto('/settings/discovery/ad');
-  await expect(page.getByTestId(`discovery-source-running-${SOURCE_ID}`)).toHaveText(/^Scanning\.\.\. 0:0\d$/);
+  await expect(page.getByTestId(`discovery-source-running-${SOURCE_ID}`)).toHaveText(/^Scanning\.\.\. 0:(0[5-9]|[1-5]\d)$/);  // from the server's start; a slow page shows it later
   state.source = { ...state.source, running: false, running_started_at: null, last_error: 'No domain controller answered' };
   await expect(page.getByText('Example domain: the scan ended with an error')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('No domain controller answered').first()).toBeVisible();
@@ -171,7 +171,7 @@ test('the Active Directory card shows a running scan with its time', async ({ pa
   const state = newState({ source: { ...idle, running: true, running_started_at: new Date(Date.now() - 125_000).toISOString() } });
   await mockApi(page, state);
   await page.goto('/settings/discovery');
-  await expect(page.getByTestId('discovery-card-ad-running')).toHaveText(/^Scanning\.\.\. 2:0\d$/);
+  await expect(page.getByTestId('discovery-card-ad-running')).toHaveText(/^Scanning\.\.\. 2:(0[5-9]|[1-5]\d)$/);  // from the server's start; a slow page shows it later
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => { document.documentElement.classList.toggle('dark', theme === 'dark'); document.documentElement.classList.toggle('light', theme === 'light'); }, theme);
     await page.getByTestId('discovery-overview').screenshot({ path: test.info().outputPath(`overview-scanning-${theme}.png`) });

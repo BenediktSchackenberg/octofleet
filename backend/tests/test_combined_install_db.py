@@ -90,7 +90,7 @@ class CombinedInstallDb(unittest.IsolatedAsyncioTestCase):
             await self.report(node, [NOV, DOTNET], {"status": "succeeded", "updates": [NOV, DOTNET, EXCHANGE, DEFENDER]})
 
     async def asyncTearDown(self):
-        for p in self.patches:
+        for p in reversed(self.patches):  # two of them replace the same function: the last one first, or a mock stays
             p.stop()
         await self.pool.close()
         await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')

@@ -57,7 +57,7 @@ class SearchAnywayDb(unittest.IsolatedAsyncioTestCase):
             self.group = str(await conn.fetchval("INSERT INTO groups (name) VALUES ('pilot') RETURNING id"))
 
     async def asyncTearDown(self):
-        for p in self.patches:
+        for p in reversed(self.patches):  # two of them replace the same function: the last one first, or a mock stays
             p.stop()
         await self.pool.close()
         await self.admin.execute(f'DROP DATABASE "{self.name}" WITH (FORCE)')
