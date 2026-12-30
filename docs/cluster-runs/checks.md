@@ -52,7 +52,7 @@ The agent makes them before your click and again right before the step. Every st
 
 | Step | Checks |
 |---|---|
-| Drain | `target_state` is *Up* and not draining. S2D: `virtual_disks`, `storage_jobs`, `other_scale_units`, and `target_disks` (none in maintenance) |
+| Drain | `target_state` is *Up* and not draining. Per role on the node: `role_state:<role>` and `role_owner:<role>`, so that it can move back later. S2D: `virtual_disks`, `storage_jobs`, `other_scale_units`, and `target_disks` (none in maintenance) |
 | Start storage maintenance | `target_state` is *Paused* and the drain completed. `no_roles`: the node owns no role. S2D: [storage state after the drain](#storage-state-after-the-drain) |
 | Install | `restart_pending` must be known if there is nothing to install |
 | Restart | `target_state` is *Paused*, `no_roles`. S2D: `target_disks` are all in maintenance, and the storage state after the drain |
@@ -64,6 +64,8 @@ The agent makes them before your click and again right before the step. Every st
 
 - `role_state:<role>`: the role is not *Failed* or *Pending*, and is online or in the state it had before the drain.
 - `role_owner:<role>`: the node is a possible owner of every resource of the role (`MSCluster_ResourceToPossibleOwner`).
+- A move is finished only when `role_state` is fine on the new node. This applies to the drain, the way back and the final move.
+- If a storage job starts between the checks and the step, the run waits for it and checks again.
 
 A pretend run also shows these values:
 
@@ -129,6 +131,8 @@ The Health Service also records faults, for example a failed disk. Their `Percei
 | 6 | Critical | **Stops runs and installations** |
 | 7 | Fatal | **Stops runs and installations** |
 | 0, any other value, faults not read | Unknown | **Stops runs and installations** |
+
+While a run [waits for a healthy cluster](confirmed-runs.md#wait-until-the-cluster-is-healthy), such a fault makes it wait, up to the time limit. Windows removes a fault by itself when the problem is gone. Microsoft gives no time for that.
 
 The cluster page lists the faults, serious ones first. To see them on a node, run `Get-HealthFault`. Microsoft describes them in [Health Service faults](https://learn.microsoft.com/en-us/azure/azure-local/manage/health-service-faults).
 

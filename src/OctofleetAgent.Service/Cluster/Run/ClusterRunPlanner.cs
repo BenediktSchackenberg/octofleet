@@ -343,6 +343,29 @@ public static class ClusterRunPlanner
             Tx.Of("check.node_memory.expected", "read"), local?.FreeMb != null && vms != null && vms.All(v => v.NeededMb != null)));
     }
 
+    /// <summary>The storage pool Healthy: asked before a node is touched, and by the wait for a healthy cluster (ClusterStepRules.HealthyChecks)</summary>
+    public static RunCheck PoolHealthy(ClusterSnapshot s)
+    {
+        var pools = s.Pools?.Ok == true ? s.Pools.Items! : null;
+        return RunCheck.Of("pool", Tx.Of("check.pool.label", "The storage pool is Healthy"),
+            Tx.Of("check.pool.reads", "MSFT_StoragePool.HealthStatus (not primordial)"),
+            pools == null ? NotRead : pools.Count == 0 ? Tx.Of("check.pool.none", "no pool") : string.Join(", ", pools.Select(p => $"{p.Name} {p.HealthName}")), "Healthy",
+            pools is { Count: > 0 } && pools.All(p => p.Health == MsftStoragePool.HealthStatus.Healthy));
+    }
+
+    /// <summary>Every pool disk Healthy and OK (one in maintenance is another check's): asked at the same two places</summary>
+    public static RunCheck PoolDisksHealthy(ClusterSnapshot s)
+    {
+        var groups = s.Disks?.Ok == true ? s.Disks.Items! : null;
+        var notHealthy = groups?.Sum(g => g.Warning + g.Unhealthy + g.UnknownHealth);
+        var notOk = groups?.Sum(g => g.Disks.Count(d => !d.Ok && !d.Maintenance));
+        return RunCheck.Of("pool_disks", Tx.Of("check.pool_disks.label", "Every pool disk is Healthy and OK"),
+            Tx.Of("check.pool_disks.reads", "MSFT_PhysicalDisk.HealthStatus, OperationalStatus (codes, in the pool)"),
+            groups == null ? NotRead : Tx.Of("check.pool_disks.value", "{total} disks, {notHealthy} not Healthy, {notOk} not OK", ("total", groups.Sum(g => g.Total)),
+                ("notHealthy", notHealthy), ("notOk", notOk)),
+            Tx.Of("check.pool_disks.expected", "0 not Healthy, 0 not OK"), notHealthy == 0 && notOk == 0);
+    }
+
     private static void StorageChecks(ClusterSnapshot s, string node, List<RunCheck> checks)
     {
         checks.AddRange(ClusterStepRules.HealthChecks(s));
@@ -356,13 +379,7 @@ public static class ClusterRunPlanner
                 "Healthy/OK", vds.All(VirtualDiskOk)));
         }
         if (s.Pools?.Ok == true)
-        {
-            var pools = s.Pools.Items!;
-            checks.Add(RunCheck.Of("pool", Tx.Of("check.pool.label", "The storage pool is Healthy"),
-                Tx.Of("check.pool.reads", "MSFT_StoragePool.HealthStatus (not primordial)"),
-                pools.Count == 0 ? Tx.Of("check.pool.none", "no pool") : string.Join(", ", pools.Select(p => $"{p.Name} {p.HealthName}")), "Healthy",
-                pools.Count > 0 && pools.All(p => p.Health == MsftStoragePool.HealthStatus.Healthy)));
-        }
+            checks.Add(PoolHealthy(s));
         if (s.Jobs?.Ok == true)
         {
             var jobs = s.Jobs.Items!;
@@ -374,13 +391,7 @@ public static class ClusterRunPlanner
         if (s.Disks?.Ok == true)
         {
             var groups = s.Disks.Items!;
-            var notHealthy = groups.Sum(g => g.Warning + g.Unhealthy + g.UnknownHealth);
-            var notOk = groups.Sum(g => g.Disks.Count(d => !d.Ok && !d.Maintenance));
-            checks.Add(RunCheck.Of("pool_disks", Tx.Of("check.pool_disks.label", "Every pool disk is Healthy and OK"),
-                Tx.Of("check.pool_disks.reads", "MSFT_PhysicalDisk.HealthStatus, OperationalStatus (codes, in the pool)"),
-                Tx.Of("check.pool_disks.value", "{total} disks, {notHealthy} not Healthy, {notOk} not OK", ("total", groups.Sum(g => g.Total)),
-                    ("notHealthy", notHealthy), ("notOk", notOk)),
-                Tx.Of("check.pool_disks.expected", "0 not Healthy, 0 not OK"), notHealthy == 0 && notOk == 0));
+            checks.Add(PoolDisksHealthy(s));
             var others = groups.Where(g => !Same(g.Name, node) && g.Maintenance > 0).ToList();
             checks.Add(RunCheck.Of("other_scale_units", Tx.Of("check.other_scale_units.label", "No other scale unit (node) is in storage maintenance"),
                 Tx.Of("check.other_scale_units.reads", "MSFT_PhysicalDisk.OperationalStatus In Maintenance Mode, per MSFT_StorageNode"),
@@ -824,7 +835,7 @@ public static class ClusterRunPlanner
             Tx expected = hadBefore && before != MsClusterResourceGroup.State.Online
                 ? Tx.Of("check.role_state.expected_before", "not Failed (it was {state} before the drain)", ("state", StateName(before)))
                 : "Online";
-            var stateOk = role.State != MsClusterResourceGroup.State.Failed && role.State != MsClusterResourceGroup.State.Pending && (role.State == MsClusterResourceGroup.State.Online || (hadBefore && before == role.State));
+            var stateOk = RoleStateOk(role.State, hadBefore, before);
             checks.Add(RunCheck.Of($"role_state:{role.Name}", Tx.Of("check.role_state.label", "{role} can go back: its state", ("role", role.Name)),
                 "MSCluster_ResourceGroup.State", role.StateName, expected, stateOk));
             var resources = role.Resources;
@@ -841,6 +852,12 @@ public static class ClusterRunPlanner
         }
         return checks;
     }
+
+    /// <summary>The one rule for "the role is as it should be" after a move and before the next one: Online, or in the state it had
+    /// before the drain - never Failed, never Pending</summary>
+    public static bool RoleStateOk(int? now, bool hadBefore, int? before) =>
+        now != MsClusterResourceGroup.State.Failed && now != MsClusterResourceGroup.State.Pending
+        && (now == MsClusterResourceGroup.State.Online || (hadBefore && before == now));
 
     private static string StateName(int? state) => state switch
     {

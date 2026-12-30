@@ -258,6 +258,12 @@ foreach (var (group, health, waits) in new[] { (4, 2, true), (0, 128, true), (0,
 }
 Assert(!ClusterStepRules.HealthServicePendingOnly(S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => r.Type == 123 ? Sddc("S2N3", 4) with { Resources = null } : r).ToArray()) })),
     "Q3: resources not read: no wait");
+// the drain looks at every role of the node: one that is Pending does not stop the run, the server waits
+var movedJustNow = S2d(s => s with { Roles = SnapshotPart<ClusterRoleItem>.Of(s.Roles.Items!.Select(r => !r.IsCore ? r with { State = 4, StateName = "Pending" } : r).ToArray()) });
+var movedPlan = ClusterRunPlanner.Evaluate(movedJustNow, Req("S2N1"), "S2N1");
+ClusterStepRules.MarkStorageWaits(movedPlan, movedJustNow);
+Assert(movedPlan.Steps.SelectMany(step => step.Checks).Where(c => c.Id.StartsWith("role_state:") && c.Ok == false).ToList() is { Count: > 0 } pendingNow
+    && pendingNow.All(c => c.Wait == true), "a role Pending: the server waits");
 
 var partial = ClusterRunPlanner.Evaluate(S2d(s => s with { Disks = SnapshotPart<StorageNodeDisks>.Of(Disks("S2N1", 6, 2), Disks("S2N2", 6), Disks("S2N3", 6)) }), Req("S2N1"), "S2N1");
 Assert(Stops(partial, "target_scale_unit") && Check(partial, RunSteps.Precheck, "target_scale_unit").Value.Contains("2 of 6 in maintenance - partly in maintenance"),
