@@ -13,6 +13,9 @@ import { useLiveReload } from "@/hooks/useLiveReload";
 import { Section, StateText } from "@/components/ui/facts";
 import { clusterHoldText, type ClusterHoldProblem } from "@/components/cluster-install-wait";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSettings, type ClusterRunSummary, type GuestNodes, type KillState,
@@ -196,6 +199,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
             )}
           </div>
         : undefined}>
+      <p className="mb-2 text-sm text-muted-foreground" data-testid="cluster-runs-purpose">{t("clusterRuns.purpose")}</p>
       {/* C9-5: the introduction on request (user 2026-12-20: "could also be a link or expandable") */}
       <details className="mb-5 text-sm" data-testid="cluster-runs-intro">
         <summary className="cursor-pointer text-primary hover:underline">{t("clusterRuns.introSummary")}</summary>
@@ -293,14 +297,17 @@ export function ClusterInstallHoldLine({ t, clusterId, canClear, reload }: { t: 
   );
 }
 
-/** C8-11: whether the cluster's installs go only through cluster runs (the default for S2D and automatic runs); an
- *  admin switches it (off needs a reason) or puts it back to the default - audited */
-interface RunsOnly { on: boolean; set: boolean | null; default: string[]; by: string | null; at: string | null; reason: string | null }
+/** C8-11: whether the cluster's installs go only through cluster runs (the default); an
+ *  admin opts out on purpose (with a reason) - audited */
+interface RunsOnly { on: boolean; set: boolean | null; by: string | null; at: string | null; reason: string | null }
+
+type RunsOnlyChoice = "on" | "off";
+const RUNS_ONLY_CHOICES: RunsOnlyChoice[] = ["on", "off"];
 
 export function RunsOnlyLine({ t, clusterId, canEdit, reload }: { t: T; clusterId: string; canEdit: boolean; reload: unknown }) {
-  const { prompt, dialog } = useConfirm();
   const [state, setState] = useState<RunsOnly | null>(null);
   const [tick, setTick] = useState(0);
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     let cancelled = false;
     apiClient.request<RunsOnly>(`/clusters/${clusterId}/runs-only`, { showErrorToast: false })
@@ -308,38 +315,84 @@ export function RunsOnlyLine({ t, clusterId, canEdit, reload }: { t: T; clusterI
     return () => { cancelled = true; };
   }, [clusterId, reload, tick]);
   if (!state) return null;
-  const put = async (on: boolean | null) => {
-    let reason: string | null = null;
-    if (on === false) {
-      reason = await prompt({ title: t("clusterRuns.runsOnly.offTitle"), body: t("clusterRuns.runsOnly.offPrompt"),
-        label: t("clusterRuns.reasonLabel"), maxLength: REASON_MAX, testId: "cluster-runs-only-prompt" });
-      if (reason === null) return;
-    }
-    const res = await apiClient.request(`/clusters/${clusterId}/runs-only`, {
-      method: "PUT", body: JSON.stringify({ on, reason }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
-    });
-    if (res.ok) { toast.success(t("clusterRuns.runsOnly.saved")); setTick((n) => n + 1); }
-    else toast.error(t("clusterRuns.runsOnly.failed"), { description: res.error ?? undefined });
-  };
   const why = state.set === null
-    ? state.default.length ? t("clusterRuns.runsOnly.byDefault", { why: state.default.map((w) => t(`clusterRuns.runsOnly.why.${w}`)).join(", ") }) : t("clusterRuns.runsOnly.defaultOff")
+    ? t("clusterRuns.runsOnly.byDefault")
     : t("clusterRuns.runsOnly.setBy", { by: state.by ?? "-", time: state.at ? formatDateTime(state.at) : "-" }) + (state.reason ? ` - ${state.reason}` : "");
   return (
     <div className="mb-3 space-y-1 text-sm" data-testid="cluster-runs-only" data-on={state.on ? "true" : "false"}>
-      {dialog}
+      {/* one button that stays where it is and says the same in every state: two that changed places let a second click
+          undo the first */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{t("clusterRuns.runsOnly.title")}:</span>
-        {state.on ? <StateText tone="good">{t("clusterRuns.runsOnly.on")}</StateText> : <span className="text-muted-foreground">{t("clusterRuns.runsOnly.off")}</span>}
-        <span className="text-xs text-muted-foreground">({why})</span>
-        {canEdit && (state.on
-          ? <BusyButton size="sm" variant="outline" onAction={() => put(false)} data-testid="cluster-runs-only-off">{t("clusterRuns.runsOnly.switchOff")}</BusyButton>
-          : <BusyButton size="sm" variant="outline" onAction={() => put(true)} data-testid="cluster-runs-only-on">{t("clusterRuns.runsOnly.switchOn")}</BusyButton>)}
-        {canEdit && state.set !== null && (
-          <BusyButton size="sm" variant="ghost" onAction={() => put(null)} data-testid="cluster-runs-only-default">{t("clusterRuns.runsOnly.toDefault")}</BusyButton>
-        )}
+        {canEdit && <Button size="sm" variant="outline" onClick={() => setEditing(true)} data-testid="cluster-runs-only-change">{t("clusterRuns.runsOnly.change")}</Button>}
+        {state.on ? <StateText tone="good">{t("clusterRuns.runsOnly.on")}</StateText> : <span>{t("clusterRuns.runsOnly.off")}</span>}
+        <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">({why})</span>
       </div>
-      <p className="text-xs text-muted-foreground">{t("clusterRuns.runsOnly.hint")}</p>
+      <p className="text-xs text-muted-foreground">{t(state.on ? "clusterRuns.runsOnly.onHint" : "clusterRuns.runsOnly.offHint")}</p>
+      {editing && <RunsOnlyDialog t={t} clusterId={clusterId} state={state} onClose={() => setEditing(false)}
+        onSaved={() => { setEditing(false); setTick((n) => n + 1); }} />}
     </div>
+  );
+}
+
+/** The two choices, each with what it does; nothing changes before Save, and letting installs go outside runs needs a reason */
+function RunsOnlyDialog({ t, clusterId, state, onClose, onSaved }: {
+  t: T; clusterId: string; state: RunsOnly; onClose: () => void; onSaved: () => void;
+}) {
+  const now: RunsOnlyChoice = state.on ? "on" : "off";
+  const [choice, setChoice] = useState<RunsOnlyChoice>(now);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await apiClient.request(`/clusters/${clusterId}/runs-only`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, showErrorToast: false,
+      body: JSON.stringify({ on: choice === "on", reason: choice === "off" ? reason.trim() : null }),
+    });
+    setBusy(false);
+    if (!res.ok) { setError(res.error || t("clusterRuns.runsOnly.failed")); return; }
+    toast.success(t("clusterRuns.runsOnly.saved"));
+    onSaved();
+  };
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto" data-testid="cluster-runs-only-dialog">
+        <DialogHeader>
+          <DialogTitle>{t("clusterRuns.runsOnly.dialogTitle")}</DialogTitle>
+          <DialogDescription>{t("clusterRuns.runsOnly.dialogText")}</DialogDescription>
+        </DialogHeader>
+        <fieldset className="space-y-3">
+          <legend className="sr-only">{t("clusterRuns.runsOnly.title")}</legend>
+          {RUNS_ONLY_CHOICES.map((value) => (
+            <label key={value} className="flex items-start gap-2 text-sm">
+              <input type="radio" name="runs-only" value={value} checked={choice === value} onChange={() => setChoice(value)} className="mt-1" />
+              <span className="min-w-0">
+                {t(`clusterRuns.runsOnly.choices.${value}`)}
+                {value === now && <span className="text-muted-foreground"> · {t("clusterRuns.runsOnly.current")}</span>}
+                <span className="block text-xs text-muted-foreground">
+                  {t(`clusterRuns.runsOnly.effects.${value}`)}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {choice === "off" && now !== "off" && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="runs-only-reason">{t("clusterRuns.runsOnly.reason")}</Label>
+            <Input id="runs-only-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={REASON_MAX} autoComplete="off"
+              data-testid="cluster-runs-only-reason" />
+          </div>
+        )}
+        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-500 wrap-anywhere">{error}</p>}
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={busy}>{t("common.cancel")}</Button>
+          <BusyButton onAction={() => save()} disabled={busy || choice === now || (choice === "off" && !reason.trim())}
+            data-testid="cluster-runs-only-save">{t("common.save")}</BusyButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

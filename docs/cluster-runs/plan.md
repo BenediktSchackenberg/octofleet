@@ -23,13 +23,16 @@ For a confirmed run you also choose the [options](confirmed-runs.md#options).
 
 ## What a run installs
 
-A run installs the installations that already **wait** for the node: update installations, patch deployments, and jobs that install, update or remove a package or run an install script.
+A run installs Windows updates and nothing else. It takes the update installations that already **wait** for the node: *Install updates*, patch deployments and rings.
 
 | Not installed | What to do |
 |---|---|
 | Approved updates that nothing waits for. The plan says *nothing waits - create a deployment first* or *also approved, not waiting*. | Create a [deployment](../patch-management/windows-updates.md#deploy-to-many-nodes). |
 | Updates the deployment leaves out on this node, for example superseded ones or drivers (*left out on this node*) | Nothing, or allow drivers in the deployment. |
-| Software from **Deployments** | It waits during the run and installs later in a maintenance window. |
+| Software: packages, deployments, Auto-Fix, install scripts | It waits during the run and installs later in a [maintenance window](README.md#windows-updates-outside-a-run). |
+
+> [!NOTE]
+> SQL Server updates that come through Windows Update go with a run. Do not deploy them as a package on a cluster: the SQL Server role then stays on the node while it installs.
 
 ## Nodes that are not touched
 

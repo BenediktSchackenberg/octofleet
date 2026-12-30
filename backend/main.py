@@ -922,7 +922,8 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                 async with conn.transaction():
                     if install_gates is None:
                         install_gates = cluster_window.Gates(conn, resolved_id, cluster_state)
-                    install_wait = await install_gates.wait(row["forced_at"] is not None)
+                    install_wait = await install_gates.wait(row["forced_at"] is not None,
+                                                            command_type in cluster_window.UPDATE_TYPES)
                     if install_wait:
                         await cluster_window.mark_waiting(
                             conn, "job_instances", row["id"], install_wait, resolved_id, lookup_id,
@@ -1763,7 +1764,7 @@ async def get_node_deployments(node_id: str):
                     gates = cluster_window.Gates(conn, node["id"], cluster)
                     for d in deployments:
                         # an admin started it outside a window (cluster_window.force): for this handout only
-                        waiting = await gates.wait(d["forced"])
+                        waiting = await gates.wait(d["forced"], updates=False)
                         if waiting:
                             await cluster_window.mark_waiting(
                                 conn, "deployment_status", d["status_id"], waiting, node["id"],

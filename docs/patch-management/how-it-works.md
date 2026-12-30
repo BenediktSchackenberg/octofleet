@@ -327,7 +327,7 @@ A node belongs to a cluster if the service `ClusSvc` is installed and not disabl
 - *One node at a time* uses a lock per cluster name. A deployment that was handed out counts for up to 30 minutes, an installation that never reports for up to 4 hours. Nodes with an unknown cluster name follow only the window rule.
 - During a cluster run of any mode, including a pretend run, only the node at its install step may install.
 - Health Service faults count from `PerceivedSeverity` 6. The values 7, 0 and undocumented ones, or faults that were not read, count too. See [Cluster runs](../cluster-runs/checks.md#faults).
-- Audit entries: `cluster_run.clear_hold` for a released hold, `cluster_run.runs_only` for the setting *only through a cluster run*.
+- Audit entries: `cluster_run.clear_hold` for a released hold, `cluster_run.runs_only` for the setting *Windows updates on this cluster*.
 - **Install now** covers one installation, or all waiting ones of one node. A failed deployment waits for a window again. Nodes outside a cluster return 400, users without the right 403.
 
 ## Cluster inventory

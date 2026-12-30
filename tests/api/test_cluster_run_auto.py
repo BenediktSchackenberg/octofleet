@@ -10,10 +10,10 @@ import uuid
 import requests
 
 from test_cluster_run_confirm import (  # noqa: F401 - fixtures
-    API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, install_job, jobs, one, preview, repush, run, start, step_result,
+    API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, jobs, one, preview, repush, run, start, step_result,
     through, wait_for, windows,
 )
-from test_cluster_run_confirm import approved_kbs, codes, short_window, timeline, update_job
+from test_cluster_run_confirm import approved_kbs, codes, short_window, timeline, update_job, windows_update, wu_result
 from test_cluster_runs import viewer
 
 SETTINGS = f"{API_URL}/api/v1/settings/cluster-runs"
@@ -111,7 +111,7 @@ def test_an_automatic_run_needs_no_click_runs_the_scripts_and_skips_nodes_withou
         r = put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "Write-Output 'pre check'", "post": "Write-Output 'post check'"})
         assert r.status_code == 200, r.text
         repush(cid, first, restartPending=False)  # the first node: nothing to install, no restart pending
-        mine = install_job(ids[second])  # only the second node has something to install: the upkeep starts the run
+        mine = windows_update(second, ids[second])  # only the second node has something to install: the upkeep starts the run
         run_id = automatic_run(cid)
         # C7-1: the server's own note of an automatic start, coded (the run page shows it in the reader's language)
         r = run(run_id)
@@ -132,7 +132,7 @@ def test_an_automatic_run_needs_no_click_runs_the_scripts_and_skips_nodes_withou
             if step == "drain":
                 job = one(second, "cluster_step")
                 answer(job, step_result(job))
-        answer(one(second, mine), {"kind": "x"})
+        wu_result(one(second, mine))
         job = wait_for(lambda: jobs(second, "cluster_pretend"))[0]
         assert json.loads(job["commandPayload"])["from"] == "restart"
         answer(job, preview(job))
@@ -191,7 +191,7 @@ def test_a_failing_pre_script_stops_before_anything_changes_and_switches_automat
     try:
         cid, first, second, ids = opted_in(cluster)
         assert put(f"{API_URL}/api/v1/clusters/{cid}/scripts", {"pre": "exit 3"}).status_code == 200
-        install_job(ids[first])
+        windows_update(first, ids[first])
         run_id = automatic_run(cid)
         script_result(wait_for(lambda: jobs(first, "powershell"))[0], success=False, output="checking\nnot ready")
         r = run(run_id)

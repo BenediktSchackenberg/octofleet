@@ -342,7 +342,7 @@ CREATE TABLE IF NOT EXISTS cluster_run_settings (
     kill_at timestamptz,
     updated_at timestamptz NOT NULL DEFAULT NOW()
 );
--- C8-11: installs on the cluster only through cluster runs (null: the default - on for S2D and automatic runs); who, when, why
+-- C8-11: installs on the cluster only through cluster runs (null: the default - on); who, when, why
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only boolean;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only_by text;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS runs_only_at timestamptz;
@@ -1463,7 +1463,6 @@ async def set_runs_only(conn, cluster_id, on: Optional[bool], reason: Optional[s
         INSERT INTO audit_log (user_id, action, resource_type, resource_id, details, ip_address)
         VALUES ($1, 'cluster_run.runs_only', 'cluster_run_settings', $2, $3::jsonb, $4::inet)
     """, user_id, str(cluster_id), json.dumps({"by": username, "set": on, "reason": reason, "before": before["on"], "after": after["on"],
-                                               "default": after["default"],
                                                "outcome": f"installs {'only through cluster runs' if after['on'] else 'in maintenance windows too'}"}), ip)
     log.warning("Cluster %s: installs only through cluster runs %s by %s (%s)%s", cluster_id, "on" if after["on"] else "off", username,
                 "default" if on is None else "set", f": {reason}" if reason else "")
