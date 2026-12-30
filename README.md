@@ -49,6 +49,13 @@ The web UI has a light and a dark theme and is available in English, German and 
 
 ## Latest releases
 
+**[v0.13.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.13.0)**:
+
+- **[Cluster runs](docs/cluster-runs/README.md):** update failover clusters one node at a time - as a pretend run, step by step or automatically. Windows updates on clusters now wait for a run by default.
+- **Discovery:** Active Directory through a domain-joined agent, one list of discovered devices, subnet probes with schedules, and SSH keys for client push.
+- **Query engine:** templates, filters, history, saved queries and dashboards work.
+- Security fixes for the file repository, service management, user management and the Auto-Fix job list.
+
 **[v0.12.1](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.12.1)** and **[v0.12.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.12.0)**:
 
 - **Discovery** of computers without an agent, enrollment tokens and client push. All are off until you set them up.

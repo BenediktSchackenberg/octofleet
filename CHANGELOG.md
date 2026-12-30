@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-30
+
+### Changed
+- **Failover clusters**: Windows updates install only with a cluster run by default, on every cluster. A cluster that installed them in its maintenance windows waits for a run after the upgrade; an administrator can opt out per cluster, with a reason. Software needs no run.
+
+### Removed
+- The old desktop app `src/OctofleetAgent`. No release contained it.
+
 ### Security
 - **File repository**: `POST /api/v1/repo/cache` downloads only from public addresses, also after a redirect; it could otherwise read HTTP services in the server's own network. For an internal package server, name its address or network in `REPO_CACHE_ALLOWED_NETWORKS`.
 - **Auto-fix job list**: `GET /api/v1/remediation/jobs` and `/remediation/jobs/{id}` need a signed-in user (or personal key) with `jobs:read`; the agents never read them.
