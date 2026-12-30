@@ -440,10 +440,20 @@ UPDATE linux_data_current l
  WHERE l.node_id = c.node_id
 """
 
+# The node's row first, then its mark: the order of an inventory push (inventory.submit_linux_data). The other way round the two
+# block each other, and Postgres ends the push's part. A node whose push is running stays marked for the next round
 PICK_DIRTY = """
-DELETE FROM linux_approval_dirty d
- USING (SELECT node_id FROM linux_approval_dirty ORDER BY queued_at LIMIT $1 FOR UPDATE SKIP LOCKED) p
- WHERE d.node_id = p.node_id
+WITH next AS MATERIALIZED (
+    SELECT node_id FROM linux_approval_dirty ORDER BY queued_at LIMIT $1
+), free AS MATERIALIZED (
+    SELECT l.node_id FROM linux_data_current l WHERE l.node_id IN (SELECT node_id::text FROM next) FOR UPDATE SKIP LOCKED
+), mine AS MATERIALIZED (
+    SELECT d.node_id FROM linux_approval_dirty d JOIN next USING (node_id)
+     WHERE d.node_id::text IN (SELECT node_id FROM free)
+        OR NOT EXISTS (SELECT 1 FROM linux_data_current l WHERE l.node_id = d.node_id::text)
+       FOR UPDATE OF d SKIP LOCKED
+)
+DELETE FROM linux_approval_dirty d USING mine WHERE d.node_id = mine.node_id
 RETURNING d.node_id::text
 """
 
