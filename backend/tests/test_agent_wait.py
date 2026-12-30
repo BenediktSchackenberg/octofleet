@@ -342,7 +342,10 @@ class RouteTest(unittest.TestCase):
         async def scenario():
             task = asyncio.create_task(call_route(conn, timeout=5))
             await asyncio.sleep(0.05)
-            agent_wait.notify(NODE["id"], "jobs")  # routers/jobs.py notifies the node's UUID
+            agent_wait.notify(NODE["id"], "jobs")  # routers/jobs.py notifies the node's UUID, inside its transaction
+            await asyncio.sleep(0.1)
+            self.assertFalse(task.done())  # not before the job can be seen
+            conn.work = {"jobs": True, "remediation": False}
             return await task
         started = time.monotonic()
         self.assertEqual(run(scenario()), {"wake": ["jobs"]})
