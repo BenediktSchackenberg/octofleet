@@ -3667,7 +3667,7 @@
       "run": "Wartet: ein Clusterlauf von {cluster} ist aktiv - nur der Knoten in seinem Installationsschritt installiert",
       "runNode": "Wartet: ein Clusterlauf von {cluster} ist aktiv - dieser Auftrag ändert den Knoten und läuft nach dem Ende des Laufs (der ganze Cluster wird gehalten)",
       "notHealthy": "Wartet: Cluster {cluster} ist nicht fehlerfrei - kein Knoten installiert, bis er es ist: {problems}",
-      "runsOnly": "Wartet: Installationen auf Cluster {cluster} laufen nur über einen Clusterlauf - sie installieren mit dem Installationsschritt des Laufs auf diesem Knoten (Lauf auf der Seite des Clusters starten)"
+      "runsOnly": "Wartet: Windows-Updates auf Cluster {cluster} laufen nur über einen Clusterlauf - sie installieren mit dem Installationsschritt des Laufs auf diesem Knoten (Lauf auf der Seite des Clusters starten)"
     },
     "node": {
       "none": "Clusterknoten - Installationen nur in einem Wartungsfenster, für diesen Knoten gilt keins",
@@ -9611,26 +9611,30 @@
       }
     },
     "runsOnly": {
-      "title": "Installationen nur über Clusterläufe",
-      "on": "Ein",
-      "off": "Aus - Installationen auch in Wartungsfenstern",
-      "byDefault": "Standard für {why}",
-      "defaultOff": "Standard",
+      "title": "Windows-Updates auf diesem Cluster",
+      "on": "nur mit einem Clusterlauf",
+      "off": "ohne Clusterlauf (manuell)",
+      "byDefault": "Standard",
       "setBy": "gesetzt von {by}, {time}",
-      "why": {
-        "s2d": "Storage Spaces Direct",
-        "auto": "automatische Läufe",
-        "setting": "gesetzt"
-      },
-      "switchOn": "Nur über Läufe",
-      "switchOff": "Auch außerhalb von Läufen",
-      "toDefault": "Zurück zum Standard",
-      "offPrompt": "Warum dürfen Installationen auf diesem Cluster außerhalb von Clusterläufen laufen (Wartungsfenster, erzwungene Installationen)?",
-      "offTitle": "Installationen auf diesem Cluster außerhalb von Clusterläufen erlauben?",
       "saved": "Gespeichert",
       "failed": "Konnte nicht gespeichert werden",
-      "hint": "Ein: jede Installation für einen Knoten dieses Clusters wartet, auch eine erzwungene, und läuft mit dem Installationsschritt eines Clusterlaufs auf ihrem Knoten (vorher geleert). Standardmäßig ein für S2D-Cluster und Cluster mit automatischen Läufen."
+      "onHint": "Ein Windows-Update für einen seiner Knoten wartet auf den nächsten Clusterlauf, der den Knoten vorher leert. Ein Wartungsfenster oder \"Jetzt installieren\" startet es nicht. Software wartet nicht auf einen Lauf: Sie installiert in Wartungsfenstern, ein Knoten nach dem anderen.",
+      "offHint": "Ein Admin hat sich dagegen entschieden: Windows-Updates installieren, solange ein Wartungsfenster offen ist, ein Knoten nach dem anderen. Leeren und Neustarten der Knoten ist Handarbeit.",
+      "change": "Ändern",
+      "dialogTitle": "Wann dürfen auf diesem Cluster Windows-Updates installiert werden?",
+      "dialogText": "Das Wartungsfenster sagt wann, der Clusterlauf sagt wie: einen Knoten leeren, aktualisieren, neu starten, dann der nächste. Software ist nicht betroffen.",
+      "current": "jetzt",
+      "choices": {
+        "on": "Nur mit einem Clusterlauf",
+        "off": "Ohne Clusterlauf (manuell)"
+      },
+      "effects": {
+        "on": "Der Standard. Updates warten, bis ein Clusterlauf startet. Der Lauf leert, aktualisiert und startet einen Knoten nach dem anderen neu.",
+        "off": "Sie verzichten bewusst auf den Clusterlauf. Updates installieren von selbst, solange das Wartungsfenster offen ist. Das Leeren und Neustarten der Knoten ist dann Ihre Handarbeit: Octofleet macht es nicht."
+      },
+      "reason": "Grund (Pflicht, wird protokolliert)"
     },
+    "purpose": "Ein Clusterlauf installiert Windows-Updates und startet die Knoten neu, einen nach dem anderen. Software wird mit einer Bereitstellung installiert, ohne Clusterlauf.",
     "introSummary": "So funktioniert ein Cluster-Lauf",
     "autoRun": "Automatischer Lauf",
     "startedAutoToast": "Automatischer Lauf gestartet",

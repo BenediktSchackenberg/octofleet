@@ -167,28 +167,45 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(gate(FakeConn([window()], run=installing), S2D))
         self.assertEqual(gate(FakeConn([window(start=time(1), end=time(4))], run=installing), S2D)["wait"], cw.WINDOW_CLOSED)
 
-    def test_c8_11_installs_only_through_cluster_runs(self):
-        """C8-11 (decided 2026-12-20): an S2D cluster (and one with automatic runs) gets installs only through cluster
-        runs by default - every install outside a run waits, a forced one too, saying why and how to get one; an admin
-        can switch it per cluster (audited, cluster_run.set_runs_only); a cluster without S2D is not held by default"""
-        default = {**HEALTHY, "runs_only": None}
-        for forced in (False, True):
-            conn = FakeConn([window()], health=default)
-            detail = asyncio.run(cw.gate(conn, NODE, S2D, forced=forced))
-            self.assertEqual((detail["wait"], detail["why"], detail.get("forced", False)), (cw.RUNS_ONLY, ["s2d"], forced))
-            self.assertIn("only through a cluster run: start one", detail["message"])
-            self.assertIsNone(conn.busy_args, "no busy check: nothing goes")
-        # set on for a cluster without S2D; the automatic runs' default (round 10, C sets `auto`)
-        self.assertEqual(gate(FakeConn([window()], health={**HEALTHY, "s2d": False, "parts": _parts(s2d=False),
-                                                           "runs_only": {"on": True, "by": "admin"}}), S2D)["why"], ["setting"])
-        self.assertEqual(cw.runs_only({**HEALTHY, "s2d": False, "runs_only": {"on": None, "auto": True}})["default"], ["auto"])
-        self.assertFalse(cw.runs_only({**HEALTHY, "s2d": False, "runs_only": None})["on"])
-        self.assertIsNone(gate(FakeConn([window()], health={**HEALTHY, "s2d": False, "parts": _parts(s2d=False), "runs_only": None}), S2D))
-        # switched off: the windows decide again
+    def test_c8_11_windows_updates_only_through_cluster_runs(self):
+        """Decided 2026-12-23: the default on every cluster - an update outside a run waits, a forced one too, saying how to
+        get one; an admin can opt out per cluster (audited, cluster_run.set_runs_only)"""
+        for health in ({**HEALTHY, "runs_only": None}, {**HEALTHY, "runs_only": {"on": None}}, {**HEALTHY, "runs_only": {"on": True}},
+                       {**HEALTHY, "s2d": False, "parts": _parts(s2d=False), "runs_only": None}):
+            for forced in (False, True):
+                conn = FakeConn([window()], health=health)
+                detail = asyncio.run(cw.gate(conn, NODE, S2D, forced=forced))
+                self.assertEqual((detail["wait"], detail.get("forced", False)), (cw.RUNS_ONLY, forced))
+                self.assertIn("only through a cluster run: start one", detail["message"])
+                self.assertIsNone(conn.busy_args, "no busy check: nothing goes")
+        # opted out: the windows decide
         self.assertIsNone(gate(FakeConn([window()], health=HEALTHY), S2D))
-        # the run's own install step goes (its node, its install step) - the run is how installs go
+        self.assertEqual(gate(FakeConn([], health=HEALTHY), S2D)["wait"], cw.NO_WINDOW)
+        # the run's own install step goes (its node, its install step) - the run is how updates go
         run = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute"}
-        self.assertIsNone(gate(FakeConn([window()], run=run, health=default), S2D))
+        self.assertIsNone(gate(FakeConn([window()], run=run, health={**HEALTHY, "runs_only": None}), S2D))
+
+    def test_software_needs_no_cluster_run_and_never_goes_with_one(self):
+        """Decided 2026-12-23: cluster runs install Windows updates and nothing else. Software keeps every other rule"""
+        def software(conn, forced=False):
+            return asyncio.run(cw.gate(conn, NODE, S2D, forced=forced, updates=False))
+        default = {**HEALTHY, "runs_only": None}
+        self.assertIsNone(software(FakeConn([window()], health=default)))
+        self.assertIsNone(software(FakeConn(None, health=default), forced=True))
+        self.assertEqual(software(FakeConn([], health=default))["wait"], cw.NO_WINDOW)
+        self.assertEqual(software(FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"}, health=default))["wait"], cw.NODE_BUSY)
+        self.assertEqual(software(FakeConn([window()], health={**default, "last_run": RUN_LEFT}))["wait"], cw.CLUSTER_NOT_HEALTHY)
+        run = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute"}
+        for forced in (False, True):
+            self.assertEqual(software(FakeConn([window()], run=run, health=default), forced)["wait"], cw.CLUSTER_RUN)
+
+    def test_one_poll_decides_updates_and_software_apart(self):
+        async def poll():
+            gates = cw.Gates(FakeConn([window()], health={**HEALTHY, "runs_only": None}), NODE, S2D)
+            return [await gates.wait(False, updates) for updates in (True, False, True)]
+        first, software, again = asyncio.run(poll())
+        self.assertEqual((first["wait"], software), (cw.RUNS_ONLY, None))
+        self.assertIs(first, again)
 
     def test_c8_12_the_lock_comes_before_the_run_check(self):
         """C8-12: the gate takes the cluster's install lock before it reads for a run (a start holds it until its run is
@@ -334,7 +351,8 @@ class RemediationPollTests(unittest.TestCase):
         from routers import remediation as router
         marked = []
 
-        async def gate(c, node, cluster, forced=False):
+        async def gate(c, node, cluster, forced=False, updates=True):
+            assert updates is False, "Auto-Fix updates software, never Windows"
             return gate_answer(forced) if callable(gate_answer) else gate_answer
 
         async def mark(c, table, item, detail, node, hostname=None, resource_id=None, extra=None):

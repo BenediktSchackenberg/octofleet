@@ -3667,7 +3667,7 @@
       "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación",
       "runNode": "En espera: una ejecución de clúster de {cluster} está activa - este trabajo cambia el nodo y se ejecuta cuando la ejecución haya terminado (se retiene todo el clúster)",
       "notHealthy": "En espera: el clúster {cluster} no está en buen estado - ningún nodo instala hasta que lo esté: {problems}",
-      "runsOnly": "En espera: las instalaciones en el clúster {cluster} solo van mediante una ejecución de clúster - se instala con el paso de instalación de la ejecución en este nodo (inicie una ejecución en la página del clúster)"
+      "runsOnly": "En espera: las actualizaciones de Windows en el clúster {cluster} solo van mediante una ejecución de clúster - se instalan con el paso de instalación de la ejecución en este nodo (inicie una ejecución en la página del clúster)"
     },
     "node": {
       "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
@@ -9611,26 +9611,30 @@
       }
     },
     "runsOnly": {
-      "title": "Instalaciones solo mediante ejecuciones de clúster",
-      "on": "Activado",
-      "off": "Desactivado - las instalaciones también van en ventanas de mantenimiento",
-      "byDefault": "predeterminado para {why}",
-      "defaultOff": "predeterminado",
+      "title": "Actualizaciones de Windows en este clúster",
+      "on": "solo con una ejecución de clúster",
+      "off": "sin ejecución de clúster (manual)",
+      "byDefault": "predeterminado",
       "setBy": "establecido por {by}, {time}",
-      "why": {
-        "s2d": "Storage Spaces Direct",
-        "auto": "ejecuciones automáticas",
-        "setting": "establecido"
-      },
-      "switchOn": "Solo mediante ejecuciones",
-      "switchOff": "Permitir fuera de ejecuciones",
-      "toDefault": "Volver al predeterminado",
-      "offPrompt": "¿Por qué pueden las instalaciones de este clúster ir fuera de las ejecuciones de clúster (ventanas de mantenimiento, instalaciones forzadas)?",
-      "offTitle": "¿Permitir instalaciones en este clúster fuera de las ejecuciones de clúster?",
       "saved": "Guardado",
       "failed": "No se pudo guardar",
-      "hint": "Activado: cada instalación para un nodo de este clúster espera, también una forzada, y va con el paso de instalación de una ejecución de clúster en su nodo (vaciado antes). Activado de forma predeterminada para clústeres S2D y clústeres con ejecuciones automáticas."
+      "onHint": "Una actualización de Windows para uno de sus nodos espera a la próxima ejecución de clúster, que antes vacía el nodo. Una ventana de mantenimiento o \"Instalar ahora\" no la inicia. El software no espera a una ejecución: se instala en ventanas de mantenimiento, un nodo cada vez.",
+      "offHint": "Un administrador ha renunciado a ella: las actualizaciones de Windows se instalan mientras haya una ventana de mantenimiento abierta, un nodo cada vez. Vaciar y reiniciar los nodos es trabajo manual.",
+      "change": "Cambiar",
+      "dialogTitle": "¿Cuándo se pueden instalar actualizaciones de Windows en este clúster?",
+      "dialogText": "La ventana de mantenimiento dice cuándo, la ejecución de clúster dice cómo: vaciar un nodo, actualizarlo, reiniciarlo y pasar al siguiente. El software no se ve afectado.",
+      "current": "ahora",
+      "choices": {
+        "on": "Solo con una ejecución de clúster",
+        "off": "Sin ejecución de clúster (manual)"
+      },
+      "effects": {
+        "on": "El valor predeterminado. Las actualizaciones esperan hasta que empieza una ejecución de clúster. Esta vacía, actualiza y reinicia un nodo tras otro.",
+        "off": "Usted renuncia a propósito. Las actualizaciones se instalan solas mientras la ventana de mantenimiento está abierta. Vaciar y reiniciar los nodos es entonces trabajo manual suyo: Octofleet no lo hace."
+      },
+      "reason": "Motivo (obligatorio, se audita)"
     },
+    "purpose": "Una ejecución de clúster instala actualizaciones de Windows y reinicia los nodos, uno tras otro. El software se instala con un despliegue, sin ejecución de clúster.",
     "introSummary": "Cómo funciona una ejecución de clúster",
     "autoRun": "Ejecución automática",
     "startedAutoToast": "Ejecución automática iniciada",

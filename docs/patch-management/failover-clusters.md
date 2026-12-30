@@ -45,7 +45,9 @@ The rules cover update installations, package jobs, Auto-Fix, software deploymen
 | *another node of cluster … is installing* | Wait. The next node starts when this one has finished. |
 | *cluster … is not healthy* | Fix the cause it names. See below. |
 | *a cluster run of … is active* | Wait for the run. |
-| *installs on cluster … go only through a cluster run* | Start a cluster run. This is the default for S2D clusters and clusters with automatic runs. You can change it on the cluster page. |
+| *Windows updates on cluster … go only through a cluster run* | Start a cluster run. This is the default for every cluster. You can [change it on the cluster page](../cluster-runs/README.md#windows-updates-outside-a-run). It does not apply to software. |
+
+After an upgrade this also applies to clusters whose nodes installed their updates in maintenance windows before. If no run can update a cluster, for example an [Exchange database availability group](../cluster-runs/plan.md#exchange) or while *Settings -> Failover clusters* is off, allow updates outside a run on its page.
 
 ### When a cluster is not healthy
 
@@ -65,7 +67,7 @@ Administrators can start a waiting installation outside the window:
 1. Select **Install now** on the waiting installation.
 2. Read the warning, enter a reason and confirm.
 
-The node is not restarted. The other rules still apply: the installation waits if another node installs, if the cluster is not healthy, or if installs go only through cluster runs. The reason is stored in the audit log (`install.cluster_window_force`).
+The node is not restarted. The other rules still apply: the installation waits if another node installs, if the cluster is not healthy, or if it is a Windows update that needs a cluster run. The reason is stored in the audit log (`install.cluster_window_force`).
 
 ## See the state of a cluster
 

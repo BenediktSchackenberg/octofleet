@@ -11,6 +11,8 @@ import uuid
 import pytest
 import requests
 
+from test_cluster_run_confirm import windows_update
+
 API_URL = os.getenv("API_URL", "http://localhost:8080")
 API_KEY = os.getenv("INVENTORY_API_KEY")
 TOKEN = os.getenv("TEST_ADMIN_TOKEN", "")
@@ -470,21 +472,26 @@ def test_a_service_reconcile_that_installs_packages_waits(windows):
     assert len(handed_out(hostname, job_id)) == 1
 
 
-def test_c8_11_an_s2d_clusters_installs_go_only_through_cluster_runs(windows):
-    """C8-11 (decided 2026-12-20): by default an S2D cluster's installs wait for a cluster run, in an open window and when
-    forced too, saying why; an admin lets them go outside runs only with a reason (audited), or puts it back to the
+def test_c8_11_an_s2d_clusters_windows_updates_go_only_through_cluster_runs(windows):
+    """C8-11 (decided 2026-12-20, 2026-12-23: Windows updates only): by default an S2D cluster's Windows updates wait for a
+    cluster run, in an open window too, saying why; software goes in the window; an admin lets them go outside runs only with a reason (audited), or puts it back to the
     default"""
     shared = cluster()
     hostname, node_uuid = node(shared, allow=False)
     windows(node_uuid)
-    job_id = create_job(node_uuid, "install_package", {"packageId": str(uuid.uuid4()), "versionId": str(uuid.uuid4())})
+    job_id = windows_update(hostname, node_uuid)
     assert not handed_out(hostname, job_id)
     instance = job(job_id)["instances"][0]
     assert instance["waiting_reason"] == REASON and instance["waiting_detail"]["wait"] == "cluster_runs_only", instance
-    assert instance["waiting_detail"]["why"] == ["s2d"]
+    software = reconcile_job(node_uuid, ["demo-pkg"])
+    done = handed_out(hostname, software)
+    assert len(done) == 1
+    r = requests.post(f"{API_URL}/api/v1/jobs/instances/{done[0]['instanceId']}/result", headers=AGENT, timeout=10,
+                      json={"success": True, "exitCode": 0, "stdout": ""})
+    assert r.status_code == 200, r.text
     cid = cluster_uuid(shared["name"])
     state = requests.get(f"{API_URL}/api/v1/clusters/{cid}/runs-only", headers=HEADERS, timeout=10).json()
-    assert (state["on"], state["set"], state["default"]) == (True, None, ["s2d"])
+    assert (state["on"], state["set"]) == (True, None)
     # off needs a reason
     r = requests.put(f"{API_URL}/api/v1/clusters/{cid}/runs-only", headers=HEADERS, timeout=10, json={"on": False})
     assert r.status_code == 422, r.text

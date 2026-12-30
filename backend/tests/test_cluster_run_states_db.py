@@ -545,17 +545,34 @@ class ConfirmedRunStates(StepRunDb):
         self.assertEqual((await self.row(run_id))["state"], "stopping")
         async with self.pool.acquire() as conn:
             await conn.execute("UPDATE job_instances SET status = 'success', completed_at = NOW() WHERE id = $1::uuid", install)
+            await conn.execute("""INSERT INTO patch_install_outcomes (node_id, instance_id, kb_id, outcome)
+                                  VALUES ($1::uuid, $2::uuid, 'KB5050001', 'installed')""", plan[0]["nodeId"], install)
         await cr.upkeep_once(self.pool)
         run = await self.row(run_id)
         self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"), run["reason"])
         self.assertNotIn("restart", [j["step"] for j in await self.jobs(run_id)])
 
-    async def install_job(self, node_id: str) -> str:
-        """A package installation waiting for the node (counted by its job's status)"""
+    async def test_software_is_not_planned_and_waits_until_the_run_ended(self):
+        cid, plan = await self.cluster(2)
         async with self.pool.acquire() as conn:
+            for command in ("install_package", "update_package", "uninstall_package"):
+                job = await conn.fetchval("""INSERT INTO jobs (name, target_type, target_id, command_type, command_data, created_by)
+                    VALUES ('7-Zip', 'device', $1::uuid, $2, '{}'::jsonb, 'admin') RETURNING id""", plan[0]["nodeId"], command)
+                await conn.execute("INSERT INTO job_instances (job_id, node_id, status, queued_at) VALUES ($1, $2, 'pending', NOW())",
+                                   job, plan[0]["nodeId"])
+            self.assertEqual(await steps.node_installs(conn, plan[0]["nodeId"]), [])
+        update = await self.install_job(plan[0]["nodeId"])
+        async with self.pool.acquire() as conn:
+            self.assertEqual([str(r["id"]) for r in await steps.node_installs(conn, plan[0]["nodeId"])], [update])
+
+    async def install_job(self, node_id: str) -> str:
+        """A Windows update waiting for the node"""
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO node_available_updates (node_id, kb_id, title, category)
+                                  VALUES ($1::uuid, 'KB5050001', '2026-12 Cumulative Update (KB5050001)', 'security')""", node_id)
             job_id = await conn.fetchval("""
                 INSERT INTO jobs (name, target_type, target_id, command_type, command_data, created_by)
-                VALUES ('Install 7-Zip', 'device', $1::uuid, 'install_package', '{"package": "7zip"}'::jsonb, 'admin') RETURNING id
+                VALUES ('Install updates', 'device', $1::uuid, 'patch_install', '{"kb_ids": ["KB5050001"]}'::jsonb, 'admin') RETURNING id
             """, node_id)
             return str(await conn.fetchval("""
                 INSERT INTO job_instances (job_id, node_id, status, queued_at) VALUES ($1, $2, 'pending', NOW()) RETURNING id
@@ -1054,6 +1071,8 @@ class InstallLock(RunDb):
         await self.members(plan, name)
         cluster = {"member": True, "state": "member", "name": name}
         job = await self.install_job(plan[1]["nodeId"])
+        async with self.pool.acquire() as conn:   # opted out: only then an update goes outside a run
+            await cr.set_runs_only(conn, cid, False, "test", "admin", None, None)
         async with self.pool.acquire() as a, self.pool.acquire() as b:
             with mock.patch.object(cr, "preview", self.plan_of(cid, plan, name)):
                 tr = b.transaction()
@@ -1078,9 +1097,11 @@ class InstallLock(RunDb):
 
     async def install_job(self, node_id: str) -> str:
         async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO node_available_updates (node_id, kb_id, title, category)
+                                  VALUES ($1::uuid, 'KB5050001', '2026-12 Cumulative Update (KB5050001)', 'security')""", node_id)
             job_id = await conn.fetchval("""
                 INSERT INTO jobs (name, target_type, target_id, command_type, command_data, created_by)
-                VALUES ('Install 7-Zip', 'device', $1::uuid, 'install_package', '{"package": "7zip"}'::jsonb, 'admin') RETURNING id
+                VALUES ('Install updates', 'device', $1::uuid, 'patch_install', '{"kb_ids": ["KB5050001"]}'::jsonb, 'admin') RETURNING id
             """, node_id)
             return str(await conn.fetchval("""
                 INSERT INTO job_instances (job_id, node_id, status, queued_at) VALUES ($1, $2, 'pending', NOW()) RETURNING id
@@ -1158,21 +1179,19 @@ class StagedInstallChecks(StepRunDb):
 
 
 class RunsOnlyDefaults(RunDb):
-    """C8-11 on a real database: the default comes from the cluster's S2D and its automatic runs (cluster_run_auto);
-    an admin's choice wins and is audited"""
+    """C8-11 on a real database: Windows updates only through cluster runs is every cluster's default; an admin
+    can opt out, audited"""
 
-    async def test_automatic_runs_make_it_the_default(self):
+    async def test_the_default_the_opt_out_and_back(self):
         cid, _ = await self.cluster(2)   # no S2D
         async with self.pool.acquire() as conn:
-            self.assertEqual((await cr.runs_only_state(conn, cid))["on"], False)
-            await conn.execute("INSERT INTO cluster_run_settings (cluster_id, auto_enabled) VALUES ($1, true)", cid)
             state = await cr.runs_only_state(conn, cid)
-            self.assertEqual((state["on"], state["set"], state["default"]), (True, None, ["auto"]))
+            self.assertEqual((state["on"], state["set"]), (True, None))
             off = await cr.set_runs_only(conn, cid, False, "night window", "admin", None, None)
             self.assertEqual((off["on"], off["set"], off["reason"]), (False, False, "night window"))
             audit = await conn.fetchrow("SELECT action, details FROM audit_log WHERE resource_id = $1 ORDER BY id DESC LIMIT 1", str(cid))
             details = json.loads(audit["details"]) if isinstance(audit["details"], str) else audit["details"]
-            self.assertEqual((audit["action"], details["before"], details["after"], details["default"]),
-                             ("cluster_run.runs_only", True, False, ["auto"]))
+            self.assertEqual((audit["action"], details["before"], details["after"]),
+                             ("cluster_run.runs_only", True, False))
             back = await cr.set_runs_only(conn, cid, None, None, "admin", None, None)
             self.assertEqual((back["on"], back["set"]), (True, None))

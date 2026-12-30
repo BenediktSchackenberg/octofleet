@@ -138,8 +138,8 @@ The file has host and account names, so the download needs `clusters:run`. Witho
 |---|---|---|---|
 | GET | `/clusters/{cluster_id}/run-settings` | `inventory:read` | Kill switches, automatic runs, number of confirmed runs, scripts |
 | PUT | `/clusters/{cluster_id}/run-order` | `settings:write` | Fixed order of the nodes: `{"order": ["node1", "node2"]}` |
-| GET | `/clusters/{cluster_id}/runs-only` | `inventory:read` | Whether software is installed only through cluster runs |
-| PUT | `/clusters/{cluster_id}/runs-only` | `clusters:run` | `{"on": true, "reason": "..."}`, `null`: default |
+| GET | `/clusters/{cluster_id}/runs-only` | `inventory:read` | Whether Windows updates are installed only with a cluster run |
+| PUT | `/clusters/{cluster_id}/runs-only` | `clusters:run` | `{"on": false, "reason": "..."}`. `false` needs a reason; `null` is the default, `true`. |
 | PUT | `/clusters/{cluster_id}/auto` | `clusters:run` | Turn automatic runs on or off: `{"on": true}` |
 | GET, PUT | `/clusters/{cluster_id}/scripts` | `settings:write` | PowerShell before and after each node: `pre`, `post`, at most 20,000 characters each |
 | PUT | `/clusters/{cluster_id}/kill-switch` | `clusters:run` | Kill switch of the cluster: `on`, `reason`. Returns `runsStopped`. |

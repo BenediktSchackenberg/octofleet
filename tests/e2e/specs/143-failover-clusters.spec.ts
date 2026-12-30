@@ -96,8 +96,8 @@ test(`failover clusters: list, cluster page, link from the node page (${scheme})
   await expect(page.getByTestId('cluster-run-auto-on')).toBeDisabled();
   await expect(page.getByTestId('cluster-run-scripts-edit')).toBeVisible();
   await expect(page.getByTestId('cluster-runs-only')).toHaveAttribute('data-on', 'true');
-  await expect(page.getByTestId('cluster-runs-only')).toContainText('default for Storage Spaces Direct');
-  await expect(page.getByTestId('cluster-runs-only-off')).toHaveText('Allow outside runs');
+  await expect(page.getByTestId('cluster-runs-only')).toContainText('(default)');
+  await expect(page.getByTestId('cluster-runs-only-change')).toHaveText('Change');
   await expect(page.getByTestId('cluster-page').getByRole('button')).toHaveCount(9);
 
   const nodes = page.getByTestId('cluster-nodes');

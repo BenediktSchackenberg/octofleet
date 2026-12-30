@@ -139,7 +139,6 @@ A staged run is refused if:
 | Windows could install by itself | The policy must be `NoAutoUpdate` = 1 or `AUOptions` = 2, 3 or 7. See [Windows Update policy](checks.md#windows-update-policy). |
 | A driver, firmware or an update of an unknown kind waits | Start without *Staged*. |
 | A standalone servicing stack update waits | Start without *Staged*. Cumulative updates that [include one](https://learn.microsoft.com/en-us/windows/deployment/update/servicing-stack-updates) are allowed. |
-| Something other than a Windows update waits | Start without *Staged*. |
 
 These conditions are checked again before each installation.
 

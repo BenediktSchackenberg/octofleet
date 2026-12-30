@@ -536,7 +536,7 @@ async def begin(conn, run) -> None:
             return
     if run["mode"] == "auto" and step == node_steps(settings)[0] and step not in STAGE_STEPS:
         installed_here = (settings.get("installed") or {}).get(node["name"]) is not None
-        if not installed_here and not await conn.fetchval(_installs_sql(), str(node["nodeId"]), list(cluster_window.INSTALL_TYPES)) \
+        if not installed_here and not await conn.fetchval(_installs_sql(), str(node["nodeId"]), list(cluster_window.UPDATE_TYPES)) \
                 and await _restart_pending(conn, node) is False:
             # an automatic run touches only nodes with something to do (like Windows CAU): nothing to install and no
             # restart pending (the node's last inventory; unknown or pending: on - the check before the drain decides)
@@ -1281,7 +1281,7 @@ async def _nothing_installed(conn, run, node: dict) -> None:
 
 # C8-10 (lab 2026-12-19): ONE source for what a run installs on a node - the plan, the pretend run, the check before
 # each step, the install step, the staged checks, the driver OKs and the automatic run all read the node's waiting
-# installations from here: its job runs pending, queued or running of the install types (cluster_window.INSTALL_TYPES),
+# Windows updates from here: its job runs pending, queued or running of cluster_window.UPDATE_TYPES (no software),
 # each with its job, its patch deployment and its KB IDs - a deployment's catalog IDs (`patches`) resolved to KB IDs the
 # way the hand-out does (main.get_pending_jobs). Approved updates without a waiting installation are not installed by
 # any run: the plan names them ("nothing waits - create a deployment first").
@@ -1379,7 +1379,7 @@ def install_items(rows) -> list:
 
 async def node_installs(conn, node_id) -> list:
     """The node's waiting installations (rows of NODE_INSTALLS_SQL, with left_out): the one source (see above)"""
-    return await with_left_out(conn, node_id, await conn.fetch(NODE_INSTALLS_SQL, str(node_id), list(cluster_window.INSTALL_TYPES)))
+    return await with_left_out(conn, node_id, await conn.fetch(NODE_INSTALLS_SQL, str(node_id), list(cluster_window.UPDATE_TYPES)))
 
 
 async def waiting_updates(conn, node_id) -> list:

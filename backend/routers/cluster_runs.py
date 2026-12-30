@@ -339,7 +339,7 @@ async def put_cluster_kill(cluster_id: str, data: dict, db: asyncpg.Pool = Depen
 
 @router.get("/api/v1/clusters/{cluster_id}/runs-only", dependencies=_read)
 async def get_runs_only(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
-    """C8-11: whether the cluster's installs go only through cluster runs: {on, set, default, by, at, reason}"""
+    """C8-11: whether the cluster's installs go only through cluster runs: {on, set, by, at, reason}"""
     key = _uuid(cluster_id, "Cluster")
     async with db.acquire() as conn:
         if not await conn.fetchval("SELECT EXISTS (SELECT 1 FROM failover_clusters WHERE id = $1)", key):
@@ -352,7 +352,7 @@ async def put_runs_only(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(
                         user=Depends(require_user_permission("clusters:run"))):
     """C8-11: `{"on": true|false|null, "reason": "..."}` - installs on the cluster only through cluster runs (on: every
     install outside a run waits, forced ones too, and goes with the run's install step), or in maintenance windows too
-    (off: needs a reason); null: back to the default (on for S2D and for automatic runs). Audited (cluster_run.runs_only)."""
+    (off: needs a reason); null: back to the default (on). Audited (cluster_run.runs_only)."""
     key = _uuid(cluster_id, "Cluster")
     on = data.get("on") if isinstance(data, dict) else None
     if not isinstance(data, dict) or "on" not in data or not (on is None or isinstance(on, bool)):

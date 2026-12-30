@@ -334,7 +334,7 @@ async def auto_start_once(pool) -> int:
     import cluster_window
     started = 0
     async with pool.acquire() as conn:
-        for row in await conn.fetch(DUE_SQL, AUTO_MIN_GAP_HOURS, list(cluster_window.INSTALL_TYPES)):
+        for row in await conn.fetch(DUE_SQL, AUTO_MIN_GAP_HOURS, list(cluster_window.UPDATE_TYPES)):
             # R3-4: not started unless the first node it would touch fits into its open window now - a run that would
             # only pause holds the whole cluster (R3-5) for nothing; tried again next round
             if (why := await first_turn_problem(conn, row["cluster_id"])) is not None:

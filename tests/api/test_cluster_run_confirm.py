@@ -446,6 +446,11 @@ def update_job(node_uuid, kbs):
     return r.json()["id"]
 
 
+def windows_update(hostname, node_uuid):
+    """One approved Windows update waiting for the node - what a run installs (software never goes with a run)"""
+    return update_job(node_uuid, approved_kbs(hostname, [(None, "security", "2026-12 Cumulative Update")]))
+
+
 def wu_result(job, outcome="installed", success=True):
     """The agent's patch_install result: Windows Update's own outcome per KB (R3-1: only installed or already_installed
     confirms an update)"""
@@ -494,22 +499,21 @@ def test_installs_only_for_the_node_at_its_install_step_then_restart_and_boot(cl
     answer(job, preview(job, "skip", "not S2D"))
     job = one(first, "cluster_pretend")
     payload = json.loads(job["commandPayload"])
-    # the check before the install names what it lets through: the KB IDs of the waiting updates, else the job's name
-    assert payload["from"] == "install" and payload["updates"] == ["crun install", *kbs]
+    # the check before the install names what it lets through: the KB IDs of the waiting updates, not the software
+    assert payload["from"] == "install" and payload["updates"] == kbs
     answer(job, preview(job))
     assert confirm(run_id, "install", 1).status_code == 200
     released = [x for x in run(run_id)["nodes"][0]["results"] if x["kind"] == "install"][-1]
-    assert released["detail"]["updates"] == ["crun install", *kbs] and ", ".join(kbs) in released["message"]
-    handed = {str(j["jobId"]): j for j in jobs(first)}
-    inst = handed[str(mine)]
-    upd = handed.get(str(updates))
-    assert jobs(second, other) == []  # the other node still waits
-    assert job_detail(other)["instances"][0]["waiting_detail"]["wait"] == "cluster_run"
-    # the node's other installation ends; a failed install is tried again once all ended (maxRetriesPerNode 1)
-    answer(inst, {"kind": "x"}, success=False)
-    wu_result(upd or wait_for(lambda: jobs(first, updates))[0])
-    inst = wait_for(lambda: jobs(first, mine))[0]
-    answer(inst, {"kind": "x"})
+    assert released["detail"]["updates"] == kbs and ", ".join(kbs) in released["message"]
+    # only the Windows updates go: the software waits on both nodes, also on the one at its install step
+    assert [str(j["jobId"]) for j in jobs(first)] == [str(updates)]
+    assert jobs(second, other) == []
+    for job_id in (mine, other):
+        assert job_detail(job_id)["instances"][0]["waiting_detail"]["wait"] == "cluster_run"
+    # a failed install is tried again (maxRetriesPerNode 1)
+    upd = {"commandPayload": json.dumps({"kb_ids": kbs}), "instanceId": job_detail(updates)["instances"][0]["id"]}
+    wu_result(upd, outcome="failed", success=False)
+    wu_result(wait_for(lambda: jobs(first, updates))[0])
     # installed: the restart is checked and clicked
     job = wait_for(lambda: jobs(first, "cluster_pretend"))[0]
     assert json.loads(job["commandPayload"])["from"] == "restart"
@@ -534,7 +538,7 @@ def test_installs_only_for_the_node_at_its_install_step_then_restart_and_boot(cl
 def test_a_restart_followed_by_a_boot_goes_on_and_a_failed_install_beyond_max_failed_nodes_stops(cluster):
     cid, first, _, ids = cluster()
     run_id = start(cid).json()["id"]
-    mine = install_job(ids[first])
+    mine = windows_update(first, ids[first])
     job = one(first, "cluster_pretend")
     answer(job, preview(job))
     assert confirm(run_id, "drain", 1).status_code == 200
@@ -546,7 +550,7 @@ def test_a_restart_followed_by_a_boot_goes_on_and_a_failed_install_beyond_max_fa
     answer(job, preview(job))
     assert confirm(run_id, "install", 1).status_code == 200
     inst = one(first, mine)
-    answer(inst, {"kind": "x"}, success=False)
+    wu_result(inst, outcome="failed", success=False)
     r = wait_for(lambda: (lambda x: x if x["state"] != "running" else None)(run(run_id)))
     assert r["state"] == "failed" and "at most 0 allowed" in r["reason"], r
 
@@ -600,7 +604,7 @@ def test_r3_1_only_os_cumulative_updates_must_raise_the_build(cluster):
 def test_the_restart_check_passes_when_the_node_booted_after_it(cluster):
     cid, first, _, ids = cluster()
     run_id = start(cid).json()["id"]
-    mine = install_job(ids[first])
+    mine = windows_update(first, ids[first])
     for step, how in (("drain", "confirm"), ("maintenance_on", "skip"), ("install", "confirm")):
         job = one(first, "cluster_pretend")
         answer(job, preview(job, "skip", "not S2D") if how == "skip" else preview(job))
@@ -609,7 +613,7 @@ def test_the_restart_check_passes_when_the_node_booted_after_it(cluster):
             if step == "drain":
                 job = one(first, "cluster_step")
                 answer(job, step_result(job))
-    answer(one(first, mine), {"kind": "x"})
+    wu_result(one(first, mine))
     job = wait_for(lambda: jobs(first, "cluster_pretend"))[0]
     answer(job, preview(job))
     assert confirm(run_id, "restart", 1).status_code == 200
@@ -954,8 +958,10 @@ def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_up
     cid, _, _, _ = cluster(autoInstall=True)
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_auto_install"}
     cid, first, _, ids = cluster(autoInstall=False)
-    install_job(ids[first])
-    assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_not_an_update"}
+    install_job(ids[first])  # software: no part of the run, so it does not stop a staged one either
+    r = start(cid, staged=True)
+    assert r.status_code == 200, r.text
+    requests.post(f"{API_URL}/api/v1/cluster-runs/{r.json()['id']}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
     cid, first, _, ids = cluster(autoInstall=False)
     update_job(ids[first], [approved_kb(first, "driver", "Contoso - Storage - 1.2.3")])
     # R3-3: never staged - even with the OK for the node's drivers

@@ -125,9 +125,9 @@ A script is a normal PowerShell job. The run stores its length and SHA-256; the 
 
 `cluster_run_steps.node_installs` returns the installations that wait for a node. The plan, the checks, the install step and the update check all use this list.
 
-- It contains job runs of the install types that are pending, queued or running.
+- It contains runs of `patch_install` jobs that are pending, queued or running, and nothing else.
 - For a patch deployment, the KB numbers come from the catalog, exactly as in the job for the agent.
-- An update counts as installed only if the agent reports *installed* or *already installed* for its KB. Packages count by the result of their job.
+- An update counts as installed only if the agent reports *installed* or *already installed* for its KB.
 - After a cancel request, the run waits for the agent's report, at most for the time limit of the step.
 
 **Not touched:** nothing to install and no pending restart (`RebootRequired` or CBS `RebootPending`), read within the last 3 hours. The check before the drain decides again. The result of the node is *not_touched*.
@@ -180,7 +180,7 @@ The agent asks before the update check and again before installing. A held updat
 
 **One lock:** the start of a run and the install gate both take the PostgreSQL advisory lock `octofleet-cluster-install:<cluster>` until their transaction ends. The gate takes it before it looks for an active run. So an installation and a run can never start at the same time. The test is `InstallLock` in `test_cluster_run_states_db.py`.
 
-**Only through cluster runs:** held installations have the `wait` reason `cluster_runs_only`. Set it with `PUT /clusters/{id}/runs-only` and `on` = true, false or null (default).
+**Windows updates only with a cluster run:** held updates have the `wait` reason `cluster_runs_only`. The default is on for every cluster. Set it with `PUT /clusters/{id}/runs-only` and `on` = true, false (needs a `reason`) or null (default).
 
 **Hold after a failed run:** it applies to confirmed and automatic runs that handed out a step or an installation. `POST /cluster-runs/{id}/clear-hold` releases it.
 

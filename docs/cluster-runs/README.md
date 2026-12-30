@@ -62,15 +62,21 @@ Of the built-in roles, only `admin` has `clusters:run`.
 
 Exchange database availability groups are [not supported](plan.md#exchange).
 
-## Installations outside a run
+## Windows updates outside a run
 
-On the cluster page you decide whether software may also be installed without a run. The line **Installs only through cluster runs** has two states:
+On every cluster, Windows updates install only with a cluster run. An administrator can opt out for a cluster:
 
-| Setting | Effect |
+1. Open **Fleet → Clusters** and select the cluster. You need `clusters:run`.
+2. Select **Change** next to **Windows updates on this cluster**.
+3. Choose one of the two, then select **Save**.
+
+| Choice | What happens to a waiting Windows update |
 |---|---|
-| On | Every installation waits for a run, even in an open maintenance window and with *Install now*. The run drains the node first. |
-| Off | Installations also start in an open maintenance window. The node is not drained. |
+| **Only with a cluster run** (default) | It waits for a run, even in an open maintenance window and with *Install now*. The run drains, updates and restarts one node after another. |
+| **Without a cluster run (manual)** | It installs in the open maintenance window, one node at a time. You drain and restart the nodes yourself. A reason is required. |
 
-The default is *on* for S2D clusters and clusters with automatic runs, otherwise *off*. Switch it with **Only through runs** and **Allow outside runs**. Switching it off needs a reason. You need `clusters:run`.
+The choice also applies to updates that already wait. It never applies to software.
+
+**Software needs no cluster run.** Packages, deployments, Auto-Fix and install scripts install in a maintenance window, one node at a time, while the cluster is healthy. They wait while a run is active. The node is not drained.
 
 The other rules for cluster nodes are in [Failover clusters](../patch-management/failover-clusters.md).

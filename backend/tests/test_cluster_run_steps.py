@@ -482,7 +482,7 @@ class _InstallsConn:
     async def fetch(self, sql, *args):
         self.sql.append(sql)
         if sql == steps.NODE_INSTALLS_SQL:
-            assert args[1] == list(steps.cluster_window.INSTALL_TYPES)
+            assert args[1] == list(steps.cluster_window.UPDATE_TYPES) == ["patch_install"]
             return self.rows
         import update_settings
         assert sql == update_settings.INSTALL_KBS_SQL
