@@ -1746,6 +1746,11 @@ def ok_update_text(updates: list) -> Tx:
     return join(", ", [one(u) for u in updates[:20]])
 
 
+def only_notifies(local: dict) -> bool:
+    """AUOptions 7 in effect on the node, as its agent read it (NodeLocal.AutoUpdatePolicyTx: NoAutoUpdate decides first)"""
+    return local.get("autoInstall") is False and str(local.get("autoUpdate") or "").startswith("AUOptions 7")
+
+
 async def staged_refusals(conn, cluster_id, order: list) -> list:
     """Why a staged run may not start: Windows Update could restart a node by itself between its installation and its
     turn; a driver, firmware or servicing stack update (only on a drained node); an installation that is no Windows update"""
@@ -1756,28 +1761,29 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
     for row in rows:
         local = cr._json(row["local"]) or {}
         auto = local.get("autoInstall")
-        if auto is not False:
-            # only a policy that says it never installs by itself will do: AUOptions 4 installs, and with no policy (the OS
-            # default), AUOptions 5, an unknown value or nothing read it is not known (docs/cluster-runs/checks.md, the table)
+        if not only_notifies(local):
+            # decided 2026-12-23: only AUOptions 7 will do - it alone asks before the installation and before the restart.
+            # With 3 Windows may restart a node by itself some days after an installation; 4 installs; anything else, or nothing
+            # read, is not known
             value = str(local.get("autoUpdate") or "the Windows Update policy was not read")[:256]
             out.append({"code": "staged_auto_install", "node": row["hostname"], "value": value,
                         "message": f"{row['hostname']}: " + ("Windows Update installs by itself" if auto is True
-                                   else "whether Windows Update installs by itself is not known") + f" ({value})"
-                                   + " - staged installs need a node that never installs or restarts on its own"})
+                                   else "Windows Update may restart the node by itself") + f" ({value})"
+                                   + " - a staged run needs AUOptions 7 on every node"})
     for node in order:
         waits = await node_installs(conn, node["nodeId"])
         kbs = []
+        if waits and (pending := (await pending_restart.state(conn, node["nodeId"]))["pending"]) is not False:
+            # the updates go in before any restart: never on top of a cumulative update that still waits for its own
+            out.append({"code": "staged_restart_pending", "node": node["name"],
+                        "message": f"{node['name']}: " + ("Windows already waits for a restart - no cumulative update goes in before it"
+                                   if pending else "not known whether Windows waits for a restart - no cumulative update is installed then")})
         for row in waits:
             if row["command_type"] != "patch_install":
                 out.append({"code": "staged_not_an_update", "node": node["name"],
                             "message": f"{node['name']}: {row['name'] or row['command_type']} is no Windows update - staged runs install updates only"})
                 continue
             kbs += row_kbs(row)
-        if waits and (pending := (await pending_restart.state(conn, node["nodeId"]))["pending"]) is not False:
-            # the updates go in before any restart: never on top of a cumulative update that still waits for its own
-            out.append({"code": "staged_restart_pending", "node": node["name"],
-                        "message": f"{node['name']}: " + ("Windows already waits for a restart - no cumulative update goes in before it"
-                                   if pending else "not known whether Windows waits for a restart - no cumulative update is installed then")})
         # R3-3: a driver, firmware or servicing stack update - or one whose kind is not known - only on a drained node
         for u in await update_kinds(conn, node["nodeId"], kbs):
             what = ("an update whose kind is not known (not on the node's update list) - it may be a driver or firmware"

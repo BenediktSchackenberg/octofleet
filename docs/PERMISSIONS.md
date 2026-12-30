@@ -602,6 +602,9 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 
 | Route | Check |
 |---|---|
+| `/api/v1/patches/au-options` | GET: user `packages:read`<br>PUT: admin |
+| `/api/v1/patches/au-options/groups/{group_id}` | GET: user `packages:read`<br>PUT: user `packages:write` |
+| `/api/v1/patches/au-options/nodes/{node_id}` | GET: user `packages:read`<br>PUT: user `packages:write` |
 | `/api/v1/patches/available/{node_id}` | GET: user `packages:read` |
 | `/api/v1/patches/catalog` | GET: user `packages:read`<br>POST: user `packages:write` |
 | `/api/v1/patches/catalog/import` | POST: user `packages:write` |

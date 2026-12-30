@@ -22,6 +22,7 @@ import { PerformanceTab } from "@/components/performance-tab";
 import { NodeServices } from "@/components/node-services";
 import { NodeAppControl } from "@/components/node-app-control";
 import { NodeLaps } from "@/components/node-laps";
+import { NodeAuOptions } from "@/components/au-options";
 import { NodeUpdateClient } from "@/components/node-update-client";
 import { DeviceNotificationSection } from "@/components/device-notification-section";
 import { PatchScanStatus, isSearchStale, usePatchScan } from "@/components/patch-scan-status";
@@ -1272,6 +1273,7 @@ function NodeDetail({ nodeId }: { nodeId: string }) {
             {/* Windows: four views - the updates, the Windows Update history (hundreds of entries,
                 searchable), how the Windows Update client is configured and the device notifications; Linux:
                 the updates and the device notifications (the restart notice); in the URL as ?updates=… */}
+            {!linuxUpdates && !isLinuxNode && <NodeAuOptions nodeId={nodeId} canEdit={hasPermission("packages:write")} />}
             <Tabs value={!linuxUpdates && !isLinuxNode ? updatesView : updatesView === "notifications" ? "notifications" : "updates"}
               onValueChange={setUpdatesView}>
               <TabsList variant="line" aria-label={t("nodeDetail.updatesViews.label")}

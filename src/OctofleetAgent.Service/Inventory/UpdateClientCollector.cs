@@ -25,6 +25,31 @@ public static class UpdateClientCollector
         }
     }
 
+    /// <summary>Job set_au_options: AUOptions 7 where no policy controls it (AuOptions decides, on what is read now)</summary>
+    public static AuOptionsResult SetAuOptions()
+    {
+        bool? server;
+        try
+        {
+            using var product = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\ProductOptions");
+            // ProductType: WinNT a client, ServerNT a server, LanmanNT a domain controller
+            server = product?.GetValue("ProductType") switch { "ServerNT" or "LanmanNT" => true, "WinNT" => false, _ => null };
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("Windows' product type not readable: {Error}", ex.Message);
+            server = null;
+        }
+        var result = AuOptions.Apply(() => UpdateClientConfig.Build(new WindowsSource()), server, (name, value) =>
+        {
+            using var key = Registry.LocalMachine.CreateSubKey(AuOptions.Key, writable: true);
+            key.SetValue(name, (int)value, RegistryValueKind.DWord);
+        });
+        Log.Information("Configure Automatic Updates: {Result} {Reason} (AUOptions {Old} -> {New})", result.Result, result.Reason ?? "",
+            result.Old?.AuOptions, result.New?.AuOptions);
+        return result;
+    }
+
     private sealed class WindowsSource : IUpdateClientSource
     {
         // Registry.pol files larger than this are not read (a normal one has a few KB)

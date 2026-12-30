@@ -75,7 +75,7 @@ def setup():
 
 def test_dry_run_counts_and_changes_nothing(setup):
     s = setup
-    # n3 fetches its jobs: the deployment's instance and job d run there from now on
+    # n3 fetches its jobs: the deployment's instance runs there from now on (job d waits: one installation at a time)
     fetch_jobs(s["hosts"][2])
     r = api("PATCH", f"/patches/catalog/{s['a']['id']}/withdraw-approval", json={"dry_run": True})
     # queued: deployment on n1, n2 + job b + job c; running: the deployment on n3 (job d is KB_B only)
@@ -97,8 +97,9 @@ def test_withdraw_stops_queued_installs_and_lets_running_ones_finish(setup):
     assert instances(s["jobs"]["b"])[s["nodes"][0]]["status"] == "cancelled"
     assert instances(s["jobs"]["c"])[s["nodes"][1]]["status"] == "cancelled"
     assert "withdrawn" in (instances(s["jobs"]["b"])[s["nodes"][0]]["error_message"] or "")
-    # untouched: a job without KB_A (fetched by the agent, still running) and the other update's approval
-    assert instances(s["jobs"]["d"])[s["nodes"][2]]["status"] in ("queued", "running")
+    # untouched: a job without KB_A (it waits: the node installs the deployment's update first, one installation at a time)
+    # and the other update's approval
+    assert instances(s["jobs"]["d"])[s["nodes"][2]]["status"] == "pending"
     assert catalog_entry(s["kb_b"])["is_approved"] is True
     # the deployment: n1 and n2 cancelled and closed, n3 still running and pending
     dep = api("GET", f"/patches/deployments/{s['deployment']}")

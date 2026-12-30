@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Request
 
 import agent_capabilities
 import agent_installation
+import au_options
 import cluster_guard
 import cluster_inventory
 import hotfix_dates
@@ -770,7 +771,8 @@ async def store_security(db: asyncpg.Pool, node_id_str: str, hostname: str, sec:
             as_json(security_hardening.applocker(sec)), as_json(security_hardening.vbs(sec)),
             as_json(security_hardening.audit(sec)),
             as_json(_dict(secure_boot.get("certificates")) or None) if secure_boot else None,
-            as_json(security_hardening.laps(sec)), as_json(wu_policy_catalog.normalize(sec)))
+            as_json(security_hardening.laps(sec)), as_json(update_client := wu_policy_catalog.normalize(sec)))
+        await au_options.store(conn, uuid, update_client)
     return uuid
 
 

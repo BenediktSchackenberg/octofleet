@@ -22,6 +22,7 @@ Names the server gates on:
   honored it only for Microsoft Update installations, and a plain installation stayed blocked.
 - `pending_restart_check`: patch_install checks right before each installer call whether Windows waits for a restart, and
   installs no cumulative update then; for older agents the server's hold (pending_restart) is the only one.
+- `au_options`: sets AUOptions 7 on a server (au_options.py); an older agent never gets that job.
 """
 import re
 

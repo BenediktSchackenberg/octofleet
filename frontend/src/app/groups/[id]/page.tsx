@@ -14,6 +14,7 @@ import { AddDevicesDialog } from "@/components/add-devices-dialog";
 import { statusFromLastSeen } from "@/lib/node-status";
 import { GroupFormDialog, MAX_GROUP_LEVELS, passGroupNotice, takeGroupNotice } from "@/components/group-form-dialog";
 import { GroupDeleteDialog } from "@/components/group-delete-dialog";
+import { GroupAuOptions } from "@/components/au-options";
 import { DriverSetting } from "@/components/driver-setting";
 import { ApplyingWindows } from "@/components/maintenance-windows";
 import { DeviceNotificationSection } from "@/components/device-notification-section";
@@ -185,6 +186,7 @@ export default function GroupDetailPage() {
       {hasPermission("packages:read") && (
         <Section title={t("driverSetting.groupSection")} icon={Download} testId="group-update-settings">
           <DriverSetting level="group" id={group.id} canEdit={hasPermission("packages:write")} />
+          <GroupAuOptions groupId={group.id} canEdit={hasPermission("packages:write")} />
           <p className="text-xs text-muted-foreground">{t("driverSetting.groupHint")}</p>
         </Section>
       )}

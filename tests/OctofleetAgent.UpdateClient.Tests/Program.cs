@@ -214,6 +214,43 @@ Assert(big.Policies.Count == UpdateClientConfig.MaxValuesPerKey && big.Services.
 Assert(UpdateClientConfig.Read<int>(() => "7") == 7 && UpdateClientConfig.Read<int>(() => "x") == null && UpdateClientConfig.Read<bool>(() => throw new InvalidCastException()) == null, "Read: converts, or null on a wrong type or an exception");
 Assert(UpdateClientConfig.Read<DateTime>(() => "2026-01-01") == null, "Read: a text is not taken as a date");
 
+// ---- AUOptions 7 (job set_au_options): only a server, only where nothing else controls it
+FakeSource Server(int? build = 20348, params (string Name, object? Value)[] au)
+{
+    var source = new FakeSource { Registry = { [Os] = Vals(("CurrentBuild", build?.ToString())) } };
+    if (au.Length > 0) source.Registry[Au] = Vals(au);
+    return source;
+}
+AuOptionsResult Set(FakeSource source, bool? server = true, bool kept = true) => AuOptions.Apply(() => UpdateClientConfig.Build(source), server, (name, value) =>
+{
+    if (!kept) return;
+    if (!source.Registry.ContainsKey(Au)) source.Registry[Au] = Vals();
+    source.Registry[Au][name] = (int)value;
+});
+var none = Server();
+var set = Set(none);
+Assert(set is { Result: "set", Old: { AuOptions: null, NoAutoUpdate: null }, New.AuOptions: 7 } && set.Success && !none.Registry[Au].ContainsKey("NoAutoUpdate"), "AUOptions: nothing set - 7, nothing else is written");
+var direct = Server(14393, ("AUOptions", 3), ("NoAutoUpdate", 1));
+set = Set(direct);
+Assert(set is { Result: "set", Old: { AuOptions: 3, NoAutoUpdate: 1 }, New: { AuOptions: 7, NoAutoUpdate: 0 } }, "AUOptions: 3 and off, set directly - 7 and on, the old values are kept in the answer");
+Assert(set.ToJson() == "{\"result\":\"set\",\"reason\":null,\"origin\":\"unknown\",\"old\":{\"AUOptions\":3,\"NoAutoUpdate\":1},\"new\":{\"AUOptions\":7,\"NoAutoUpdate\":0}}", "AUOptions: the answer as the server reads it");
+Assert(Set(Server(20348, ("AUOptions", 7), ("NoAutoUpdate", 0))).Result == "already", "AUOptions: 7 already - nothing is written");
+var gpo = Server(20348, ("AUOptions", 4));
+gpo.Domain = new[] { RegistryPol.Write(new[] { (@"Software\Policies\Microsoft\Windows\WindowsUpdate\AU", "AUOptions", 4, Dword(4)) }) };
+Assert(Set(gpo) is { Result: "refused", Reason: "policy", Origin: "gpo" } && (int?)gpo.Registry[Au]["AUOptions"] == 4, "AUOptions: a domain Group Policy sets it - never changed");
+var local7 = Server(20348, ("AUOptions", 3));
+local7.Local = RegistryPol.Write(new[] { (@"Software\Policies\Microsoft\Windows\WindowsUpdate\AU", "AUOptions", 4, Dword(3)) });
+Assert(Set(local7) is { Result: "refused", Origin: "localGpo" }, "AUOptions: the local Group Policy sets it - never changed");
+var mdm = Server();
+mdm.Registry[Mdm] = Vals(("AllowAutoUpdate", 1));
+Assert(Set(mdm) is { Result: "refused", Origin: "mdm" }, "AUOptions: an MDM sets it - never changed");
+var unreadable = Server(20348, ("AUOptions", 3));
+unreadable.Domain = new[] { new byte[] { 1, 2, 3 } };
+Assert(Set(unreadable) is { Result: "refused", Reason: "not_readable" } && (int?)unreadable.Registry[Au]["AUOptions"] == 3, "AUOptions: a policy file not readable - who controls it is not known, nothing is written");
+Assert(Set(Server(), false).Reason == "not_a_server" && Set(Server(), null).Reason == "not_readable", "AUOptions: never on a client, nor when that is not known");
+Assert(Set(Server(9600)).Reason == "os_too_old" && Set(Server(null)).Reason == "not_readable", "AUOptions: 7 exists from Windows Server 2016");
+Assert(Set(Server(), true, kept: false) is { Result: "failed", Reason: "not_kept", Success: false }, "AUOptions: written but not there afterwards - failed, never 'set'");
+
 Console.WriteLine(failures == 0 ? "All update client tests passed" : $"{failures} update client test(s) FAILED");
 return failures == 0 ? 0 : 1;
 

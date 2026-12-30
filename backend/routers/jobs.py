@@ -13,6 +13,7 @@ from pydantic import BaseModel
 import agent_capabilities
 import agent_wait
 import alert_notify
+import au_options
 import cluster_run
 import cluster_run_auto
 import cluster_run_logs
@@ -935,6 +936,8 @@ async def submit_job_result(instance_id: str, data: Dict[str, Any], db: asyncpg.
         try:
             if success and job and (job["name"] or "").startswith("Create VM:"):
                 await job_results.apply_vm_creation(conn, row["job_id"], stdout)
+            if job and job["command_type"] == au_options.JOB_TYPE:
+                await au_options.on_result(conn, row["node_id"], instance_id, stdout, error_message or (stderr or "")[:300] or None)
             if job and job["command_type"] == "patch_install":
                 await job_results.apply_patch_install(conn, job["command_data"], row["node_id"], success, stdout,
                                                       instance_id, agent_cancelled)

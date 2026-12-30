@@ -26,6 +26,9 @@ public static class AgentCapabilities
     /// cumulative update (PendingRestart); older agents install it on top of one that still waits.</summary>
     public const string PendingRestartCheck = "pending_restart_check";
 
+    /// <summary>Job set_au_options: sets "Configure Automatic Updates" to 7 on a server where no policy controls it (AuOptions).</summary>
+    public const string AuOptions = "au_options";
+
     /// <summary>The list as reported (lower case; letters, digits, "_").</summary>
-    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy, InstallCancel, PendingRestartCheck };
+    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy, InstallCancel, PendingRestartCheck, AuOptions };
 }

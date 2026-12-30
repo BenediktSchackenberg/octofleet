@@ -5,7 +5,7 @@ import { ThemeChoice } from "@/components/ThemeToggle";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Key, Users, Shield, Lock, Bell, BellRing, Clock, Network, Rocket, Bug, ChevronRight, Database, Plus, ScrollText, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Key, Users, Shield, Lock, Bell, BellRing, Clock, Network, Rocket, Bug, ChevronRight, Database, Download, Plus, ScrollText, ShieldCheck, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
@@ -41,6 +41,7 @@ export default function SettingsPage() {
       ...(hasPermission("discovery:read") ? [{ href: "/settings/discovery", icon: Network, title: t("discovery.settingsTitle"), text: t("discovery.settingsDescription") }] : []),
       { href: "/settings/failover-clusters", icon: Network, title: t("settingsPage.links.failoverClusters"), text: t("settingsPage.links.failoverClustersText") },
       { href: "/settings/maintenance-windows", icon: Clock, title: t("settingsPage.links.maintenance"), text: t("settingsPage.links.maintenanceText") },
+      { href: "/settings/windows-update", icon: Download, title: t("auOptions.title"), text: t("auOptions.linkText") },
       { href: "/settings/provisioning", icon: Rocket, title: t("settingsPage.links.provisioning"), text: t("settingsPage.links.provisioningText") },
     ] },
     { title: t("settingsPage.groups.vulnerabilities"), links: [

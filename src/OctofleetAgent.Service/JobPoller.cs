@@ -621,6 +621,10 @@ public class JobPoller : BackgroundService
 
             case "reboot":
                 return ExecuteReboot(payload, jobId);
+
+            case "set_au_options":
+                var au = Inventory.UpdateClientCollector.SetAuOptions();
+                return new CommandResult { ExitCode = au.Success ? 0 : 1, Stdout = au.ToJson() };
                 
             default:
                 // Default to script/command execution
