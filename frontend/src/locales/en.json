@@ -9285,7 +9285,7 @@
       "window_closed": "No maintenance window of {node} is open now: a run that changes the cluster starts only inside one.",
       "install_running": "An installation is running on {node}: the run starts when it has ended.",
       "settings": "The run's settings are not valid.",
-      "not_waiting": "The run does not wait for this step (any more): reload the page.",
+      "not_waiting": "The run does not wait for this",
       "related_run_active": "A run of the related cluster {cluster} is active: one run at a time for clusters that run on each other.",
       "capacity": "Capacity of {node}: {value}",
       "exchange_dag": "Exchange Server is installed on {node}: an Exchange DAG is not restarted by a cluster run (it needs its own maintenance order: StartDagServerMaintenance, StopDagServerMaintenance).",
@@ -9301,8 +9301,10 @@
       "driver_in_auto": "{node}: drivers, firmware and unknown-kind updates install only in a confirmed run, with your OK for the node - never in an automatic run",
       "auto_not_enabled": "Automatic runs are not switched on for this cluster ({count} of {required} successful confirmed runs).",
       "auto_needs_confirmed_runs": "Automatic runs need {required} successful confirmed runs of this cluster; it has {count}.",
-      "staged_auto": "Staged (install first, then the rolling restarts) is for confirmed runs only",
-      "staged_restart_pending": "{node}: Windows already waits for a restart, or that is not known. No cumulative update goes in before that restart - restart the node first"
+      "staged_restart_pending": "{node}: Windows already waits for a restart, or that is not known. No cumulative update goes in before that restart - restart the node first",
+      "staged_not_read": "{node}: its agent does not say yet which cumulative updates wait for a restart. Update the agent, or wait for its next inventory",
+      "auto_no_fit": "{node}: its turn does not fit into its open maintenance window now",
+      "auto_unknown_cluster": "The cluster is not known"
     },
     "copyText": "Copy as text",
     "copied": "The run is in the clipboard as text",
@@ -9395,7 +9397,9 @@
       "outage": "Server away",
       "resume": "Window open again",
       "kill_switch": "Kill switch",
-      "continue": "Goes on"
+      "continue": "Goes on",
+      "restart_ok": "OK to restart",
+      "restart_check": "Check before the restarts"
     },
     "allRuns": {
       "one": "The {count} run",
@@ -9413,9 +9417,7 @@
     "option": {
       "maxRetriesPerNode": "Retries per node (installs)",
       "maxFailedNodes": "Failed nodes before the run stops",
-      "staged": "Staged: install on every node first, then the rolling restarts",
-      "stagedHint": "Off by default. One node installs at a time with a health check after it; no node restarts then. Refused when Windows Update could restart a node by itself, or for driver, firmware and servicing stack updates. Everything inside the maintenance window open at the start (at most 12 h).",
-      "stagedOnFail": "A staged installation fails",
+      "stagedOnFail": "When an installation fails in the first part",
       "stagedStop": "stop the run",
       "stagedSkip": "do not restart that node (within max failed nodes)"
     },
@@ -9453,7 +9455,9 @@
       "boot_wait": "{node} ({position} of {count}): restarting; next {step}.",
       "window": "{node} ({position} of {count}): paused before {step} until a maintenance window where it fits.",
       "storage_wait": "{node} ({position} of {count}): Windows is still working on the storage; {step} waits and checks again.",
-      "held": "{node} ({position} of {count}): held before {step}."
+      "held": "{node} ({position} of {count}): held before {step}.",
+      "restart_ok": "All {count} nodes: the first part is done. The run waits for the OK to restart.",
+      "restart_check": "All {count} nodes are checked before the first restart."
     },
     "notReached": "not reached",
     "resultName": {
@@ -9580,7 +9584,8 @@
       "held": "held",
       "asked": "asked to wait",
       "continued": "goes on",
-      "taken_back": "taken back"
+      "taken_back": "taken back",
+      "ok": "fine"
     },
     "copy": {
       "head": "Octofleet cluster run {id} - {mode}",
@@ -9613,7 +9618,8 @@
         "one": "nothing moves: the node is not touched ({count} line of what it would do if it were touched: collapsed on the run page)",
         "other": "nothing moves: the node is not touched ({count} lines of what it would do if it were touched: collapsed on the run page)"
       },
-      "now": "When: now, outside the maintenance window - {reason}"
+      "now": "When: now, outside the maintenance window - {reason}",
+      "staged": "Staged: install on every node first, restart later with an OK"
     },
     "installs": {
       "deployment": "Deployment {name}: {updates}",
@@ -9722,7 +9728,9 @@
       "reason": "Why now? (shown on the run and in the audit log)",
       "short": "now, outside the window",
       "line": "This run does not wait for a maintenance window.",
-      "lineReason": "Reason: {reason}"
+      "lineReason": "Reason: {reason}",
+      "windowHintStaged": "The restarts wait for the maintenance window. The installation starts at once: it restarts nothing.",
+      "nowHintStaged": "The installation starts at once. After your OK, the restarts start without waiting for a maintenance window. All other checks stay."
     },
     "outline": {
       "title": "What will happen, in order",
@@ -9733,7 +9741,13 @@
       "nextNode": "The next node starts only when the cluster is healthy again.",
       "rolesBack": "After the last node, the roles are spread over the nodes again.",
       "clicks": "Before every step that changes something, the run waits for your click.",
-      "noClicks": "There are no clicks. A failed check stops the run and leaves the node as it is."
+      "noClicks": "There are no clicks. A failed check stops the run and leaves the node as it is.",
+      "stagedInstall": "The updates are installed on one node after another, starting now. No node is emptied. No node restarts.",
+      "stagedWait": "The run waits for your OK to restart. That may take days.",
+      "stagedCheck": "After your OK, every node is checked again.",
+      "stagedStartsNow": "Then the first node's turn starts at once.",
+      "stagedTurn": "The node's roles move to the other nodes. It restarts. Its roles move back.",
+      "noClicksStaged": "There are no clicks, only your OK to restart. A failed check stops the run and leaves the node as it is."
     },
     "held": {
       "state": "held by the kill switch",
@@ -9763,7 +9777,46 @@
     "killHolds": {
       "one": "{count} run waits before its next step.",
       "other": "{count} runs wait before their next step."
-    }
+    },
+    "stagedChoice": {
+      "label": "Install first, restart later (staged)",
+      "hint": "The updates go onto every node first. The restarts wait until you say OK.",
+      "short": "staged"
+    },
+    "stagedRisk": {
+      "short": "Keep the wait short. Until its restart, a node runs without the new updates.",
+      "failure": "If a node goes down by itself meanwhile, it finishes its updates when it starts. It then takes longer to come back.",
+      "quorum": "A cluster of two nodes without a witness can stop when one node fails. Add a witness first.",
+      "others": "Software installations on this cluster and updates of its agents wait until the run has ended.",
+      "title": "While nodes wait for their restart:"
+    },
+    "restartWait": {
+      "state": "installed, waiting for the OK to restart",
+      "title": "Installed, waiting for the OK to restart",
+      "titleOk": "The OK to restart is given",
+      "since": "The updates are installed since {time}. These nodes still need their restart: {nodes}.",
+      "okBy": "{by} gave the OK at {time}.",
+      "checking": "{node} is being checked. Nothing restarts before every node is checked.",
+      "problems": "The restarts did not start. The last check found:",
+      "problemsNext": "Put it right and give the OK again. If a node restarted by itself or got other updates, stop this run and start a new one.",
+      "nextWindow": "After your OK, every node is checked again. Then the nodes restart one after another, in their maintenance window.",
+      "nextNow": "After your OK, every node is checked again. Then the nodes restart one after another, at once: this run does not wait for a maintenance window.",
+      "ok": "OK, restart the nodes",
+      "okToast": "The nodes are checked again. Then the restarts start.",
+      "okFailed": "The OK was not accepted",
+      "needsPermission": "Giving the OK needs the permission to run cluster runs (clusters:run)."
+    },
+    "autoStaged": {
+      "hint": "Off: the run installs and restarts node by node in the maintenance window. On: it installs on every node as soon as updates wait, also outside the window. Then it waits for your OK. Only then the nodes restart, in the maintenance window.",
+      "when": "Runs that Octofleet starts by itself always restart nodes in the maintenance window. To restart them now, start an automatic run yourself and choose Now.",
+      "savedOn": "Automatic runs now install first and wait for your OK",
+      "savedOff": "Automatic runs now install and restart node by node",
+      "failed": "The setting was not saved",
+      "line": "Automatic run: no clicks, except the OK to restart. Every step was checked right before it ran."
+    },
+    "autoBlocked": "Updates wait, but no automatic run started ({time}):",
+    "autoHintStaged": "On: when updates wait, Octofleet starts an automatic run (at most every 6 hours). A stopped or failed one switches them off.",
+    "autoBlockedShort": "updates wait, no run started"
   },
   "runText": {
     "cap.and_more": " and {count} more",
@@ -10570,7 +10623,28 @@
     "hold.event.asked_because": "kill switch by {by}: the run waits before its next step ({reason})",
     "hold.event.held": "held before {step} of {node}: {why}. It goes on when someone lets it",
     "hold.event.continued": "{by} let the run go on",
-    "hold.event.taken_back": "{step} of {node} was taken back: no agent had started it"
+    "hold.event.taken_back": "{step} of {node} was taken back: no agent had started it",
+    "staged.problem.no_answer": "no answer within {minutes} min",
+    "staged.problem.not_checked": "its checks could not run: {why}",
+    "staged.problem.boot_unknown": "whether it restarted by itself was not read",
+    "staged.problem.restarted": "it restarted by itself at {booted}, after the run started",
+    "staged.problem.not_pending": "its restart is not pending any more",
+    "staged.problem.pending_unknown": "whether its restart is still pending was not read",
+    "staged.problem.rollups_unknown": "which cumulative updates wait for the restart was not read",
+    "staged.problem.rollups_changed": "other cumulative updates wait for the restart than this run installed (now: {now}; then: {then})",
+    "staged.problem.auto_update": "Windows Update may restart it by itself: AUOptions 7 is not in effect ({value})",
+    "staged.problem.cluster": "the cluster checks failed: {reason}",
+    "staged.problem.no_cluster_checks": "the cluster checks are missing",
+    "staged.event.waits": "installed on every node; the run waits for the OK to restart",
+    "staged.event.waits_again": "the restarts do not start: {problems}. The run waits for the OK again",
+    "staged.event.ok": "{by} gave the OK to restart",
+    "staged.event.check_out": "{node}: the checks before the first restart were handed out; answer expected within {minutes} min",
+    "staged.event.check_fine": "{node}: ready for its restart",
+    "staged.event.check_bad": "{node}: {problems}",
+    "staged.event.checked": "every node is ready: the restarts may start",
+    "staged.next_run": "staged: this node's updates went in before; new installations go with the next run",
+    "staged.stop_node": "{node} is not restarted: {problems}; the node is left as it is",
+    "auto.started_staged": "started automatically, staged: the installations go in now, the restarts wait for an OK"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",

@@ -149,23 +149,47 @@ The roles are then not moved back. The run page shows the commands to check the 
 
 ## Staged runs
 
-All nodes install first, one after the other, without a restart. Then the nodes restart one at a time, each one drained.
+Tick **Install first, restart later (staged)** in the start dialog. The run then has two parts:
 
-- Every installation needs your click. A health check follows each one.
-- All steps must run in the window that was open at the start, and within 12 hours. A staged run stops instead of pausing.
-- If an installation fails, the run stops. With *do not restart that node*, the node counts as failed and is not restarted.
-- The run stops if a node restarts by itself, or if an installed node has no pending restart before the first drain.
+| Part | What happens | When |
+|---|---|---|
+| Install | One node after another installs its updates. No node is drained or restarted. A health check follows each one. | At once, without a maintenance window |
+| Wait | The run shows *installed, waiting for the OK to restart*. This may take days. | Until you select **OK, restart the nodes** |
+| Check | Every node is read again. Nothing changes. | Right after the OK |
+| Restart | One node after another is drained and restarted, and gets its roles back. | In the maintenance window, or at once with [*Now*](#start-now-outside-the-window) |
 
-A staged run is refused if:
+### What is checked after the OK
 
-| Reason | Details |
+- The restart of each node is still pending, and no node has restarted by itself.
+- No other cumulative update was installed since.
+- `AUOptions` is still 7.
+- The cluster is healthy.
+
+A value that cannot be read counts as a problem. After a problem no node restarts. The run waits again and names the node and the cause. Solve it and give the OK again. If a node restarted by itself or got other updates, stop the run and start a new one.
+
+If the window opens more than 30 minutes after the check, every node is read again first.
+
+### While nodes wait for their restart
+
+- Keep the wait short. A node runs without the new updates until it restarts.
+- A node that goes down finishes its updates at the next start and takes longer to come back.
+- A cluster of two nodes without a witness can stop when one node fails. [Add a witness](https://learn.microsoft.com/en-us/windows-server/storage/storage-spaces/quorum) first.
+- Software and agent updates wait on this cluster until the run ends. Updates approved meanwhile go with the next run.
+
+An [alert](automatic-runs.md#alerts) is sent when the wait starts, after each check with a problem, and every 24 hours.
+
+### When a staged run is refused
+
+| Reason | What to do |
 |---|---|
 | `AUOptions` is not 7 on a node | Set it: [Windows Update on servers](../patch-management/windows-update-sources.md#windows-update-on-servers). Only 7 asks before the installation and before the restart. |
 | A node waits for a restart, or this is not known | Restart it first. See [why](../patch-management/restarts.md#cumulative-updates-wait-for-a-pending-restart). |
-| A driver, firmware or an update of an unknown kind waits | Start without *Staged*. |
-| A standalone servicing stack update waits | Start without *Staged*. Cumulative updates that [include one](https://learn.microsoft.com/en-us/windows/deployment/update/servicing-stack-updates) are allowed. |
+| The agent does not report which cumulative updates wait for a restart | Update the agent, or wait for its next inventory. |
+| A driver, firmware, a standalone servicing stack update or an update of an unknown kind waits | Start without *Staged*. Cumulative updates that [include a servicing stack update](https://learn.microsoft.com/en-us/windows/deployment/update/servicing-stack-updates) are allowed. |
 
-These conditions are checked again before each installation.
+These conditions are checked again before each installation. A pretend run can be staged too and says where the run would stop.
+
+If an installation fails, the run stops. With *do not restart that node*, the node counts as failed and the other nodes go on.
 
 ## What else waits during a run
 

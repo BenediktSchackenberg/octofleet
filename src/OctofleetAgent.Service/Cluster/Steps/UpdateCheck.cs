@@ -10,6 +10,8 @@ public sealed class UpdateState
     public string? Build { get; init; }
     public bool? RestartPending { get; init; }
     public List<string> RestartReasons { get; init; } = new();
+    /// <summary>The servicing packages of cumulative updates that wait for the restart; null when not read</summary>
+    public List<string>? PendingRollups { get; init; }
     /// <summary>Where the scan asked: "WSUS &lt;server&gt;" or "Windows Update"</summary>
     public string? Source { get; init; }
     /// <summary>KB IDs (KB1234567) installed on the node: the scan's installed updates and Win32_QuickFixEngineering;

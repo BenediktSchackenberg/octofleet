@@ -97,6 +97,9 @@ Each step has the phases `preview` (check), `confirm` (click) and `execute`. A k
 | `running` (`boot_wait`) | Kill switch | Check that the node is back, then `waiting` (`held`) |
 | `waiting` (`held`) | Someone lets it go on, no kill switch is on | Check of the step |
 | `waiting` (`held`) | Stop | `stopped` |
+| `waiting` (`restart_ok`), staged run | OK to restart | `running` (`restart_check`): every node is read again |
+| `running` (`restart_check`) | A problem | `waiting` (`restart_ok`), with the problem |
+| `running` (`restart_check`) | No problem | Check of the first drain |
 
 For the install step:
 
@@ -256,6 +259,7 @@ Windows counts CPU time in ticks of about 15.6 ms, so smaller values appear as *
 | `cluster_run.start` | Cluster, mode, plan, accepted items |
 | `cluster_run.confirm` | Every click, also refused ones |
 | `cluster_run.stop` | Reason and outcome |
+| `cluster_run.restart_ok` | Every OK to restart, also refused ones |
 | `cluster_run.kill_switch` | Scope, on or off, reason, held runs |
 | `cluster_run.continue` | Who let a held run go on, also refused tries |
 | `cluster_run.order` | Fixed order before and after |

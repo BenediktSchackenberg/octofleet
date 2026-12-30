@@ -449,6 +449,7 @@ public sealed class ClusterStepExecutor
             var local = Updates.ReadLocal();
             result.Build = local.Build;
             result.RestartPending = local.RestartPending;
+            result.PendingRollups = local.PendingRollups;
             _log("info", $"{tag}: build {local.Build ?? "not read"}, restart pending {local.RestartPending switch { true => "yes", false => "no", null => "not read" }}");
         }
         catch (Exception ex)

@@ -90,7 +90,7 @@ The permissions a custom role can hold - the role editor (*Users -> Roles*) offe
 | `reports:read` / `reports:write` | Reports |
 | `query:execute` | Query engine |
 | `terminal:read` / `terminal:write` | See / start and use remote shell and screen sessions |
-| `clusters:run` | Start, confirm and stop cluster runs, let a held run go on, switch the cluster's kill switch and its automatic runs (Fleet -> Clusters -> a cluster -> *Pretend run*, *Confirmed run*, *Automatic run*); reading runs needs `inventory:read`; the kill switch of all clusters, the run settings and a cluster's pre/post scripts `settings:write`. Only in *admin* and in custom roles |
+| `clusters:run` | Start, confirm and stop cluster runs, give a staged run the OK to restart, let a held run go on, switch the cluster's kill switch and its automatic runs (Fleet -> Clusters -> a cluster -> *Pretend run*, *Confirmed run*, *Automatic run*); reading runs needs `inventory:read`; the kill switch of all clusters, the run settings and a cluster's pre/post scripts `settings:write`. Only in *admin* and in custom roles |
 | `settings:read` / `settings:write` | Settings, provisioning, onboarding, monitoring profiles |
 | `users:read` / `users:write` | Users and their roles |
 | `roles:write` | Create, change and delete custom roles |

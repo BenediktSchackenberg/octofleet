@@ -1000,7 +1000,7 @@ class InstallLock(RunDb):
                                    json.dumps({"member": True, "state": "member", "name": name}))
 
     def plan_of(self, cid, plan, name):
-        async def preview(conn, cluster_id, mode, accept=None, when="window"):
+        async def preview(conn, cluster_id, mode, accept=None, when="window", staged=False):
             return {"cluster": name, "refusals": [], "order": [dict(n) for n in plan], "settings": {}, "accept": {},
                     "related": [], "hyperVState": None, "inventoryAt": None, "capacity": None, "driverOks": []}
         return preview
@@ -1014,7 +1014,7 @@ class InstallLock(RunDb):
         release = asyncio.Event()
         real_preview = self.plan_of(cid, plan, name)
 
-        async def held_preview(conn, cluster_id, mode, accept=None, when="window"):
+        async def held_preview(conn, cluster_id, mode, accept=None, when="window", staged=False):
             gate_seen.set()
             await release.wait()   # the start holds the lock here, between its checks and its insert
             return await real_preview(conn, cluster_id, mode, accept, when)
@@ -1092,11 +1092,11 @@ class StagedInstallChecks(StepRunDb):
             for node in plan:
                 await self.window(node["nodeId"])
             # Windows Update never installs by itself on any node or restarts (AUOptions 7)
-            await conn.execute("""UPDATE failover_cluster_nodes SET local = local || '{"autoInstall": false, "autoUpdate": "AUOptions 7: notify"}'::jsonb
+            await conn.execute("""UPDATE failover_cluster_nodes SET local = local ||
+                                   '{"autoInstall": false, "autoUpdate": "AUOptions 7: notify", "pendingRollups": []}'::jsonb
                                    WHERE cluster_id = $1""", cid)
-            windows = await steps.staged_windows(conn, plan)
         run_id = uuid.uuid4()
-        kept = {**steps.run_settings({"staged": True}, {}, nodes), "stagedWindows": windows}
+        kept = steps.run_settings({"staged": True}, {}, nodes)
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute("""

@@ -34,12 +34,12 @@ the next node starts, and every step's preconditions require all other nodes Up.
 
 Staged mode (option `staged`, off by default; like CAU's pre-staging, done here with guards): first every node installs,
 one at a time, each followed by a health check (stage_install, stage_health - the node stays in the cluster, nothing
-restarts); then the rolling restarts (the node steps above; their install step finds nothing more). Guards: refused when
-Windows Update may install and restart by itself on a node (its policy says so, or it was not read), when a waiting
-installation is a driver, firmware or servicing stack update (those only on a drained node) or no Windows update; a
-failed installation stops the run, or with stagedOnFail=skip_node that node is not restarted (within maxFailedNodes);
-before the first drain every node that installed must have its restart pending, and none may have restarted by itself
-(booted after the run started); every step inside the maintenance window that was open at the start, at most 12 hours.
+restarts, no maintenance window is needed); then the run waits for a person's OK (cluster_run_staged: it may take days);
+then the rolling restarts (the node steps above, without their install step). Guards: refused unless every node has
+AUOptions 7 and its agent says which cumulative updates wait for a restart, when a waiting installation is a driver,
+firmware or servicing stack update (those only on a drained node) or no Windows update; a failed installation stops the
+run, or with stagedOnFail=skip_node that node is not restarted (within maxFailedNodes); before the first restart, and per
+node again, its restart must be pending, it must not have restarted by itself and no other cumulative update may wait.
 
 Per-node retries and max failed nodes (CAU's -MaxRetriesPerNode / -MaxFailedNodes, defaults 0/0, Ansible's
 max_fail_percentage 0): an installation that fails is retried up to maxRetriesPerNode times; still failing, the node
@@ -58,6 +58,7 @@ from typing import Optional
 import agent_wait
 import cluster_run as cr
 import cluster_run_hold
+import cluster_run_staged
 import cluster_window
 import pending_restart
 import run_text
@@ -168,6 +169,7 @@ TEXTS = run_text.register({
     "steps.staged.not_pending": "a node installed but its restart is not confirmed pending - {nodes}",
     "steps.staged.no_restart_pending": "{node}: no restart pending",
     "steps.staged.pending_not_read": "{node}: whether a restart is pending was not read",
+    # staged runs before the OK existed (their stored codes)
     "steps.staged.too_long": "a staged run takes at most {hours} hours (installs and restarts in the same window)",
     "steps.staged.window_closed": "the maintenance window of {node} that was open at the start is closed (staged: installs and restarts in the same window)",
     "steps.install_timeout": "install of {node} did not finish within {minutes} min; the node is left as it is",
@@ -251,12 +253,11 @@ STAGED_ON_FAIL = ("stop", "skip_node")
 WHEN_WINDOW, WHEN_NOW = "window", "now"
 WHEN = (WHEN_WINDOW, WHEN_NOW)
 MAX_REASON = 500
-STAGED_MAX_HOURS = 12
 # the steps that only read and wait: no preview, no click; on the agent in the background (a stop cancels them)
 BACKGROUND = ("wait_healthy", "update_check", "stage_health")
 CANCEL_JOB = "cluster_cancel"
 # the phases in which the run's job only reads: it may be cancelled at any time
-READ_PHASES = ("preview",)
+READ_PHASES = ("preview", "restart_check")
 KB_RE = re.compile(r"^KB\d{4,10}$", re.IGNORECASE)
 # Defaults of the time limits (minutes) - per step, how long the agent may take; preview: a node's fresh pretend; confirm:
 # how long a run waits for a click; restart: until the node answers again after its restart. Admin-settable (C).
@@ -556,9 +557,14 @@ async def begin(conn, run) -> None:
     step = run["current_step"]
     settings = cr._json(run["settings"]) or {}
     if settings.get("staged"):
-        if (problem := await staged_window_problem(conn, run, node)) is not None:
-            await stop(conn, run, left_as_it_is(tx("steps.stopped_before", step=step_tx(step), node=node["name"], why=problem)),
-                       detail=await last_manual(conn, run))
+        if step not in STAGE_STEPS and await cluster_run_staged.before_begin(conn, run):
+            return  # installed everywhere: it waits for the OK
+        if step == "install":
+            # what waits now came after this run's installation: it is not installed on top of it
+            if not (settings.get("installed") or {}).get(node["name"]):
+                await _nothing_installed(conn, run, node)
+            await record_skip(conn, run, node, tx("staged.next_run"))
+            await go_next(conn, await _reload(conn, run["id"]))
             return
         if step == node_steps(settings)[0] and (settings.get("stagedFailed") or {}).get(node["name"]):
             await record_skip(conn, run, node, tx("steps.staged.skip_failed"))
@@ -579,7 +585,8 @@ async def begin(conn, run) -> None:
             return
     if run["mode"] == "auto" and step == node_steps(settings)[0] and step not in STAGE_STEPS:
         installed_here = (settings.get("installed") or {}).get(node["name"]) is not None
-        if not installed_here and not await conn.fetchval(_installs_sql(), str(node["nodeId"]), list(cluster_window.UPDATE_TYPES)) \
+        waits = not settings.get("staged") and await conn.fetchval(_installs_sql(), str(node["nodeId"]), list(cluster_window.UPDATE_TYPES))
+        if not installed_here and not waits \
                 and await _restart_pending(conn, node) is False:
             # an automatic run touches only nodes with something to do (like Windows CAU): nothing to install and no
             # restart pending (the node's last inventory; unknown or pending: on - the check before the drain decides)
@@ -598,13 +605,10 @@ async def begin(conn, run) -> None:
             return
     if step in CHANGING:
         if (why := await window_wait(conn, run, node, step)) is not None:
-            if settings.get("staged"):
-                # staged: its installs wait for their restarts - it never pauses; it stops (its own window rule)
-                await stop(conn, run, left_as_it_is(tx("steps.stopped_before", step=step_tx(step), node=node["name"], why=why)),
-                           detail=await last_manual(conn, run))
-            else:
-                await pause_for_window(conn, run, node, why)
+            await pause_for_window(conn, run, node, why)
             return
+        if settings.get("staged") and step == node_steps(settings)[0] and await cluster_run_staged.before_turn(conn, run):
+            return  # staged: every node is read (again) before the first restart
         if run["phase"] == "window":
             await cr.event(conn, run["id"], "resume", node_id=node["nodeId"], node=node["name"], position=run["position"],
                            step=step, result="window_open", message=tx("steps.event.window_open", node=node["name"], step=step_tx(step)))
@@ -744,7 +748,8 @@ async def dispatch_preview(conn, run) -> None:
                "maintenanceWaitSeconds": limits["maintenance_on"] * 60,
                "healthWaitMinutes": limits["wait_healthy"], "from": run["current_step"],
                # what the install step lets through: the node's waiting installations
-               "updates": await waiting_updates(conn, node["nodeId"])}
+               # (staged: nothing more - its updates went in before the restarts)
+               "updates": [] if settings.get("staged") else await waiting_updates(conn, node["nodeId"])}
     if (drained := (settings.get("drained") or {}).get(node["name"])) is not None:
         payload["drained"] = drained
     instance_id = await _job(conn, run, node, cr.PRETEND_JOB, payload, minutes,
@@ -948,6 +953,9 @@ async def on_preview(conn, run, report: Optional[dict], success: bool, error: Op
     if first is None:
         await stop(conn, run, tx("steps.not_covered", step=step_tx(step), node=node["name"]), detail=_manual_from(report))
         return
+    if step in ("drain", "restart") and (problem := cluster_run_staged.turn_problem(run, node, report)) is not None:
+        await stop(conn, run, problem, detail=_manual_from(report))
+        return
     if step == "drain":
         # the node's own values before anything changes: kept for the restart (pending?) and the update check (build)
         local = report.get("local") if isinstance(report.get("local"), dict) else {}
@@ -1098,7 +1106,7 @@ async def confirm(conn, run_id, step: str, position: int, username: str, user_id
         raise cr.Refused([{"code": "not_waiting", "message": f"the run is not waiting for a confirmation of {step} on node {position}"}])
     node = await _node(run)
     kill = await kill_switch(conn, run["cluster_id"])
-    if kill is None and step in INSTALL_STEPS and not is_now(run["settings"]):
+    if kill is None and step == "install" and not is_now(run["settings"]):
         windows = await cluster_window.windows_of(conn, node["nodeId"])
         if not any(w["open"] for w in windows):
             kill = None
@@ -1124,15 +1132,11 @@ async def confirm(conn, run_id, step: str, position: int, username: str, user_id
 
 
 async def execute(conn, run, username: Optional[str]) -> None:
-    # R3-4: once more after the click (time passed while the run waited for it); not for the staged install phase
+    # R3-4: once more after the click (time passed while the run waited for it); the staged install phase needs no window
     if run["current_step"] in CHANGING:
         node = await _node(run)
         if (why := await window_wait(conn, run, node, run["current_step"])) is not None:
-            if is_staged(run):
-                await stop(conn, run, left_as_it_is(tx("steps.stopped_before", step=step_tx(run["current_step"]), node=node["name"], why=why)),
-                           detail=await last_manual(conn, run))
-            else:
-                await pause_for_window(conn, run, node, why)
+            await pause_for_window(conn, run, node, why)
             return
     if run["current_step"] in INSTALL_STEPS:
         await start_install(conn, run)
@@ -1213,7 +1217,7 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
     kind = result.get("result")
     detail = {k: result.get(k) for k in ("result", "reason", "command", "exitCode", "output", "error", "checks", "doneValue",
                                          "before", "after", "manualContinue", "manualRollback", "durationMs", "readMs", "cpuMs",
-                                         "bootedAt", "agentVersion", "log", "reads", "build", "restartPending", "updateValues", "t")}
+                                         "bootedAt", "agentVersion", "log", "reads", "build", "restartPending", "pendingRollups", "updateValues", "t")}
     reason = agent_text(result, "reason", "-")
     if step == "drain":
         # the roles the drain moved, kept for the failback (also when the drain failed: the manual commands use them)
@@ -1256,6 +1260,8 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
         settings = cr._json(run["settings"]) or {}
         pending = result.get("restartPending")
         settings.setdefault("stagedPending", {})[node["name"]] = pending if isinstance(pending, bool) else None
+        rollups = result.get("pendingRollups")
+        settings.setdefault("stagedRollups", {})[node["name"]] = [str(p)[:256] for p in rollups[:50]] if isinstance(rollups, list) else None
         await _set(conn, run["id"], settings=json.dumps(settings))
         run = await _reload(conn, run["id"])
         booted = _parse_time(result.get("bootedAt"))
@@ -1298,12 +1304,14 @@ async def go_next(conn, run) -> None:
         return
     position, step = nxt
     if run["current_step"] in STAGE_STEPS and step not in STAGE_STEPS:
-        # staged: before the first drain, every node that installed has its restart pending (read after its install)
+        # staged: every node that installed has its restart pending (read after its install); then the run waits for the OK
         if (problem := staged_pending_problem(cr._json(run["settings"]) or {})) is not None:
             await _set(conn, run["id"], position=position, current_step=step)
             await stop(conn, await _reload(conn, run["id"]), tx("steps.staged.before_drain", problem=problem),
                        detail=await last_manual(conn, run))
             return
+        await cluster_run_staged.installed_everywhere(conn, run, position, step)
+        return
     if step == FINAL_STEP:
         untouched = (cr._json(run["settings"]) or {}).get("untouched") or {}
         plan = cr._json(run["plan"]) or []
@@ -1442,7 +1450,7 @@ async def start_install(conn, run) -> None:
             await stop(conn, run, left_as_it_is(tx("steps.stopped_before", step=step_tx("stage_install"), node=node["name"],
                                                    why=staged_refused_tx(refusals))), detail=await last_manual(conn, run))
             return
-    if not is_now(run["settings"]) and not any(w["open"] for w in await cluster_window.windows_of(conn, node["nodeId"])):
+    if run["current_step"] == "install" and not is_now(run["settings"]) and not any(w["open"] for w in await cluster_window.windows_of(conn, node["nodeId"])):
         await stop(conn, run, tx("steps.stop.window_closed", node=node["name"]), outcome="stopped",
                    detail=await last_manual(conn, run))
         return
@@ -1734,20 +1742,6 @@ def staged_pending_problem(settings: dict) -> Optional[Tx]:
     return tx("steps.staged.not_pending", nodes=join("; ", bad)) if bad else None
 
 
-async def staged_window_problem(conn, run, node: dict) -> Optional[Tx]:
-    """Staged: every step inside the maintenance window that was open at the start (and at most STAGED_MAX_HOURS)"""
-    if is_now(run["settings"]):
-        return None
-    started = run["started_at"]
-    if started is not None and (datetime.now(timezone.utc) - started).total_seconds() > STAGED_MAX_HOURS * 3600:
-        return tx("steps.staged.too_long", hours=STAGED_MAX_HOURS)
-    kept = set((((cr._json(run["settings"]) or {}).get("stagedWindows") or {}).get(node["name"])) or [])
-    open_now = {w["id"] for w in await cluster_window.windows_of(conn, node["nodeId"]) if w["open"]}
-    if not kept & open_now:
-        return tx("steps.staged.window_closed", node=node["name"])
-    return None
-
-
 UPDATE_KINDS_SQL = """
 SELECT UPPER(kb_id) AS kb, title, category FROM node_available_updates WHERE node_id = $1::uuid AND UPPER(kb_id) = ANY($2::text[])
 """
@@ -1834,6 +1828,10 @@ async def staged_refusals(conn, cluster_id, order: list) -> list:
                         "message": f"{row['hostname']}: " + ("Windows Update installs by itself" if auto is True
                                    else "Windows Update may restart the node by itself") + f" ({value})"
                                    + " - a staged run needs AUOptions 7 on every node"})
+        if not isinstance(local.get("pendingRollups"), list):
+            out.append({"code": "staged_not_read", "node": row["hostname"],
+                        "message": f"{row['hostname']}: its agent does not say which cumulative updates wait for a restart - "
+                                   "a staged run needs an agent that does (update it, or wait for its next inventory)"})
     for node in order:
         waits = await node_installs(conn, node["nodeId"])
         kbs = []
@@ -1863,8 +1861,9 @@ async def staged_checks(conn, run, node: dict) -> tuple:
     Windows Update policy (any node that may install or restart by itself makes staging unsafe), this node's waiting
     installations. (refusals, the two checks shown on the step)"""
     refusals = await staged_refusals(conn, run["cluster_id"], [node])
-    policy = [r for r in refusals if r["code"] == "staged_auto_install"]
-    mine = [r for r in refusals if r["code"] != "staged_auto_install"]
+    every_node = ("staged_auto_install", "staged_not_read")
+    policy = [r for r in refusals if r["code"] in every_node]
+    mine = [r for r in refusals if r["code"] not in every_node]
     kbs = await waiting_kbs(conn, node["nodeId"])
     checks = [
         cr._check("staged_policy", tx("check.staged_policy.label"), tx("check.staged_policy.reads"),
@@ -1882,11 +1881,6 @@ def staged_refused_tx(refusals: list) -> Tx:
     return tx("steps.staged.refused_now", reasons="; ".join(r["message"] for r in refusals))
 
 
-async def staged_windows(conn, order: list) -> dict:
-    """The windows open now per node (a staged run keeps them: every step inside them)"""
-    return {n["name"]: [w["id"] for w in await cluster_window.windows_of(conn, n["nodeId"]) if w["open"]] for n in order}
-
-
 async def on_install_result(conn, node_id) -> None:
     """An installation of a node ended (routers/jobs): the run waiting on it moves on (else upkeep does, within a minute)"""
     run = await conn.fetchrow("""
@@ -1899,6 +1893,9 @@ async def on_install_result(conn, node_id) -> None:
 
 async def upkeep(conn, run) -> None:
     """A run whose time ran out (cluster_run.upkeep_once): no click in time stops it; no answer fails it (node as it is)"""
+    if run["phase"] == cluster_run_staged.CHECK_PHASE:
+        await cluster_run_staged.no_answer(conn, run)
+        return
     node = await _node(run)
     step = run["current_step"]
     if run["phase"] == "execute" and step in INSTALL_STEPS:

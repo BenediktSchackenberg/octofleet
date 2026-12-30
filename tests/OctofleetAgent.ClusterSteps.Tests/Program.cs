@@ -697,6 +697,19 @@ var ucFail = Seen(withUpdates.Run(CheckPayload(ucPayload), "0.12.3.0", Cancellat
 Assert(ucFail.Result == StepResults.Failed && ucFail.Reason.Contains("the roles are not moved back")
     && ucFail.ManualContinue.Any(l => l.Contains("CurrentBuildNumber, UBR")) && ucFail.ManualRollback.All(l => l.StartsWith("Get-")),
     "update_check: the build not raised fails the step - the roles stay, the manual commands to check and move them back");
+// a staged run compares the cumulative updates that wait for the restart: the healthy wait reports them (null: not read)
+string RollupsOf(List<string>? rollups)
+{
+    var node = FakeCluster.ThreeNodeS2d();
+    node.Local = "S2N2";
+    var reader = new FakeUpdates { State = new() { Build = "20348.2849", RestartPending = true, PendingRollups = rollups } };
+    var own = DateTimeOffset.UnixEpoch;  // not the shared clock: the texts fixture below holds its times
+    var executor = new ClusterStepExecutor(node, node, _ => null, (p, _) => own += p, () => own, (l, line) => logs.Add($"[{l}] {line}")) { Updates = reader };
+    var done = executor.Run(Payload("S2N2", RunSteps.WaitHealthy, timeout: 3600), "0.12.3.0", CancellationToken.None);
+    return done.Result + " " + (done.PendingRollups == null ? "not read" : string.Join(",", done.PendingRollups) + ".");
+}
+Assert(RollupsOf(new() { "Package_for_RollupFix~x~amd64~~20348.2966.1.1" }) == "done Package_for_RollupFix~x~amd64~~20348.2966.1.1."
+    && RollupsOf(new()) == "done ." && RollupsOf(null) == "done not read", "wait_healthy reports the cumulative updates that wait for the restart");
 var noReader = Seen(Executor(uc).Run(CheckPayload(ucPayload), "0.12.3.0", CancellationToken.None));
 var noRequest = Seen(withUpdates.Run(CheckPayload(null), "0.12.3.0", CancellationToken.None));
 Assert(noReader.Result == StepResults.Refused && noRequest.Result == StepResults.Refused, "update_check without a reader or without the server's values: refused");

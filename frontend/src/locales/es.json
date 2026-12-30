@@ -9285,7 +9285,7 @@
       "window_closed": "Ninguna ventana de mantenimiento de {node} está abierta ahora: una ejecución que cambia el clúster solo empieza dentro de una.",
       "install_running": "Hay una instalación en curso en {node}: la ejecución empieza cuando haya terminado.",
       "settings": "Los ajustes de la ejecución no son válidos.",
-      "not_waiting": "La ejecución no espera (ya) este paso: recargue la página.",
+      "not_waiting": "La ejecución no espera esto",
       "related_run_active": "Hay una ejecución activa del clúster relacionado {cluster}: una ejecución a la vez para clústeres que se ejecutan uno sobre otro.",
       "capacity": "Capacidad de {node}: {value}",
       "exchange_dag": "Exchange Server está instalado en {node}: una ejecución de clúster no reinicia un DAG de Exchange (necesita su propio orden de mantenimiento: StartDagServerMaintenance, StopDagServerMaintenance).",
@@ -9301,8 +9301,10 @@
       "driver_in_auto": "{node}: los controladores, el firmware y las actualizaciones de tipo desconocido solo se instalan en una ejecución confirmada, con su OK para el nodo - nunca en una ejecución automática",
       "auto_not_enabled": "Las ejecuciones automáticas no están activadas para este clúster ({count} de {required} ejecuciones confirmadas correctas).",
       "auto_needs_confirmed_runs": "Las ejecuciones automáticas necesitan {required} ejecuciones confirmadas correctas de este clúster; tiene {count}.",
-      "staged_auto": "Escalonado (instalar primero, luego los reinicios sucesivos) es solo para ejecuciones confirmadas",
-      "staged_restart_pending": "{node}: Windows ya espera un reinicio, o no se sabe. Antes de ese reinicio no se instala ninguna actualización acumulativa - reinicie primero el nodo"
+      "staged_restart_pending": "{node}: Windows ya espera un reinicio, o no se sabe. Antes de ese reinicio no se instala ninguna actualización acumulativa - reinicie primero el nodo",
+      "staged_not_read": "{node}: su agente aún no indica qué actualizaciones acumulativas esperan un reinicio. Actualice el agente o espere a su próximo inventario",
+      "auto_no_fit": "{node}: su turno no cabe ahora en su ventana de mantenimiento abierta",
+      "auto_unknown_cluster": "El clúster no se conoce"
     },
     "copyText": "Copiar como texto",
     "copied": "La ejecución está en el portapapeles como texto",
@@ -9395,7 +9397,9 @@
       "outage": "Servidor no disponible",
       "resume": "Ventana abierta de nuevo",
       "kill_switch": "Parada de emergencia",
-      "continue": "Sigue"
+      "continue": "Sigue",
+      "restart_ok": "Visto bueno para reiniciar",
+      "restart_check": "Comprobación antes de los reinicios"
     },
     "allRuns": {
       "one": "La {count} ejecución",
@@ -9413,9 +9417,7 @@
     "option": {
       "maxRetriesPerNode": "Reintentos por nodo (instalaciones)",
       "maxFailedNodes": "Nodos fallidos antes de detenerse",
-      "staged": "Escalonado: instalar primero en todos los nodos, luego los reinicios sucesivos",
-      "stagedHint": "Desactivado por defecto. Un nodo instala a la vez, con una comprobación de estado después; ningún nodo se reinicia entonces. Se rechaza si Windows Update pudiera reiniciar un nodo por sí mismo, y con actualizaciones de controladores, firmware y pila de servicio. Todo dentro de la ventana de mantenimiento abierta al inicio (como máximo 12 h).",
-      "stagedOnFail": "Falla una instalación escalonada",
+      "stagedOnFail": "Si falla una instalación en la primera parte",
       "stagedStop": "detener la ejecución",
       "stagedSkip": "no reiniciar ese nodo (dentro del máximo de nodos fallidos)"
     },
@@ -9453,7 +9455,9 @@
       "boot_wait": "{node} ({position} de {count}): reiniciando; después {step}.",
       "window": "{node} ({position} de {count}): en pausa antes de {step} hasta una ventana de mantenimiento en la que quepa.",
       "storage_wait": "{node} ({position} de {count}): Windows sigue trabajando en el almacenamiento; {step} espera y vuelve a comprobar.",
-      "held": "{node} ({position} de {count}): retenida antes de {step}."
+      "held": "{node} ({position} de {count}): retenida antes de {step}.",
+      "restart_ok": "Los {count} nodos: la primera parte está hecha. La ejecución espera el visto bueno para reiniciar.",
+      "restart_check": "Se comprueban los {count} nodos antes del primer reinicio."
     },
     "notReached": "no alcanzado",
     "resultName": {
@@ -9580,7 +9584,8 @@
       "held": "retenida",
       "asked": "debe esperar",
       "continued": "sigue",
-      "taken_back": "retirado"
+      "taken_back": "retirado",
+      "ok": "correcto"
     },
     "copy": {
       "head": "Ejecución de clúster de Octofleet {id} - {mode}",
@@ -9613,7 +9618,8 @@
         "one": "nada se mueve: el nodo no se toca ({count} línea de lo que haría si se tocara: contraída en la página de la ejecución)",
         "other": "nada se mueve: el nodo no se toca ({count} líneas de lo que haría si se tocara: contraídas en la página de la ejecución)"
       },
-      "now": "Cuándo: ahora, fuera de la ventana de mantenimiento - {reason}"
+      "now": "Cuándo: ahora, fuera de la ventana de mantenimiento - {reason}",
+      "staged": "Escalonada: instalar primero en todos los nodos, reiniciar después con un visto bueno"
     },
     "installs": {
       "deployment": "Implementación {name}: {updates}",
@@ -9722,7 +9728,9 @@
       "reason": "¿Por qué ahora? (se muestra en la ejecución y en el registro de auditoría)",
       "short": "ahora, fuera de la ventana",
       "line": "Esta ejecución no espera a una ventana de mantenimiento.",
-      "lineReason": "Motivo: {reason}"
+      "lineReason": "Motivo: {reason}",
+      "windowHintStaged": "Los reinicios esperan a la ventana de mantenimiento. La instalación empieza enseguida: no reinicia nada.",
+      "nowHintStaged": "La instalación empieza enseguida. Tras su visto bueno, los reinicios empiezan sin esperar a una ventana de mantenimiento. Las demás comprobaciones se mantienen."
     },
     "outline": {
       "title": "Qué ocurrirá, en orden",
@@ -9733,7 +9741,13 @@
       "nextNode": "El siguiente nodo empieza solo cuando el clúster vuelve a estar en buen estado.",
       "rolesBack": "Tras el último nodo, los roles se reparten de nuevo entre los nodos.",
       "clicks": "Antes de cada paso que cambia algo, la ejecución espera su clic.",
-      "noClicks": "No hay clics. Una comprobación fallida detiene la ejecución y deja el nodo como está."
+      "noClicks": "No hay clics. Una comprobación fallida detiene la ejecución y deja el nodo como está.",
+      "stagedInstall": "Las actualizaciones se instalan en un nodo tras otro, desde ahora. No se vacía ningún nodo. No se reinicia ningún nodo.",
+      "stagedWait": "La ejecución espera su visto bueno para reiniciar. Puede tardar días.",
+      "stagedCheck": "Tras su visto bueno, se comprueba de nuevo cada nodo.",
+      "stagedStartsNow": "Después, el turno del primer nodo empieza enseguida.",
+      "stagedTurn": "Los roles del nodo pasan a los otros nodos. Se reinicia. Sus roles vuelven.",
+      "noClicksStaged": "No hay clics, solo su visto bueno para reiniciar. Una comprobación fallida detiene la ejecución y deja el nodo como está."
     },
     "held": {
       "state": "retenida por la parada de emergencia",
@@ -9763,7 +9777,46 @@
     "killHolds": {
       "one": "{count} ejecución espera antes de su siguiente paso.",
       "other": "{count} ejecuciones esperan antes de su siguiente paso."
-    }
+    },
+    "stagedChoice": {
+      "label": "Primero instalar, después reiniciar (escalonado)",
+      "hint": "Las actualizaciones se instalan primero en todos los nodos. Los reinicios esperan a que usted dé el visto bueno.",
+      "short": "escalonada"
+    },
+    "stagedRisk": {
+      "short": "No deje esperar mucho la ejecución. Hasta su reinicio, un nodo funciona sin las nuevas actualizaciones.",
+      "failure": "Si un nodo se cae por sí solo mientras tanto, termina sus actualizaciones al arrancar. Entonces tarda más en volver.",
+      "quorum": "Un clúster de dos nodos sin testigo puede detenerse si falla un nodo. Añada primero un testigo.",
+      "others": "Las instalaciones de software en este clúster y las actualizaciones de sus agentes esperan hasta que termine la ejecución.",
+      "title": "Mientras los nodos esperan su reinicio:"
+    },
+    "restartWait": {
+      "state": "instalado, esperando el visto bueno para reiniciar",
+      "title": "Instalado, esperando el visto bueno para reiniciar",
+      "titleOk": "El visto bueno para reiniciar está dado",
+      "since": "Las actualizaciones están instaladas desde {time}. Estos nodos aún necesitan su reinicio: {nodes}.",
+      "okBy": "{by} dio el visto bueno a las {time}.",
+      "checking": "Se está comprobando {node}. Nada se reinicia antes de comprobar todos los nodos.",
+      "problems": "Los reinicios no han empezado. La última comprobación encontró:",
+      "problemsNext": "Corríjalo y vuelva a dar el visto bueno. Si un nodo se reinició por sí solo o recibió otras actualizaciones, detenga esta ejecución e inicie una nueva.",
+      "nextWindow": "Tras su visto bueno, se comprueba de nuevo cada nodo. Después los nodos se reinician uno tras otro, en su ventana de mantenimiento.",
+      "nextNow": "Tras su visto bueno, se comprueba de nuevo cada nodo. Después los nodos se reinician enseguida uno tras otro: esta ejecución no espera a una ventana de mantenimiento.",
+      "ok": "Visto bueno: reiniciar los nodos",
+      "okToast": "Se comprueban de nuevo los nodos. Después empiezan los reinicios.",
+      "okFailed": "El visto bueno no se aceptó",
+      "needsPermission": "Para dar el visto bueno hace falta el permiso de ejecuciones de clúster (clusters:run)."
+    },
+    "autoStaged": {
+      "hint": "Desactivado: la ejecución instala y reinicia nodo por nodo en la ventana de mantenimiento. Activado: instala en todos los nodos en cuanto hay actualizaciones en espera, también fuera de la ventana. Después espera su visto bueno. Solo entonces se reinician los nodos, en la ventana de mantenimiento.",
+      "when": "Las ejecuciones que Octofleet inicia por sí mismo siempre reinician los nodos en la ventana de mantenimiento. Para reiniciarlos ahora, inicie usted una ejecución automática y elija Ahora.",
+      "savedOn": "Las ejecuciones automáticas ahora instalan primero y esperan su visto bueno",
+      "savedOff": "Las ejecuciones automáticas ahora instalan y reinician nodo por nodo",
+      "failed": "No se guardó el ajuste",
+      "line": "Ejecución automática: sin clics, salvo el visto bueno para reiniciar. Cada paso se comprobó justo antes de ejecutarse."
+    },
+    "autoBlocked": "Hay actualizaciones en espera, pero no empezó ninguna ejecución automática ({time}):",
+    "autoHintStaged": "Activadas: cuando hay actualizaciones en espera, Octofleet inicia una ejecución automática (como mucho cada 6 horas). Una detenida o fallida las desactiva.",
+    "autoBlockedShort": "hay actualizaciones en espera, no empezó ninguna ejecución"
   },
   "runText": {
     "cap.and_more": " y {count} más",
@@ -10570,7 +10623,28 @@
     "hold.event.asked_because": "parada de emergencia por {by}: la ejecución espera antes de su siguiente paso ({reason})",
     "hold.event.held": "retenida antes de {step} de {node}: {why}. Sigue cuando alguien lo permita",
     "hold.event.continued": "{by} dejó seguir la ejecución",
-    "hold.event.taken_back": "{step} de {node} se retiró: ningún agente lo había empezado"
+    "hold.event.taken_back": "{step} de {node} se retiró: ningún agente lo había empezado",
+    "staged.problem.no_answer": "sin respuesta en {minutes} min",
+    "staged.problem.not_checked": "sus comprobaciones no pudieron ejecutarse: {why}",
+    "staged.problem.boot_unknown": "no se leyó si se reinició por sí solo",
+    "staged.problem.restarted": "se reinició por sí solo a las {booted}, después de empezar la ejecución",
+    "staged.problem.not_pending": "su reinicio ya no está pendiente",
+    "staged.problem.pending_unknown": "no se leyó si su reinicio sigue pendiente",
+    "staged.problem.rollups_unknown": "no se leyó qué actualizaciones acumulativas esperan el reinicio",
+    "staged.problem.rollups_changed": "esperan el reinicio otras actualizaciones acumulativas que las instaladas por esta ejecución (ahora: {now}; entonces: {then})",
+    "staged.problem.auto_update": "Windows Update puede reiniciarlo por sí solo: AUOptions 7 no está en vigor ({value})",
+    "staged.problem.cluster": "las comprobaciones del clúster fallaron: {reason}",
+    "staged.problem.no_cluster_checks": "faltan las comprobaciones del clúster",
+    "staged.event.waits": "instalado en todos los nodos; la ejecución espera el visto bueno para reiniciar",
+    "staged.event.waits_again": "los reinicios no empiezan: {problems}. La ejecución vuelve a esperar el visto bueno",
+    "staged.event.ok": "{by} dio el visto bueno para reiniciar",
+    "staged.event.check_out": "{node}: comprobaciones antes del primer reinicio entregadas; respuesta esperada en {minutes} min",
+    "staged.event.check_fine": "{node}: listo para su reinicio",
+    "staged.event.check_bad": "{node}: {problems}",
+    "staged.event.checked": "todos los nodos están listos: los reinicios pueden empezar",
+    "staged.next_run": "escalonada: las actualizaciones de este nodo ya se instalaron; las nuevas instalaciones van con la próxima ejecución",
+    "staged.stop_node": "{node} no se reinicia: {problems}; el nodo queda como está",
+    "auto.started_staged": "iniciada automáticamente, escalonada: las instalaciones empiezan ahora, los reinicios esperan un visto bueno"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",

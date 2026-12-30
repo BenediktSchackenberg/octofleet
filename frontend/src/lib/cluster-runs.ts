@@ -199,6 +199,13 @@ export interface RunHeld {
   emptied: string | null; switchOn?: boolean; switchScope?: "cluster" | "global";
 }
 
+/** A staged run between its installations and its first restart: since when, the OK, what the last checks found (each with
+ *  its code in t), the node being checked now, the nodes that need their restart */
+export interface RestartWait {
+  since: string | null; ok: { by: string | null; at: string } | null; waiting: boolean; checkedAt?: string | null; checking: string | null;
+  problems: { node: string; text: string; t?: RunTexts }[]; nodes: string[];
+}
+
 /** PUT .../kill-switch: the runs it holds (held false: after the step that runs now) */
 export interface KillAnswer { on: boolean; runsHeld: { id: string; cluster: string | null; held: boolean; node: string | null; emptied: string | null }[] }
 
@@ -213,7 +220,11 @@ export interface ClusterRunSettings {
   global: KillState; cluster: KillState;
   auto: { on: boolean; by: string | null; at: string | null; offReason: string | null; t?: RunTexts;
     /** the kill switch paused them: none starts by itself until someone lets them */
-    paused?: { by: string | null; at: string | null; reason: string | null } | null };
+    paused?: { by: string | null; at: string | null; reason: string | null } | null;
+    /** they install first and wait for an OK to restart */
+    staged?: boolean;
+    /** due in the last hour, but not started: why */
+    blocked?: { at: string | null; refusals: Refusal[] } | null };
   confirmedRuns: number; confirmedRunsRequired: number;
   scripts: { pre: ScriptDigest | null; post: ScriptDigest | null; by: string | null; at: string | null };
 }
@@ -239,8 +250,9 @@ export interface ClusterRunSummary {
   id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;
   reason: string | null; startedBy: string; startedAt: string; finishedAt: string | null; position: number | null;
   stopRequestedAt: string | null; stopRequestedBy: string | null; nodes?: number;
-  settings?: { when?: RunWhen; whenReason?: string };
+  settings?: { when?: RunWhen; whenReason?: string; staged?: boolean };
   held?: RunHeld | null;
+  restartWait?: RestartWait | null;
   /** the reason's code (null: English only) */
   t?: RunTexts;
 }
@@ -248,9 +260,10 @@ export interface ClusterRunSummary {
 export interface ClusterRun extends ClusterRunSummary {
   s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
   stepDeadline: string | null; stopReason: string | null;
-  wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts }[];
-  settings: Record<string, unknown> & { when?: RunWhen; whenReason?: string; related?: RelatedCluster[]; accept?: RunAccept };
-  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | "window" | "held" | null;
+  /** refusal: what a staged run would refuse before it starts (a pretend run records it) */
+  wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts; refusal?: Refusal }[];
+  settings: Record<string, unknown> & { when?: RunWhen; whenReason?: string; staged?: boolean; related?: RelatedCluster[]; accept?: RunAccept };
+  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | "window" | "held" | "restart_ok" | "restart_check" | null;
   confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
   /** R3-4: paused for the node's maintenance window - why (English, from the server) */
   windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null;

@@ -1081,9 +1081,11 @@ SELECT c.id, c.name, c.s2d, c.parts, c.reported_at, c.run_node_order,
 """
 
 
-async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict] = None, when: str = "window") -> Optional[dict]:
+async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict] = None, when: str = "window",
+                  staged: bool = False) -> Optional[dict]:
     """The plan a run would follow now and why it may not start (GET .../run-plan); None: no such cluster. `accept`: the
-    admin's OK for VMs that are no cluster role and roles that need one (clean_accept); `when`: window or now (ad hoc)"""
+    admin's OK for VMs that are no cluster role and roles that need one (clean_accept); `when`: window or now (ad hoc);
+    `staged`: install first, restart later with an OK"""
     row = await conn.fetchrow(CLUSTER_SQL, cluster_id)
     if row is None:
         return None
@@ -1146,7 +1148,11 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
                 refused.append({"code": "capacity", "message": "capacity: " + fit["value"], "node": fit["node"], "value": fit["value"],
                                 **({"t": {"value": fit["t"]["value"]}} if (fit.get("t") or {}).get("value") else {})})
     if mode in AVAILABLE_MODES and mode != "pretend":
-        refused.extend(await change_refusals(conn, row["id"], order, when))
+        refused.extend(await change_refusals(conn, row["id"], order, when, staged))
+    # staged: what stands in its way - a refusal, or what a pretend run says it would stop at
+    staged_problems = await cluster_run_steps.staged_refusals(conn, row["id"], [n for n in order if n.get("nodeId")]) if staged else []
+    if mode != "pretend":
+        refused.extend(staged_problems)
     # R3-4: how long a node's turn takes at most, and how long its maintenance windows stay open from now (a pretend
     # plan shows it too: the same numbers a confirmed run decides by)
     import cluster_run_auto
@@ -1198,16 +1204,17 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
             # the capacity column where VMs may run (Hyper-V on a node, a VM role, or not known); else the role types
             "hyperV": hyper_v is not False, "hyperVState": {True: "yes", False: "no"}.get(hyper_v, "unknown"), "roleTypes": role_types(parts), "localVms": local_vms(parts, members, touches),
             "roleOks": role_fates(parts, members, touches), "accept": accept, "driverOks": driver_oks,
-            "fixedOrder": fixed or None,
+            "fixedOrder": fixed or None, "staged": staged, "stagedProblems": staged_problems,
             "nothingToDo": bool(order) and all(n["touch"] == "untouched" for n in order),
             "inventoryAt": nodes_part.get("at"), "reportedAt": _when(row["reported_at"]),
             "settings": {"nodeMinutes": PRETEND_NODE_MINUTES, "maintenanceWaitSeconds": MAINTENANCE_WAIT_SECONDS,
                          "healthWaitMinutes": HEALTH_WAIT_MINUTES}}
 
 
-async def change_refusals(conn, cluster_id, order: list, when: str = "window") -> list:
+async def change_refusals(conn, cluster_id, order: list, when: str = "window", staged: bool = False) -> list:
     """What only a run that changes the cluster needs: no kill switch on, no installation running and - unless it is an ad
-    hoc run (`when` now) - a maintenance window open now for every node"""
+    hoc run (`when` now) - a maintenance window open now for every node (staged: its restarts need one later, the
+    installations none)"""
     import cluster_run_steps
     out = []
     kill = await cluster_run_steps.kill_switch(conn, cluster_id)
@@ -1230,7 +1237,7 @@ async def change_refusals(conn, cluster_id, order: list, when: str = "window") -
         windows = await cluster_window.windows_of(conn, node["nodeId"])
         if not windows:
             out.append({"code": "no_window", "message": f"no maintenance window applies to {node['name']}", "node": node["name"]})
-        elif not any(w["open"] for w in windows):
+        elif not staged and not any(w["open"] for w in windows):
             out.append({"code": "window_closed", "message": f"no maintenance window of {node['name']} is open now "
                         "(a run is started inside a window)", "node": node["name"]})
     return out
@@ -1356,7 +1363,10 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
     when = options.get("when", cluster_run_steps.WHEN_WINDOW)
     if when not in cluster_run_steps.WHEN:
         raise Refused([{"code": "settings", "message": "when: window or now"}])
-    plan = await preview(conn, cluster_id, mode, accept, when)
+    staged = options.get("staged", False)
+    if not isinstance(staged, bool):
+        raise Refused([{"code": "settings", "message": "staged: true or false"}])
+    plan = await preview(conn, cluster_id, mode, accept, when, staged)
     if plan is None:
         raise LookupError("cluster")
     if plan["refusals"]:
@@ -1372,7 +1382,7 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
                                 "a run starts when it has finished", "node": busy["hostname"]}])
     order = [{k: n.get(k) for k in ("position", "name", "nodeId", "reason", "t", "owned", "preferredOf", "tier", "fixed",
                                     "touch", "updates", "restartPending", "build")} for n in plan["order"]]
-    settings = {**plan["settings"], "when": when}
+    settings = {**plan["settings"], "when": when, "staged": staged}
     scripts = None
     first_step = None
     if mode != "pretend":
@@ -1386,15 +1396,8 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
             raise Refused([{"code": "settings", "message": str(exc)}]) from None
         settings["scripts"] = {k: cluster_run_auto._digest(v) for k, v in scripts.items()}
         first_step = cluster_run_steps.node_steps(settings)[0]
-        if settings.get("staged") and mode == "auto":
-            # staged needs an admin at each node's install and at the restarts that follow: confirmed runs only
-            raise Refused([{"code": "staged_auto", "message": "staged (install first, then the rolling restarts) is for "
-                                                                  "confirmed runs only"}])
         if settings.get("staged"):
-            # staged: install everywhere first, then the rolling restarts - only when no node can restart by itself
-            if staged := await cluster_run_steps.staged_refusals(conn, cluster_id, order):
-                raise Refused(staged)
-            settings["stagedWindows"] = await cluster_run_steps.staged_windows(conn, order)
+            # staged: install everywhere first, then (with an OK) the rolling restarts
             first_step = cluster_run_steps.STAGE_STEPS[0]
     # the admin's OK given at the start (VMs that go down with their node's restart, roles that need one): kept and audited
     settings["accept"] = plan["accept"]
@@ -1428,10 +1431,15 @@ async def start(conn, cluster_id, mode: str, username: str, user_id, ip: Optiona
                         "capacity": plan["capacity"]})
     await audit(conn, user_id, "cluster_run.start", run_id,
                 {"by": username, "cluster": plan["cluster"], "clusterId": str(cluster_id), "mode": mode,
-                 "when": when, **({"whenReason": now_reason} if now_reason else {}),
+                 "when": when, "staged": staged, **({"whenReason": now_reason} if now_reason else {}),
                  "order": [n["name"] for n in order], "note": None if note is None else str(note), "accepted": plan["accept"], "outcome": "started"}, ip)
     step_line(run_id, plan["cluster"], None, "start", mode, 1, None, "running",
               f"started by {username}; order {', '.join(n['name'] for n in order)}")
+    if mode == "pretend" and plan.get("stagedProblems"):
+        # where a real staged run would not even start: before the first installation
+        await conn.execute("UPDATE cluster_runs SET would_stop = $2::jsonb WHERE id = $1", run_id, json.dumps(
+            [{"node": p["node"], "position": next((n["position"] for n in order if short(n["name"]) == short(p["node"])), 1),
+              "step": "stage_install", "reason": p["message"], "refusal": p} for p in plan["stagedProblems"]]))
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1", run_id)
     if mode == "pretend":
         await dispatch(conn, run)
@@ -1561,8 +1569,11 @@ async def on_job_result(conn, instance_id: str, success: bool, stdout: Optional[
     started = await conn.fetchval("SELECT started_at FROM job_instances WHERE id = $1::uuid", instance_id)
     duration = int((datetime.now(timezone.utc) - started).total_seconds() * 1000) if started else None
     if run["mode"] != "pretend":
+        import cluster_run_staged
         import cluster_run_steps
-        if run["phase"] == "preview":
+        if run["phase"] == cluster_run_staged.CHECK_PHASE:
+            await cluster_run_staged.on_check(conn, run, parse_report(stdout), success, error, duration, instance_id)
+        elif run["phase"] == "preview":
             await cluster_run_steps.on_preview(conn, run, parse_report(stdout), success, error, duration, instance_id)
         elif run["current_step"] in cluster_run_steps.SCRIPT_STEPS:
             await cluster_run_steps.on_script_result(conn, run, success, stdout, error, duration, instance_id)
@@ -2072,6 +2083,7 @@ async def upkeep_once(pool) -> int:
     """Runs whose node did not answer in time fail with the reason (the job is cancelled when it was not picked up)"""
     import cluster_run_auto
     import cluster_run_hold
+    import cluster_run_staged
     import cluster_run_steps
     count = 0
     try:
@@ -2110,6 +2122,8 @@ async def upkeep_once(pool) -> int:
                     count += 1
         # a run held by the kill switch for long: an alert
         count += await cluster_run_hold.alerts(conn)
+        # a staged run that waits for the OK to restart: an alert every day
+        count += await cluster_run_staged.alerts(conn)
         # R3-4: a run paused for its maintenance window looks again (a window opened, a stop, a kill switch)
         for row in await conn.fetch("SELECT id FROM cluster_runs WHERE state IN ('waiting', 'stopping') AND phase = 'window'"):
             async with conn.transaction():
@@ -2171,6 +2185,7 @@ async def upkeep_loop(pool) -> None:
 
 def run_row(row) -> dict:
     import cluster_run_hold
+    import cluster_run_staged
     return {"id": str(row["id"]), "clusterId": str(row["cluster_id"]), "cluster": row["cluster_name"], "mode": row["mode"],
             "state": row["state"], "outcome": row["outcome"], "reason": row["reason"], "startedBy": row["started_by"],
             "startedAt": _when(row["started_at"]), "finishedAt": _when(row["finished_at"]), "position": row["position"],
@@ -2181,7 +2196,7 @@ def run_row(row) -> dict:
             or None,
             "plan": _json(row["plan"]) or [], "settings": _json(row["settings"]) or {},
             "wouldStop": _json(row["would_stop"]) or [],
-            "phase": row["phase"], "held": cluster_run_hold.view(row),
+            "phase": row["phase"], "held": cluster_run_hold.view(row), "restartWait": cluster_run_staged.view(row),
             "currentNodeId": str(row["current_node_id"]) if row["current_node_id"] else None,
             "confirmedBy": row["confirmed_by"], "stopDetail": _json(row["stop_detail"])}
 
@@ -2313,6 +2328,7 @@ def as_text(run: dict) -> str:
              + (f" - {run['reason']}" if run["reason"] else ""),
              *([f"When: now, outside the maintenance window - {run['settings'].get('whenReason') or '-'}"]
                if (run.get("settings") or {}).get("when") == "now" else []),
+             *(["Staged: install on every node first, restart later with an OK"] if (run.get("settings") or {}).get("staged") else []),
              "", "Planned order:"]
     for n in run["plan"]:
         touch = {"untouched": "nothing to install and no restart pending: not touched", "restart_only": "restart only (a restart is pending)",

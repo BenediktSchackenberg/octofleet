@@ -23,24 +23,37 @@ public static class PendingRestartReader
                 return null;
             }
         }
-        List<string>? packages = null;
+        var packages = Rollups(out var error);
+        if (error != null)
+            logger.LogWarning("Pending restart: the servicing packages are not readable: {Error}", error);
+        return new PendingRestartRead(PatchScanner.RebootPending(), Exists(Inventory.UpdateClientConfig.RebootKeys[0]),
+            Exists(Inventory.UpdateClientConfig.RebootKeys[1]), packages);
+    }
+
+    /// <summary>The cumulative update packages that wait for a restart; null: not readable (the error says why)</summary>
+    public static List<string>? Rollups(out string? error)
+    {
+        error = null;
         try
         {
             using var root = Registry.LocalMachine.OpenSubKey(PackagesKey);
-            if (root != null)
-                packages = PendingRestart.PendingRollups(root.GetSubKeyNames()
-                    .Where(n => n.StartsWith("Package_for_RollupFix", StringComparison.OrdinalIgnoreCase))
-                    .Select(n =>
-                    {
-                        using var key = root.OpenSubKey(n);
-                        return (n, key?.GetValue("CurrentState") as int?);
-                    }));
+            if (root == null)
+            {
+                error = "the key does not exist";
+                return null;
+            }
+            return PendingRestart.PendingRollups(root.GetSubKeyNames()
+                .Where(n => n.StartsWith("Package_for_RollupFix", StringComparison.OrdinalIgnoreCase))
+                .Select(n =>
+                {
+                    using var key = root.OpenSubKey(n);
+                    return (n, key?.GetValue("CurrentState") as int?);
+                }));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or ObjectDisposedException)
         {
-            logger.LogWarning("Pending restart: the servicing packages are not readable: {Error}", ex.Message);
+            error = ex.Message;
+            return null;
         }
-        return new PendingRestartRead(PatchScanner.RebootPending(), Exists(Inventory.UpdateClientConfig.RebootKeys[0]),
-            Exists(Inventory.UpdateClientConfig.RebootKeys[1]), packages);
     }
 }

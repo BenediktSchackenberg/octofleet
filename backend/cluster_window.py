@@ -534,8 +534,9 @@ async def gate(conn, node_uuid, cluster, forced: bool = False, updates: bool = T
         held = await health_hold(conn, node_uuid, cluster, updates)
         if held is not None:
             return {**held, **({"forced": True} if forced else {})}
-    if forced or (run is not None and run["run_when"] == "now"):
-        # the run's own install step (above) of an ad hoc run: started outside the window on purpose, with a reason
+    if forced or (run is not None and (run["run_when"] == "now" or run["current_step"] == "stage_install")):
+        # the run's own install step (above) of an ad hoc run (started outside the window on purpose, with a reason) or of a
+        # staged run (it restarts nothing: only the restarts keep to the window)
         open_windows = []
     else:
         windows = await windows_of(conn, node_uuid)

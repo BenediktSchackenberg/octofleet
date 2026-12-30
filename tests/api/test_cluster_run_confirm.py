@@ -23,8 +23,8 @@ BOOTED_LONG_AGO = "2026-01-01T00:00:00Z"
 
 BUILD = "20348.2849"
 # Windows Update asks before it installs and before it restarts, on every node (staged runs need it)
-# no restart pending: nothing is installed on top of one
-AU7 = {"autoInstall": False, "restartPending": False, "autoUpdate": "AUOptions 7: downloads by itself, notifies before install and before restart"}
+# no restart pending: nothing is installed on top of one; the agent says which cumulative updates wait for a restart
+AU7 = {"autoInstall": False, "pendingRollups": [], "restartPending": False, "autoUpdate": "AUOptions 7: downloads by itself, notifies before install and before restart"}
 
 
 def local():
@@ -907,12 +907,12 @@ def timeline(run_id):
 def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_updates(cluster):
     cid, _, _, _ = cluster()  # the Windows Update policy not read
     r = start(cid, staged=True)
-    assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"staged_auto_install"}, r.text
+    assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"staged_auto_install", "staged_not_read"}, r.text
     assert "Windows Update may restart the node by itself (the Windows Update policy was not read)" in r.json()["refusals"][0]["message"]
-    cid, _, _, _ = cluster(autoInstall=True)
+    cid, _, _, _ = cluster(autoInstall=True, pendingRollups=[])
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_auto_install"}
     # AUOptions 3 asks before the installation only: Windows may still restart the node by itself
-    cid, _, _, _ = cluster(autoInstall=False, autoUpdate="AUOptions 3: downloads by itself, notifies before install - installs nothing by itself")
+    cid, _, _, _ = cluster(autoInstall=False, autoUpdate="AUOptions 3: downloads by itself, notifies before install - installs nothing by itself", pendingRollups=[])
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_auto_install"}
     cid, first, _, ids = cluster(**AU7)
     install_job(ids[first])  # software: no part of the run, so it does not stop a staged one either
@@ -947,7 +947,23 @@ def stage(run_id, host, position, kbs_job=None, pending=True, booted=BOOTED_LONG
     job = wait_for(lambda: jobs(host, "cluster_step"))[0]
     payload = json.loads(job["commandPayload"])
     assert payload["step"] == "wait_healthy" and "healthWait" in payload
-    answer(job, {**step_result(job, restartPending=pending), "bootedAt": booted})
+    answer(job, {**step_result(job, restartPending=pending, pendingRollups=[ROLLUP] if pending else []), "bootedAt": booted})
+
+
+ROLLUP = "Package_for_RollupFix~x~amd64~~20348.2966.1.1"
+
+
+def restart_ok(run_id, headers=HEADERS):
+    return requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/restart-ok", headers=headers, json={}, timeout=15)
+
+
+def ready(host, pending=True, **values):
+    """A node's fresh read before the first restart, or before its own turn, as after its installation (`values`: what differs)"""
+    job = one(host, "cluster_pretend")
+    report = preview(job, pending=pending)
+    report["local"] = {**(report.get("local") or {}), **AU7, "restartPending": pending, "pendingRollups": [ROLLUP] if pending else [], **values}
+    answer(job, report)
+    return json.loads(job["commandPayload"])
 
 
 def test_a_staged_run_installs_everywhere_first_then_restarts_node_by_node(cluster):
@@ -957,17 +973,40 @@ def test_a_staged_run_installs_everywhere_first_then_restarts_node_by_node(clust
     r = start(cid, staged=True)
     assert r.status_code == 200, r.text
     run_id = r.json()["id"]
-    assert run(run_id)["settings"]["staged"] is True and run(run_id)["settings"]["stagedWindows"][first]
+    assert run(run_id)["settings"]["staged"] is True
     stage(run_id, first, 1, updates)
     assert jobs(second, "cluster_pretend") == []
     stage(run_id, second, 2, None, pending=False)  # nothing installed there: no restart needed
-    # the rolling restarts: the first node's drain check - its restart pending, it did not restart by itself
-    job = one(first, "cluster_pretend")
-    assert json.loads(job["commandPayload"])["from"] == "drain"
+    # installed everywhere: nothing more happens until a person says OK
     r = run(run_id)
+    assert (r["state"], r["phase"], r["stepDeadline"]) == ("waiting", "restart_ok", None) and jobs(first) == [] and jobs(second) == [], r
     assert r["settings"]["installed"] == {first: kbs} and r["settings"]["stagedPending"] == {first: True, second: False}
-    answer(job, preview(job, pending=True))
-    assert run(run_id)["state"] == "waiting"
+    assert r["restartWait"]["waiting"] is True and r["restartWait"]["nodes"] == [first] and r["restartWait"]["ok"] is None
+    assert restart_ok(run_id, headers=AGENT).status_code in (401, 403)
+    assert confirm(run_id, "drain", 1).status_code == 409  # a step's click is not the OK
+    assert restart_ok(run_id).json()["outcome"] == "checking"
+    refused = restart_ok(run_id)  # a second click
+    assert refused.status_code == 409 and refused.json()["refusals"][0]["code"] == "not_waiting"
+    # every node is read; another cumulative update waits on the first one: no restart, the OK is used up, the page says why
+    assert ready(first, pendingRollups=[ROLLUP, "Package_for_RollupFix~x~amd64~~20348.3000.1.1"])["updates"] == []
+    ready(second, pending=False)
+    r = run(run_id)
+    assert (r["state"], r["phase"], r["restartWait"]["ok"]) == ("waiting", "restart_ok", None), r
+    assert [(p["node"], p["t"]["text"]["c"]) for p in r["restartWait"]["problems"]] == [(first, "staged.problem.rollups_changed")]
+    # put right: the OK again, every node fine - then the first node's own check before its drain
+    assert restart_ok(run_id).status_code == 200
+    ready(first)
+    ready(second, pending=False)
+    assert ready(first)["from"] == "drain"
+    r = run(run_id)
+    assert (r["state"], r["phase"], r["currentStep"], r["position"], r["restartWait"]) == ("waiting", "confirm", "drain", 1, None), r
+    events = [(e["kind"], e["result"]) for e in timeline(run_id)]
+    assert events.count(("restart_ok", "confirmed")) == 2 and ("restart_check", "failed") in events
+    r = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.restart_ok", "limit": 100}, timeout=10)
+    assert r.status_code == 200, r.text
+    # the two OKs and the refused second click, each with who
+    entries = [e for e in r.json()["entries"] if e.get("resource_id") == run_id]
+    assert len(entries) == 3 and all(e["details"]["by"] for e in entries), entries
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, timeout=10)
 
 
@@ -1008,9 +1047,12 @@ def test_a_failed_staged_install_stops_or_skips_that_nodes_restart(cluster):
     job = wait_for(lambda: jobs(first, "cluster_step"))[0]  # the health check after it still runs
     answer(job, {**step_result(job, restartPending=False), "bootedAt": BOOTED_LONG_AGO})
     stage(run_id, second, 2, None, pending=False)
-    # the rolling restarts: the failed node is skipped (not restarted), the second node's drain is checked
+    # the rolling restarts, after the OK: the failed node is skipped (not restarted), the second node's drain is checked
+    assert restart_ok(run_id).status_code == 200
+    ready(first, pending=False)
+    ready(second, pending=False)
     job = one(second, "cluster_pretend")
-    assert json.loads(job["commandPayload"])["from"] == "drain"
+    assert json.loads(job["commandPayload"])["from"] == "drain" and jobs(first) == []
     r = run(run_id)
     assert r["settings"]["stagedFailed"] == {first: True} and r["failedNodes"] == 1, r
     skipped = [x for x in r["nodes"][0]["results"] if x["kind"] == "step_result" and x["step"] == "drain"]

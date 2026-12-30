@@ -3,6 +3,7 @@
 import { ListOrdered } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StagedRisks } from "@/components/cluster-run-restart-wait";
 import type { RunMode, RunWhen } from "@/lib/cluster-runs";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -10,11 +11,17 @@ const WHEN: RunWhen[] = ["window", "now"];
 /** The server keeps a reason up to 500 characters */
 const REASON_MAX = 500;
 
-/** How a run works: when it changes the cluster, and the reason for a run outside the maintenance window */
-export interface RunModeChoice { when: RunWhen; whenReason: string }
+/** How a run works: when it changes the cluster (with the reason for a run outside the maintenance window), and whether it
+ *  installs first and restarts later */
+export interface RunModeChoice { when: RunWhen; whenReason: string; staged: boolean }
 
 /** What a run does, in order: one short sentence per line (locale keys below clusterRuns.outline) */
-export function outlineKeys(choice: Pick<RunModeChoice, "when">): string[] {
+export function outlineKeys(choice: Pick<RunModeChoice, "when" | "staged">): string[] {
+  if (choice.staged) return [
+    "stagedInstall", "stagedWait", "stagedCheck",
+    choice.when === "now" ? "stagedStartsNow" : "startsWindow",
+    "stagedTurn", "nextNode", "rolesBack",
+  ];
   return [
     choice.when === "now" ? "startsNow" : "startsWindow",
     "nodeTurn",
@@ -27,6 +34,7 @@ export function outlineKeys(choice: Pick<RunModeChoice, "when">): string[] {
 export function RunModeFields({ t, mode, value, onChange }: {
   t: T; mode: RunMode; value: RunModeChoice; onChange: (v: RunModeChoice) => void;
 }) {
+  const staged = value.staged;
   return (
     <div className="space-y-3 text-sm" data-testid="cluster-run-mode">
       <fieldset className="space-y-2">
@@ -37,7 +45,7 @@ export function RunModeFields({ t, mode, value, onChange }: {
               onChange={() => onChange({ ...value, when })} data-testid={`cluster-run-when-${when}`} />
             <span className="min-w-0">
               {t(`clusterRuns.when.${when}`)}
-              <span className="block text-xs text-muted-foreground">{t(`clusterRuns.when.${when}Hint`)}</span>
+              <span className="block text-xs text-muted-foreground">{t(`clusterRuns.when.${when}Hint${staged ? "Staged" : ""}`)}</span>
             </span>
           </label>
         ))}
@@ -49,12 +57,21 @@ export function RunModeFields({ t, mode, value, onChange }: {
             onChange={(e) => onChange({ ...value, whenReason: e.target.value })} data-testid="cluster-run-when-reason" />
         </div>
       )}
-      <RunOutline t={t} mode={mode} choice={value} />
+      <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-1" checked={value.staged} data-testid="cluster-run-staged"
+          onChange={(e) => onChange({ ...value, staged: e.target.checked })} />
+        <span className="min-w-0">
+          {t("clusterRuns.stagedChoice.label")}
+          <span className="block text-xs text-muted-foreground">{t("clusterRuns.stagedChoice.hint")}</span>
+        </span>
+      </label>
+      <RunOutline t={t} mode={mode} choice={{ when: value.when, staged }} />
+      {staged && <StagedRisks t={t} />}
     </div>
   );
 }
 
-export function RunOutline({ t, mode, choice }: { t: T; mode: RunMode; choice: Pick<RunModeChoice, "when"> }) {
+export function RunOutline({ t, mode, choice }: { t: T; mode: RunMode; choice: Pick<RunModeChoice, "when" | "staged"> }) {
   return (
     <div data-testid="cluster-run-outline">
       <h4 className="mb-1 flex items-center gap-1.5 font-medium">
@@ -64,12 +81,12 @@ export function RunOutline({ t, mode, choice }: { t: T; mode: RunMode; choice: P
       <ol className="list-decimal space-y-0.5 pl-6">
         {outlineKeys(choice).map((key) => <li key={key}>{t(`clusterRuns.outline.${key}`)}</li>)}
       </ol>
-      {mode !== "pretend" && <p className="mt-1">{t(mode === "confirm" ? "clusterRuns.outline.clicks" : "clusterRuns.outline.noClicks")}</p>}
+      {mode !== "pretend" && <p className="mt-1">{t(`clusterRuns.outline.${mode === "confirm" ? "clicks" : choice.staged ? "noClicksStaged" : "noClicks"}`)}</p>}
     </div>
   );
 }
 
-/** "now, outside the maintenance window" beside a run in the history (nothing for a run in the window) */
-export function runModeSuffix(t: T, settings: { when?: RunWhen } | undefined): string {
-  return settings?.when === "now" ? ` · ${t("clusterRuns.when.short")}` : "";
+/** "now, outside the maintenance window" and "staged" beside a run in the history (nothing for the usual run) */
+export function runModeSuffix(t: T, settings: { when?: RunWhen; staged?: boolean } | undefined): string {
+  return (settings?.when === "now" ? ` · ${t("clusterRuns.when.short")}` : "") + (settings?.staged ? ` · ${t("clusterRuns.stagedChoice.short")}` : "");
 }

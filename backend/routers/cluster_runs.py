@@ -22,6 +22,7 @@ import cluster_run
 import cluster_run_auto
 import cluster_run_hold
 import cluster_run_logs
+import cluster_run_staged
 import cluster_run_steps
 import cluster_window
 import node_ref
@@ -49,12 +50,14 @@ def _user_id(user) -> Optional[uuid.UUID]:
 
 @router.get("/api/v1/clusters/{cluster_id}/run-plan", dependencies=_read)
 async def run_plan(cluster_id: str, mode: str = Query("pretend"), when: Literal["window", "now"] = Query("window"),
+                   staged: bool = Query(False),
                    db: asyncpg.Pool = Depends(get_db)):
     """The order a run would take now, the reason per node, and why it may not start (refusals; canStart). `when`: in the
-    maintenance window, or now (an ad hoc run: no window is needed, everything else is checked the same). One query."""
+    maintenance window, or now (an ad hoc run: no window is needed, everything else is checked the same). `staged`: install on every node first, restart later with an
+    OK - what stands in its way is in `stagedProblems` too (a pretend plan has it there only). One query."""
     key = _uuid(cluster_id, "Cluster")
     async with db.acquire() as conn:
-        plan = await cluster_run.preview(conn, key, mode, when=when)
+        plan = await cluster_run.preview(conn, key, mode, when=when, staged=staged)
     if plan is None:
         raise not_found("Cluster", cluster_id)
     return plan
@@ -372,6 +375,24 @@ async def put_runs_only(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(
                                                    _user_id(user), client_ip.current())
 
 
+@router.post("/api/v1/cluster-runs/{run_id}/restart-ok")
+async def restart_ok(run_id: str, user=Depends(require_user_permission("clusters:run")), db: asyncpg.Pool = Depends(get_db)):
+    """The OK to restart for a staged run whose updates are installed on every node. Every node is read again first; a
+    problem uses the OK up and the run waits again. 409 `not_waiting` when the run does not wait for it, 409 `kill_switch`
+    while a switch is on. Audited (cluster_run.restart_ok: who; also a refusal)."""
+    key = _uuid(run_id, "Cluster run")
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            try:
+                answer = await cluster_run_staged.give_ok(conn, key, creator(user), _user_id(user), client_ip.current())
+            except LookupError:
+                raise not_found("Cluster run", run_id) from None
+            except cluster_run.Refused as refused:
+                answer = JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
+    cluster_run_auto.flush_soon(db)
+    return answer
+
+
 @router.post("/api/v1/cluster-runs/{run_id}/continue")
 async def continue_run(run_id: str, user=Depends(require_user_permission("clusters:run")), db: asyncpg.Pool = Depends(get_db)):
     """Lets a run go on that a kill switch held: the checks before its next step are made again. 409 `kill_switch` while a
@@ -417,21 +438,28 @@ async def _cluster_or_404(conn, key, cluster_id: str) -> None:
 
 
 @router.put("/api/v1/clusters/{cluster_id}/auto")
-async def put_auto(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
-                   user=Depends(require_user_permission("clusters:run"))):
-    """`{"on": true}`: the cluster's automatic runs. On is refused (409 `auto_needs_confirmed_runs`, with `count` and
+async def put_auto(cluster_id: str, data: dict, user=Depends(require_user_permission("clusters:run")),
+                   db: asyncpg.Pool = Depends(get_db)):
+    """`{"on": true}`: the cluster's automatic runs; `{"staged": true}`: they install first and wait for an OK to restart (both
+    may be sent, at least one is needed). `when` is refused (422): a run Octofleet starts by itself keeps to the
+    maintenance window. On is refused (409 `auto_needs_confirmed_runs`, with `count` and
     `required`) until the cluster has N successful confirmed runs (Settings -> Failover clusters). Audited
     (cluster_run.auto, also a refusal)."""
     key = _uuid(cluster_id, "Cluster")
-    on = data.get("on") if isinstance(data, dict) else None
-    if not isinstance(on, bool):
-        return JSONResponse(status_code=422, content={"detail": "on (true or false) is needed"})
+    data = data if isinstance(data, dict) else {}
+    on, staged = data.get("on"), data.get("staged")
+    if data.get("when") not in (None, "window"):
+        return JSONResponse(status_code=422, content={"detail": "when: runs that Octofleet starts by itself always keep to the maintenance window"})
+    if (on is None and staged is None) or any(v is not None and not isinstance(v, bool) for v in (on, staged)):
+        return JSONResponse(status_code=422, content={"detail": "on or staged (true or false) is needed"})
     async with db.acquire() as conn:
         async with conn.transaction():
             await _cluster_or_404(conn, key, cluster_id)
             try:
-                return await cluster_run_auto.set_auto(conn, key, on, getattr(user, "username", None) or "system",
-                                                       _user_id(user), client_ip.current())
+                who = (creator(user), _user_id(user), client_ip.current())
+                answer = await cluster_run_auto.set_auto(conn, key, on, *who) if on is not None else None  # refused: nothing saved
+                if staged is not None:
+                    answer = await cluster_run_auto.set_staged(conn, key, staged, *who)
             except cluster_run.Refused as refused:
                 answer = JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
     return answer  # the refusal's audit entry is committed
