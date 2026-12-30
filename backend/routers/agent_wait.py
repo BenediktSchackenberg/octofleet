@@ -3,6 +3,7 @@ Octofleet API - Agent long-poll (#283)
 
 One held request per agent instead of several idle pollers; see agent_wait.py.
 """
+import asyncio
 import logging
 import time
 from typing import Optional
@@ -17,6 +18,10 @@ from dependencies import get_db
 from routers import terminal
 
 router = APIRouter(tags=["Agent"])
+
+# Work is announced inside the transaction that creates it. The agent must not be told before the commit: it would find
+# nothing, wait again and get the work only at the end of that wait (up to 55 s). The looks for it, in seconds after another
+COMMIT_LOOKS = (0, 0.05, 0.1, 0.2, 0.4, 0.75, 1.0, 1.5)
 logger = logging.getLogger(__name__)
 
 
@@ -82,13 +87,25 @@ async def agent_wait_route(
     keys = [node_id, lookup_id] + ([node["id"], node["node_id"], node["hostname"]] if node else [])
     resolved_id = str(node["id"]) if node else lookup_id
 
+    seen: set = set()
+
     async def check():
         async with db.acquire() as conn:
-            return await _waiting_work(conn, node_id, resolved_id, wanted)
+            found = await _waiting_work(conn, node_id, resolved_id, wanted)
+        seen.update(found)
+        return found
+
+    async def committed(announced: set) -> None:
+        for pause in COMMIT_LOOKS:
+            if announced <= seen:
+                return
+            await asyncio.sleep(pause)
+            await check()
 
     started = time.monotonic()
     wake = await agent_wait.hub.wait(keys, wanted, agent_wait.hold_seconds(timeout), check=check,
                                      disconnected=request.is_disconnected)
+    await committed({"jobs", "remediation"} & set(wake))
     logger.debug("Wait of %s%s: %s after %.1f s", node_id, "" if node else " (unknown node)",
                  ", ".join(wake) or "nothing", time.monotonic() - started)
     return {"wake": wake}
