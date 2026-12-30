@@ -63,6 +63,23 @@ You can run your own PowerShell script on each node, before and after its turn.
 
 The scripts work like `PreUpdateScript` and `PostUpdateScript` of Windows Cluster-Aware Updating. Use them for checks that Octofleet cannot make, for example the state of an application or a running backup. Start with scripts that only read.
 
+## Bell and popup
+
+If you start a confirmed, staged or automatic run by hand, Octofleet tells you about it on every page. You need no alert rule.
+
+| When | Popup |
+|---|---|
+| The run waits for you, or a kill switch holds it | Once per wait. It stays until you close it or the run goes on. |
+| The run failed or was stopped | Once, with the reason. It stays until you close it. |
+| The run finished | Once, for 15 seconds |
+
+The bell has one entry per run. Only the person who started the run sees it.
+
+- What waits for you counts until it is confirmed. The end of a run counts until you have read it: select the entry, or open the run.
+- Read entries of ended runs leave the bell after 7 days. The page [Notifications](../NOTIFICATIONS.md) keeps them.
+
+Use an [alert](#alerts) for runs that Octofleet starts by itself.
+
 ## Alerts
 
 Create a rule in **Settings → Alerts**, section **Rules**, with one of these events:

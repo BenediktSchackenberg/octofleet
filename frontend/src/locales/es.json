@@ -2069,6 +2069,10 @@
       "pinnedRecentAlerts": {
         "title": "Alertas recientes",
         "subtitle": "Alertas de las últimas 24 h"
+      },
+      "navNotifications": {
+        "title": "Ir a notificaciones",
+        "subtitle": "Todo lo de la campana, también lo más antiguo"
       }
     }
   },
@@ -2111,7 +2115,9 @@
       "title": "Notificaciones",
       "markAllRead": "Marcar todo como leído",
       "none": "No hay notificaciones",
-      "viewAll": "Ver todas las alertas →"
+      "viewAll": "Mostrar todas las notificaciones",
+      "remove": "Quitar: {title}",
+      "unread": "Sin leer"
     },
     "live": {
       "agentOnline": "Agente conectado",
@@ -4319,7 +4325,8 @@
       "min_nodes": "Solo a partir de (nodos)",
       "min_pointsValue": "al menos {value} puntos",
       "min_nodesValue": "al menos {value} nodos"
-    }
+    },
+    "allNotifications": "Todas las notificaciones"
   },
   "eventlogPage": {
     "title": "Registro de eventos de Windows",
@@ -11058,5 +11065,46 @@
       "leftOut": "Excluido: Octofleet no cambia nada en los servidores de este grupo ni de sus subgrupos"
     },
     "warnClusterPage": "{count} nodos de este clúster no tienen AUOptions 7. Windows puede reiniciarlos por sí mismo mientras otro nodo está caído."
+  },
+  "notices": {
+    "open": "Abrir ejecución",
+    "clusterRun": {
+      "waiting": "La ejecución del clúster {cluster} le espera",
+      "held": "La ejecución del clúster {cluster} está en pausa",
+      "finished": "La ejecución del clúster {cluster} ha terminado",
+      "stopped": "La ejecución del clúster {cluster} se detuvo",
+      "failed": "La ejecución del clúster {cluster} ha fallado",
+      "stepOn": "{step} en {node}",
+      "restartOk": "Las actualizaciones están instaladas. Los reinicios necesitan su aprobación.",
+      "nothingToDo": "No había nada que hacer.",
+      "allDone": "Todos los nodos están listos."
+    },
+    "page": {
+      "description": "Sus ejecuciones de clúster, las alertas enviadas y lo que le espera",
+      "alerts": "Reglas de alerta y canales",
+      "search": "Buscar notificaciones",
+      "tabs": {
+        "all": "Todas",
+        "unread": "Sin leer"
+      },
+      "kind": "Tipo",
+      "kinds": {
+        "all": "Todos los tipos",
+        "cluster_run": "Ejecuciones de clúster",
+        "alert": "Alertas",
+        "host_key": "Aprobaciones de claves de host"
+      },
+      "columns": {
+        "notification": "Notificación",
+        "about": "Sobre",
+        "time": "Hora",
+        "actions": "Acciones"
+      },
+      "markRead": "Marcar como leída: {title}",
+      "waits": "Le espera",
+      "empty": "No hay notificaciones",
+      "noMatch": "Nada coincide con la búsqueda y los filtros",
+      "loadError": "No se pudieron cargar las notificaciones"
+    }
   }
 }

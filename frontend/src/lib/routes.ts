@@ -80,6 +80,7 @@ const ROUTE_KEYS: Record<string, string> = {
   "/patches/linux-rules": "nav.linuxRules",
   "/performance": "nav.performance",
   "/alerts": "nav.alerts",
+  "/notifications": "widgets.notifications.title",
   "/eventlog": "nav.eventlog",
   "/reports": "nav.reports",
   "/query": "nav.queryEngine",

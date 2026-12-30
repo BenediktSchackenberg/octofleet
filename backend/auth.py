@@ -352,6 +352,20 @@ def require_user_permissions(*permissions: str):
     return permission_checker
 
 
+def require_any_user_permission(*permissions: str):
+    """Require a user identity with at least one of the permissions, rejecting the shared agent key: for a list of several
+    kinds where each kind has its own permission (the bell)."""
+    async def permission_checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:
+        if user.id == "system":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="This action requires a user account")
+        if not any(user.has_permission(p) for p in permissions):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail=f"Permission denied: requires one of {permissions}")
+        return user
+    return permission_checker
+
+
 def require_any_permission(*permissions: str):
     """Decorator to require any of the specified permissions."""
     async def permission_checker(user: CurrentUser = Depends(require_auth)) -> CurrentUser:

@@ -2069,6 +2069,10 @@
       "pinnedRecentAlerts": {
         "title": "Recent alerts",
         "subtitle": "Alerts triggered in the last 24h"
+      },
+      "navNotifications": {
+        "title": "Go to notifications",
+        "subtitle": "Everything the bell knows, also older entries"
       }
     }
   },
@@ -2111,7 +2115,9 @@
       "title": "Notifications",
       "markAllRead": "Mark all as read",
       "none": "No notifications",
-      "viewAll": "View all alerts →"
+      "viewAll": "Show all notifications",
+      "remove": "Remove: {title}",
+      "unread": "Unread"
     },
     "live": {
       "agentOnline": "Agent online",
@@ -4319,7 +4325,8 @@
       "min_nodes": "Only from (nodes)",
       "min_pointsValue": "at least {value} points",
       "min_nodesValue": "at least {value} nodes"
-    }
+    },
+    "allNotifications": "All notifications"
   },
   "eventlogPage": {
     "title": "Windows event log",
@@ -11058,5 +11065,46 @@
       "leftOut": "Left out: Octofleet changes nothing on this group's servers and its sub-groups'"
     },
     "warnClusterPage": "{count} nodes of this cluster do not have AUOptions 7. Windows may restart them by itself while another node is down."
+  },
+  "notices": {
+    "open": "Open run",
+    "clusterRun": {
+      "waiting": "Cluster run of {cluster} waits for you",
+      "held": "Cluster run of {cluster} is on hold",
+      "finished": "Cluster run of {cluster} finished",
+      "stopped": "Cluster run of {cluster} stopped",
+      "failed": "Cluster run of {cluster} failed",
+      "stepOn": "{step} on {node}",
+      "restartOk": "The updates are installed. The restarts need your OK.",
+      "nothingToDo": "There was nothing to do.",
+      "allDone": "Every node is done."
+    },
+    "page": {
+      "description": "Your cluster runs, sent alerts and what waits for you",
+      "alerts": "Alert rules and channels",
+      "search": "Search notifications",
+      "tabs": {
+        "all": "All",
+        "unread": "Unread"
+      },
+      "kind": "Kind",
+      "kinds": {
+        "all": "All kinds",
+        "cluster_run": "Cluster runs",
+        "alert": "Alerts",
+        "host_key": "Host key approvals"
+      },
+      "columns": {
+        "notification": "Notification",
+        "about": "About",
+        "time": "Time",
+        "actions": "Actions"
+      },
+      "markRead": "Mark as read: {title}",
+      "waits": "Waits for you",
+      "empty": "No notifications",
+      "noMatch": "Nothing matches the search and the filters",
+      "loadError": "Could not load the notifications"
+    }
   }
 }

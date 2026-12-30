@@ -322,7 +322,8 @@ export default function AlertsPage() {
           )}
         </Section>
 
-        <Section title={t("alertsPage.history")} icon={History} testId="alert-history">
+        <Section title={t("alertsPage.history")} icon={History} testId="alert-history"
+          action={<Link href="/notifications?kind=alert" className="text-sm text-muted-foreground hover:text-foreground hover:underline">{t("alertsPage.allNotifications")}</Link>}>
           <p className="mb-3 text-sm text-muted-foreground">{t("alertsPage.historyText")}</p>
           {history.length === 0 ? (
             <p className="border-t py-3 text-sm text-muted-foreground">{t("alertsPage.noHistory")}</p>

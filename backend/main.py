@@ -117,6 +117,7 @@ import query_schema
 import remediation
 import retention
 import update_settings
+import user_notices
 import vulnerability
 import vulnerability_autoscan
 import vulnerability_cache
@@ -177,6 +178,7 @@ from routers.mssql import router as mssql_router
 from routers.node_reboot import router as node_reboot_router
 from routers.nodes import pending_router
 from routers.nodes import router as nodes_router
+from routers.notices import router as notices_router
 from routers.packages_mgmt import router as packages_mgmt_router
 from routers.password_policy import router as password_policy_router
 from routers.patch_explorer import router as patch_explorer_router
@@ -268,6 +270,7 @@ async def lifespan(app: FastAPI):
     await cluster_run.ensure_schema(db_pool)  # cluster-aware runs (after inventory: failover_clusters)
     await cluster_run_logs.ensure_schema(db_pool)  # C8-18: a failed or stopped run's cluster logs (after cluster_run)
     await cluster_run_watch.ensure_schema(db_pool)  # the nodes' own events for a run, what a drain waits for
+    await user_notices.ensure_schema(db_pool)  # the bell and popup of who started a run (after every cluster_run module)
     await cluster_window.ensure_schema(db_pool)  # installs on cluster nodes wait for a window (after inventory: system_current.cluster)
     await retention.ensure_schema(db_pool)
     await retention.apply_on_startup(db_pool)
@@ -666,6 +669,7 @@ app.include_router(patch_explorer_router)
 app.include_router(agent_monitor_router)
 app.include_router(clusters_router)
 app.include_router(cluster_runs_router)
+app.include_router(notices_router)
 app.include_router(au_options_router)
 app.include_router(cluster_setting_router)
 
