@@ -16,11 +16,19 @@ from json_columns import decode_json
 # The total is counted up to this many entries ("10,000+"), so a broad filter on a large log stays fast
 COUNT_CAP = 10_000
 
+
+def deleted_name(user_id: str) -> str:
+    """SQL: the name of a deleted user from the entry of the deletion (index idx_audit_log_resource); `user_id` as text"""
+    return f"""(SELECT d.details->>'username' FROM audit_log d
+                 WHERE d.resource_type = 'user' AND d.resource_id = {user_id} AND d.action = 'user.deleted'
+                 ORDER BY d."timestamp" DESC LIMIT 1)"""
+
+
 # Resource name per resource type; deleted nodes and users keep the name the entry recorded
-RESOURCE_NAME = """
+RESOURCE_NAME = f"""
     CASE a.resource_type
         WHEN 'node' THEN COALESCE(n.hostname, a.details->>'hostname')
-        WHEN 'user' THEN COALESCE(ru.username, a.details->>'username')
+        WHEN 'user' THEN COALESCE(ru.username, a.details->>'username', {deleted_name('a.resource_id')})
         WHEN 'job' THEN j.name
         WHEN 'group' THEN g.name
         WHEN 'role' THEN r.name
@@ -32,6 +40,13 @@ async def ensure_schema(pool: asyncpg.Pool) -> None:
         # "Audit log of this user / node" filters by resource, newest first
         await conn.execute("""CREATE INDEX IF NOT EXISTS idx_audit_log_resource
                               ON audit_log (resource_type, resource_id, "timestamp" DESC)""")
+        # the entries of a deleted user, by name
+        await conn.execute("""CREATE INDEX IF NOT EXISTS idx_audit_log_deleted_users
+                              ON audit_log (lower(details->>'username')) WHERE action = 'user.deleted'""")
+        # The log outlives the users it names. Up to v0.13.1 this constraint refused to delete everyone who had an entry
+        if await conn.fetchval("""SELECT 1 FROM pg_constraint
+                                   WHERE conrelid = 'audit_log'::regclass AND conname = 'audit_log_user_id_fkey'"""):
+            await conn.execute("ALTER TABLE audit_log DROP CONSTRAINT IF EXISTS audit_log_user_id_fkey")
 
 
 def _timestamp(value: str, name: str) -> datetime:
@@ -56,7 +71,7 @@ async def fetch_audit_log(
     """Entries newest first.
 
     - `action`: part of the action, any case (`reboot` finds `node.reboot`)
-    - `user`: who did it - user ID or user name
+    - `user`: who did it - user ID or user name, also of a deleted user
     - `resource_type`: one type or several, comma-separated (`user,role`)
     - `resource_id`: the resource's ID (e.g. a node's UUID)
     - `date_from`, `date_to`: ISO 8601
@@ -73,7 +88,10 @@ async def fetch_audit_log(
         try:
             add("a.user_id = {p}", UUID(user))
         except ValueError:
-            add("a.user_id IN (SELECT id FROM users WHERE lower(username) = lower({p}))", user)
+            add("""a.user_id = ANY(ARRAY(
+                       SELECT id FROM users WHERE lower(username) = lower({p})
+                       UNION SELECT resource_id::uuid FROM audit_log
+                              WHERE action = 'user.deleted' AND lower(details->>'username') = lower({p})))""", user)
     types = [t.strip() for t in (resource_type or "").split(",") if t.strip()]
     if types:
         add("a.resource_type = ANY({p}::text[])", types)
@@ -90,7 +108,8 @@ async def fetch_audit_log(
     total = await conn.fetchval(
         f"SELECT count(*) FROM (SELECT 1 FROM audit_log a {where} LIMIT {COUNT_CAP + 1}) x", *params)
     rows = await conn.fetch(f"""
-        SELECT a.id, a."timestamp", a.user_id, u.username, a.action, a.resource_type, a.resource_id,
+        SELECT a.id, a."timestamp", a.user_id,
+               COALESCE(u.username, {deleted_name('a.user_id::text')}) AS username, a.action, a.resource_type, a.resource_id,
                {RESOURCE_NAME} AS resource_name, a.details, a.ip_address
         FROM (SELECT * FROM audit_log a {where}
               ORDER BY a."timestamp" DESC, a.id DESC

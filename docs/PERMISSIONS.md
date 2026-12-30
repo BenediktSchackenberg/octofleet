@@ -66,7 +66,7 @@ Give them through a custom role under **Users → Roles**. The editor offers the
   - a password is reset
 
   A deactivated or deleted user is refused at the next request. Personal API keys, whatever their scope, follow the roles of their owner at once.
-- **Audit.** In the audit log (*Settings -> Audit*): role changes (`role.updated`), group-scope changes and password resets. Creating and deleting roles, assigning and removing roles, and creating, changing and deleting users are not recorded yet.
+- **Audit.** In the audit log (*Settings -> Audit*): role changes (`role.updated`), group-scope changes, password resets and deleted users (`user.deleted`). Creating and deleting roles, assigning and removing roles, and creating and changing users are not recorded yet. The entries of a deleted user stay in the log with their name.
 
 ### Permissions a custom role can hold
 
