@@ -1741,6 +1741,10 @@ def queries_text(queries) -> Optional[str]:
 
 
 # a node without Hyper-V (C6-4): round 5 agents still label two checks with VMs and log "0 VM(s)" - said without VMs
+# Texts of agents whose wait for a healthy cluster did not look at the Health Service: they still send them, and runs keep them
+run_text.register({"health.healthy_s2d": "every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance",
+                   "rule.done.jobs": ("{count} storage job: {jobs}", "{count} storage jobs: {jobs}"),
+                   "rule.done.storage_not_read": "storage not read"})
 run_text.register({"check.node_memory.label_no_hyperv": "Hyper-V on this node (memory for moves)",
                    "check.node_memory.reads_no_hyperv": "registry: the Hyper-V management service (vmms)",
                    "check.node_memory.expected": "read"})

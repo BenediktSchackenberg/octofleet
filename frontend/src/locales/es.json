@@ -10202,6 +10202,7 @@
     "rule.done.disks_not_read": "discos no leídos",
     "rule.done.drain": "{state}, drenaje {drain}, roles en él: {roles}",
     "rule.done.failback": "{state}; {roles}",
+    "rule.done.roles_not_online": "{value}; no están en línea: {roles}",
     "rule.done.failback_away": "aún no han vuelto: {roles}",
     "rule.done.failback_back": {
       "one": "el {count} rol drenado de vuelta en {node}",

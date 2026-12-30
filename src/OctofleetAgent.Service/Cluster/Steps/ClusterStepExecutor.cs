@@ -187,6 +187,14 @@ public sealed class ClusterStepExecutor
         result.ReadMs += before.ReadMs;
         result.CpuMs += before.CpuMs;
         result.BootedAt = before.BootedAt;
+        var deadline = _now() + TimeSpan.FromSeconds(r.TimeoutSeconds);
+        if (before.Snapshot == null && r.Step == RunSteps.WaitHealthy && ClusterRunPlanner.Same(before.LocalName, r.Node))
+        {
+            // it waits for exactly this: a read that failed is "not healthy yet"
+            WaitHealthy(r, result, tag, deadline, ct);
+            Local(result, tag);
+            return;
+        }
         if (before.Snapshot == null)
         {
             Fail(StepResults.Refused, NothingDone(Tx.Of("report.not_read", "the cluster could not be read: {error}",
@@ -202,14 +210,15 @@ public sealed class ClusterStepExecutor
         foreach (var check in result.Checks)
             Log(check.Ok == false ? "warn" : "info", $"{tag}: check {check.Id} = {check.Value} (expected {check.Expected}; reads {check.Reads}) -> " +
                 (check.Ok switch { true => "ok", false => "FAILED", null => "info" }));
-        var failed = result.Checks.FirstOrDefault(c => c.Ok == false);
+        var failed = r.Step == RunSteps.WaitHealthy ? ClusterStepRules.NoWaitHelps(result.Checks, s, r.Node) : result.Checks.FirstOrDefault(c => c.Ok == false);
         if (failed != null)
         {
+            // Windows still works on the storage: the server waits and asks again, as with the checks before the step
+            result.Checks = ClusterStepRules.MarkStorageWaits(result.Checks, s);
             Fail(StepResults.Refused, NothingDone(ClusterRunPlanner.FailedCheck(failed)));
             return;
         }
 
-        var deadline = _now() + TimeSpan.FromSeconds(r.TimeoutSeconds);
         // 2. the action
         if (r.Step == RunSteps.Restart)
         {
@@ -311,7 +320,14 @@ public sealed class ClusterStepExecutor
             }
         }
 
-        // 3. wait for the end state
+        // 3. wait for the end state; the roles the step moves, with their state before
+        var moved = r.Step switch
+        {
+            RunSteps.Drain => result.Drained,
+            RunSteps.Rebalance => ClusterStepRules.RebalanceMoves(s, r.Node).Select(m => s.Roles.Items!.First(g => g.Name == m.Role))
+                .Select(g => new DrainedRole(g.Name, g.Type ?? 0, g.IsCore, g.State)).ToList(),
+            _ => r.Roles,
+        };
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -320,7 +336,7 @@ public sealed class ClusterStepExecutor
             result.CpuMs += now.CpuMs;
             if (now.Snapshot != null)
             {
-                var (done, value) = ClusterStepRules.Done(r.Step, now.Snapshot, r.Node, r.Roles);
+                var (done, value) = ClusterStepRules.Done(r.Step, now.Snapshot, r.Node, moved);
                 result.SetDoneValue(value);
                 Log(done ? "info" : "info", $"{tag}: end state {(done ? "reached" : "not yet")}: {value}");
                 if (done)
@@ -359,7 +375,7 @@ public sealed class ClusterStepExecutor
     private void WaitHealthy(StepRequest r, StepResult result, string tag, DateTimeOffset deadline, CancellationToken ct)
     {
         var settings = r.HealthWait ?? new HealthWaitSettings();
-        var watch = new ClusterHealthWatch(settings, _now());
+        var watch = new ClusterHealthWatch(settings, _now(), r.Node);
         var reads = new List<Tx>();
         _log("info", $"{tag}: wait until the cluster is healthy - {settings.HealthyReads} healthy reads in a row, {settings.ReadIntervalSeconds} s apart, " +
             $"none before {settings.MinWaitSeconds} s; a repair stuck for {settings.StuckMinutes} min or failed stops at once; at most {r.TimeoutSeconds} s");
@@ -370,6 +386,18 @@ public sealed class ClusterStepExecutor
             result.ReadMs += read.ReadMs;
             result.CpuMs += read.CpuMs;
             var now = _now();
+            if (result.Before == null && read.Snapshot is { } first)
+            {
+                // the first read failed: what the step checks before it waits is checked now
+                result.Before = Summary(first, r.Node);
+                result.Checks = ClusterStepRules.Preconditions(r.Step, first, r.Node, r.ClusterId, read.LocalName);
+                if (ClusterStepRules.NoWaitHelps(result.Checks, first, r.Node) is { } never)
+                {
+                    result.Result = StepResults.Refused;
+                    result.SetReason(NothingDone(ClusterRunPlanner.FailedCheck(never)));
+                    return;
+                }
+            }
             var (state, value) = watch.Observe(read.Snapshot, now);
             var line = Tx.Of("health.read_line", "{time} {state}: {value}", ("time", now.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)),
                 ("state", state switch { HealthState.Healthy => Tx.Of("health.state.healthy", "healthy"), HealthState.Failed => Tx.Of("health.state.failed", "FAILED"),

@@ -10202,6 +10202,7 @@
     "rule.done.disks_not_read": "Datenträger nicht gelesen",
     "rule.done.drain": "{state}, Drain {drain}, Rollen darauf: {roles}",
     "rule.done.failback": "{state}; {roles}",
+    "rule.done.roles_not_online": "{value}; nicht online: {roles}",
     "rule.done.failback_away": "noch nicht zurück: {roles}",
     "rule.done.failback_back": {
       "one": "die {count} per Drain verschobene Rolle wieder auf {node}",

@@ -831,6 +831,52 @@
                 }
               },
               {
+                "id": "role_state:VM1",
+                "label": "VM1 can go back: its state",
+                "reads": "MSCluster_ResourceGroup.State",
+                "value": "Online",
+                "expected": "Online",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.role_state.label",
+                    "a": {
+                      "role": "VM1"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "role_owner:VM1",
+                "label": "VM1 can go back: S2N2 is a possible owner",
+                "reads": "MSCluster_ResourceToPossibleOwner",
+                "value": "S2N2 possible owner of all 1 resource",
+                "expected": "S2N2 possible owner of every resource",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.role_owner.label",
+                    "a": {
+                      "role": "VM1",
+                      "node": "S2N2"
+                    }
+                  },
+                  "value": {
+                    "c": "check.role_owner.all",
+                    "a": {
+                      "count": "1",
+                      "node": "S2N2"
+                    }
+                  },
+                  "expected": {
+                    "c": "check.role_owner.expected",
+                    "a": {
+                      "node": "S2N2"
+                    }
+                  }
+                }
+              },
+              {
                 "id": "roles_on_node",
                 "label": "Roles the node owns now",
                 "reads": "MSCluster_ResourceGroup.OwnerNode",
@@ -1643,6 +1689,8 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check target_disks = 0 of 6 In Maintenance Mode (expected 0 of N, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check role_state:VM1 = Online (expected Online; reads MSCluster_ResourceGroup.State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check role_owner:VM1 = S2N2 possible owner of all 1 resource (expected S2N2 possible owner of every resource; reads MSCluster_ResourceToPossibleOwner) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check roles_on_node = VM1 (Virtual machine) (expected -; reads MSCluster_ResourceGroup.OwnerNode) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check drain_destination = S2N1, S2N3 (expected at least one; reads MSCluster_Node.State) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N2 (pretend, 1/3) drain: check after_drain = checked after the drain (expected no role on S2N2; reads MSCluster_ResourceGroup.OwnerNode) -> info",
@@ -6502,6 +6550,98 @@
                 }
               },
               {
+                "id": "role_state:SDDC Group",
+                "label": "SDDC Group can go back: its state",
+                "reads": "MSCluster_ResourceGroup.State",
+                "value": "Online",
+                "expected": "Online",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.role_state.label",
+                    "a": {
+                      "role": "SDDC Group"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "role_owner:SDDC Group",
+                "label": "SDDC Group can go back: S2N3 is a possible owner",
+                "reads": "MSCluster_ResourceToPossibleOwner",
+                "value": "S2N3 possible owner of all 3 resources",
+                "expected": "S2N3 possible owner of every resource",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.role_owner.label",
+                    "a": {
+                      "role": "SDDC Group",
+                      "node": "S2N3"
+                    }
+                  },
+                  "value": {
+                    "c": "check.role_owner.all",
+                    "a": {
+                      "count": "3",
+                      "node": "S2N3"
+                    }
+                  },
+                  "expected": {
+                    "c": "check.role_owner.expected",
+                    "a": {
+                      "node": "S2N3"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "role_state:VM3",
+                "label": "VM3 can go back: its state",
+                "reads": "MSCluster_ResourceGroup.State",
+                "value": "Online",
+                "expected": "Online",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.role_state.label",
+                    "a": {
+                      "role": "VM3"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "role_owner:VM3",
+                "label": "VM3 can go back: S2N3 is a possible owner",
+                "reads": "MSCluster_ResourceToPossibleOwner",
+                "value": "S2N3 possible owner of all 1 resource",
+                "expected": "S2N3 possible owner of every resource",
+                "ok": true,
+                "t": {
+                  "label": {
+                    "c": "check.role_owner.label",
+                    "a": {
+                      "role": "VM3",
+                      "node": "S2N3"
+                    }
+                  },
+                  "value": {
+                    "c": "check.role_owner.all",
+                    "a": {
+                      "count": "1",
+                      "node": "S2N3"
+                    }
+                  },
+                  "expected": {
+                    "c": "check.role_owner.expected",
+                    "a": {
+                      "node": "S2N3"
+                    }
+                  }
+                }
+              },
+              {
                 "id": "roles_on_node",
                 "label": "Roles the node owns now",
                 "reads": "MSCluster_ResourceGroup.OwnerNode",
@@ -7436,6 +7576,10 @@
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check target_disks = 0 of 6 In Maintenance Mode (expected 0 of N, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check role_state:SDDC Group = Online (expected Online; reads MSCluster_ResourceGroup.State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check role_owner:SDDC Group = S2N3 possible owner of all 3 resources (expected S2N3 possible owner of every resource; reads MSCluster_ResourceToPossibleOwner) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check role_state:VM3 = Online (expected Online; reads MSCluster_ResourceGroup.State) -> ok",
+          "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check role_owner:VM3 = S2N3 possible owner of all 1 resource (expected S2N3 possible owner of every resource; reads MSCluster_ResourceToPossibleOwner) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check roles_on_node = SDDC Group (Other), VM3 (Virtual machine) (expected -; reads MSCluster_ResourceGroup.OwnerNode) -> info",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check drain_destination = S2N1, S2N2 (expected at least one; reads MSCluster_Node.State) -> ok",
           "2026-12-17T09:05:00.000Z [info] Run RUN node S2N3 (pretend, 2/3) drain: check after_drain = checked after the drain (expected no role on S2N3; reads MSCluster_ResourceGroup.OwnerNode) -> info",
@@ -7810,6 +7954,52 @@
               "a": {}
             }
           }
+        },
+        {
+          "id": "role_state:VM1",
+          "label": "VM1 can go back: its state",
+          "reads": "MSCluster_ResourceGroup.State",
+          "value": "Online",
+          "expected": "Online",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "check.role_state.label",
+              "a": {
+                "role": "VM1"
+              }
+            }
+          }
+        },
+        {
+          "id": "role_owner:VM1",
+          "label": "VM1 can go back: S2N2 is a possible owner",
+          "reads": "MSCluster_ResourceToPossibleOwner",
+          "value": "S2N2 possible owner of all 1 resource",
+          "expected": "S2N2 possible owner of every resource",
+          "ok": true,
+          "t": {
+            "label": {
+              "c": "check.role_owner.label",
+              "a": {
+                "role": "VM1",
+                "node": "S2N2"
+              }
+            },
+            "value": {
+              "c": "check.role_owner.all",
+              "a": {
+                "count": "1",
+                "node": "S2N2"
+              }
+            },
+            "expected": {
+              "c": "check.role_owner.expected",
+              "a": {
+                "node": "S2N2"
+              }
+            }
+          }
         }
       ],
       "drained": [
@@ -7908,6 +8098,8 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check storage_jobs = none (expected none; reads MSFT_StorageJob.JobState) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check other_scale_units = none (expected none; reads MSFT_PhysicalDisk.OperationalStatus per MSFT_StorageNode) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check target_disks = 0 of 6 In Maintenance Mode (expected 0 of N, N > 0; reads MSFT_PhysicalDisk per MSFT_StorageNode) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check role_state:VM1 = Online (expected Online; reads MSCluster_ResourceGroup.State) -> ok",
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): check role_owner:VM1 = S2N2 possible owner of all 1 resource (expected S2N2 possible owner of every resource; reads MSCluster_ResourceToPossibleOwner) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): run [Suspend-ClusterNode -Name 'S2N2' -Drain -Wait -ErrorAction Stop | Out-Null]",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): exit 0 in 50 ms",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step drain (confirm, attempt 1): end state reached: Paused, drain Completed, roles on it: none",
@@ -9384,7 +9576,7 @@
       "step": "wait_healthy",
       "attempt": 1,
       "result": "done",
-      "reason": "every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - 3 reads in a row, 30 s apart",
+      "reason": "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - 3 reads in a row, 30 s apart",
       "checks": [
         {
           "id": "local_node",
@@ -9527,13 +9719,13 @@
         }
       ],
       "reads": [
-        "10:01:45 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - not counted: the minimum wait of 60 s is not over (0 s)",
-        "10:02:15 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - not counted: the minimum wait of 60 s is not over (30 s)",
-        "10:02:45 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - healthy read 1 of 3",
-        "10:03:15 waiting: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - healthy read 2 of 3",
-        "10:03:45 healthy: every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - 3 reads in a row, 30 s apart"
+        "11:57:15 waiting: every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - not counted: the minimum wait of 60 s is not over (0 s)",
+        "11:57:45 waiting: every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - not counted: the minimum wait of 60 s is not over (30 s)",
+        "11:58:15 waiting: every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - healthy read 1 of 3",
+        "11:58:45 waiting: every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - healthy read 2 of 3",
+        "11:59:15 healthy: every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - 3 reads in a row, 30 s apart"
       ],
-      "doneValue": "every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - 3 reads in a row, 30 s apart",
+      "doneValue": "every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - 3 reads in a row, 30 s apart",
       "before": {
         "nodes": "S2N1 Up, S2N2 Up, S2N3 Up",
         "rolesOnTarget": "none",
@@ -9619,14 +9811,14 @@
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step wait_healthy (confirm, attempt 1): check others_up = S2N1 Up, S2N3 Up (expected every other node Up; reads MSCluster_Node.State) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step wait_healthy (confirm, attempt 1): check cau = no CAU role (expected no CAU role; reads MSCluster_ResourceGroup.GroupType 117) -> ok",
         "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step wait_healthy (confirm, attempt 1): check target_state = Up, drain Not initiated (expected Up (resumed); reads MSCluster_Node.State, NodeDrainStatus) -> ok",
-        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step wait_healthy (confirm, attempt 1): done in 1 ms - every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance - 3 reads in a row, 30 s apart"
+        "2026-12-17T09:05:00.000Z [info] Run run-7 node S2N2 step wait_healthy (confirm, attempt 1): done in 1 ms - every node Up, no storage job, every virtual disk Healthy, no disk in maintenance, the Health Service Online, no blocking fault - 3 reads in a row, 30 s apart"
       ],
       "t": {
         "reads": [
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:01:45",
+              "time": "11:57:15",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -9635,7 +9827,7 @@
                 "c": "health.min_wait",
                 "a": {
                   "healthy": {
-                    "c": "health.healthy_s2d",
+                    "c": "rule.done.healthy_s2d",
                     "a": {}
                   },
                   "seconds": "60",
@@ -9647,7 +9839,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:02:15",
+              "time": "11:57:45",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -9656,7 +9848,7 @@
                 "c": "health.min_wait",
                 "a": {
                   "healthy": {
-                    "c": "health.healthy_s2d",
+                    "c": "rule.done.healthy_s2d",
                     "a": {}
                   },
                   "seconds": "60",
@@ -9668,7 +9860,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:02:45",
+              "time": "11:58:15",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -9677,7 +9869,7 @@
                 "c": "health.healthy_read",
                 "a": {
                   "healthy": {
-                    "c": "health.healthy_s2d",
+                    "c": "rule.done.healthy_s2d",
                     "a": {}
                   },
                   "count": "1",
@@ -9689,7 +9881,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:03:15",
+              "time": "11:58:45",
               "state": {
                 "c": "health.state.waiting",
                 "a": {}
@@ -9698,7 +9890,7 @@
                 "c": "health.healthy_read",
                 "a": {
                   "healthy": {
-                    "c": "health.healthy_s2d",
+                    "c": "rule.done.healthy_s2d",
                     "a": {}
                   },
                   "count": "2",
@@ -9710,7 +9902,7 @@
           {
             "c": "health.read_line",
             "a": {
-              "time": "10:03:45",
+              "time": "11:59:15",
               "state": {
                 "c": "health.state.healthy",
                 "a": {}
@@ -9719,7 +9911,7 @@
                 "c": "health.healthy_reads",
                 "a": {
                   "healthy": {
-                    "c": "health.healthy_s2d",
+                    "c": "rule.done.healthy_s2d",
                     "a": {}
                   },
                   "count": "3",
@@ -9733,7 +9925,7 @@
           "c": "health.healthy_reads",
           "a": {
             "healthy": {
-              "c": "health.healthy_s2d",
+              "c": "rule.done.healthy_s2d",
               "a": {}
             },
             "count": "3",
@@ -9744,7 +9936,7 @@
           "c": "health.healthy_reads",
           "a": {
             "healthy": {
-              "c": "health.healthy_s2d",
+              "c": "rule.done.healthy_s2d",
               "a": {}
             },
             "count": "3",

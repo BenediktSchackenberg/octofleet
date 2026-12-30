@@ -276,11 +276,196 @@ foreach (var (code, name) in new[] { (0xD003, "Incomplete"), (0xD002, "Detached"
     Assert(Wait(vdBad, wait3) is { Result: "failed" } vb && vb.Reason == $"a virtual disk failed: Volume1 is {name}; the run stops here, the node is left as it is",
         $"a virtual disk {name}: stops at once");
 }
+// === the wait and the checks before the failback are one rule (lab 2026-12-26: a wait ended after 3 healthy reads over a
+// Health Service fault that was there since before the resume; 6 s later the check before the failback stopped the run) ===
+HealthFaultItem ServerDown(string node, int? severity = 6) => new("Microsoft.Health.FaultType.Server.Down", "{f-1}", severity,
+    MsftStorageDiagnoseResult.PerceivedSeverity.Name(severity), MsftStorageDiagnoseResult.PerceivedSeverity.Blocks(severity),
+    $"Other servers in the cluster cannot reach server '{node}'.", $"Server '{node}'", null, new());
+HealthFaultItem PoolSpace() => new("Microsoft.Health.FaultType.StoragePool.PoolCapacityThresholdExceeded", "{f-2}", 4, "Minor / Informational", false,
+    "The storage pool is running out of capacity.", "Storage Pool 'pool'", null, new());
+(FakeCluster Cluster, StepResult Result, TimeSpan Took) Replay(Action<int, FakeCluster>? change, int timeout = 3600, Action<FakeCluster>? setUp = null)
+{
+    // the real times: disks in maintenance and the repair Suspended in the reads at 0 and 30 s, gone at 60 s; both faults
+    // there from the start (read 1 is the step's own, for its preconditions)
+    var c = FakeCluster.ThreeNodeS2d();
+    c.Local = "S2N3";
+    c.Node("S2N3").Maintenance = 4;
+    c.StorageJobs = 2;
+    c.JobState = 5;
+    c.Faults = new() { ServerDown("S2N3"), PoolSpace() };
+    setUp?.Invoke(c);
+    c.OnRead = (n, x) =>
+    {
+        if (n == 4) { x.Node("S2N3").Maintenance = 0; x.StorageJobs = 0; x.JobState = 4; }
+        change?.Invoke(n, x);
+    };
+    var began = clock;
+    var executor = new ClusterStepExecutor(c, c, _ => null, (pause, _) => clock += pause, () => clock, (level, line) => logs.Add($"[{level}] {line}"));
+    var r = Seen(executor.Run(Payload("S2N3", RunSteps.WaitHealthy, timeout: timeout, healthWait: wait3), "0.12.3.0", CancellationToken.None));
+    return (c, r, clock - began);
+}
+bool FailbackGoes(FakeCluster c) => ClusterStepRules.Preconditions(RunSteps.Failback, c.Read().Snapshot!, "S2N3", c.Id, "S2N3", new List<DrainedRole>()).All(k => k.Ok != false);
+var faultGone = Replay((n, c) => { if (n == 12) c.Faults = new() { PoolSpace() }; });
+Assert(faultGone.Result.Result == StepResults.Done && faultGone.Result.Reads!.Count == 13 && faultGone.Took == TimeSpan.FromSeconds(360),
+    $"replay: the fault gone after 5 min: healthy 60 s later, after 3 reads without it ({faultGone.Result.Reads!.Count} reads, {faultGone.Took.TotalSeconds} s)");
+Assert(faultGone.Result.Reads![2].Contains("Health Service faults: Critical / Error: Microsoft.Health.FaultType.Server.Down (Server 'S2N3')")
+    && faultGone.Result.Reads.Take(10).All(l => !l.Contains("healthy read")) && FailbackGoes(faultGone.Cluster),
+    "replay: each read before names the fault and none counts; then the check before the failback passes");
+var faultStays = Replay(null, timeout: 600);
+Assert(faultStays.Result.Result == StepResults.Failed && faultStays.Took == TimeSpan.FromSeconds(600) && faultStays.Cluster.Commands.Count == 0
+    && faultStays.Result.Reason.StartsWith("the cluster was not healthy within 10 min: Health Service faults: Critical / Error: Microsoft.Health.FaultType.Server.Down (Server 'S2N3')"),
+    $"replay: the fault stays: the wait stops at its limit with the fault in the reason, nothing done ({faultStays.Result.Reason})");
+var unreadThenFine = Replay((n, c) => { c.Faults = new(); c.FaultsNotRead = n < 8; });
+Assert(unreadThenFine.Result.Result == StepResults.Done && unreadThenFine.Result.Reads![3].Contains("Health Service faults: not read: Diagnose did not answer")
+    && unreadThenFine.Result.Reads.Count == 9, $"faults not read: waits, says so, done 3 reads after they can be read ({unreadThenFine.Result.Reads!.Count} reads)");
+var neverRead = Replay((_, c) => c.FaultsNotRead = true, timeout: 600);
+Assert(neverRead.Result.Result == StepResults.Failed && neverRead.Result.Reason.Contains("Health Service faults: not read: Diagnose did not answer"),
+    $"faults never read: stops at the limit with that reason ({neverRead.Result.Reason})");
+var faultAgain = Replay((n, c) => c.Faults = n is 6 ? new() { ServerDown("S2N3") } : new());
+Assert(faultAgain.Result.Result == StepResults.Done && faultAgain.Result.Reads![3].Contains("healthy read 2 of 3") && faultAgain.Result.Reads[4].Contains("Server.Down")
+    && faultAgain.Result.Reads.Count == 8, $"a fault that comes back after 2 healthy reads: the 3 in a row start again ({string.Join(" | ", faultAgain.Result.Reads!)})");
+Assert(Replay((n, c) => c.Faults = new() { PoolSpace() }) is { Result.Result: "done" } minor && minor.Result.Reads!.Count == 5,
+    "a fault that does not block (severity 4) does not hold the wait: as fast as before");
+Assert(Replay((n, c) => c.Faults = new() { ServerDown("S2N3", null) }, timeout: 300).Result.Result == StepResults.Failed, "a fault without a severity: unknown, waits");
+// the other parts the check before the failback asks for and the wait did not look at
+foreach (var (what, set, text) in new (string, Action<FakeCluster>, string)[]
+{
+    ("the Health resource Online Pending", c => c.Roles[1] = FakeCluster.SddcGroup("S2N1", 129), "Health Service: Health (Health Service) "),
+    ("the disks of the node not seen again", c => c.Node("S2N3").Disks = 0, "The disks of scale unit S2N3 are known"),
+    ("S2D not known", c => c.S2d = null, "Whether S2D is enabled is known: unknown"),
+    ("the node gone from the cluster", c => c.Nodes.RemoveAll(n => n.Name == "S2N3"), "The node is a node of this cluster"),
+})
+{
+    var held = Replay((n, c) => { c.Faults = new(); if (n >= 5) set(c); }, timeout: 300);
+    Assert(held.Result.Result == StepResults.Failed && held.Result.Reason.Contains(text) && !FailbackGoes(held.Cluster),
+        $"{what}: the wait does not end, as the failback would be refused ({held.Result.Reason})");
+}
+// the same rule for every node of a run, an automatic run and the check after the installations (all nodes Up)
+Assert(Replay(null, timeout: 300, setUp: c => { c.Node("S2N3").Maintenance = 0; c.StorageJobs = 0; }).Result.Reason.Contains("Server.Down"),
+    "the health check after a staged run's installations waits for the fault too");
+{
+    var cl = FakeCluster.ThreeNodeS2d();
+    cl.Faults = new() { ServerDown("S2N1") };
+    cl.Local = "S2N1";
+    var auto = Seen(Executor(cl).Run(Payload("S2N1", RunSteps.WaitHealthy, timeout: 300, mode: "auto", healthWait: wait3), "0.12.3.0", CancellationToken.None));
+    Assert(auto.Result == StepResults.Failed && auto.Reason.Contains("Server.Down"), "an automatic run waits for the fault the same way");
+    var fsFault = FakeCluster.FileServer();
+    fsFault.FaultsNotRead = true;
+    Assert(RunStep(fsFault, "FSN1", RunSteps.WaitHealthy, healthWait: wait3).Result == StepResults.Done, "a cluster without S2D has no Health Service: nothing to wait for");
+}
+
 var localized = FakeCluster.ThreeNodeS2d();
 localized.FailedDiskNode = "S2N1";
 localized.FailedDiskHealth = 0;
 localized.FailedDiskCode = 2;
 Assert(Wait(localized, wait3).Result == StepResults.Done, "decided by codes: a disk with code OK is fine whatever its name says");
+
+// === what the checks before the next node ask for is waited for, never found out there ===
+bool NextNodeGoes(FakeCluster c) => ClusterRunPlanner.Precheck(c.Read().Snapshot!, new PretendRequest("run-7", "S2N3", FakeCluster.S2dId, 3, 3, true, 120, 60), "S2N3").Checks
+    .Where(x => x.Id is "pool" or "pool_disks" or "virtual_disks" or "storage_jobs" or "nodes_up" or "parts_read" or "health_service" or "health_faults"
+        or "other_scale_units" or "target_scale_unit").All(x => x.Ok == true);
+foreach (var (what, spoil, mend) in new (string, Action<FakeCluster>, Action<FakeCluster>)[]
+{
+    ("the pool Warning without a job", c => c.PoolHealth = 1, c => c.PoolHealth = 0),
+    ("a pool disk Warning", c => { c.FailedDiskNode = "S2N1"; c.FailedDiskHealth = 1; c.FailedDiskCode = 2; }, c => c.FailedDiskNode = null),
+    ("a pool disk with a predicted failure", c => { c.FailedDiskNode = "S2N1"; c.FailedDiskHealth = 0; c.FailedDiskCode = 5; }, c => c.FailedDiskNode = null),
+})
+{
+    var stays = FakeCluster.ThreeNodeS2d();
+    spoil(stays);
+    var endless = RunStep(stays, "S2N2", RunSteps.WaitHealthy, timeout: 300, healthWait: wait3);
+    Assert(!NextNodeGoes(stays) && endless.Result == StepResults.Failed, $"{what}: the next node would be refused, so the wait does not end ({endless.Result}: {endless.Reason})");
+    var heals = FakeCluster.ThreeNodeS2d();
+    spoil(heals);
+    heals.OnRead = (n, c) => { if (n == 6) mend(c); };
+    Assert(RunStep(heals, "S2N2", RunSteps.WaitHealthy, timeout: 900, healthWait: wait3).Result == StepResults.Done && heals.Reads >= 8 && NextNodeGoes(heals),
+        $"{what}, then healthy: waited for, and the next node goes ({heals.Reads} reads)");
+}
+
+// === the wait for a healthy cluster also waits when its first read fails or another node is not Up yet ===
+{
+    var late = FakeCluster.ThreeNodeS2d();
+    late.ReadFails = true;
+    late.OnRead = (n, c) => c.ReadFails = n < 3;
+    Assert(RunStep(late, "S2N2", RunSteps.WaitHealthy, healthWait: wait3) is { Result: "done", Before: not null }, "the first reads fail: not healthy yet, waited for");
+    var joins = FakeCluster.ThreeNodeS2d();
+    joins.Node("S2N1").State = 3;
+    joins.OnRead = (n, c) => { if (n == 4) c.Node("S2N1").State = 0; };
+    Assert(RunStep(joins, "S2N2", RunSteps.WaitHealthy, healthWait: wait3).Result == StepResults.Done, "another node still joining: waited for");
+    var alone = FakeCluster.ThreeNodeS2d();
+    alone.Node("S2N1").State = 1;
+    Assert(RunStep(alone, "S2N2", RunSteps.WaitHealthy, timeout: 300, healthWait: wait3) is { Result: "failed" } al && al.Reason.Contains("S2N1 Down"), "another node stays Down: failed at the limit");
+    var again2 = FakeCluster.ThreeNodeS2d();
+    again2.Node("S2N2").State = 2;
+    Assert(RunStep(again2, "S2N2", RunSteps.WaitHealthy, healthWait: wait3).Result == StepResults.Refused, "the node paused by someone: refused at once, no wait helps");
+    var foreign = FakeCluster.ThreeNodeS2d();
+    foreign.OnRead = (n, c) => c.ReadFails = n < 3;
+    Assert(RunStep(foreign, "S2N2", RunSteps.WaitHealthy, clusterId: FakeCluster.FsId, healthWait: wait3).Result == StepResults.Refused, "readable at last, but another cluster: refused");
+}
+
+// === a storage job that starts between the checks and the click is waited for, as before the click ===
+{
+    var optimize = FakeCluster.ThreeNodeS2d();
+    optimize.StorageJobs = 1;
+    optimize.JobState = 2;
+    var held = RunStep(optimize, "S2N2", RunSteps.Drain);
+    Assert(held.Result == StepResults.Refused && optimize.Commands.Count == 0 && held.Checks.Where(c => c.Ok == false).All(c => c.Wait == true),
+        "a storage job New right before the drain: refused, every failed check marked to wait for");
+    var two = FakeCluster.ThreeNodeS2d();
+    two.StorageJobs = 1;
+    two.Node("S2N1").State = 1;
+    Assert(RunStep(two, "S2N2", RunSteps.Drain).Checks.Any(c => c.Ok == false && c.Wait != true), "with a node Down too: not only storage, the run stops");
+}
+
+// === two storage jobs with one name: a stuck and a Suspended repair are still found ===
+{
+    HealthState After(Func<int, (int State, int Percent)[]> jobs, int minutes)
+    {
+        var watch = new ClusterHealthWatch(new HealthWaitSettings(), clock, "S2N2");
+        var state = HealthState.Waiting;
+        for (var m = 0; m <= minutes && state == HealthState.Waiting; m++)
+            (state, _) = watch.Observe(FakeCluster.ThreeNodeS2d().Read().Snapshot! with
+            {
+                Jobs = SnapshotPart<StorageJobItem>.Of(jobs(m).Select(j => new StorageJobItem("Volume1-Repair", j.State, "-", j.State == 4, j.Percent, null, null)).ToArray()),
+            }, clock + TimeSpan.FromMinutes(m));
+        return state;
+    }
+    Assert(After(_ => new[] { (4, 10), (4, 50) }, 25) == HealthState.Failed, "two repairs of one name that do not move: stuck");
+    Assert(After(m => new[] { (4, 10), (4, 50 + m) }, 25) == HealthState.Waiting, "one of them moves: waited for");
+    Assert(After(_ => new[] { (5, 0), (5, 0) }, 6) == HealthState.Failed, "both Suspended with no disk in maintenance: does not go on");
+    Assert(After(m => new[] { (5, 0), (4, m) }, 25) == HealthState.Waiting, "one Suspended while the other runs: waited for");
+}
+
+// === a role that is not Online where the step moved it: no end state ===
+foreach (var (state, word) in new[] { (2, "Failed"), (1, "Offline"), (4, "Pending") })
+{
+    var d = FakeCluster.ThreeNodeS2d();
+    d.OnRead = (n, c) => { if (n >= 2) c.Roles.Single(r => r.Name == "VM1").State = state; };
+    var after = RunStep(d, "S2N2", RunSteps.Drain, timeout: 60);
+    Assert(after.Result == StepResults.Failed && after.Reason.Contains($"VM1 {word}") && after.Drained!.Count == 1, $"drain: VM1 {word} on its new node, the restart must not come ({after.Reason})");
+    var f = FakeCluster.ThreeNodeS2d();
+    f.Roles.Single(r => r.Name == "VM1").Owner = "S2N3";
+    f.OnRead = (n, c) => { if (n >= 2) c.Roles.Single(r => r.Name == "VM1").State = state; };
+    Assert(RunStep(f, "S2N2", RunSteps.Failback, timeout: 60, roles: new() { new("VM1", 111, false, 0) }) is { Result: "failed" } fb2 && fb2.Reason.Contains($"VM1 {word}"), $"failback: VM1 {word} back on its node");
+    var r9 = FakeCluster.ThreeNodeS2d();
+    r9.OnRead = (n, c) => { if (n >= 2) c.Roles.Single(r => r.Name == "VM3").State = state; };
+    Assert(RunStep(r9, "S2N2", RunSteps.Rebalance, timeout: 60) is { Result: "failed" } rb2 && rb2.Reason.Contains($"VM3 {word}"), $"rebalance: VM3 {word} on its first preferred owner");
+}
+{
+    var brief = FakeCluster.ThreeNodeS2d();
+    brief.OnRead = (n, c) => c.Roles.Single(r => r.Name == "VM1").State = n is 2 or 3 ? 4 : 0;
+    Assert(RunStep(brief, "S2N2", RunSteps.Drain).Result == StepResults.Done, "drain: VM1 Pending for two reads, then Online: waited for");
+    var off = FakeCluster.ThreeNodeS2d();
+    off.Roles.Single(r => r.Name == "VM1").State = 1;
+    Assert(RunStep(off, "S2N2", RunSteps.Drain).Result == StepResults.Done, "drain: a role that was Offline before stays Offline");
+    var sick = FakeCluster.ThreeNodeS2d();
+    sick.Roles.Single(r => r.Name == "VM1").State = 2;
+    Assert(RunStep(sick, "S2N2", RunSteps.Drain) is { Result: "refused" } ill && ill.Reason.Contains("VM1") && sick.Commands.Count == 0,
+        "a role Failed on the node already: refused before the drain, not after the restart");
+    var blind = FakeCluster.ThreeNodeS2d();
+    Assert(!ClusterStepRules.Done(RunSteps.Rebalance, blind.Read().Snapshot! with { Roles = SnapshotPart<ClusterRoleItem>.Failed("timed out") }, "S2N2").Done,
+        "rebalance: the roles not read is no end state");
+}
 
 // === failback: every role the drain moved goes back - core groups too; nothing else moves ===
 var fb = FakeCluster.ThreeNodeS2d();

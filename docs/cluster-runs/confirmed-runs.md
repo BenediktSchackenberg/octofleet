@@ -97,7 +97,9 @@ The agent gets 5 more minutes to report the result of a step.
 
 ## Wait until the cluster is healthy
 
-The run continues after three healthy reads in a row. Healthy means that every node is *Up*. With S2D, also every virtual disk is healthy, no disk is in maintenance and no storage job is running.
+The run continues after three healthy reads in a row. Healthy means that every node is *Up*. With S2D, also the pool, its disks and every virtual disk are healthy, no disk is in maintenance, no storage job is running, the Health Service is online and [none of its faults](checks.md#faults) blocks. Moving the roles back and the next node ask for the same.
+
+A read that fails, a node that still joins, or faults that were not read count as not healthy. The three reads start again.
 
 | Setting | Default |
 |---|---|
@@ -106,7 +108,9 @@ The run continues after three healthy reads in a row. Healthy means that every n
 | Healthy reads in a row | 3 |
 | Repair without progress stops the run after | 20 minutes |
 
-A failed repair, a lost disk or a detached virtual disk [stops the run at once](checks.md#problems-that-end-the-health-wait).
+A failed repair, a lost disk or a detached virtual disk [stops the run at once](checks.md#problems-that-end-the-health-wait). If the cluster is not healthy within the time limit of the step, the run stops and names what was missing.
+
+After a restart, the Health Service can still report *Server.Down* for a node that is *Up* again. The run waits until Windows removes the fault. An agent from before this check ends the wait too early, and the check before the roles move back stops the run.
 
 ## Check the updates
 

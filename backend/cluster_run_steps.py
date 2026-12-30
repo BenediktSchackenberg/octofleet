@@ -621,9 +621,12 @@ async def wait_for_script(conn, run) -> None:
 async def _wait(conn, run, node: dict, preview: dict, duration=None) -> None:
     import cluster_run_auto
     step = run["current_step"]
-    minutes = timeouts(cr._json(run["settings"]) or {})["confirm"]
+    settings = cr._json(run["settings"]) or {}
+    minutes = timeouts(settings)["confirm"]
+    # the checks are fine: a wait for the storage after the click counts from its own start
+    (settings.get("storageWaitSince") or {}).pop(f"{run['position']}:{step}", None)
     await _set(conn, run["id"], state="waiting" if run["state"] != "stopping" else "stopping", phase="confirm",
-               current_instance=None, step_deadline=_in(minutes))
+               current_instance=None, step_deadline=_in(minutes), settings=json.dumps(settings))
     await cr.event(conn, run["id"], "waiting", node_id=node["nodeId"], node=node["name"], position=run["position"], step=step,
                    result="waiting_for_confirmation",
                    message=tx("steps.event.waiting", step=step_tx(step), node=node["name"], minutes=minutes,
@@ -1188,6 +1191,8 @@ async def on_step_result(conn, run, result: Optional[dict], success: bool, error
         # node the run works on nor the next one (its agent runs one job at a time: the run's next check would wait
         # behind the read)
         await queue_refresh(conn, run, step, avoid=[node["nodeId"], next_node_id(run)])
+    if kind == "refused" and await _storage_wait(conn, run, node, result):
+        return  # nothing was done: Windows began to work on the storage after the checks; they are made again
     if kind not in ("done", "skipped"):
         # cancelled: the run's stop ended a step that waited in the background - a stop, not a failure
         stopped = kind == "cancelled" and run["stop_requested_at"] is not None

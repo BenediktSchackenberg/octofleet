@@ -4,8 +4,9 @@ public enum HealthState { Waiting, Healthy, Failed }
 
 /// <summary>
 /// The wait until the cluster is healthy after a node's restart (a confirmed or automatic run's wait_healthy): pure, fed
-/// one read after another. Healthy: every node Up and, with S2D, no storage job, every virtual disk Healthy/OK, no disk in
-/// maintenance - for HealthyReads reads in a row, none before MinWaitSeconds. A repair that runs (a job whose percent or
+/// one read after another. Healthy: ClusterStepRules.NotHealthy finds nothing - every node Up and, with S2D, no storage job,
+/// every virtual disk Healthy/OK, no disk in maintenance, the pool and its disks Healthy, the Health Service Online, its faults read and none blocking -
+/// for HealthyReads reads in a row, none before MinWaitSeconds. A repair that runs (a job whose percent or
 /// bytes go up) is waited for, with its progress; a repair that failed or is stuck stops at once:
 /// - a storage job Terminated (8), Killed (9) or Exception (10) (MSFT_StorageJob.JobState, Codes/MsftStorageJob.cs),
 /// - a storage job Suspended (5) for SuspendedGraceMinutes (at most StuckMinutes) after no disk is in maintenance any more
@@ -23,11 +24,14 @@ public sealed class ClusterHealthWatch
     private readonly Dictionary<string, DateTimeOffset> _suspended = new(StringComparer.OrdinalIgnoreCase);
     private readonly HealthWaitSettings _settings;
     private readonly DateTimeOffset _start;
-    private readonly Dictionary<string, (int? Percent, long? Bytes, DateTimeOffset Since)> _jobs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string _node;
+    private readonly Dictionary<string, (string Progress, DateTimeOffset Since)> _jobs = new(StringComparer.OrdinalIgnoreCase);
     private int _inRow;
 
-    public ClusterHealthWatch(HealthWaitSettings settings, DateTimeOffset start)
+    /// <param name="node">the node whose turn it is: its disks must be seen again</param>
+    public ClusterHealthWatch(HealthWaitSettings settings, DateTimeOffset start, string node)
     {
+        _node = node;
         _settings = settings;
         _start = start;
     }
@@ -49,17 +53,18 @@ public sealed class ClusterHealthWatch
             _inRow = 0;
             return (HealthState.Failed, failure);
         }
-        var problems = Problems(s, out var progress);
+        var problems = ClusterStepRules.NotHealthy(s, _node);
         if (problems.Count > 0)
         {
             _inRow = 0;
             var listed = Tx.Join("; ", problems);
+            var progress = s.S2d == true && s.Jobs?.Ok == true
+                ? s.Jobs.Items!.Select(j => $"{j.Name} {j.StateName} {j.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}%").ToList() : new();
             return (HealthState.Waiting, progress.Count > 0
                 ? Tx.Of("health.problems_repair", "{problems} - repair: {progress}", ("problems", listed), ("progress", string.Join(", ", progress)))
                 : listed);
         }
-        var healthy = s.S2d == true ? Tx.Of("health.healthy_s2d", "every node Up, no storage job, every virtual disk Healthy/OK, no disk in maintenance")
-            : Tx.Of("rule.done.healthy", "every node Up");
+        var healthy = ClusterStepRules.HealthyText(s);
         var waited = now - _start;
         if (waited < TimeSpan.FromSeconds(_settings.MinWaitSeconds))
         {
@@ -82,27 +87,30 @@ public sealed class ClusterHealthWatch
         if (s.Jobs?.Ok == true)
         {
             var inMaintenance = s.Disks?.Ok != true || s.Disks.Items!.Any(g => g.Maintenance > 0);
-            foreach (var job in s.Jobs.Items!)
+            if (s.Jobs.Items!.FirstOrDefault(j => j.State is { } st && FailedJobStates.Contains(st)) is { } broken)
+                return Tx.Of("health.repair_failed", "the storage repair failed: job {job} is {state} (JobState {code})",
+                    ("job", broken.Name), ("state", broken.StateName), ("code", broken.State));
+            // several jobs may have the same name: together they are one repair, which moves when one of them does
+            foreach (var jobs in s.Jobs.Items!.GroupBy(j => j.Name, StringComparer.OrdinalIgnoreCase))
             {
-                if (job.State is { } state && FailedJobStates.Contains(state))
-                    return Tx.Of("health.repair_failed", "the storage repair failed: job {job} is {state} (JobState {code})",
-                        ("job", job.Name), ("state", job.StateName), ("code", state));
-                if (job.State == ClusterStepRules.JobSuspended && !inMaintenance)
+                var (job, name) = (jobs.First(), jobs.Key);
+                if (jobs.All(j => j.State == ClusterStepRules.JobSuspended) && !inMaintenance)
                 {
-                    if (!_suspended.TryGetValue(job.Name, out var since))
-                        _suspended[job.Name] = since = now;
+                    if (!_suspended.TryGetValue(name, out var since))
+                        _suspended[name] = since = now;
                     var grace = Math.Min(SuspendedGraceMinutes, _settings.StuckMinutes);
                     if (now - since >= TimeSpan.FromMinutes(grace))
                         return Tx.Of("health.repair_suspended", "the storage repair does not go on: job {job} is still Suspended {minutes} min after no disk is in maintenance any more",
-                            ("job", job.Name), ("minutes", (int)(now - since).TotalMinutes));
+                            ("job", name), ("minutes", (int)(now - since).TotalMinutes));
                 }
                 else
-                    _suspended.Remove(job.Name);
-                if (!_jobs.TryGetValue(job.Name, out var seen) || seen.Percent != job.Percent || seen.Bytes != job.BytesProcessed)
-                    _jobs[job.Name] = (job.Percent, job.BytesProcessed, now);
+                    _suspended.Remove(name);
+                var progress = string.Join("|", jobs.Select(j => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{j.Percent}/{j.BytesProcessed}")).Order(StringComparer.Ordinal));
+                if (!_jobs.TryGetValue(name, out var seen) || seen.Progress != progress)
+                    _jobs[name] = (progress, now);
                 else if (now - seen.Since >= TimeSpan.FromMinutes(_settings.StuckMinutes))
                     return Tx.Of("health.repair_stuck", "the storage repair is stuck: job {job} at {percent}% has not moved for {minutes} min",
-                        ("job", job.Name), ("percent", job.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"),
+                        ("job", name), ("percent", job.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"),
                         ("minutes", (int)(now - seen.Since).TotalMinutes));
             }
             foreach (var gone in _jobs.Keys.Where(k => s.Jobs.Items!.All(j => !string.Equals(j.Name, k, StringComparison.OrdinalIgnoreCase))).ToList())
@@ -136,30 +144,4 @@ public sealed class ClusterHealthWatch
     }
 
     private static readonly Tx UnknownNode = Tx.Of("health.unknown_node", "an unknown node");
-
-    private static List<Tx> Problems(ClusterSnapshot s, out List<string> progress)
-    {
-        progress = new();
-        var problems = s.Nodes.Items!.Where(n => n.State != ClusterRunPlanner.NodeUp).Select(n => (Tx)$"{n.Name} {n.StateName}").ToList();
-        if (s.S2d == true)
-        {
-            if (s.Jobs?.Ok != true || s.VirtualDisks?.Ok != true || s.Disks?.Ok != true)
-                problems.Add(Tx.Of("rule.done.storage_not_read", "storage not read"));
-            else
-            {
-                if (s.Jobs.Items!.Count > 0)
-                {
-                    problems.Add(Tx.Plural("health.jobs_running", s.Jobs.Items!.Count, "{count} storage job running", "{count} storage jobs running"));
-                    progress.AddRange(s.Jobs.Items!.Select(j => $"{j.Name} {j.StateName} {j.Percent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}%"));
-                }
-                var bad = s.VirtualDisks.Items!.Where(v => !v.Ok).Select(v => $"{v.Name} {v.HealthName}").ToList();
-                if (bad.Count > 0)
-                    problems.Add(Tx.Of("rule.done.virtual_disks", "virtual disks {disks}", ("disks", string.Join(", ", bad))));
-                var maintenance = s.Disks.Items!.Sum(g => g.Maintenance);
-                if (maintenance > 0)
-                    problems.Add(Tx.Plural("rule.done.disks_in_maintenance", maintenance, "{count} disk in maintenance", "{count} disks in maintenance"));
-            }
-        }
-        return problems;
-    }
 }
