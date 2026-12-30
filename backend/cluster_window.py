@@ -188,7 +188,7 @@ SELECT w.id, w.name, w.days_of_week, w.start_time, w.end_time, COALESCE(w.timezo
 def is_open(days, start: datetime.time, end: datetime.time, local_now: datetime.datetime) -> bool:
     """The window is open at local_now (its own time zone): days are ISO weekdays (1 = Monday), a window past midnight
     belongs to the day it starts (remediation.open_maintenance_window)"""
-    current = local_now.time()
+    current = local_now.time().replace(microsecond=0)  # the end second counts to its end: 23:59:59.5 is before midnight
     today = local_now.isoweekday()
     if start <= end:
         if not start <= current <= end:

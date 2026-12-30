@@ -463,7 +463,7 @@ async def _open_window(conn, node_id: Optional[UUID]) -> Optional[dict]:
         row = dict(record)
         local_now = row['local_now']
         start, end = row['start_time'], row['end_time']
-        current = local_now.time()
+        current = local_now.time().replace(microsecond=0)  # the end second counts to its end (cluster_window.is_open)
         # The windows from Settings -> Maintenance windows (/api/v1/maintenance-windows) store
         # days_of_week as ISO weekdays, 1 = Monday ... 7 = Sunday, like its own check
         # (isoweekday). Older day_of_week columns count 0 = Sunday ... 6 = Saturday.
