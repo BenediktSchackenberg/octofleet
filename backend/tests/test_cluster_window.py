@@ -154,16 +154,16 @@ class GateTests(unittest.TestCase):
         self.assertEqual(set(conn.busy_args[2]), set(cw.INSTALL_TYPES))
 
     def test_a_cluster_run_holds_every_install_but_its_node_at_its_install_step(self):
-        run = {"id": "r1", "current_node_id": "other-node", "current_step": "install", "phase": "execute"}
+        run = {"id": "r1", "current_node_id": "other-node", "current_step": "install", "phase": "execute", "run_when": "window"}
         detail = gate(FakeConn([window()], run=run), S2D)
         self.assertEqual((detail["wait"], detail["run_id"]), (cw.CLUSTER_RUN, "r1"))
         # this node, but not yet at its install step (draining): held too, even with an open window and forced
         here = {**run, "current_node_id": NODE, "current_step": "drain"}
         self.assertEqual(gate(FakeConn([window()], run=here), S2D)["wait"], cw.CLUSTER_RUN)
         self.assertEqual(asyncio.run(cw.gate(FakeConn(None, run=here), NODE, S2D, forced=True))["wait"], cw.CLUSTER_RUN)
-        self.assertEqual(gate(FakeConn([window()], run={**here, "current_step": "install", "phase": "confirm"}), S2D)["wait"], cw.CLUSTER_RUN)
+        self.assertEqual(gate(FakeConn([window()], run={**here, "current_step": "install", "phase": "confirm", "run_when": "window"}), S2D)["wait"], cw.CLUSTER_RUN)
         # at its install step: the normal rules (an open window, no other node installing)
-        installing = {**here, "current_step": "install", "phase": "execute"}
+        installing = {**here, "current_step": "install", "phase": "execute", "run_when": "window"}
         self.assertIsNone(gate(FakeConn([window()], run=installing), S2D))
         self.assertEqual(gate(FakeConn([window(start=time(1), end=time(4))], run=installing), S2D)["wait"], cw.WINDOW_CLOSED)
 
@@ -182,7 +182,7 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(gate(FakeConn([window()], health=HEALTHY), S2D))
         self.assertEqual(gate(FakeConn([], health=HEALTHY), S2D)["wait"], cw.NO_WINDOW)
         # the run's own install step goes (its node, its install step) - the run is how updates go
-        run = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute"}
+        run = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute", "run_when": "window"}
         self.assertIsNone(gate(FakeConn([window()], run=run, health={**HEALTHY, "runs_only": None}), S2D))
 
     def test_software_needs_no_cluster_run_and_never_goes_with_one(self):
@@ -195,7 +195,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(software(FakeConn([], health=default))["wait"], cw.NO_WINDOW)
         self.assertEqual(software(FakeConn([window()], busy={"id": "x", "hostname": "NODE-B"}, health=default))["wait"], cw.NODE_BUSY)
         self.assertEqual(software(FakeConn([window()], health={**default, "last_run": RUN_LEFT}))["wait"], cw.CLUSTER_NOT_HEALTHY)
-        run = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute"}
+        run = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute", "run_when": "window"}
         for forced in (False, True):
             self.assertEqual(software(FakeConn([window()], run=run, health=default), forced)["wait"], cw.CLUSTER_RUN)
 
@@ -587,7 +587,7 @@ class HoldTests(unittest.TestCase):
 
     def test_the_runs_own_install_step_is_not_held_by_the_drained_node(self):
         # its node is drained and its storage in maintenance by design: the run's own install goes (window permitting)
-        installing = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute"}
+        installing = {"id": "r1", "current_node_id": NODE, "current_step": "install", "phase": "execute", "run_when": "window"}
         sick = {**HEALTHY, "parts": _parts(nodes=[("LABN1", 0, 0), ("LABN2", 0, 0), ("LABN3", 2, 2)], maintenance=(0, 0, 4))}
         self.assertIsNone(gate(FakeConn([window()], run=installing, health=sick), S2D))
 

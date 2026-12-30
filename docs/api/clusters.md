@@ -39,7 +39,7 @@ Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (w
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/clusters/{cluster_id}/run-plan` | `inventory:read` | The plan before a start: `mode` (`pretend`, `confirm`, `auto`) |
+| GET | `/clusters/{cluster_id}/run-plan` | `inventory:read` | The plan before a start: `mode` (`pretend`, `confirm`, `auto`), `when` (`window`, `now`) |
 | GET | `/clusters/{cluster_id}/runs` | `inventory:read` | Runs of a cluster, newest first |
 | POST | `/clusters/{cluster_id}/runs` | `clusters:run` | Start a run |
 | GET | `/cluster-runs/{run_id}` | `inventory:read` | One run |
@@ -49,6 +49,7 @@ Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (w
 | GET | `/cluster-runs/{run_id}/logs` | `inventory:read` | State of the collected cluster logs |
 | GET | `/cluster-runs/{run_id}/logs/download` | `clusters:run` | The logs as a zip file, at most 20 MB |
 | POST | `/cluster-runs/{run_id}/confirm` | `clusters:run` | Confirm the step the run waits for |
+| POST | `/cluster-runs/{run_id}/continue` | `clusters:run` | Let a run go on that a kill switch held. 409 `kill_switch` while one is on, 409 `not_held` for another run. |
 | POST | `/cluster-runs/{run_id}/stop` | `clusters:run` | Stop a run: `reason` |
 | POST | `/cluster-runs/{run_id}/clear-hold` | `clusters:run` | Release installations after you checked a stopped run: `reason` (required, at most 500 characters) |
 
@@ -61,12 +62,13 @@ Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (w
 | Field | Meaning |
 |---|---|
 | `mode` | `pretend`, `confirm`, `auto` |
+| `when`, `whenReason` | `window` (default) or `now`, outside the maintenance window. `now` needs a reason of at most 500 characters. |
 | `maxRetriesPerNode`, `maxFailedNodes` | 0 to 5, 0 to the number of nodes minus 1. Default 0. |
 | `accept.vms`, `accept.roles`, `accept.drivers` | What you agree to. The keys are in the plan. |
 
 If the plan refuses, the answer is 409 with `refusals`. One run per cluster can be active.
 
-Confirm with the step and position the run waits for: `{"step": "drain", "position": 1}`. If they do not match, the answer is 409 `not_waiting`; outside the maintenance window 409 `window_closed`. With the kill switch on, the run stops instead.
+Confirm with the step and position the run waits for: `{"step": "drain", "position": 1}`. If they do not match, the answer is 409 `not_waiting`; outside the maintenance window 409 `window_closed`. A run started with `now` has no window. With the kill switch on, the run is held instead (`outcome: held`).
 
 Stopping ends the run after the current step. A running step is never cut off.
 
@@ -99,7 +101,8 @@ What they mean and what to do: [Plan a run](../cluster-runs/plan.md).
 |---|---|
 | `state` | `running`, `waiting`, `stopping`, `finished`, `stopped`, `failed` |
 | `outcome` | `would_complete`, `would_stop`, `nothing_to_do`, `completed`, `stopped`, `failed` |
-| `phase` | `preview`, `confirm`, `execute`, `boot_wait`, `window` |
+| `phase` | `preview`, `confirm`, `execute`, `boot_wait`, `window`, `held` |
+| `held` | Kill switch that holds the run: `by`, `at`, `reason`, `scope`, `since`, `emptied`, `switchOn` |
 | `currentStep`, `waiting`, `windowWait` | Where the run is and what it waits for |
 | `plan`, `settings`, `guests` | Plan, limits and guest clusters |
 | `nodes` | Per node its `report` with the `steps` (`step`, `action`, `command`, `checks`, `decision`, `reason`, `details`, `untouched`, `ifTouched`) and the `results` |
@@ -142,7 +145,7 @@ The file has host and account names, so the download needs `clusters:run`. Witho
 | PUT | `/clusters/{cluster_id}/runs-only` | `clusters:run` | `{"on": false, "reason": "..."}`. `false` needs a reason; `null` is the default, `true`. |
 | PUT | `/clusters/{cluster_id}/auto` | `clusters:run` | Turn automatic runs on or off: `{"on": true}` |
 | GET, PUT | `/clusters/{cluster_id}/scripts` | `settings:write` | PowerShell before and after each node: `pre`, `post`, at most 20,000 characters each |
-| PUT | `/clusters/{cluster_id}/kill-switch` | `clusters:run` | Kill switch of the cluster: `on`, `reason`. Returns `runsStopped`. |
+| PUT | `/clusters/{cluster_id}/kill-switch` | `clusters:run` | Kill switch of the cluster: `on`, `reason`. Returns `runsHeld`. |
 | GET | `/settings/cluster-runs/kill-switch` | `inventory:read` | Kill switch of all clusters |
 | PUT | `/settings/cluster-runs/kill-switch` | `settings:write` | Kill switch of all clusters |
 | GET | `/settings/cluster-runs` | `inventory:read` | Limits for all clusters |
@@ -150,7 +153,7 @@ The file has host and account names, so the download needs `clusters:run`. Witho
 | GET | `/settings/failover-clusters` | `inventory:read` | Whether **Fleet → Clusters** is shown: `mode` (`auto`, `on`, `off`) |
 | PUT | `/settings/failover-clusters` | `settings:write` | Whether **Fleet → Clusters** is shown: `mode` (`auto`, `on`, `off`) |
 
-`run-settings` has `cluster` and `global` (`on`, `reason`, `by`, `at`), `auto` (also `offReason`: why Octofleet turned it off), `confirmedRuns`, `confirmedRunsRequired` and `scripts` (`length`, `sha256`).
+`run-settings` has `cluster` and `global` (`on`, `reason`, `by`, `at`), `auto` (also `offReason`: why Octofleet turned it off, `paused`: by a kill switch), `confirmedRuns`, `confirmedRunsRequired` and `scripts` (`length`, `sha256`).
 
 Automatic runs need several successful confirmed runs first, else 409 `auto_needs_confirmed_runs` (`count`, `required`).
 
@@ -171,7 +174,7 @@ New limits apply to runs started afterwards. The answer also has `defaults`, `ef
 
 | Action | Audited as |
 |---|---|
-| Start, confirm, stop | `cluster_run.start`, `cluster_run.confirm`, `cluster_run.stop` |
+| Start, confirm, continue, stop | `cluster_run.start`, `cluster_run.confirm`, `cluster_run.continue`, `cluster_run.stop` |
 | Release installations | `cluster_run.clear_hold` |
 | Automatic runs, scripts, limits | `cluster_run.auto`, `cluster_run.scripts`, `cluster_run.settings` |
 | Kill switch | `cluster_run.kill_switch` |

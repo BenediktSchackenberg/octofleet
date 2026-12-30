@@ -5,7 +5,7 @@
   clusters, default 3). A stopped or failed automatic run switches them off again (by the system, with the reason).
 - **When:** the upkeep starts one when the cluster's nodes have installations waiting for their maintenance window, every
   node's window is open, the first node it would touch fits into its window now (R3-4), no run is active, no kill switch
-  is on, and the last automatic start is at least AUTO_MIN_GAP_HOURS ago - or a user starts it (*Automatic run*). A
+  is on or paused them (then a person lets them start again), and the last automatic start is at least AUTO_MIN_GAP_HOURS ago - or a user starts it (*Automatic run*). A
   node whose turn does not fit pauses the run (R3-4) like a confirmed one; drivers and firmware are refused (R3-3). Every other rule of a confirmed run applies: the
   plan's refusals, one node at a time, every check before every step (a failed one stops the run; the node is left as
   it is), the restart only with the run's permit, the time limits per step (admin-settable here). A node with nothing
@@ -26,6 +26,7 @@ from typing import Optional
 
 import alert_notify
 import cluster_run as cr
+import cluster_run_hold
 import run_text
 from run_text import tx
 
@@ -179,8 +180,11 @@ async def cluster_state(conn, cluster_id) -> dict:
     required = (await load_settings(conn))["confirmedRunsRequired"]
     has = row is not None and row["cluster_id"] is not None
     off_t = cr._json(row["auto_off_reason_t"]) if has else None
+    paused = {"by": row["auto_paused_by"], "at": cr._when(row["auto_paused_at"]), "reason": row["auto_paused_reason"]} \
+        if has and row["auto_enabled"] and row["auto_paused_at"] is not None else None
     return {"auto": {"on": bool(has and row["auto_enabled"]), "by": row["auto_by"] if has else None,
                      "at": cr._when(row["auto_at"]) if has else None, "offReason": row["auto_off_reason"] if has else None,
+                     "paused": paused,
                      **({"t": {"offReason": off_t}} if off_t is not None else {})},
             "confirmedRuns": row["confirmed"] if row else 0, "confirmedRunsRequired": required,
             "scripts": {"pre": _digest(row["pre_script"]) if has else None, "post": _digest(row["post_script"]) if has else None,
@@ -188,7 +192,9 @@ async def cluster_state(conn, cluster_id) -> dict:
 
 
 async def set_auto(conn, cluster_id, on: bool, username: str, user_id, ip: Optional[str]) -> dict:
-    """Opt in (refused - cr.Refused - before N successful confirmed runs) or out. Audited."""
+    """Opt in (refused - cr.Refused - before N successful confirmed runs) or out. Opting in also lets automatic runs that a
+    kill switch paused start by themselves again; while a switch is on they stay paused. Audited."""
+    import cluster_run_steps
     state = await cluster_state(conn, cluster_id)
     if on and state["confirmedRuns"] < state["confirmedRunsRequired"]:
         await _audit(conn, user_id, "cluster_run.auto", str(cluster_id),
@@ -202,11 +208,15 @@ async def set_auto(conn, cluster_id, on: bool, username: str, user_id, ip: Optio
         INSERT INTO cluster_run_settings (cluster_id, auto_enabled, auto_by, auto_at, auto_off_reason, auto_off_reason_t, updated_at)
         VALUES ($1, $2, $3, NOW(), NULL, NULL, NOW())
         ON CONFLICT (cluster_id) DO UPDATE SET auto_enabled = EXCLUDED.auto_enabled, auto_by = EXCLUDED.auto_by,
-               auto_at = NOW(), auto_off_reason = NULL, auto_off_reason_t = NULL, updated_at = NOW()
+               auto_at = NOW(), auto_off_reason = NULL, auto_off_reason_t = NULL, updated_at = NOW(),
+               auto_paused_at = NULL, auto_paused_by = NULL, auto_paused_reason = NULL
     """, cluster_id, on, username)
+    if on and (kill := await cluster_run_steps.kill_info(conn, cluster_id)) is not None:
+        await cluster_run_hold.pause_auto(conn, cluster_id, kill["by"], kill["reason"])
     await _audit(conn, user_id, "cluster_run.auto", str(cluster_id),
                  {"by": username, "on": on, "outcome": "on" if on else "off", "confirmedRuns": state["confirmedRuns"],
-                  "required": state["confirmedRunsRequired"]}, ip)
+                  "required": state["confirmedRunsRequired"],
+                  **({"pausedBefore": state["auto"]["paused"]} if state["auto"]["paused"] else {})}, ip)
     log.warning("Cluster %s: automatic runs %s by %s (%s of %s confirmed runs)", cluster_id, "on" if on else "off", username,
                 state["confirmedRuns"], state["confirmedRunsRequired"])
     return await cluster_state(conn, cluster_id)
@@ -318,7 +328,7 @@ def flush_soon(pool) -> None:
 
 DUE_SQL = """
 SELECT s.cluster_id FROM cluster_run_settings s
- WHERE s.auto_enabled AND NOT s.kill
+ WHERE s.auto_enabled AND NOT s.kill AND s.auto_paused_at IS NULL
    AND NOT EXISTS (SELECT 1 FROM cluster_runs r WHERE r.cluster_id = s.cluster_id AND r.state IN ('running', 'waiting', 'stopping'))
    AND NOT EXISTS (SELECT 1 FROM cluster_runs r WHERE r.cluster_id = s.cluster_id AND r.mode = 'auto'
                    AND r.started_at > NOW() - make_interval(hours => $1))

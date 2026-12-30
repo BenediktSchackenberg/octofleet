@@ -107,9 +107,12 @@ class ClusterLogsDb(StepRunDb):
             async def how(run_id, plan):
                 run = await self.at(run_id, plan, phase, step, picked=picked)
                 await self.kill(run["cluster_id"])
-                if (await self.row(run_id))["state"] == "stopping":
+                if phase == "execute":
                     job = await self.pending(run_id)
                     await self.answer(job["id"], step_result(str(run_id), step))
+                self.assertEqual((await self.row(run_id))["phase"], "held")
+                self.assertEqual(await self.collections(run_id), [])  # held is no end
+                await self.stop(run_id, "ends")
                 return "stopped", "stopped"
             return how
 
@@ -140,10 +143,8 @@ class ClusterLogsDb(StepRunDb):
                 ("stop execute picked", await stop_in("execute", "drain", True)),
                 ("stop wait_healthy", await stop_in("execute", "wait_healthy", True)),
                 ("stop boot_wait", await stop_in("boot_wait", "maintenance_off", False)),
-                ("kill preview", await kill_in("preview", "drain", True)),
-                ("kill confirm", await kill_in("confirm", "drain", False)),
-                ("kill execute", await kill_in("execute", "drain", True)),
-                ("kill boot_wait", await kill_in("boot_wait", "maintenance_off", False)),
+                ("held, then stop: confirm", await kill_in("confirm", "drain", False)),
+                ("held, then stop: execute", await kill_in("execute", "drain", True)),
                 ("no answer preview", await timeout_in("preview", "drain", True, "failed")),
                 ("no click", await timeout_in("confirm", "drain", False, "stopped")),
                 ("no answer execute", await timeout_in("execute", "drain", True, "failed")),

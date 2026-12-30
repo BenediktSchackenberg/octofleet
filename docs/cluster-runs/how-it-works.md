@@ -69,7 +69,7 @@ The only WMI method it may call is `Diagnose`, which reads the faults.
 
 ## Confirmed run
 
-Each step has the phases `preview` (check), `confirm` (click) and `execute`. A kill switch has the same effect as a stop.
+Each step has the phases `preview` (check), `confirm` (click) and `execute`. A kill switch holds the run; see the last rows.
 
 | State (phase) | Event | Next |
 |---|---|---|
@@ -91,6 +91,12 @@ Each step has the phases `preview` (check), `confirm` (click) and `execute`. A k
 | `running` (`execute`: health wait, update check) | Stop | `stopping`; `cluster_cancel` ends the wait, then `stopped` |
 | `running` (`boot_wait`) | 90 seconds after the restart | Check of the next step |
 | `running` (`boot_wait`) | Stop | `stopped` |
+| `waiting` (`confirm`, `window`) or `running` (`preview`) | Kill switch | `waiting` (`held`); the check's job is canceled |
+| `running` (`execute`) | Kill switch, step is running | The step finishes, then `waiting` (`held`) |
+| `running` (`execute`) | Kill switch, job not picked up | `waiting` (`held`) before the same step |
+| `running` (`boot_wait`) | Kill switch | Check that the node is back, then `waiting` (`held`) |
+| `waiting` (`held`) | Someone lets it go on, no kill switch is on | Check of the step |
+| `waiting` (`held`) | Stop | `stopped` |
 
 For the install step:
 
@@ -250,7 +256,8 @@ Windows counts CPU time in ticks of about 15.6 ms, so smaller values appear as *
 | `cluster_run.start` | Cluster, mode, plan, accepted items |
 | `cluster_run.confirm` | Every click, also refused ones |
 | `cluster_run.stop` | Reason and outcome |
-| `cluster_run.kill_switch` | Scope, on or off, reason, stopped runs |
+| `cluster_run.kill_switch` | Scope, on or off, reason, held runs |
+| `cluster_run.continue` | Who let a held run go on, also refused tries |
 | `cluster_run.order` | Fixed order before and after |
 | `cluster_run.auto` | On, off, refused, or switched off by Octofleet |
 | `cluster_run.scripts` | Length and SHA-256 before and after |

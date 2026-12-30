@@ -9228,6 +9228,12 @@
     "openRun": "Lauf öffnen",
     "planSettings": "Ein Knoten nach dem anderen; jeder Knoten antwortet innerhalb von {minutes} min. Werte eines echten Laufs: Warten auf die Speicherwartung {seconds} s, warten, bis der Cluster fehlerfrei ist, bis zu {wait} min.",
     "startPretend": "Probelauf starten",
+    "startBlocked": {
+      "one": "Start nicht möglich: {reason}",
+      "more": "Start nicht möglich: {reason} ({count} weitere oben)",
+      "nothing": "Start nicht möglich: Es gibt nichts zu tun.",
+      "reason": "Start nicht möglich: Bitte angeben, warum der Lauf jetzt startet."
+    },
     "nodeLine": "Clusterlauf von {cluster}, {time}:",
     "mode": {
       "pretend": "Probelauf",
@@ -9387,7 +9393,9 @@
       "boot_wait": "Neustart",
       "storage_wait": "Speicher arbeitet noch",
       "outage": "Server nicht erreichbar",
-      "resume": "Fenster wieder offen"
+      "resume": "Fenster wieder offen",
+      "kill_switch": "Not-Aus",
+      "continue": "Geht weiter"
     },
     "allRuns": {
       "one": "Der {count} Lauf",
@@ -9400,7 +9408,7 @@
       "confirm": "Plan des bestätigten Laufs",
       "auto": "Plan des automatischen Laufs"
     },
-    "planConfirm": "Ein Knoten nach dem anderen, ein Schritt nach dem anderen. Vor jedem Schritt, der etwas ändert, prüft der Agent des Knotens genau dann noch einmal, und der Lauf wartet auf Ihren Klick. Eine fehlgeschlagene Prüfung oder ein fehlgeschlagener Schritt hält den Lauf an und lässt den Knoten, wie er ist - mit den Befehlen, um von Hand weiterzumachen. Installationen nur in einem Wartungsfenster.",
+    "planConfirm": "Ein Knoten nach dem anderen, ein Schritt nach dem anderen. Vor jedem Schritt, der etwas ändert, prüft der Agent des Knotens noch einmal und der Lauf wartet auf Ihren Klick. Eine fehlgeschlagene Prüfung oder ein fehlgeschlagener Schritt stoppt den Lauf und lässt den Knoten, wie er ist, mit den Befehlen zum Weitermachen von Hand.",
     "startConfirm": "Bestätigten Lauf starten",
     "option": {
       "maxRetriesPerNode": "Wiederholungen je Knoten (Installationen)",
@@ -9427,10 +9435,10 @@
       "global": "Not-Aus aller Cluster einschalten?"
     },
     "reasonLabel": "Grund (protokolliert)",
-    "killGlobalOn": "Der Not-Aus aller Cluster ist an (von {by}): kein Lauf, der einen Cluster ändert, läuft.",
+    "killGlobalOn": "Der Not-Aus aller Cluster ist an (von {by}): Kein Lauf ändert einen Cluster.",
     "killHint": {
-      "cluster": "An: ein aktiver Lauf dieses Clusters hält vor seinem nächsten Schritt an (nichts wird rückgängig gemacht; ein laufender Schritt endet zuerst), und kein Lauf, der den Cluster ändert, startet. Probeläufe bleiben erlaubt.",
-      "global": "An: der aktive Lauf jedes Clusters hält vor seinem nächsten Schritt an (nichts wird rückgängig gemacht; ein laufender Schritt endet zuerst), und kein Lauf, der einen Cluster ändert, startet. Probeläufe bleiben erlaubt."
+      "cluster": "Wenn Sie ihn einschalten: Der Lauf dieses Clusters beendet den laufenden Schritt und wartet dann. Kein neuer Lauf startet. Probeläufe bleiben erlaubt.",
+      "global": "Wenn Sie ihn einschalten: Der Lauf jedes Clusters beendet den laufenden Schritt und wartet dann. Kein neuer Lauf startet. Probeläufe bleiben erlaubt."
     },
     "killOnToast": "Not-Aus an",
     "killOffToast": "Not-Aus aus",
@@ -9444,7 +9452,8 @@
       "execute": "{node} ({position} von {count}): {step} läuft.",
       "boot_wait": "{node} ({position} von {count}): startet neu; danach {step}.",
       "window": "{node} ({position} von {count}): pausiert vor {step} bis zu einem Wartungsfenster, in das es passt.",
-      "storage_wait": "{node} ({position} von {count}): Windows arbeitet noch am Speicher; {step} wartet und prüft erneut."
+      "storage_wait": "{node} ({position} von {count}): Windows arbeitet noch am Speicher; {step} wartet und prüft erneut.",
+      "held": "{node} ({position} von {count}): wartet nach Not-Aus vor {step}."
     },
     "notReached": "nicht erreicht",
     "resultName": {
@@ -9568,7 +9577,10 @@
       "waiting_for_confirmation": "wartet auf Bestätigung",
       "window": "wartet auf ein Fenster",
       "window_open": "Fenster offen",
-      "held": "zurückgehalten"
+      "held": "zurückgehalten",
+      "asked": "soll warten",
+      "continued": "geht weiter",
+      "taken_back": "zurückgenommen"
     },
     "copy": {
       "head": "Octofleet-Clusterlauf {id} - {mode}",
@@ -9600,7 +9612,8 @@
       "ifTouched": {
         "one": "nichts wird verschoben: der Knoten wird nicht angefasst ({count} Zeile dazu, was er täte, wenn er angefasst würde: auf der Laufseite eingeklappt)",
         "other": "nichts wird verschoben: der Knoten wird nicht angefasst ({count} Zeilen dazu, was er täte, wenn er angefasst würde: auf der Laufseite eingeklappt)"
-      }
+      },
+      "now": "Wann: jetzt, außerhalb des Wartungsfensters - {reason}"
     },
     "installs": {
       "deployment": "Bereitstellung {name}: {updates}",
@@ -9643,7 +9656,7 @@
     "introSummary": "So funktioniert ein Cluster-Lauf",
     "autoRun": "Automatischer Lauf",
     "startedAutoToast": "Automatischer Lauf gestartet",
-    "planAuto": "Ein bestätigter Lauf ohne die Klicks: ein Knoten nach dem anderen, jede Prüfung vor jedem Schritt - eine fehlgeschlagene hält den Lauf an, lässt den Knoten, wie er ist, und schaltet automatische Läufe aus. Nur Knoten mit etwas zu installieren werden angefasst. Nur im Wartungsfenster.",
+    "planAuto": "Ein bestätigter Lauf ohne Klicks: ein Knoten nach dem anderen, jede Prüfung vor jedem Schritt. Eine fehlgeschlagene Prüfung stoppt den Lauf, lässt den Knoten, wie er ist, und schaltet die automatischen Läufe aus. Nur Knoten, auf denen etwas zu installieren ist, werden angefasst.",
     "startAuto": "Automatischen Lauf starten",
     "autoLine": "Automatischer Lauf: keine Klicks - jeder Schritt wurde direkt vor seiner Ausführung geprüft; die Aufzeichnung unten sagt, was jeder Schritt davor und danach vorfand.",
     "autoTitle": "Automatische Läufe",
@@ -9699,7 +9712,58 @@
       "readIntervalSeconds": "Sekunden zwischen den Abfragen",
       "stuckMinutes": "Eine Reparatur ohne Fortschritt seit (Minuten) stoppt den Lauf"
     },
-    "healthWaitHint": "Für danach gestartete Läufe. Mindestwartezeit und Abfragen müssen in das Zeitlimit des Wartens passen. Eine fehlgeschlagene Reparatur (ein Job angehalten oder fehlgeschlagen, ein Datenträger fehlerhaft, ein virtueller Datenträger getrennt oder unvollständig) stoppt den Lauf sofort."
+    "healthWaitHint": "Für danach gestartete Läufe. Mindestwartezeit und Abfragen müssen in das Zeitlimit des Wartens passen. Eine fehlgeschlagene Reparatur (ein Job angehalten oder fehlgeschlagen, ein Datenträger fehlerhaft, ein virtueller Datenträger getrennt oder unvollständig) stoppt den Lauf sofort.",
+    "when": {
+      "title": "Wann?",
+      "window": "Im Wartungsfenster",
+      "windowHint": "Der Lauf ändert einen Knoten nur, solange dessen Wartungsfenster offen ist. Schließt es, wartet der Lauf auf das nächste.",
+      "now": "Jetzt",
+      "nowHint": "Der Lauf wartet nicht auf ein Wartungsfenster. Alle anderen Prüfungen bleiben. Er arbeitet weiter an einem Knoten nach dem anderen.",
+      "reason": "Warum jetzt? (steht beim Lauf und im Audit-Log)",
+      "short": "jetzt, außerhalb des Fensters",
+      "line": "Dieser Lauf wartet nicht auf ein Wartungsfenster.",
+      "lineReason": "Grund: {reason}"
+    },
+    "outline": {
+      "title": "Was passiert, der Reihe nach",
+      "titlePretend": "Was ein echter Lauf tun würde, der Reihe nach",
+      "startsWindow": "Ein Knoten kommt dran, wenn alle seine Schritte in sein Wartungsfenster passen.",
+      "startsNow": "Der erste Knoten kommt sofort dran.",
+      "nodeTurn": "Die Rollen des Knotens ziehen auf die anderen Knoten um. Seine Updates werden installiert. Er startet neu. Seine Rollen ziehen zurück.",
+      "nextNode": "Der nächste Knoten kommt erst dran, wenn der Cluster wieder gesund ist.",
+      "rolesBack": "Nach dem letzten Knoten werden die Rollen wieder auf die Knoten verteilt.",
+      "clicks": "Vor jedem Schritt, der etwas ändert, wartet der Lauf auf Ihren Klick.",
+      "noClicks": "Es gibt keine Klicks. Eine fehlgeschlagene Prüfung stoppt den Lauf und lässt den Knoten, wie er ist."
+    },
+    "held": {
+      "state": "wartet nach Not-Aus",
+      "title": "Der Not-Aus hält diesen Lauf fest",
+      "titleSoon": "Der Not-Aus hält diesen Lauf nach dem laufenden Schritt fest",
+      "waits": "Der Lauf wartet seit {time} vor {step} auf {node}. Solange er wartet, ändert Octofleet nichts am Cluster. Es gibt keine Zeitgrenze.",
+      "waitsSoon": "{step} auf {node} läuft gerade und wird erst beendet. Danach wartet der Lauf.",
+      "by": {
+        "cluster": "{by} hat den Not-Aus dieses Clusters um {time} eingeschaltet.",
+        "global": "{by} hat den Not-Aus aller Cluster um {time} eingeschaltet."
+      },
+      "emptied": "{node} ist leergeräumt. Seine Rollen laufen auf den anderen Knoten, der Cluster hat also einen Knoten weniger. Lassen Sie den Lauf bald weitergehen. Oder halten Sie ihn an und holen Sie den Knoten von Hand zurück.",
+      "switchOn": "Ein Not-Aus ist noch an. Schalten Sie ihn zuerst aus:",
+      "next": "Wenn Sie ihn weitergehen lassen, wird der Knoten zuerst noch einmal geprüft. Zum Beenden nehmen Sie Anhalten.",
+      "continue": "Lauf weitergehen lassen",
+      "continued": "Der Lauf geht weiter",
+      "failed": "Der Lauf konnte nicht weitergehen",
+      "needsPermission": "Um den Lauf weitergehen zu lassen, brauchen Sie das Recht für Clusterläufe (clusters:run)."
+    },
+    "killOnNext": "Kein Lauf ändert jetzt den Cluster. Nach dem Ausschalten wartet ein festgehaltener Lauf weiter, bis ihn jemand auf der Seite des Laufs weitergehen lässt.",
+    "killOffNext": "Festgehaltene Läufe warten weiter: Lassen Sie jeden auf seiner Seite weitergehen oder halten Sie ihn an.",
+    "killHoldsNone": "Kein Lauf war aktiv.",
+    "killEmptied": "Gerade leergeräumt: {nodes}.",
+    "autoPaused": "An, aber pausiert (von {by}, {time})",
+    "autoPausedText": "{by} hat um {time} den Not-Aus benutzt. Kein automatischer Lauf startet von selbst, bis es jemand wieder erlaubt.",
+    "autoContinue": "Automatische Läufe wieder erlauben",
+    "killHolds": {
+      "one": "{count} Lauf wartet vor seinem nächsten Schritt.",
+      "other": "{count} Läufe warten vor ihrem nächsten Schritt."
+    }
   },
   "runText": {
     "cap.and_more": " und {count} weitere",
@@ -10497,7 +10561,16 @@
     "steps.untouched_auto": "nichts zu installieren und kein Neustart ausstehend: der Knoten wird nicht angefasst",
     "steps.restart_first": "{node} wartet schon auf einen Neustart: {kbs} jetzt nicht installiert - vor diesem Neustart wird kein kumulatives Update installiert. Dieser Lauf startet den Knoten neu; die Installation läuft mit dem nächsten Lauf",
     "steps.restart_unknown_install": "Installation von {node} nicht gestartet: Es ist nicht bekannt, ob Windows auf einen Neustart wartet, und dann wird kein kumulatives Update ({kbs}) installiert",
-    "steps.restart_first_stop": "Installation von {node} angehalten: Windows wartet auf einen Neustart, und vorher wird kein kumulatives Update installiert"
+    "steps.restart_first_stop": "Installation von {node} angehalten: Windows wartet auf einen Neustart, und vorher wird kein kumulatives Update installiert",
+    "event.start_now": {
+      "one": "Lauf ({mode}) gestartet von {by}, jetzt - außerhalb des Wartungsfensters ({reason}): {count} Knoten in dieser Reihenfolge: {order}",
+      "other": "Lauf ({mode}) gestartet von {by}, jetzt - außerhalb des Wartungsfensters ({reason}): {count} Knoten in dieser Reihenfolge: {order}"
+    },
+    "hold.event.asked": "Not-Aus durch {by}: der Lauf wartet vor seinem nächsten Schritt",
+    "hold.event.asked_because": "Not-Aus durch {by}: der Lauf wartet vor seinem nächsten Schritt ({reason})",
+    "hold.event.held": "wartet vor {step} von {node}: {why}. Er geht weiter, wenn es jemand erlaubt",
+    "hold.event.continued": "{by} hat den Lauf weitergehen lassen",
+    "hold.event.taken_back": "{step} von {node} wurde zurückgenommen: kein Agent hatte damit begonnen"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",

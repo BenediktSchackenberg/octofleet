@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { GuestClusterNodes, RelatedClusters, runStateText } from "@/components/cluster-runs";
+import { HeldPanel } from "@/components/cluster-run-held";
 import { ClusterRunLogsSection } from "@/components/cluster-run-logs";
 import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
@@ -89,6 +90,15 @@ export default function ClusterRunPage() {
     setTick((n) => n + 1);
   };
 
+  const letGoOn = async () => {
+    const res = await apiClient.request(`/cluster-runs/${runId}/continue`, {
+      method: "POST", body: "{}", headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    if (res.ok) toast.success(t("clusterRuns.held.continued"));
+    else toast.error(t("clusterRuns.held.failed"), { description: res.error ?? undefined });
+    setTick((n) => n + 1);
+  };
+
   const stop = async () => {
     if (!(await confirm({ title: t("clusterRuns.stopTitle"), body: t("clusterRuns.stopBody"), confirmLabel: t("clusterRuns.stop"),
       tone: "danger", testId: "cluster-run-stop-confirm" }))) return;
@@ -123,6 +133,11 @@ export default function ClusterRunPage() {
               run.s2d === true ? t("clusters.s2dOn") : run.s2d === false ? t("clusters.s2dOff") : null,
               t("clusterRuns.nodeCount", { count: run.plan.length })].filter(Boolean).join(" · ")}
           </p>
+          {run.settings.when === "now" && (
+            <p className="text-sm text-amber-700 wrap-anywhere dark:text-amber-400" data-testid="cluster-run-now">
+              {t("clusterRuns.when.line")}{run.settings.whenReason ? ` ${t("clusterRuns.when.lineReason", { reason: run.settings.whenReason })}` : ""}
+            </p>
+          )}
           <RelatedClusters t={t} related={run.settings.related} />
           {(run.settings.accept?.vms.length || run.settings.accept?.roles.length) ? (
             <p className="text-xs text-muted-foreground" data-testid="cluster-run-accepted">
@@ -146,6 +161,8 @@ export default function ClusterRunPage() {
       </div>
 
       <div className="space-y-14">
+        {active && run.held && <HeldPanel t={t} held={run.held} clusterId={id} step={run.currentStep} node={current}
+          canRun={hasPermission("clusters:run") && !run.stopRequestedAt} onContinue={letGoOn} />}
         {run.waiting && <WaitingPanel t={t} lang={locale} waiting={run.waiting} canConfirm={hasPermission("clusters:run") && !run.stopRequestedAt}
           busy={confirming} onConfirm={confirmStep} />}
         {!active && run.stopDetail && <StoppedPanel t={t} reason={run.reason ? fieldText(locale, run, "reason") : null} detail={run.stopDetail} />}

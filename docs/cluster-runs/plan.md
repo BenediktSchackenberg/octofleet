@@ -109,7 +109,7 @@ The Octofleet server may be one of the VMs that move. The run [continues afterwa
 | Another run of this or a related cluster is active | Wait until it ends. |
 | Exchange is installed | See [Exchange](#exchange). |
 
-Only for confirmed and automatic runs:
+For confirmed and automatic runs, the line beside the start button names the reason. These come on top:
 
 | Reason | What to do |
 |---|---|
@@ -117,7 +117,7 @@ Only for confirmed and automatic runs:
 | Something needs your OK | Tick the box or solve the cause. |
 | It is unknown whether Exchange is installed | Refresh the inventory. |
 | No node has anything to do | Create a deployment first. |
-| No maintenance window is open for every node | Wait for the window. |
+| No maintenance window is open for every node | Wait for the window, or start with [*Now*](confirmed-runs.md#start-now-outside-the-window). |
 | An installation is running on a node | Wait until it has finished. |
 | A kill switch is on | Switch it off when you know why it was set. |
 
