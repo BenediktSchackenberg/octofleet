@@ -34,6 +34,11 @@ def test_each_entry_is_stored_once():
     # a new record number is new, even with the same text; the same record number is not, even with other text
     more = push(host, [{**new_agent[0], "recordId": 200}, {**new_agent[1], "message": "changed"}])
     assert more["inserted"] == 1, more
+    # the same number at another time is another entry: the log was cleared, or the machine was reset to a checkpoint
+    later = (datetime.fromisoformat(t) + timedelta(minutes=2)).isoformat()
+    reused = {**new_agent[0], "eventId": 1069, "source": "Microsoft-Windows-FailoverClustering", "message": "after the reset", "timestamp": later}
+    assert push(host, [reused])["inserted"] == 1
+    assert push(host, [reused])["inserted"] == 0
     # a malformed entry does not lose the others
     mixed = push(host, [{**old_agent[0], "eventId": "not-a-number"}, {**old_agent[0], "message": "other crash"}])
     assert mixed["inserted"] == 1, mixed

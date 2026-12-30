@@ -5,7 +5,9 @@ forgot what it had sent once its in-memory list reached 10,000 entries - and the
 copy (a test installation had 1,805 rows for 319 entries). Now:
 
 - Agents from this release send each entry's `recordId` (the log's record number) and read their logs
-  from a bookmark; an entry whose node, log and record number is stored already is skipped.
+  from a bookmark; an entry whose node, log, record number and time is stored already is skipped. The time
+  belongs to it: a log starts again with number 1 after it was cleared, and goes back after a virtual
+  machine was reset to a checkpoint. By the number alone such a node's new entries were lost.
 - Older agents send no record number; an entry identical in node, log, time, event ID, source and
   message to a stored one is skipped. The check uses the (node_id, event_time) index.
 - The copies already stored are removed once, in the background, node by node (exact copies only;
@@ -36,7 +38,7 @@ INSERT_SQL = """
         SELECT 1 FROM eventlog_entries e
         WHERE e.node_id = $1::text AND e.log_name = $2::text
           AND CASE WHEN $10::bigint IS NOT NULL
-                   THEN e.record_id = $10::bigint
+                   THEN e.record_id = $10::bigint AND e.event_time = $8::timestamptz
                    ELSE e.event_time = $8::timestamptz AND e.event_id = $3::int AND e.source IS NOT DISTINCT FROM $6::text
                         AND e.message IS NOT DISTINCT FROM $7::text END)
 """
