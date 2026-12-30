@@ -49,6 +49,8 @@ The web UI has a light and a dark theme and is available in English, German and 
 
 ## Latest releases
 
+**[v0.13.1](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.13.1)**: security fix for personal API keys with the `agent` scope and for terminal output.
+
 **[v0.13.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.13.0)**:
 
 - **[Cluster runs](docs/cluster-runs/README.md):** update failover clusters one node at a time - as a pretend run, step by step or automatically. Windows updates on clusters now wait for a run by default.
