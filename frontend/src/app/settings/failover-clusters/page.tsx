@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
 import { announceClusterSetting, CLUSTER_SETTING_PATH, type ClusterMode, type ClusterSetting } from "@/lib/cluster-setting";
 import { KillSwitchLine, killToast } from "@/components/cluster-runs";
+import { StageLimitField } from "@/components/cluster-run-stage";
 import { HEALTH_WAIT_KEYS, TIMEOUT_KEYS, type KillAnswer, type KillState, type RunAdminSettings } from "@/lib/cluster-runs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BusyButton } from "@/components/ui/busy-button";
@@ -43,13 +44,13 @@ export default function FailoverClusterSettingPage() {
   }, [killTick]);
 
   const [runSettings, setRunSettings] = useState<RunAdminSettings | null>(null);
-  const [draft, setDraft] = useState<{ required: string; timeouts: Record<string, string>; wait: Record<string, string> } | null>(null);
+  const [draft, setDraft] = useState<{ required: string; stageLimit: string; timeouts: Record<string, string>; wait: Record<string, string> } | null>(null);
   useEffect(() => {
     let cancelled = false;
     apiClient.request<RunAdminSettings>("/settings/cluster-runs", { showErrorToast: false }).then((res) => {
       if (!cancelled && res.ok && res.data) {
         setRunSettings(res.data);
-        setDraft({ required: String(res.data.confirmedRunsRequired),
+        setDraft({ required: String(res.data.confirmedRunsRequired), stageLimit: String(res.data.stageLimit ?? 0),
           timeouts: Object.fromEntries(Object.entries(res.data.timeouts).map(([k, v]) => [k, String(v)])),
           wait: Object.fromEntries(Object.entries(res.data.healthWait ?? {}).map(([k, v]) => [k, String(v)])) });
       }
@@ -62,7 +63,7 @@ export default function FailoverClusterSettingPage() {
     const timeouts = Object.fromEntries(Object.entries(draft.timeouts).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
     const healthWait = Object.fromEntries(Object.entries(draft.wait).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
     const res = await apiClient.request<RunAdminSettings>("/settings/cluster-runs", {
-      method: "PUT", body: JSON.stringify({ confirmedRunsRequired: Number(draft.required), timeouts, healthWait }),
+      method: "PUT", body: JSON.stringify({ confirmedRunsRequired: Number(draft.required), stageLimit: Number(draft.stageLimit), timeouts, healthWait }),
       headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
     if (res.ok && res.data) { setRunSettings(res.data); toast.success(t("clusterRuns.adminSaved")); }
@@ -148,6 +149,14 @@ export default function FailoverClusterSettingPage() {
                 onChange={(e) => setDraft({ ...draft, required: e.target.value })} className="h-8 w-20 rounded-md border bg-background px-2" />
               <span className="text-xs text-muted-foreground">{t("clusterRuns.adminRequiredHint", { count: runSettings.defaults.confirmedRunsRequired })}</span>
             </label>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="cluster-run-admin-stage-limit" className="font-medium">{t("clusterRuns.stageLimit.label")}</label>
+                <StageLimitField t={t} id="cluster-run-admin-stage-limit" value={draft.stageLimit} disabled={!canEdit}
+                  onChange={(v) => setDraft({ ...draft, stageLimit: v })} />
+              </div>
+              <p className="text-xs text-muted-foreground">{t("clusterRuns.stageLimit.hint")} {t("clusterRuns.stageLimit.perCluster")}</p>
+            </div>
             <Table data-testid="cluster-run-admin-timeouts">
               <TableHeader><TableRow>
                 <TableHead>{t("clusterRuns.stepColumn")}</TableHead>

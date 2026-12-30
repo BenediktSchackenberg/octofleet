@@ -555,6 +555,28 @@ class ConfirmedRunStates(StepRunDb):
         self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"), run["reason"])
         self.assertNotIn("restart", [j["step"] for j in await self.jobs(run_id)])
 
+    async def test_an_old_note_that_windows_waits_for_a_restart_does_not_stop_the_released_installation(self):
+        """The note is from a poll before the release: the server's round before the node's next poll must not judge by it"""
+        self.skipped.pop("install")
+        self.restart_pending = False
+        run_id, plan = await self.confirmed_run(2)
+        install = await self.install_job(plan[0]["nodeId"])
+        await self.at(run_id, plan, "confirm", "install")
+        note = {"wait": "restart_pending", "message": "Windows waits for a restart"}
+        async with self.pool.acquire() as conn:
+            await cluster_window.mark_waiting(conn, "job_instances", uuid.UUID(install), note, plan[0]["nodeId"])
+        await self.click(run_id)
+        await cr.upkeep_once(self.pool)
+        run = await self.row(run_id)
+        self.assertEqual((run["state"], run["current_step"], run["phase"]), ("running", "install", "execute"), run["reason"])
+        # a poll after the release says it again: now it counts, the run stops
+        async with self.pool.acquire() as conn:
+            await cluster_window.mark_waiting(conn, "job_instances", uuid.UUID(install), note, plan[0]["nodeId"])
+        await cr.upkeep_once(self.pool)
+        run = await self.row(run_id)
+        self.assertEqual(run["state"], "failed")
+        self.assertIn("Windows waits for a restart", run["reason"])
+
     async def test_software_is_not_planned_and_waits_until_the_run_ended(self):
         cid, plan = await self.cluster(2)
         async with self.pool.acquire() as conn:

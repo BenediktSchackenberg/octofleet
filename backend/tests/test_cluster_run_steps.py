@@ -571,9 +571,9 @@ def test_scripts_frame_each_node_when_set():
 
 def test_admin_settings_and_scripts_are_validated():
     import cluster_run_auto as auto
-    assert auto.validate_settings({}) == {"confirmedRunsRequired": 3, "timeouts": {}, "healthWait": {}}
+    assert auto.validate_settings({}) == {"confirmedRunsRequired": 3, "stageLimit": 0, "timeouts": {}, "healthWait": {}}
     assert auto.validate_settings({"confirmedRunsRequired": 5, "timeouts": {"drain": 45}}) == \
-        {"confirmedRunsRequired": 5, "timeouts": {"drain": 45}, "healthWait": {}}
+        {"confirmedRunsRequired": 5, "stageLimit": 0, "timeouts": {"drain": 45}, "healthWait": {}}
     assert auto.validate_settings({"healthWait": {"minWaitSeconds": 300, "healthyReads": 5}})["healthWait"] == \
         {"minWaitSeconds": 300, "healthyReads": 5}
     for bad in ({"confirmedRunsRequired": 0}, {"confirmedRunsRequired": 51}, {"confirmedRunsRequired": True},

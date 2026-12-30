@@ -39,7 +39,7 @@ export function ClusterRunCell({ t, cluster }: { t: T; cluster: ClusterSummary }
 }
 
 function place(t: T, run: ClusterListRun): string {
-  return runPlaceText(t, { ...run, currentStep: run.step, count: run.nodes });
+  return runPlaceText(t, { ...run, currentStep: run.step, count: run.nodes, stage: run.stage });
 }
 
 function Headline({ t, run }: { t: T; run: ClusterListRun }) {

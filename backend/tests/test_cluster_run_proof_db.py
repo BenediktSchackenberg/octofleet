@@ -1,12 +1,14 @@
 """A cluster run goes on only on proof, on a real TimescaleDB (TEST_DATABASE_URL): a storage
-job that starts after the checks, an emptied node that waits for a window, an installation of
+job that starts after the checks, a click hours after them, an emptied node that waits for a window, an installation of
 several that failed."""
 import json
 import os
 import unittest
 
 import cluster_run as cr
+import cluster_run_steps as steps
 from tests.test_cluster_run_modes_db import ModeRunDb
+from tests.test_cluster_run_states_db import preview
 
 DB = unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Dedicated test DB required")
 BUSY = [{"id": "storage_jobs", "label": "No storage job", "value": "Optimize New", "expected": "none", "ok": False, "wait": True}]
@@ -47,6 +49,64 @@ class Proof(ModeRunDb):
         await self.at(run_id, plan, "execute", "drain", picked=True)
         await self.answer((await self.pending(run_id))["id"], step_answer(run_id, "drain", "failed", BUSY))
         self.assertEqual((await self.row(run_id))["state"], "failed")
+
+    async def old_checks(self, run_id, minutes: int = 31) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE cluster_run_events SET at = at - make_interval(mins => $2) WHERE run_id = $1", run_id, minutes)
+
+    async def test_a_click_long_after_the_checks_reads_the_node_again(self):
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "confirm", "restart")
+        await self.old_checks(run_id)
+        await self.click(run_id)
+        run, job = await self.row(run_id), await self.pending(run_id)
+        self.assertEqual((run["phase"], job["type"], job["step"]), ("preview", cr.PRETEND_JOB, "restart"))
+        await self.answer_next(run_id, plan)
+        run, job = await self.row(run_id), await self.pending(run_id)
+        self.assertEqual((run["phase"], job["type"], job["step"]), ("execute", steps.STEP_JOB, "restart"))  # the click counts: no second one
+
+    async def test_a_click_does_not_count_for_something_else(self):
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "confirm", "drain")
+        await self.old_checks(run_id)
+        await self.click(run_id)
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
+        other = preview(str(run_id), plan[0]["name"], "drain").replace("would drain", "would move five roles off")
+        await self.answer(job["id"], other)
+        self.assertEqual((await self.row(run_id))["phase"], "confirm")
+        await self.click(run_id)  # fresh checks now
+        self.assertEqual((await self.row(run_id))["phase"], "execute")
+
+    async def test_a_late_click_does_not_outlive_a_kill_switch(self):
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "confirm", "drain")
+        await self.old_checks(run_id)
+        await self.click(run_id)
+        cluster = (await self.row(run_id))["cluster_id"]
+        await self.kill(cluster)
+        await cr.upkeep_once(self.pool)
+        job = next((j for j in await self.jobs(run_id) if j["status"] in ("pending", "running")), None)
+        if job:
+            await self.answer_next(run_id, plan)
+        self.assertEqual((await self.row(run_id))["phase"], "held")
+        await self.kill(cluster, on=False)
+        await self.let_go_on(run_id)
+        await self.answer_next(run_id, plan)
+        self.assertEqual((await self.row(run_id))["phase"], "confirm")
+        self.assertEqual([j for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB], [])
+
+    async def test_a_stop_after_a_late_click_is_kept(self):
+        run_id, plan = await self.confirmed_run(2)
+        await self.at(run_id, plan, "confirm", "drain")
+        await self.old_checks(run_id)
+        await self.click(run_id)
+        job = await self.pending(run_id)
+        await self.picked_up(job["id"])
+        await self.stop(run_id)
+        await self.answer(job["id"], preview(str(run_id), plan[0]["name"], "drain"))
+        self.assertEqual((await self.row(run_id))["state"], "stopped")
+        self.assertEqual([j for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB], [])
 
     async def test_an_emptied_node_that_waits_for_a_window_sends_an_alert(self):
         run_id, plan = await self.confirmed_run(2)

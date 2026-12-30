@@ -9373,7 +9373,9 @@
       "stage_install": "Install first (staged)",
       "stage_health": "Health check after the install (staged)",
       "pre_script": "Pre script",
-      "post_script": "Post script"
+      "post_script": "Post script",
+      "stage_install_all": "Install on every node (staged)",
+      "stage_health_all": "Health check after the installations (staged)"
     },
     "decisionName": {
       "would_do": "would do",
@@ -9400,7 +9402,10 @@
       "kill_switch": "Kill switch",
       "continue": "Goes on",
       "restart_ok": "OK to restart",
-      "restart_check": "Check before the restarts"
+      "restart_check": "Check before the restarts",
+      "stage_done": "Installations ended",
+      "stage_read": "Nodes read",
+      "stage_watch": "Cluster while the nodes install"
     },
     "allRuns": {
       "one": "The {count} run",
@@ -9414,6 +9419,7 @@
       "auto": "Plan of the automatic run"
     },
     "planConfirm": "One node at a time, one step at a time. Before every step that changes something, the node's agent checks again and the run waits for your click. A failed check or step stops the run and leaves the node as it is, with the commands to go on by hand.",
+    "planConfirmStaged": "All nodes install first, without a restart. Then one node after another restarts. The agent checks before every step that changes something, and the run waits for your click. A failed check or step stops the run, with the commands to go on by hand.",
     "startConfirm": "Start confirmed run",
     "option": {
       "maxRetriesPerNode": "Retries per node (installs)",
@@ -9481,6 +9487,7 @@
     "copyCommands": "Copy the commands",
     "stoppedTitle": "Stopped at {node}, step {step}",
     "stoppedText": "The node was left as it is - nothing was undone. Check the cluster, then go on by hand or roll back with these commands (PowerShell on a cluster node, as an administrator):",
+    "stoppedTextNoCommands": "Nothing was undone. Check the cluster before you start a new run.",
     "manualContinue": "To continue by hand",
     "manualRollback": "To roll back by hand",
     "rolesOnNode": "roles on the node: {count}",
@@ -9629,7 +9636,7 @@
         "other": "nothing moves: the node is not touched ({count} lines of what it would do if it were touched: collapsed on the run page)"
       },
       "now": "When: now, outside the maintenance window - {reason}",
-      "staged": "Staged: install on every node first, restart later with an OK"
+      "staged": "Staged: install on every node first ({how}), restart later with an OK, one node after another"
     },
     "installs": {
       "deployment": "Deployment {name}: {updates}",
@@ -9673,6 +9680,7 @@
     "autoRun": "Automatic run",
     "startedAutoToast": "Automatic run started",
     "planAuto": "A confirmed run without the clicks: one node at a time, every check before every step. A failed check stops the run, leaves the node as it is and switches automatic runs off. Only nodes with something to install are touched.",
+    "planAutoStaged": "A confirmed run without the clicks, except the OK to restart. All nodes install first, without a restart. Then one node after another restarts. A failed check stops the run and switches automatic runs off. Only nodes with something to install are touched.",
     "startAuto": "Start automatic run",
     "autoLine": "Automatic run: no clicks - every step was checked right before it ran; the record below says what each step found before and after.",
     "autoTitle": "Automatic runs",
@@ -9752,12 +9760,15 @@
       "rolesBack": "After the last node, the roles are spread over the nodes again.",
       "clicks": "Before every step that changes something, the run waits for your click.",
       "noClicks": "There are no clicks. A failed check stops the run and leaves the node as it is.",
-      "stagedInstall": "The updates are installed on one node after another, starting now. No node is emptied. No node restarts.",
+      "stagedInstall": "The updates are installed on all nodes at the same time, starting now. No node is emptied. No node restarts.",
       "stagedWait": "The run waits for your OK to restart. That may take days.",
       "stagedCheck": "After your OK, every node is checked again.",
       "stagedStartsNow": "Then the first node's turn starts at once.",
       "stagedTurn": "The node's roles move to the other nodes. It restarts. Its roles move back.",
-      "noClicksStaged": "There are no clicks, only your OK to restart. A failed check stops the run and leaves the node as it is."
+      "noClicksStaged": "There are no clicks, only your OK to restart. A failed check stops the run and leaves the node as it is.",
+      "stagedInstallOne": "The updates are installed on one node after another, starting now. No node is emptied. No node restarts.",
+      "stagedInstallSome": "The updates are installed on at most {limit} nodes at the same time, starting now. When one is done, the next one starts. No node is emptied. No node restarts.",
+      "stagedHealth": "After the last installation, the health of the cluster is checked."
     },
     "held": {
       "state": "held by the kill switch",
@@ -9889,7 +9900,59 @@
       "active": "Cluster run: {progress}",
       "last": "Last cluster run ({time}): {progress}",
       "copy": "Status of the nodes: {progress}"
-    }
+    },
+    "allNodes": {
+      "one": "the node",
+      "other": "all {count} nodes"
+    },
+    "atStage": {
+      "preview": "All {count} nodes: checking the cluster before {step}.",
+      "confirm": "All {count} nodes: waiting for the confirmation of {step}.",
+      "execute": "All {count} nodes: {step} runs.",
+      "installing": "Updates are being installed on {installing} nodes at the same time; {ended} of {count} nodes are through.",
+      "storage_wait": "All {count} nodes: Windows is still working on the storage; {step} waits and checks again.",
+      "held": "All {count} nodes: held before {step}.",
+      "stage_read": "All {count} nodes: each reads whether its restart is pending."
+    },
+    "stageLimit": {
+      "label": "Nodes that install at the same time",
+      "all": "all nodes at the same time",
+      "number": "at most a number of nodes",
+      "count": "Number of nodes",
+      "some": {
+        "one": "at most {count} node at the same time",
+        "other": "at most {count} nodes at the same time"
+      },
+      "one": "one node after another",
+      "inherit": "as in the settings ({value})",
+      "hint": "An installation costs CPU and disk on a node that also carries VMs and storage: choose a number if the cluster is busy. The restarts always go one node after another.",
+      "perCluster": "A cluster can have its own number.",
+      "saved": "Saved for the next staged run",
+      "failed": "The setting was not saved",
+      "why": {
+        "sql_role": "This cluster runs SQL Server: its nodes install one after another, whatever this setting says.",
+        "sql_update": "An update for SQL Server waits. It restarts SQL Server while it installs, so the nodes install one after another, whatever this setting says."
+      }
+    },
+    "stageNodes": {
+      "updates": "Updates to install",
+      "installing": "installs now",
+      "installed": "installed",
+      "failed": "failed",
+      "nothing": "nothing to install"
+    },
+    "stageConfirm": {
+      "title": {
+        "one": "Waiting for you: install on {count} node",
+        "other": "Waiting for you: install on {count} nodes"
+      },
+      "button": {
+        "one": "Install on {count} node",
+        "other": "Install on all {count} nodes"
+      },
+      "toast": "The nodes install their updates. None restarts."
+    },
+    "stageWatch": "No further node starts to install. The running installations go on to their end."
   },
   "runText": {
     "cap.and_more": " and {count} more",
@@ -10527,6 +10590,7 @@
     "steps.no_result": "the agent sent no readable step result",
     "steps.not_confirmed": "{step} of {node} was not confirmed within {minutes} min; the node is left as it is",
     "steps.not_covered": "the checks before {step} of {node} did not cover the step",
+    "steps.checks_again": "the checks are older than {minutes} min: {node} is checked again, then the step runs",
     "steps.not_restarted": "{node} did not restart (booted at {booted}, the restart was initiated at {at}); the node is left as it is",
     "steps.nothing_done": "no node had anything to install or a restart pending: nothing was done",
     "steps.nothing_to_do": "nothing to do",
@@ -10719,7 +10783,57 @@
     "staged.event.checked": "every node is ready: the restarts may start",
     "staged.next_run": "staged: this node's updates went in before; new installations go with the next run",
     "staged.stop_node": "{node} is not restarted: {problems}; the node is left as it is",
-    "auto.started_staged": "started automatically, staged: the installations go in now, the restarts wait for an OK"
+    "auto.started_staged": "started automatically, staged: the installations go in now, the restarts wait for an OK",
+    "stage.check_out": "fresh checks of the cluster by {node} before the installations handed out; answer expected within {minutes} min",
+    "stage.check_failed": "the checks before the installations could not run on {node}: {why}; nothing more is installed, no node restarts",
+    "stage.check_stop": "the cluster checks before the installations failed ({node}): {reason}; nothing more is installed, no node restarts",
+    "stage.no_checks": "{node} sent no cluster checks; nothing more is installed, no node restarts",
+    "stage.refused": "the installations are not safe: {reasons}; nothing more is installed, no node restarts",
+    "stage.refusal.staged_auto_install": "{node}: Windows may install or restart by itself ({value}); a staged run needs AUOptions 7 on every node",
+    "stage.refusal.staged_not_read": "{node}: its agent does not say which cumulative updates wait for a restart",
+    "stage.refusal.staged_restart_pending": "{node}: Windows already waits for a restart, or that is not known; no cumulative update goes in before that restart",
+    "stage.refusal.staged_not_an_update": "{node}: an installation waits that is no Windows update; a staged run installs updates only",
+    "stage.refusal.staged_driver": "{node}: a driver, firmware or servicing stack update waits; it is installed only on a drained node",
+    "stage.action": {
+      "one": "would let the waiting installations of {count} node through: {nodes}. It stays in the cluster, nothing restarts now",
+      "other": "would let the waiting installations of {count} nodes through at the same time: {nodes}. They stay in the cluster, nothing restarts now"
+    },
+    "stage.action_limit": "would let the waiting installations of {count} nodes through, at most {limit} at the same time: {nodes}. They stay in the cluster, nothing restarts now",
+    "stage.reason": "staged: checked again right before - the whole cluster, every node's Windows Update policy and waiting updates",
+    "stage.checks_again": "the checks are older than {minutes} min: the cluster is checked again, then the installations start",
+    "stage.node_failed": "the installation of {node} failed: {why}; this node is not restarted",
+    "stage.node_retry": "the installation of {node} failed: {why}; retry {retry} of {retries}",
+    "stage.node_timeout": "the installation did not finish within {minutes} min",
+    "stage.failed": {
+      "one": "the installation failed on {nodes}; {count} failed node, at most {allowed} allowed; no node restarts",
+      "other": "the installation failed on {nodes}; {count} failed nodes, at most {allowed} allowed; no node restarts"
+    },
+    "stage.failed_stop": "the installation failed on {nodes}; the run stops when an installation fails; no node restarts",
+    "stage.failed_node": "{node} ({why})",
+    "stage.cancelled": "an installation of {node} was cancelled ({why}); no node restarts",
+    "stage.timeout": "the installation of {node} did not finish in time; no node restarts",
+    "stage.stopped": "stopped by {by} while the nodes installed; no node restarts",
+    "stage.stopped_because": "stopped by {by} while the nodes installed; no node restarts: {reason}",
+    "stage.watch": "no further installation starts: {problems}. The running installations go on to their end",
+    "stage.watch_over": "the cluster is healthy again: further installations may start after a fresh check",
+    "stage.watch_stop": "{problems}; the running installations ended, nothing more is installed, no node restarts",
+    "stage.watch.silent": "{node} has sent no report for {minutes} min",
+    "stage.watch.node": "{node} is {state}",
+    "stage.watch.draining": "{node} is being drained",
+    "stage.watch.maintenance": "disks are in maintenance",
+    "stage.watch.virtual_disks": "virtual disks are not healthy ({disks})",
+    "stage.watch.pool": "the storage pool is not healthy ({pools})",
+    "stage.watch.health_service": "the Health Service is not healthy ({state})",
+    "stage.watch.health_faults": "the Health Service reports: {faults}",
+    "stage.all_done": "the installations ended: {installed} installed, {failed} failed, {nothing} with nothing to install",
+    "stage.health_out": "{node} checks the health of the cluster (time limit {minutes} min)",
+    "stage.health_failed": "the health check after the installations failed on {node}: {why}; no node restarts",
+    "stage.read_out": "the other nodes read whether their restart is pending: {nodes}",
+    "stage.read_again": "{nodes}: no usable answer; asked again",
+    "stage.read_failed": "whether the restart is pending could not be read on {nodes}; no node restarts",
+    "stage.read_fine": "{node}: read after its installation",
+    "stage.no_answer": "no answer from {node} in time; no node restarts",
+    "stage.checked": "{node} read the whole cluster ({ms} ms)"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",

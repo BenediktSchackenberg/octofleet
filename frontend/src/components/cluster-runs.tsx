@@ -18,13 +18,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSettings, type ClusterRunSummary, type GuestNodes, type KillAnswer, type KillState,
+import { CLUSTER_STEPS, acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSettings, type ClusterRunSummary, type GuestNodes, type KillAnswer, type KillState,
   type NodeCapacity, type PlannedNode, type PlannedTurn, type Refusal, type RelatedCluster, type RestartWait, type RunAccept, type RunHeld, type RunMode, type RunPlan } from "@/lib/cluster-runs";
 import * as Node from "@/lib/cim-codes/mscluster-node";
 import { minutesText } from "@/lib/run-node-status";
 import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
 import { ClusterAuOptions } from "@/components/au-options";
 import { RunModeFields, runModeSuffix, type RunModeChoice } from "@/components/cluster-run-mode";
+import { ClusterStageLimit } from "@/components/cluster-run-stage";
 import { BusyButton } from "@/components/ui/busy-button";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -45,7 +46,14 @@ export function runStateText(t: T, run: { mode: string; state: string; outcome: 
 
 /** Where an active run is: "NODE2 (2 of 3): Drain runs." - on the run's page and in the cluster list */
 export function runPlaceText(t: T, run: { mode: string; phase: string | null; currentStep: string | null; node: string | null;
-  position: number | null; count: number }): string {
+  position: number | null; count: number; stage?: { total: number; installing: number; ended: number } | null }): string {
+  if (run.currentStep && CLUSTER_STEPS.includes(run.currentStep)) {
+    // the whole cluster at once: no single node
+    const step = t(`clusterRuns.step.${run.currentStep}`);
+    return run.currentStep === "stage_install_all" && run.phase === "execute"
+      ? t("clusterRuns.atStage.installing", { count: run.stage?.total ?? run.count, installing: run.stage?.installing ?? 0, ended: run.stage?.ended ?? 0 })
+      : t(`clusterRuns.atStage.${run.phase ?? "preview"}`, { count: run.count, step });
+  }
   if (!run.node) return t("clusterRuns.state.running");
   const place = { node: run.node, position: run.position ?? 0, count: run.count };
   return run.mode === "pretend" || !run.currentStep ? t("clusterRuns.atNode", place)
@@ -583,6 +591,7 @@ function AutoRunsBlock({ t, locale, clusterId, state, canRun, canScripts, onChan
           <span className="block text-xs text-muted-foreground">{t("clusterRuns.autoStaged.hint")}</span>
         </span>
       </label>
+      {state.auto.staged && state.stageLimit && <ClusterStageLimit t={t} clusterId={clusterId} limit={state.stageLimit} canEdit={canRun} onSaved={onChanged} />}
       <p className="text-xs text-muted-foreground" data-testid="cluster-run-auto-when">{t("clusterRuns.autoStaged.when")}</p>
       <div className="flex flex-wrap items-center gap-2" data-testid="cluster-run-scripts">
         <FileCode className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -715,8 +724,11 @@ function PlanPanel({ t, mode, plan, starting, options, onOptions, onStart, onClo
         <h3 className="flex items-center gap-1.5 text-sm font-semibold"><ListOrdered className="size-4" aria-hidden="true" />{t(`clusterRuns.planTitles.${mode}`)}</h3>
         <Button size="sm" variant="ghost" onClick={onClose} aria-label={t("common.close")}><X aria-hidden="true" /></Button>
       </div>
-      <p className="text-sm text-muted-foreground">{t(mode === "pretend" ? "clusterRuns.planPretend" : mode === "auto" ? "clusterRuns.planAuto" : "clusterRuns.planConfirm")}</p>
-      <RunModeFields t={t} mode={mode} value={options} onChange={(v) => onOptions({ ...options, ...v })} />
+      <p className="text-sm text-muted-foreground">{t(mode === "pretend" ? "clusterRuns.planPretend"
+        : mode === "auto" ? (options.staged ? "clusterRuns.planAutoStaged" : "clusterRuns.planAuto")
+          : options.staged ? "clusterRuns.planConfirmStaged" : "clusterRuns.planConfirm")}</p>
+      <RunModeFields t={t} mode={mode} value={options} onChange={(v) => onOptions({ ...options, ...v })} limit={plan?.stage?.limit ?? 0}
+        limitField={plan?.stage && <ClusterStageLimit t={t} clusterId={clusterId} limit={plan.stage} canEdit onSaved={onReload} />} />
       {!plan ? <p className="text-sm text-muted-foreground">{t("common.loading")}</p> : (
         <>
           {plan.inventoryAt && <p className="text-xs text-muted-foreground">{t("clusterRuns.planAsOf", { time: formatDateTime(plan.inventoryAt) })}</p>}

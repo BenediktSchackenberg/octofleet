@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { act, check, cluster, reply, take } from './cluster-run-agent';
+import { act, check, cluster, installed, take, update } from './cluster-run-agent';
 import { answerPrompt, API_URL, login, runAlone } from './helpers';
 
 // not while spec 146 has Settings -> Failover clusters Off (a run is refused then)
@@ -116,14 +116,7 @@ test('cluster run: staged installs first and restarts only with an OK', async ({
     await page.setViewportSize({ width: 1280, height: 1000 });
     await login(page);
     // one update waits for the first node
-    const kb = `KB59${String(Date.now()).slice(-5)}`;
-    const nodeId = (await (await request.get(`${API_URL}/api/v1/nodes/${first}`, { headers })).json()).id as string;
-    expect((await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers, data: { node_id: first, scan: { status: 'succeeded', source: 'wsus' },
-      patches: [{ kb_id: kb, title: `2026-12 Cumulative Update (${kb})`, category: 'security', severity: 'Critical', update_id: crypto.randomUUID() }] } })).ok()).toBeTruthy();
-    const entry = (await (await request.get(`${API_URL}/api/v1/patches/catalog?search=${kb}`, { headers })).json()).items[0];
-    expect((await request.patch(`${API_URL}/api/v1/patches/catalog/${entry.id}/approve`, { headers })).ok()).toBeTruthy();
-    expect((await request.post(`${API_URL}/api/v1/jobs`, { headers, data: { name: 'e2e updates', targetType: 'device', targetId: nodeId,
-      commandType: 'patch_install', commandData: { kb_ids: [kb], timeout: 1800 } } })).ok()).toBeTruthy();
+    await update(request, headers, first);
 
     await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
     await page.getByTestId('cluster-run-confirm').click();
@@ -145,14 +138,13 @@ test('cluster run: staged installs first and restarts only with an OK', async ({
     await expect(page).toHaveURL(new RegExp(`/clusters/${clusterId}/runs/[0-9a-f-]{36}$`));
 
     const waiting = page.getByTestId('cluster-run-waiting');
-    await expect(waiting).toContainText(`Install first (staged) on ${first}`, { timeout: 15_000 });
+    await check(request, first, 'would_do', { ...asks, pendingRollups: [] });
+    await expect(waiting).toContainText('Waiting for you: install on 1 node', { timeout: 15_000 });
     await waiting.getByTestId('cluster-run-confirm-step').click();
-    await reply(request, await take(request, first, 'patch_install'), { installed: [kb], failed: [], outcomes: { [kb]: { outcome: 'installed' } } });
+    await installed(request, await take(request, first, 'patch_install'));
     const pending = { bootedAt: '2026-01-01T00:00:00Z', restartPending: true, pendingRollups: [rollup] };
     await act(request, first, 'done', pending);
-    await expect(waiting).toContainText(`Install first (staged) on ${second}`, { timeout: 15_000 });
-    await waiting.getByTestId('cluster-run-confirm-step').click();
-    await act(request, second, 'done', { bootedAt: '2026-01-01T00:00:00Z', restartPending: false, pendingRollups: [] });
+    await check(request, second, 'would_do', { ...asks, restartPending: false, pendingRollups: [] });
 
     const wait = page.getByTestId('cluster-run-restart-wait');
     await expect(wait).toContainText(`These nodes still need their restart: ${first}.`, { timeout: 15_000 });

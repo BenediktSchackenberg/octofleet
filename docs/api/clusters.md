@@ -83,6 +83,7 @@ Stopping ends the run after the current step. A running step is never cut off.
 | `order` | Per node: `position`, `name`, `nodeId`, `reason`, `owned`, `preferredOf`, `tier`, `touch` (`install`, `restart_only`, `untouched`, `unknown`), `restarts`, `turn` |
 | `turn` | Longest time: `seconds`, `source` (`measured`, `limits`), `measured`, `margin`, `limits`, `text`, `windowLeft`, `fitsNow` |
 | `refusals`, `canStart` | Why the run cannot start |
+| `stage` | Staged run: `limit` (0: all), `cluster`, `global`, `why` (`sql_role`, `sql_update`: always one after another) |
 | `activeRun`, `inventoryAt`, `settings` | Running run, age of the data, time limits (`nodeMinutes`, `maintenanceWaitSeconds`, `healthWaitMinutes`) |
 | `capacity` | Per node: `ok` (`null`: unknown), `value`, `moves` (`vm`, `mb`, `to`) |
 | `localVms` | VMs that are no cluster role: `node`, `vm`, `stopAction`, `stopActionName`, `mb`, `affected`, `note` |
@@ -112,6 +113,7 @@ What they mean and what to do: [Plan a run](../cluster-runs/plan.md).
 | `plan`, `settings`, `guests` | Plan, limits and guest clusters |
 | `progress` | `part` (`install`, `restart`, `turn`), `count`, `done`, `nothing`, `failed` |
 | `nodes` | Per node its `report` with the `steps` (`step`, `action`, `command`, `checks`, `decision`, `reason`, `details`, `untouched`, `ifTouched`) and the `results`. Also its `status`: `code` and, where known, `step`, `phase`, `since`, `endedAt`, `seconds`, `updates`, `build`, `restarted`, `reason` |
+| `stage` | Staged run: `limit`, `why`, `watch` (why no further node starts), `nodes` (`nodeId`, `name`, `position`, `state`, `updates`, `retries`, `since`, `endedAt`, `reason`) |
 | `stopDetail` | Where it stopped, with `manualContinue` and `manualRollback` |
 | `stopRequestedAt`, `stopRequestedBy` | Who stopped it |
 
@@ -152,6 +154,7 @@ The file has host and account names, so the download needs `clusters:run`. Witho
 | GET | `/clusters/{cluster_id}/runs-only` | `inventory:read` | Whether Windows updates are installed only with a cluster run |
 | PUT | `/clusters/{cluster_id}/runs-only` | `clusters:run` | `{"on": false, "reason": "..."}`. `false` needs a reason; `null` is the default, `true`. |
 | PUT | `/clusters/{cluster_id}/auto` | `clusters:run` | Automatic runs: `{"on": true, "staged": false}`, at least one of the two. `staged`: install first, wait for an OK to restart. |
+| PUT | `/clusters/{cluster_id}/stage-limit` | `clusters:run` | Nodes that install at the same time in a staged run: `{"limit": 0}`. 0: all, 1 to 64, `null`: the setting for all clusters |
 | GET, PUT | `/clusters/{cluster_id}/scripts` | `settings:write` | PowerShell before and after each node: `pre`, `post`, at most 20,000 characters each |
 | PUT | `/clusters/{cluster_id}/kill-switch` | `clusters:run` | Kill switch of the cluster: `on`, `reason`. Returns `runsHeld`. |
 | GET | `/settings/cluster-runs/kill-switch` | `inventory:read` | Kill switch of all clusters |
@@ -161,13 +164,14 @@ The file has host and account names, so the download needs `clusters:run`. Witho
 | GET | `/settings/failover-clusters` | `inventory:read` | Whether **Fleet → Clusters** is shown: `mode` (`auto`, `on`, `off`) |
 | PUT | `/settings/failover-clusters` | `settings:write` | Whether **Fleet → Clusters** is shown: `mode` (`auto`, `on`, `off`) |
 
-`run-settings` has `cluster` and `global` (`on`, `reason`, `by`, `at`), `auto` (also `offReason`: why Octofleet turned it off, `paused`: by a kill switch, `staged`, `blocked`: why a due run did not start), `confirmedRuns`, `confirmedRunsRequired` and `scripts` (`length`, `sha256`).
+`run-settings` has `cluster` and `global` (`on`, `reason`, `by`, `at`), `auto` (also `offReason`: why Octofleet turned it off, `paused`: by a kill switch, `staged`, `blocked`: why a due run did not start), `confirmedRuns`, `confirmedRunsRequired`, `stageLimit` (`limit`, `cluster`, `global`) and `scripts` (`length`, `sha256`).
 
 Automatic runs need several successful confirmed runs first, else 409 `auto_needs_confirmed_runs` (`count`, `required`).
 
 | Limit | Values |
 |---|---|
 | `confirmedRunsRequired` | 1 to 50 |
+| `stageLimit` | 0 (all) to 64 |
 | `timeouts` | 1 to 1440 minutes per step: `preview`, `confirm`, `pre_script`, `drain`, `maintenance_on`, `install`, `restart`, `maintenance_off`, `resume`, `wait_healthy`, `failback`, `post_script`, `rebalance` |
 | `healthWait.minWaitSeconds` | 0 to 3600 |
 | `healthWait.healthyReads` | 1 to 20 |
@@ -187,6 +191,7 @@ New limits apply to runs started afterwards. The answer also has `defaults`, `ef
 | Release installations | `cluster_run.clear_hold` |
 | Automatic runs, scripts, limits | `cluster_run.auto`, `cluster_run.scripts`, `cluster_run.settings` |
 | Kill switch | `cluster_run.kill_switch` |
+| Nodes that install at the same time | `cluster_run.stage_limit` |
 | Download logs | `cluster_run.logs_download` |
 | Show clusters | `settings.failover_clusters` |
 

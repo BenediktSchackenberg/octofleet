@@ -81,6 +81,7 @@ Each step has the phases `preview` (check), `confirm` (click) and `execute`. A k
 | `waiting` (`confirm`) | Click for this step and node | `running` (`execute`) |
 | `waiting` (`confirm`) | Click for another step, or a second click | Refused |
 | `waiting` (`confirm`) | Click, but the window has closed | `waiting` (`window`) |
+| `waiting` (`confirm`) | Click more than 30 minutes after the check | Check of the same step, then `running` (`execute`); `waiting` (`confirm`) if the step would do something else |
 | `waiting` (`confirm`) | No click within 240 minutes, or stop | `stopped` |
 | `waiting` (`window`) | A window opens that fits | Check of the step |
 | `waiting` (`window`) | Stop | `stopped` |
@@ -100,6 +101,8 @@ Each step has the phases `preview` (check), `confirm` (click) and `execute`. A k
 | `waiting` (`restart_ok`), staged run | OK to restart | `running` (`restart_check`): every node is read again |
 | `running` (`restart_check`) | A problem | `waiting` (`restart_ok`), with the problem |
 | `running` (`restart_check`) | No problem | Check of the first drain |
+
+A staged run installs with the step `stage_install_all`, checks the health with `stage_health_all` and reads each node with `stage_read`. A staged run that started before this version keeps its order, one node after another.
 
 For the install step:
 
@@ -266,6 +269,7 @@ Windows counts CPU time in ticks of about 15.6 ms, so smaller values appear as *
 | `cluster_run.auto` | On, off, refused, or switched off by Octofleet |
 | `cluster_run.scripts` | Length and SHA-256 before and after |
 | `cluster_run.settings` | Number of confirmed runs and time limits before and after |
+| `cluster_run.stage_limit` | Nodes that install at the same time, before and after |
 | `cluster_run.runs_only` | Setting before and after |
 | `cluster_run.clear_hold` | Reason |
 | `cluster_run.logs_download` | User, file, size and SHA-256 |

@@ -6,39 +6,59 @@ export type Job = { commandType: string; instanceId: string; jobId: string; comm
 
 /** A 2-node file server cluster (no S2D) whose role prefers node 1, agents with run protocol 2, a maintenance window
  *  open now for both nodes (invented names). Returns its id, the node the run takes first, and the windows to delete. */
-export async function cluster(request: APIRequestContext, tag: string, options: { window?: 'open' | 'closed'; local?: object } = {}) {
+export async function cluster(request: APIRequestContext, tag: string, options: { window?: 'open' | 'closed'; local?: object; nodes?: number } = {}) {
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   const name = `E2E-CONF-${tag}`;
   const clusterId = crypto.randomUUID();
-  const [n1, n2] = ['a', 'b'].map((x) => `e2e-cf${x}-${tag}`);
+  const names = 'abcdefghijklmnop'.slice(0, options.nodes ?? 2).split('').map((x) => `e2e-cf${x}-${tag}`);
+  const [n1, n2] = names;
   const parts = {
-    nodes: { ok: true, ms: 8, items: [{ name: n1, state: 0, stateName: 'Up' }, { name: n2, state: 0, stateName: 'Up' }] },
+    nodes: { ok: true, ms: 8, items: names.map((n) => ({ name: n, state: 0, stateName: 'Up' })) },
     roles: { ok: true, ms: 12, items: [
       { name: 'FS-DATA', type: 100, typeName: 'File server', isCore: false, state: 0, stateName: 'Online', ownerNode: n1,
         preferredOwners: [n1, n2], resources: [] }] },
   };
   const windows: string[] = [];
-  for (const hostname of [n1, n2]) {
+  for (const hostname of names) {
     // run protocol 6; the node's own values (read now, memory free, no VM: the capacity check passes; no Exchange, a
     // normal access point; a restart pending: the node has something to do)
     const local = { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
                     policy: { locked: false, reason: 'full language mode' }, hyperV: false, exchange: false, accessPoint: 1,
                     restartPending: true, restartReasons: ['Windows Update: RebootRequired'], build: '20348.2849',
                     ...options.local };
-    const c = { member: true, state: 'member', name, nodes: [n1, n2], s2d: false, error: null, runVersion: 9, local,
+    const c = { member: true, state: 'member', name, nodes: names, s2d: false, error: null, runVersion: 9, local,
                 inventory: { id: clusterId, idSource: 'wmi', name, s2d: false, readAt: new Date().toISOString(), parts } };
     expect((await request.post(`${API_URL}/api/v1/inventory/full`, { headers, data: {
       hostname, nodeId: hostname, system: { os: { name: 'Microsoft Windows Server 2025 Datacenter' }, cluster: c } } })).ok()).toBeTruthy();
     const id = (await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json()).id as string;
     const w = await request.post(`${API_URL}/api/v1/maintenance-windows`, { headers, data: {
-      name: `e2e-crun-${tag}-${hostname.slice(-1)}`, startTime: '00:00', endTime: '23:59:59',
+      name: `e2e-crun-${tag}-${hostname.split('-')[1]}`, startTime: '00:00', endTime: '23:59:59',
       // closed: open on another day of the week only
       daysOfWeek: options.window === 'closed' ? [((new Date().getUTCDay() + 3) % 7) + 1] : [1, 2, 3, 4, 5, 6, 7],
       timezone: 'UTC', targetType: 'node', targetId: id } });
     expect(w.ok()).toBeTruthy();
     windows.push((await w.json()).id);
   }
-  return { headers, clusterId, name, first: n2, windows };
+  return { headers, clusterId, name, first: n2, windows, order: [...names.slice(1), n1] };
+}
+
+/** An approved cumulative update that waits for the node */
+export async function update(request: APIRequestContext, headers: Record<string, string>, hostname: string): Promise<string> {
+  const kb = `KB59${Math.floor(10000 + Math.random() * 89999)}`;
+  expect((await request.post(`${API_URL}/api/v1/patches/scan-results`, { headers, data: { node_id: hostname, scan: { status: 'succeeded', source: 'wsus' },
+    patches: [{ kb_id: kb, title: `2026-12 Cumulative Update (${kb})`, category: 'security', severity: 'Critical', update_id: crypto.randomUUID() }] } })).ok()).toBeTruthy();
+  const found = (await (await request.get(`${API_URL}/api/v1/patches/catalog?search=${kb}`, { headers })).json()).items as { id: string; kb_id: string }[];
+  expect((await request.patch(`${API_URL}/api/v1/patches/catalog/${found.find((p) => p.kb_id === kb)!.id}/approve`, { headers })).ok()).toBeTruthy();
+  const id = (await (await request.get(`${API_URL}/api/v1/nodes/${hostname}`, { headers })).json()).id;
+  expect((await request.post(`${API_URL}/api/v1/jobs`, { headers, data: { name: 'e2e updates', targetType: 'device', targetId: id,
+    commandType: 'patch_install', commandData: { kb_ids: [kb], timeout: 1800 } } })).ok()).toBeTruthy();
+  return kb;
+}
+
+/** Windows Update's answer: the update went in */
+export async function installed(request: APIRequestContext, job: Job): Promise<void> {
+  const kbs = JSON.parse(job.commandPayload).kb_ids as string[];
+  await reply(request, job, { installed: kbs, failed: [], outcomes: Object.fromEntries(kbs.map((kb) => [kb, { outcome: 'installed' }])) });
 }
 
 /** The node's agent: takes its next job of this kind */

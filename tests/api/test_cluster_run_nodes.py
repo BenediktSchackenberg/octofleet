@@ -4,8 +4,8 @@ import uuid
 
 import requests
 
-from test_cluster_run_confirm import (AU7, API_URL, HEADERS, answer, approved_kb, cluster, confirm, one, preview, ready, restart_ok,  # noqa: F401
-                                      run, stage, start, step_result, update_job, windows)
+from test_cluster_run_confirm import (AU7, API_URL, HEADERS, answer, approved_kb, checked, cluster, confirm, installs, one, preview, ready, restart_ok,  # noqa: F401
+                                      run, wu_result, released, start, step_result, update_job, windows)
 
 
 def stop(run_id):
@@ -38,14 +38,16 @@ def test_a_staged_run_says_installed_first_and_done_only_after_the_restart(clust
     run_id = start(cid, staged=True).json()["id"]
     try:
         found, progress = look(cid, run_id)
-        assert [(s["code"], s.get("step")) for s in found] == [("waiting_for_you", "stage_install"), ("waiting", None)] and found[0]["since"]
-        stage(run_id, first, 1, updates)
+        assert [(s["code"], s.get("phase")) for s in found] == [("working", "preview"), ("waiting", None)]
+        (job,) = released(run_id, installs(first, updates), installs(second))
         found, progress = look(cid, run_id)
-        assert (found[0]["code"], found[0]["updates"], found[1]["code"]) == ("staged", [kb], "waiting_for_you"), found
+        assert [(s["code"], s.get("step")) for s in found] == [("working", "install"), ("waiting", None)] and found[0]["since"]
+        wu_result(job)
+        found, progress = look(cid, run_id)
+        assert (found[0]["code"], found[0]["updates"], found[1]["code"], found[1]["nothingInstalled"]) == ("staged", [kb], "waiting", True), found
         assert found[0]["endedAt"] and found[0]["seconds"] is not None
-        assert progress == {"part": "install", "count": 2, "done": 1, "nothing": 0, "failed": 0}
         assert f"  1. {first}: Updates installed, restart pending (1 update, ended " in get(f"cluster-runs/{run_id}/text").text
-        stage(run_id, second, 2, None, pending=False)
+        checked(installs(first), installs(second, pending=False))
         found, progress = look(cid, run_id)
         assert [s["code"] for s in found] == ["staged", "waiting"] and found[1]["nothingInstalled"] is True
         assert progress == {"part": "install", "count": 2, "done": 1, "nothing": 1, "failed": 0}

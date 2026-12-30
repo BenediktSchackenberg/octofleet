@@ -4,7 +4,7 @@ import uuid
 
 import requests
 
-from test_cluster_run_confirm import (AU7, API_URL, HEADERS, answer, approved_kb, cluster, confirm, one, preview, run, stage, start,  # noqa: F401
+from test_cluster_run_confirm import (AU7, API_URL, HEADERS, answer, approved_kb, cluster, confirm, installs, one, preview, run, stage, start,  # noqa: F401
                                       step_result, update_job, windows)
 from test_cluster_runs import report
 
@@ -57,8 +57,7 @@ def test_a_staged_run_that_waits_for_the_ok_says_since_when(cluster):  # noqa: F
     assert started.status_code == 200, started.text
     run_id = started.json()["id"]
     try:
-        stage(run_id, first, 1, updates)
-        stage(run_id, second, 2, None, pending=False)
+        stage(run_id, installs(first, updates), installs(second, pending=False))
         seen = listed(cid)["run"]
         assert (seen["status"], seen["phase"], seen["settings"]) == ("waiting_for_you", "restart_ok", {"when": "window", "staged": True}), seen
         assert seen["since"] == run(run_id)["restartWait"]["since"]

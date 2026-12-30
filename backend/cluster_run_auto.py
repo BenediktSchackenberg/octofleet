@@ -105,6 +105,7 @@ def validate_settings(data: dict) -> dict:
     the time limit of wait_healthy."""
     if not isinstance(data, dict):
         raise ValueError("a JSON object is needed")
+    import cluster_run_stage
     import cluster_run_steps as steps
     required = data.get("confirmedRunsRequired", DEFAULT_REQUIRED)
     if isinstance(required, bool) or not isinstance(required, int) or not 1 <= required <= MAX_REQUIRED:
@@ -134,7 +135,10 @@ def validate_settings(data: dict) -> dict:
     if needs >= limit:
         raise ValueError(f"healthWait: the minimum wait and the healthy reads take {needs} s - they must fit in the time limit "
                          f"of wait_healthy ({limit // 60} min)")
-    return {"confirmedRunsRequired": required, "timeouts": {k: timeouts[k] for k in steps.DEFAULT_TIMEOUTS if k in timeouts},
+    limit = data.get("stageLimit", 0)
+    if not cluster_run_stage.valid_limit(limit):
+        raise ValueError(f"stageLimit: 0 (all nodes) or a whole number up to {cluster_run_stage.MAX_LIMIT}")
+    return {"confirmedRunsRequired": required, "stageLimit": limit, "timeouts": {k: timeouts[k] for k in steps.DEFAULT_TIMEOUTS if k in timeouts},
             "healthWait": {k: wait[k] for k in steps.HEALTH_WAIT_LIMITS if k in wait}}
 
 
@@ -146,7 +150,7 @@ async def load_settings(conn) -> dict:
     except ValueError:
         log.warning("Stored cluster run settings are invalid; using the defaults")
         saved = validate_settings({})
-    return {**saved, "defaults": {"confirmedRunsRequired": DEFAULT_REQUIRED, "timeouts": dict(steps.DEFAULT_TIMEOUTS),
+    return {**saved, "defaults": {"confirmedRunsRequired": DEFAULT_REQUIRED, "stageLimit": 0, "timeouts": dict(steps.DEFAULT_TIMEOUTS),
                                   "healthWait": dict(steps.DEFAULT_HEALTH_WAIT)},
             "effectiveTimeouts": {**steps.DEFAULT_TIMEOUTS, **saved["timeouts"]},
             "effectiveHealthWait": {**steps.DEFAULT_HEALTH_WAIT, **saved["healthWait"]}}
@@ -160,7 +164,7 @@ async def save_settings(conn, data: dict, username: str, user_id, ip: Optional[s
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
     """, SETTINGS_KEY, json.dumps(value), username)
     await _audit(conn, user_id, "cluster_run.settings", "global",
-                 {"by": username, "before": {k: before[k] for k in ("confirmedRunsRequired", "timeouts", "healthWait")}, "after": value}, ip)
+                 {"by": username, "before": {k: before[k] for k in ("confirmedRunsRequired", "stageLimit", "timeouts", "healthWait")}, "after": value}, ip)
     log.info("Cluster run settings changed by %s: %s", username, value)
     return await load_settings(conn)
 
@@ -189,6 +193,7 @@ def _digest(script: Optional[str]) -> Optional[dict]:
 
 async def cluster_state(conn, cluster_id) -> dict:
     """The cluster's automatic runs and scripts (their length and hash - the text only through GET .../scripts)"""
+    import cluster_run_stage
     row = await conn.fetchrow(STATE_SQL, cluster_id, BLOCKED_SHOWN_MINUTES)
     required = (await load_settings(conn))["confirmedRunsRequired"]
     has = row is not None and row["cluster_id"] is not None
@@ -201,6 +206,7 @@ async def cluster_state(conn, cluster_id) -> dict:
                      "blocked": {"at": cr._when(row["auto_blocked_at"]), "refusals": cr._json(row["auto_blocked"]) or []}
                      if has and row["auto_enabled"] and row["blocked_now"] else None,
                      **({"t": {"offReason": off_t}} if off_t is not None else {})},
+            "stageLimit": await cluster_run_stage.limit_of(conn, cluster_id),
             "confirmedRuns": row["confirmed"] if row else 0, "confirmedRunsRequired": required,
             "scripts": {"pre": _digest(row["pre_script"]) if has else None, "post": _digest(row["post_script"]) if has else None,
                         "by": row["scripts_by"] if has else None, "at": cr._when(row["scripts_at"]) if has else None}}
@@ -249,6 +255,19 @@ async def set_staged(conn, cluster_id, staged: bool, username: str, user_id, ip:
     await _audit(conn, user_id, "cluster_run.auto", str(cluster_id),
                  {"by": username, "outcome": "staged" if staged else "not staged", "staged": {"before": before, "after": staged}}, ip)
     log.warning("Cluster %s: automatic runs staged %s by %s", cluster_id, "on" if staged else "off", username)
+    return await cluster_state(conn, cluster_id)
+
+
+async def set_stage_limit(conn, cluster_id, limit: Optional[int], username: str, user_id, ip: Optional[str]) -> dict:
+    """How many nodes of the cluster install at the same time in a staged run (0: all, None: the global setting). For the next
+    run: a run keeps what it started with. Audited."""
+    before = (await cluster_state(conn, cluster_id))["stageLimit"]
+    await conn.execute("""
+        INSERT INTO cluster_run_settings (cluster_id, stage_limit, updated_at) VALUES ($1, $2, NOW())
+        ON CONFLICT (cluster_id) DO UPDATE SET stage_limit = EXCLUDED.stage_limit, updated_at = NOW()
+    """, cluster_id, limit)
+    await _audit(conn, user_id, "cluster_run.stage_limit", str(cluster_id), {"by": username, "before": before["cluster"], "after": limit}, ip)
+    log.info("Cluster %s: nodes that install at the same time in a staged run set to %s by %s", cluster_id, limit, username)
     return await cluster_state(conn, cluster_id)
 
 

@@ -17,12 +17,13 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { GuestClusterNodes, RelatedClusters, refusalText, runPlaceText, runStateText } from "@/components/cluster-runs";
 import { RunOutline } from "@/components/cluster-run-mode";
+import { StageLimitWhy, StageNodes, StageWatch } from "@/components/cluster-run-stage";
 import { RestartWaitPanel } from "@/components/cluster-run-restart-wait";
 import { HeldPanel } from "@/components/cluster-run-held";
 import { NodeRunStatus } from "@/components/cluster-run-node-status";
-import { runProgressText } from "@/lib/run-node-status";
+import { stageCounts, runProgressText } from "@/lib/run-node-status";
 import { ClusterRunLogsSection } from "@/components/cluster-run-logs";
-import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
+import { CLUSTER_STEPS, isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
   type StopDetail, type TimelineEvent } from "@/lib/cluster-runs";
 import { fieldText, listText, runText, type RunTextLocale, type RunTextNode } from "@/lib/run-text";
 import { resultText, runAsText, stateText } from "@/lib/run-copy-text";
@@ -96,7 +97,7 @@ export default function ClusterRunPage() {
       method: "POST", body: JSON.stringify({ step: w.step, position: w.position }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
     setConfirming(false);
-    if (res.ok) toast.success(t("clusterRuns.confirmedToast", { step: t(`clusterRuns.step.${w.step}`), node: w.node }));
+    if (res.ok) toast.success(w.step === "stage_install_all" ? t("clusterRuns.stageConfirm.toast") : t("clusterRuns.confirmedToast", { step: t(`clusterRuns.step.${w.step}`), node: w.node }));
     else toast.error(t("clusterRuns.confirmFailed"), { description: res.error ?? undefined });
     setTick((n) => n + 1);
   };
@@ -133,7 +134,8 @@ export default function ClusterRunPage() {
   if (error) return <div className="p-6"><p role="alert" className="text-sm text-red-500">{t(error === "missing" ? "clusterRuns.notFound" : "clusterRuns.loadError")}</p></div>;
   if (!run) return <div className="p-6"><p className="text-sm text-muted-foreground">{t("common.loading")}</p></div>;
 
-  const current = active && run.position ? run.plan[run.position - 1]?.name : null;
+  const together = !!run.currentStep && CLUSTER_STEPS.includes(run.currentStep);
+  const current = !active || !run.position ? null : together ? t("clusterRuns.allNodes", { count: run.plan.length }) : run.plan[run.position - 1]?.name;
   return (
     <div className="space-y-6 p-6" data-testid="cluster-run-page">
       {dialog}
@@ -194,9 +196,10 @@ export default function ClusterRunPage() {
         <Section title={t("clusterRuns.resultTitle")} icon={History} testId="cluster-run-result">
           <p className="text-sm" data-testid="cluster-run-reason">
             {active
-              ? runPlaceText(t, { ...run, node: current ?? null, count: run.plan.length })
+              ? runPlaceText(t, { ...run, node: current ?? null, count: run.plan.length, stage: stageCounts(run.stage) })
               : run.wouldStop.length > 0 ? null : <StateText tone={outcomeTone(run.outcome)}>{run.reason ? fieldText(locale, run, "reason") : "-"}</StateText>}
           </p>
+          {active && <StageWatch t={t} stage={run.stage} />}
           {run.windowWait?.message && (
             // R3-4: paused until a maintenance window where the step (a node's whole turn) fits
             <p className="mt-1 text-sm text-amber-700 dark:text-amber-400" data-testid="cluster-run-window-wait">{fieldText(locale, run.windowWait, "message")}</p>
@@ -214,7 +217,8 @@ export default function ClusterRunPage() {
               ))}
             </ul>
           )}
-          {run.mode === "pretend" && <div className="mt-4 text-sm"><RunOutline t={t} mode="pretend" choice={{ when: run.settings.when ?? "window", staged: !!run.settings.staged }} /></div>}
+          {run.mode === "pretend" && <div className="mt-4 text-sm"><RunOutline t={t} mode="pretend" choice={{ when: run.settings.when ?? "window", staged: !!run.settings.staged, limit: run.settings.stage?.limit ?? 1 }} />
+            {run.stage?.why && <StageLimitWhy t={t} why={run.stage.why} />}</div>}
         </Section>
 
         <Section title={t("clusterRuns.orderTitle")} icon={ListOrdered} testId="cluster-run-plan-order">
@@ -259,17 +263,21 @@ function WaitingPanel({ t, lang, waiting, canConfirm, busy, onConfirm }: {
   t: T; lang: L; waiting: RunWaiting; canConfirm: boolean; busy: boolean; onConfirm: (w: RunWaiting) => void;
 }) {
   const p = waiting.preview;
+  // one click for every node: named with its updates
+  const all = waiting.step === "stage_install_all" ? { count: (p?.nodes ?? []).filter((n) => n.state === "waiting" && n.updates.length > 0).length } : null;
   return (
-    <Section title={t("clusterRuns.waitingTitle", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })} icon={Hand} testId="cluster-run-waiting">
+    <Section title={all ? t("clusterRuns.stageConfirm.title", all) : t("clusterRuns.waitingTitle", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })} icon={Hand} testId="cluster-run-waiting">
       <div className="space-y-3 text-sm">
         <p className="text-amber-700 dark:text-amber-400" role="status">{t(waiting.step === "stage_install" ? "clusterRuns.waitingTextStaged" : "clusterRuns.waitingText", { time: formatDateTime(waiting.at) })}</p>
         {p?.action && <p className="font-medium">{fieldText(lang, p, "action")}</p>}
         {p?.reason && <p className="text-muted-foreground">{fieldText(lang, p, "reason")}</p>}
+        {all && p?.nodes && <StageNodes t={t} nodes={p.nodes} />}
+        {all && p?.limitWhy && <StageLimitWhy t={t} why={p.limitWhy} />}
         {p?.command && <CommandBlock t={t} lines={p.command.split("\n")} testId="cluster-run-waiting-command" />}
         {(p?.checks ?? []).length > 0 && <ChecksTable t={t} lang={lang} checks={p?.checks ?? []} />}
         {canConfirm
           ? <Button size="sm" onClick={() => onConfirm(waiting)} disabled={busy} data-testid="cluster-run-confirm-step">
-              <CheckCircle2 aria-hidden="true" />{t("clusterRuns.confirmStep", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })}
+              <CheckCircle2 aria-hidden="true" />{all ? t("clusterRuns.stageConfirm.button", all) : t("clusterRuns.confirmStep", { step: t(`clusterRuns.step.${waiting.step}`), node: waiting.node })}
             </Button>
           : <p className="text-xs text-muted-foreground">{t("clusterRuns.confirmNeedsPermission")}</p>}
       </div>
@@ -299,7 +307,8 @@ function StoppedPanel({ t, reason, detail }: { t: T; reason: string | null; deta
       id="stopped" icon={OctagonAlert} testId="cluster-run-stopped">
       <div className="space-y-3 text-sm">
         <p className="text-red-700 dark:text-red-400" role="alert">{reason ?? "-"}</p>
-        <p className="text-muted-foreground">{t("clusterRuns.stoppedText")}</p>
+        <p className="text-muted-foreground">{t((detail.manualContinue ?? []).length + (detail.manualRollback ?? []).length > 0
+          ? "clusterRuns.stoppedText" : "clusterRuns.stoppedTextNoCommands")}</p>
         {(detail.manualContinue ?? []).length > 0 && (
           <div className="space-y-1"><h3 className="font-medium">{t("clusterRuns.manualContinue")}</h3>
             <CommandBlock t={t} lines={detail.manualContinue ?? []} testId="cluster-run-manual-continue" /></div>

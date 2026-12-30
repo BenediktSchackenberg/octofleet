@@ -17,6 +17,8 @@ A confirmed run updates the cluster for real. Before every step that changes som
 
 If you do not confirm within 240 minutes, the run stops. Every click is stored in the audit log.
 
+If you confirm more than 30 minutes after the check, the node is checked again first. Your click still counts, unless the step would now do something else.
+
 ## What happens on each node
 
 | Step | What the run does |
@@ -153,10 +155,40 @@ Tick **Install first, restart later (staged)** in the start dialog. The run then
 
 | Part | What happens | When |
 |---|---|---|
-| Install | One node after another installs its updates. No node is drained or restarted. A health check follows each one. | At once, without a maintenance window |
+| Install | The cluster is checked once. Then all nodes install at the same time. No node is drained or restarted. A health check follows the last one. | At once, without a maintenance window |
 | Wait | The run shows *installed, waiting for the OK to restart*. This may take days. | Until you select **OK, restart the nodes** |
 | Check | Every node is read again. Nothing changes. | Right after the OK |
 | Restart | One node after another is drained and restarted, and gets its roles back. | In the maintenance window, or at once with [*Now*](#start-now-outside-the-window) |
+
+In a confirmed run, one click starts all installations. The page lists the updates of each node first, and exactly these are installed.
+
+### How many nodes install at the same time
+
+The default is all nodes. An installation costs CPU and disk on nodes that also carry VMs and storage. Choose a number if the cluster is busy:
+
+| For | Where |
+|---|---|
+| Every cluster | **Settings → Failover clusters**, *Nodes that install at the same time* |
+| One cluster | The start dialog of a staged run, or the block *Automatic runs* |
+
+With a number, the next node starts when one has finished and the cluster was checked again. A change applies to the next run. Restarts always go one node after another.
+
+Clusters with SQL Server, or with a waiting SQL Server update, always install on one node after another. Such an update can restart SQL Server. Microsoft updates these nodes in order: [failover cluster instance](https://learn.microsoft.com/en-us/sql/sql-server/failover-clusters/windows/upgrade-a-sql-server-failover-cluster-instance), [availability group](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/upgrading-always-on-availability-group-replica-instances).
+
+> [!WARNING]
+> [Cluster-Aware Updating](https://learn.microsoft.com/en-us/windows-server/failover-clustering/cluster-aware-updating) drains a node before it installs. A staged run installs on nodes that still carry their roles, and an installer can stop a service on several nodes at once. If that is not acceptable, do not use *Staged*, or set the number to 1.
+
+### While the nodes install
+
+No further node starts when:
+
+- a node is down, draining, or has not reported for 5 minutes
+- a virtual disk or the storage pool is not healthy
+- a kill switch is on, or someone stopped the run
+
+A running installation is never cut off. The run waits for its end, then it stops or waits, and the page says why.
+
+A node cannot read the cluster while it installs. If all nodes install at once, a storage problem shows only with the regular inventory or in the health check at the end.
 
 ### What is checked after the OK
 
@@ -187,9 +219,14 @@ An [alert](automatic-runs.md#alerts) is sent when the wait starts, after each ch
 | The agent does not report which cumulative updates wait for a restart | Update the agent, or wait for its next inventory. |
 | A driver, firmware, a standalone servicing stack update or an update of an unknown kind waits | Start without *Staged*. Cumulative updates that [include a servicing stack update](https://learn.microsoft.com/en-us/windows/deployment/update/servicing-stack-updates) are allowed. |
 
-These conditions are checked again before each installation. A pretend run can be staged too and says where the run would stop.
+These conditions are checked again before any node installs. A pretend run can be staged too and says where the run would stop.
 
-If an installation fails, the run stops. With *do not restart that node*, the node counts as failed and the other nodes go on.
+If an installation fails, it is tried again as often as *Retries per node* allows. After that the node counts as failed:
+
+| Choice | What happens |
+|---|---|
+| *stop the run* (default) | The other installations finish. Then the run stops, and no node restarts. |
+| *do not restart that node* | The run goes on with the other nodes. With more failed nodes than allowed, it stops before the first restart. |
 
 ## What else waits during a run
 

@@ -665,7 +665,7 @@ class RefreshTests(unittest.TestCase):
 
     def test_every_changing_step_counts_as_a_change(self):
         import cluster_run_steps as steps
-        self.assertEqual(cw.changing_steps(), [*steps.CHANGING, "stage_install"])
+        self.assertEqual(cw.changing_steps(), [*steps.CHANGING, "stage_install", "stage_install_all"])
         self.assertIn("e.kind = 'install' AND e.result = 'released'", cw.CHANGED_SINCE_SQL)
         self.assertIn("r.mode <> 'pretend'", cw.CHANGED_SINCE_SQL)
 

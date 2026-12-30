@@ -9373,7 +9373,9 @@
       "stage_install": "Instalar primero (escalonado)",
       "stage_health": "Comprobación de estado tras la instalación (escalonado)",
       "pre_script": "Script previo",
-      "post_script": "Script posterior"
+      "post_script": "Script posterior",
+      "stage_install_all": "Instalar en todos los nodos (escalonado)",
+      "stage_health_all": "Comprobación de estado tras las instalaciones (escalonado)"
     },
     "decisionName": {
       "would_do": "lo haría",
@@ -9400,7 +9402,10 @@
       "kill_switch": "Parada de emergencia",
       "continue": "Sigue",
       "restart_ok": "Visto bueno para reiniciar",
-      "restart_check": "Comprobación antes de los reinicios"
+      "restart_check": "Comprobación antes de los reinicios",
+      "stage_done": "Instalaciones terminadas",
+      "stage_read": "Nodos leídos",
+      "stage_watch": "Clúster durante las instalaciones"
     },
     "allRuns": {
       "one": "La {count} ejecución",
@@ -9414,6 +9419,7 @@
       "auto": "Plan de la ejecución automática"
     },
     "planConfirm": "Un nodo cada vez, un paso cada vez. Antes de cada paso que cambia algo, el agente del nodo comprueba de nuevo y la ejecución espera su clic. Una comprobación o un paso fallidos detienen la ejecución y dejan el nodo como está, con los comandos para seguir a mano.",
+    "planConfirmStaged": "Primero instalan todos los nodos, sin reiniciar. Después los nodos se reinician uno tras otro. Antes de cada paso que cambia algo, el agente comprueba y la ejecución espera su clic. Una comprobación o un paso fallidos detienen la ejecución, con los comandos para seguir a mano.",
     "startConfirm": "Iniciar ejecución confirmada",
     "option": {
       "maxRetriesPerNode": "Reintentos por nodo (instalaciones)",
@@ -9481,6 +9487,7 @@
     "copyCommands": "Copiar los comandos",
     "stoppedTitle": "Detenida en {node}, paso {step}",
     "stoppedText": "El nodo se dejó como está - no se deshizo nada. Revise el clúster y luego continúe a mano o revierta con estos comandos (PowerShell en un nodo del clúster, como administrador):",
+    "stoppedTextNoCommands": "No se deshizo nada. Revise el clúster antes de iniciar una nueva ejecución.",
     "manualContinue": "Para continuar a mano",
     "manualRollback": "Para revertir a mano",
     "rolesOnNode": "roles en el nodo: {count}",
@@ -9629,7 +9636,7 @@
         "other": "nada se mueve: el nodo no se toca ({count} líneas de lo que haría si se tocara: contraídas en la página de la ejecución)"
       },
       "now": "Cuándo: ahora, fuera de la ventana de mantenimiento - {reason}",
-      "staged": "Escalonada: instalar primero en todos los nodos, reiniciar después con un visto bueno"
+      "staged": "Escalonada: instalar primero en todos los nodos ({how}), reiniciar después con un visto bueno, un nodo tras otro"
     },
     "installs": {
       "deployment": "Implementación {name}: {updates}",
@@ -9673,6 +9680,7 @@
     "autoRun": "Ejecución automática",
     "startedAutoToast": "Ejecución automática iniciada",
     "planAuto": "Una ejecución confirmada sin clics: un nodo cada vez, cada comprobación antes de cada paso. Una comprobación fallida detiene la ejecución, deja el nodo como está y desactiva las ejecuciones automáticas. Solo se tocan los nodos con algo que instalar.",
+    "planAutoStaged": "Una ejecución confirmada sin clics, salvo el OK para reiniciar. Primero instalan todos los nodos, sin reiniciar. Después los nodos se reinician uno tras otro. Una comprobación fallida detiene la ejecución y desactiva las ejecuciones automáticas. Solo se tocan los nodos con algo que instalar.",
     "startAuto": "Iniciar ejecución automática",
     "autoLine": "Ejecución automática: sin clics - cada paso se comprobó justo antes de ejecutarse; el registro de abajo dice qué encontró cada paso antes y después.",
     "autoTitle": "Ejecuciones automáticas",
@@ -9752,12 +9760,15 @@
       "rolesBack": "Tras el último nodo, los roles se reparten de nuevo entre los nodos.",
       "clicks": "Antes de cada paso que cambia algo, la ejecución espera su clic.",
       "noClicks": "No hay clics. Una comprobación fallida detiene la ejecución y deja el nodo como está.",
-      "stagedInstall": "Las actualizaciones se instalan en un nodo tras otro, desde ahora. No se vacía ningún nodo. No se reinicia ningún nodo.",
+      "stagedInstall": "Las actualizaciones se instalan en todos los nodos a la vez, desde ahora. No se vacía ningún nodo. No se reinicia ningún nodo.",
       "stagedWait": "La ejecución espera su visto bueno para reiniciar. Puede tardar días.",
       "stagedCheck": "Tras su visto bueno, se comprueba de nuevo cada nodo.",
       "stagedStartsNow": "Después, el turno del primer nodo empieza enseguida.",
       "stagedTurn": "Los roles del nodo pasan a los otros nodos. Se reinicia. Sus roles vuelven.",
-      "noClicksStaged": "No hay clics, solo su visto bueno para reiniciar. Una comprobación fallida detiene la ejecución y deja el nodo como está."
+      "noClicksStaged": "No hay clics, solo su visto bueno para reiniciar. Una comprobación fallida detiene la ejecución y deja el nodo como está.",
+      "stagedInstallOne": "Las actualizaciones se instalan en un nodo tras otro, desde ahora. No se vacía ningún nodo. No se reinicia ningún nodo.",
+      "stagedInstallSome": "Las actualizaciones se instalan en {limit} nodos a la vez como máximo, desde ahora. Cuando termina uno, empieza el siguiente. No se vacía ningún nodo. No se reinicia ningún nodo.",
+      "stagedHealth": "Tras la última instalación se comprueba el estado del clúster."
     },
     "held": {
       "state": "retenida por la parada de emergencia",
@@ -9889,7 +9900,59 @@
       "active": "Ejecución de clúster: {progress}",
       "last": "Última ejecución de clúster ({time}): {progress}",
       "copy": "Estado de los nodos: {progress}"
-    }
+    },
+    "allNodes": {
+      "one": "el nodo",
+      "other": "los {count} nodos"
+    },
+    "atStage": {
+      "preview": "Los {count} nodos: comprobando el clúster antes de {step}.",
+      "confirm": "Los {count} nodos: esperando la confirmación de {step}.",
+      "execute": "Los {count} nodos: {step} en curso.",
+      "installing": "Se instalan actualizaciones en {installing} nodos a la vez; {ended} de {count} nodos han terminado.",
+      "storage_wait": "Los {count} nodos: Windows sigue trabajando en el almacenamiento; {step} espera y vuelve a comprobar.",
+      "held": "Los {count} nodos: retenida antes de {step}.",
+      "stage_read": "Los {count} nodos: cada uno lee si su reinicio está pendiente."
+    },
+    "stageLimit": {
+      "label": "Nodos que instalan a la vez",
+      "all": "todos los nodos a la vez",
+      "number": "como máximo un número de nodos",
+      "count": "Número de nodos",
+      "some": {
+        "one": "como máximo {count} nodo a la vez",
+        "other": "como máximo {count} nodos a la vez"
+      },
+      "one": "un nodo tras otro",
+      "inherit": "como en los ajustes ({value})",
+      "hint": "Una instalación consume CPU y disco en un nodo que también lleva máquinas virtuales y almacenamiento: elija un número si el clúster tiene mucha carga. Los reinicios van siempre un nodo tras otro.",
+      "perCluster": "Un clúster puede tener su propio número.",
+      "saved": "Guardado para la próxima ejecución escalonada",
+      "failed": "No se guardó el ajuste",
+      "why": {
+        "sql_role": "En este clúster se ejecuta SQL Server: sus nodos instalan uno tras otro, diga lo que diga este ajuste.",
+        "sql_update": "Espera una actualización de SQL Server. Reinicia SQL Server al instalarse, así que los nodos instalan uno tras otro, diga lo que diga este ajuste."
+      }
+    },
+    "stageNodes": {
+      "updates": "Actualizaciones que se instalarán",
+      "installing": "instalando ahora",
+      "installed": "instalado",
+      "failed": "con error",
+      "nothing": "nada que instalar"
+    },
+    "stageConfirm": {
+      "title": {
+        "one": "Esperándole: instalar en {count} nodo",
+        "other": "Esperándole: instalar en {count} nodos"
+      },
+      "button": {
+        "one": "Instalar en {count} nodo",
+        "other": "Instalar en los {count} nodos"
+      },
+      "toast": "Los nodos instalan sus actualizaciones. Ninguno se reinicia."
+    },
+    "stageWatch": "Ningún otro nodo empieza a instalar. Las instalaciones en curso siguen hasta el final."
   },
   "runText": {
     "cap.and_more": " y {count} más",
@@ -10527,6 +10590,7 @@
     "steps.no_result": "el agente no envió ningún resultado de paso legible",
     "steps.not_confirmed": "{step} de {node} no se confirmó en {minutes} min; el nodo se deja como está",
     "steps.not_covered": "las comprobaciones antes de {step} de {node} no cubrieron el paso",
+    "steps.checks_again": "las comprobaciones tienen más de {minutes} min: {node} se comprueba de nuevo y después se ejecuta el paso",
     "steps.not_restarted": "{node} no se reinició (arrancó a las {booted}, el reinicio se inició a las {at}); el nodo se deja como está",
     "steps.nothing_done": "ningún nodo tenía nada que instalar ni un reinicio pendiente: no se hizo nada",
     "steps.nothing_to_do": "nada que hacer",
@@ -10719,7 +10783,57 @@
     "staged.event.checked": "todos los nodos están listos: los reinicios pueden empezar",
     "staged.next_run": "escalonada: las actualizaciones de este nodo ya se instalaron; las nuevas instalaciones van con la próxima ejecución",
     "staged.stop_node": "{node} no se reinicia: {problems}; el nodo queda como está",
-    "auto.started_staged": "iniciada automáticamente, escalonada: las instalaciones empiezan ahora, los reinicios esperan un visto bueno"
+    "auto.started_staged": "iniciada automáticamente, escalonada: las instalaciones empiezan ahora, los reinicios esperan un visto bueno",
+    "stage.check_out": "comprobaciones nuevas del clúster por {node} antes de las instalaciones entregadas; respuesta esperada en {minutes} min",
+    "stage.check_failed": "las comprobaciones antes de las instalaciones no se pudieron ejecutar en {node}: {why}; no se instala nada más, no se reinicia ningún nodo",
+    "stage.check_stop": "las comprobaciones del clúster antes de las instalaciones fallaron ({node}): {reason}; no se instala nada más, no se reinicia ningún nodo",
+    "stage.no_checks": "{node} no envió comprobaciones del clúster; no se instala nada más, no se reinicia ningún nodo",
+    "stage.refused": "las instalaciones no son seguras: {reasons}; no se instala nada más, no se reinicia ningún nodo",
+    "stage.refusal.staged_auto_install": "{node}: Windows puede instalar o reiniciarse por sí mismo ({value}); una ejecución escalonada necesita AUOptions 7 en cada nodo",
+    "stage.refusal.staged_not_read": "{node}: su agente no indica qué actualizaciones acumulativas esperan un reinicio",
+    "stage.refusal.staged_restart_pending": "{node}: Windows ya espera un reinicio, o no se sabe; antes de ese reinicio no se instala ninguna actualización acumulativa",
+    "stage.refusal.staged_not_an_update": "{node}: espera una instalación que no es una actualización de Windows; una ejecución escalonada solo instala actualizaciones",
+    "stage.refusal.staged_driver": "{node}: espera una actualización de controlador, firmware o pila de servicio; solo se instala en un nodo vaciado",
+    "stage.action": {
+      "one": "dejaría pasar las instalaciones en espera de {count} nodo: {nodes}. Sigue en el clúster, ahora no se reinicia nada",
+      "other": "dejaría pasar a la vez las instalaciones en espera de {count} nodos: {nodes}. Siguen en el clúster, ahora no se reinicia nada"
+    },
+    "stage.action_limit": "dejaría pasar las instalaciones en espera de {count} nodos, como máximo {limit} a la vez: {nodes}. Siguen en el clúster, ahora no se reinicia nada",
+    "stage.reason": "escalonada: comprobado de nuevo justo antes - todo el clúster, la directiva de Windows Update y las actualizaciones en espera de cada nodo",
+    "stage.checks_again": "las comprobaciones tienen más de {minutes} min: el clúster se comprueba de nuevo y después empiezan las instalaciones",
+    "stage.node_failed": "la instalación de {node} falló: {why}; este nodo no se reinicia",
+    "stage.node_retry": "la instalación de {node} falló: {why}; reintento {retry} de {retries}",
+    "stage.node_timeout": "la instalación no terminó en {minutes} min",
+    "stage.failed": {
+      "one": "la instalación falló en {nodes}; {count} nodo con error, como máximo {allowed} permitidos; no se reinicia ningún nodo",
+      "other": "la instalación falló en {nodes}; {count} nodos con error, como máximo {allowed} permitidos; no se reinicia ningún nodo"
+    },
+    "stage.failed_stop": "la instalación falló en {nodes}; la ejecución se detiene cuando falla una instalación; no se reinicia ningún nodo",
+    "stage.failed_node": "{node} ({why})",
+    "stage.cancelled": "se canceló una instalación de {node} ({why}); no se reinicia ningún nodo",
+    "stage.timeout": "la instalación de {node} no terminó a tiempo; no se reinicia ningún nodo",
+    "stage.stopped": "detenida por {by} mientras los nodos instalaban; no se reinicia ningún nodo",
+    "stage.stopped_because": "detenida por {by} mientras los nodos instalaban; no se reinicia ningún nodo: {reason}",
+    "stage.watch": "no empieza ninguna instalación más: {problems}. Las instalaciones en curso siguen hasta el final",
+    "stage.watch_over": "el clúster vuelve a estar en buen estado: pueden empezar más instalaciones tras una comprobación nueva",
+    "stage.watch_stop": "{problems}; las instalaciones en curso terminaron, no se instala nada más, no se reinicia ningún nodo",
+    "stage.watch.silent": "{node} no ha enviado ningún informe desde hace {minutes} min",
+    "stage.watch.node": "{node} está {state}",
+    "stage.watch.draining": "{node} se está vaciando",
+    "stage.watch.maintenance": "hay discos en mantenimiento",
+    "stage.watch.virtual_disks": "hay discos virtuales en mal estado ({disks})",
+    "stage.watch.pool": "el grupo de almacenamiento no está en buen estado ({pools})",
+    "stage.watch.health_service": "el Health Service no está en buen estado ({state})",
+    "stage.watch.health_faults": "el Health Service informa: {faults}",
+    "stage.all_done": "las instalaciones terminaron: {installed} instaladas, {failed} con error, {nothing} sin nada que instalar",
+    "stage.health_out": "{node} comprueba el estado del clúster (límite {minutes} min)",
+    "stage.health_failed": "la comprobación de estado tras las instalaciones falló en {node}: {why}; no se reinicia ningún nodo",
+    "stage.read_out": "los otros nodos leen si su reinicio está pendiente: {nodes}",
+    "stage.read_again": "{nodes}: sin respuesta útil; se pregunta de nuevo",
+    "stage.read_failed": "no se pudo leer si el reinicio está pendiente en {nodes}; no se reinicia ningún nodo",
+    "stage.read_fine": "{node}: leído tras su instalación",
+    "stage.no_answer": "sin respuesta de {node} a tiempo; no se reinicia ningún nodo",
+    "stage.checked": "{node} leyó todo el clúster ({ms} ms)"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",
