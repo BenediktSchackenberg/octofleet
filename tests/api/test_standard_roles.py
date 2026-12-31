@@ -13,4 +13,4 @@ def test_standard_roles_exist():
                      headers={"Authorization": f"Bearer {os.getenv('TEST_ADMIN_TOKEN', '')}"}, timeout=10)
     assert r.status_code == 200, r.text
     names = {role["name"] for role in r.json()["roles"]}
-    assert {"admin", "viewer", "operator", "deployer"} <= names
+    assert {"admin", "viewer", "operator", "deployer", "auditor"} <= names

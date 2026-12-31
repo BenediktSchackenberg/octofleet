@@ -43,7 +43,7 @@ Built-in roles (`backend/auth.py`, `ROLE_PERMISSIONS`; they cannot be changed or
 | **admin** | `*` - everything |
 | **operator** | `nodes:read`, `nodes:write`, `nodes:assign`, `nodes:reboot`, `discovery:read`, `inventory:read`, `hardware:read`, `vulnerabilities:read`, `groups:read`, `groups:write`, `jobs:read`, `jobs:create`, `jobs:execute`, `jobs:cancel`, `packages:read`, `packages:write`, `packages:deploy`, `deployments:read`, `deployments:write`, `alerts:read`, `alerts:write`, `eventlog:read`, `compliance:read`, `settings:read`, `reports:read`, `reports:write`, `query:execute` |
 | **viewer** | `nodes:read`, `discovery:read`, `groups:read`, `jobs:read`, `packages:read`, `inventory:read`, `hardware:read`, `vulnerabilities:read`, `deployments:read`, `alerts:read`, `eventlog:read`, `compliance:read`, `settings:read` |
-| **auditor** | `eventlog:read`, `compliance:read`, `nodes:read`, `discovery:read`, `inventory:read`, `hardware:read`, `vulnerabilities:read`, `reports:read`, `alerts:read`, `jobs:read` |
+| **auditor** | `eventlog:read`, `compliance:read`, `nodes:read`, `discovery:read`, `inventory:read`, `hardware:read`, `vulnerabilities:read`, `reports:read`, `alerts:read`, `jobs:read`, `audit:read` |
 
 **Services run on their nodes.** A service template and a service define packages, config files and commands that the agents install, write and run as root / SYSTEM. Creating or changing them, assigning nodes and reconciling therefore need `jobs:create` (the right to run commands on nodes) as well as `settings:write`; deleting needs `settings:write`.
 
@@ -52,12 +52,15 @@ Operator and viewer do not have:
 | Area | Permission |
 |---|---|
 | Remote shell and screen | `terminal:read`, `terminal:write` |
-| Users, roles, API keys, audit log | Only admin, or a custom role |
+| Users, roles, API keys | Only admin, or a custom role |
+| Audit log | `audit:read` (auditor, admin) |
 | Changing settings | `settings:write` |
 | Starting, confirming or stopping cluster runs, the kill switch of a cluster, automatic runs, downloading the cluster logs of a run | `clusters:run` |
 | Changing discovery, installing agents on discovered devices | `discovery:manage`, `discovery:push`, see [Permissions of discovery](discovery/operations.md#permissions) |
 
 Give them through a custom role under **Users → Roles**. The editor offers the permissions listed under [Permissions a custom role can hold](#permissions-a-custom-role-can-hold). A user has the permissions of all their roles together.
+
+**The menu follows the permissions.** The sidebar, the Settings page and Ctrl K list a page only for users who may read it. Buttons that change something need the write permission as well.
 
 - **Nobody hands out more than they have.** Creating, changing, assigning or deleting a role needs every permission the role grants (before and after a change); the names of the built-in roles cannot be used for a custom role. Only an administrator changes an administrator's account (password, roles, deactivation, deletion).
 - **Revocation.** These changes end the sessions of the affected users. Their next request answers 401, and they sign in again with the new permissions:

@@ -1936,121 +1936,17 @@
       "brand": "Búsqueda de Octofleet"
     },
     "items": {
-      "navDashboard": {
-        "title": "Ir al panel",
-        "subtitle": "Resumen de toda la flota"
-      },
-      "navNodes": {
-        "title": "Ir a nodos",
-        "subtitle": "Ver y gestionar todos los dispositivos registrados"
-      },
-      "navGroups": {
-        "title": "Ir a grupos",
-        "subtitle": "Gestionar grupos de nodos y asignaciones"
-      },
-      "navPackages": {
-        "title": "Ir a paquetes",
-        "subtitle": "Paquetes de software y despliegues"
-      },
-      "navVulnerabilities": {
-        "title": "Ir a vulnerabilidades",
-        "subtitle": "CVE y hallazgos de seguridad"
-      },
-      "navCompliance": {
-        "title": "Ir a cumplimiento",
-        "subtitle": "Políticas y estado de cumplimiento"
-      },
-      "navAlerts": {
-        "title": "Ir a alertas",
-        "subtitle": "Reglas de alerta e historial de incidentes"
-      },
-      "navReports": {
-        "title": "Ir a informes",
-        "subtitle": "Generar y descargar informes de la flota"
-      },
-      "navQuery": {
-        "title": "Ir al motor de consultas",
-        "subtitle": "Ejecutar consultas en toda la flota"
-      },
-      "navProvisioning": {
-        "title": "Ir a aprovisionamiento",
-        "subtitle": "Despliegue de sistemas operativos y configuraciones automáticas"
-      },
-      "navMssql": {
-        "title": "Ir al administrador de SQL",
-        "subtitle": "Gestión de SQL Server en toda la flota"
-      },
-      "navSecurity": {
-        "title": "Ir al centro de seguridad",
-        "subtitle": "Vulnerabilidades y cumplimiento"
-      },
-      "navPerformance": {
-        "title": "Ir a rendimiento",
-        "subtitle": "Análisis de rendimiento de la flota"
-      },
-      "navSettings": {
-        "title": "Ajustes",
-        "subtitle": "Configuración del sistema y usuarios"
-      },
       "actionAddNode": {
         "title": "Añadir nodo",
         "subtitle": "Generar script o token de incorporación"
-      },
-      "actionCreateJob": {
-        "title": "Crear trabajo",
-        "subtitle": "Ejecutar un trabajo nuevo en la flota"
-      },
-      "actionCreateGroup": {
-        "title": "Crear grupo",
-        "subtitle": "Crear un grupo de nodos nuevo"
-      },
-      "actionCreateDeployment": {
-        "title": "Crear despliegue",
-        "subtitle": "Desplegar software en la flota"
       },
       "actionRunQuery": {
         "title": "Ejecutar consulta",
         "subtitle": "Iniciar una consulta nueva en la flota"
       },
-      "actionCreateAlert": {
-        "title": "Crear regla de alerta",
-        "subtitle": "Configurar una regla de alerta nueva"
-      },
-      "actionGenerateReport": {
-        "title": "Generar informe",
-        "subtitle": "Crear un informe de flota o de seguridad"
-      },
-      "actionScanVulns": {
-        "title": "Analizar vulnerabilidades",
-        "subtitle": "Iniciar un análisis de vulnerabilidades en toda la flota"
-      },
-      "actionOpenShell": {
-        "title": "Abrir shell remota",
-        "subtitle": "Iniciar una sesión de terminal en un nodo"
-      },
       "actionCreateBaseline": {
         "title": "Crear línea base de configuración",
         "subtitle": "Definir una plantilla de línea base de cumplimiento"
-      },
-      "actionCreatePatchRing": {
-        "title": "Crear anillo de parches",
-        "subtitle": "Configurar un anillo nuevo de despliegue de parches"
-      },
-      "actionExportReport": {
-        "title": "Exportar informe de cumplimiento",
-        "subtitle": "Generar informe de cumplimiento en PDF/CSV"
-      },
-      "actionTriggerRemediation": {
-        "title": "Iniciar corrección",
-        "subtitle": "Corregir automáticamente vulnerabilidades conocidas en la flota"
-      },
-      "actionApproveContent": {
-        "title": "Revisar aprobaciones pendientes",
-        "subtitle": "Revisar aprobaciones de contenido y despliegue"
-      },
-      "pinnedCriticalNodes": {
-        "title": "Nodos críticos",
-        "subtitle": "Nodos con hallazgos críticos o sin conexión"
       },
       "pinnedFailedJobs": {
         "title": "Trabajos fallidos",
@@ -2059,12 +1955,9 @@
       "pinnedUnpatched": {
         "title": "Dispositivos sin parches",
         "subtitle": "Dispositivos a los que faltan parches críticos"
-      },
-      "pinnedRecentAlerts": {
-        "title": "Alertas recientes",
-        "subtitle": "Alertas de las últimas 24 h"
       }
-    }
+    },
+    "nothingHere": "No hay nada aquí para sus permisos"
   },
   "shortcuts": {
     "title": "Atajos de teclado",

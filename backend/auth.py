@@ -390,7 +390,7 @@ ROLE_PERMISSIONS = {
     "auditor": [
         "eventlog:read", "compliance:read", "nodes:read", "discovery:read",
         "inventory:read", "hardware:read", "vulnerabilities:read",
-        "reports:read", "alerts:read", "jobs:read"
+        "reports:read", "alerts:read", "jobs:read", "audit:read"
     ]
 }
 

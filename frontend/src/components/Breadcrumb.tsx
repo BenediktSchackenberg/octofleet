@@ -6,26 +6,40 @@ import { motion } from "framer-motion";
 import { ChevronRight, Home } from "lucide-react";
 import { useI18n } from "@/lib/i18n-context";
 import { useRecentlyOpened } from "@/hooks/useRecentlyOpened";
+import { useAuth } from "@/lib/auth-context";
+import { canOpen, closestPage, pageTrail } from "@/lib/navigation";
 import { crumbLabel } from "@/lib/routes";
 
 /** The bar's width from which a crumb before the last shows, by its distance to the last one: the direct parent first,
  *  the farthest last. Without that room the crumb goes with its arrow - never an arrow with nothing behind it. */
 const SHOWN_FROM = ["@min-[11rem]:flex", "@min-[17rem]:flex", "@min-[23rem]:flex", "@min-[29rem]:flex"];
 
+/** Addresses that only have pages below them */
+const NO_PAGE = new Set(["/patches/deployments", "/compliance/baselines"]);
+
 export function BreadcrumbTrail() {
   const pathname = usePathname();
   const { t } = useI18n();
   const { recent } = useRecentlyOpened();
+  const { hasPermission } = useAuth();
 
   if (!pathname || pathname === "/" || pathname === "/login") return null;
 
-  const segments = pathname.split("/").filter(Boolean);
-
   // names reported by detail pages (a group's name instead of its id)
   const names = new Map(recent.filter((r) => r.name).map((r) => [r.href, r.name as string]));
-  const crumbs = segments.map((_, i) => {
-    const href = "/" + segments.slice(0, i + 1).join("/");
-    return { label: crumbLabel(href, t, names.get(href)), href };
+  // First the fixed pages by their place (Settings > Users for /users), then the object below them and its subpages.
+  // An address in between without a page (/patches/deployments) is no crumb; a page the user may not read is no link.
+  const access = { hasPermission, clustersShown: true };
+  const closest = closestPage(pathname);
+  const crumbs = (closest && closest.path !== "/" ? pageTrail(closest) : []).map((page) => (
+    { label: t(page.labelKey), href: page.path, link: canOpen(page, access) }));
+  const base = closest && closest.path !== "/" ? closest.path : "";
+  const rest = pathname.slice(base.length).split("/").filter(Boolean);
+  rest.forEach((_, i) => {
+    const href = `${base}/${rest.slice(0, i + 1).join("/")}`;
+    const last = i === rest.length - 1;
+    if (!last && NO_PAGE.has(href)) return;
+    crumbs.push({ label: crumbLabel(href, t, names.get(href)), href, link: true });
   });
 
   // One line at every width (a long hostname at 360 px included): nothing wraps; a crumb that does not fit is cut with
@@ -50,6 +64,8 @@ export function BreadcrumbTrail() {
           <ChevronRight className="h-3 w-3 shrink-0 text-zinc-700" />
           {i === crumbs.length - 1 ? (
             <span className="truncate text-foreground font-medium" title={crumb.label} data-testid="breadcrumb-current">{crumb.label}</span>
+          ) : !crumb.link ? (
+            <span className="truncate" title={crumb.label}>{crumb.label}</span>
           ) : (
             <Link href={crumb.href} className="truncate hover:text-foreground transition-colors" title={crumb.label}>
               {crumb.label}
