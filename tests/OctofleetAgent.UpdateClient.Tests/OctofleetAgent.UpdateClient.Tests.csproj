@@ -9,6 +9,7 @@
   <ItemGroup>
     <!-- Compile only the rules (and the registry value helpers they use): never read a real registry or COM. -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/UpdateClientConfig.cs" Link="UpdateClientConfig.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/AuOptions.cs" Link="AuOptions.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/LapsPolicy.cs" Link="LapsPolicy.cs" />
   </ItemGroup>
 </Project>

@@ -58,6 +58,7 @@ import agent_presence
 import agent_wait
 import agentless_discovery
 import alert_notify
+import au_options
 import audit_query
 import client_ip
 import client_push
@@ -146,6 +147,7 @@ from routers.agent_releases import agent_version
 from routers.agent_releases import router as agent_releases_router
 from routers.agent_wait import router as agent_wait_router
 from routers.alerting import router as alerting_router
+from routers.au_options import router as au_options_router
 from routers.auth import assert_manageable_user, users_router
 from routers.auth import router as auth_router
 from routers.baselines import router as baselines_router
@@ -316,6 +318,8 @@ async def lifespan(app: FastAPI):
     import kev
     import vulnerability_sync
     vulnerability_sync_task = asyncio.create_task(vulnerability_sync.worker(db_pool))
+    await au_options.ensure_schema(db_pool)
+    au_options_task = asyncio.create_task(au_options.worker(db_pool))  # AUOptions 7 on servers: off until an admin switched it on
     kev_task = asyncio.create_task(kev.worker(db_pool))
     # GitHub's newest agent release into the mirror folder: first check shortly after startup, then hourly
     agent_mirror_task = asyncio.create_task(agent_mirror.worker(db_pool))
@@ -461,6 +465,7 @@ async def lifespan(app: FastAPI):
     mitigation_task.cancel()
     vulnerability_autoscan_task.cancel()
     vulnerability_sync_task.cancel()
+    au_options_task.cancel()
     kev_task.cancel()
     agent_mirror_task.cancel()
     discovery_task.cancel()
@@ -659,6 +664,7 @@ app.include_router(patch_explorer_router)
 app.include_router(agent_monitor_router)
 app.include_router(clusters_router)
 app.include_router(cluster_runs_router)
+app.include_router(au_options_router)
 app.include_router(cluster_setting_router)
 
 
@@ -926,6 +932,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                                                       extra={"job_id": str(row["job_id"]), "command_type": command_type,
                                                              "created_by": row["created_by"]})
                     continue
+
             # Mark as queued. An install on a cluster node only in a maintenance window and while no other node of its
             # cluster installs: otherwise it stays pending with the reason (cluster_window), checked again later.
             if install and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state):

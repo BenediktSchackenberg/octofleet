@@ -73,6 +73,30 @@ Only the newest version of an update is offered. **Show superseded** lists the r
 
 The **Updates** tab shows which policy was applied under **Update client → Octofleet's search**. The registry values are in [How it works](how-it-works.md#windows-update-policies).
 
+### Windows Update on servers
+
+Windows Update should never install updates on a server or restart it by itself. The policy value for that is `AUOptions` 7 (*Configure Automatic Updates*): download, then ask before the installation and before the restart. It exists from Windows Server 2016 on.
+
+1. Open **Settings → Windows Update on servers**. It lists the servers without this value, cluster nodes first.
+2. Select **Turn on** and confirm the number of servers. Only administrators can do this.
+3. For the servers in the tab *Set by a policy*, change the Group Policy or the MDM. Octofleet never overwrites them.
+
+The setting is off until you turn it on. A server is asked at most once a day.
+
+| Tab | Meaning |
+|---|---|
+| To change | Nothing controls the value. Octofleet sets 7. |
+| Set by a policy | A Group Policy or an MDM sets another value. |
+| Agent too old | Update the agent first. |
+| Left out | You left out the node or one of its groups. |
+| Before Server 2016 | 7 does not exist. Use 3 or 2 in the Group Policy. |
+| Not known | The agent has not reported the value. |
+| Right | 7, or 3 or 2 before Windows Server 2016 |
+
+To leave out servers, select **Leave this group out** on the group page or **Leave this node out** on the **Updates** tab. A group also counts for its sub-groups. Windows clients are never listed or changed.
+
+The audit log has the old and the new value of every server (`au_options.node`). Microsoft recommends 7 for servers: [Avoid legacy policy configurations](https://learn.microsoft.com/en-us/windows/deployment/update/avoid-legacy-policy-configurations).
+
 ### Search although the policy blocks it
 
 If *Turn off access to all Windows Update features* blocks the search, tick **Ignore the Windows Update policy (this search or installation)** on the **Updates** tab. It applies to the next search or installation that you start on this node. Nothing is changed in Windows. On nodes without WSUS it is ticked by default.

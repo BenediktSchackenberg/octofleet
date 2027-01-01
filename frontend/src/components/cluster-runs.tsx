@@ -22,6 +22,7 @@ import { acceptKey, fitTone, isActive, outcomeTone, type ClusterRunSettings, typ
   type NodeCapacity, type PlannedNode, type Refusal, type RelatedCluster, type RunAccept, type RunMode, type RunPlan } from "@/lib/cluster-runs";
 import * as Node from "@/lib/cim-codes/mscluster-node";
 import { capacityText, fieldText, stopActionText, type RunTextLocale } from "@/lib/run-text";
+import { ClusterAuOptions } from "@/components/au-options";
 import { BusyButton } from "@/components/ui/busy-button";
 
 type T = (k: string, p?: Record<string, string | number>) => string;
@@ -208,6 +209,7 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
       {kill && <KillSwitchLine t={t} scope="cluster" state={kill.cluster} global={kill.global} canEdit={canRun} onSet={setClusterKill} />}
       <ClusterInstallHoldLine t={t} clusterId={clusterId} canClear={canRun} reload={reload} />
       <RunsOnlyLine t={t} clusterId={clusterId} canEdit={canRun} reload={reload} />
+      <ClusterAuOptions clusterId={clusterId} reload={reload} />
       {kill && <AutoRunsBlock t={t} locale={locale} clusterId={clusterId} state={kill} canRun={canRun} canScripts={hasPermission("settings:write")}
         onChanged={() => setKillTick((n) => n + 1)} />}
       {planMode && <PlanPanel t={t} mode={planMode} plan={plan} starting={starting} options={options} onOptions={setOptions}

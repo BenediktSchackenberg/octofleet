@@ -162,7 +162,7 @@ A running repair is waited for. These problems stop the run at once:
 
 ## Windows Update policy
 
-The check `wu_auto_install` shows whether Windows installs updates by itself. It never stops a normal run, but it decides whether a [staged run](confirmed-runs.md#staged-runs) is allowed.
+The check `wu_auto_install` shows whether Windows installs updates by itself. It never stops a normal run. A [staged run](confirmed-runs.md#staged-runs) needs `AUOptions` 7 on every node.
 
 It reads `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`:
 

@@ -79,7 +79,7 @@ LOCK_PREFIX = "octofleet-cluster-install:"
 # the job types that change a node, apart from installs (the gate holds those): held on the node a confirmed or
 # automatic cluster run is at - "node is in a cluster run"; they run after the run left the node (the agent holds them
 # too while a step waits in the background). Read-only jobs (inventory, update scans, the run's own checks) are not held.
-NODE_CHANGING_TYPES = ("run", "script", "powershell", "restart-agent", "uninstall-agent", "service_reconcile", "reboot")
+NODE_CHANGING_TYPES = ("run", "script", "powershell", "restart-agent", "uninstall-agent", "service_reconcile", "reboot", "set_au_options")
 CLUSTER_RUN_NODE = "cluster_run_node"
 # R3-5 (decided 2026-12-19): the whole cluster is held - while a run of a cluster is active (any mode: a pretend run reads
 # the cluster as a confirmed one would and must not read it while a script restarts a service; waiting phases too), no

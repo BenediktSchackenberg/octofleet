@@ -29,6 +29,7 @@
     <!-- The Windows Update client configuration, reported with the security section -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/UpdateClientConfig.cs" Link="UpdateClientConfig.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/UpdateClientCollector.cs" Link="UpdateClientCollector.cs" />
+    <Compile Include="../../src/OctofleetAgent.Service/Inventory/AuOptions.cs" Link="AuOptions.cs" />
     <!-- The patch levels sent with the software inventory: only the version comparison is called -->
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/ComponentVersions.cs" Link="ComponentVersions.cs" />
     <Compile Include="../../src/OctofleetAgent.Service/Inventory/ExchangeMitigations.cs" Link="ExchangeMitigations.cs" />

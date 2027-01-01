@@ -7,7 +7,7 @@ Nodes of a Windows failover cluster have stricter rules, so that updates never t
 - Only one node of a cluster installs at a time.
 - Nothing is installed while the cluster is not healthy.
 
-You cannot turn these rules off. Windows' own automatic updates, Cluster-Aware Updating and ConfigMgr are not affected by them.
+You cannot turn these rules off. Windows' own automatic updates, Cluster-Aware Updating and ConfigMgr are not affected by them. To stop Windows from installing by itself, see [Windows Update on servers](windows-update-sources.md#windows-update-on-servers).
 
 If the agent cannot read the cluster state, the node is treated as a cluster node.
 

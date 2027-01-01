@@ -144,6 +144,19 @@ Reasons in `skipped`: `not_approved`, `busy`, `restarting`, `awaiting_restart`, 
 
 **Linux updates:** `name`, `package`, `arch`, `version`, `installed_version`, `repository`, `security`, `severity`, `first_seen_at`, `state` (`approved`, `waiting`, `excluded`, `not_approved`, `phased`), `approved_at`, `rules`.
 
+## Windows Update on servers
+
+What it does: [Windows Update on servers](../patch-management/windows-update-sources.md#windows-update-on-servers).
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/patches/au-options` | `packages:read` | Windows servers and their `AUOptions`: `plan`, `search`, `cluster`, `limit` (at most 200), `offset` |
+| PUT | `/patches/au-options` | admin | `{"on": true, "expected": 12}`. `expected` is the number of servers to change, else 409 `preview_changed`. |
+| GET, PUT | `/patches/au-options/nodes/{node_id}` | `packages:read`, `packages:write` | One server. `{"leftOut": true}` leaves it out. |
+| GET, PUT | `/patches/au-options/groups/{group_id}` | `packages:read`, `packages:write` | `{"leftOut": true}` leaves out the group and its sub-groups. |
+
+The list has `fleet` (`on`, `by`, `at`), `counts` per plan, `total` and `items`. Values of `plan`: `change`, `policy`, `agent_too_old`, `left_out`, `os_too_old`, `not_read`, `right`. Changes are audited as `au_options.fleet` and `au_options.left_out`.
+
 ## Driver updates
 
 The setting *Include driver updates*: `{"include_drivers": true}`, `false`, or `null` to inherit.

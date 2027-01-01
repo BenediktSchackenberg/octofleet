@@ -59,6 +59,7 @@ The server never compares agent versions for these features. The agent lists the
 | `install_ignore_policy` | Install past the access policy |
 | `install_cancel` | Stop before the next update |
 | `pending_restart_check` | Look for a pending restart right before a cumulative update |
+| `au_options` | Report and set `AUOptions` |
 
 Without the capability, the server refuses the job with 400. The page reads `agent.mu_search` (`GET /api/v1/patches/available/{node_id}`) and `comparison.install.supported`.
 

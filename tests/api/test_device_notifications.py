@@ -311,8 +311,15 @@ def test_patch_install_carries_the_policy_only_when_it_may_restart(node):
             "commandData": {"kb_ids": [kb], "reboot_policy": policy}})
         assert r.status_code == 200, r.text
         ids[policy] = r.json()["id"]
-    r = requests.get(f"{API_URL}/api/v1/jobs/pending/{host}", headers=AGENT, timeout=10)
-    payloads = {j["jobId"]: json.loads(j["commandPayload"]) for j in r.json()["jobs"]}
+    payloads = {}
+    for _ in ids:  # a node gets one Windows Update installation at a time: the next one when the first has ended
+        r = requests.get(f"{API_URL}/api/v1/jobs/pending/{host}", headers=AGENT, timeout=10)
+        job, = [j for j in r.json()["jobs"] if j["jobId"] in ids.values()]
+        payloads[job["jobId"]] = json.loads(job["commandPayload"])
+        done = {"installed": [kb], "failed": [], "outcomes": {kb: {"outcome": "installed"}}}
+        r = requests.post(f"{API_URL}/api/v1/jobs/instances/{job['instanceId']}/result", headers=AGENT, timeout=10,
+                          json={"success": True, "exitCode": 0, "stdout": json.dumps(done)})
+        assert r.status_code == 200, r.text
     assert payloads[ids["force"]]["notifications"]["final_countdown_minutes"] == 15
     assert "notifications" not in payloads[ids["no_reboot"]]
 

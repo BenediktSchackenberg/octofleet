@@ -1121,8 +1121,8 @@ class StagedInstallChecks(StepRunDb):
         async with self.pool.acquire() as conn:
             for node in plan:
                 await self.window(node["nodeId"])
-            # Windows Update never installs by itself on any node (AUOptions 3: download, the admin installs)
-            await conn.execute("""UPDATE failover_cluster_nodes SET local = local || '{"autoInstall": false, "autoUpdate": "AUOptions 3"}'::jsonb
+            # Windows Update never installs by itself on any node or restarts (AUOptions 7)
+            await conn.execute("""UPDATE failover_cluster_nodes SET local = local || '{"autoInstall": false, "autoUpdate": "AUOptions 7: notify"}'::jsonb
                                    WHERE cluster_id = $1""", cid)
             windows = await steps.staged_windows(conn, plan)
         run_id = uuid.uuid4()

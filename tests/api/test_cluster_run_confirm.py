@@ -23,6 +23,9 @@ BOOTED_LONG_AGO = "2026-01-01T00:00:00Z"
 
 
 BUILD = "20348.2849"
+# Windows Update asks before it installs and before it restarts, on every node (staged runs need it)
+# no restart pending: nothing is installed on top of one
+AU7 = {"autoInstall": False, "restartPending": False, "autoUpdate": "AUOptions 7: downloads by itself, notifies before install and before restart"}
 
 
 def local():
@@ -954,25 +957,29 @@ def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_up
     cid, _, _, _ = cluster()  # the Windows Update policy not read
     r = start(cid, staged=True)
     assert r.status_code == 409 and {x["code"] for x in r.json()["refusals"]} == {"staged_auto_install"}, r.text
-    assert "whether Windows Update installs by itself is not known (the Windows Update policy was not read)" in r.json()["refusals"][0]["message"]
+    assert "Windows Update may restart the node by itself (the Windows Update policy was not read)" in r.json()["refusals"][0]["message"]
     cid, _, _, _ = cluster(autoInstall=True)
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_auto_install"}
-    cid, first, _, ids = cluster(autoInstall=False)
+    # AUOptions 3 asks before the installation only: Windows may still restart the node by itself
+    cid, _, _, _ = cluster(autoInstall=False, autoUpdate="AUOptions 3: downloads by itself, notifies before install - installs nothing by itself")
+    assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_auto_install"}
+    cid, first, _, ids = cluster(**AU7)
     install_job(ids[first])  # software: no part of the run, so it does not stop a staged one either
+    update_job(ids[first], [approved_kb(first)])
     r = start(cid, staged=True)
     assert r.status_code == 200, r.text
     requests.post(f"{API_URL}/api/v1/cluster-runs/{r.json()['id']}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
-    cid, first, _, ids = cluster(autoInstall=False)
+    cid, first, _, ids = cluster(**AU7)
     update_job(ids[first], [approved_kb(first, "driver", "Contoso - Storage - 1.2.3")])
     # R3-3: never staged - even with the OK for the node's drivers
     assert {x["code"] for x in start(cid, staged=True, accept={"drivers": [first]}).json()["refusals"]} == {"staged_driver"}
-    cid, first, _, ids = cluster(autoInstall=False)
+    cid, first, _, ids = cluster(**AU7)
     unknown = approved_kb(first)
     approved_kb(first)  # the next scan no longer lists it: its kind is not known any more
     update_job(ids[first], [unknown])
     refused = start(cid, staged=True, accept={"drivers": [first]}).json()["refusals"]
     assert [(x["code"], x["kb"], x["kind"]) for x in refused] == [("staged_driver", unknown, "unknown")], refused
-    cid, first, _, ids = cluster(autoInstall=False)
+    cid, first, _, ids = cluster(**AU7)
     update_job(ids[first], [approved_kb(first, title="2026-12 Servicing Stack Update for Windows Server")])
     assert {x["code"] for x in start(cid, staged=True).json()["refusals"]} == {"staged_driver"}
     assert start(cid, staged="yes").json()["refusals"][0]["code"] == "settings"
@@ -993,7 +1000,7 @@ def stage(run_id, host, position, kbs_job=None, pending=True, booted=BOOTED_LONG
 
 
 def test_a_staged_run_installs_everywhere_first_then_restarts_node_by_node(cluster):
-    cid, first, second, ids = cluster(autoInstall=False)
+    cid, first, second, ids = cluster(**AU7)
     kbs = [approved_kb(first)]
     updates = update_job(ids[first], kbs)
     r = start(cid, staged=True)
@@ -1014,7 +1021,7 @@ def test_a_staged_run_installs_everywhere_first_then_restarts_node_by_node(clust
 
 
 def test_staged_stops_before_the_first_drain_when_an_installed_node_has_no_restart_pending(cluster):
-    cid, first, second, ids = cluster(autoInstall=False)
+    cid, first, second, ids = cluster(**AU7)
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True).json()["id"]
     stage(run_id, first, 1, updates, pending=False)
@@ -1025,7 +1032,7 @@ def test_staged_stops_before_the_first_drain_when_an_installed_node_has_no_resta
 
 
 def test_staged_stops_when_a_node_restarted_by_itself(cluster):
-    cid, first, second, ids = cluster(autoInstall=False)
+    cid, first, second, ids = cluster(**AU7)
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True).json()["id"]
     now = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1)).isoformat()
@@ -1035,14 +1042,14 @@ def test_staged_stops_when_a_node_restarted_by_itself(cluster):
 
 
 def test_a_failed_staged_install_stops_or_skips_that_nodes_restart(cluster):
-    cid, first, second, ids = cluster(autoInstall=False)
+    cid, first, second, ids = cluster(**AU7)
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True).json()["id"]
     assert confirm(run_id, "stage_install", 1).status_code == 200
     answer(one(first, updates), {"kind": "x"}, success=False)
     r = wait_for(lambda: (lambda x: x if x["state"] not in ("running", "waiting") else None)(run(run_id)))
     assert r["state"] == "failed" and "stagedOnFail is stop" in r["reason"], r
-    cid, first, second, ids = cluster(autoInstall=False)
+    cid, first, second, ids = cluster(**AU7)
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True, stagedOnFail="skip_node", maxFailedNodes=1).json()["id"]
     assert confirm(run_id, "stage_install", 1).status_code == 200
