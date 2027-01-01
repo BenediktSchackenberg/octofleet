@@ -24,6 +24,8 @@ class WhatIsKnown(unittest.TestCase):
         self.assertIsNone(pr.newest(row())["pending"])
         self.assertIsNone(pr.newest(row(scanned_at=NOW, scan_status="succeeded"))["pending"])
         self.assertIsNone(pr.newest(row(scanned_at=NOW, scan_status="failed", reboot_pending=False))["pending"])
+        # "succeeded with errors": the restart state is read on its own and valid
+        self.assertIs(pr.newest(row(scanned_at=NOW, scan_status="partial", reboot_pending=False))["pending"], False)
 
     def test_the_newest_read_counts(self):
         old, new = NOW - timedelta(hours=1), NOW

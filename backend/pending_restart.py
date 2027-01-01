@@ -84,7 +84,7 @@ def awaiting_sql(node: str = "") -> str:
     return f"""
 SELECT w.id AS node_id, k.kb FROM (
   SELECT x.id, m.local FROM (SELECT id, node_id AS name FROM nodes) x
-  LEFT JOIN node_patch_scans s ON s.node_id = x.id AND s.status = 'succeeded'
+  LEFT JOIN node_patch_scans s ON s.node_id = x.id AND s.status IN ('succeeded', 'partial')
   LEFT JOIN failover_cluster_nodes m ON m.node_id = x.id
   LEFT JOIN (SELECT r.current_node_id AS node_id, r.step_started_at AS at, r.settings->'restartPending'->(item->>'name') = 'true' AS pending
                FROM cluster_runs r CROSS JOIN LATERAL jsonb_array_elements(r.plan) item
@@ -143,7 +143,7 @@ def newest(row) -> dict:
     """{pending: True | False | None, at, source}: the newest thing known about the node's restart. Pure."""
     local = _json(row["local"])
     local = local if isinstance(local, dict) else {}
-    found = [("search", _time(row["scanned_at"]) if row["scan_status"] == "succeeded" else None, row["reboot_pending"]),
+    found = [("search", _time(row["scanned_at"]) if row["scan_status"] in ("succeeded", "partial") else None, row["reboot_pending"]),
              ("cluster", _time(local.get("readAt")), local.get("restartPending")),
              ("run", _time(row["run_at"]), _json(row["run_pending"]))]
     if node_reboot._reboot_required(row["install_output"]):

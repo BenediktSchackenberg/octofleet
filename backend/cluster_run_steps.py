@@ -452,6 +452,7 @@ WITH ev AS (
            CASE WHEN e.kind = 'waiting' OR (e.kind = 'kill_switch' AND e.result = 'held')
                      -- a staged run that goes on before its first restart waits for its OK, maybe for days
                      OR (e.kind = 'continue' AND e.step = 'drain' AND r.settings->'staged' = 'true'::jsonb)
+                     OR (e.kind = 'restart_ok' AND e.result = 'waiting')
                 THEN LEAD(e.at) OVER (PARTITION BY e.run_id, e.position ORDER BY e.id) END AS waited_until
       FROM cluster_run_events e JOIN cluster_runs r ON r.id = e.run_id
      WHERE r.cluster_id = $1 AND r.mode <> 'pretend' AND e.position IS NOT NULL AND e.kind <> 'cluster_event'

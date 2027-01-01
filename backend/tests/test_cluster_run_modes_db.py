@@ -135,6 +135,21 @@ class KillSwitchHolds(ModeRunDb):
             est = await steps.turn_estimate(conn, cid, {}, False)
         self.assertEqual((est["source"], est["measured"]), ("measured", (2 + 3 + 7) * 60))
 
+    async def test_the_days_a_staged_run_waits_for_its_ok_are_no_part_of_a_measured_turn(self):
+        """Held or out of its window before the first drain, it waits for its OK (again) after an event of the drain"""
+        run_id, plan = await self.confirmed_run(2)
+        days = 3 * 24 * 60
+        async with self.pool.acquire() as conn:
+            cid = await conn.fetchval("""UPDATE cluster_runs SET settings = settings || '{"staged": true}'::jsonb WHERE id = $1 RETURNING cluster_id""", run_id)
+            await conn.execute("DELETE FROM cluster_run_events WHERE run_id = $1", run_id)
+            for minutes, kind, step, result in ((0, "kill_switch", "drain", "held"), (60, "continue", "drain", "continued"), (60, "restart_ok", None, "waiting"),
+                                                (60 + days, "restart_ok", None, "confirmed"), (62 + days, "dispatch", "drain", "handed_out"),
+                                                (72 + days, "step_result", "failback", "done")):
+                await conn.execute("""INSERT INTO cluster_run_events (run_id, at, position, kind, step, result)
+                                      VALUES ($1, '2026-12-01T00:00Z'::timestamptz + make_interval(mins => $2), 1, $3, $4, $5)""", run_id, minutes, kind, step, result)
+            est = await steps.turn_estimate(conn, cid, {"staged": True}, False)
+        self.assertEqual((est["source"], est["measured"]), ("measured", (2 + 10) * 60))
+
     async def test_a_run_that_starts_or_ends_at_the_same_moment_is_no_deadlock(self):
         """An automatic run takes the install lock, then the cluster's settings; so does the switch"""
         run_id, plan = await self.confirmed_run(2)
