@@ -42,6 +42,8 @@ export interface AvailableUpdate {
   /** A newer update of the same search replaces it (decided when the search was stored): its key and title */
   superseded_by?: string | null;
   superseded_by_title?: string | null;
+  /** Installed, only the node's restart is missing: the search still lists it, nothing installs it again */
+  awaiting_restart?: boolean;
   /** A driver's device facts (IWindowsDriverUpdate) */
   driver?: { hardware_id: string | null; model: string | null; class: string | null; provider: string | null; ver_date: string | null } | null;
 }
@@ -111,30 +113,35 @@ export interface ComparisonPicking {
 export type AvailableUpdateList = AvailableUpdate[] & { drivers?: DriverState | null; comparison?: UpdateComparison | null;
   /** mu_search: the agent searches Microsoft Update on request (agent_capabilities.can_search_microsoft_update);
    *  install_ignore_policy: a manual installation can ignore the policy too */
-  agent?: { mu_search?: boolean; install_ignore_policy?: boolean } | null };
+  agent?: { mu_search?: boolean; install_ignore_policy?: boolean } | null;
+  /** Windows waits for a restart (null: not known) */
+  restartPending?: boolean | null };
 
-/** The updates "Install updates" installs: not Defender signatures, not superseded, no drivers while they are
+/** The updates "Install updates" installs: not Defender signatures, not superseded, none that is installed and only waits
+ *  for the restart, no drivers while they are
  *  excluded (a driver from "Include drivers this time" is installed by selecting it) */
 export function installableAll(updates: AvailableUpdateList | undefined): AvailableUpdate[] {
   const excluded = updates?.drivers?.excluded === true;
-  return (updates ?? []).filter((u) => u.kb_id && !u.definition && !u.superseded_by && !(excluded && u.category === "driver"));
+  return (updates ?? []).filter((u) => u.kb_id && !u.definition && !u.superseded_by && !u.awaiting_restart && !(excluded && u.category === "driver"));
 }
 
 /** The updates the node's last successful update search found (Windows), reloaded on `refreshKey` */
 export function useAvailableUpdates(nodeId: string, refreshKey = 0): AvailableUpdateList | undefined {
   const [updates, setUpdates] = useState<AvailableUpdateList | undefined>(undefined);
   useEffect(() => {
-    apiClient.get<{ updates?: AvailableUpdate[]; drivers?: DriverState | null; comparison?: UpdateComparison | null; agent?: { mu_search?: boolean; install_ignore_policy?: boolean } | null }>(
+    apiClient.get<{ updates?: AvailableUpdate[]; drivers?: DriverState | null; comparison?: UpdateComparison | null; agent?: { mu_search?: boolean; install_ignore_policy?: boolean } | null; restart_pending?: boolean | null }>(
       `/patches/available/${encodeURIComponent(nodeId)}`, { showErrorToast: false })
-      .then((res) => setUpdates(Object.assign([...(res?.updates ?? [])], { drivers: res?.drivers ?? null, comparison: res?.comparison ?? null, agent: res?.agent ?? null })))
+      .then((res) => setUpdates(Object.assign([...(res?.updates ?? [])], { drivers: res?.drivers ?? null, comparison: res?.comparison ?? null, agent: res?.agent ?? null,
+        restartPending: res?.restart_pending ?? null })))
       .catch(() => setUpdates([]));
   }, [nodeId, refreshKey]);
   return updates;
 }
 
-/** Pending updates that need attention: without Defender signature updates and superseded ones */
+/** Pending updates that need attention: without Defender signature updates, superseded ones and those that only wait for the
+ *  restart (the node's header says that) */
 export function relevantUpdateCount(updates: AvailableUpdate[] | undefined): number {
-  return (updates ?? []).filter((u) => !u.definition && !u.superseded_by).length;
+  return (updates ?? []).filter((u) => !u.definition && !u.superseded_by && !u.awaiting_restart).length;
 }
 
 /** "Clear drivers": removes the node's listed driver updates (an unfinished installation keeps its rows) */
@@ -296,8 +303,8 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
     ...current.flatMap((u) => [u, ...superseded.filter((s) => u.kb_id && s.superseded_by === u.kb_id)]),
     ...superseded.filter((s) => !current.some((u) => u.kb_id && u.kb_id === s.superseded_by)),
   ] : current;
-  // a superseded update is not selected: the newer one is what to install
-  const selectable = shown.filter((u) => !u.superseded_by).map((u) => u.kb_id).filter((kb): kb is string => !!kb);
+  // a superseded update is not selected: the newer one is what to install; nor one that is installed already
+  const selectable = shown.filter((u) => !u.superseded_by && !u.awaiting_restart).map((u) => u.kb_id).filter((kb): kb is string => !!kb);
   const chosen = selected ?? [];
   const definitions = current.filter((u) => u.definition).length;
   const drivers = updates.drivers;
@@ -320,6 +327,9 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
               <p className="text-xs text-muted-foreground" data-testid="drivers-this-time">{t("nodes.updates.drivers.thisTime")}</p>
             )}
           </div>
+        )}
+        {updates.restartPending === true && updates.length > 0 && (
+          <p className="mb-2 text-sm" data-testid="updates-restart-first"><StateText tone="warn">{t("nodes.updates.restartFirst")}</StateText></p>
         )}
         {updates.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("nodeDetail.availableUpdatesNone")}</p>
@@ -347,7 +357,7 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
                   className={u.superseded_by ? "text-muted-foreground" : undefined}>
                   {(
                     <TableCell>
-                      {onSelectedChange && u.kb_id && !u.superseded_by && (
+                      {onSelectedChange && u.kb_id && !u.superseded_by && !u.awaiting_restart && (
                         <Checkbox aria-label={t("nodes.updates.selectPackage", { name: isKblessKey(u.kb_id) ? u.title : u.kb_id })}
                           checked={chosen.includes(u.kb_id)}
                           onCheckedChange={(checked) => onSelectedChange(checked
@@ -376,7 +386,9 @@ export function AvailableUpdates({ updates, selected, onSelectedChange, actions,
                         )}
                       </span>
                       {u.definition && <span className="shrink-0 text-xs text-muted-foreground">{t("nodeDetail.definitionUpdate")}</span>}
-                      <UpdateRebootBadge behavior={u.is_reboot_required ? "always" : u.reboot_behavior} />
+                      {u.awaiting_restart
+                        ? <span className="shrink-0 text-xs" data-testid="update-awaiting-restart"><StateText tone="warn">{t("nodes.updates.awaitingRestart")}</StateText></span>
+                        : <UpdateRebootBadge behavior={u.is_reboot_required ? "always" : u.reboot_behavior} />}
                       {u.kb_id && installing && (installing.items.has(u.kb_id) || (installing.all && !u.definition)) && (
                         <span className="shrink-0 text-xs text-muted-foreground" data-testid="update-installing">{t("nodes.updates.rowInstalling")}</span>
                       )}

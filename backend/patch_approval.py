@@ -85,8 +85,13 @@ SELECT u.kb_id, u.title, u.update_id, u.category, u.superseded_by FROM node_avai
 async def windows_install_selection(conn, node_uuid: str, include_definitions: bool, include_drivers: bool) -> tuple:
     """What "Install updates" installs on a Windows node: (the available updates it wants, the approved KB IDs among
     them). Never automatically: a superseded update (the newer one is installed), a driver where the node's setting
-    excludes them, a Defender signature update unless asked. Shared by the fleet install and the cluster run's plan."""
+    excludes them, a Defender signature update unless asked, an update that is installed and only waits for the node's
+    restart (the search still offers it). Shared by the fleet install and the cluster run's plan."""
+    import pending_restart  # it imports this module
     available = await conn.fetch(WINDOWS_AVAILABLE_SQL, node_uuid)
+    if available:
+        waiting = set(await pending_restart.installed_waiting(conn, node_uuid))
+        available = [r for r in available if (r["kb_id"] or "").upper() not in waiting]
     wanted = [r for r in available if (include_definitions or not is_definition_update(r["kb_id"], r["title"]))
               and not r["superseded_by"] and (include_drivers or r["category"] != "driver")]
     # the shared approval check: only approved KBs go into the payload

@@ -75,6 +75,36 @@ class Status(unittest.TestCase):
         found = nodes.statuses(row(events, position=3, state="failed", current_step=None, stop_detail={"position": 3, "step": "rebalance"}))
         self.assertEqual((codes(found), found["nodes"][3]["endedAt"]), (["done"] * 3, at(3)))
 
+    def staged_failure(self, *turn, step="failback") -> dict:
+        """2026-12-25: a staged run whose first node restarted and failed only later"""
+        ids = [str(uuid.UUID(int=i)) for i in (1, 2, 3)]
+        stage = {"limit": 0, "nodes": {i: {"name": f"NODE{n}", "position": n, "state": "installed", "since": at(0), "endedAt": at(10), "updates": ["KB1"]}
+                                       for n, i in enumerate(ids, 1)}}
+        settings = {"staged": True, "stage": stage, "restartWait": {"started": True}, "installed": {f"NODE{n}": ["KB1"] for n in (1, 2, 3)}}
+        events = [e for n in (1, 2, 3) for e in (event(10, "step_result", "install", "done", n), event(12, "stage_read", "stage_health_all", "ok", n))]
+        return nodes.statuses(row(events + list(turn), settings=settings, state="failed", phase="execute", position=1, current_step=None,
+                                  stop_detail={"position": 1, "step": step, "node": "NODE1"}, finished_at=T0 + timedelta(minutes=60)))
+
+    def test_a_node_that_restarted_and_failed_later_is_counted_as_restarted(self):
+        restarted = (event(20, "dispatch", "drain"), event(22, "step_result", "restart", "done"), event(27, "report"))
+        found = self.staged_failure(*restarted, event(40, "step_result", "failback", "failed", reason="Migration failed"))
+        self.assertEqual(found["nodes"][1]["code"], "failed")
+        self.assertEqual(nodes.progress_text(found["progress"]), "1 of 3 nodes restarted, 1 failed")
+        # it never answered after the restart: not known to have restarted
+        found = self.staged_failure(*restarted[:2], step="maintenance_off")
+        self.assertEqual(nodes.progress_text(found["progress"]), "0 of 3 nodes restarted, 1 failed")
+
+    def test_the_end_of_an_installation_stays_its_end(self):
+        """The health check and the read after it come later: they are not the installation"""
+        found = self.staged_failure(event(20, "dispatch", "drain"))
+        self.assertEqual((found["nodes"][2]["endedAt"], found["nodes"][2]["seconds"]), (at(10), 600))
+        # one node after another (a run from before all nodes installed at the same time)
+        one = [event(0, "install", "stage_install", "released"), event(9, "step_result", "install", "done", updates=["KB1"]),
+               event(9, "dispatch", "stage_health"), event(12, "step_result", "stage_health", "done")]
+        found = nodes.statuses(row(one, settings={"staged": True, "installed": {"NODE1": ["KB1"]}, "restartWait": {}}, state="waiting",
+                                   phase="restart_ok", current_step="drain"))
+        self.assertEqual(found["nodes"][1]["endedAt"], at(9))
+
     def test_old_and_broken_runs_open(self):
         old = {k: v for k, v in row([]).items() if k not in ("node_events", "switch_on", "held_at", "step_started_at", "restart_at", "reason_t")}
         for state in cr.STATES:

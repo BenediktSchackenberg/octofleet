@@ -528,7 +528,9 @@
         "groupWsus": "Desde WSUS ({count})",
         "groupMu": "Desde Microsoft Update - no aprobadas en WSUS ({count})"
       },
-      "restartingAt": "Reinicio a las {time}"
+      "restartingAt": "Reinicio a las {time}",
+      "awaitingRestart": "Instalada, espera el reinicio",
+      "restartFirst": "Windows espera un reinicio. Reinicie primero el nodo: antes no se instala ninguna actualización acumulativa."
     },
     "vulnerabilities": {
       "tab": "Vulnerabilidades ({count})",
@@ -1867,7 +1869,11 @@
     "patches": "Parches",
     "selectedCount": "{count} seleccionados",
     "creating": "Creando...",
-    "create": "Crear implementación"
+    "create": "Crear implementación",
+    "restartFirst": {
+      "one": "{count} de estos nodos espera un reinicio. Allí las actualizaciones acumulativas se instalan solas después del reinicio.",
+      "other": "{count} de estos nodos esperan un reinicio. Allí las actualizaciones acumulativas se instalan solas después del reinicio."
+    }
   },
   "provisioningSecurity": {
     "bootUrlError": "No se pudo obtener la URL de arranque",
@@ -2730,7 +2736,8 @@
       "queued": "En cola",
       "pending": "Pendiente",
       "success": "Correcto",
-      "cancelled": "Cancelado"
+      "cancelled": "Cancelado",
+      "restarting": "Esperó el reinicio"
     },
     "range": {
       "24h": "últimas 24 horas",
@@ -3074,7 +3081,8 @@
     "packageNames": "Paquetes",
     "dependents": "Paquetes dependientes",
     "dependentsRemoved": "También se quitan",
-    "dependentsKept": "No se quitan - la eliminación falla si se los llevaría"
+    "dependentsKept": "No se quitan - la eliminación falla si se los llevaría",
+    "nodeRestartingNote": "El nodo todavía se estaba reiniciando. La ejecución del clúster lo vuelve a leer por sí sola."
   },
   "fleetUpdates": {
     "title": "Actualizaciones de la flota",
@@ -9405,7 +9413,8 @@
       "restart_check": "Comprobación antes de los reinicios",
       "stage_done": "Instalaciones terminadas",
       "stage_read": "Nodos leídos",
-      "stage_watch": "Clúster durante las instalaciones"
+      "stage_watch": "Clúster durante las instalaciones",
+      "cluster_event": "Evento de un nodo"
     },
     "allRuns": {
       "one": "La {count} ejecución",
@@ -9602,7 +9611,10 @@
       "asked": "debe esperar",
       "continued": "sigue",
       "taken_back": "retirado",
-      "ok": "correcto"
+      "ok": "correcto",
+      "no_answer": "sin respuesta",
+      "stop": "detiene la ejecución",
+      "warn": "advertencia"
     },
     "copy": {
       "head": "Ejecución de clúster de Octofleet {id} - {mode}",
@@ -9649,7 +9661,16 @@
       "approvedAlso": {
         "one": "también aprobada, no espera - esta ejecución no la instala: {updates}",
         "other": "también aprobadas, no esperan ({count}) - esta ejecución no las instala: {updates}"
-      }
+      },
+      "installedWaiting": {
+        "one": "{count} actualización está instalada y espera el reinicio: {updates}",
+        "other": "{count} actualizaciones están instaladas y esperan el reinicio: {updates}"
+      },
+      "restartFirst": {
+        "one": "{count} actualización aprobada ({updates}): reinicie primero el nodo y después cree la implementación",
+        "other": "{count} actualizaciones aprobadas ({updates}): reinicie primero el nodo y después cree la implementación"
+      },
+      "afterRestart": "(no en esta ejecución: primero debe reiniciarse el nodo)"
     },
     "runsOnly": {
       "title": "Actualizaciones de Windows en este clúster",
@@ -9952,7 +9973,83 @@
       },
       "toast": "Los nodos instalan sus actualizaciones. Ninguno se reinicia."
     },
-    "stageWatch": "Ningún otro nodo empieza a instalar. Las instalaciones en curso siguen hasta el final."
+    "stageWatch": "Ningún otro nodo empieza a instalar. Las instalaciones en curso siguen hasta el final.",
+    "moveHints": {
+      "not_owner": {
+        "cause": "El otro nodo no es un posible propietario de la máquina virtual.",
+        "action": "Permita todos los nodos como posibles propietarios de la máquina virtual y de su recurso de configuración."
+      },
+      "cluster_network": {
+        "cause": "No había ninguna red del clúster disponible para el traslado.",
+        "action": "Compruebe con Get-ClusterNetwork que una red permite la comunicación del clúster."
+      },
+      "blocked": {
+        "cause": "Windows no pudo abrir la conexión por falta de permiso.",
+        "action": "Revise el firewall y las exclusiones del antivirus, y que los puertos TCP 6600 y 3343 escuchen en ambos nodos."
+      },
+      "refused": {
+        "cause": "El otro nodo rechazó o cerró la conexión.",
+        "action": "Compruebe que los puertos TCP 6600 y 3343 escuchan en ambos nodos, y las redes del clúster con Get-ClusterNetwork."
+      },
+      "memory": {
+        "cause": "El otro nodo no tenía suficiente memoria libre.",
+        "action": "Libere memoria allí: apague máquinas virtuales o dé menos a esta."
+      },
+      "iso": {
+        "cause": "La máquina virtual aún tiene un archivo ISO que el otro nodo no puede abrir.",
+        "action": "Ponga la unidad de DVD de la máquina virtual en «Ninguno»."
+      },
+      "credentials": {
+        "cause": "Los nodos no pudieron iniciar sesión entre sí para el traslado.",
+        "action": "Use Kerberos para las migraciones en vivo en ambos nodos y configure para ellos la delegación restringida en Active Directory."
+      },
+      "no_switch": {
+        "cause": "Un conmutador virtual de la máquina virtual no existe en el otro nodo.",
+        "action": "Dé al conmutador virtual el mismo nombre en todos los nodos y actualice después la configuración de la máquina virtual en el clúster."
+      },
+      "processor": {
+        "cause": "La máquina virtual usa funciones del procesador que el otro nodo no tiene.",
+        "action": "Active la compatibilidad del procesador en la configuración de la máquina virtual y compare la configuración del BIOS de los nodos."
+      },
+      "limit": {
+        "cause": "Se ejecutaban demasiados traslados a la vez.",
+        "action": "Espere a los demás traslados o permita más migraciones en vivo simultáneas en la configuración de Hyper-V."
+      }
+    },
+    "events": {
+      "title": "Eventos de los nodos desde el inicio de «{step}»",
+      "id": "Id. de evento",
+      "event": "evento {id}",
+      "none": "Sin errores ni advertencias",
+      "reading": "aún se están leyendo",
+      "notRead": "no leídos",
+      "source": "fuente",
+      "hintsFrom": "Indicaciones basadas en",
+      "truncated": "No se muestran todos los eventos. El resto está en los registros del clúster.",
+      "unwatched": "Eventos del clúster no leídos en: {nodes}",
+      "why": {
+        "no_agent": "sin agente de Octofleet",
+        "agent_too_old": "su agente es demasiado antiguo, actualícelo",
+        "not_seen": "su agente no se ha visto en 10 min",
+        "no_answer": "sin respuesta a tiempo"
+      },
+      "microsoft": "Microsoft Learn (CC BY 4.0)"
+    },
+    "drainWait": {
+      "waits": "Windows espera a:",
+      "resource": "{name} ({role}): {state}",
+      "state": {
+        "pending": "pendiente",
+        "online": "poniéndose en línea",
+        "offline": "desconectándose"
+      },
+      "roles": {
+        "one": "Aún en el nodo: {names}",
+        "other": "{count} roles aún en el nodo: {names}"
+      },
+      "noRoles": "Ya no hay roles en el nodo",
+      "at": "leído {time}"
+    }
   },
   "runText": {
     "cap.and_more": " y {count} más",
@@ -10833,7 +10930,12 @@
     "stage.read_failed": "no se pudo leer si el reinicio está pendiente en {nodes}; no se reinicia ningún nodo",
     "stage.read_fine": "{node}: leído tras su instalación",
     "stage.no_answer": "sin respuesta de {node} a tiempo; no se reinicia ningún nodo",
-    "stage.checked": "{node} leyó todo el clúster ({ms} ms)"
+    "stage.checked": "{node} leyó todo el clúster ({ms} ms)",
+    "watch.quorum": "{node} perdió el quórum a las {time} (evento 1177)",
+    "watch.service": "el servicio de clúster de {node} terminó inesperadamente a las {time} (evento 7031)",
+    "watch.removed": "{about} fue retirado del clúster a las {time}, según {node} (evento 1135). Las próximas comprobaciones exigen que todos los nodos estén activos",
+    "watch.stop": "{what} mientras esta ejecución trabajaba en el clúster. La ejecución se detiene antes de {step} de {at}; aclárelo antes de la próxima ejecución",
+    "watch.no_answer": "{nodes}: sin respuesta con los eventos del clúster en {seconds} s; la ejecución sigue sin ellos"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",
@@ -10851,7 +10953,8 @@
       "agent_too_old": "su agente no conoce los registros del clúster - actualícelo",
       "not_seen": "su agente no se ha visto desde hace {minutes} min",
       "never_seen": "su agente nunca se ha visto",
-      "not_up": "no está Up en el clúster ({state})"
+      "not_up": "no está Up en el clúster ({state})",
+      "not_seen_now": "su agente no se ha visto en 10 min"
     },
     "reason": {
       "no_file": "el agente no envió ningún archivo",
@@ -10866,7 +10969,11 @@
     "partsFailed": "Partes con errores (ver manifest.json): {parts}",
     "needsPermission": "Para descargar se necesita el permiso clusters:run.",
     "download": "Descargar registros del clúster",
-    "downloadFailed": "No se pudieron descargar los registros del clúster."
+    "downloadFailed": "No se pudieron descargar los registros del clúster.",
+    "others": "Recopilados por los demás nodos:",
+    "otherReady": "listos, {size}",
+    "otherCollecting": "recopilando",
+    "downloadNode": "Descargar"
   },
   "busy": {
     "failed": "La acción ha fallado",

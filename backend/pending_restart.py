@@ -26,6 +26,8 @@ WAIT = "restart_pending"
 INSTALL_RUNNING = "install_running"  # the node's agent still has another Windows Update installation
 _DOTNET = re.compile(r"(?<!\w)\.NET\b", re.IGNORECASE)
 _REMOVAL_TOOL = "KB890830"
+# a new version comes under the same KB number, several times a day: that one was installed says nothing about the one offered now
+_SAME_NUMBER = ("KB2267602", _REMOVAL_TOOL)
 
 STATE_SQL = """
 SELECT s.scanned_at, s.status AS scan_status, s.reboot_pending, m.local,
@@ -50,6 +52,66 @@ SELECT k.kb, COALESCE(u.title, c.title) AS title, COALESCE(u.category, c.categor
                       WHERE node_id = $1::uuid AND UPPER(kb_id) = UPPER(k.kb) LIMIT 1) u ON true
   LEFT JOIN LATERAL (SELECT title, category FROM patch_catalog WHERE UPPER(kb_id) = UPPER(k.kb) LIMIT 1) c ON true
 """
+# Updates that are installed and only wait for the node's restart, although the update search still offers them: the
+# servicing state of the update's package says so (install pending), or the newest installation of that update said
+# "installed" and the node did not boot since. The Windows agent reports the boot time in the node's local time
+# (system_current.last_boot_time, no offset): it counts only when it is later in every time zone; a cluster node's own
+# value (bootedAt) is exact.
+WAITING_SQL = f"""
+SELECT n.id::text AS node_id, UPPER(u.kb_id) AS kb
+  FROM nodes n
+  JOIN node_available_updates u ON u.node_id = n.id AND u.kb_id IS NOT NULL
+  LEFT JOIN failover_cluster_nodes m ON m.node_id = n.id
+  LEFT JOIN system_current sc ON sc.node_id = n.id
+  LEFT JOIN hotfixes_current h ON h.node_id = n.id AND h.kb_id = UPPER(u.kb_id)
+  LEFT JOIN LATERAL (SELECT o.outcome, o.recorded_at FROM patch_install_outcomes o
+                      WHERE o.node_id = n.id AND UPPER(o.kb_id) = UPPER(u.kb_id) ORDER BY o.id DESC LIMIT 1) o ON true
+ WHERE n.id = $1::uuid
+   AND (h.state = 'installPending'
+        OR (o.outcome IN ('installed', 'already_installed') AND UPPER(u.kb_id) NOT IN {_SAME_NUMBER}
+            AND o.recorded_at > COALESCE((m.local->>'bootedAt')::timestamptz, sc.last_boot_time AT TIME ZONE 'UTC' - INTERVAL '14 hours',
+                                         '-infinity'::timestamptz)))
+ ORDER BY kb
+"""
+def _sql_time(value: str) -> str:
+    return f"CASE WHEN pg_input_is_valid({value}, 'timestamptz') THEN ({value})::timestamptz END"
+
+
+def awaiting_sql(node: str = "") -> str:
+    """installed_waiting as one statement: (node_id, kb) of every update that only waits for the restart, of all nodes or of
+    `node` (an SQL expression). The query engine counts by it; test_query_overview_db compares the two."""
+    one = f"x.id = {node} AND " if node else ""
+    return f"""
+SELECT w.id AS node_id, k.kb FROM (
+  SELECT x.id, m.local FROM (SELECT id, node_id AS name FROM nodes) x
+  LEFT JOIN node_patch_scans s ON s.node_id = x.id AND s.status = 'succeeded'
+  LEFT JOIN failover_cluster_nodes m ON m.node_id = x.id
+  LEFT JOIN (SELECT r.current_node_id AS node_id, r.step_started_at AS at, r.settings->'restartPending'->(item->>'name') = 'true' AS pending
+               FROM cluster_runs r CROSS JOIN LATERAL jsonb_array_elements(r.plan) item
+              WHERE r.state IN ('running', 'stopping') AND r.current_step = 'install' AND r.phase = 'execute'
+                AND item->>'nodeId' = r.current_node_id::text) r ON r.node_id = x.id
+  LEFT JOIN LATERAL (SELECT v.at, v.pending FROM (VALUES
+              (s.scanned_at, s.reboot_pending),
+              ({_sql_time("m.local->>'readAt'")}, CASE m.local->>'restartPending' WHEN 'true' THEN true WHEN 'false' THEN false END),
+              (r.at, r.pending)) v(at, pending)
+             WHERE v.at IS NOT NULL AND v.pending IS NOT NULL ORDER BY v.at DESC, v.pending DESC LIMIT 1) known ON true
+  -- an installation can only say "waits": looked up where nothing else does, its output read only when it is the newest
+  WHERE {one}CASE WHEN known.pending THEN true ELSE COALESCE((
+          SELECT CASE WHEN i.completed_at >= COALESCE(known.at, '-infinity')
+                      THEN left(i.stdout, 20000) ~ '((\\n|^)Reboot required: yes|"reboot_required"\\s*:\\s*true)' END
+            FROM job_instances i
+           WHERE i.node_id IN (x.id::text, x.name) AND i.run_kind = 'patch_install' AND i.completed_at IS NOT NULL
+           ORDER BY i.queued_at DESC LIMIT 1), false) END) w
+  CROSS JOIN LATERAL (
+    SELECT h.kb_id::text AS kb FROM hotfixes_current h WHERE h.node_id = w.id AND h.state = 'installPending'
+    UNION SELECT o.kb FROM (SELECT DISTINCT ON (UPPER(o.kb_id)) UPPER(o.kb_id) AS kb, o.outcome, o.recorded_at
+                              FROM patch_install_outcomes o WHERE o.node_id = w.id ORDER BY UPPER(o.kb_id), o.id DESC) o
+     WHERE o.outcome IN ('installed', 'already_installed') AND o.kb NOT IN {_SAME_NUMBER} AND o.recorded_at > COALESCE(
+             {_sql_time("w.local->>'bootedAt'")},
+             (SELECT sc.last_boot_time AT TIME ZONE 'UTC' - INTERVAL '14 hours' FROM system_current sc WHERE sc.node_id = w.id),
+             '-infinity'::timestamptz)) k"""
+
+
 # a Windows Update installation of the node that its agent has and has not finished
 HANDED_OUT_SQL = """
 SELECT EXISTS (SELECT 1 FROM job_instances ji JOIN nodes n ON ji.node_id IN (n.id::text, n.node_id)
@@ -96,6 +158,14 @@ def newest(row) -> dict:
 async def state(conn, node_uuid) -> dict:
     row = await conn.fetchrow(STATE_SQL, str(node_uuid))
     return newest(row) if row is not None else {"pending": None, "at": None, "source": None}
+
+
+async def installed_waiting(conn, node_uuid) -> list:
+    """The KBs the node's update search still offers although they are installed and only wait for the restart; [] when no
+    restart is known to be pending. Nothing offers, plans or installs them again."""
+    if (await state(conn, node_uuid))["pending"] is not True:
+        return []
+    return list(dict.fromkeys(r["kb"] for r in await conn.fetch(WAITING_SQL, str(node_uuid))))
 
 
 def may_be_cumulative(kb: Optional[str], title: Optional[str], category: Optional[str]) -> bool:

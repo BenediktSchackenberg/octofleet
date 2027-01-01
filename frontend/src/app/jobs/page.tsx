@@ -34,6 +34,8 @@ interface JobSummary {
   waiting: number;
   /** runs that wait behind another job of their node (the agent runs one job at a time) */
   behind: number;
+  /** cluster run checks answered while their node still restarted */
+  restarting: number;
 }
 
 interface NodeResult {
@@ -41,6 +43,8 @@ interface NodeResult {
   exit_code: number | null;
   finished_at: string | null;
   error: string | null;
+  /** a cluster run's check answered while the node still restarted */
+  node_restarting?: boolean;
   /** cluster_maintenance_window while the run waits for the cluster node's window */
   waiting_reason?: string | null;
   waiting_detail?: ClusterInstallWait | null;
@@ -104,6 +108,7 @@ function jobState(s: JobSummary): string {
   if (s.pending > 0) return "pending";
   if (s.failed > 0) return "failed";
   if (s.total > 0 && s.success === s.total) return "success";
+  if (s.restarting > 0) return "restarting";
   if (s.cancelled > 0) return "cancelled";
   return "pending";
 }
@@ -222,6 +227,7 @@ export default function JobsPage() {
           cancelled: j.cancelled ?? 0,
           waiting: j.waiting ?? 0,
           behind: j.behind ?? 0,
+          restarting: j.restarting ?? 0,
         },
         nodeResult: j.node_result ?? undefined,
       })));
@@ -338,7 +344,7 @@ export default function JobsPage() {
               <TableBody>
                 {jobs.map((job) => (
                   <TableRow key={job.id} className="cursor-pointer" onClick={() => router.push(`/jobs/${job.id}`)}>
-                    <TableCell><JobStateText state={job.nodeResult ? job.nodeResult.status : jobState(job.summary)} /></TableCell>
+                    <TableCell><JobStateText state={job.nodeResult ? (job.nodeResult.node_restarting ? "restarting" : job.nodeResult.status) : jobState(job.summary)} /></TableCell>
                     <TableCell className="max-w-[420px]">
                       <Link href={`/jobs/${job.id}`} className="block truncate font-medium hover:underline" title={job.name}
                         onClick={(e) => e.stopPropagation()}>{job.name}</Link>

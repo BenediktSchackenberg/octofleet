@@ -58,6 +58,7 @@ class WhatIsKnown(unittest.TestCase):
 if os.getenv("TEST_DATABASE_URL"):
     import cluster_run as cr
     import main
+    import patch_approval
     from tests.test_cluster_run_states_db import RunDb, StepRunDb
 
     async def scan(conn, node_id, pending, status="succeeded"):
@@ -118,6 +119,76 @@ if os.getenv("TEST_DATABASE_URL"):
                                    first, NEEDS_RESTART)
             self.assertEqual(await self.poll(node), [])
             self.assertEqual(await self.wait(second), ("pending", "restart_pending"))
+
+        async def outcome(self, conn, node, kb, outcome="installed", hours=0):
+            await conn.execute("INSERT INTO patch_install_outcomes (node_id, kb_id, outcome, recorded_at) VALUES ($1::uuid, $2, $3, NOW() - $4::int * INTERVAL '1 hour')",
+                               node["nodeId"], kb, outcome, hours)
+
+        async def offer(self, conn, node, kb, title):
+            await conn.execute("INSERT INTO node_available_updates (node_id, kb_id, title, category) VALUES ($1::uuid, $2, $3, 'security')", node["nodeId"], kb, title)
+            await conn.execute("INSERT INTO patch_catalog (kb_id, title, category, is_approved) VALUES ($1, $2, 'security', true)", kb, title)
+
+        async def test_an_installed_update_that_waits_for_the_restart_is_never_offered_again(self):
+            node = await self.node()
+            async with self.pool.acquire() as conn:
+                await self.offer(conn, node, "KB5050001", "2026-12 Cumulative Update")
+                await self.offer(conn, node, "KB5050009", "2026-12 Cumulative Update Preview")
+                await self.outcome(conn, node, "KB5050001")
+                select = lambda: patch_approval.windows_install_selection(conn, node["nodeId"], False, False)  # noqa: E731
+                # no restart pending: the installation did not hold, it may go in again
+                await scan(conn, node["nodeId"], False)
+                self.assertEqual(await pr.installed_waiting(conn, node["nodeId"]), [])
+                self.assertEqual(sorted((await select())[1]), ["KB5050001", "KB5050009"])
+                await scan(conn, node["nodeId"], True)
+                self.assertEqual(await pr.installed_waiting(conn, node["nodeId"]), ["KB5050001"])
+                self.assertEqual((await select())[1], ["KB5050009"])
+                # booted since (the agent's local time, no offset): that installation is over
+                await conn.execute("INSERT INTO system_current (node_id, last_boot_time) VALUES ($1::uuid, (NOW() + INTERVAL '15 hours') AT TIME ZONE 'UTC') "
+                                   "ON CONFLICT (node_id) DO UPDATE SET last_boot_time = EXCLUDED.last_boot_time", node["nodeId"])
+                self.assertEqual(await pr.installed_waiting(conn, node["nodeId"]), [])
+                # the servicing state says it, whoever installed it
+                await conn.execute("INSERT INTO hotfixes_current (node_id, kb_id, state) VALUES ($1::uuid, 'KB5050009', 'installPending')", node["nodeId"])
+                self.assertEqual(await pr.installed_waiting(conn, node["nodeId"]), ["KB5050009"])
+
+        async def test_definitions_are_offered_again_under_the_same_number(self):
+            node = await self.node()
+            async with self.pool.acquire() as conn:
+                for kb in ("KB2267602", "KB890830", "KB5050001"):
+                    await self.offer(conn, node, kb, "Update")
+                    await self.outcome(conn, node, kb)
+                await scan(conn, node["nodeId"], True)
+                self.assertEqual(await pr.installed_waiting(conn, node["nodeId"]), ["KB5050001"])
+                self.assertEqual([r["kb"] for r in await conn.fetch(pr.awaiting_sql("$1::uuid"), node["nodeId"])], ["KB5050001"])
+
+        async def test_a_failed_installation_is_not_waiting_for_a_restart(self):
+            node = await self.node()
+            async with self.pool.acquire() as conn:
+                await self.offer(conn, node, "KB5050001", "2026-12 Cumulative Update")
+                await self.outcome(conn, node, "KB5050001", hours=2)
+                await self.outcome(conn, node, "KB5050001", "failed")
+                await scan(conn, node["nodeId"], True)
+                self.assertEqual(await pr.installed_waiting(conn, node["nodeId"]), [])
+
+    class ThePlan(RunDb):
+        async def test_the_plan_says_the_update_waits_for_the_restart(self):
+            """2026-12-25: "1 approved update (KB...), but nothing waits - create a deployment first" for an installed one"""
+            cluster, plan = await self.cluster(2)
+            node = plan[0]
+            async with self.pool.acquire() as conn:
+                for kb in ("KB5050001", "KB5050009"):
+                    await conn.execute("INSERT INTO node_available_updates (node_id, kb_id, title, category) VALUES ($1::uuid, $2, '2026-12 Cumulative Update', 'security')", node["nodeId"], kb)
+                    await conn.execute("INSERT INTO patch_catalog (kb_id, title, category, is_approved) VALUES ($1, '2026-12 Cumulative Update', 'security', true)", kb)
+                await conn.execute("INSERT INTO patch_install_outcomes (node_id, kb_id, outcome) VALUES ($1::uuid, 'KB5050001', 'installed')", node["nodeId"])
+                await scan(conn, node["nodeId"], True)
+                item = next(n for n in (await cr.preview(conn, cluster))["order"] if n["nodeId"] == node["nodeId"])
+                self.assertEqual((item["installedWaiting"], item["approvedNotWaiting"], item["restartFirst"]), (["KB5050001"], ["KB5050009"], True))
+                # a deployment that waits for the node is no reason to install now
+                await install(conn, node["nodeId"], "KB5050009")
+                item = next(n for n in (await cr.preview(conn, cluster))["order"] if n["nodeId"] == node["nodeId"])
+                self.assertEqual([i["afterRestart"] for i in item["installs"]], [True])
+                await scan(conn, node["nodeId"], False)
+                item = next(n for n in (await cr.preview(conn, cluster))["order"] if n["nodeId"] == node["nodeId"])
+                self.assertEqual((item["installedWaiting"], item["restartFirst"], [i["afterRestart"] for i in item["installs"]]), ([], False, [False]))
 
     class InTheRun(StepRunDb):
         async def test_a_node_that_already_waits_is_restarted_and_nothing_goes_in(self):

@@ -29,6 +29,9 @@ public static class AgentCapabilities
     /// <summary>Job set_au_options: sets "Configure Automatic Updates" to 7 on a server where no policy controls it (AuOptions).</summary>
     public const string AuOptions = "au_options";
 
+    /// <summary>Job cluster_events: reads this node's own event logs for a cluster run (Cluster.Events.ClusterEventReader).</summary>
+    public const string ClusterEvents = "cluster_events";
+
     /// <summary>The list as reported (lower case; letters, digits, "_").</summary>
-    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy, InstallCancel, PendingRestartCheck, AuOptions };
+    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy, InstallCancel, PendingRestartCheck, AuOptions, ClusterEvents };
 }

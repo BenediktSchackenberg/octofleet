@@ -286,6 +286,33 @@ public static class ClusterInventoryProbe
         }
     }
 
+    /// <summary>While a node is drained: the roles still on it and the resources Windows is moving there right now. Two SELECTs,
+    /// filtered by the provider; null when one was not read</summary>
+    public static Steps.DrainState? ReadDrain(string node)
+    {
+        if (!OperatingSystem.IsWindows() || !Logs.ClusterLogCommands.SafeName(node))
+            return null;
+        var cluster = new ManagementScope(@"\\.\root\MSCluster", new ConnectionOptions
+        {
+            Timeout = DrainQueryTimeout, Authentication = AuthenticationLevel.PacketPrivacy, Impersonation = ImpersonationLevel.Impersonate,
+        });
+        var roles = QueryOnce(cluster, $"SELECT * FROM MSCluster_ResourceGroup WHERE OwnerNode = '{node}'", DrainQueryTimeout,
+            new[] { "Name", "GroupType" });
+        var pending = QueryOnce(cluster, $"SELECT * FROM MSCluster_Resource WHERE OwnerNode = '{node}' AND State >= {MsClusterResource.State.Pending}",
+            DrainQueryTimeout, new[] { "Name", "Type", "OwnerGroup", "State" });
+        if (roles.Rows == null || pending.Rows == null)
+            return null;
+        static string? Text(IReadOnlyDictionary<string, object?> row, string name) => row.TryGetValue(name, out var v) ? v?.ToString() : null;
+        static int Int(IReadOnlyDictionary<string, object?> row, string name) =>
+            row.TryGetValue(name, out var v) && v != null ? Convert.ToInt32(v, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        return new Steps.DrainState(
+            roles.Rows.Select(r => new Steps.DrainRole(Text(r, "Name") ?? "-", Int(r, "GroupType"))).OrderBy(r => r.Name, StringComparer.Ordinal).ToList(),
+            pending.Rows.Select(r => new Steps.DrainResource(Text(r, "Name") ?? "-", Text(r, "Type"), Text(r, "OwnerGroup"), Int(r, "State")))
+                .OrderBy(r => r.Name, StringComparer.Ordinal).ToList());
+    }
+
+    private static readonly TimeSpan DrainQueryTimeout = TimeSpan.FromSeconds(8);
+
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
     /// <summary>One query with its time limit; never throws</summary>

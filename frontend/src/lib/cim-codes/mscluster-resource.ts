@@ -3,3 +3,6 @@
 export const ONLINE = 2;
 export const OFFLINE = 3;
 export const FAILED = 4;
+export const PENDING = 128;
+export const ONLINE_PENDING = 129;
+export const OFFLINE_PENDING = 130;

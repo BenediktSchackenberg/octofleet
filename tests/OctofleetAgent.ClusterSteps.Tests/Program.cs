@@ -1273,6 +1273,8 @@ Assert(stepTemplateConflicts.Count == 0, $"C7-1: a code has one template ({strin
 
 // C8-18: the cluster logs collection (ClusterLogTests.cs)
 OctofleetAgent.ClusterSteps.Tests.ClusterLogTests.Run(Assert, repo);
+// the events a run asks a node for, and what a drain waits for (ClusterEventTests.cs)
+OctofleetAgent.ClusterSteps.Tests.ClusterEventTests.Run(Assert, repo);
 
 Console.WriteLine(failures == 0 ? "All cluster step tests passed." : $"{failures} cluster step test(s) FAILED.");
 return failures == 0 ? 0 : 1;

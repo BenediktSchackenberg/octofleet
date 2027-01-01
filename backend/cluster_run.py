@@ -40,6 +40,7 @@ import cluster_inventory
 import cluster_setting
 import cluster_window
 import patch_approval
+import pending_restart
 import run_text
 import update_settings
 from cim_codes import mscluster_node as cluster_node
@@ -1116,6 +1117,7 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
         # of the plan, the pretend run, the checks before each step and the install step); approved updates without a
         # waiting installation are named apart: no run installs them ("nothing waits - create a deployment first")
         node["updates"], node["installs"], node["approvedNotWaiting"] = None, None, None
+        node["installedWaiting"], node["restartFirst"] = None, None
         if node.get("nodeId"):
             rows = await cluster_run_steps.node_installs(conn, node["nodeId"])
             node["updates"] = cluster_run_steps._updates(rows)
@@ -1123,6 +1125,14 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
             waiting = {k for r in rows for k in cluster_run_steps.row_kbs(r, keep_left_out=True)}
             node["approvedNotWaiting"] = [k for k in await approved_updates(conn, node["nodeId"])
                                           if cluster_run_steps.norm_kb(k) not in waiting][:200]
+            # installed, only the restart is missing (approved_updates leaves them out): never "create a deployment". While
+            # that restart is pending, no other cumulative update goes in either: the plan says "after the restart"
+            node["installedWaiting"] = (await pending_restart.installed_waiting(conn, node["nodeId"]))[:200]
+            node["restartFirst"] = (await pending_restart.state(conn, node["nodeId"]))["pending"] is True
+            for waits, item in zip(rows, node["installs"]):
+                kbs = cluster_run_steps.row_kbs(waits)
+                item["afterRestart"] = node["restartFirst"] and waits["command_type"] == "patch_install" and (
+                    not kbs or bool(await pending_restart.cumulative_among(conn, node["nodeId"], kbs)))
         node["restartPending"] = (locals_.get(short(node["name"])) or {}).get("restartPending")
         node["build"] = (locals_.get(short(node["name"])) or {}).get("build")
         node["touch"] = node_touch(node["updates"], locals_.get(short(node["name"])))
@@ -2136,6 +2146,11 @@ async def upkeep_once(pool) -> int:
             await cluster_run_logs.upkeep(conn)
         except Exception:  # pragma: no cover - logged, tried again next round
             log.exception("Cluster logs upkeep failed")
+        try:
+            import cluster_run_watch
+            await cluster_run_watch.upkeep(conn)
+        except Exception:  # pragma: no cover - logged, tried again next round
+            log.exception("Cluster events upkeep failed")
         # installs of a confirmed run: moved on as soon as they ended (also when routers/jobs missed it)
         for row in await conn.fetch("""
             SELECT id FROM cluster_runs WHERE state IN ('running', 'stopping') AND current_step IN ('install', 'stage_install', 'stage_install_all') AND phase = 'execute'
@@ -2261,8 +2276,20 @@ NODE_STATUS_SQL = """
                   WHERE e.run_id = r.id AND e.position IS NOT NULL AND r.mode <> 'pretend'), '[]'::jsonb) AS node_events
 """
 
+# what the nodes' own event logs say (cluster_run_watch), and what a drain waits for right now
+EVENT_READS_SQL = """
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('purpose', w.purpose, 'position', w.position, 'step', w.step, 'node', w.node,
+                                                     'nodeId', w.node_id, 'state', w.state, 'reasonCode', w.reason_code, 'reason', w.reason,
+                                                     'at', w.answered_at, 'truncated', w.truncated,
+                                                     'events', CASE WHEN w.purpose = 'moves' THEN w.events ELSE w.findings END) ORDER BY w.id)
+                   FROM cluster_run_node_events w
+                  WHERE w.run_id = r.id AND (w.purpose = 'moves' OR w.state = 'skipped' OR w.findings IS NOT NULL)), '[]'::jsonb) AS event_reads,
+       (SELECT p.detail || jsonb_build_object('at', p.at) FROM cluster_run_progress p
+         WHERE p.run_id = r.id AND p.instance_id = r.current_instance AND r.phase = 'execute') AS drain_state
+"""
+
 # The run with every node's steps and reports (not their log excerpts, not the timeline): one query
-DETAIL_SQL = "SELECT r.*, c.s2d," + NODE_STATUS_SQL + """,
+DETAIL_SQL = "SELECT r.*, c.s2d," + NODE_STATUS_SQL + "," + EVENT_READS_SQL + """,
        COALESCE((SELECT jsonb_agg(CASE WHEN e.kind = 'report'
                                        THEN jsonb_build_object('kind', e.kind, 'at', e.at, 'nodeId', e.node_id, 'node', e.node,
                                                                'position', e.position, 'result', e.result, 'message', e.message,
@@ -2302,6 +2329,9 @@ def detail_view(row) -> dict:
     run["s2d"] = row["s2d"]
     run["eventCount"] = row["event_count"]
     run["guests"] = _json(row.get("guests")) or []
+    # what the nodes' own event logs say (cluster_run_watch), and what a drain waits for right now
+    run["eventReads"] = _json(row.get("event_reads")) or []
+    run["drainState"] = _json(row.get("drain_state"))
     nodes = {n["position"]: {**n, "report": None, "steps": [], "results": []} for n in run["plan"]}
     waiting = window_wait = None
     for e in _json(row["events"]) or []:
@@ -2456,6 +2486,9 @@ def as_text(run: dict) -> str:
                 if state:
                     lines.append(f"      {side}: nodes {state.get('nodes')}; roles on the node {state.get('rolesOnTarget')}; "
                                  f"its disks {state.get('targetDisks')}; storage {state.get('storage')}")
+    if run.get("eventReads"):
+        import cluster_run_watch
+        lines += cluster_run_watch.as_lines(run["eventReads"])
     stop = run.get("stopDetail") or {}
     if run.get("state") in ("stopped", "failed") and (stop.get("manualContinue") or stop.get("manualRollback")):
         lines += ["", f"Stopped at {stop.get('node')}, step {stop.get('step')} - the node is left as it is.",

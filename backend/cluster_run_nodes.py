@@ -130,6 +130,9 @@ class _Node:
         self.installed = bool(self.updates) or any(e.get("result") == "done" for e in installs)
         self.untouched = bool((settings.get("untouched") or {}).get(name)) or any(e.get("untouched") is True for e in results)
         self.restarted = any(e.get("step") == "restart" and e.get("result") == "done" for e in results)
+        # it restarted and answered again: known only from its first report after the restart
+        began = max((i for i, e in enumerate(events) if e["kind"] == "step_result" and e.get("step") == "restart" and e.get("result") == "done"), default=None)
+        self.back = began is not None and any(e["kind"] == "report" for e in events[began + 1:])
         ended = [e for e in installs if e.get("result") in ("done", "failed")]
         self.failed_install = ended[-1] if ended and ended[-1]["result"] == "failed" else None
         self.staged_failed = bool((settings.get("stagedFailed") or {}).get(name))
@@ -156,7 +159,9 @@ class _Node:
 
     def after_install(self, ended: bool) -> dict:
         """A staged run, between its two parts (the first node's turn may have waits already: they do not count)"""
-        end = self.first[-1].get("at") if self.first else None
+        # the end of the installation: the health check and the reads after it do not move it
+        installs = [e for e in self.first if e["kind"] == "step_result" and e.get("step") in ("install", "stage_install")]
+        end = self.stage.get("endedAt") or (installs[-1].get("at") if installs else self.first[-1].get("at") if self.first else None)
         if self.staged_failed:
             return {"code": "skipped", **self.facts(), **self.failure(), "endedAt": end}
         if self.installed:
@@ -300,7 +305,9 @@ def statuses(row) -> Optional[dict]:
     part = "turn" if not staged else "restart" if turns_began else "install"
     good = ("staged",) if part == "install" else ("done",)
     codes = list(found.values())
-    progress = {"part": part, "count": len(plan), "done": sum(s["code"] in good for s in codes),
+    # what really happened: a node that restarted counts as restarted, also when a later step of its turn failed
+    progress = {"part": part, "count": len(plan),
+                "done": sum(s["code"] in good or (part == "restart" and nodes[i].back) for i, s in found.items()),
                 "nothing": sum(s["code"] == "nothing_to_do" or (part == "install" and bool(s.get("nothingInstalled"))) for s in codes),
                 "failed": sum(s["code"] in ("failed", "skipped") for s in codes)}
     return {"nodes": found, "progress": progress}

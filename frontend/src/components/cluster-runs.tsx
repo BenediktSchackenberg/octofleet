@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -166,10 +166,12 @@ export function ClusterRunsSection({ clusterId }: { clusterId: string }) {
     return () => { cancelled = true; };
   }, [clusterId, reload, killTick]);
 
+  const planAsked = useRef(0);  // only the answer to the last question counts: a late one belongs to another choice
   const loadPlan = useCallback(async (mode: RunMode, choice: RunModeChoice, keep = false) => {
+    const asked = ++planAsked.current;
     if (!keep) setPlan(null);
     const res = await apiClient.request<RunPlan>(`/clusters/${clusterId}/run-plan?mode=${mode}&when=${choice.when}&staged=${choice.staged}`);
-    if (res.ok && res.data) setPlan(res.data);
+    if (res.ok && res.data && asked === planAsked.current) setPlan(res.data);
   }, [clusterId]);
 
   const open = async (mode: RunMode) => {
@@ -630,12 +632,14 @@ function turnAdds(t: T, turn: PlannedTurn): string {
 
 /** What a run does with a node: install N updates, restart only, not touched, or unknown */
 /** C8-10: what the run would install on the node and where it comes from (the same source as the install step):
- *  "Deployment <name>: KB1, KB2", "Job <name>: ..."; approved updates nothing waits for: "nothing waits - create a
- *  deployment first" */
+ *  "Deployment <name>: KB1, KB2", "Job <name>: ..."; updates that are installed and only wait for the restart; approved
+ *  updates nothing waits for: "nothing waits - create a deployment first" - or, while the node waits for a restart, "restart
+ *  first" */
 export function PlannedInstalls({ t, node }: { t: T; node: PlannedNode }) {
   const installs = node.installs ?? [];
   const approved = node.approvedNotWaiting ?? [];
-  if (!installs.length && !approved.length) return null;
+  const installed = node.installedWaiting ?? [];
+  if (!installs.length && !approved.length && !installed.length) return null;
   return (
     <span className="block" data-testid="cluster-run-installs">
       {installs.map((i) => (
@@ -644,12 +648,18 @@ export function PlannedInstalls({ t, node }: { t: T; node: PlannedNode }) {
             ? t("clusterRuns.installs.deployment", { name: i.deployment.name, updates: i.updates.join(", ") || "-" })
             : t("clusterRuns.installs.job", { name: i.job, updates: i.updates.join(", ") || "-" })}
           {i.leftOut.length > 0 && <> {t("clusterRuns.installs.leftOut", { updates: i.leftOut.join(", ") })}</>}
+          {i.afterRestart && <> <StateText tone="warn">{t("clusterRuns.installs.afterRestart")}</StateText></>}
         </span>
       ))}
+      {installed.length > 0 && (
+        <span className="block" data-testid="cluster-run-installed-waiting">
+          {t("clusterRuns.installs.installedWaiting", { count: installed.length, updates: installed.slice(0, 10).join(", ") + (installed.length > 10 ? ", ..." : "") })}
+        </span>
+      )}
       {approved.length > 0 && (
         <span className="block" data-testid="cluster-run-approved-not-waiting">
           <StateText tone="warn">
-            {t(installs.length ? "clusterRuns.installs.approvedAlso" : "clusterRuns.installs.nothingWaits",
+            {t(node.restartFirst ? "clusterRuns.installs.restartFirst" : installs.length ? "clusterRuns.installs.approvedAlso" : "clusterRuns.installs.nothingWaits",
               { count: approved.length, updates: approved.slice(0, 10).join(", ") + (approved.length > 10 ? ", ..." : "") })}
           </StateText>
         </span>

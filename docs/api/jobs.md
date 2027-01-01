@@ -163,6 +163,7 @@ A service with many post-install commands can take longer. It is shown as failed
 | GET | `/jobs/instances/{instance_id}/state` | agent: `jobs:poll` | `status` and `cancelRequested`, asked before each update of an installation |
 | POST | `/jobs/instances/{instance_id}/result` | agent: `jobs:poll` | Report the result |
 | POST | `/jobs/result` | agent: `jobs:poll` | Report the result, older path |
+| POST | `/jobs/instances/{instance_id}/progress` | agent: `jobs:poll` | What a running drain waits for: `roles`, `resources`, at most 20 each. After a 404 the agent stops telling. |
 
 **Result:** `success` or `status`, `exitCode`, `stdout` and `stderr` (up to 50,000 characters each), `errorMessage`, `durationMs`, and `cancelled: true` for an installation that was stopped. A result always counts, also after the run was cancelled or timed out. A failure sends the `job_failed` alerts.
 
@@ -177,4 +178,4 @@ A service with many post-install commands can take longer. It is shown as failed
 
 A `reboot` job for a cluster node is not sent: its run fails with the reason. The first time an installation waits for a window is audited as `install.cluster_window_wait`.
 
-The jobs `cluster_pretend`, `cluster_step` and `cluster_logs` belong to [cluster runs](clusters.md#jobs-of-a-cluster-run). You cannot create them.
+The jobs `cluster_pretend`, `cluster_step`, `cluster_events` and `cluster_logs` belong to [cluster runs](clusters.md#jobs-of-a-cluster-run). You cannot create them.

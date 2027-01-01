@@ -15,6 +15,8 @@ from unittest import mock
 import asyncpg
 from fastapi import HTTPException
 
+import cluster_inventory
+import cluster_run
 import job_failures
 import msrc
 import update_settings
@@ -42,6 +44,9 @@ class SearchAnywayDb(unittest.IsolatedAsyncioTestCase):
         await job_failures.ensure_schema(self.pool)
         await update_settings.ensure_schema(self.pool)
         await patches.ensure_schema(self.pool)
+        # as main.py: a pending restart is read from the cluster node and its runs too
+        await cluster_inventory.ensure_schema(self.pool)
+        await cluster_run.ensure_schema(self.pool)
         async with self.pool.acquire() as conn:
             await msrc.ensure_schema(conn)  # the scan status reads "behind Microsoft"
         self.patches = [mock.patch.object(patches, "get_pool", return_value=self.pool),

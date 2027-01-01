@@ -167,5 +167,7 @@ def test_the_frontend_codes():
     assert _ts_constants("mscluster-resource-group") == {
         "ONLINE": g["Online"], "OFFLINE": g["Offline"], "FAILED": g["Failed"], "PARTIAL_ONLINE": g["Partial Online"],
         "PENDING": g["Pending"], "AVAILABLE_STORAGE": table(GROUP_TYPE)["ClusGroupTypeAvailableStorage"]}
-    assert _ts_constants("mscluster-resource") == {"ONLINE": r["Online"], "OFFLINE": r["Offline"], "FAILED": r["Failed"]}
+    assert _ts_constants("mscluster-resource") == {"ONLINE": r["Online"], "OFFLINE": r["Offline"], "FAILED": r["Failed"],
+                                                     "PENDING": r["Pending"], "ONLINE_PENDING": r["Online Pending"],
+                                                     "OFFLINE_PENDING": r["Offline Pending"]}
     assert _ts_constants("mscluster-shared-volume") == {"NO_FAULTS": table(CSV_FAULT_STATE)["No Faults"]}

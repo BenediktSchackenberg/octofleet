@@ -226,6 +226,12 @@ public class JobPoller : BackgroundService
             }
             return;
         }
+        // this node's own event logs for a cluster run: read-only, at most 20 s
+        if (job.CommandType == Cluster.Events.ClusterEventReader.CommandType)
+        {
+            await ExecuteClusterEventsAsync(baseUrl, job, ct);
+            return;
+        }
         // C8-18: the cluster logs after a run failed or stopped - read-only, in the background (the poller goes on at once)
         if (job.CommandType == Cluster.Logs.ClusterLogCollector.CommandType)
         {
@@ -352,6 +358,31 @@ public class JobPoller : BackgroundService
         _logger.LogInformation("Cluster run {RunId}: pretend job {InstanceId} for {Node} done ({Result})",
             report.RunId, job.InstanceId, report.Node, report.Error ?? (report.StopStep == null ? "would run every step" : $"would stop at {report.StopStep}"));
         await ReportClusterResultAsync(baseUrl, result, ct);
+    }
+
+    /// <summary>A cluster run asks for this node's own events (ClusterEventReader): the report as the job's output</summary>
+    private async Task ExecuteClusterEventsAsync(string baseUrl, PendingJob job, CancellationToken ct)
+    {
+        var result = new JobResult { InstanceId = job.InstanceId, StartedAt = DateTime.UtcNow };
+        var reader = new Cluster.Events.ClusterEventReader(new Cluster.Events.WindowsEventSource(), () => DateTimeOffset.UtcNow);
+        var report = await Task.Run(() => reader.Run(job.CommandPayload, Environment.MachineName, AgentVersion.Running, ct), ct);
+        result.Stdout = JsonSerializer.Serialize(report, Cluster.Events.ClusterEventReader.Json);
+        result.Stderr = report.Error ?? "";
+        result.Success = report.Error == null;
+        result.ExitCode = report.Error == null ? 0 : 1;
+        result.CompletedAt = DateTime.UtcNow;
+        _clusterRunLogger.LogInformation("Cluster run {RunId}: {Count} event(s) of set {Set} since {Since} read in {Ms} ms",
+            report.RunId, report.Events.Count, report.Set, report.Since, report.Ms);
+        await ReportClusterResultAsync(baseUrl, result, ct);
+    }
+
+    /// <summary>What a drain waits for, shown on the run's page; false: the server does not know it (an older one)</summary>
+    private bool SendDrainProgress(string baseUrl, string instanceId, Cluster.Steps.DrainState state)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var content = new StringContent(JsonSerializer.Serialize(state, JsonOptions), System.Text.Encoding.UTF8, "application/json");
+        using var answer = _httpClient.PostAsync($"{baseUrl}/api/v1/jobs/instances/{instanceId}/progress", content, limit.Token).GetAwaiter().GetResult();
+        return answer.StatusCode is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed);
     }
 
     /// <summary>C8-18: starts the collection of the cluster logs in the background (one at a time) and returns at once</summary>
@@ -500,6 +531,8 @@ public class JobPoller : BackgroundService
         {
             Updates = new Cluster.Steps.WindowsUpdateState(),
             CancelledBecause = cancelledBecause,
+            ReadDrain = Cluster.ClusterInventoryProbe.ReadDrain,
+            DrainProgress = state => SendDrainProgress(baseUrl, job.InstanceId, state),
         };
         var step = await Task.Run(() => executor.Run(job.CommandPayload ?? "", AgentVersion.Running, ct), CancellationToken.None);
         result.Stdout = JsonSerializer.Serialize(step, JsonOptions);

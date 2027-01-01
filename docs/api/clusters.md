@@ -50,7 +50,7 @@ Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (w
 | GET | `/cluster-runs/{run_id}/text` | `inventory:read` | The run as English text |
 | GET | `/cluster-runs/{run_id}/diagnostics` | `inventory:read` | The run, versions, timeline (up to 5,000 entries) and log excerpts (`agentLogs`) as a file, without secrets |
 | GET | `/cluster-runs/{run_id}/logs` | `inventory:read` | State of the collected cluster logs |
-| GET | `/cluster-runs/{run_id}/logs/download` | `clusters:run` | The logs as a zip file, at most 20 MB |
+| GET | `/cluster-runs/{run_id}/logs/download` | `clusters:run` | The logs as a zip file, at most 20 MB. `node`: the logs of another node |
 | POST | `/cluster-runs/{run_id}/confirm` | `clusters:run` | Confirm the step the run waits for |
 | POST | `/cluster-runs/{run_id}/continue` | `clusters:run` | Let a run go on that a kill switch held. 409 `kill_switch` while one is on, 409 `not_held` for another run. |
 | POST | `/cluster-runs/{run_id}/restart-ok` | `clusters:run` | The OK to restart for a staged run. Every node is read again first. 409 `not_waiting` if the run does not wait for it. |
@@ -114,6 +114,8 @@ What they mean and what to do: [Plan a run](../cluster-runs/plan.md).
 | `progress` | `part` (`install`, `restart`, `turn`), `count`, `done`, `nothing`, `failed` |
 | `nodes` | Per node its `report` with the `steps` (`step`, `action`, `command`, `checks`, `decision`, `reason`, `details`, `untouched`, `ifTouched`) and the `results`. Also its `status`: `code` and, where known, `step`, `phase`, `since`, `endedAt`, `seconds`, `updates`, `build`, `restarted`, `reason` |
 | `stage` | Staged run: `limit`, `why`, `watch` (why no further node starts), `nodes` (`nodeId`, `name`, `position`, `state`, `updates`, `retries`, `since`, `endedAt`, `reason`) |
+| `eventReads` | Events of the nodes: `purpose` (`moves`, `watch`), `step`, `node`, `state` (`waiting`, `read`, `failed`, `skipped`), `reasonCode`, `reason`, `truncated`, `events` (`id`, `time`, `log`, `text`, `hint`) |
+| `drainState` | `roles` and `resources` a running drain waits for |
 | `stopDetail` | Where it stopped, with `manualContinue` and `manualRollback` |
 | `stopRequestedAt`, `stopRequestedBy` | Who stopped it |
 
@@ -141,6 +143,7 @@ Values of a node's `status.code`: `waiting`, `working`, `waiting_for_you`, `on_h
 | `affected`, `coreOwner`, `collector`, `collectorId`, `instanceId`, `jobStatus` | Who collects |
 | `fileName`, `sizeBytes`, `sha256`, `truncated`, `queuedAt`, `finishedAt`, `wanted` | The file |
 | `manifestNote` | Note about the file |
+| `others` | Logs of the other nodes: `node`, `nodeId`, `state`, `reasonCode`, `reason`, `fileName`, `sizeBytes`, `truncated`, `finishedAt` |
 | `parts` | `name`, `file`, `bytes`, `truncated`, `skipped`, `error`, `timedOut`, `durationMs` |
 
 The file has host and account names, so the download needs `clusters:run`. Without a file, the answer is 409.
@@ -199,4 +202,4 @@ Refused confirmations are recorded as well.
 
 ## Jobs of a cluster run
 
-The agents get `cluster_pretend`, `cluster_step` and `cluster_logs` jobs with their other [jobs](jobs.md#requests-of-the-agent) and send the result as JSON in `stdout`. Scripts are `powershell` jobs with `clusterRunId`. See [How cluster runs work](../cluster-runs/how-it-works.md).
+The agents get `cluster_pretend`, `cluster_step`, `cluster_events` and `cluster_logs` jobs with their other [jobs](jobs.md#requests-of-the-agent) and send the result as JSON in `stdout`. Scripts are `powershell` jobs with `clusterRunId`. See [How cluster runs work](../cluster-runs/how-it-works.md).

@@ -31,6 +31,8 @@ SERVER_ONLY_TYPES = (
     # C8-18: the read-only collection of a failed or stopped run's cluster logs (cluster_run_logs.py); only to agents whose
     # cluster report has logsVersion (an older agent would run an unknown type as a script)
     "cluster_logs",
+    # a node's own event logs for a cluster run (cluster_run_watch.py), read-only; only to agents with the capability cluster_events
+    "cluster_events",
     # AUOptions 7 on a server (au_options.py); only to agents with the capability au_options
     "set_au_options",
 )

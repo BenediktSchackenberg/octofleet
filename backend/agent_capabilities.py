@@ -23,6 +23,7 @@ Names the server gates on:
 - `pending_restart_check`: patch_install checks right before each installer call whether Windows waits for a restart, and
   installs no cumulative update then; for older agents the server's hold (pending_restart) is the only one.
 - `au_options`: sets AUOptions 7 on a server (au_options.py); an older agent never gets that job.
+- `cluster_events`: reads its own event logs for a cluster run (cluster_run_watch.py); an older agent never gets that job.
 """
 import re
 
@@ -31,6 +32,8 @@ COMBINED_INSTALL = "combined_install"
 INSTALL_IGNORE_POLICY = "install_ignore_policy"
 # a running patch_install whose cancel the server requested stops before its next Windows Update step (job_cancel)
 INSTALL_CANCEL = "install_cancel"
+# reads the cluster's and Hyper-V's events of its own logs for a cluster run (cluster_run_watch)
+CLUSTER_EVENTS = "cluster_events"
 
 NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 MAX_NAMES = 64

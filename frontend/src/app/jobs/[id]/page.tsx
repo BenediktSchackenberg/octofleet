@@ -53,6 +53,8 @@ interface Run {
   /** an admin started it outside a maintenance window: who, why */
   forced: InstallForced | null;
   /** not started: the job its node's agent runs now (the agent runs one job at a time) */
+  /** a cluster run's check answered while the node still restarted */
+  restarting: boolean;
   waitsBehind: WaitsBehind | null;
   /** who asked to cancel it, when, why (a running installation: the agent stops before its next update) */
   cancelRequestedAt: string | null;
@@ -63,7 +65,7 @@ interface Run {
 /** Job types that install: a running run's cancel is requested, the agent stops between Windows Update steps */
 const INSTALL_TYPES = ["patch_install", "install_package", "uninstall_package", "update_package"];
 
-type RunCounts = Record<"total" | "failed" | "running" | "pending" | "success" | "cancelled", number>;
+type RunCounts = Record<"total" | "failed" | "running" | "pending" | "success" | "cancelled", number> & { restarting?: number };
 
 interface JobDetail {
   id: string;
@@ -105,6 +107,7 @@ const SERVER_NOTES = [
 
 /** The translation key of the server's note on this run, if it is one of SERVER_NOTES */
 function serverNoteKey(run: Run): string | null {
+  if (run.restarting) return "jobDetail.nodeRestartingNote";
   if (run.exitCode !== null) return null;
   const message = (run.errorMessage || "").trim();
   return SERVER_NOTES.find((n) => n.status === run.status && message.startsWith(n.prefix))?.key ?? null;
@@ -116,6 +119,7 @@ function jobState(c: RunCounts): string {
   if (c.pending > 0) return "pending";
   if (c.failed > 0) return "failed";
   if (c.total > 0 && c.success === c.total) return "success";
+  if ((c.restarting ?? 0) > 0) return "restarting";
   if (c.cancelled > 0) return "cancelled";
   return "pending";
 }
@@ -141,6 +145,7 @@ function toJob(data: Record<string, any>): JobDetail {
     attempt: i.attempt ?? null,
     waiting: i.status === "pending" && i.waiting_reason === CLUSTER_WAIT_REASON ? i.waiting_detail ?? null : null,
     forced: forcedOf(i),
+    restarting: i.node_restarting === true,
     waitsBehind: i.waits_behind ?? null,
     cancelRequestedAt: i.cancel_requested_at ?? null,
     cancelRequestedBy: i.cancel_requested_by ?? null,
@@ -530,7 +535,7 @@ export default function JobDetailPage() {
                                 </p>
                               )}
                             </TableCell>
-                            <TableCell><JobStateText state={run.status} /></TableCell>
+                            <TableCell><JobStateText state={run.restarting ? "restarting" : run.status} /></TableCell>
                             <TableCell className={run.exitCode === null ? "text-muted-foreground" : run.exitCode === 0 ? "" : "text-red-500"}
                               title={(() => { const e = run.exitCode ? explainExitCode(codes, run.exitCode) : null; return e ? `${e.symbol}: ${e.meaning}` : undefined; })()}>
                               {run.exitCode ?? "-"}

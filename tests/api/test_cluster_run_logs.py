@@ -83,9 +83,12 @@ def test_queued_on_the_failure_stored_and_downloaded_with_an_audit(windows):
     run_id, first, core = failed_run(windows)
     job = one(first, "cluster_logs")
     payload = json.loads(job["commandPayload"])
-    assert (payload["affected"], payload["coreOwner"], payload["nodes"]) == (first, core, [first, core])
+    assert (payload["affected"], payload["coreOwner"], payload["nodes"]) == (first, core, [first])
+    # the core group's owner collects its own: a node may not read another one's log
+    assert json.loads(one(core, "cluster_logs")["commandPayload"])["nodes"] == [core]
     state = logs_state(run_id)
     assert (state["state"], state["collector"], state["affected"]) == ("collecting", first, first)
+    assert [(o["node"], o["state"]) for o in state["others"]] == [(core, "collecting")]
     user_id, viewer_headers = viewer()
     try:
         # any reader sees the state; only clusters:run downloads - a viewer gets 403 before the 409 an admin gets now

@@ -29,6 +29,7 @@ A run installs Windows updates and nothing else. It takes the update installatio
 |---|---|
 | Approved updates that nothing waits for. The plan says *nothing waits - create a deployment first* or *also approved, not waiting*. | Create a [deployment](../patch-management/windows-updates.md#deploy-to-many-nodes). |
 | Updates the deployment leaves out on this node, for example superseded ones or drivers (*left out on this node*) | Nothing, or allow drivers in the deployment. |
+| An update that is installed and only waits for the restart. The plan says *1 update is installed and waits for the restart*. | Do not deploy it again. Restart the node first. |
 | Software: packages, deployments, Auto-Fix, install scripts | It waits during the run and installs later in a [maintenance window](README.md#windows-updates-outside-a-run). |
 
 > [!NOTE]

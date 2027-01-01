@@ -104,6 +104,30 @@ test('cluster run: one click installs on every node at the same time', async ({ 
   }
 });
 
+// The plan is asked again with every choice: a slow answer to the choice before must not replace the plan of this one
+test('cluster run: a late answer does not replace the plan of the last choice', async ({ page, request }) => {
+  const { clusterId, windows, headers } = await cluster(request, `late-${Date.now()}`, { local: AU7, nodes: 3 });
+  try {
+    await login(page);
+    let late: Promise<void> | undefined;
+    await page.route('**/run-plan?*staged=false', async (route) => {
+      const answer = await route.fetch();
+      late = new Promise((done) => setTimeout(async () => { await route.fulfill({ response: answer }); done(); }, 2_000));
+    });
+    await page.goto(`/clusters/${clusterId}`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('cluster-run-confirm').click();
+    const panel = page.getByTestId('cluster-run-plan');
+    await panel.getByTestId('cluster-run-staged').check();
+    await expect(panel.getByTestId('cluster-run-stage-limit')).toBeVisible();
+    await expect.poll(() => !!late).toBe(true);
+    await late;
+    await page.waitForTimeout(500);  // the late answer is in the page now
+    await expect(panel.getByTestId('cluster-run-stage-limit')).toBeVisible({ timeout: 1_000 });
+  } finally {
+    for (const w of windows) await request.delete(`${API_URL}/api/v1/maintenance-windows/${w}`, { headers });
+  }
+});
+
 // Sixteen nodes, in German: the click names all of them, all install, and only then the run waits for the OK
 test('cluster run: sixteen nodes install at the same time', async ({ page, context, request }) => {
   test.setTimeout(240_000);

@@ -528,7 +528,9 @@
         "groupWsus": "Von WSUS ({count})",
         "groupMu": "Von Microsoft Update - in WSUS nicht freigegeben ({count})"
       },
-      "restartingAt": "Neustart um {time}"
+      "restartingAt": "Neustart um {time}",
+      "awaitingRestart": "Installiert, wartet auf den Neustart",
+      "restartFirst": "Windows wartet auf einen Neustart. Starten Sie den Knoten zuerst neu: Vorher wird kein kumulatives Update installiert."
     },
     "vulnerabilities": {
       "tab": "Schwachstellen ({count})",
@@ -1867,7 +1869,11 @@
     "patches": "Patches",
     "selectedCount": "{count} ausgewählt",
     "creating": "Wird erstellt...",
-    "create": "Bereitstellung erstellen"
+    "create": "Bereitstellung erstellen",
+    "restartFirst": {
+      "one": "{count} dieser Knoten wartet auf einen Neustart. Kumulative Updates werden dort nach dem Neustart von selbst installiert.",
+      "other": "{count} dieser Knoten warten auf einen Neustart. Kumulative Updates werden dort nach dem Neustart von selbst installiert."
+    }
   },
   "provisioningSecurity": {
     "bootUrlError": "Boot-URL konnte nicht abgerufen werden",
@@ -2730,7 +2736,8 @@
       "queued": "In Warteschlange",
       "pending": "Ausstehend",
       "success": "Erfolgreich",
-      "cancelled": "Abgebrochen"
+      "cancelled": "Abgebrochen",
+      "restarting": "Auf den Neustart gewartet"
     },
     "range": {
       "24h": "letzte 24 Stunden",
@@ -3074,7 +3081,8 @@
     "packageNames": "Pakete",
     "dependents": "Abhängige Pakete",
     "dependentsRemoved": "Werden mitentfernt",
-    "dependentsKept": "Nicht entfernt - die Entfernung schlägt fehl, wenn sie sie mitnehmen würde"
+    "dependentsKept": "Nicht entfernt - die Entfernung schlägt fehl, wenn sie sie mitnehmen würde",
+    "nodeRestartingNote": "Der Knoten startete noch neu. Der Cluster-Lauf liest ihn von selbst noch einmal."
   },
   "fleetUpdates": {
     "title": "Updates der Flotte",
@@ -9405,7 +9413,8 @@
       "restart_check": "Prüfung vor den Neustarts",
       "stage_done": "Installationen beendet",
       "stage_read": "Knoten gelesen",
-      "stage_watch": "Cluster während der Installationen"
+      "stage_watch": "Cluster während der Installationen",
+      "cluster_event": "Ereignis eines Knotens"
     },
     "allRuns": {
       "one": "Der {count} Lauf",
@@ -9602,7 +9611,10 @@
       "asked": "soll warten",
       "continued": "geht weiter",
       "taken_back": "zurückgenommen",
-      "ok": "in Ordnung"
+      "ok": "in Ordnung",
+      "no_answer": "keine Antwort",
+      "stop": "hält den Lauf an",
+      "warn": "Warnung"
     },
     "copy": {
       "head": "Octofleet-Clusterlauf {id} - {mode}",
@@ -9649,7 +9661,16 @@
       "approvedAlso": {
         "one": "außerdem freigegeben, wartet nicht - dieser Lauf installiert es nicht: {updates}",
         "other": "außerdem freigegeben, warten nicht ({count}) - dieser Lauf installiert sie nicht: {updates}"
-      }
+      },
+      "installedWaiting": {
+        "one": "{count} Update ist installiert und wartet auf den Neustart: {updates}",
+        "other": "{count} Updates sind installiert und warten auf den Neustart: {updates}"
+      },
+      "restartFirst": {
+        "one": "{count} freigegebenes Update ({updates}): zuerst den Knoten neu starten, dann die Bereitstellung anlegen",
+        "other": "{count} freigegebene Updates ({updates}): zuerst den Knoten neu starten, dann die Bereitstellung anlegen"
+      },
+      "afterRestart": "(nicht in diesem Lauf: der Knoten muss zuerst neu starten)"
     },
     "runsOnly": {
       "title": "Windows-Updates auf diesem Cluster",
@@ -9952,7 +9973,83 @@
       },
       "toast": "Die Knoten installieren ihre Updates. Keiner startet neu."
     },
-    "stageWatch": "Kein weiterer Knoten beginnt zu installieren. Die laufenden Installationen werden zu Ende geführt."
+    "stageWatch": "Kein weiterer Knoten beginnt zu installieren. Die laufenden Installationen werden zu Ende geführt.",
+    "moveHints": {
+      "not_owner": {
+        "cause": "Der andere Knoten ist kein möglicher Besitzer der virtuellen Maschine.",
+        "action": "Erlauben Sie jeden Knoten als möglichen Besitzer der virtuellen Maschine und ihrer Konfigurationsressource."
+      },
+      "cluster_network": {
+        "cause": "Für die Verschiebung war kein Clusternetzwerk verfügbar.",
+        "action": "Prüfen Sie mit Get-ClusterNetwork, ob ein Netzwerk die Clusterkommunikation erlaubt."
+      },
+      "blocked": {
+        "cause": "Windows durfte die Verbindung nicht öffnen.",
+        "action": "Prüfen Sie die Firewall und die Ausnahmen des Virenschutzes, und ob die TCP-Ports 6600 und 3343 auf beiden Knoten lauschen."
+      },
+      "refused": {
+        "cause": "Der andere Knoten hat die Verbindung abgelehnt oder geschlossen.",
+        "action": "Prüfen Sie, ob die TCP-Ports 6600 und 3343 auf beiden Knoten lauschen, und die Clusternetzwerke mit Get-ClusterNetwork."
+      },
+      "memory": {
+        "cause": "Der andere Knoten hatte nicht genug freien Arbeitsspeicher.",
+        "action": "Schaffen Sie dort Platz: Schalten Sie virtuelle Maschinen aus oder geben Sie dieser weniger."
+      },
+      "iso": {
+        "cause": "An der virtuellen Maschine hängt noch eine ISO-Datei, die der andere Knoten nicht öffnen kann.",
+        "action": "Stellen Sie das DVD-Laufwerk der virtuellen Maschine auf „Keine“."
+      },
+      "credentials": {
+        "cause": "Die Knoten konnten sich für die Verschiebung nicht aneinander anmelden.",
+        "action": "Nutzen Sie auf beiden Knoten Kerberos für Livemigrationen und richten Sie für beide die eingeschränkte Delegierung im Active Directory ein."
+      },
+      "no_switch": {
+        "cause": "Ein virtueller Switch der virtuellen Maschine fehlt auf dem anderen Knoten.",
+        "action": "Geben Sie dem virtuellen Switch auf jedem Knoten denselben Namen und aktualisieren Sie dann die Konfiguration der virtuellen Maschine im Cluster."
+      },
+      "processor": {
+        "cause": "Die virtuelle Maschine nutzt Prozessorfunktionen, die der andere Knoten nicht hat.",
+        "action": "Schalten Sie in den Einstellungen der virtuellen Maschine die Prozessorkompatibilität ein und vergleichen Sie die BIOS-Einstellungen der Knoten."
+      },
+      "limit": {
+        "cause": "Es liefen zu viele Verschiebungen gleichzeitig.",
+        "action": "Warten Sie auf die anderen Verschiebungen oder erlauben Sie in den Hyper-V-Einstellungen mehr gleichzeitige Livemigrationen."
+      }
+    },
+    "events": {
+      "title": "Ereignisse der Knoten seit Beginn von „{step}“",
+      "id": "Ereignis-ID",
+      "event": "Ereignis {id}",
+      "none": "Keine Fehler oder Warnungen",
+      "reading": "werden noch gelesen",
+      "notRead": "nicht gelesen",
+      "source": "Quelle",
+      "hintsFrom": "Hinweise nach",
+      "truncated": "Es werden nicht alle Ereignisse gezeigt. Der Rest steht in den Cluster-Logs.",
+      "unwatched": "Clusterereignisse nicht gelesen auf: {nodes}",
+      "why": {
+        "no_agent": "kein Octofleet-Agent",
+        "agent_too_old": "der Agent ist zu alt, bitte aktualisieren",
+        "not_seen": "der Agent wurde seit 10 Min. nicht gesehen",
+        "no_answer": "keine Antwort in der Zeit"
+      },
+      "microsoft": "Microsoft Learn (CC BY 4.0)"
+    },
+    "drainWait": {
+      "waits": "Windows wartet auf:",
+      "resource": "{name} ({role}): {state}",
+      "state": {
+        "pending": "ausstehend",
+        "online": "geht online",
+        "offline": "geht offline"
+      },
+      "roles": {
+        "one": "Noch auf dem Knoten: {names}",
+        "other": "Noch {count} Rollen auf dem Knoten: {names}"
+      },
+      "noRoles": "Keine Rolle mehr auf dem Knoten",
+      "at": "gelesen {time}"
+    }
   },
   "runText": {
     "cap.and_more": " und {count} weitere",
@@ -10833,7 +10930,12 @@
     "stage.read_failed": "ob der Neustart aussteht, konnte nicht gelesen werden auf {nodes}; kein Knoten startet neu",
     "stage.read_fine": "{node}: nach der Installation gelesen",
     "stage.no_answer": "keine Antwort von {node} in der erwarteten Zeit; kein Knoten startet neu",
-    "stage.checked": "{node} hat den ganzen Cluster gelesen ({ms} ms)"
+    "stage.checked": "{node} hat den ganzen Cluster gelesen ({ms} ms)",
+    "watch.quorum": "{node} hat um {time} das Quorum verloren (Ereignis 1177)",
+    "watch.service": "Der Clusterdienst auf {node} wurde um {time} unerwartet beendet (Ereignis 7031)",
+    "watch.removed": "{about} wurde um {time} aus dem Cluster entfernt, gemeldet von {node} (Ereignis 1135). Die nächsten Prüfungen verlangen, dass jeder Knoten da ist",
+    "watch.stop": "{what}, während dieser Lauf am Cluster arbeitete. Der Lauf hält vor {step} von {at} an; klären Sie das vor dem nächsten Lauf",
+    "watch.no_answer": "{nodes}: keine Antwort mit den Clusterereignissen innerhalb von {seconds} s; der Lauf geht ohne sie weiter"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",
@@ -10851,7 +10953,8 @@
       "agent_too_old": "sein Agent kennt Cluster-Logs nicht - aktualisieren",
       "not_seen": "sein Agent wurde seit {minutes} Min. nicht gesehen",
       "never_seen": "sein Agent wurde nie gesehen",
-      "not_up": "im Cluster nicht Up ({state})"
+      "not_up": "im Cluster nicht Up ({state})",
+      "not_seen_now": "der Agent wurde seit 10 Min. nicht gesehen"
     },
     "reason": {
       "no_file": "der Agent hat keine Datei gesendet",
@@ -10866,7 +10969,11 @@
     "partsFailed": "Teile mit Fehlern (siehe manifest.json): {parts}",
     "needsPermission": "Zum Herunterladen ist die Berechtigung clusters:run nötig.",
     "download": "Cluster-Logs herunterladen",
-    "downloadFailed": "Die Cluster-Logs konnten nicht heruntergeladen werden."
+    "downloadFailed": "Die Cluster-Logs konnten nicht heruntergeladen werden.",
+    "others": "Von den anderen Knoten selbst gesammelt:",
+    "otherReady": "bereit, {size}",
+    "otherCollecting": "wird gesammelt",
+    "downloadNode": "Herunterladen"
   },
   "busy": {
     "failed": "Die Aktion ist fehlgeschlagen",
