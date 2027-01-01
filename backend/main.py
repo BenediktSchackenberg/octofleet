@@ -106,6 +106,7 @@ import oui
 import package_jobs
 import password_policy
 import pending_registration
+import pending_restart
 import push_host_keys
 import push_keys
 import push_trust
@@ -916,6 +917,15 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                                                          "created_by": row["created_by"]})
                 continue
 
+            # Windows updates, every Windows node: no cumulative update while Windows waits for a restart, and one Windows
+            # Update installation at a time (pending_restart) - the next one is decided when this one ended
+            if command_type == "patch_install" and not linux_node and _is_uuid(resolved_id):
+                if (restart_hold := await pending_restart.hold(conn, resolved_id, command_data)) is not None:
+                    await cluster_window.mark_waiting(conn, "job_instances", row["id"],
+                                                      {"reason": cluster_window.REASON, **restart_hold}, resolved_id, lookup_id,
+                                                      extra={"job_id": str(row["job_id"]), "command_type": command_type,
+                                                             "created_by": row["created_by"]})
+                    continue
             # Mark as queued. An install on a cluster node only in a maintenance window and while no other node of its
             # cluster installs: otherwise it stays pending with the reason (cluster_window), checked again later.
             if install and cluster_state is not cluster_unread and cluster_guard.blocks(cluster_state):

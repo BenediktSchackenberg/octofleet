@@ -517,7 +517,7 @@ def test_c8_10_every_mode_reads_the_one_source():
     assert "\"updates\": await cluster_run_steps.waiting_updates(conn, node[\"nodeId\"])" in src
     step_src = inspect.getsource(steps)
     assert "\"updates\": await waiting_updates(conn, node[\"nodeId\"])" in step_src  # the check before each step
-    assert "ids = [r[\"id\"] for r in await node_installs(conn, node[\"nodeId\"])]" in step_src  # the install step
+    assert "rows = await node_installs(conn, node[\"nodeId\"])\n    ids = [r[\"id\"] for r in rows]" in step_src  # the install step
     assert "\"approved\": list(dict.fromkeys(installed))" in step_src  # the update check: what this run installed
 
 

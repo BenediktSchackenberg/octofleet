@@ -49,6 +49,20 @@ Select **Cancel reboot** on the node or in **Fleet updates**. This also works fo
 
 *Reboot required* disappears when the node reports after the restart, usually within 30 seconds after the report. A node that does not report within two hours after the restart time is shown as offline.
 
+## Cumulative updates wait for a pending restart
+
+A cumulative update is never installed while Windows still waits for the restart of an earlier installation. Two of them in a row can damage the component store. This is a rule of Octofleet for every Windows node.
+
+| Situation | What happens |
+|---|---|
+| The node waits for a restart | The installation waits: *Windows waits for a restart*. It starts by itself after the restart. |
+| Another Windows Update installation runs on the node | The next one starts when it has ended. |
+| The agent cannot read whether a restart is pending | It does not install a cumulative update. The result of the job says so. |
+
+Defender signatures, drivers, .NET updates and the Malicious Software Removal Tool are not held.
+
+An update counts as cumulative unless it is known to be something else. The title alone does not decide, because titles are translated.
+
 ## If a restart fails
 
 The node shows the error, and the agent does not try again by itself. Fix the cause, then select **Reboot** again or **Cancel reboot**.

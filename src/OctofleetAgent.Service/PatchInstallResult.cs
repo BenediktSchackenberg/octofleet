@@ -262,7 +262,7 @@ public static class PatchInstallCheck
 /// restart is required", exit 3010; Windows Update reports 0x8024000B), and Windows then cancels every update after
 /// it in the same installation (0x80242008). So SQL Server updates install first, in their own installation,
 /// before a cumulative update can leave a restart pending; when Windows already waits for one, they are postponed
-/// (with the reason) and the others install.
+/// (with the reason). So is every update that may be a cumulative one (<see cref="PendingRestart"/>); the others install.
 /// </summary>
 public static class InstallOrder
 {
@@ -275,7 +275,8 @@ public static class InstallOrder
     public static bool NeedsNoPendingRestart(string? title) => title != null && SqlServer.IsMatch(title);
 
     /// <summary>The updates (by index, in the given order) as installations: First (SQL Server, alone), Others; and
-    /// Postponed (SQL Server while Windows waits for a restart)</summary>
+    /// Postponed: SQL Server while Windows waits for a restart. The cumulative updates among Others are held right
+    /// before their installer call (<see cref="Split"/>), not here: the state may change until then.</summary>
     public static (List<int> First, List<int> Others, List<int> Postponed) Plan(IReadOnlyList<string?> titles, bool restartPending)
     {
         var first = new List<int>();
@@ -288,5 +289,26 @@ public static class InstallOrder
             else first.Add(i);
         }
         return (first, rest, postponed);
+    }
+
+    /// <summary>One installer call's updates, decided right before it: Install, and Held - those that may be a cumulative
+    /// update while <paramref name="hold"/> (PendingRestart.Hold) gives a reason</summary>
+    public static (List<int> Install, List<int> Held) Split(IReadOnlyList<int> batch, Func<int, bool> mayBeCumulative, string? hold)
+    {
+        var install = new List<int>();
+        var held = new List<int>();
+        foreach (int i in batch) (hold != null && mayBeCumulative(i) ? held : install).Add(i);
+        return (install, held);
+    }
+
+    /// <summary>The job's error with the postponed updates and why ("KB1, KB2: Windows waits for a restart: ..."); the error
+    /// as it was when none was postponed</summary>
+    public static string? PostponedMessage(PatchInstallResult result, string? error)
+    {
+        var parts = result.Outcomes.Where(o => o.Value.Outcome == CombinedPatchInstall.PostponedOutcome)
+            .GroupBy(o => result.Reasons.GetValueOrDefault(o.Key) ?? "postponed")
+            .Select(g => $"{string.Join(", ", g.Select(o => o.Key))}: {g.Key}");
+        var text = string.Join("; ", new[] { error }.Where(e => !string.IsNullOrEmpty(e)).Concat(parts!));
+        return text.Length == 0 ? null : text;
     }
 }

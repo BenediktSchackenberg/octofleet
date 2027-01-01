@@ -588,15 +588,18 @@ AUDIT_RESOURCE = {"job_instances": "job_instance", "remediation_jobs": "remediat
 
 async def mark_waiting(conn, table: str, item_id, detail: dict, node_uuid, hostname: Optional[str] = None,
                        resource_id: Optional[str] = None, extra: Optional[dict] = None) -> None:
-    """The item waits; the first time, the audit log says so (action install.cluster_window_wait, by the system)"""
+    """The item waits; the first time, the audit log says so (action install.cluster_window_wait
+    or install.restart_wait, by the system)"""
     new = await conn.fetchval(MARK_SQL[table], item_id, json.dumps(detail))
     if new:
         await conn.execute(
             """INSERT INTO audit_log (user_id, action, resource_type, resource_id, details)
-               VALUES (NULL, 'install.cluster_window_wait', $1, $2, $3::jsonb)""",
+               VALUES (NULL, $4, $1, $2, $3::jsonb)""",
             AUDIT_RESOURCE[table], str(resource_id or item_id),
-            json.dumps({"node_id": str(node_uuid), "hostname": hostname, **detail, **(extra or {})}))
-        log.info("%s %s for cluster node %s waits: %s", AUDIT_RESOURCE[table], resource_id or item_id,
+            json.dumps({"node_id": str(node_uuid), "hostname": hostname, **detail, **(extra or {})}),
+            # Windows waits for a restart (pending_restart: any Windows node), else the cluster's own reasons
+            "install.restart_wait" if detail.get("wait") in ("restart_pending", "install_running") else "install.cluster_window_wait")
+        log.info("%s %s for node %s waits: %s", AUDIT_RESOURCE[table], resource_id or item_id,
                  hostname or node_uuid, detail.get("wait"))
 
 

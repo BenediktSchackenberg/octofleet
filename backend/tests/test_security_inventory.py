@@ -79,7 +79,7 @@ class StoreSecurityTests(unittest.IsolatedAsyncioTestCase):
                                                                {"key": "Elsewhere", "name": "X", "value": 1, "origin": "gpo"}]}}
         with patch("routers.inventory.upsert_node", AsyncMock(return_value=uuid4())):
             await store_security(_pool(conn), "HOST", "HOST", sec)
-        stored = json.loads(conn.execute.call_args.args[-1])
+        stored = json.loads(next(c.args[-1] for c in conn.execute.call_args_list if "INTO security_current" in c.args[0]))
         self.assertEqual(stored["policies"], [{"key": "AU", "name": "NoAutoUpdate", "value": 1, "origin": "localGpo"}])
 
     async def test_linux_section_is_kept_as_sent(self):

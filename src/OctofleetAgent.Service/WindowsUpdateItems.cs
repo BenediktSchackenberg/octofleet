@@ -59,6 +59,25 @@ public static class WindowsUpdateItems
     public static string? UpdateKey(object updateObject, string? title, string? updateId, Action<string>? debug = null) =>
         ExtractKbId(title) ?? KbArticle(updateObject, debug) ?? UpdateKey(title, updateId);
 
+    /// <summary>The CategoryID of each entry of IUpdate.Categories (GUIDs, the same in every language); what could be read</summary>
+    public static List<string?> CategoryIds(object updateObject)
+    {
+        var ids = new List<string?>();
+        try
+        {
+            dynamic update = updateObject;
+            if ((object?)update.Categories is System.Collections.IEnumerable items)
+                foreach (object? item in items)
+                {
+                    if (item is null) continue;
+                    dynamic category = item;
+                    ids.Add(Read(() => Text((object?)category.CategoryID), null, "category ID"));
+                }
+        }
+        catch (Exception) { /* not readable: the caller treats the update as unknown */ }
+        return ids;
+    }
+
     /// <summary>The first KB number in IUpdate.KBArticleIDs as "KB" and digits; null if none, not a number or unreadable</summary>
     public static string? KbArticle(object updateObject, Action<string>? debug = null)
     {

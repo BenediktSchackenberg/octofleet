@@ -22,6 +22,10 @@ public static class AgentCapabilities
     /// is reported cancelled (InstallCancel); older agents finish the installation.</summary>
     public const string InstallCancel = "install_cancel";
 
+    /// <summary>patch_install checks right before each installer call whether Windows waits for a restart and then installs no
+    /// cumulative update (PendingRestart); older agents install it on top of one that still waits.</summary>
+    public const string PendingRestartCheck = "pending_restart_check";
+
     /// <summary>The list as reported (lower case; letters, digits, "_").</summary>
-    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy, InstallCancel };
+    public static readonly IReadOnlyList<string> All = new[] { MicrosoftUpdateInstall, CombinedInstall, InstallIgnorePolicy, InstallCancel, PendingRestartCheck };
 }

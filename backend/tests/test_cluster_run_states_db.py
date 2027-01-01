@@ -325,12 +325,13 @@ class PretendRunStates(RunDb):
                 await conn.execute("UPDATE cluster_runs SET mode = 'confirm' WHERE id = $1", run_id)
 
 
-def preview(run_id: str, node: str, step: str, decision: str = "would_do", booted: str = "2026-12-01T00:00:00Z") -> str:
+def preview(run_id: str, node: str, step: str, decision: str = "would_do", booted: str = "2026-12-01T00:00:00Z",
+            restart_pending: bool = True) -> str:
     """The agent's fresh check before a step of a confirmed run (before the drain: the cluster checks too)"""
     steps_ = [{"step": "precheck", "decision": "would_do", "action": "would check the cluster", "checks": []}] if step == "drain" else []
     steps_.append({"step": step, "decision": decision, "action": f"would {step} {node}", "reason": "test", "checks": []})
     body = {"kind": "cluster_run_report", "runId": run_id, "node": node, "readAt": "2026-12-19T09:00:00Z", "readMs": 40,
-            "bootedAt": booted, "local": {"hyperV": False, "restartPending": True, "build": "26100.1000"}, "steps": steps_}
+            "bootedAt": booted, "local": {"hyperV": False, "restartPending": restart_pending, "build": "26100.1000"}, "steps": steps_}
     return "=== CLUSTER ===\n" + json.dumps(body)
 
 
@@ -351,6 +352,7 @@ class StepRunDb(RunDb):
     """Runs that change (confirmed, automatic): made as start() makes them, driven as their agents answer"""
 
     def setUp(self):
+        self.restart_pending = True  # what the node reports in a check; with an installation to let through: False
         self.skipped = dict(SKIPPED)  # a test with an installation: the check before the install says what it lets through
         # the restart's wait (90 s) over at the next upkeep round
         self.boot_wait = mock.patch.object(steps, "BOOT_WAIT_SECONDS", 0)
@@ -409,7 +411,7 @@ class StepRunDb(RunDb):
         node = plan[job["position"] - 1]["name"]
         if job["type"] == cr.PRETEND_JOB:
             await self.answer(job["id"], preview(str(run_id), node, job["step"], self.skipped.get(job["step"], "would_do"),
-                                                 booted or "2026-12-01T00:00:00Z"))
+                                                 booted or "2026-12-01T00:00:00Z", self.restart_pending))
         elif job["type"] == steps.SCRIPT_JOB:
             await self.answer(job["id"], "script ok")
         else:
@@ -534,6 +536,7 @@ class ConfirmedRunStates(StepRunDb):
 
         # the install: the node's waiting installation is let through; the stop waits for its end
         self.skipped.pop("install")
+        self.restart_pending = False
         run_id, plan = await self.confirmed_run(2)
         install = await self.install_job(plan[0]["nodeId"])
         await self.at(run_id, plan, "confirm", "install")
@@ -630,6 +633,7 @@ class ConfirmedRunStates(StepRunDb):
                 self.every_step_once(await self.jobs(run_id))
         # the install: not ended within its time limit - its pending installation is cancelled, the run fails
         self.skipped.pop("install")
+        self.restart_pending = False
         run_id, plan = await self.confirmed_run(2)
         install = await self.install_job(plan[0]["nodeId"])
         await self.at(run_id, plan, "confirm", "install")

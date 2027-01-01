@@ -3667,7 +3667,9 @@
       "run": "En espera: una ejecución de clúster de {cluster} está activa - solo instala el nodo en su paso de instalación",
       "runNode": "En espera: una ejecución de clúster de {cluster} está activa - este trabajo cambia el nodo y se ejecuta cuando la ejecución haya terminado (se retiene todo el clúster)",
       "notHealthy": "En espera: el clúster {cluster} no está en buen estado - ningún nodo instala hasta que lo esté: {problems}",
-      "runsOnly": "En espera: las actualizaciones de Windows en el clúster {cluster} solo van mediante una ejecución de clúster - se instalan con el paso de instalación de la ejecución en este nodo (inicie una ejecución en la página del clúster)"
+      "runsOnly": "En espera: las actualizaciones de Windows en el clúster {cluster} solo van mediante una ejecución de clúster - se instalan con el paso de instalación de la ejecución en este nodo (inicie una ejecución en la página del clúster)",
+      "restartPending": "En espera: Windows necesita primero un reinicio. No se instala ninguna actualización acumulativa sobre otra que aún espera su reinicio. Reinicie el nodo: después la instalación sigue sola",
+      "installRunning": "En espera: en este nodo ya se ejecuta otra instalación de Windows Update - una a la vez"
     },
     "node": {
       "none": "Nodo de clúster - instalaciones solo en una ventana de mantenimiento, ninguna se aplica a este nodo",
@@ -9293,7 +9295,8 @@
       "driver_in_auto": "{node}: los controladores, el firmware y las actualizaciones de tipo desconocido solo se instalan en una ejecución confirmada, con su OK para el nodo - nunca en una ejecución automática",
       "auto_not_enabled": "Las ejecuciones automáticas no están activadas para este clúster ({count} de {required} ejecuciones confirmadas correctas).",
       "auto_needs_confirmed_runs": "Las ejecuciones automáticas necesitan {required} ejecuciones confirmadas correctas de este clúster; tiene {count}.",
-      "staged_auto": "Escalonado (instalar primero, luego los reinicios sucesivos) es solo para ejecuciones confirmadas"
+      "staged_auto": "Escalonado (instalar primero, luego los reinicios sucesivos) es solo para ejecuciones confirmadas",
+      "staged_restart_pending": "{node}: Windows ya espera un reinicio, o no se sabe. Antes de ese reinicio no se instala ninguna actualización acumulativa - reinicie primero el nodo"
     },
     "copyText": "Copiar como texto",
     "copied": "La ejecución está en el portapapeles como texto",
@@ -9453,7 +9456,8 @@
       "confirmed": "confirmado",
       "released": "liberado",
       "deadline_moved": "plazo movido",
-      "cancelled": "cancelado"
+      "cancelled": "cancelado",
+      "held": "retenida"
     },
     "waitingTitle": "Esperándole: {step} en {node}",
     "waitingText": "El agente volvió a comprobar a las {time}: esto es lo que encontró y lo que ejecutaría. No pasa nada hasta que confirme.",
@@ -9563,7 +9567,8 @@
       "waiting": "esperando",
       "waiting_for_confirmation": "esperando confirmación",
       "window": "esperando una ventana",
-      "window_open": "ventana abierta"
+      "window_open": "ventana abierta",
+      "held": "retenida"
     },
     "copy": {
       "head": "Ejecución de clúster de Octofleet {id} - {mode}",
@@ -10489,7 +10494,10 @@
     "steps.script.stop_post": "el script posterior falló en {node} ({why}); el nodo ha vuelto al clúster; la ejecución se detiene aquí",
     "steps.script.stop_pre": "el script previo falló en {node} ({why}); no se cambió nada en el nodo",
     "steps.stop.window_closed": "ya no hay ninguna ventana de mantenimiento de {node} abierta: no se instala nada; el nodo se deja como está",
-    "steps.untouched_auto": "nada que instalar y ningún reinicio pendiente: el nodo no se toca"
+    "steps.untouched_auto": "nada que instalar y ningún reinicio pendiente: el nodo no se toca",
+    "steps.restart_first": "{node} ya espera un reinicio: {kbs} no se instala ahora - ninguna actualización acumulativa entra antes de ese reinicio. Esta ejecución reinicia el nodo; la instalación va con la próxima ejecución",
+    "steps.restart_unknown_install": "instalación de {node} no iniciada: no se sabe si Windows espera un reinicio, y entonces no se instala ninguna actualización acumulativa ({kbs})",
+    "steps.restart_first_stop": "instalación de {node} detenida: Windows espera un reinicio, y antes no se instala ninguna actualización acumulativa"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",

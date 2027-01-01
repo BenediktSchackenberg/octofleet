@@ -58,6 +58,7 @@ The server never compares agent versions for these features. The agent lists the
 | `combined_install` | WSUS and Microsoft Update in one job |
 | `install_ignore_policy` | Install past the access policy |
 | `install_cancel` | Stop before the next update |
+| `pending_restart_check` | Look for a pending restart right before a cumulative update |
 
 Without the capability, the server refuses the job with 400. The page reads `agent.mu_search` (`GET /api/v1/patches/available/{node_id}`) and `comparison.install.supported`.
 
@@ -133,6 +134,7 @@ None of these fails the job. The result has `installed`, `failed`, `outcomes` wi
 - **History check:** Windows can report success while its history records a failure, for example with `0x800F0823` (CBS_E_NEW_SERVICING_STACK_REQUIRED). The KB then counts as failed with `source: history`. The restart option still applies.
 - **SQL Server:** its setup returns `0x8024000B` while a restart is pending. Windows then cancels all following updates (result code 0, or `0x80242008`). So SQL Server updates are installed first, in their own call.
 - **Restart needed:** taken from each update and from Windows' pending restart, not only from the answer of the installation.
+- **Pending restart:** the server holds a cumulative update when the hand-out finds a pending restart, and the agent looks again right before it installs. For an older agent only the server checks. See [Restarts](restarts.md#cumulative-updates-wait-for-a-pending-restart).
 - **30 minutes:** after that the job reports *still running* with the servicing processes. TrustedInstaller and TiWorker are never stopped, because that can damage the component store.
 - **Afterwards** the agent searches again and sends a new inventory.
 

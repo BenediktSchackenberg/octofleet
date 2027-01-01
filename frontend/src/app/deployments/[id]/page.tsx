@@ -11,7 +11,7 @@ import { FactGroup, FactGroups, Section } from "@/components/ui/facts";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { DEPLOYMENT_STATE_TEXT } from "@/components/deployment-state";
 import {
-  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
+  CLUSTER_WAIT_REASON, canInstallNow, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
 } from "@/components/cluster-install-wait";
 import { CheckCircle, XCircle, Clock, RefreshCw, Pause, Play, Trash2, ArrowLeft, Download, Package, Rocket, Server } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
@@ -262,7 +262,7 @@ export default function DeploymentDetailPage({ params }: { params: Promise<{ id:
                         {n.waiting_reason === CLUSTER_WAIT_REASON && n.waiting_detail && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-2">
                             <ClusterInstallWaitLine detail={n.waiting_detail} />
-                            {!forcedOf(n) && (
+                            {!forcedOf(n) && canInstallNow(n.waiting_detail) && (
                               <InstallNowButton nodeId={n.node_id} hostname={n.hostname} kind="deployment"
                                 id={deployment.id} onDone={fetchDeployment} compact />
                             )}

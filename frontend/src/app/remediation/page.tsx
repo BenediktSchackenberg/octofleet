@@ -23,7 +23,7 @@ import { AutoFixSkipLine } from "@/components/autofix-skip";
 import { AutoFixWindowLine } from "@/components/autofix-window";
 import { CveLink, type CveSource } from "@/components/cve-link";
 import {
-  CLUSTER_WAIT_REASON, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
+  CLUSTER_WAIT_REASON, canInstallNow, ClusterInstallWaitLine, ForcedInstallNote, InstallNowButton, forcedOf, type ClusterInstallWait,
 } from "@/components/cluster-install-wait";
 import { BusyButton } from "@/components/ui/busy-button";
 
@@ -458,7 +458,7 @@ export default function RemediationPage() {
                         {job.waiting_reason === CLUSTER_WAIT_REASON && job.waiting_detail && (
                           <div className="mt-0.5 flex max-w-xs flex-wrap items-center gap-2">
                             <ClusterInstallWaitLine detail={job.waiting_detail} />
-                            {!forcedOf(job) && (
+                            {!forcedOf(job) && canInstallNow(job.waiting_detail) && (
                               <InstallNowButton nodeId={job.node_id} kind="remediation_job" id={job.id} onDone={fetchData} compact />
                             )}
                           </div>
