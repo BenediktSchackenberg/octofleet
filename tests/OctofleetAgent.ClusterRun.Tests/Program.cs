@@ -783,7 +783,7 @@ var nl = NodeLocal.Build(new NodeLocalInput
     MemorySettings = WmiRows.Of(new Dictionary<string, object?> { ["InstanceID"] = "Microsoft:11111111-2222-3333-4444-555555555555\\4764334d", ["VirtualQuantity"] = 4096L, ["DynamicMemoryEnabled"] = false }),
     VmSettings = WmiRows.Of(new Dictionary<string, object?> { ["InstanceID"] = "Microsoft:11111111-2222-3333-4444-555555555555", ["AutomaticShutdownAction"] = (ushort)3 },
         new Dictionary<string, object?> { ["InstanceID"] = "Microsoft:SNAP-1", ["AutomaticShutdownAction"] = (ushort)2 }),
-    Registry = new NodeRegistry { CurrentBuildNumber = "17763", Ubr = 6532, WuRebootRequired = true, PendingFileRename = true, WuServer = "https://wsus.example.test:8531",
+    Registry = new NodeRegistry { CurrentBuildNumber = "17763", Ubr = 6532, WuRebootRequired = true, PendingRollups = new[] { "Package_for_RollupFix~x~amd64~~17763.6532.1.1" }, PendingFileRename = true, WuServer = "https://wsus.example.test:8531",
         UseWuServer = 1, AuOptions = 4, Exchange = false },
     AccessPoint = 1, PolicyRead = true,
 });
@@ -796,6 +796,12 @@ Assert(nl2.RestartPending == false && nl2.UpdateSource == "Windows Update" && nl
     "PendingFileRenameOperations alone is no pending restart; no WSUS: Windows Update; NoAutoUpdate: no automatic install");
 var nl3 = NodeLocal.Build(new NodeLocalInput { Os = WmiRows.Failed("x"), RegistryError = "UnauthorizedAccessException: denied" });
 Assert(nl3.RestartPending == null && nl3.Exchange == null && nl3.AutoInstall == null && nl3.UpdateSource == null, "the registry not read: every value unknown");
+
+// a staged run compares them before it restarts a node: read and none is not the same as not read
+Assert(nl.PendingRollups is ["Package_for_RollupFix~x~amd64~~17763.6532.1.1"] && nl2.PendingRollups == null && nl3.PendingRollups == null,
+    "the cumulative update packages that wait for a restart; not read: null");
+Assert(NodeLocal.Build(new NodeLocalInput { Os = WmiRows.Failed("x"), Registry = new NodeRegistry { PendingRollups = Array.Empty<string>() } }).PendingRollups is { Count: 0 },
+    "read and no package pending: an empty list");
 
 // C4-3: Windows counts CPU time in ticks of ~15.6 ms: below 16 ms is "<16 ms", never "0 ms"
 Assert(CpuTime.Text(0) == "<16 ms" && CpuTime.Text(15.625) == "<16 ms" && CpuTime.Text(15.99) == "<16 ms" && CpuTime.Text(16) == "16 ms"

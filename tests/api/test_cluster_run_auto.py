@@ -13,6 +13,7 @@ from test_cluster_run_confirm import (  # noqa: F401 - fixtures
     API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, jobs, one, preview, repush, run, start, step_result,
     through, wait_for, windows,
 )
+from test_cluster_run_confirm import AU7, BOOTED_LONG_AGO, ROLLUP, ready, restart_ok
 from test_cluster_run_confirm import approved_kbs, codes, short_window, timeline, update_job, windows_update, wu_result
 from test_cluster_runs import viewer
 
@@ -382,12 +383,47 @@ def test_a_stuck_repair_stops_the_run_and_its_alert_says_why(cluster):
         requests.delete(f"{API_URL}/api/v1/alert-channels/{channel['id']}", headers=HEADERS, timeout=10)
 
 
-def test_staged_is_for_confirmed_runs_only(cluster):
+def test_an_automatic_staged_run_installs_by_itself_and_restarts_only_with_an_ok(cluster):
+    """No clicks, but a person's OK before the restarts; a start that is refused says why on the cluster's page"""
+    url = None
     try:
-        cid, _, _, _ = opted_in(cluster)
-        r = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "auto", "staged": True}, timeout=10)
-        assert r.status_code == 409 and [x["code"] for x in r.json()["refusals"]] == ["staged_auto"], r.text
+        cid, first, second, ids = opted_in(cluster)
+        url = f"{API_URL}/api/v1/clusters/{cid}/auto"
+        assert state(cid)["auto"]["staged"] is False  # off until someone switches it on
+        for body in ({}, {"staged": "yes"}, {"on": None}, {"staged": True, "when": "now"}):  # never "now" by itself
+            assert put(url, body).status_code == 422, body
+        r = put(url, {"staged": True})
+        assert r.status_code == 200 and (r.json()["auto"]["on"], r.json()["auto"]["staged"]) == (True, True), r.text
+        audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.auto", "limit": 50}, timeout=10)
+        assert any(e.get("resource_id") == cid and e["details"].get("outcome") == "staged" for e in audit.json()["entries"])
+        # AUOptions not read: due, but refused - the page gets the reason, no run starts
+        mine = windows_update(first, ids[first])
+        blocked = wait_for(lambda: state(cid)["auto"]["blocked"], 20)
+        assert {"staged_auto_install", "staged_not_read"} <= {x["code"] for x in blocked["refusals"]}, blocked
+        # put right: it starts by itself and installs without a click
+        for host in (first, second):
+            repush(cid, host, **AU7)
+        run_id = automatic_run(cid)
+        r = run(run_id)
+        assert r["settings"]["staged"] is True and r["t"]["reason"]["c"] == "auto.started_staged" and state(cid)["auto"]["blocked"] is None, r
+        wu_result(wait_for(lambda: [j for j in jobs(first) if str(j["jobId"]) == str(mine)])[0])
+        for host, pending in ((first, True), (second, False)):
+            job = wait_for(lambda h=host: jobs(h, "cluster_step"))[0]
+            assert json.loads(job["commandPayload"])["step"] == "wait_healthy"
+            answer(job, {**step_result(job, restartPending=pending, pendingRollups=[ROLLUP] if pending else []), "bootedAt": BOOTED_LONG_AGO})
+        r = run(run_id)
+        assert (r["state"], r["phase"], r["restartWait"]["nodes"]) == ("waiting", "restart_ok", [first]), r
+        assert jobs(first) == [] and jobs(second) == []  # nothing restarts by itself
+        assert restart_ok(run_id).status_code == 200
+        ready(first)
+        ready(second, pending=False)
+        assert ready(first)["from"] == "drain"
+        job = one(first, "cluster_step")  # and from here without clicks again
+        assert (json.loads(job["commandPayload"])["step"], json.loads(job["commandPayload"])["mode"]) == ("drain", "auto")
+        requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
     finally:
+        if url:
+            put(url, {"on": False, "staged": False})
         restore()
 
 

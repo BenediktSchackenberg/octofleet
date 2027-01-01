@@ -265,6 +265,9 @@ public sealed class StepResult
     /// restart is pending); null when not read</summary>
     public string? Build { get; set; }
     public bool? RestartPending { get; set; }
+    /// <summary>wait_healthy: the servicing packages of cumulative updates that wait for the restart; null when not read
+    /// (a staged run compares them before it restarts the node)</summary>
+    public List<string>? PendingRollups { get; set; }
     /// <summary>update_check: each value before -> after (build, updates, the pending restart, the scan)</summary>
     public List<string>? UpdateValues { get; set; }
     /// <summary>The end state the step waited for, and the value at the end</summary>

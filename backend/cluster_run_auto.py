@@ -10,6 +10,11 @@
   plan's refusals, one node at a time, every check before every step (a failed one stops the run; the node is left as
   it is), the restart only with the run's permit, the time limits per step (admin-settable here). A node with nothing
   to install is not touched.
+- **Staged** (`auto_staged`, off by default): the run installs on every node as soon as installations wait - no window, nothing
+  restarts - and then waits for a person's OK to restart (cluster_run_staged). The upkeep never starts a run "now": the
+  installations that wait are no reason to restart nodes outside the window; a person who starts one may say so.
+- **Not started although due:** why (the plan's refusals, or a first turn that does not fit) is kept with the cluster
+  (`auto_blocked`) and shown on its page.
 - **Pre and post scripts** per cluster (`PUT /clusters/{id}/scripts`, settings:write, audited `cluster_run.scripts`):
   PowerShell run on each node before its first step (pre) and after its failback (post), as a normal `powershell` job of
   the agent; their output is kept in the run record. A failing pre script stops the run before anything on that node
@@ -36,6 +41,7 @@ log = logging.getLogger("cluster_run")
 # and the log stay English (the alert system's texts, the diagnostics)
 TEXTS = run_text.register({
     "auto.started": "started automatically: installations wait for the maintenance window",
+    "auto.started_staged": "started automatically, staged: the installations go in now, the restarts wait for an OK",
     "auto.off_stopped": "run {run} stopped: {reason}",
     "auto.off_failed": "run {run} failed: {reason}",
 })
@@ -47,6 +53,8 @@ MAX_TIMEOUT_MINUTES = 1440
 MAX_SCRIPT_CHARS = 20_000
 MAX_SCRIPT_OUTPUT = 20_000
 AUTO_MIN_GAP_HOURS = 6
+BLOCKED_SHOWN_MINUTES = 60  # no longer due (or not tried again since): not shown any more
+MAX_BLOCKED = 20
 ALERT_EVENTS = ("cluster_run_stopped", "cluster_run_finished", "cluster_run_waiting_for_confirmation")
 SENT_ALERTS_KEPT_DAYS = 7
 
@@ -60,6 +68,11 @@ ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS pre_script text;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS post_script text;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS scripts_by text;
 ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS scripts_at timestamptz;
+-- automatic runs install first and wait for an OK to restart
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_staged boolean NOT NULL DEFAULT false;
+-- the last round an automatic run was due and could not start, and why: [{code, message, ...}]
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_blocked_at timestamptz;
+ALTER TABLE cluster_run_settings ADD COLUMN IF NOT EXISTS auto_blocked jsonb;
 CREATE INDEX IF NOT EXISTS idx_cluster_run_settings_auto ON cluster_run_settings (cluster_id) WHERE auto_enabled;
 -- the scripts as they were at the run's start (not part of the run's views: they may name internal paths)
 ALTER TABLE cluster_runs ADD COLUMN IF NOT EXISTS scripts jsonb;
@@ -162,7 +175,7 @@ async def _audit(conn, user_id, action: str, resource_id: str, details: dict, ip
 # --- per cluster: opt-in, scripts ---
 
 STATE_SQL = """
-SELECT s.*,
+SELECT s.*, s.auto_blocked_at > NOW() - make_interval(mins => $2) AS blocked_now,
        (SELECT COUNT(*) FROM cluster_runs r WHERE r.cluster_id = $1 AND r.mode = 'confirm' AND r.outcome = 'completed') AS confirmed
   FROM (SELECT $1::uuid AS id) c LEFT JOIN cluster_run_settings s ON s.cluster_id = c.id
 """
@@ -176,7 +189,7 @@ def _digest(script: Optional[str]) -> Optional[dict]:
 
 async def cluster_state(conn, cluster_id) -> dict:
     """The cluster's automatic runs and scripts (their length and hash - the text only through GET .../scripts)"""
-    row = await conn.fetchrow(STATE_SQL, cluster_id)
+    row = await conn.fetchrow(STATE_SQL, cluster_id, BLOCKED_SHOWN_MINUTES)
     required = (await load_settings(conn))["confirmedRunsRequired"]
     has = row is not None and row["cluster_id"] is not None
     off_t = cr._json(row["auto_off_reason_t"]) if has else None
@@ -184,7 +197,9 @@ async def cluster_state(conn, cluster_id) -> dict:
         if has and row["auto_enabled"] and row["auto_paused_at"] is not None else None
     return {"auto": {"on": bool(has and row["auto_enabled"]), "by": row["auto_by"] if has else None,
                      "at": cr._when(row["auto_at"]) if has else None, "offReason": row["auto_off_reason"] if has else None,
-                     "paused": paused,
+                     "paused": paused, "staged": bool(has and row["auto_staged"]),
+                     "blocked": {"at": cr._when(row["auto_blocked_at"]), "refusals": cr._json(row["auto_blocked"]) or []}
+                     if has and row["auto_enabled"] and row["blocked_now"] else None,
                      **({"t": {"offReason": off_t}} if off_t is not None else {})},
             "confirmedRuns": row["confirmed"] if row else 0, "confirmedRunsRequired": required,
             "scripts": {"pre": _digest(row["pre_script"]) if has else None, "post": _digest(row["post_script"]) if has else None,
@@ -209,7 +224,7 @@ async def set_auto(conn, cluster_id, on: bool, username: str, user_id, ip: Optio
         VALUES ($1, $2, $3, NOW(), NULL, NULL, NOW())
         ON CONFLICT (cluster_id) DO UPDATE SET auto_enabled = EXCLUDED.auto_enabled, auto_by = EXCLUDED.auto_by,
                auto_at = NOW(), auto_off_reason = NULL, auto_off_reason_t = NULL, updated_at = NOW(),
-               auto_paused_at = NULL, auto_paused_by = NULL, auto_paused_reason = NULL
+               auto_paused_at = NULL, auto_paused_by = NULL, auto_paused_reason = NULL, auto_blocked_at = NULL, auto_blocked = NULL
     """, cluster_id, on, username)
     if on and (kill := await cluster_run_steps.kill_info(conn, cluster_id)) is not None:
         await cluster_run_hold.pause_auto(conn, cluster_id, kill["by"], kill["reason"])
@@ -219,6 +234,21 @@ async def set_auto(conn, cluster_id, on: bool, username: str, user_id, ip: Optio
                   **({"pausedBefore": state["auto"]["paused"]} if state["auto"]["paused"] else {})}, ip)
     log.warning("Cluster %s: automatic runs %s by %s (%s of %s confirmed runs)", cluster_id, "on" if on else "off", username,
                 state["confirmedRuns"], state["confirmedRunsRequired"])
+    return await cluster_state(conn, cluster_id)
+
+
+async def set_staged(conn, cluster_id, staged: bool, username: str, user_id, ip: Optional[str]) -> dict:
+    """Whether the cluster's automatic runs install first and wait for an OK to restart. For the next one: a run keeps the
+    settings it started with. Audited."""
+    before = (await cluster_state(conn, cluster_id))["auto"]["staged"]
+    await conn.execute("""
+        INSERT INTO cluster_run_settings (cluster_id, auto_staged, updated_at) VALUES ($1, $2, NOW())
+        ON CONFLICT (cluster_id) DO UPDATE SET auto_staged = EXCLUDED.auto_staged, updated_at = NOW(),
+               auto_blocked_at = NULL, auto_blocked = NULL
+    """, cluster_id, staged)
+    await _audit(conn, user_id, "cluster_run.auto", str(cluster_id),
+                 {"by": username, "outcome": "staged" if staged else "not staged", "staged": {"before": before, "after": staged}}, ip)
+    log.warning("Cluster %s: automatic runs staged %s by %s", cluster_id, "on" if staged else "off", username)
     return await cluster_state(conn, cluster_id)
 
 
@@ -327,7 +357,7 @@ def flush_soon(pool) -> None:
 # --- the automatic start ---
 
 DUE_SQL = """
-SELECT s.cluster_id FROM cluster_run_settings s
+SELECT s.cluster_id, s.auto_staged FROM cluster_run_settings s
  WHERE s.auto_enabled AND NOT s.kill AND s.auto_paused_at IS NULL
    AND NOT EXISTS (SELECT 1 FROM cluster_runs r WHERE r.cluster_id = s.cluster_id AND r.state IN ('running', 'waiting', 'stopping'))
    AND NOT EXISTS (SELECT 1 FROM cluster_runs r WHERE r.cluster_id = s.cluster_id AND r.mode = 'auto'
@@ -335,6 +365,7 @@ SELECT s.cluster_id FROM cluster_run_settings s
    AND EXISTS (SELECT 1 FROM failover_cluster_nodes m JOIN job_instances ji ON ji.node_id = m.node_id::text
                  JOIN jobs j ON j.id = ji.job_id
                 WHERE m.cluster_id = s.cluster_id AND ji.status = 'pending' AND j.command_type = ANY($2::text[]))
+ ORDER BY s.auto_blocked_at NULLS FIRST, s.cluster_id
  LIMIT 20
 """
 
@@ -345,33 +376,46 @@ async def auto_start_once(pool) -> int:
     started = 0
     async with pool.acquire() as conn:
         for row in await conn.fetch(DUE_SQL, AUTO_MIN_GAP_HOURS, list(cluster_window.UPDATE_TYPES)):
+            cluster_id, staged = row["cluster_id"], row["auto_staged"]
             # R3-4: not started unless the first node it would touch fits into its open window now - a run that would
-            # only pause holds the whole cluster (R3-5) for nothing; tried again next round
-            if (why := await first_turn_problem(conn, row["cluster_id"])) is not None:
-                log.debug("Automatic cluster run of %s not started: %s", row["cluster_id"], why)
+            # only pause holds the whole cluster (R3-5) for nothing; tried again next round. Staged: the installations
+            # need no window, the restarts wait for an OK anyway
+            if not staged and (problem := await first_turn_problem(conn, cluster_id)) is not None:
+                await _blocked(conn, cluster_id, [problem])
                 continue
             try:
                 async with conn.transaction():
-                    await cr.start(conn, row["cluster_id"], "auto", "automatic", None, None, tx("auto.started"))
+                    await cr.start(conn, cluster_id, "auto", "automatic", None, None,
+                                   tx("auto.started_staged" if staged else "auto.started"), options={"staged": staged})
+                    await conn.execute("UPDATE cluster_run_settings SET auto_blocked_at = NULL, auto_blocked = NULL WHERE cluster_id = $1",
+                                       cluster_id)
                 started += 1
             except cr.Refused as refused:
-                log.debug("Automatic cluster run of %s not started: %s", row["cluster_id"], refused)
+                await _blocked(conn, cluster_id, refused.refusals)
             except LookupError:
                 continue
     return started
 
 
-async def first_turn_problem(conn, cluster_id) -> Optional[str]:
+async def _blocked(conn, cluster_id, refusals: list) -> None:
+    """Due, but not started: kept for the cluster's page; the next rounds take the clusters not tried for longest first"""
+    log.debug("Automatic cluster run of %s not started: %s", cluster_id, "; ".join(str(r.get("message")) for r in refusals))
+    await conn.execute("UPDATE cluster_run_settings SET auto_blocked_at = NOW(), auto_blocked = $2::jsonb WHERE cluster_id = $1",
+                       cluster_id, json.dumps(refusals[:MAX_BLOCKED], default=str))
+
+
+async def first_turn_problem(conn, cluster_id) -> Optional[dict]:
     """R3-4: why an automatic start now would only pause (None: the first node it touches fits into its window now)"""
     plan = await cr.preview(conn, cluster_id, "auto")
     if plan is None:
-        return "the cluster is not known"
+        return {"code": "auto_unknown_cluster", "message": "the cluster is not known"}
     for node in plan["order"]:
         if node.get("touch") == "untouched":
             continue
         turn = node.get("turn") or {}
         if not turn.get("fitsNow"):
-            return f"{node['name']}: its turn needs {turn.get('text') or 'an unknown time'}, the window does not fit it now"
+            return {"code": "auto_no_fit", "node": node["name"],
+                    "message": f"{node['name']}: its turn needs {turn.get('text') or 'an unknown time'}, the window does not fit it now"}
         return None
     return None
 

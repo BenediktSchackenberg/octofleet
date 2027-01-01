@@ -61,7 +61,9 @@ LOCAL = {"readAt": S, "totalMb": N, "freeMb": N, "memoryError": S, "vms": [VM], 
          "policy": {"locked": B, "reason": S, "languageMode": S, "appLockerScript": S, "userModeCodeIntegrity": I},
          # cluster runs, round 3: Hyper-V, Windows' build, a pending restart, Windows Update's source and policy, Exchange
          # (a DAG member), the cluster's administrative access point
-         "hyperV": B, "build": S, "buildNumber": I, "ubr": I, "restartPending": B, "restartReasons": [S], "updateSource": S,
+         "hyperV": B, "build": S, "buildNumber": I, "ubr": I, "restartPending": B, "restartReasons": [S],
+         # the servicing packages of cumulative updates that wait for the restart (null: not read)
+         "pendingRollups": [S], "updateSource": S,
          "autoInstall": B, "autoUpdate": S, "exchange": B, "accessPoint": I,
          # round 7 (Q4): Windows Update's own setting (WUA NotificationLevel), information only
          "wuaNotificationLevel": I, "wuaSetting": S}

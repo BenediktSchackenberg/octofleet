@@ -258,6 +258,7 @@ public static class ClusterInventoryProbe
             Ubr = Dword(version, "UBR"),
             WuRebootRequired = wuReboot != null,
             CbsRebootPending = cbs != null,
+            PendingRollups = PendingRestartReader.Rollups(out _),
             PendingFileRename = session?.GetValue("PendingFileRenameOperations") is string[] { Length: > 0 },
             WuServer = wu?.GetValue("WUServer") as string,
             UseWuServer = Dword(au, "UseWUServer"),

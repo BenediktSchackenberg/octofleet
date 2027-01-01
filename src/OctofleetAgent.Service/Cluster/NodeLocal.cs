@@ -43,6 +43,8 @@ public sealed class NodeLocalReport
     /// virus scanners leave it set for good)</summary>
     public bool? RestartPending { get; set; }
     public List<string> RestartReasons { get; set; } = new();
+    /// <summary>The servicing packages of cumulative updates that wait for the restart (their key names); null: not read</summary>
+    public List<string>? PendingRollups { get; set; }
     /// <summary>Where Windows Update scans: "WSUS &lt;server&gt;" (UseWUServer 1 and WUServer set) or "Windows Update";
     /// null: not read</summary>
     public string? UpdateSource { get; set; }
@@ -143,6 +145,8 @@ public sealed record NodeRegistry
     public int? Ubr { get; init; }
     public bool WuRebootRequired { get; init; }
     public bool CbsRebootPending { get; init; }
+    /// <summary>PendingRestart.PendingRollups: the cumulative update packages that wait for a restart; null: not read</summary>
+    public IReadOnlyList<string>? PendingRollups { get; init; }
     public bool PendingFileRename { get; init; }
     public string? WuServer { get; init; }
     public int? UseWuServer { get; init; }
@@ -236,6 +240,7 @@ public static class NodeLocal
             if (reg.CbsRebootPending)
                 reasons.Add(Tx.Of("local.restart.cbs", "servicing (CBS): RebootPending"));
             report.RestartPending = reg.WuRebootRequired || reg.CbsRebootPending;
+            report.PendingRollups = reg.PendingRollups?.ToList();
             if (reg.PendingFileRename)
                 reasons.Add(Tx.Of("local.restart.file_rename", "PendingFileRenameOperations set (not counted: drivers and virus scanners often leave it)"));
             report.RestartReasons = reasons.Select(r => r.En).ToList();

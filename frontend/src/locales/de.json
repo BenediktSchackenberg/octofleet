@@ -9285,7 +9285,7 @@
       "window_closed": "Kein Wartungsfenster von {node} ist jetzt offen: ein Lauf, der den Cluster ändert, startet nur in einem.",
       "install_running": "Auf {node} läuft eine Installation: der Lauf startet, wenn sie beendet ist.",
       "settings": "Die Einstellungen des Laufs sind ungültig.",
-      "not_waiting": "Der Lauf wartet nicht (mehr) auf diesen Schritt: laden Sie die Seite neu.",
+      "not_waiting": "Der Lauf wartet nicht darauf",
       "related_run_active": "Ein Lauf des verbundenen Clusters {cluster} ist aktiv: Cluster, die aufeinander laufen, nur einer nach dem anderen.",
       "capacity": "Kapazität von {node}: {value}",
       "exchange_dag": "Auf {node} ist Exchange Server installiert: eine Exchange-DAG wird nicht von einem Clusterlauf neu gestartet (sie braucht ihre eigene Wartungsreihenfolge: StartDagServerMaintenance, StopDagServerMaintenance).",
@@ -9301,8 +9301,10 @@
       "driver_in_auto": "{node}: Treiber, Firmware und Updates unbekannter Art werden nur in einem bestätigten Lauf mit Ihrem OK für den Knoten installiert - nie in einem automatischen Lauf",
       "auto_not_enabled": "Automatische Läufe sind für diesen Cluster nicht eingeschaltet ({count} von {required} erfolgreichen bestätigten Läufen).",
       "auto_needs_confirmed_runs": "Automatische Läufe brauchen {required} erfolgreiche bestätigte Läufe dieses Clusters; er hat {count}.",
-      "staged_auto": "Gestaffelt (zuerst installieren, dann die rollierenden Neustarts) gibt es nur für bestätigte Läufe",
-      "staged_restart_pending": "{node}: Windows wartet schon auf einen Neustart, oder das ist nicht bekannt. Vor diesem Neustart wird kein kumulatives Update installiert - starten Sie den Knoten zuerst neu"
+      "staged_restart_pending": "{node}: Windows wartet schon auf einen Neustart, oder das ist nicht bekannt. Vor diesem Neustart wird kein kumulatives Update installiert - starten Sie den Knoten zuerst neu",
+      "staged_not_read": "{node}: Der Agent meldet noch nicht, welche kumulativen Updates auf einen Neustart warten. Aktualisieren Sie den Agenten, oder warten Sie auf sein nächstes Inventar",
+      "auto_no_fit": "{node}: Die Schritte dieses Knotens passen jetzt nicht in sein offenes Wartungsfenster",
+      "auto_unknown_cluster": "Der Cluster ist nicht bekannt"
     },
     "copyText": "Als Text kopieren",
     "copied": "Der Lauf ist als Text in der Zwischenablage",
@@ -9395,7 +9397,9 @@
       "outage": "Server nicht erreichbar",
       "resume": "Fenster wieder offen",
       "kill_switch": "Not-Aus",
-      "continue": "Geht weiter"
+      "continue": "Geht weiter",
+      "restart_ok": "OK zum Neustart",
+      "restart_check": "Prüfung vor den Neustarts"
     },
     "allRuns": {
       "one": "Der {count} Lauf",
@@ -9413,9 +9417,7 @@
     "option": {
       "maxRetriesPerNode": "Wiederholungen je Knoten (Installationen)",
       "maxFailedNodes": "Fehlgeschlagene Knoten, bevor der Lauf anhält",
-      "staged": "Gestaffelt: zuerst auf allen Knoten installieren, dann die rollierenden Neustarts",
-      "stagedHint": "Standardmäßig aus. Ein Knoten installiert nach dem anderen, danach jeweils eine Integritätsprüfung; dabei startet kein Knoten neu. Abgelehnt, wenn Windows Update einen Knoten selbst neu starten könnte, und bei Treiber-, Firmware- und Servicing-Stack-Updates. Alles im Wartungsfenster, das beim Start offen war (höchstens 12 h).",
-      "stagedOnFail": "Eine gestaffelte Installation schlägt fehl",
+      "stagedOnFail": "Wenn im ersten Teil eine Installation fehlschlägt",
       "stagedStop": "Lauf anhalten",
       "stagedSkip": "diesen Knoten nicht neu starten (innerhalb der max. fehlgeschlagenen Knoten)"
     },
@@ -9453,7 +9455,9 @@
       "boot_wait": "{node} ({position} von {count}): startet neu; danach {step}.",
       "window": "{node} ({position} von {count}): pausiert vor {step} bis zu einem Wartungsfenster, in das es passt.",
       "storage_wait": "{node} ({position} von {count}): Windows arbeitet noch am Speicher; {step} wartet und prüft erneut.",
-      "held": "{node} ({position} von {count}): wartet nach Not-Aus vor {step}."
+      "held": "{node} ({position} von {count}): wartet nach Not-Aus vor {step}.",
+      "restart_ok": "Alle {count} Knoten: Der erste Teil ist fertig. Der Lauf wartet auf das OK zum Neustart.",
+      "restart_check": "Alle {count} Knoten werden vor dem ersten Neustart geprüft."
     },
     "notReached": "nicht erreicht",
     "resultName": {
@@ -9580,7 +9584,8 @@
       "held": "zurückgehalten",
       "asked": "soll warten",
       "continued": "geht weiter",
-      "taken_back": "zurückgenommen"
+      "taken_back": "zurückgenommen",
+      "ok": "in Ordnung"
     },
     "copy": {
       "head": "Octofleet-Clusterlauf {id} - {mode}",
@@ -9613,7 +9618,8 @@
         "one": "nichts wird verschoben: der Knoten wird nicht angefasst ({count} Zeile dazu, was er täte, wenn er angefasst würde: auf der Laufseite eingeklappt)",
         "other": "nichts wird verschoben: der Knoten wird nicht angefasst ({count} Zeilen dazu, was er täte, wenn er angefasst würde: auf der Laufseite eingeklappt)"
       },
-      "now": "Wann: jetzt, außerhalb des Wartungsfensters - {reason}"
+      "now": "Wann: jetzt, außerhalb des Wartungsfensters - {reason}",
+      "staged": "Gestaffelt: zuerst auf allen Knoten installieren, später mit einem OK neu starten"
     },
     "installs": {
       "deployment": "Bereitstellung {name}: {updates}",
@@ -9722,7 +9728,9 @@
       "reason": "Warum jetzt? (steht beim Lauf und im Audit-Log)",
       "short": "jetzt, außerhalb des Fensters",
       "line": "Dieser Lauf wartet nicht auf ein Wartungsfenster.",
-      "lineReason": "Grund: {reason}"
+      "lineReason": "Grund: {reason}",
+      "windowHintStaged": "Die Neustarts warten auf das Wartungsfenster. Die Installation beginnt sofort: Sie startet nichts neu.",
+      "nowHintStaged": "Die Installation beginnt sofort. Nach Ihrem OK beginnen die Neustarts, ohne auf ein Wartungsfenster zu warten. Alle anderen Prüfungen bleiben."
     },
     "outline": {
       "title": "Was passiert, der Reihe nach",
@@ -9733,7 +9741,13 @@
       "nextNode": "Der nächste Knoten kommt erst dran, wenn der Cluster wieder gesund ist.",
       "rolesBack": "Nach dem letzten Knoten werden die Rollen wieder auf die Knoten verteilt.",
       "clicks": "Vor jedem Schritt, der etwas ändert, wartet der Lauf auf Ihren Klick.",
-      "noClicks": "Es gibt keine Klicks. Eine fehlgeschlagene Prüfung stoppt den Lauf und lässt den Knoten, wie er ist."
+      "noClicks": "Es gibt keine Klicks. Eine fehlgeschlagene Prüfung stoppt den Lauf und lässt den Knoten, wie er ist.",
+      "stagedInstall": "Die Updates werden auf einem Knoten nach dem anderen installiert, ab sofort. Kein Knoten wird leergeräumt. Kein Knoten startet neu.",
+      "stagedWait": "Der Lauf wartet auf Ihr OK zum Neustart. Das darf Tage dauern.",
+      "stagedCheck": "Nach Ihrem OK wird jeder Knoten noch einmal geprüft.",
+      "stagedStartsNow": "Dann kommt der erste Knoten sofort dran.",
+      "stagedTurn": "Die Rollen des Knotens ziehen auf die anderen Knoten um. Er startet neu. Seine Rollen ziehen zurück.",
+      "noClicksStaged": "Es gibt keine Klicks, nur Ihr OK zum Neustart. Eine fehlgeschlagene Prüfung stoppt den Lauf und lässt den Knoten, wie er ist."
     },
     "held": {
       "state": "wartet nach Not-Aus",
@@ -9763,7 +9777,46 @@
     "killHolds": {
       "one": "{count} Lauf wartet vor seinem nächsten Schritt.",
       "other": "{count} Läufe warten vor ihrem nächsten Schritt."
-    }
+    },
+    "stagedChoice": {
+      "label": "Zuerst installieren, später neu starten (gestaffelt)",
+      "hint": "Die Updates kommen zuerst auf alle Knoten. Die Neustarts warten, bis Sie das OK geben.",
+      "short": "gestaffelt"
+    },
+    "stagedRisk": {
+      "short": "Lassen Sie den Lauf nicht lange warten. Bis zu seinem Neustart läuft ein Knoten ohne die neuen Updates.",
+      "failure": "Fällt ein Knoten in dieser Zeit von selbst aus, schließt er seine Updates beim Start ab. Er braucht dann länger, bis er zurück ist.",
+      "quorum": "Ein Cluster aus zwei Knoten ohne Zeugen kann stehen bleiben, wenn ein Knoten ausfällt. Richten Sie zuerst einen Zeugen ein.",
+      "others": "Software-Installationen auf diesem Cluster und Updates seiner Agenten warten, bis der Lauf beendet ist.",
+      "title": "Solange Knoten auf ihren Neustart warten:"
+    },
+    "restartWait": {
+      "state": "installiert, wartet auf das OK zum Neustart",
+      "title": "Installiert, wartet auf das OK zum Neustart",
+      "titleOk": "Das OK zum Neustart ist da",
+      "since": "Die Updates sind seit {time} installiert. Diese Knoten brauchen noch ihren Neustart: {nodes}.",
+      "okBy": "{by} hat das OK um {time} gegeben.",
+      "checking": "{node} wird geprüft. Nichts startet neu, bevor jeder Knoten geprüft ist.",
+      "problems": "Die Neustarts haben nicht begonnen. Die letzte Prüfung hat gefunden:",
+      "problemsNext": "Beheben Sie das und geben Sie das OK noch einmal. Hat ein Knoten von selbst neu gestartet oder andere Updates bekommen, halten Sie diesen Lauf an und starten Sie einen neuen.",
+      "nextWindow": "Nach Ihrem OK wird jeder Knoten noch einmal geprüft. Dann starten die Knoten nacheinander neu, in ihrem Wartungsfenster.",
+      "nextNow": "Nach Ihrem OK wird jeder Knoten noch einmal geprüft. Dann starten die Knoten sofort nacheinander neu: Dieser Lauf wartet nicht auf ein Wartungsfenster.",
+      "ok": "OK, Knoten neu starten",
+      "okToast": "Die Knoten werden noch einmal geprüft. Dann beginnen die Neustarts.",
+      "okFailed": "Das OK wurde nicht angenommen",
+      "needsPermission": "Um das OK zu geben, brauchen Sie das Recht für Clusterläufe (clusters:run)."
+    },
+    "autoStaged": {
+      "hint": "Aus: Der Lauf installiert und startet Knoten für Knoten im Wartungsfenster neu. An: Er installiert auf allen Knoten, sobald Updates warten, auch außerhalb des Fensters. Dann wartet er auf Ihr OK. Erst danach starten die Knoten neu, im Wartungsfenster.",
+      "when": "Läufe, die Octofleet selbst startet, starten Knoten immer im Wartungsfenster neu. Soll es jetzt sein, starten Sie selbst einen automatischen Lauf und wählen Sie Jetzt.",
+      "savedOn": "Automatische Läufe installieren jetzt zuerst und warten auf Ihr OK",
+      "savedOff": "Automatische Läufe installieren jetzt Knoten für Knoten und starten dabei neu",
+      "failed": "Die Einstellung wurde nicht gespeichert",
+      "line": "Automatischer Lauf: keine Klicks, außer dem OK zum Neustart. Jeder Schritt wurde direkt vor seiner Ausführung geprüft."
+    },
+    "autoBlocked": "Updates warten, aber es ist kein automatischer Lauf gestartet ({time}):",
+    "autoHintStaged": "An: Wenn Updates warten, startet Octofleet einen automatischen Lauf (höchstens alle 6 Stunden). Ein angehaltener oder fehlgeschlagener schaltet sie aus.",
+    "autoBlockedShort": "Updates warten, kein Lauf gestartet"
   },
   "runText": {
     "cap.and_more": " und {count} weitere",
@@ -10570,7 +10623,28 @@
     "hold.event.asked_because": "Not-Aus durch {by}: der Lauf wartet vor seinem nächsten Schritt ({reason})",
     "hold.event.held": "wartet vor {step} von {node}: {why}. Er geht weiter, wenn es jemand erlaubt",
     "hold.event.continued": "{by} hat den Lauf weitergehen lassen",
-    "hold.event.taken_back": "{step} von {node} wurde zurückgenommen: kein Agent hatte damit begonnen"
+    "hold.event.taken_back": "{step} von {node} wurde zurückgenommen: kein Agent hatte damit begonnen",
+    "staged.problem.no_answer": "keine Antwort innerhalb von {minutes} min",
+    "staged.problem.not_checked": "seine Prüfungen konnten nicht laufen: {why}",
+    "staged.problem.boot_unknown": "ob er von selbst neu gestartet hat, wurde nicht gelesen",
+    "staged.problem.restarted": "er hat um {booted} von selbst neu gestartet, nach dem Start des Laufs",
+    "staged.problem.not_pending": "sein Neustart steht nicht mehr aus",
+    "staged.problem.pending_unknown": "ob sein Neustart noch aussteht, wurde nicht gelesen",
+    "staged.problem.rollups_unknown": "welche kumulativen Updates auf den Neustart warten, wurde nicht gelesen",
+    "staged.problem.rollups_changed": "auf den Neustart warten andere kumulative Updates, als dieser Lauf installiert hat (jetzt: {now}; damals: {then})",
+    "staged.problem.auto_update": "Windows Update kann ihn von selbst neu starten: AUOptions 7 gilt nicht ({value})",
+    "staged.problem.cluster": "die Clusterprüfungen sind fehlgeschlagen: {reason}",
+    "staged.problem.no_cluster_checks": "die Clusterprüfungen fehlen",
+    "staged.event.waits": "auf allen Knoten installiert; der Lauf wartet auf das OK zum Neustart",
+    "staged.event.waits_again": "die Neustarts beginnen nicht: {problems}. Der Lauf wartet wieder auf das OK",
+    "staged.event.ok": "{by} hat das OK zum Neustart gegeben",
+    "staged.event.check_out": "{node}: Prüfungen vor dem ersten Neustart ausgegeben; Antwort innerhalb von {minutes} min erwartet",
+    "staged.event.check_fine": "{node}: bereit für seinen Neustart",
+    "staged.event.check_bad": "{node}: {problems}",
+    "staged.event.checked": "jeder Knoten ist bereit: die Neustarts dürfen beginnen",
+    "staged.next_run": "gestaffelt: die Updates dieses Knotens sind schon installiert; neue Installationen kommen mit dem nächsten Lauf",
+    "staged.stop_node": "{node} wird nicht neu gestartet: {problems}; der Knoten bleibt, wie er ist",
+    "auto.started_staged": "automatisch gestartet, gestaffelt: Die Installationen laufen jetzt, die Neustarts warten auf ein OK"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",

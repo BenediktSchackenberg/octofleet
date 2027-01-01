@@ -27,6 +27,7 @@ public sealed class WindowsUpdateState : IUpdateStateReader
             Build = build,
             RestartPending = reg.WuRebootRequired || reg.CbsRebootPending,
             RestartReasons = reasons,
+            PendingRollups = reg.PendingRollups?.ToList(),
             Source = reg.UseWuServer == 1 && !string.IsNullOrWhiteSpace(reg.WuServer) ? $"WSUS {reg.WuServer.Trim()}" : "Windows Update",
         };
     }
@@ -74,7 +75,7 @@ public sealed class WindowsUpdateState : IUpdateStateReader
         }
         return new UpdateState
         {
-            Build = local.Build, RestartPending = local.RestartPending, RestartReasons = local.RestartReasons, Source = local.Source,
+            Build = local.Build, RestartPending = local.RestartPending, RestartReasons = local.RestartReasons, PendingRollups = local.PendingRollups, Source = local.Source,
             InstalledKbs = installed, PendingKbs = error == null ? pending : null, ScanError = error,
             ScanSeconds = Math.Round(watch.Elapsed.TotalSeconds, 1),
         };

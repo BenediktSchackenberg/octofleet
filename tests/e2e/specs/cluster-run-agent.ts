@@ -60,8 +60,8 @@ export async function reply(request: APIRequestContext, job: Job, body: object) 
     success: true, exitCode: 0, stdout: JSON.stringify(body), stderr: '' } })).ok()).toBeTruthy();
 }
 
-/** The agent's fresh check before a step (cluster_pretend with `from`) */
-export async function check(request: APIRequestContext, hostname: string, decision: 'would_do' | 'skip' = 'would_do') {
+/** The agent's fresh check before a step (cluster_pretend with `from`); `values`: the node's values that differ */
+export async function check(request: APIRequestContext, hostname: string, decision: 'would_do' | 'skip' = 'would_do', values: object = {}) {
   const job = await take(request, hostname, 'cluster_pretend');
   const p = JSON.parse(job.commandPayload);
   await reply(request, job, {
@@ -70,7 +70,7 @@ export async function check(request: APIRequestContext, hostname: string, decisi
     readMs: 310, planMs: 1, cpuMs: 9, agentVersion: '0.12.2.0', log: [], error: null,
     // the node's values now: no restart pending (with nothing installed, the restart is skipped)
     local: { readAt: new Date().toISOString(), totalMb: 262144, freeMb: 131072, vms: [],
-             policy: { locked: false, reason: 'full language mode' }, build: '20348.2849', restartPending: false },
+             policy: { locked: false, reason: 'full language mode' }, build: '20348.2849', restartPending: false, ...values },
     manualContinue: [`Resume-ClusterNode -Name '${hostname}' -Failback NoFailBack`], manualRollback: [`# nothing to roll back on ${hostname}`],
     // Q1: before the drain the cluster checks of the pretend run come first
     steps: [...(p.from === 'drain' ? [{ step: 'precheck', action: `would check the cluster before touching ${hostname}: 16 checks ok`,

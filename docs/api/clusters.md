@@ -39,7 +39,7 @@ Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (w
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/clusters/{cluster_id}/run-plan` | `inventory:read` | The plan before a start: `mode` (`pretend`, `confirm`, `auto`), `when` (`window`, `now`) |
+| GET | `/clusters/{cluster_id}/run-plan` | `inventory:read` | The plan before a start: `mode` (`pretend`, `confirm`, `auto`), `when` (`window`, `now`), `staged` |
 | GET | `/clusters/{cluster_id}/runs` | `inventory:read` | Runs of a cluster, newest first |
 | POST | `/clusters/{cluster_id}/runs` | `clusters:run` | Start a run |
 | GET | `/cluster-runs/{run_id}` | `inventory:read` | One run |
@@ -50,6 +50,7 @@ Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (w
 | GET | `/cluster-runs/{run_id}/logs/download` | `clusters:run` | The logs as a zip file, at most 20 MB |
 | POST | `/cluster-runs/{run_id}/confirm` | `clusters:run` | Confirm the step the run waits for |
 | POST | `/cluster-runs/{run_id}/continue` | `clusters:run` | Let a run go on that a kill switch held. 409 `kill_switch` while one is on, 409 `not_held` for another run. |
+| POST | `/cluster-runs/{run_id}/restart-ok` | `clusters:run` | The OK to restart for a staged run. Every node is read again first. 409 `not_waiting` if the run does not wait for it. |
 | POST | `/cluster-runs/{run_id}/stop` | `clusters:run` | Stop a run: `reason` |
 | POST | `/cluster-runs/{run_id}/clear-hold` | `clusters:run` | Release installations after you checked a stopped run: `reason` (required, at most 500 characters) |
 
@@ -101,8 +102,9 @@ What they mean and what to do: [Plan a run](../cluster-runs/plan.md).
 |---|---|
 | `state` | `running`, `waiting`, `stopping`, `finished`, `stopped`, `failed` |
 | `outcome` | `would_complete`, `would_stop`, `nothing_to_do`, `completed`, `stopped`, `failed` |
-| `phase` | `preview`, `confirm`, `execute`, `boot_wait`, `window`, `held` |
+| `phase` | `preview`, `confirm`, `execute`, `boot_wait`, `window`, `held`, `restart_ok`, `restart_check` |
 | `held` | Kill switch that holds the run: `by`, `at`, `reason`, `scope`, `since`, `emptied`, `switchOn` |
+| `restartWait` | Staged run between installation and restart: `since`, `waiting`, `ok` (`by`, `at`), `checking`, `checkedAt`, `problems` (`node`, `text`), `nodes` |
 | `currentStep`, `waiting`, `windowWait` | Where the run is and what it waits for |
 | `plan`, `settings`, `guests` | Plan, limits and guest clusters |
 | `nodes` | Per node its `report` with the `steps` (`step`, `action`, `command`, `checks`, `decision`, `reason`, `details`, `untouched`, `ifTouched`) and the `results` |
@@ -119,7 +121,7 @@ What they mean and what to do: [Plan a run](../cluster-runs/plan.md).
 
 Texts are English. Next to them, `t` has a code and values for translation: `{"c": code, "a": {name: value}}`, a list as `{"j": separator, "i": [...]}`.
 
-The timeline has `at`, `node`, `position`, `step`, `attempt`, `kind`, `result`, `message`, `durationMs` and `by`. Values of `kind`: `start`, `dispatch`, `report`, `step`, `waiting`, `confirm`, `step_result`, `install`, `boot_wait`, `outage`, `stop_request`, `error`, `finish`.
+The timeline has `at`, `node`, `position`, `step`, `attempt`, `kind`, `result`, `message`, `durationMs` and `by`. Values of `kind`: `start`, `dispatch`, `report`, `step`, `waiting`, `confirm`, `step_result`, `install`, `boot_wait`, `outage`, `stop_request`, `restart_ok`, `restart_check`, `error`, `finish`.
 
 ### Cluster logs
 
@@ -143,7 +145,7 @@ The file has host and account names, so the download needs `clusters:run`. Witho
 | PUT | `/clusters/{cluster_id}/run-order` | `settings:write` | Fixed order of the nodes: `{"order": ["node1", "node2"]}` |
 | GET | `/clusters/{cluster_id}/runs-only` | `inventory:read` | Whether Windows updates are installed only with a cluster run |
 | PUT | `/clusters/{cluster_id}/runs-only` | `clusters:run` | `{"on": false, "reason": "..."}`. `false` needs a reason; `null` is the default, `true`. |
-| PUT | `/clusters/{cluster_id}/auto` | `clusters:run` | Turn automatic runs on or off: `{"on": true}` |
+| PUT | `/clusters/{cluster_id}/auto` | `clusters:run` | Automatic runs: `{"on": true, "staged": false}`, at least one of the two. `staged`: install first, wait for an OK to restart. |
 | GET, PUT | `/clusters/{cluster_id}/scripts` | `settings:write` | PowerShell before and after each node: `pre`, `post`, at most 20,000 characters each |
 | PUT | `/clusters/{cluster_id}/kill-switch` | `clusters:run` | Kill switch of the cluster: `on`, `reason`. Returns `runsHeld`. |
 | GET | `/settings/cluster-runs/kill-switch` | `inventory:read` | Kill switch of all clusters |
@@ -153,7 +155,7 @@ The file has host and account names, so the download needs `clusters:run`. Witho
 | GET | `/settings/failover-clusters` | `inventory:read` | Whether **Fleet → Clusters** is shown: `mode` (`auto`, `on`, `off`) |
 | PUT | `/settings/failover-clusters` | `settings:write` | Whether **Fleet → Clusters** is shown: `mode` (`auto`, `on`, `off`) |
 
-`run-settings` has `cluster` and `global` (`on`, `reason`, `by`, `at`), `auto` (also `offReason`: why Octofleet turned it off, `paused`: by a kill switch), `confirmedRuns`, `confirmedRunsRequired` and `scripts` (`length`, `sha256`).
+`run-settings` has `cluster` and `global` (`on`, `reason`, `by`, `at`), `auto` (also `offReason`: why Octofleet turned it off, `paused`: by a kill switch, `staged`, `blocked`: why a due run did not start), `confirmedRuns`, `confirmedRunsRequired` and `scripts` (`length`, `sha256`).
 
 Automatic runs need several successful confirmed runs first, else 409 `auto_needs_confirmed_runs` (`count`, `required`).
 
@@ -175,6 +177,7 @@ New limits apply to runs started afterwards. The answer also has `defaults`, `ef
 | Action | Audited as |
 |---|---|
 | Start, confirm, continue, stop | `cluster_run.start`, `cluster_run.confirm`, `cluster_run.continue`, `cluster_run.stop` |
+| OK to restart | `cluster_run.restart_ok` |
 | Release installations | `cluster_run.clear_hold` |
 | Automatic runs, scripts, limits | `cluster_run.auto`, `cluster_run.scripts`, `cluster_run.settings` |
 | Kill switch | `cluster_run.kill_switch` |

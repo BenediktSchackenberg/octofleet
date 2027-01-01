@@ -9,7 +9,7 @@ public sealed class FakeUpdates : IUpdateStateReader
     public int Scans;
     public TimeSpan LastLimit;
 
-    public UpdateState ReadLocal() => new() { Build = State.Build, RestartPending = State.RestartPending, RestartReasons = State.RestartReasons, Source = State.Source };
+    public UpdateState ReadLocal() => new() { Build = State.Build, RestartPending = State.RestartPending, RestartReasons = State.RestartReasons, PendingRollups = State.PendingRollups, Source = State.Source };
 
     public UpdateState Scan(TimeSpan limit, CancellationToken ct)
     {

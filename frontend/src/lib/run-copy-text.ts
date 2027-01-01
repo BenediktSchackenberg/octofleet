@@ -41,6 +41,7 @@ export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): s
   lines.push(t("clusterRuns.copy.started", { time: formatDateTime(run.startedAt), by: run.startedBy }));
   lines.push(t("clusterRuns.copy.state", { state: runStateText(t, run) }) + (run.reason ? ` - ${fieldText(locale, run, "reason")}` : ""));
   if (run.settings.when === "now") lines.push(t("clusterRuns.copy.now", { reason: run.settings.whenReason ?? "-" }));
+  if (run.settings.staged) lines.push(t("clusterRuns.copy.staged"));
   if (run.held) lines.push(t(`clusterRuns.held.by.${run.held.scope === "global" ? "global" : "cluster"}`, {
     by: run.held.by ?? "-", time: run.held.at ? formatDateTime(run.held.at) : "-" }) + (run.held.reason ? ` ${t("clusterRuns.when.lineReason", { reason: run.held.reason })}` : ""));
   lines.push("", t("clusterRuns.copy.order"));

@@ -15,7 +15,9 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { GuestClusterNodes, RelatedClusters, runStateText } from "@/components/cluster-runs";
+import { GuestClusterNodes, RelatedClusters, refusalText, runStateText } from "@/components/cluster-runs";
+import { RunOutline } from "@/components/cluster-run-mode";
+import { RestartWaitPanel } from "@/components/cluster-run-restart-wait";
 import { HeldPanel } from "@/components/cluster-run-held";
 import { ClusterRunLogsSection } from "@/components/cluster-run-logs";
 import { isActive, outcomeTone, type ClusterRunDetail, type RunCheck, type RunNode, type RunResult, type RunWaiting,
@@ -99,6 +101,15 @@ export default function ClusterRunPage() {
     setTick((n) => n + 1);
   };
 
+  const restartOk = async () => {
+    const res = await apiClient.request(`/cluster-runs/${runId}/restart-ok`, {
+      method: "POST", body: "{}", headers: { "Content-Type": "application/json" }, showErrorToast: false,
+    });
+    if (res.ok) toast.success(t("clusterRuns.restartWait.okToast"));
+    else toast.error(t("clusterRuns.restartWait.okFailed"), { description: res.error ?? undefined });
+    setTick((n) => n + 1);
+  };
+
   const stop = async () => {
     if (!(await confirm({ title: t("clusterRuns.stopTitle"), body: t("clusterRuns.stopBody"), confirmLabel: t("clusterRuns.stop"),
       tone: "danger", testId: "cluster-run-stop-confirm" }))) return;
@@ -147,7 +158,7 @@ export default function ClusterRunPage() {
           {run.mode !== "pretend" && <GuestClusterNodes t={t} guests={run.guests} />}
           {run.mode === "pretend" && <p className="text-sm font-medium text-green-700 dark:text-green-400" data-testid="cluster-run-pretend-line">{t("clusterRuns.pretendLine")}</p>}
           {run.mode === "confirm" && <p className="text-sm text-muted-foreground" data-testid="cluster-run-confirm-line">{t("clusterRuns.confirmLine")}</p>}
-          {run.mode === "auto" && <p className="text-sm text-muted-foreground" data-testid="cluster-run-auto-line">{t("clusterRuns.autoLine")}</p>}
+          {run.mode === "auto" && <p className="text-sm text-muted-foreground" data-testid="cluster-run-auto-line">{t(run.settings.staged ? "clusterRuns.autoStaged.line" : "clusterRuns.autoLine")}</p>}
         </div>
         <div className="flex flex-wrap gap-2" data-testid="cluster-run-actions">
           <Button size="sm" variant="outline" onClick={copyText} data-testid="cluster-run-copy"><ClipboardCopy aria-hidden="true" />{t("clusterRuns.copyText")}</Button>
@@ -163,6 +174,8 @@ export default function ClusterRunPage() {
       <div className="space-y-14">
         {active && run.held && <HeldPanel t={t} held={run.held} clusterId={id} step={run.currentStep} node={current}
           canRun={hasPermission("clusters:run") && !run.stopRequestedAt} onContinue={letGoOn} />}
+        {active && run.restartWait && !run.held && <RestartWaitPanel t={t} wait={run.restartWait} now={run.settings.when === "now"}
+          canRun={hasPermission("clusters:run") && !run.stopRequestedAt} onOk={restartOk} />}
         {run.waiting && <WaitingPanel t={t} lang={locale} waiting={run.waiting} canConfirm={hasPermission("clusters:run") && !run.stopRequestedAt}
           busy={confirming} onConfirm={confirmStep} />}
         {!active && run.stopDetail && <StoppedPanel t={t} reason={run.reason ? fieldText(locale, run, "reason") : null} detail={run.stopDetail} />}
@@ -191,11 +204,12 @@ export default function ClusterRunPage() {
           )}
           {run.wouldStop.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-sm text-amber-700 dark:text-amber-400" data-testid="cluster-run-would-stop">
-              {run.wouldStop.map((w) => (
-                <li key={`${w.node}-${w.step}`}>{t("clusterRuns.wouldStopAt", { node: w.node, step: t(`clusterRuns.step.${w.step}`), reason: w.reason ? fieldText(locale, w, "reason") : "-" })}</li>
+              {run.wouldStop.map((w, i) => (
+                <li key={`${w.node}-${w.step}-${i}`}>{t("clusterRuns.wouldStopAt", { node: w.node, step: t(`clusterRuns.step.${w.step}`), reason: w.refusal ? refusalText(t, locale, w.refusal) : w.reason ? fieldText(locale, w, "reason") : "-" })}</li>
               ))}
             </ul>
           )}
+          {run.mode === "pretend" && <div className="mt-4 text-sm"><RunOutline t={t} mode="pretend" choice={{ when: run.settings.when ?? "window", staged: !!run.settings.staged }} /></div>}
         </Section>
 
         <Section title={t("clusterRuns.orderTitle")} icon={ListOrdered} testId="cluster-run-plan-order">

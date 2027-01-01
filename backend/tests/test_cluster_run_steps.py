@@ -516,7 +516,7 @@ def test_c8_10_every_mode_reads_the_one_source():
     assert "node[\"updates\"] = cluster_run_steps._updates(rows)" in src
     assert "\"updates\": await cluster_run_steps.waiting_updates(conn, node[\"nodeId\"])" in src
     step_src = inspect.getsource(steps)
-    assert "\"updates\": await waiting_updates(conn, node[\"nodeId\"])" in step_src  # the check before each step
+    assert "else await waiting_updates(conn, node[\"nodeId\"])}" in step_src  # the check before each step
     assert "rows = await node_installs(conn, node[\"nodeId\"])\n    ids = [r[\"id\"] for r in rows]" in step_src  # the install step
     assert "\"approved\": list(dict.fromkeys(installed))" in step_src  # the update check: what this run installed
 
@@ -543,7 +543,7 @@ def test_r3_4_an_automatic_start_waits_until_the_first_node_it_touches_fits(monk
         return plans
     monkeypatch.setattr(cluster_run_auto.cr, "preview", preview)
     assert asyncio.run(cluster_run_auto.first_turn_problem(None, "c")) == \
-        "B: its turn needs 1 h 0 min (...), the window does not fit it now"
+        {"code": "auto_no_fit", "node": "B", "message": "B: its turn needs 1 h 0 min (...), the window does not fit it now"}
     plans["order"][1]["turn"]["fitsNow"] = True
     assert asyncio.run(cluster_run_auto.first_turn_problem(None, "c")) is None
 def test_scripts_frame_each_node_when_set():

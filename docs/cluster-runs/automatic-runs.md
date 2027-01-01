@@ -25,12 +25,18 @@ Octofleet checks every minute. A run starts when all of this is true:
 
 You can also start one yourself with **Automatic run**.
 
+If a run is due and does not start, the block *Automatic runs* says why. Octofleet tries again every minute.
+
+### Install first, restart after your OK
+
+Tick **Install first, restart later (staged)** in the block *Automatic runs*. A run then starts as soon as updates wait, also outside the window. It [waits for your OK](confirmed-runs.md#staged-runs) before it restarts a node. The restarts keep to the window.
+
 ### Differences from a confirmed run
 
 | Topic | Automatic run |
 |---|---|
 | Drivers, firmware, updates of an unknown kind | Refused. Use a confirmed run. |
-| Staged | Not available |
+| Staged | Installs without a click, then waits for your OK to restart |
 | A run that fails or is stopped | Switches off automatic runs for the cluster and shows the reason. Look at the cause, then switch them on again. |
 
 A run that only pauses for a window stays switched on.
@@ -63,7 +69,7 @@ Create a rule in **Settings → Alerts**, section **Rules**, with one of these e
 
 | Event | When |
 |---|---|
-| `cluster_run_waiting_for_confirmation` | A confirmed run waits for a click, or a kill switch holds a run for long |
+| `cluster_run_waiting_for_confirmation` | A confirmed run waits for a click, a staged run waits for the OK to restart, or a kill switch holds a run for long |
 | `cluster_run_stopped` | A run stopped or failed |
 | `cluster_run_finished` | A run ended successfully |
 
