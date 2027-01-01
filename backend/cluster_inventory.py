@@ -401,6 +401,11 @@ SELECT c.id, c.name, c.fqdn, c.s2d, c.id_source, c.reported_at, c.first_seen,
        run.id AS run_id, run.mode AS run_mode, run.state AS run_state, run.phase AS run_phase, run.current_step AS run_step,
        run.position AS run_position, run.plan -> (run.position - 1) ->> 'name' AS run_node, jsonb_array_length(run.plan) AS run_nodes,
        run.started_at AS run_started_at, run.finished_at AS run_finished_at,
+       -- every node installs at the same time (cluster_run_stage): how many are at which state
+       CASE WHEN run.current_step IN ('stage_install_all', 'stage_health_all') THEN (
+            SELECT jsonb_build_object('total', COUNT(*), 'installing', COUNT(*) FILTER (WHERE n.value->>'state' = 'installing'),
+                                      'ended', COUNT(*) FILTER (WHERE n.value->>'state' IN ('installed', 'failed', 'nothing')))
+              FROM jsonb_each(run.settings #> '{stage,nodes}') n) END AS run_stage,
        run.settings ->> 'when' AS run_when, run.settings -> 'staged' = 'true'::jsonb AS run_staged,
        -- since when it waits: for the OK to restart since the last installation, else since its last "waiting" entry
        CASE WHEN run.phase = 'restart_ok' THEN run.settings #>> '{restartWait,since}'
@@ -525,6 +530,7 @@ def list_run(row) -> dict:
     return {"kill": kill, "run": {
         "id": str(row["run_id"]), "status": status, "mode": row["run_mode"], "state": row["run_state"], "phase": row["run_phase"],
         "step": row["run_step"], "node": row["run_node"], "position": row["run_position"], "nodes": row["run_nodes"],
+        "stage": _json(row["run_stage"]),
         "startedAt": _when(row["run_started_at"]), "finishedAt": _when(row["run_finished_at"]), "since": row["run_since"],
         "settings": {"when": row["run_when"] or "window", "staged": bool(row["run_staged"])}}}
 

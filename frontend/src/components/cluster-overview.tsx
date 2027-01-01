@@ -10,9 +10,9 @@ import { Section, StateText } from "@/components/ui/facts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AsOf, PartProblem } from "@/components/cluster-parts";
 import { NodeRunStatus } from "@/components/cluster-run-node-status";
-import { runStateText } from "@/components/cluster-runs";
-import { isActive, outcomeTone, type ClusterRunDetail, type ClusterRunNodes, type ClusterRunSummary } from "@/lib/cluster-runs";
-import { runProgressText } from "@/lib/run-node-status";
+import { runPlaceText, runStateText } from "@/components/cluster-runs";
+import { CLUSTER_STEPS, isActive, outcomeTone, type ClusterRunDetail, type ClusterRunNodes, type ClusterRunSummary } from "@/lib/cluster-runs";
+import { runProgressText, stageCounts } from "@/lib/run-node-status";
 import { fieldText, type RunTextLocale } from "@/lib/run-text";
 import { nodeTone, type ClusterDetail } from "@/lib/clusters";
 
@@ -55,6 +55,7 @@ export function runNode(run: ClusterRunDetail | null): string | null {
 
 /** What the active run does now, in the run page's words */
 export function runStepLine(t: T, run: ClusterRunDetail): string {
+  if (run.currentStep && CLUSTER_STEPS.includes(run.currentStep)) return runPlaceText(t, { ...run, node: null, count: run.plan.length, stage: stageCounts(run.stage) });
   const node = runNode(run);
   if (!node) return t("clusterRuns.state.running");
   const at = { node, position: run.position ?? 0, count: run.plan.length };

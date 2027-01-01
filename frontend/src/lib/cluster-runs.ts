@@ -117,6 +117,8 @@ export interface RunPlan {
   /** missing: a server before round 7 (the roles are listed by kind) */
   roleOks?: RoleOk[];
   nothingToDo?: boolean;
+  /** a staged run: how many nodes install at the same time */
+  stage?: StageLimit | null;
 }
 
 /** The key the server expects for a VM's OK: short node name / VM name, lower case */
@@ -214,7 +216,22 @@ export interface ClusterRunNodes {
 export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[]; results?: RunResult[]; status?: RunNodeStatus | null }
 
 /** The step a confirmed run waits for, with the fresh check the agent just made */
-export interface RunWaiting { position: number; node: string; step: string; at: string; preview: RunStep | null }
+/** How many nodes of a staged run install at the same time: limit (0: all) is what counts, from the cluster's own number, else
+ *  the global one; why: SQL Server, always one */
+export interface StageLimit { limit: number; cluster: number | null; global: number; why?: "sql_role" | "sql_update" }
+
+/** A node before the one click for all nodes: what would be installed (state waiting), or what became of it already */
+export interface StageListed { nodeId: string; name: string; position: number; state: "waiting" | "installing" | "installed" | "failed" | "nothing"; updates: string[] }
+
+/** A staged run in which the nodes install at the same time: every node's part, and what holds further installations now */
+export interface RunStage {
+  limit: number; why: "sql_role" | "sql_update" | null; nodes: (StageListed & { reason: string | null })[]; watch: { text: string; t?: RunTexts }[];
+}
+
+/** The steps of the whole cluster (no single node) */
+export const CLUSTER_STEPS = ["stage_install_all", "stage_health_all"];
+
+export interface RunWaiting { position: number; node: string; step: string; at: string; preview: (RunStep & { nodes?: StageListed[]; limitWhy?: StageLimit["why"] | null }) | null }
 
 export interface StopDetail { node?: string; nodeId?: string; position?: number; step?: string | null;
   manualContinue?: string[]; manualRollback?: string[] }
@@ -253,12 +270,13 @@ export interface ClusterRunSettings {
     /** due in the last hour, but not started: why */
     blocked?: { at: string | null; refusals: Refusal[] } | null };
   confirmedRuns: number; confirmedRunsRequired: number;
+  stageLimit?: StageLimit;
   scripts: { pre: ScriptDigest | null; post: ScriptDigest | null; by: string | null; at: string | null };
 }
 
 /** GET /settings/cluster-runs */
 export interface RunAdminSettings {
-  confirmedRunsRequired: number; timeouts: Record<string, number>; healthWait: Record<string, number>;
+  confirmedRunsRequired: number; stageLimit?: number; timeouts: Record<string, number>; healthWait: Record<string, number>;
   defaults: { confirmedRunsRequired: number; timeouts: Record<string, number>; healthWait: Record<string, number> };
   effectiveTimeouts: Record<string, number>; effectiveHealthWait: Record<string, number>;
 }
@@ -289,8 +307,9 @@ export interface ClusterRun extends ClusterRunSummary {
   stepDeadline: string | null; stopReason: string | null;
   /** refusal: what a staged run would refuse before it starts (a pretend run records it) */
   wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts; refusal?: Refusal }[];
-  settings: Record<string, unknown> & { when?: RunWhen; whenReason?: string; staged?: boolean; related?: RelatedCluster[]; accept?: RunAccept };
-  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | "window" | "held" | "restart_ok" | "restart_check" | null;
+  settings: Record<string, unknown> & { when?: RunWhen; whenReason?: string; staged?: boolean; stage?: { limit: number }; related?: RelatedCluster[]; accept?: RunAccept };
+  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | "window" | "held" | "restart_ok" | "restart_check" | "stage_read" | null;
+  stage?: RunStage | null;
   confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
   /** R3-4: paused for the node's maintenance window - why (English, from the server) */
   windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null;
@@ -326,5 +345,5 @@ export function outcomeTone(value: string | null | undefined): "good" | "bad" | 
   return undefined;
 }
 
-export const STEP_KEYS = ["precheck", "stage_install", "stage_health", "pre_script", "drain", "maintenance_on", "install", "restart",
+export const STEP_KEYS = ["precheck", "stage_install", "stage_health", "stage_install_all", "stage_health_all", "pre_script", "drain", "maintenance_on", "install", "restart",
   "maintenance_off", "resume", "wait_healthy", "update_check", "failback", "post_script", "rebalance"] as const;

@@ -936,18 +936,46 @@ def test_staged_needs_nodes_that_never_restart_by_themselves_and_only_windows_up
     assert start(cid, staged="yes").json()["refusals"][0]["code"] == "settings"
 
 
-def stage(run_id, host, position, kbs_job=None, pending=True, booted=BOOTED_LONG_AGO):
-    """One node's staged phase: the click, its installation (if one waits), the health check with its pending restart"""
+def installs(host, job=None, pending=True, booted=BOOTED_LONG_AGO):
+    """A node of a staged run's first part, for stage(): its installation (None: nothing waits) and what it reads afterwards"""
+    return {"host": host, "job": job, "pending": pending, "booted": booted}
+
+
+def released(run_id, *nodes):
+    """The staged run's first click, in the run's order: the first node reads the cluster, one click, then every node's agent gets
+    its installation before any of them has answered. Returns those jobs."""
+    assert run(run_id)["currentStep"] == "stage_install_all"
+    assert [jobs(n["host"]) for n in nodes[1:]] == [[]] * (len(nodes) - 1)  # one node reads for all
+    check = one(nodes[0]["host"], "cluster_pretend")
+    answer(check, preview(check))
     r = run(run_id)
-    assert (r["state"], r["currentStep"], r["position"]) == ("waiting", "stage_install", position), r
-    assert jobs(host, "cluster_pretend") == []  # nothing on the node before the click
-    assert confirm(run_id, "stage_install", position).status_code == 200
-    if kbs_job:
-        wu_result(one(host, kbs_job))
-    job = wait_for(lambda: jobs(host, "cluster_step"))[0]
+    assert (r["state"], r["currentStep"], [n["name"] for n in r["waiting"]["preview"]["nodes"]]) == \
+        ("waiting", "stage_install_all", [n["host"] for n in nodes]), r
+    assert confirm(run_id, "stage_install_all", 1).status_code == 200
+    return [one(n["host"], n["job"]) for n in nodes if n["job"]]
+
+
+def stage(run_id, *nodes):
+    """A staged run's whole first part: all installations at the same time, one health check, every other node read"""
+    for job in released(run_id, *nodes):
+        wu_result(job)
+    checked(*nodes)
+
+
+def checked(*nodes):
+    """After the installations: the first node's health check, then the others' own values"""
+    first, *others = nodes
+    job = wait_for(lambda: jobs(first["host"], "cluster_step"))[0]
     payload = json.loads(job["commandPayload"])
     assert payload["step"] == "wait_healthy" and "healthWait" in payload
-    answer(job, {**step_result(job, restartPending=pending, pendingRollups=[ROLLUP] if pending else []), "bootedAt": booted})
+    answer(job, {**step_result(job, restartPending=first["pending"], pendingRollups=[ROLLUP] if first["pending"] else []),
+                 "bootedAt": first["booted"]})
+    for n in others:
+        for job in jobs(n["host"], "cluster_pretend"):  # none when the run ended with the first one
+            report = preview(job, pending=n["pending"], booted=n["booted"])
+            report["local"] = {**(report.get("local") or {}), **AU7, "restartPending": n["pending"],
+                               "pendingRollups": [ROLLUP] if n["pending"] else []}
+            answer(job, report)
 
 
 ROLLUP = "Package_for_RollupFix~x~amd64~~20348.2966.1.1"
@@ -974,9 +1002,7 @@ def test_a_staged_run_installs_everywhere_first_then_restarts_node_by_node(clust
     assert r.status_code == 200, r.text
     run_id = r.json()["id"]
     assert run(run_id)["settings"]["staged"] is True
-    stage(run_id, first, 1, updates)
-    assert jobs(second, "cluster_pretend") == []
-    stage(run_id, second, 2, None, pending=False)  # nothing installed there: no restart needed
+    stage(run_id, installs(first, updates), installs(second, pending=False))  # nothing waits on the second: no restart needed
     # installed everywhere: nothing more happens until a person says OK
     r = run(run_id)
     assert (r["state"], r["phase"], r["stepDeadline"]) == ("waiting", "restart_ok", None) and jobs(first) == [] and jobs(second) == [], r
@@ -1014,11 +1040,12 @@ def test_staged_stops_before_the_first_drain_when_an_installed_node_has_no_resta
     cid, first, second, ids = cluster(**AU7)
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True).json()["id"]
-    stage(run_id, first, 1, updates, pending=False)
-    stage(run_id, second, 2, None, pending=False)
+    stage(run_id, installs(first, updates, pending=False), installs(second, pending=False))
     r = run(run_id)
     assert (r["state"], r["outcome"]) == ("failed", "failed") and "no node was drained" in r["reason"], r
-    assert f"{first}: no restart pending" in r["reason"] and jobs(first) == [] and jobs(second) == []
+    assert f"{first}: no restart pending" in r["reason"] and jobs(first) == []
+    # all the other node gets is the read-only look at the cluster after the run's end
+    assert [j["commandType"] for j in jobs(second)] in ([], ["inventory"])
 
 
 def test_staged_stops_when_a_node_restarted_by_itself(cluster):
@@ -1026,7 +1053,7 @@ def test_staged_stops_when_a_node_restarted_by_itself(cluster):
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True).json()["id"]
     now = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1)).isoformat()
-    stage(run_id, first, 1, updates, booted=now)
+    stage(run_id, installs(first, updates, booted=now), installs(second, pending=False))
     r = run(run_id)
     assert r["state"] == "failed" and "restarted by itself" in r["reason"], r
 
@@ -1035,18 +1062,14 @@ def test_a_failed_staged_install_stops_or_skips_that_nodes_restart(cluster):
     cid, first, second, ids = cluster(**AU7)
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True).json()["id"]
-    assert confirm(run_id, "stage_install", 1).status_code == 200
-    answer(one(first, updates), {"kind": "x"}, success=False)
+    answer(released(run_id, installs(first, updates), installs(second))[0], {"kind": "x"}, success=False)
     r = wait_for(lambda: (lambda x: x if x["state"] not in ("running", "waiting") else None)(run(run_id)))
-    assert r["state"] == "failed" and "stagedOnFail is stop" in r["reason"], r
+    assert r["state"] == "failed" and "the run stops when an installation fails" in r["reason"] and first in r["reason"], r
     cid, first, second, ids = cluster(**AU7)
     updates = update_job(ids[first], [approved_kb(first)])
     run_id = start(cid, staged=True, stagedOnFail="skip_node", maxFailedNodes=1).json()["id"]
-    assert confirm(run_id, "stage_install", 1).status_code == 200
-    answer(one(first, updates), {"kind": "x"}, success=False)
-    job = wait_for(lambda: jobs(first, "cluster_step"))[0]  # the health check after it still runs
-    answer(job, {**step_result(job, restartPending=False), "bootedAt": BOOTED_LONG_AGO})
-    stage(run_id, second, 2, None, pending=False)
+    answer(released(run_id, installs(first, updates), installs(second))[0], {"kind": "x"}, success=False)
+    checked(installs(second, pending=False))  # the health check goes to a node that did not fail
     # the rolling restarts, after the OK: the failed node is skipped (not restarted), the second node's drain is checked
     assert restart_ok(run_id).status_code == 200
     ready(first, pending=False)

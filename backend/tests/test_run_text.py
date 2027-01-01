@@ -167,7 +167,18 @@ class CodesTests(unittest.TestCase):
             self.assertIn(f"mode.{mode}", run_text.CATALOG)
         sources = "\n".join(p.read_text(encoding="utf-8") for p in sorted(BACKEND.glob("cluster_*.py")))
         dynamic = sorted(set(re.findall(r'\btx\(f"([^"]+)"', sources)))
-        self.assertEqual(dynamic, ["kind.how.{key}", "kind.{key}", "mode.{mode}"], "a new code made at run time: test it here")
+        # why a staged run does not start on all nodes: every reason the check gives has its template
+        import cluster_run_stage
+        refusals = set(re.findall(r'"code": "(staged_[a-z_]+)"', (BACKEND / "cluster_run_steps.py").read_text(encoding="utf-8")))
+        self.assertGreaterEqual(len(refusals), 5)
+        for code in refusals:
+            self.assertIn(f"stage.refusal.{code}", run_text.CATALOG)
+        # why no further node installs: the same, with the values the text names
+        self.assertEqual(set(cluster_run_stage.WATCH_VALUES), set(cluster_run_stage.WATCHED))
+        for code, values in cluster_run_stage.WATCH_VALUES.items():
+            self.assertEqual(set(re.findall(r"{(\w+)}", run_text.CATALOG[f"stage.watch.{code}"])), set(values), code)
+        self.assertEqual(dynamic, ["kind.how.{key}", "kind.{key}", "mode.{mode}", "stage.refusal.{r['code']}",
+                                   "stage.watch.{problem['c']}"], "a new code made at run time: test it here")
 
     def test_every_literal_code_the_server_uses_is_registered(self):
         """tx() raises on a code with no template: in a stop or a finish that would leave a run in its state - so every

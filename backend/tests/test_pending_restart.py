@@ -3,8 +3,10 @@ holds, the hand-out of every Windows node and the cluster run's install step."""
 import json
 import os
 import unittest
+import uuid
 from datetime import datetime, timedelta, timezone
 
+import cluster_window
 import pending_restart as pr
 
 NOW = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
@@ -162,11 +164,7 @@ if os.getenv("TEST_DATABASE_URL"):
                                    plan[0]["nodeId"], first)
                 hold = await pr.hold(conn, plan[0]["nodeId"], {"kb_ids": ["KB5050003"]})
                 self.assertEqual(hold["wait"], pr.WAIT)
-                await conn.execute("UPDATE job_instances SET waiting_reason = 'x', waiting_detail = $2::jsonb WHERE id = $1::uuid", second, json.dumps(hold))
-            await cr.upkeep_once(self.pool)  # a note from before the release says nothing: the agent has not asked yet
-            self.assertEqual((await self.row(run_id))["current_step"], "install")
-            async with self.pool.acquire() as conn:
-                await conn.execute("UPDATE job_instances SET waiting_checked_at = NOW() WHERE id = $1::uuid", second)
+                await cluster_window.mark_waiting(conn, "job_instances", uuid.UUID(second), hold, plan[0]["nodeId"])  # as the poll does
             await cr.upkeep_once(self.pool)
             run = await self.row(run_id)
             self.assertNotEqual(run["current_step"], "install", run["reason"])

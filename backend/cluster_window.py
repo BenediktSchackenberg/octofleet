@@ -131,7 +131,10 @@ async def agent_run_state(conn, node_uuid) -> dict:
 
 
 RUN_HOLD_SQL = """
-SELECT r.id, r.current_node_id, r.current_step, r.phase, r.settings->>'when' AS run_when FROM cluster_runs r
+SELECT r.id, r.current_node_id, r.current_step, r.phase, r.settings->>'when' AS run_when,
+       -- every node installs at the same time (cluster_run_stage): this node's part, and exactly what it may install
+       r.settings->'stage'->'nodes'->($1::uuid::text)->>'state' AS stage_state,
+       r.settings->'stage'->'nodes'->($1::uuid::text)->'instances' AS stage_instances FROM cluster_runs r
   JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
  WHERE m.node_id = $1::uuid AND r.state IN ('running', 'waiting', 'stopping')
  ORDER BY r.started_at DESC LIMIT 1
@@ -335,7 +338,7 @@ def changing_steps() -> list:
     """The run's steps that change a node (cluster_run_steps.CHANGING, scripts included where a version has them) and
     the staged install - one list, never a copy that a new step misses"""
     import cluster_run_steps  # imports this module
-    return list(dict.fromkeys([*cluster_run_steps.CHANGING, "stage_install"]))
+    return list(dict.fromkeys([*cluster_run_steps.CHANGING, "stage_install", "stage_install_all"]))
 
 
 async def cluster_hold(conn, cluster_id) -> dict:
@@ -525,7 +528,9 @@ async def gate(conn, node_uuid, cluster, forced: bool = False, updates: bool = T
     if name:
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", LOCK_PREFIX + name)
     run = await conn.fetchrow(RUN_HOLD_SQL, str(node_uuid))
-    if run is not None and not (updates and str(run["current_node_id"]) == str(node_uuid) and run["current_step"] in ("install", "stage_install")
+    # a staged run lets several nodes of the cluster install at the same time: its own number, not "one at a time"
+    together = run is not None and run["current_step"] == "stage_install_all" and run["stage_state"] == "installing"
+    if run is not None and not (updates and together) and not (updates and str(run["current_node_id"]) == str(node_uuid) and run["current_step"] in ("install", "stage_install")
                                 and run["phase"] == "execute"):
         return {**_detail(cluster, CLUSTER_RUN, []), "run_id": str(run["id"])}
     # C8-14: outside a run's own install step (its node is drained, its storage in maintenance - by design), a cluster
@@ -534,7 +539,7 @@ async def gate(conn, node_uuid, cluster, forced: bool = False, updates: bool = T
         held = await health_hold(conn, node_uuid, cluster, updates)
         if held is not None:
             return {**held, **({"forced": True} if forced else {})}
-    if forced or (run is not None and (run["run_when"] == "now" or run["current_step"] == "stage_install")):
+    if forced or (run is not None and (run["run_when"] == "now" or run["current_step"] in ("stage_install", "stage_install_all"))):
         # the run's own install step (above) of an ad hoc run (started outside the window on purpose, with a reason) or of a
         # staged run (it restarts nothing: only the restarts keep to the window)
         open_windows = []
@@ -545,7 +550,7 @@ async def gate(conn, node_uuid, cluster, forced: bool = False, updates: bool = T
         open_windows = [w for w in windows if w["open"]]
         if not open_windows:
             return _detail(cluster, WINDOW_CLOSED, windows)
-    if name:
+    if name and not together:
         busy = await conn.fetchrow(BUSY_PEER_SQL, str(node_uuid), name, list(INSTALL_TYPES))
         if busy:
             return {**_detail(cluster, NODE_BUSY, open_windows, busy["hostname"]),
@@ -560,11 +565,26 @@ class Gates:
     def __init__(self, conn, node_uuid, cluster):
         self.conn, self.node_uuid, self.cluster = conn, node_uuid, cluster
         self.done = {}
+        self.listed = None
 
-    async def wait(self, forced: bool, updates: bool) -> Optional[dict]:
+    async def wait(self, forced: bool, updates: bool, instance_id=None) -> Optional[dict]:
         if (forced, updates) not in self.done:
             self.done[forced, updates] = await gate(self.conn, self.node_uuid, self.cluster, forced, updates)
-        return self.done[forced, updates]
+        held = self.done[forced, updates]
+        if held is None and updates and instance_id is not None:
+            if self.listed is None:
+                run = await self.conn.fetchrow(RUN_HOLD_SQL, str(self.node_uuid))
+                self.listed = (run, detail_list(run["stage_instances"]) if run is not None and run["current_step"] == "stage_install_all" else None)
+            run, listed = self.listed
+            if listed is not None and str(instance_id) not in listed:
+                # it came after the run listed what it installs: it goes with the next run
+                return {**_detail(cluster_guard.as_dict(self.cluster), CLUSTER_RUN, []), "run_id": str(run["id"])}
+        return held
+
+
+def detail_list(value) -> list:
+    value = json.loads(value) if isinstance(value, str) else value
+    return value if isinstance(value, list) else []
 
 
 # Mark one item as waiting (the reason, the detail, when it was checked), and say whether it was not waiting before

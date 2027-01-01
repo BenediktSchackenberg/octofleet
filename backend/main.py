@@ -940,7 +940,7 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
                     if install_gates is None:
                         install_gates = cluster_window.Gates(conn, resolved_id, cluster_state)
                     install_wait = await install_gates.wait(row["forced_at"] is not None,
-                                                            command_type in cluster_window.UPDATE_TYPES)
+                                                            command_type in cluster_window.UPDATE_TYPES, row["id"])
                     if install_wait:
                         await cluster_window.mark_waiting(
                             conn, "job_instances", row["id"], install_wait, resolved_id, lookup_id,

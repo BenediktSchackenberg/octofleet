@@ -32,9 +32,10 @@ Between steps, before every preview and every confirmation: the stop asked for e
 cluster's or the global one, Settings -> Failover clusters) holds it there until someone lets it go on (cluster_run_hold). One node offline at a time: a node's steps all end before
 the next node starts, and every step's preconditions require all other nodes Up.
 
-Staged mode (option `staged`, off by default; like CAU's pre-staging, done here with guards): first every node installs,
-one at a time, each followed by a health check (stage_install, stage_health - the node stays in the cluster, nothing
-restarts, no maintenance window is needed); then the run waits for a person's OK (cluster_run_staged: it may take days);
+Staged mode (option `staged`, off by default): first every node installs, all at the same time or as many as the setting
+says, then the cluster's health is checked (cluster_run_stage: stage_install_all, stage_health_all - the nodes stay in the
+cluster, nothing restarts, no maintenance window is needed; a run started before that existed goes on with one node after
+another: stage_install, stage_health); then the run waits for a person's OK (cluster_run_staged: it may take days);
 then the rolling restarts (the node steps above, without their install step). Guards: refused unless every node has
 AUOptions 7 and its agent says which cumulative updates wait for a restart, when a waiting installation is a driver,
 firmware or servicing stack update (those only on a drained node) or no Windows update; a failed installation stops the
@@ -58,6 +59,7 @@ from typing import Optional
 import agent_wait
 import cluster_run as cr
 import cluster_run_hold
+import cluster_run_stage
 import cluster_run_staged
 import cluster_window
 import pending_restart
@@ -110,6 +112,7 @@ TEXTS = run_text.register({
     "steps.no_report": "the agent sent no readable report",
     "steps.event.preview_failed": "the checks before {step} of {node} failed: {why}",
     "steps.preview_failed": "the checks before {step} of {node} could not run: {why}; the node is left as it is",
+    "steps.checks_again": "the checks are older than {minutes} min: {node} is checked again, then the step runs",
     "steps.not_restarted": "{node} did not restart (booted at {booted}, the restart was initiated at {at}); the node is left as it is",
     "steps.precheck_stop": "{node}, the cluster checks before the drain: {reason}; nothing was done, the node is left as it is",
     "steps.no_precheck": "the checks before the drain of {node} did not include the cluster checks (an agent before run protocol 6); nothing was done, the node is left as it is",
@@ -246,9 +249,11 @@ CHANGING = ("pre_script", "drain", "maintenance_on", "install", "restart", "main
             "post_script", "rebalance")
 # staged mode: the install phase's steps per node, before the rolling restarts
 STAGE_STEPS = ("stage_install", "stage_health")
+# the install phase of a run in either order: node by node, or the whole cluster at once (cluster_run_stage)
+INSTALL_PHASE = STAGE_STEPS + cluster_run_stage.STEPS
 # a step of the run that the agent knows by another name
 AGENT_STEP = {"stage_health": "wait_healthy"}
-INSTALL_STEPS = ("install", "stage_install")
+INSTALL_STEPS = ("install", "stage_install", cluster_run_stage.INSTALL)
 STAGED_ON_FAIL = ("stop", "skip_node")
 # when a run changes the cluster: only while the nodes' maintenance windows are open (default), or now - ad hoc, outside
 # them, with a reason. Every other check is the same.
@@ -362,8 +367,11 @@ def steps_of(run) -> list:
     """(position, step) in the order the run takes them (staged: first every node's install and health check)"""
     plan = cr._json(run["plan"]) or []
     nodes = range(1, len(plan) + 1)
-    out = [(p, s) for p in nodes for s in STAGE_STEPS] if is_staged(run) else []
-    steps = node_steps(cr._json(run.get("settings")) or {})
+    settings = cr._json(run.get("settings")) or {}
+    out = []
+    if settings.get("staged"):
+        out = [(1, s) for s in cluster_run_stage.STEPS] if cluster_run_stage.of(settings) else [(p, s) for p in nodes for s in STAGE_STEPS]
+    steps = node_steps(settings)
     out += [(p, s) for p in nodes for s in steps]
     return out + [(len(plan), FINAL_STEP)]
 
@@ -403,6 +411,8 @@ async def kill_switch(conn, cluster_id) -> Optional[Tx]:
 
 
 async def _node(run) -> dict:
+    if run["current_step"] in cluster_run_stage.STEPS:
+        return cluster_run_stage.everyone(run)
     plan = cr._json(run["plan"]) or []
     return plan[run["position"] - 1]
 
@@ -444,7 +454,9 @@ WITH ev AS (
                      OR (e.kind = 'continue' AND e.step = 'drain' AND r.settings->'staged' = 'true'::jsonb)
                 THEN LEAD(e.at) OVER (PARTITION BY e.run_id, e.position ORDER BY e.id) END AS waited_until
       FROM cluster_run_events e JOIN cluster_runs r ON r.id = e.run_id
-     WHERE r.cluster_id = $1 AND r.mode <> 'pretend' AND e.position IS NOT NULL),
+     WHERE r.cluster_id = $1 AND r.mode <> 'pretend' AND e.position IS NOT NULL
+       -- a staged run's turns have no installation in them
+       AND ($4::boolean IS NULL OR COALESCE(r.settings->'staged' = 'true'::jsonb, false) = $4)),
 spans AS (
     SELECT run_id, position, MIN(at) FILTER (WHERE step = $2) AS started,
            MAX(at) FILTER (WHERE kind = 'step_result' AND step = $3 AND result IN ('done', 'skipped')) AS ended
@@ -474,16 +486,21 @@ async def turn_estimate(conn, cluster_id, settings: dict, last: bool) -> dict:
     (the admin's, Settings -> Failover clusters); the cluster's pre and post scripts add their whole time limits (a
     measured turn is drain to failback - it may come from a run without them)"""
     limits = timeouts(settings)
-    row = await conn.fetchrow(MEASURED_SQL, cluster_id, "drain", "failback")
+    staged = bool(settings.get("staged"))
+    turn = PASS_LIMIT_STEPS if not staged else tuple(s for s in PASS_LIMIT_STEPS if s != "install")
+    row = await conn.fetchrow(MEASURED_SQL, cluster_id, "drain", "failback", staged)
+    if staged and (row is None or row["seconds"] is None):
+        # no staged turn measured yet: a usual one, its installation included, is long enough
+        row = await conn.fetchrow(MEASURED_SQL, cluster_id, "drain", "failback", None)
     # EXTRACT gives a numeric (Decimal): as float
-    out = estimate_from(float(row["seconds"]) if row and row["seconds"] is not None else None, limits, PASS_LIMIT_STEPS)
+    out = estimate_from(float(row["seconds"]) if row and row["seconds"] is not None else None, limits, turn)
     out["turns"] = int(row["turns"]) if row and row["turns"] else 0
     scripts = [step for step in node_steps(settings) if step in SCRIPT_STEPS]
     out["scripts"] = sum(int(limits[step]) for step in scripts) * 60
     out["seconds"] += out["scripts"]
     out["limits"] += out["scripts"]
     if last:
-        reb = await conn.fetchrow(MEASURED_SQL, cluster_id, FINAL_STEP, FINAL_STEP)
+        reb = await conn.fetchrow(MEASURED_SQL, cluster_id, FINAL_STEP, FINAL_STEP, None)
         extra = estimate_from(float(reb["seconds"]) if reb and reb["seconds"] is not None else None, limits, (FINAL_STEP,))
         out["seconds"] += extra["seconds"]
         out["rebalance"] = extra
@@ -562,6 +579,12 @@ async def begin(conn, run) -> None:
         return
     step = run["current_step"]
     settings = cr._json(run["settings"]) or {}
+    if settings.pop("clicked", None) is not None:  # a click never outlives a wait: held or paused, the run asks again
+        await _set(conn, run["id"], settings=json.dumps(settings))
+        run = await _reload(conn, run["id"])
+    if step in cluster_run_stage.STEPS:
+        await cluster_run_stage.begin(conn, run)
+        return
     if settings.get("staged"):
         if step not in STAGE_STEPS and await cluster_run_staged.before_begin(conn, run):
             return  # installed everywhere: it waits for the OK
@@ -630,10 +653,10 @@ async def begin(conn, run) -> None:
     await dispatch_preview(conn, run)
 
 
-async def send_cancel(conn, run, username: str) -> None:
+async def send_cancel(conn, run, username: str, node: Optional[dict] = None, agent_step: Optional[str] = None) -> None:
     """The stop of a run whose node waits in the background (wait_healthy, update_check): a cluster_cancel job ends it"""
-    node = await _node(run)
-    payload = {"runId": str(run["id"]), "node": node["name"], "step": run["current_step"]}
+    node = node or await _node(run)
+    payload = {"runId": str(run["id"]), "node": node["name"], "step": agent_step or run["current_step"]}
     instance_id = await _job(conn, run, node, CANCEL_JOB, payload, 10,
                              f"Cluster run: stop {run['current_step']} {node['name']} ({run['cluster_name'] or ''})",
                              f"Cluster run {run['id']}: stop of {run['current_step']} of {node['name']}, asked by {username}")
@@ -1002,11 +1025,15 @@ async def wait_click(conn, run, node: dict, action, manual: dict, step_report: O
                      duration=None) -> None:
     """The run waits for a click on its current step (an automatic run goes on at once; a kill switch holds both)"""
     await _set(conn, run["id"], stop_detail=json.dumps(manual))
+    by = await _clicked(conn, run, action)
     if run["stop_requested_at"] is None and await cluster_run_hold.holds_here(conn, run):
         await cluster_run_hold.hold(conn, run)
         return
     if run["mode"] == "auto":
         await execute(conn, await _reload(conn, run["id"]), None)
+        return
+    if by is not None and run["stop_requested_at"] is None:
+        await execute(conn, await _reload(conn, run["id"]), by)
         return
     await _wait(conn, await _reload(conn, run["id"]), node,
                 step_report or _staged_step(run["current_step"], run_text.as_tx(action)), duration)
@@ -1079,7 +1106,7 @@ async def skip_node(conn, run) -> None:
     order = steps_of(run)
     i = order.index((run["position"], run["current_step"]))
     while i + 1 < len(order) and order[i + 1][0] == run["position"] and order[i + 1][1] != FINAL_STEP \
-            and (order[i + 1][1] in STAGE_STEPS) == (order[i][1] in STAGE_STEPS):
+            and (order[i + 1][1] in INSTALL_PHASE) == (order[i][1] in INSTALL_PHASE):
         i += 1
     await _set(conn, run["id"], current_step=order[i][1])
     await go_next(conn, await _reload(conn, run["id"]))
@@ -1133,8 +1160,43 @@ async def confirm(conn, run_id, step: str, position: int, username: str, user_id
         return {"id": str(run_id), "outcome": "held", "reason": run_text.en(kill)}
     await _set(conn, run_id, confirmed_by=username)
     run = await _reload(conn, run_id)
+    if step in CHANGING and step not in SCRIPT_STEPS and await _checks_too_old(conn, run, node, username):
+        return {"id": str(run_id), "outcome": "confirmed", "step": step, "node": node["name"]}
+    if step == cluster_run_stage.INSTALL:
+        await cluster_run_stage.clicked(conn, run)
+        return {"id": str(run_id), "outcome": "confirmed", "step": step, "node": node["name"]}
     await execute(conn, run, username)
     return {"id": str(run_id), "outcome": "confirmed", "step": step, "node": node["name"]}
+
+
+async def _checks_too_old(conn, run, node: dict, username: str) -> bool:
+    """A click counts for what it was given for. With checks older than CHECKS_VALID_MINUTES the node is read once more; the
+    step then runs without another click when it would do the same (wait_click). True: the checks are out"""
+    asked = await conn.fetchrow("""
+        SELECT detail, at < clock_timestamp() - make_interval(mins => $3) AS old FROM cluster_run_events
+         WHERE run_id = $1 AND position = $2 AND kind = 'waiting' AND result = 'waiting_for_confirmation' ORDER BY id DESC LIMIT 1
+    """, run["id"], run["position"], cluster_run_stage.CHECKS_VALID_MINUTES)
+    if asked is None or not asked["old"]:
+        return False
+    settings = cr._json(run["settings"]) or {}
+    settings["clicked"] = {"step": run["current_step"], "position": run["position"], "by": username,
+                           "action": ((cr._json(asked["detail"]) or {}).get("step") or {}).get("action")}
+    await _set(conn, run["id"], settings=json.dumps(settings), phase=None, step_deadline=None)
+    await cr.event(conn, run["id"], "restart_check", node_id=node["nodeId"], node=node["name"], position=run["position"], step=run["current_step"],
+                   result="handed_out", message=tx("steps.checks_again", node=node["name"], minutes=cluster_run_stage.CHECKS_VALID_MINUTES))
+    await dispatch_preview(conn, await _reload(conn, run["id"]))
+    return True
+
+
+async def _clicked(conn, run, action) -> Optional[str]:
+    """Who clicked for exactly this step before its checks were made again (once; None: nobody, or it would do something else now)"""
+    settings = cr._json(run["settings"]) or {}
+    click = settings.pop("clicked", None)
+    if click is None:
+        return None
+    await _set(conn, run["id"], settings=json.dumps(settings))
+    same = (click["step"], click["position"], click["action"]) == (run["current_step"], run["position"], run_text.en(action))
+    return click["by"] if same else None
 
 
 async def execute(conn, run, username: Optional[str]) -> None:
@@ -1309,7 +1371,7 @@ async def go_next(conn, run) -> None:
         await cr.finish(conn, run, "finished", "completed", reason)
         return
     position, step = nxt
-    if run["current_step"] in STAGE_STEPS and step not in STAGE_STEPS:
+    if run["current_step"] in INSTALL_PHASE and step not in INSTALL_PHASE:
         # staged: every node that installed has its restart pending (read after its install); then the run waits for the OK
         if (problem := staged_pending_problem(cr._json(run["settings"]) or {})) is not None:
             await _set(conn, run["id"], position=position, current_step=step)
@@ -1602,10 +1664,9 @@ async def keep_installed(conn, run, node: dict, updates: list) -> None:
     await _set(conn, run["id"], settings=json.dumps(settings))
 
 
-async def check_install(conn, run) -> bool:
-    """The install step of a run: finished when every released installation ended and Windows Update confirmed each of
-    its updates (R3-1). True when the run moved on."""
-    ids = list(run["install_instances"] or [])
+async def judge_install(conn, run, node: dict, ids: list, retries: int, step: str) -> dict:
+    """What the released installations of a node say now: {kind: running | cancelled | done | failed | held, ids (those that
+    count), ...}. done: updates, count; failed: failed (rows), rows, why; cancelled and held: why"""
     rows = await conn.fetch(INSTALL_ROWS_SQL, ids)
     # the hand-out holds a cumulative update: Windows waits for a restart by now (pending_restart). Another installation of
     # this step ended well before it: this one stays waiting for the next run. Else (nothing went in, or a retry): stop.
@@ -1613,16 +1674,12 @@ async def check_install(conn, run) -> bool:
     held = [r["id"] for r in rows if r["status"] == "pending" and r["waiting_checked_at"] is not None
             and (cluster_window.detail_of(r["waiting_detail"]) or {}).get("wait") == pending_restart.WAIT]
     if held and not any(r["status"] in ("queued", "running") for r in rows):
-        node = await _node(run)
-        if len(held) == len(rows) or run["node_retries"]:
-            await stop(conn, run, tx("steps.restart_first_stop", node=node["name"]), detail=await last_manual(conn, run))
-            return True
-        ids = [i for i in ids if i not in held]
-        await _set(conn, run["id"], install_instances=ids)
-        run = await _reload(conn, run["id"])
+        if len(held) == len(rows) or retries:
+            return {"kind": "held", "ids": ids, "why": tx("steps.restart_first_stop", node=node["name"])}
+        ids = [i for i in ids if str(i) not in {str(h) for h in held}]
         kbs = ", ".join(_updates(await with_left_out(conn, node["nodeId"], await conn.fetch(RELEASED_UPDATES_SQL, held)))) or "-"
-        await cr.event(conn, run["id"], "install", node_id=node["nodeId"], node=node["name"], position=run["position"],
-                       step=run["current_step"], result="held", message=tx("steps.restart_first", node=node["name"], kbs=kbs),
+        await cr.event(conn, run["id"], "install", node_id=node["nodeId"], node=node["name"], position=node["position"],
+                       step=step, result="held", message=tx("steps.restart_first", node=node["name"], kbs=kbs),
                        detail={"instances": [str(i) for i in held]})
         rows = [r for r in rows if r["id"] not in held]
     if any(r["status"] in ("pending", "queued", "running") for r in rows):
@@ -1631,27 +1688,62 @@ async def check_install(conn, run) -> bool:
         if pending and not any(r["status"] in ("queued", "running") for r in rows):
             await conn.execute("UPDATE job_instances SET waiting_checked_at = NULL WHERE id = ANY($1::uuid[]) AND status = 'pending'",
                                pending)
-            agent_wait.notify(str((await _node(run))["nodeId"]), "jobs")
-        return False
-    node = await _node(run)
+            agent_wait.notify(str(node["nodeId"]), "jobs")
+        return {"kind": "running", "ids": ids}
     # C8-10: what the hand-out left out on the node is not expected from Windows Update (read once all ended)
     rows = await with_left_out(conn, node["nodeId"], rows)
     # C8-17: an installation the run let through was cancelled (at once, or a cancel the agent honoured or - an older
     # agent - finished anyway): the run stops - never a retry, which would hand the cancelled installation out again
     cancelled = [r for r in rows if r["status"] == "cancelled" or r["cancel_requested_at"] is not None]
     if cancelled:
-        why = join("; ", [cancel_why(r) for r in cancelled])
-        await stop(conn, run, tx("steps.install_cancelled", node=node["name"], why=why), outcome="stopped",
-                   detail=await last_manual(conn, run))
-        return True
+        return {"kind": "cancelled", "ids": ids, "why": join("; ", [cancel_why(r) for r in cancelled])}
     unconfirmed, wait = unconfirmed_installs(rows, await conn.fetch(OUTCOMES_SQL, ids), datetime.now(timezone.utc))
     if wait:
-        return False
+        return {"kind": "running", "ids": ids}
     failed = [r for r in rows if r["status"] not in INSTALL_DONE] + unconfirmed
-    settings = cr._json(run["settings"]) or {}
     if not failed:
         updates = _updates(await with_left_out(conn, node["nodeId"], await conn.fetch(RELEASED_UPDATES_SQL, ids)))
-        reason = tx("steps.install.done", count=len(rows), updates=", ".join(updates) or "-")
+        return {"kind": "done", "ids": ids, "updates": updates, "count": len(rows)}
+    why = join("; ", [tx("steps.install.item", status=JOB_TX.get(r["status"]) or str(r["status"]), error=r["error_message"] or "-")
+                      for r in failed])
+    if len(why.en) > 500:
+        why = Tx(why.en[:500])  # cut: the English only (a cut text no longer renders back)
+    return {"kind": "failed", "ids": ids, "failed": failed, "rows": rows, "why": why}
+
+
+async def queue_again(conn, failed: list) -> None:
+    """A retry: the failed installations wait for the agent again (never one that was cancelled)"""
+    await conn.execute("""
+        UPDATE job_instances SET status = 'pending', error_message = NULL, completed_at = NULL, updated_at = NOW()
+         WHERE id = ANY($1::uuid[]) AND status <> 'cancelled' AND cancel_requested_at IS NULL
+    """, [r["id"] for r in failed])
+
+
+async def check_install(conn, run) -> bool:
+    """The install step of a run: finished when every released installation ended and Windows Update confirmed each of
+    its updates (R3-1). True when the run moved on."""
+    if run["current_step"] == cluster_run_stage.INSTALL:
+        return await cluster_run_stage.progress(conn, run)
+    node = await _node(run)
+    released = list(run["install_instances"] or [])
+    verdict = await judge_install(conn, run, {**node, "position": run["position"]}, released, run["node_retries"], run["current_step"])
+    kind, ids = verdict["kind"], verdict["ids"]
+    if ids != released:
+        await _set(conn, run["id"], install_instances=ids)
+        run = await _reload(conn, run["id"])
+    if kind == "running":
+        return False
+    if kind == "held":
+        await stop(conn, run, verdict["why"], detail=await last_manual(conn, run))
+        return True
+    if kind == "cancelled":
+        await stop(conn, run, tx("steps.install_cancelled", node=node["name"], why=verdict["why"]), outcome="stopped",
+                   detail=await last_manual(conn, run))
+        return True
+    settings = cr._json(run["settings"]) or {}
+    if kind == "done":
+        updates = verdict["updates"]
+        reason = tx("steps.install.done", count=verdict["count"], updates=", ".join(updates) or "-")
         await keep_installed(conn, run, node, updates)
         run = await _reload(conn, run["id"])
         await cr.event(conn, run["id"], "step_result", node_id=node["nodeId"], node=node["name"], position=run["position"],
@@ -1659,11 +1751,9 @@ async def check_install(conn, run) -> bool:
                        detail=_detail({"result": "done", "updates": updates}, reason=reason))
         await go_next(conn, run)
         return True
+    failed, rows, why = verdict["failed"], verdict["rows"], verdict["why"]
     if run["node_retries"] < settings.get("maxRetriesPerNode", 0):
-        await conn.execute("""
-            UPDATE job_instances SET status = 'pending', error_message = NULL, completed_at = NULL, updated_at = NOW()
-             WHERE id = ANY($1::uuid[]) AND status <> 'cancelled' AND cancel_requested_at IS NULL
-        """, [r["id"] for r in failed])
+        await queue_again(conn, failed)
         if run["stop_requested_at"] is None and await cluster_run_hold.holds_here(conn, run):
             # a retry is something new: the kill switch holds the run before it. What did install stays recorded
             await _keep_the_good(conn, run, node, rows, failed)
@@ -1678,10 +1768,6 @@ async def check_install(conn, run) -> bool:
         agent_wait.notify(str(node["nodeId"]), "jobs")
         return True
     failed_nodes = run["failed_nodes"] + 1
-    why = join("; ", [tx("steps.install.item", status=JOB_TX.get(r["status"]) or str(r["status"]), error=r["error_message"] or "-")
-                      for r in failed])
-    if len(why.en) > 500:
-        why = Tx(why.en[:500])  # cut: the English only (a cut text no longer renders back)
     await _set(conn, run["id"], failed_nodes=failed_nodes)
     await cr.event(conn, run["id"], "step_result", node_id=node["nodeId"], node=node["name"], position=run["position"],
                    step="install", result="failed", message=tx("steps.event.install_failed", node=node["name"], why=why),
@@ -1890,8 +1976,12 @@ def staged_refused_tx(refusals: list) -> Tx:
 async def on_install_result(conn, node_id) -> None:
     """An installation of a node ended (routers/jobs): the run waiting on it moves on (else upkeep does, within a minute)"""
     run = await conn.fetchrow("""
-        SELECT * FROM cluster_runs WHERE current_node_id = $1::uuid AND state IN ('running', 'stopping')
-           AND current_step IN ('install', 'stage_install') AND phase = 'execute' FOR UPDATE
+        SELECT * FROM cluster_runs WHERE state IN ('running', 'stopping') AND phase = 'execute'
+           AND ((current_node_id = $1::uuid AND current_step IN ('install', 'stage_install'))
+                -- every node installs at the same time: the run of the node's cluster
+                OR (current_step = 'stage_install_all' AND cluster_id IN (SELECT cluster_id FROM failover_cluster_nodes WHERE node_id = $1::uuid)
+                    AND settings->'stage'->'nodes'->($1::uuid::text)->>'state' = 'installing'))
+           FOR UPDATE
     """, str(node_id))
     if run is not None:
         await check_install(conn, run)
@@ -1901,6 +1991,8 @@ async def upkeep(conn, run) -> None:
     """A run whose time ran out (cluster_run.upkeep_once): no click in time stops it; no answer fails it (node as it is)"""
     if run["phase"] == cluster_run_staged.CHECK_PHASE:
         await cluster_run_staged.no_answer(conn, run)
+        return
+    if run["current_step"] in cluster_run_stage.STEPS and await cluster_run_stage.overdue(conn, run):
         return
     node = await _node(run)
     step = run["current_step"]

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { ListOrdered } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,10 +16,13 @@ const REASON_MAX = 500;
  *  installs first and restarts later */
 export interface RunModeChoice { when: RunWhen; whenReason: string; staged: boolean }
 
+/** limit: how many nodes of a staged run install at the same time (0: all) */
+export type OutlineChoice = Pick<RunModeChoice, "when" | "staged"> & { limit: number };
+
 /** What a run does, in order: one short sentence per line (locale keys below clusterRuns.outline) */
-export function outlineKeys(choice: Pick<RunModeChoice, "when" | "staged">): string[] {
+export function outlineKeys(choice: OutlineChoice): string[] {
   if (choice.staged) return [
-    "stagedInstall", "stagedWait", "stagedCheck",
+    choice.limit === 0 ? "stagedInstall" : choice.limit === 1 ? "stagedInstallOne" : "stagedInstallSome", "stagedHealth", "stagedWait", "stagedCheck",
     choice.when === "now" ? "stagedStartsNow" : "startsWindow",
     "stagedTurn", "nextNode", "rolesBack",
   ];
@@ -31,8 +35,8 @@ export function outlineKeys(choice: Pick<RunModeChoice, "when" | "staged">): str
 }
 
 /** The start dialog's choice, one plain sentence each, and below it what will happen in order */
-export function RunModeFields({ t, mode, value, onChange }: {
-  t: T; mode: RunMode; value: RunModeChoice; onChange: (v: RunModeChoice) => void;
+export function RunModeFields({ t, mode, value, onChange, limit, limitField }: {
+  t: T; mode: RunMode; value: RunModeChoice; onChange: (v: RunModeChoice) => void; limit: number; limitField?: ReactNode;
 }) {
   const staged = value.staged;
   return (
@@ -65,13 +69,14 @@ export function RunModeFields({ t, mode, value, onChange }: {
           <span className="block text-xs text-muted-foreground">{t("clusterRuns.stagedChoice.hint")}</span>
         </span>
       </label>
-      <RunOutline t={t} mode={mode} choice={{ when: value.when, staged }} />
+      {staged && limitField && <div className="pl-6">{limitField}</div>}
+      <RunOutline t={t} mode={mode} choice={{ when: value.when, staged, limit }} />
       {staged && <StagedRisks t={t} />}
     </div>
   );
 }
 
-export function RunOutline({ t, mode, choice }: { t: T; mode: RunMode; choice: Pick<RunModeChoice, "when" | "staged"> }) {
+export function RunOutline({ t, mode, choice }: { t: T; mode: RunMode; choice: OutlineChoice }) {
   return (
     <div data-testid="cluster-run-outline">
       <h4 className="mb-1 flex items-center gap-1.5 font-medium">
@@ -79,7 +84,7 @@ export function RunOutline({ t, mode, choice }: { t: T; mode: RunMode; choice: P
         {t(mode === "pretend" ? "clusterRuns.outline.titlePretend" : "clusterRuns.outline.title")}
       </h4>
       <ol className="list-decimal space-y-0.5 pl-6">
-        {outlineKeys(choice).map((key) => <li key={key}>{t(`clusterRuns.outline.${key}`)}</li>)}
+        {outlineKeys(choice).map((key) => <li key={key}>{t(`clusterRuns.outline.${key}`, { limit: choice.limit })}</li>)}
       </ol>
       {mode !== "pretend" && <p className="mt-1">{t(`clusterRuns.outline.${mode === "confirm" ? "clicks" : choice.staged ? "noClicksStaged" : "noClicks"}`)}</p>}
     </div>

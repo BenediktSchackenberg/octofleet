@@ -2,6 +2,7 @@
  *  one's own scripts (the server's GET /cluster-runs/{id}/text keeps the English, for scripts; the diagnostics stay
  *  English). The same lines as the server's as_text, each text through the run's codes (lib/run-text.ts). */
 import { relatedText, runStateText, touchText } from "@/components/cluster-runs";
+import { stageLimitText } from "@/components/cluster-run-stage";
 import { formatDateTime } from "@/lib/format";
 import type { ClusterRunDetail, RunCheck, RunResult, StateSummary } from "@/lib/cluster-runs";
 import { nodeStatusLine, runProgressText } from "@/lib/run-node-status";
@@ -15,6 +16,12 @@ const MARK_WIDTH = 5;
 function known(t: T, key: string, raw: string): string {
   const text = t(key);
   return text === key ? raw : text;
+}
+
+/** How a staged run installs: every node at the same time, at most so many, or (also a run from before that) one after another */
+function stagedHow(t: T, run: ClusterRunDetail): string {
+  const limit = run.settings.stage?.limit ?? 1;
+  return limit === 1 ? t("clusterRuns.stageLimit.one") : stageLimitText(t, limit);
 }
 
 /** The state before or after a step, in the reader's language (the agent's codes; else its English) */
@@ -42,7 +49,8 @@ export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): s
   lines.push(t("clusterRuns.copy.started", { time: formatDateTime(run.startedAt), by: run.startedBy }));
   lines.push(t("clusterRuns.copy.state", { state: runStateText(t, run) }) + (run.reason ? ` - ${fieldText(locale, run, "reason")}` : ""));
   if (run.settings.when === "now") lines.push(t("clusterRuns.copy.now", { reason: run.settings.whenReason ?? "-" }));
-  if (run.settings.staged) lines.push(t("clusterRuns.copy.staged"));
+  if (run.settings.staged) lines.push(t("clusterRuns.copy.staged", { how: stagedHow(t, run) }));
+  if (run.stage?.watch.length) lines.push(`${t("clusterRuns.stageWatch")} ${run.stage.watch.map((p) => fieldText(locale, p, "text")).join("; ")}`);
   if (run.held) lines.push(t(`clusterRuns.held.by.${run.held.scope === "global" ? "global" : "cluster"}`, {
     by: run.held.by ?? "-", time: run.held.at ? formatDateTime(run.held.at) : "-" }) + (run.held.reason ? ` ${t("clusterRuns.when.lineReason", { reason: run.held.reason })}` : ""));
   lines.push("", t("clusterRuns.copy.order"));

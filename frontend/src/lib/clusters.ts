@@ -133,6 +133,8 @@ export interface ClusterListRun {
   id: string; status: "running" | "waiting_for_you" | "window" | "on_hold" | "failed" | "stopped";
   mode: RunMode; state: string; phase: string | null; step: string | null; node: string | null; position: number | null; nodes: number;
   startedAt: string; finishedAt: string | null; since: string | null; settings: { when?: RunWhen; staged?: boolean };
+  /** a staged run while its nodes install at the same time: how many install now, how many are through */
+  stage?: { total: number; installing: number; ended: number } | null;
 }
 
 export interface ClusterSummary {

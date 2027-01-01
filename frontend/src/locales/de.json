@@ -9373,7 +9373,9 @@
       "stage_install": "Zuerst installieren (gestaffelt)",
       "stage_health": "Integritätsprüfung nach der Installation (gestaffelt)",
       "pre_script": "Vorher-Skript",
-      "post_script": "Nachher-Skript"
+      "post_script": "Nachher-Skript",
+      "stage_install_all": "Auf allen Knoten installieren (gestaffelt)",
+      "stage_health_all": "Integritätsprüfung nach den Installationen (gestaffelt)"
     },
     "decisionName": {
       "would_do": "würde ausführen",
@@ -9400,7 +9402,10 @@
       "kill_switch": "Not-Aus",
       "continue": "Geht weiter",
       "restart_ok": "OK zum Neustart",
-      "restart_check": "Prüfung vor den Neustarts"
+      "restart_check": "Prüfung vor den Neustarts",
+      "stage_done": "Installationen beendet",
+      "stage_read": "Knoten gelesen",
+      "stage_watch": "Cluster während der Installationen"
     },
     "allRuns": {
       "one": "Der {count} Lauf",
@@ -9414,6 +9419,7 @@
       "auto": "Plan des automatischen Laufs"
     },
     "planConfirm": "Ein Knoten nach dem anderen, ein Schritt nach dem anderen. Vor jedem Schritt, der etwas ändert, prüft der Agent des Knotens noch einmal und der Lauf wartet auf Ihren Klick. Eine fehlgeschlagene Prüfung oder ein fehlgeschlagener Schritt stoppt den Lauf und lässt den Knoten, wie er ist, mit den Befehlen zum Weitermachen von Hand.",
+    "planConfirmStaged": "Zuerst installieren alle Knoten, ohne Neustart. Danach startet ein Knoten nach dem anderen neu. Vor jedem Schritt, der etwas ändert, prüft der Agent und der Lauf wartet auf Ihren Klick. Eine fehlgeschlagene Prüfung oder ein fehlgeschlagener Schritt stoppt den Lauf, mit den Befehlen zum Weitermachen von Hand.",
     "startConfirm": "Bestätigten Lauf starten",
     "option": {
       "maxRetriesPerNode": "Wiederholungen je Knoten (Installationen)",
@@ -9481,6 +9487,7 @@
     "copyCommands": "Befehle kopieren",
     "stoppedTitle": "Angehalten bei {node}, Schritt {step}",
     "stoppedText": "Der Knoten wurde gelassen, wie er ist - nichts wurde rückgängig gemacht. Prüfen Sie den Cluster und machen Sie dann von Hand weiter oder setzen Sie mit diesen Befehlen zurück (PowerShell auf einem Clusterknoten, als Administrator):",
+    "stoppedTextNoCommands": "Nichts wurde rückgängig gemacht. Prüfen Sie den Cluster, bevor Sie einen neuen Lauf starten.",
     "manualContinue": "Von Hand weitermachen",
     "manualRollback": "Von Hand zurücksetzen",
     "rolesOnNode": "Rollen auf dem Knoten: {count}",
@@ -9629,7 +9636,7 @@
         "other": "nichts wird verschoben: der Knoten wird nicht angefasst ({count} Zeilen dazu, was er täte, wenn er angefasst würde: auf der Laufseite eingeklappt)"
       },
       "now": "Wann: jetzt, außerhalb des Wartungsfensters - {reason}",
-      "staged": "Gestaffelt: zuerst auf allen Knoten installieren, später mit einem OK neu starten"
+      "staged": "Gestaffelt: zuerst auf allen Knoten installieren ({how}), später mit einem OK neu starten, ein Knoten nach dem anderen"
     },
     "installs": {
       "deployment": "Bereitstellung {name}: {updates}",
@@ -9673,6 +9680,7 @@
     "autoRun": "Automatischer Lauf",
     "startedAutoToast": "Automatischer Lauf gestartet",
     "planAuto": "Ein bestätigter Lauf ohne Klicks: ein Knoten nach dem anderen, jede Prüfung vor jedem Schritt. Eine fehlgeschlagene Prüfung stoppt den Lauf, lässt den Knoten, wie er ist, und schaltet die automatischen Läufe aus. Nur Knoten, auf denen etwas zu installieren ist, werden angefasst.",
+    "planAutoStaged": "Ein bestätigter Lauf ohne Klicks, außer dem OK zum Neustart. Zuerst installieren alle Knoten, ohne Neustart. Danach startet ein Knoten nach dem anderen neu. Eine fehlgeschlagene Prüfung stoppt den Lauf und schaltet die automatischen Läufe aus. Nur Knoten, auf denen etwas zu installieren ist, werden angefasst.",
     "startAuto": "Automatischen Lauf starten",
     "autoLine": "Automatischer Lauf: keine Klicks - jeder Schritt wurde direkt vor seiner Ausführung geprüft; die Aufzeichnung unten sagt, was jeder Schritt davor und danach vorfand.",
     "autoTitle": "Automatische Läufe",
@@ -9752,12 +9760,15 @@
       "rolesBack": "Nach dem letzten Knoten werden die Rollen wieder auf die Knoten verteilt.",
       "clicks": "Vor jedem Schritt, der etwas ändert, wartet der Lauf auf Ihren Klick.",
       "noClicks": "Es gibt keine Klicks. Eine fehlgeschlagene Prüfung stoppt den Lauf und lässt den Knoten, wie er ist.",
-      "stagedInstall": "Die Updates werden auf einem Knoten nach dem anderen installiert, ab sofort. Kein Knoten wird leergeräumt. Kein Knoten startet neu.",
+      "stagedInstall": "Die Updates werden auf allen Knoten gleichzeitig installiert, ab sofort. Kein Knoten wird leergeräumt. Kein Knoten startet neu.",
       "stagedWait": "Der Lauf wartet auf Ihr OK zum Neustart. Das darf Tage dauern.",
       "stagedCheck": "Nach Ihrem OK wird jeder Knoten noch einmal geprüft.",
       "stagedStartsNow": "Dann kommt der erste Knoten sofort dran.",
       "stagedTurn": "Die Rollen des Knotens ziehen auf die anderen Knoten um. Er startet neu. Seine Rollen ziehen zurück.",
-      "noClicksStaged": "Es gibt keine Klicks, nur Ihr OK zum Neustart. Eine fehlgeschlagene Prüfung stoppt den Lauf und lässt den Knoten, wie er ist."
+      "noClicksStaged": "Es gibt keine Klicks, nur Ihr OK zum Neustart. Eine fehlgeschlagene Prüfung stoppt den Lauf und lässt den Knoten, wie er ist.",
+      "stagedInstallOne": "Die Updates werden auf einem Knoten nach dem anderen installiert, ab sofort. Kein Knoten wird leergeräumt. Kein Knoten startet neu.",
+      "stagedInstallSome": "Die Updates werden auf höchstens {limit} Knoten gleichzeitig installiert, ab sofort. Ist einer fertig, beginnt der nächste. Kein Knoten wird leergeräumt. Kein Knoten startet neu.",
+      "stagedHealth": "Nach der letzten Installation wird geprüft, ob der Cluster gesund ist."
     },
     "held": {
       "state": "wartet nach Not-Aus",
@@ -9889,7 +9900,59 @@
       "active": "Clusterlauf: {progress}",
       "last": "Letzter Clusterlauf ({time}): {progress}",
       "copy": "Status der Knoten: {progress}"
-    }
+    },
+    "allNodes": {
+      "one": "dem Knoten",
+      "other": "allen {count} Knoten"
+    },
+    "atStage": {
+      "preview": "Alle {count} Knoten: Prüfung des Clusters vor {step}.",
+      "confirm": "Alle {count} Knoten: wartet auf die Bestätigung von {step}.",
+      "execute": "Alle {count} Knoten: {step} läuft.",
+      "installing": "Auf {installing} Knoten gleichzeitig werden Updates installiert; {ended} von {count} Knoten sind fertig.",
+      "storage_wait": "Alle {count} Knoten: Windows arbeitet noch am Speicher; {step} wartet und prüft erneut.",
+      "held": "Alle {count} Knoten: wartet nach Not-Aus vor {step}.",
+      "stage_read": "Alle {count} Knoten: Jeder liest, ob sein Neustart aussteht."
+    },
+    "stageLimit": {
+      "label": "Knoten, die gleichzeitig installieren",
+      "all": "alle Knoten gleichzeitig",
+      "number": "höchstens eine Anzahl Knoten",
+      "count": "Anzahl Knoten",
+      "some": {
+        "one": "höchstens {count} Knoten gleichzeitig",
+        "other": "höchstens {count} Knoten gleichzeitig"
+      },
+      "one": "ein Knoten nach dem anderen",
+      "inherit": "wie in den Einstellungen ({value})",
+      "hint": "Eine Installation kostet CPU und Platte auf einem Knoten, der auch VMs und Speicher trägt: Wählen Sie eine Anzahl, wenn der Cluster viel zu tun hat. Die Neustarts laufen immer ein Knoten nach dem anderen.",
+      "perCluster": "Ein Cluster kann eine eigene Anzahl haben.",
+      "saved": "Gespeichert für den nächsten gestaffelten Lauf",
+      "failed": "Die Einstellung wurde nicht gespeichert",
+      "why": {
+        "sql_role": "Auf diesem Cluster läuft SQL Server: Seine Knoten installieren einer nach dem anderen, egal was hier eingestellt ist.",
+        "sql_update": "Ein Update für SQL Server wartet. Es startet SQL Server beim Installieren neu, deshalb installieren die Knoten einer nach dem anderen, egal was hier eingestellt ist."
+      }
+    },
+    "stageNodes": {
+      "updates": "Zu installierende Updates",
+      "installing": "installiert gerade",
+      "installed": "installiert",
+      "failed": "fehlgeschlagen",
+      "nothing": "nichts zu installieren"
+    },
+    "stageConfirm": {
+      "title": {
+        "one": "Wartet auf Sie: auf {count} Knoten installieren",
+        "other": "Wartet auf Sie: auf {count} Knoten installieren"
+      },
+      "button": {
+        "one": "Auf {count} Knoten installieren",
+        "other": "Auf allen {count} Knoten installieren"
+      },
+      "toast": "Die Knoten installieren ihre Updates. Keiner startet neu."
+    },
+    "stageWatch": "Kein weiterer Knoten beginnt zu installieren. Die laufenden Installationen werden zu Ende geführt."
   },
   "runText": {
     "cap.and_more": " und {count} weitere",
@@ -10527,6 +10590,7 @@
     "steps.no_result": "der Agent hat kein lesbares Schrittergebnis gesendet",
     "steps.not_confirmed": "{step} von {node} wurde nicht innerhalb von {minutes} min bestätigt; der Knoten bleibt, wie er ist",
     "steps.not_covered": "die Prüfungen vor {step} von {node} haben den Schritt nicht abgedeckt",
+    "steps.checks_again": "die Prüfungen sind älter als {minutes} min: {node} wird erneut geprüft, dann läuft der Schritt",
     "steps.not_restarted": "{node} hat nicht neu gestartet (gebootet um {booted}, der Neustart wurde um {at} eingeleitet); der Knoten bleibt, wie er ist",
     "steps.nothing_done": "kein Knoten hatte etwas zu installieren oder einen ausstehenden Neustart: es wurde nichts getan",
     "steps.nothing_to_do": "nichts zu tun",
@@ -10719,7 +10783,57 @@
     "staged.event.checked": "jeder Knoten ist bereit: die Neustarts dürfen beginnen",
     "staged.next_run": "gestaffelt: die Updates dieses Knotens sind schon installiert; neue Installationen kommen mit dem nächsten Lauf",
     "staged.stop_node": "{node} wird nicht neu gestartet: {problems}; der Knoten bleibt, wie er ist",
-    "auto.started_staged": "automatisch gestartet, gestaffelt: Die Installationen laufen jetzt, die Neustarts warten auf ein OK"
+    "auto.started_staged": "automatisch gestartet, gestaffelt: Die Installationen laufen jetzt, die Neustarts warten auf ein OK",
+    "stage.check_out": "frische Prüfung des Clusters durch {node} vor den Installationen ausgegeben; Antwort erwartet innerhalb von {minutes} min",
+    "stage.check_failed": "die Prüfung vor den Installationen konnte auf {node} nicht laufen: {why}; es wird nichts mehr installiert, kein Knoten startet neu",
+    "stage.check_stop": "die Prüfung des Clusters vor den Installationen ist fehlgeschlagen ({node}): {reason}; es wird nichts mehr installiert, kein Knoten startet neu",
+    "stage.no_checks": "{node} hat keine Prüfung des Clusters geschickt; es wird nichts mehr installiert, kein Knoten startet neu",
+    "stage.refused": "die Installationen sind nicht sicher: {reasons}; es wird nichts mehr installiert, kein Knoten startet neu",
+    "stage.refusal.staged_auto_install": "{node}: Windows kann selbst installieren oder neu starten ({value}); ein gestaffelter Lauf braucht AUOptions 7 auf jedem Knoten",
+    "stage.refusal.staged_not_read": "{node}: der Agent meldet nicht, welche kumulativen Updates auf einen Neustart warten",
+    "stage.refusal.staged_restart_pending": "{node}: Windows wartet schon auf einen Neustart, oder das ist nicht bekannt; vor diesem Neustart wird kein kumulatives Update installiert",
+    "stage.refusal.staged_not_an_update": "{node}: eine Installation wartet, die kein Windows-Update ist; ein gestaffelter Lauf installiert nur Updates",
+    "stage.refusal.staged_driver": "{node}: ein Treiber-, Firmware- oder Servicing-Stack-Update wartet; es wird nur auf einem geleerten Knoten installiert",
+    "stage.action": {
+      "one": "würde die wartenden Installationen von {count} Knoten durchlassen: {nodes}. Er bleibt im Cluster, jetzt startet nichts neu",
+      "other": "würde die wartenden Installationen von {count} Knoten gleichzeitig durchlassen: {nodes}. Sie bleiben im Cluster, jetzt startet nichts neu"
+    },
+    "stage.action_limit": "würde die wartenden Installationen von {count} Knoten durchlassen, höchstens {limit} gleichzeitig: {nodes}. Sie bleiben im Cluster, jetzt startet nichts neu",
+    "stage.reason": "gestaffelt: unmittelbar vorher noch einmal geprüft - der ganze Cluster, die Windows-Update-Richtlinie und die wartenden Updates jedes Knotens",
+    "stage.checks_again": "die Prüfung ist älter als {minutes} min: der Cluster wird noch einmal geprüft, dann beginnen die Installationen",
+    "stage.node_failed": "die Installation von {node} ist fehlgeschlagen: {why}; dieser Knoten wird nicht neu gestartet",
+    "stage.node_retry": "die Installation von {node} ist fehlgeschlagen: {why}; Wiederholung {retry} von {retries}",
+    "stage.node_timeout": "die Installation wurde nicht innerhalb von {minutes} min fertig",
+    "stage.failed": {
+      "one": "die Installation ist fehlgeschlagen auf {nodes}; {count} fehlgeschlagener Knoten, höchstens {allowed} erlaubt; kein Knoten startet neu",
+      "other": "die Installation ist fehlgeschlagen auf {nodes}; {count} fehlgeschlagene Knoten, höchstens {allowed} erlaubt; kein Knoten startet neu"
+    },
+    "stage.failed_stop": "die Installation ist fehlgeschlagen auf {nodes}; der Lauf stoppt, wenn eine Installation fehlschlägt; kein Knoten startet neu",
+    "stage.failed_node": "{node} ({why})",
+    "stage.cancelled": "eine Installation von {node} wurde abgebrochen ({why}); kein Knoten startet neu",
+    "stage.timeout": "die Installation von {node} wurde nicht rechtzeitig fertig; kein Knoten startet neu",
+    "stage.stopped": "angehalten von {by}, während die Knoten installierten; kein Knoten startet neu",
+    "stage.stopped_because": "angehalten von {by}, während die Knoten installierten; kein Knoten startet neu: {reason}",
+    "stage.watch": "keine weitere Installation beginnt: {problems}. Die laufenden Installationen werden zu Ende geführt",
+    "stage.watch_over": "der Cluster ist wieder gesund: weitere Installationen dürfen nach einer frischen Prüfung beginnen",
+    "stage.watch_stop": "{problems}; die laufenden Installationen sind beendet, es wird nichts mehr installiert, kein Knoten startet neu",
+    "stage.watch.silent": "{node} hat sich seit {minutes} min nicht gemeldet",
+    "stage.watch.node": "{node} ist {state}",
+    "stage.watch.draining": "{node} wird geleert",
+    "stage.watch.maintenance": "Datenträger sind in Wartung",
+    "stage.watch.virtual_disks": "virtuelle Datenträger sind nicht gesund ({disks})",
+    "stage.watch.pool": "der Speicherpool ist nicht gesund ({pools})",
+    "stage.watch.health_service": "der Health Service ist nicht gesund ({state})",
+    "stage.watch.health_faults": "der Health Service meldet: {faults}",
+    "stage.all_done": "die Installationen sind beendet: {installed} installiert, {failed} fehlgeschlagen, {nothing} ohne etwas zu installieren",
+    "stage.health_out": "{node} prüft, ob der Cluster gesund ist (Zeitgrenze {minutes} min)",
+    "stage.health_failed": "die Integritätsprüfung nach den Installationen ist auf {node} fehlgeschlagen: {why}; kein Knoten startet neu",
+    "stage.read_out": "die anderen Knoten lesen, ob ihr Neustart aussteht: {nodes}",
+    "stage.read_again": "{nodes}: keine brauchbare Antwort; noch einmal gefragt",
+    "stage.read_failed": "ob der Neustart aussteht, konnte nicht gelesen werden auf {nodes}; kein Knoten startet neu",
+    "stage.read_fine": "{node}: nach der Installation gelesen",
+    "stage.no_answer": "keine Antwort von {node} in der erwarteten Zeit; kein Knoten startet neu",
+    "stage.checked": "{node} hat den ganzen Cluster gelesen ({ms} ms)"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",

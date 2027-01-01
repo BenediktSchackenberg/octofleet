@@ -83,7 +83,9 @@ async def ask(conn, run, by: str, reason: Optional[str], scope: str):
 
 async def hold(conn, run) -> None:
     """The run waits here, with no time limit; the node is left as it is"""
+    import cluster_run_stage
     import cluster_run_steps as steps
+    run = await cluster_run_stage.forget_click(conn, run)
     kill = await wanted(conn, run) or {}
     node = await steps._node(run)
     why = steps.kill_text(kill)
@@ -114,7 +116,12 @@ async def holds_here(conn, run) -> bool:
 async def _take_back(conn, run) -> bool:
     """Takes back what no agent started: a check (it only reads: also one that runs), a step's job, installations let
     through. True: nothing of the run is under way any more"""
+    import cluster_run_stage
     import cluster_run_steps as steps
+    if run["phase"] == cluster_run_stage.READ_PHASE:
+        return True  # the nodes only read; when the run goes on the health check is made again
+    if run["phase"] == "execute" and run["current_step"] == cluster_run_stage.INSTALL:
+        return await cluster_run_stage.take_back(conn, run)
     if run["phase"] == "execute" and run["current_step"] in steps.INSTALL_STEPS:
         # under the cluster's install lock (the caller holds it): no poll is handing one of them out right now
         started = await conn.fetchval("SELECT EXISTS (SELECT 1 FROM job_instances WHERE id = ANY($1::uuid[]) AND status <> 'pending')",
@@ -134,6 +141,8 @@ async def _take_back(conn, run) -> bool:
 async def switch_on(conn, cluster_id, by: str, reason: Optional[str]) -> list:
     """The switch is on: every active confirmed and automatic run it covers waits - now when nothing of it is under way, else
     after its running step. [{id, cluster, held, step, node, emptied}] for the answer and the audit log"""
+    import cluster_run_stage
+    import cluster_run_steps as steps
     scope = "cluster" if cluster_id else "global"
     rows = await conn.fetch("""
         SELECT id, cluster_id FROM cluster_runs
@@ -146,11 +155,11 @@ async def switch_on(conn, cluster_id, by: str, reason: Optional[str]) -> list:
         if run is None:
             continue
         run = await ask(conn, run, by, reason, scope)
-        node = (cr._json(run["plan"]) or [{}])[(run["position"] or 1) - 1].get("name")
+        node = (await steps._node(run)).get("name")
         if run["phase"] != PHASE and not await _coming_back(conn, run):
             step_out = run["phase"] == "execute"
             if await _take_back(conn, run):
-                if step_out:
+                if step_out and run["current_step"] != cluster_run_stage.INSTALL:  # there each node says so itself
                     await cr.event(conn, run["id"], "kill_switch", node=node, position=run["position"], step=run["current_step"],
                                    result="taken_back", message=tx("hold.event.taken_back", step=step_tx(run["current_step"]), node=node))
                 await hold(conn, run)

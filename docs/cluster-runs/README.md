@@ -65,7 +65,7 @@ During a run and after it, you see how far each node is: on the run page under *
 | Status | Meaning |
 |---|---|
 | **Waiting for its turn** | The run comes to this node later. |
-| *Installs updates*, *Restarts*, … | The run works on the node since the time shown. |
+| *Installs updates*, *Restarts*, … | The run works on the node since the time shown. In a staged run, several nodes can install at the same time. |
 | **Waiting for you** | The named step needs your click, or a held run needs someone to let it go on. |
 | **Waiting for a maintenance window** | The run continues by itself in the next window that fits. |
 | **On hold** | A kill switch is on. |

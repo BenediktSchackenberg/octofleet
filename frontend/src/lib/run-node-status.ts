@@ -1,6 +1,6 @@
 /** The status of a node in a cluster run in words - the same on the run's page, the cluster's page and in "Copy as text". What
  *  it is comes from the server (backend/cluster_run_nodes.py, whose English text has the same words in the same order). */
-import type { RunNodeStatus, RunProgress } from "@/lib/cluster-runs";
+import type { RunNodeStatus, RunProgress, RunStage } from "@/lib/cluster-runs";
 import { formatDateTimeMinutes } from "@/lib/format";
 import { namedFieldText, type RunTextLocale } from "@/lib/run-text";
 
@@ -12,6 +12,13 @@ export function minutesText(seconds: number): string {
   if (seconds > 0 && seconds < 30) return "< 1 min";
   const minutes = Math.round(seconds / 60);
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+/** How many nodes install now and how many are through, while a staged run installs on several at once */
+export function stageCounts(stage: RunStage | null | undefined): { total: number; installing: number; ended: number } | null {
+  if (!stage) return null;
+  const count = (...states: string[]) => stage.nodes.filter((n) => states.includes(n.state)).length;
+  return { total: stage.nodes.length, installing: count("installing"), ended: count("installed", "failed", "nothing") };
 }
 
 /** "1 of 3 nodes installed, 1 failed" */

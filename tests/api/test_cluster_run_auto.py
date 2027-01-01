@@ -13,7 +13,7 @@ from test_cluster_run_confirm import (  # noqa: F401 - fixtures
     API_URL, HEADERS, NO_STORAGE, answer, cluster, confirm, jobs, one, preview, repush, run, start, step_result,
     through, wait_for, windows,
 )
-from test_cluster_run_confirm import AU7, BOOTED_LONG_AGO, ROLLUP, ready, restart_ok
+from test_cluster_run_confirm import AU7, checked, installs, ready, restart_ok
 from test_cluster_run_confirm import approved_kbs, codes, short_window, timeline, update_job, windows_update, wu_result
 from test_cluster_runs import viewer
 
@@ -406,11 +406,10 @@ def test_an_automatic_staged_run_installs_by_itself_and_restarts_only_with_an_ok
         run_id = automatic_run(cid)
         r = run(run_id)
         assert r["settings"]["staged"] is True and r["t"]["reason"]["c"] == "auto.started_staged" and state(cid)["auto"]["blocked"] is None, r
-        wu_result(wait_for(lambda: [j for j in jobs(first) if str(j["jobId"]) == str(mine)])[0])
-        for host, pending in ((first, True), (second, False)):
-            job = wait_for(lambda h=host: jobs(h, "cluster_step"))[0]
-            assert json.loads(job["commandPayload"])["step"] == "wait_healthy"
-            answer(job, {**step_result(job, restartPending=pending, pendingRollups=[ROLLUP] if pending else []), "bootedAt": BOOTED_LONG_AGO})
+        check = wait_for(lambda: jobs(first, "cluster_pretend"))[0]  # one node reads the cluster for all, then nobody clicks
+        answer(check, preview(check))
+        wu_result(wait_for(lambda: jobs(first, str(mine)))[0])
+        checked(installs(first), installs(second, pending=False))
         r = run(run_id)
         assert (r["state"], r["phase"], r["restartWait"]["nodes"]) == ("waiting", "restart_ok", [first]), r
         assert jobs(first) == [] and jobs(second) == []  # nothing restarts by itself

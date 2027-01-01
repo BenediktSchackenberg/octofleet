@@ -15,7 +15,7 @@ A node's `status`: {code, step, phase, since, endedAt, seconds, updates, build, 
     skipped          its staged installation failed: the run went on without restarting it
     not_reached      the run ended before its turn
 
-A staged run works on a node twice (install, later restart): "done" comes only after the second part. `seconds` is the time
+While a staged run installs, several nodes are `working` at once. A staged run works on a node twice (install, later restart): "done" comes only after the second part. `seconds` is the time
 of both parts without the waits for a click, a window or a kill switch. A pretend run has no status: it changes nothing."""
 from datetime import datetime
 from typing import Optional
@@ -108,10 +108,11 @@ class _Node:
     """What the events and the settings say of one node; `first`, `turn`: the events of a staged run's two parts (any other
     run has only the turn). The roles' move after the last node (rebalance) is no part of a node's turn."""
 
-    def __init__(self, name: str, events: list, settings: dict, staged: bool):
+    def __init__(self, name: str, events: list, settings: dict, staged: bool, stage: Optional[dict] = None):
         import cluster_run_steps as steps
         self.name, self.first, self.turn, self.reports = name, [], [], []
         self.staged = staged
+        self.stage = stage or {}  # its part when every node installs at the same time (cluster_run_stage)
         for e in events:
             step = e.get("step")
             if e["kind"] == "report":
@@ -119,7 +120,7 @@ class _Node:
             if not step or step == steps.FINAL_STEP or step == "evaluate":
                 continue
             # the first part's installation is written as "install" too: the turn begins with another step (its drain)
-            early = staged and not self.turn and (step in steps.STAGE_STEPS or step == "install")
+            early = staged and not self.turn and (step in steps.INSTALL_PHASE or step == "install" or (step == "precheck" and bool(self.stage)))
             (self.first if early else self.turn).append(e)
         results = [e for e in self.first + self.turn if e["kind"] == "step_result"]
         installs = [e for e in results if e.get("step") == "install"]
@@ -138,7 +139,11 @@ class _Node:
 
     def facts(self) -> dict:
         """What was installed, and how long the run worked on the node"""
-        spans = [s for s in (_worked(self.first), _worked(self.turn, self.staged)) if s is not None]
+        first = _worked(self.first)
+        if self.stage:
+            began, ended = _time(self.stage.get("since")), _time(self.stage.get("endedAt"))
+            first = (ended - began).total_seconds() if began and ended else None
+        spans = [s for s in (first, _worked(self.turn, self.staged)) if s is not None]
         return {"updates": self.updates, "restarted": self.restarted, "build": self.build,
                 "nothingInstalled": not self.installed and self.failed_install is None, "seconds": round(sum(spans)) if spans else None}
 
@@ -172,6 +177,29 @@ class _Node:
         if not self.turn:
             return {"code": "not_reached"}
         return {"code": "done", **self.facts(), "endedAt": self.ended_at()}
+
+
+def _together(row, node: _Node, checks: bool, asked: Optional[str]) -> dict:
+    """A node while every node installs at the same time (cluster_run_stage), or when the run ended there; `checks`: it reads
+    the cluster now; `asked`: since when the one click for all nodes is waited for"""
+    active, part = row["state"] in cr.ACTIVE_STATES, node.stage
+    state = part.get("state") or "waiting"
+    if state == "installing" and active:
+        return {"code": "working", "step": "install", "phase": "execute", "since": part.get("since"), "updates": part.get("updates") or []}
+    if state == "failed":
+        return {"code": "failed", **node.facts(), "step": "install", "reason": part.get("reason"),
+                "t": {"reason": part["t"]} if part.get("t") else None, "endedAt": part.get("endedAt")}
+    if state in ("installed", "nothing"):
+        return node.after_install(not active)
+    if not active:
+        return {"code": "not_reached"}
+    if row["state"] == "waiting" and row["phase"] == "confirm" and "instances" in part and not part["instances"]:
+        return {"code": "waiting", "nothingInstalled": True}
+    if row["state"] == "waiting":
+        found = _live(row, node)
+        return {**found, "since": asked} if row["phase"] == "confirm" else found
+    return {"code": "working", "step": "install", "phase": row["phase"] if row["phase"] == "storage_wait" else "preview"} if checks \
+        else {"code": "waiting"}
 
 
 def _since(node: _Node, step: Optional[str]) -> Optional[str]:
@@ -220,6 +248,7 @@ def _stopped(row, node: _Node, step: Optional[str]) -> dict:
 
 def statuses(row) -> Optional[dict]:
     """{nodes: {position: status}, progress: {part, done, count, nothing, failed}} of a run; None: a pretend run"""
+    import cluster_run_stage
     import cluster_run_steps as steps
     if row["mode"] == "pretend":
         return None
@@ -228,7 +257,9 @@ def statuses(row) -> Optional[dict]:
     events: dict = {}
     for e in cr._json(cr._col(row, "node_events")) or []:
         events.setdefault(e.get("position"), []).append(e)
-    nodes = {n["position"]: _Node(n.get("name"), events.get(n["position"], []), settings, staged) for n in plan}
+    stage = cluster_run_stage.of(settings)
+    parts = (stage or {}).get("nodes") or {}
+    nodes = {n["position"]: _Node(n.get("name"), events.get(n["position"], []), settings, staged, parts.get(str(n.get("nodeId")))) for n in plan}
     stop = cr._json(row["stop_detail"]) or {}
     at = row["position"] or 0
     if active:
@@ -242,10 +273,17 @@ def statuses(row) -> Optional[dict]:
     turns_began = not staged or (bool(wait.get("started")) if isinstance(wait, dict) else any(n.turn for n in nodes.values()))
     installing = staged and not turns_began and (step in steps.STAGE_STEPS or (step == "install" and not isinstance(wait, dict)))
     pending = settings.get("stagedPending") or {}
+    together = stage is not None and not turns_began and step in cluster_run_stage.STEPS
+    asked = max((e.get("at") for found in events.values() for e in found if e["kind"] == "waiting" and e.get("at")), default=None)
+    checks = (stage or {}).get("checkNode") if row["phase"] == "storage_wait" or cr._col(row, "current_instance") else None
 
     def one(position: int, node: _Node) -> dict:
         if row["state"] == "finished" or step == steps.FINAL_STEP or (turns_began and position < at):
             return node.after_turn()
+        if together:
+            if step == cluster_run_stage.HEALTH and not active and stop.get("node") == node.name:
+                return _stopped(row, node, step)
+            return _together(row, node, checks is not None and parts.get(checks, {}).get("position") == position, asked)
         if staged and not turns_began and not installing:
             if not active and not isinstance(wait, dict) and node.installed and pending.get(node.name) is not True:
                 return _stopped(row, node, "stage_health")  # its restart is not pending: that ended the run

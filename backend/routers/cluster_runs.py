@@ -23,6 +23,7 @@ import cluster_run_auto
 import cluster_run_hold
 import cluster_run_logs
 import cluster_run_nodes
+import cluster_run_stage
 import cluster_run_staged
 import cluster_run_steps
 import cluster_window
@@ -475,6 +476,22 @@ async def put_auto(cluster_id: str, data: dict, user=Depends(require_user_permis
             except cluster_run.Refused as refused:
                 answer = JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
     return answer  # the refusal's audit entry is committed
+
+
+@router.put("/api/v1/clusters/{cluster_id}/stage-limit")
+async def put_stage_limit(cluster_id: str, data: dict, user=Depends(require_user_permission("clusters:run")),
+                          db: asyncpg.Pool = Depends(get_db)):
+    """`{"limit": 0}`: how many nodes of the cluster install at the same time in a staged run - 0 all nodes, 1 to 64 that many,
+    null the global setting (Settings -> Failover clusters). The restarts always go one node after another. For the next
+    run. Audited (cluster_run.stage_limit)."""
+    key = _uuid(cluster_id, "Cluster")
+    limit = data.get("limit") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or "limit" not in data or not (limit is None or cluster_run_stage.valid_limit(limit)):
+        return JSONResponse(status_code=422, content={"detail": f"limit: 0 (all nodes), 1 to {cluster_run_stage.MAX_LIMIT}, or null"})
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await _cluster_or_404(conn, key, cluster_id)
+            return await cluster_run_auto.set_stage_limit(conn, key, limit, creator(user), _user_id(user), client_ip.current())
 
 
 @router.get("/api/v1/clusters/{cluster_id}/scripts")
