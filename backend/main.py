@@ -52,6 +52,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+import account_deletion
 import ad_agent_discovery
 import agent_mirror
 import agent_presence
@@ -246,6 +247,7 @@ async def lifespan(app: FastAPI):
     await node_users.ensure_schema(db_pool)
     await job_types.ensure_schema(db_pool)
     await audit_query.ensure_schema(db_pool)
+    await account_deletion.ensure_schema(db_pool)
     await findings_query.ensure_schema(db_pool)
     await fleet_history.ensure_schema(db_pool)
     await job_failures.ensure_schema(db_pool)

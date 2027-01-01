@@ -9,7 +9,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from audit_query import fetch_audit_log
+from audit_query import deleted_name, fetch_audit_log
 from auth import (
     ROLE_PERMISSIONS,
     CurrentUser,
@@ -332,9 +332,10 @@ async def get_audit_stats(db: asyncpg.Pool = Depends(get_db),
                GROUP BY 1 ORDER BY 1"""
         )
         top_users = await conn.fetch(
-            """SELECT u.username, count(*) as cnt FROM audit_log a
-               JOIN users u ON u.id = a.user_id
-               GROUP BY u.username ORDER BY cnt DESC LIMIT 10"""
+            f"""SELECT COALESCE(u.username, {deleted_name('a.user_id::text')}) AS username, a.cnt
+                FROM (SELECT user_id, count(*) AS cnt FROM audit_log WHERE user_id IS NOT NULL
+                      GROUP BY 1 ORDER BY cnt DESC LIMIT 10) a
+                LEFT JOIN users u ON u.id = a.user_id ORDER BY a.cnt DESC"""
         )
         top_types = await conn.fetch(
             "SELECT resource_type, count(*) as cnt FROM audit_log GROUP BY 1 ORDER BY cnt DESC LIMIT 10"

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 import agent_capabilities
 import agent_wait
+import audit_query
 import cluster_guard
 import cluster_window
 import fleet_search_options
@@ -639,8 +640,8 @@ is_definition_update = patch_approval.is_definition_update
 
 # The latest approval of updates for one node (Approve for this node and install) and the state of its
 # installation: one indexed lookup in the audit log (resource_type, resource_id, timestamp) and one job.
-NODE_APPROVAL_SQL = """
-SELECT a."timestamp" AS approved_at, u.username, COALESCE((a.details->>'count')::int, 0) AS count,
+NODE_APPROVAL_SQL = f"""
+SELECT a."timestamp" AS approved_at, COALESCE(u.username, {audit_query.deleted_name('a.user_id::text')}) AS username, COALESCE((a.details->>'count')::int, 0) AS count,
        a.details->>'job_id' AS job_id, ji.status, (a.details->'updates')::text AS updates
   FROM audit_log a
   LEFT JOIN users u ON u.id = a.user_id

@@ -6,6 +6,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+import account_deletion
 import client_ip
 from auth import (
     CurrentUser,
@@ -301,10 +302,10 @@ async def delete_user(user_id: str, user: CurrentUser = Depends(require_user_per
     """Delete user"""
     user_uuid = parse_uuid(user_id, "user_id")
     if str(user_uuid) == user.id: raise HTTPException(status_code=400, detail="Cannot delete yourself")
-    async with db.acquire() as conn:
+    async with db.acquire() as conn, conn.transaction():
         await assert_manageable_user(conn, user_uuid, user)
-        await conn.execute("DELETE FROM users WHERE id = $1", user_uuid)
-        return {"status": "deleted"}
+        await account_deletion.delete(conn, user_uuid, user.id)
+    return {"status": "deleted"}
 
 
 @router.get("/permissions")
