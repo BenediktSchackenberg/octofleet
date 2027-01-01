@@ -49,6 +49,8 @@ The web UI has a light and a dark theme and is available in English, German and 
 
 ## Latest releases
 
+**[v0.14.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.14.0)**: staged [cluster runs](docs/cluster-runs/README.md) that install on all nodes at once and wait for an OK to restart, a kill switch that holds a run, and one list of notifications.
+
 **[v0.13.1](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.13.1)**: security fix for personal API keys with the `agent` scope and for terminal output.
 
 **[v0.13.0](https://github.com/BenediktSchackenberg/octofleet/releases/tag/v0.13.0)**:

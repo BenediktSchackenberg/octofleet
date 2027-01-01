@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+### Added
+- **Cluster runs**: start a run now, with a reason, instead of waiting for the maintenance window (#687).
+- **Cluster runs**: a staged run installs on all nodes at the same time without a restart, then waits for an OK and restarts one node after another (#688, #690). Clusters with SQL Server always install one node after another.
+- **Clusters**: the cluster list and the cluster page show what a run does on each node (#689).
+- **Windows Update on servers**: a page lists the servers without `AUOptions` 7. An administrator can let Octofleet set it; off by default (#686).
+- **Notifications**: cluster runs, alerts and host key approvals in one list per person, with a page of its own (#692).
+
+### Changed
+- **Cluster runs**: the kill switch holds a run instead of ending it. `PUT /api/v1/clusters/{cluster_id}/kill-switch` returns `runsHeld` instead of `runsStopped` (#687).
+- **Menu**: the menu, Settings, Ctrl K and the breadcrumbs follow the user's permissions. The `auditor` role can now be assigned (#695).
+
 ### Fixed
+- **Windows updates**: a cumulative update waits until a pending restart is done. The check right before the installation needs the new agent (#685).
+- **Cluster runs**: a node that lost the quorum for a moment stops the run, and the page shows why a role did not move (#691).
+- **Cluster runs**: waiting for the restart OK no longer counts as working time.
+- **Windows updates**: the restart state is known after an update search that only partly worked.
+- **Users**: a user with entries in the audit log can be deleted. The log keeps the entries and the name (#694).
 - **Jobs**: ten or more installations that wait on a node no longer keep back its other jobs, such as the restart they wait for.
 - **Cluster runs**: after the kill switch or a stop, a node's next waiting installation is not started any more; the one that runs still ends.
 - **Cluster runs**: the run page names a node that could not read its cluster events, with the reason.
