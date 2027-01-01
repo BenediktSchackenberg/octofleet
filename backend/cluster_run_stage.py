@@ -428,6 +428,18 @@ async def _judge(conn, run, node_id: str) -> bool:
     if verdict["ids"] != node["instances"]:
         node["instances"] = verdict["ids"]  # one of them waits for the restart: it goes with the next run
         await _save(conn, run, settings)
+    if kind == "taken_back":
+        # the kill switch or a stop: what no agent started waits again - beside an installation that went in, for the next run
+        left = {str(r["id"]) for r in verdict["left"]}
+        await cr.event(conn, run["id"], "kill_switch", node_id=node_id, node=node["name"], position=node["position"], step=NODE_STEP,
+                       result="taken_back", message=tx("hold.event.taken_back", step=step_tx(NODE_STEP), node=node["name"]))
+        if node["retries"] or not verdict["rows"]:
+            node.update(state=WAITING, deadline=None)
+            await _save(conn, run, settings)
+            return True
+        node["instances"] = [i for i in node["instances"] if str(i) not in left]
+        await _save(conn, run, settings)
+        return await _judge(conn, await steps._reload(conn, run["id"]), node_id)
     if kind == "running":
         deadline = steps._parse_time(node.get("deadline"))
         if deadline is None or deadline > _now():

@@ -339,6 +339,36 @@ class KillSwitchHolds(ModeRunDb):
         await self.install_done(bad, node, "installed", "KB5050002")
         self.assertEqual(cr._json((await self.row(run_id))["settings"])["installed"][plan[0]["name"]], ["KB5050001", "KB5050002"])
 
+    async def test_the_nodes_next_installation_waits_too_and_goes_when_the_run_goes_on(self):
+        self.skipped.pop("install")
+        self.restart_pending = False
+        for how in ("kill", "stop"):
+            with self.subTest(how=how):
+                run_id, plan = await self.confirmed_run(2)
+                node = plan[0]["nodeId"]
+                first, second = await self.install_job(node), await self.install_job(node, "KB5050002")
+                run = await self.at(run_id, plan, "confirm", "install")
+                await self.click(run_id)
+                self.assertIsNone(await self.gate(node))
+                await self.picked_up(first)
+                await (self.kill(run["cluster_id"]) if how == "kill" else self.stop(run_id))
+                self.assertEqual((await self.gate(node))["wait"], cluster_window.CLUSTER_RUN)
+                await self.install_done(first, node)
+                if how == "stop":
+                    self.assertEqual((await self.row(run_id))["state"], "stopped")
+                    continue
+                run = await self.held(run_id, "install")
+                self.assertEqual(cr._json(run["settings"])["installed"][plan[0]["name"]], ["KB5050001"])
+                await self.kill(run["cluster_id"], False)
+                await self.let_go_on(run_id)
+                await self.at(run_id, plan, "confirm", "install")
+                await self.click(run_id)
+                self.assertEqual([str(i) for i in (await self.row(run_id))["install_instances"]], [second])
+                self.assertIsNone(await self.gate(node))
+                await self.install_done(second, node, "installed", "KB5050002")
+                self.assertEqual(cr._json((await self.row(run_id))["settings"])["installed"][plan[0]["name"]], ["KB5050001", "KB5050002"])
+                await self.stop(run_id)
+
     async def test_an_alert_when_it_is_held_for_long_sooner_with_an_emptied_node(self):
         async def since(run_id, held: str, alerted: str = None):
             async with self.pool.acquire() as conn:

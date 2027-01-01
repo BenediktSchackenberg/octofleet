@@ -547,6 +547,7 @@ class ConfirmedRunStates(StepRunDb):
         await self.click(run_id)
         run = await self.row(run_id)
         self.assertEqual((run["state"], run["phase"], [str(i) for i in run["install_instances"]]), ("running", "execute", [install]))
+        await self.picked_up(install)
         self.assertEqual((await self.stop(run_id))["outcome"], f"stopping after the current step (install of {plan[0]['name']})")
         await cr.upkeep_once(self.pool)  # still installing: still stopping
         self.assertEqual((await self.row(run_id))["state"], "stopping")

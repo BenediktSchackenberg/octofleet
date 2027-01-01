@@ -2005,8 +2005,8 @@ async def request_stop(conn, run_id, username: str, user_id, ip: Optional[str], 
     nothing changed; the page says so instead of "Stop asked")."""
     import cluster_run_stage
     at = await conn.fetchrow("SELECT cluster_id, current_step FROM cluster_runs WHERE id = $1", run_id)
-    if at is not None and at["current_step"] == cluster_run_stage.INSTALL:
-        # what no agent started yet is taken back: under the install lock, taken before the run's row like everywhere else
+    if at is not None and at["current_step"] in ("install", "stage_install", cluster_run_stage.INSTALL):
+        # what no agent started yet is not handed out any more: under the install lock, taken before the run's row like everywhere else
         await install_lock(conn, at["cluster_id"])
     run = await conn.fetchrow("SELECT * FROM cluster_runs WHERE id = $1 FOR UPDATE", run_id)
     if run is None:
@@ -2283,7 +2283,10 @@ EVENT_READS_SQL = """
                                                      'at', w.answered_at, 'truncated', w.truncated,
                                                      'events', CASE WHEN w.purpose = 'moves' THEN w.events ELSE w.findings END) ORDER BY w.id)
                    FROM cluster_run_node_events w
-                  WHERE w.run_id = r.id AND (w.purpose = 'moves' OR w.state = 'skipped' OR w.findings IS NOT NULL)), '[]'::jsonb) AS event_reads,
+                  WHERE w.run_id = r.id AND (w.purpose = 'moves' OR w.state = 'skipped' OR w.findings IS NOT NULL
+                         -- not read, and no later answer that covers the time (every read goes back to the last one)
+                         OR (w.state = 'failed' AND NOT EXISTS (SELECT 1 FROM cluster_run_node_events l
+                              WHERE l.run_id = w.run_id AND l.purpose = 'watch' AND l.node = w.node AND l.id > w.id AND l.state = 'read')))), '[]'::jsonb) AS event_reads,
        (SELECT p.detail || jsonb_build_object('at', p.at) FROM cluster_run_progress p
          WHERE p.run_id = r.id AND p.instance_id = r.current_instance AND r.phase = 'execute') AS drain_state
 """

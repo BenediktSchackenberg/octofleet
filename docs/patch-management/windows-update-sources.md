@@ -95,6 +95,8 @@ The setting is off until you turn it on. A server is asked at most once a day.
 
 To leave out servers, select **Leave this group out** on the group page or **Leave this node out** on the **Updates** tab. A group also counts for its sub-groups. Windows clients are never listed or changed.
 
+If someone turned automatic updates off by hand (`NoAutoUpdate` = 1, no policy), Octofleet sets it back to 0 together with 7: Windows downloads updates by itself again, but still asks before it installs or restarts. Leave such a server out if it must stay off.
+
 The audit log has the old and the new value of every server (`au_options.node`). Microsoft recommends 7 for servers: [Avoid legacy policy configurations](https://learn.microsoft.com/en-us/windows/deployment/update/avoid-legacy-policy-configurations).
 
 ### Search although the policy blocks it

@@ -537,6 +537,30 @@ class WhileTheyInstall(World):
         run = await self.go()
         self.assertEqual((run["state"], await self.restarts()), ("finished", [1, 2, 3]), run["reason"])
 
+    async def test_a_nodes_second_installation_does_not_follow_the_kill_switch_or_a_stop(self):
+        for how in ("kill", "stop"):
+            with self.subTest(how=how):
+                await self.start()
+                second = await self.install_job(self.plan[0]["nodeId"], "KB5050002")
+                await self.checked()
+                await self.click(self.run_id)
+                self.assertIsNone(await self.may_install(0, second))
+                await self.installs_start(0)
+                await (self.kill(self.cid) if how == "kill" else self.stop(self.run_id))
+                self.assertEqual((await self.may_install(0, second))["wait"], cluster_window.CLUSTER_RUN)
+                await self.install_ends(0)
+                self.assertEqual(await self.states(), ["installed", "waiting", "waiting"])
+                if how == "stop":
+                    self.assertEqual((await self.run_now())["state"], "stopped")
+                else:
+                    self.assertEqual((await self.run_now())["phase"], "held")
+                    await self.kill(self.cid, False)
+                    await self.let_go_on(self.run_id)
+                    run = await self.go()
+                    self.assertEqual((run["state"], await self.restarts()), ("finished", [1, 2, 3]), run["reason"])
+                async with self.pool.acquire() as conn:
+                    self.assertEqual(await conn.fetchval("SELECT status FROM job_instances WHERE id = $1::uuid", second), "pending")
+
     async def test_a_stop_waits_for_what_runs_and_nothing_else_starts(self):
         await self.start()
         await self.checked()

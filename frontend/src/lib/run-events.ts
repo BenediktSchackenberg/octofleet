@@ -15,7 +15,7 @@ export const movesOf = (reads: EventRead[] | undefined) => (reads ?? []).filter(
 /** The nodes whose cluster events were not read between the steps, each once, with the reason */
 export function unwatched(t: T, reads: EventRead[] | undefined): string[] {
   const found = new Map<string, string>();
-  for (const r of reads ?? []) if (r.purpose === "watch" && r.state === "skipped") found.set(r.node, `${r.node} (${notReadText(t, r)})`);
+  for (const r of reads ?? []) if (r.purpose === "watch" && (r.state === "skipped" || r.state === "failed")) found.set(r.node, `${r.node} (${notReadText(t, r)})`);
   return [...found.values()];
 }
 

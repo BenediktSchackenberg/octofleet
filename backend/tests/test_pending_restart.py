@@ -108,6 +108,18 @@ if os.getenv("TEST_DATABASE_URL"):
                 await scan(conn, node["nodeId"], False)
             self.assertEqual(await self.poll(node), [update])
 
+        async def test_ten_held_installations_do_not_keep_back_the_job_they_wait_for(self):
+            node = await self.node()
+            async with self.pool.acquire() as conn:
+                await scan(conn, node["nodeId"], True)
+                for i in range(12):
+                    await install(conn, node["nodeId"], f"KB60500{i:02}", f"2026-12 Kumulatives Update (KB60500{i:02})")
+                job = await conn.fetchval("""INSERT INTO jobs (name, target_type, target_id, command_type, command_data, created_by)
+                    VALUES ('Restart', 'device', $1::uuid, 'run', '{"command": ["shutdown", "/r"]}'::jsonb, 'admin') RETURNING id""", node["nodeId"])
+                restart = str(await conn.fetchval("""INSERT INTO job_instances (job_id, node_id, status, queued_at)
+                    VALUES ($1, $2, 'pending', clock_timestamp()) RETURNING id""", job, node["nodeId"]))
+            self.assertEqual([await self.poll(node), await self.poll(node)], [[], [restart]])
+
         async def test_two_installations_never_go_together(self):
             node = await self.node()
             async with self.pool.acquire() as conn:

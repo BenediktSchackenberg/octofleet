@@ -9512,6 +9512,7 @@
       "taken_back": "retirado",
       "ok": "correcto",
       "no_answer": "sin respuesta",
+      "not_read": "eventos no leídos",
       "stop": "detiene la ejecución",
       "warn": "advertencia"
     },
@@ -10834,7 +10835,8 @@
     "watch.service": "el servicio de clúster de {node} terminó inesperadamente a las {time} (evento 7031)",
     "watch.removed": "{about} fue retirado del clúster a las {time}, según {node} (evento 1135). Las próximas comprobaciones exigen que todos los nodos estén activos",
     "watch.stop": "{what} mientras esta ejecución trabajaba en el clúster. La ejecución se detiene antes de {step} de {at}; aclárelo antes de la próxima ejecución",
-    "watch.no_answer": "{nodes}: sin respuesta con los eventos del clúster en {seconds} s; la ejecución sigue sin ellos"
+    "watch.no_answer": "{nodes}: sin respuesta con los eventos del clúster en {seconds} s; la ejecución sigue sin ellos",
+    "watch.not_read": "{node}: no se pudieron leer los eventos del clúster ({why}); la ejecución sigue sin ellos"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",
@@ -10890,6 +10892,7 @@
     "changedBy": "{user}, {time}",
     "confirmOn": "¿Poner AUOptions 7 en {count} servidores?",
     "confirmOnBody": "Son los servidores de la primera lista. Los servidores que lo necesiten más tarde también se cambian. Cada cambio queda en el registro de auditoría con el valor anterior y el nuevo.",
+    "confirmNoAutoUpdate": "Donde las actualizaciones automáticas se desactivaron a mano (NoAutoUpdate = 1), se activan de nuevo: Windows descarga entonces las actualizaciones por sí mismo, pero pregunta antes de instalar o reiniciar. Si no lo quiere, excluya antes esos servidores.",
     "confirmCluster": "Nodos de clúster entre ellos: {count}",
     "confirmOff": "¿Dejar de poner AUOptions 7?",
     "confirmOffBody": "Los servidores que ya tienen 7 lo conservan.",

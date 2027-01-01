@@ -77,7 +77,7 @@ export default function WindowsUpdateOnServersPage() {
     const on = !view.fleet.on;
     const yes = await confirm(on ? {
       title: t("auOptions.confirmOn", { count: change.count }), confirmLabel: t("auOptions.turnOn"), testId: "au-options-confirm",
-      body: <><p>{t("auOptions.confirmOnBody")}</p>{change.clusterNodes > 0 && <p>{t("auOptions.confirmCluster", { count: change.clusterNodes })}</p>}</>,
+      body: <><p>{t("auOptions.confirmOnBody")}</p><p>{t("auOptions.confirmNoAutoUpdate")}</p>{change.clusterNodes > 0 && <p>{t("auOptions.confirmCluster", { count: change.clusterNodes })}</p>}</>,
     } : { title: t("auOptions.confirmOff"), body: t("auOptions.confirmOffBody"), confirmLabel: t("auOptions.turnOff"), testId: "au-options-confirm" });
     if (!yes) return;
     const res = await apiClient.request<{ fleet: View["fleet"] }>("/patches/au-options", {

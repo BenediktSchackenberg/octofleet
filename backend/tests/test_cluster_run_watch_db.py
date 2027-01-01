@@ -167,6 +167,20 @@ class Watch(ModeRunDb):
             rows = {r["node"]: (r["state"], r["reason_code"], r["reason"]) for r in await conn.fetch(
                 "SELECT node, state, reason_code, reason FROM cluster_run_node_events WHERE run_id = $1 AND instance_id = ANY($2::uuid[])", run_id, list(asked.values()))}
         self.assertEqual(rows, {plan[1]["name"]: ("failed", "not_read", "no log was read"), plan[2]["name"]: ("failed", "not_read", "System: not there")})
+        # said once per node, and named on the page until a later answer covers the time
+        self.assertEqual((await self.kinds(run_id)).count(("cluster_event", "not_read")), 2)
+        self.assertEqual([(r["node"], r["reason"]) for r in (await self.view(run_id))["eventReads"]],
+                         [(plan[1]["name"], "no log was read"), (plan[2]["name"], "System: not there")])
+
+        async def again(node, text) -> None:
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    await watch._ask(conn, await self.row(run_id, conn), watch.WATCH, [node], {node["name"]: T0})
+            await self.answer((await self.asked(run_id))[node["name"]], text)
+        await again(plan[1], answer(logs=[]))
+        self.assertEqual((await self.kinds(run_id)).count(("cluster_event", "not_read")), 2)
+        await again(plan[1], answer())
+        self.assertEqual({r["node"] for r in (await self.view(run_id))["eventReads"]}, {plan[2]["name"]})
 
     async def test_the_normal_restart_goes_on(self):
         run_id, plan = await self.watched_run()

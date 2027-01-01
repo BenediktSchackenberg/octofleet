@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Jobs**: ten or more installations that wait on a node no longer keep back its other jobs, such as the restart they wait for.
+- **Cluster runs**: after the kill switch or a stop, a node's next waiting installation is not started any more; the one that runs still ends.
+- **Cluster runs**: the run page names a node that could not read its cluster events, with the reason.
+- **Windows Update on servers**: the dialog says that a hand-set `NoAutoUpdate` = 1 is set back to 0.
+
 ## [0.13.1] - 2026-12-30
 
 ### Security

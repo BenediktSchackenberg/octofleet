@@ -863,17 +863,21 @@ async def get_pending_jobs(node_id: str, db: asyncpg.Pool = Depends(get_db)):
         # Queued instances past their timeout go back to pending in job_upkeep (a background task), not on
         # every poll: that was one UPDATE over all nodes' queued instances per agent request.
 
-        rows = await conn.fetch("""
-            SELECT ji.id, ji.job_id, j.name, j.command_type, j.command_data, j.priority,
-                   ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by, ji.forced_at
-            FROM job_instances ji
-            JOIN jobs j ON j.id = ji.job_id
-            WHERE (ji.node_id::text = $1 OR UPPER(ji.node_id::text) = UPPER($1))
-              AND ji.status = 'pending'
-              AND (j.scheduled_at IS NULL OR j.scheduled_at <= NOW())
-              AND (j.expires_at IS NULL OR j.expires_at > NOW())
-            ORDER BY j.priority ASC, ji.queued_at ASC
-            LIMIT 10
+        # Ten at a time. Jobs that wait and were just looked at come last, so ten held installations never keep back the
+        # restart they wait for; the ten themselves go in the usual order.
+        rows = await conn.fetch(f"""
+            SELECT * FROM (
+                SELECT ji.id, ji.job_id, j.name, j.command_type, j.command_data, j.priority,
+                       ji.attempt, ji.max_attempts, j.timeout_seconds, j.created_by, ji.forced_at, ji.queued_at
+                FROM job_instances ji
+                JOIN jobs j ON j.id = ji.job_id
+                WHERE (ji.node_id::text = $1 OR UPPER(ji.node_id::text) = UPPER($1))
+                  AND ji.status = 'pending'
+                  AND (j.scheduled_at IS NULL OR j.scheduled_at <= NOW())
+                  AND (j.expires_at IS NULL OR j.expires_at > NOW())
+                ORDER BY {cluster_window.due_sql("ji")} DESC, j.priority ASC, ji.queued_at ASC
+                LIMIT 10) due
+            ORDER BY priority ASC, queued_at ASC
         """, resolved_id)
         
         jobs = []

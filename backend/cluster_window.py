@@ -132,6 +132,8 @@ async def agent_run_state(conn, node_uuid) -> dict:
 
 RUN_HOLD_SQL = """
 SELECT r.id, r.current_node_id, r.current_step, r.phase, r.settings->>'when' AS run_when,
+       -- the kill switch or a stop: what runs ends, nothing else is handed out
+       (r.kill_at IS NOT NULL OR r.stop_requested_at IS NOT NULL) AS ending,
        -- every node installs at the same time (cluster_run_stage): this node's part, and exactly what it may install
        r.settings->'stage'->'nodes'->($1::uuid::text)->>'state' AS stage_state,
        r.settings->'stage'->'nodes'->($1::uuid::text)->'instances' AS stage_instances FROM cluster_runs r
@@ -530,8 +532,9 @@ async def gate(conn, node_uuid, cluster, forced: bool = False, updates: bool = T
     run = await conn.fetchrow(RUN_HOLD_SQL, str(node_uuid))
     # a staged run lets several nodes of the cluster install at the same time: its own number, not "one at a time"
     together = run is not None and run["current_step"] == "stage_install_all" and run["stage_state"] == "installing"
-    if run is not None and not (updates and together) and not (updates and str(run["current_node_id"]) == str(node_uuid) and run["current_step"] in ("install", "stage_install")
-                                and run["phase"] == "execute"):
+    own = run is not None and str(run["current_node_id"]) == str(node_uuid) and run["current_step"] in ("install", "stage_install") \
+        and run["phase"] == "execute"
+    if run is not None and (run["ending"] or not updates or not (together or own)):
         return {**_detail(cluster, CLUSTER_RUN, []), "run_id": str(run["id"])}
     # C8-14: outside a run's own install step (its node is drained, its storage in maintenance - by design), a cluster
     # that is not healthy gets no install on any node, a forced one neither

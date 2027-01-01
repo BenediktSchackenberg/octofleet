@@ -67,6 +67,7 @@ TEXTS = run_text.register({
     "watch.removed": "{about} was removed from the cluster at {time}, seen by {node} (event 1135). The next checks need every node to be up",
     "watch.stop": "{what} while this run worked on the cluster. The run stops before {step} of {at}; look into it before the next run",
     "watch.no_answer": "{nodes}: no answer with the cluster events within {seconds} s; the run goes on without them",
+    "watch.not_read": "{node}: the cluster events could not be read ({why}); the run goes on without them",
 })
 
 SCHEMA = """
@@ -277,8 +278,23 @@ async def on_result(conn, instance_id: str, success: bool, stdout: Optional[str]
     else:
         await _store(conn, run, row, report)
     if row["purpose"] == WATCH:
+        await _say_not_read(conn, run, row)
         await _answered(conn, run)
     return True
+
+
+async def _say_not_read(conn, run, row) -> None:
+    """The node answered without its events: said when it begins, not again with every step until it could be read"""
+    now = await conn.fetchrow("SELECT state, reason FROM cluster_run_node_events WHERE id = $1", row["id"])
+    if now["state"] != "failed" or await conn.fetchval("""
+        SELECT state = 'failed' AND reason_code IN ('agent_failed', 'not_read') FROM cluster_run_node_events
+         WHERE run_id = $1 AND purpose = 'watch' AND node = $2 AND id < $3 ORDER BY id DESC LIMIT 1
+    """, run["id"], row["node"], row["id"]):
+        return
+    text = tx("watch.not_read", node=row["node"], why=now["reason"] or "-")
+    await cr.event(conn, run["id"], "cluster_event", node_id=row["node_id"], node=row["node"], position=run["position"],
+                   step=run["current_step"], result="not_read", message=text, instance_id=row["instance_id"])
+    cr.step_line(run["id"], run["cluster_name"], row["node"], run["current_step"], run["mode"], 1, None, "events not read", text.en, warn=True)
 
 
 async def _failed(conn, row_id: int, code: str, reason: Optional[str]) -> None:
@@ -450,7 +466,7 @@ SKIPPED = {"no_agent": "no Octofleet agent", "agent_too_old": "its agent is too 
 
 def as_lines(reads: list) -> list:
     moves = [r for r in reads if r["purpose"] == MOVES]
-    unwatched = [r["node"] for r in reads if r["purpose"] == WATCH and r["state"] == "skipped"]
+    unwatched = [r["node"] for r in reads if r["purpose"] == WATCH and r["state"] in ("skipped", "failed")]
     lines = []
     if unwatched:
         lines += ["", "Cluster events not read on: " + ", ".join(dict.fromkeys(unwatched))]

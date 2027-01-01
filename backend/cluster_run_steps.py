@@ -1685,8 +1685,9 @@ async def keep_installed(conn, run, node: dict, updates: list) -> None:
 
 
 async def judge_install(conn, run, node: dict, ids: list, retries: int, step: str) -> dict:
-    """What the released installations of a node say now: {kind: running | cancelled | done | failed | held, ids (those that
-    count), ...}. done: updates, count; failed: failed (rows), rows, why; cancelled and held: why"""
+    """What the released installations of a node say now: {kind: running | cancelled | done | failed | held | taken_back, ids
+    (those that count), ...}. done: updates, count; failed: failed (rows), rows, why; cancelled and held: why; taken_back:
+    left (rows no agent started before the kill switch or a stop), rows (the others, all installed)"""
     rows = await conn.fetch(INSTALL_ROWS_SQL, ids)
     # the hand-out holds a cumulative update: Windows waits for a restart by now (pending_restart). Another installation of
     # this step ended well before it: this one stays waiting for the next run. Else (nothing went in, or a retry): stop.
@@ -1702,6 +1703,10 @@ async def judge_install(conn, run, node: dict, ids: list, retries: int, step: st
                        step=step, result="held", message=tx("steps.restart_first", node=node["name"], kbs=kbs),
                        detail={"instances": [str(i) for i in held]})
         rows = [r for r in rows if r["id"] not in held]
+    left = []
+    if (run["kill_at"] is not None or run["stop_requested_at"] is not None) and not any(r["status"] in ("queued", "running") for r in rows):
+        left = [r for r in rows if r["status"] == "pending"]  # the gate hands them out no more (cluster_window.gate)
+        rows = [r for r in rows if r["status"] != "pending"]
     if any(r["status"] in ("pending", "queued", "running") for r in rows):
         # the next released installation of the node is due at its next poll (not only at the gate's next recheck)
         pending = [r["id"] for r in rows if r["status"] == "pending"]
@@ -1721,6 +1726,8 @@ async def judge_install(conn, run, node: dict, ids: list, retries: int, step: st
     if wait:
         return {"kind": "running", "ids": ids}
     failed = [r for r in rows if r["status"] not in INSTALL_DONE] + unconfirmed
+    if left and not failed:
+        return {"kind": "taken_back", "ids": ids, "left": left, "rows": rows}
     if not failed:
         updates = _updates(await with_left_out(conn, node["nodeId"], await conn.fetch(RELEASED_UPDATES_SQL, ids)))
         return {"kind": "done", "ids": ids, "updates": updates, "count": len(rows)}
@@ -1759,6 +1766,15 @@ async def check_install(conn, run) -> bool:
     if kind == "cancelled":
         await stop(conn, run, tx("steps.install_cancelled", node=node["name"], why=verdict["why"]), outcome="stopped",
                    detail=await last_manual(conn, run))
+        return True
+    if kind == "taken_back":
+        # what went in stays recorded; the run is held or stops here, and goes on with the rest of the node's installations
+        await _keep_the_good(conn, run, node, verdict["rows"], [])
+        run = await _reload(conn, run["id"])
+        await cr.event(conn, run["id"], "kill_switch", node_id=node["nodeId"], node=node["name"], position=run["position"],
+                       step=run["current_step"], result="taken_back",
+                       message=tx("hold.event.taken_back", step=step_tx(run["current_step"]), node=node["name"]))
+        await begin(conn, run)
         return True
     settings = cr._json(run["settings"]) or {}
     if kind == "done":

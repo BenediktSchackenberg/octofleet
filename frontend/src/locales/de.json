@@ -9512,6 +9512,7 @@
       "taken_back": "zurückgenommen",
       "ok": "in Ordnung",
       "no_answer": "keine Antwort",
+      "not_read": "Ereignisse nicht gelesen",
       "stop": "hält den Lauf an",
       "warn": "Warnung"
     },
@@ -10834,7 +10835,8 @@
     "watch.service": "Der Clusterdienst auf {node} wurde um {time} unerwartet beendet (Ereignis 7031)",
     "watch.removed": "{about} wurde um {time} aus dem Cluster entfernt, gemeldet von {node} (Ereignis 1135). Die nächsten Prüfungen verlangen, dass jeder Knoten da ist",
     "watch.stop": "{what}, während dieser Lauf am Cluster arbeitete. Der Lauf hält vor {step} von {at} an; klären Sie das vor dem nächsten Lauf",
-    "watch.no_answer": "{nodes}: keine Antwort mit den Clusterereignissen innerhalb von {seconds} s; der Lauf geht ohne sie weiter"
+    "watch.no_answer": "{nodes}: keine Antwort mit den Clusterereignissen innerhalb von {seconds} s; der Lauf geht ohne sie weiter",
+    "watch.not_read": "{node}: die Clusterereignisse konnten nicht gelesen werden ({why}); der Lauf geht ohne sie weiter"
   },
   "clusterRunLogs": {
     "title": "Cluster-Logs",
@@ -10890,6 +10892,7 @@
     "changedBy": "{user}, {time}",
     "confirmOn": "AUOptions 7 auf {count} Servern setzen?",
     "confirmOnBody": "Das sind die Server der ersten Liste. Server, die es später brauchen, werden auch geändert. Jede Änderung steht mit altem und neuem Wert im Audit-Protokoll.",
+    "confirmNoAutoUpdate": "Wo automatische Updates von Hand ausgeschaltet wurden (NoAutoUpdate = 1), werden sie wieder eingeschaltet: Windows lädt Updates dann selbst herunter, fragt aber vor Installation und Neustart. Wenn du das nicht willst, nimm diese Server vorher aus.",
     "confirmCluster": "Clusterknoten darunter: {count}",
     "confirmOff": "AUOptions 7 nicht mehr setzen?",
     "confirmOffBody": "Server, die schon 7 haben, behalten den Wert.",

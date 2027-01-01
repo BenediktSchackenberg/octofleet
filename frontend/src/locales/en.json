@@ -9512,6 +9512,7 @@
       "taken_back": "taken back",
       "ok": "fine",
       "no_answer": "no answer",
+      "not_read": "events not read",
       "stop": "stops the run",
       "warn": "warning"
     },
@@ -10834,7 +10835,8 @@
     "watch.service": "the cluster service on {node} ended unexpectedly at {time} (event 7031)",
     "watch.removed": "{about} was removed from the cluster at {time}, seen by {node} (event 1135). The next checks need every node to be up",
     "watch.stop": "{what} while this run worked on the cluster. The run stops before {step} of {at}; look into it before the next run",
-    "watch.no_answer": "{nodes}: no answer with the cluster events within {seconds} s; the run goes on without them"
+    "watch.no_answer": "{nodes}: no answer with the cluster events within {seconds} s; the run goes on without them",
+    "watch.not_read": "{node}: the cluster events could not be read ({why}); the run goes on without them"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",
@@ -10890,6 +10892,7 @@
     "changedBy": "{user}, {time}",
     "confirmOn": "Set AUOptions 7 on {count} servers?",
     "confirmOnBody": "These are the servers in the first list. Servers that need it later are changed too. Every change is in the audit log with the old and the new value.",
+    "confirmNoAutoUpdate": "Where automatic updates were turned off by hand (NoAutoUpdate = 1), they are turned on again: Windows then downloads updates by itself, but asks before it installs or restarts. Leave those servers out first if you do not want that.",
     "confirmCluster": "Cluster nodes among them: {count}",
     "confirmOff": "Stop setting AUOptions 7?",
     "confirmOffBody": "Servers that already have 7 keep it.",

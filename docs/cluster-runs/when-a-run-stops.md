@@ -88,7 +88,7 @@ Before each step that changes something on a node, the run asks for these events
 | 7031 for the cluster service | Stops before the next step | The cluster service ended unexpectedly. |
 | 1135, FailoverClustering | Shows a warning and goes on | A node was removed from the cluster. The next checks need every node *Up*. |
 
-Events of a node that the run restarts do not count. The run waits at most 45 seconds for the answers. A node that does not answer is named, and the run goes on.
+Events of a node that the run restarts do not count. The run waits at most 45 seconds for the answers. A node that does not answer, or cannot read its log, is named, and the run goes on.
 
 If the clock of a node differs from the server by more than 30 seconds, Octofleet takes the difference into account when it judges its events. The page shows the times as the node wrote them.
 
