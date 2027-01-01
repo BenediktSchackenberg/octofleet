@@ -80,6 +80,19 @@ export function fieldText(locale: RunTextLocale, item: { t?: RunTexts }, field: 
   return runText(locale, typeof value === "string" ? value : null, Array.isArray(node) ? null : node);
 }
 
+/** fieldText for a place people read first: in English, too, a step is its name ("Restart"), not its id ("restart") */
+export function namedFieldText(locale: RunTextLocale, item: { t?: RunTexts }, field: string): string {
+  const text = fieldText(locale, item, field);
+  const node = item.t?.[field];
+  if (locale !== "en" || !node || Array.isArray(node)) return text;
+  try {
+    return renderNode(node, "en", true) === text ? renderNode(node, "en", false) : text;
+  } catch (e) {
+    if (e instanceof Missing) return text;
+    throw e;
+  }
+}
+
 /** A list field (details) line by line */
 export function listText(locale: RunTextLocale, lines: string[] | null | undefined, nodes: RunTextNode[] | null | undefined | unknown): string[] {
   const coded = Array.isArray(nodes) ? (nodes as RunTextNode[]) : [];

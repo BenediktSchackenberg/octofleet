@@ -218,6 +218,8 @@ RUN_JOB_TYPES = (PRETEND_JOB, STEP_JOB, "cluster_cancel")
 AVAILABLE_MODES = ("pretend", "confirm", "auto")
 # Settings -> Failover clusters: the global kill switch (system_settings)
 KILL_KEY = "cluster_runs_kill"
+# who may read runs: every route that shows something of a run asks for it (the cluster list too)
+READ_PERMISSION = "inventory:read"
 STEPS = ("precheck", "drain", "maintenance_on", "install", "restart", "maintenance_off", "resume", "wait_healthy",
          "update_check", "failback", "rebalance")
 # What the run page, the text and the log call a step (the ids stay: "failback" is Microsoft's term for "move roles back")
@@ -225,7 +227,8 @@ STEP_LABELS = {"precheck": "Check the cluster", "drain": "Drain", "maintenance_o
                "install": "Install updates", "restart": "Restart", "maintenance_off": "End storage maintenance",
                "resume": "Resume", "wait_healthy": "Wait until healthy", "update_check": "Check the updates",
                "failback": "Move roles back (failback)", "rebalance": "Roles to their first preferred owner",
-               "stage_install": "Install first (staged)", "stage_health": "Health check after the install (staged)"}
+               "stage_install": "Install first (staged)", "stage_health": "Health check after the install (staged)",
+               "pre_script": "Pre script", "post_script": "Post script"}
 # How long a node's pretend job may take before the run fails (a node offline, an agent that does not answer)
 PRETEND_NODE_MINUTES = 15
 MAINTENANCE_WAIT_SECONDS = 120
@@ -1168,7 +1171,8 @@ async def preview(conn, cluster_id, mode: str = "pretend", accept: Optional[dict
         est = last_turn if i == len(order) - 1 else turn
         stretch = await cluster_window.stretch_of(conn, node["nodeId"]) if node.get("nodeId") else None
         node["turn"] = {"seconds": est["seconds"], "source": est["source"], "measured": est["measured"], "margin": est["margin"],
-                        "limits": est["limits"], "text": cluster_run_steps.estimate_text(est),
+                        "limits": est["limits"], "scripts": est["scripts"], "rebalance": (est.get("rebalance") or {}).get("seconds"),
+                        "text": cluster_run_steps.estimate_text(est),
                         "windowLeft": int(stretch.total_seconds()) if stretch is not None else None,
                         "fitsNow": stretch is not None and stretch.total_seconds() >= est["seconds"]}
     # R3-3: drivers and firmware (and updates of a kind not known) only with the admin's OK per node
@@ -2209,12 +2213,22 @@ SELECT r.*, COUNT(*) OVER () AS total
  LIMIT $2 OFFSET $3
 """
 
-# The run with every node's steps and reports (not their log excerpts, not the timeline): one query
-DETAIL_SQL = """
-SELECT r.*, c.s2d,
+# what the status of a run's nodes needs beside the run `r` (cluster_run_nodes): whether a kill switch is on now, and every
+# event of a node with only the fields the status reads
+NODE_STATUS_SQL = """
        COALESCE((SELECT value::jsonb->>'on' = 'true' FROM system_settings WHERE key = 'cluster_runs_kill'), false)
          OR COALESCE((SELECT kill FROM cluster_run_settings WHERE cluster_id = r.cluster_id), false) AS switch_on,
        COALESCE((SELECT kill FROM cluster_run_settings WHERE cluster_id = r.cluster_id), false) AS cluster_switch_on,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', e.kind, 'at', e.at, 'position', e.position, 'step', e.step,
+                                                     'result', e.result, 'updates', e.detail->'updates', 'build', e.detail->'build',
+                                                     'untouched', e.detail->'untouched', 'reason', e.detail->'reason',
+                                                     'reasonT', e.detail->'t'->'reason') ORDER BY e.id)
+                   FROM cluster_run_events e
+                  WHERE e.run_id = r.id AND e.position IS NOT NULL AND r.mode <> 'pretend'), '[]'::jsonb) AS node_events
+"""
+
+# The run with every node's steps and reports (not their log excerpts, not the timeline): one query
+DETAIL_SQL = "SELECT r.*, c.s2d," + NODE_STATUS_SQL + """,
        COALESCE((SELECT jsonb_agg(CASE WHEN e.kind = 'report'
                                        THEN jsonb_build_object('kind', e.kind, 'at', e.at, 'nodeId', e.node_id, 'node', e.node,
                                                                'position', e.position, 'result', e.result, 'message', e.message,
@@ -2286,10 +2300,15 @@ def detail_view(row) -> dict:
         elif e["kind"] == "waiting":
             waiting = {"position": e.get("position"), "node": e.get("node"), "step": e.get("step"), "at": e.get("at"),
                        "preview": (e.get("detail") or {}).get("step")}
+    if run["mode"] == "pretend" and run["settings"].get("staged"):
+        import cluster_run_staged
+        for node in nodes.values():
+            node["steps"] = cluster_run_staged.staged_order(node["steps"])
     run["nodes"] = [nodes[p] for p in sorted(nodes)]
     run["waiting"] = waiting if row["state"] == "waiting" and row["phase"] == "confirm" else None
     run["windowWait"] = window_wait if row["phase"] == "window" else None
-    return run
+    import cluster_run_nodes
+    return cluster_run_nodes.add_status(row, run)
 
 
 TIMELINE_SQL = """
@@ -2334,6 +2353,10 @@ def as_text(run: dict) -> str:
         touch = {"untouched": "nothing to install and no restart pending: not touched", "restart_only": "restart only (a restart is pending)",
                  "install": _count(len(n.get("updates") or []), "update", "updates") + " to install"}.get(n.get("touch"))
         lines.append(f"  {n['position']}. {n['name']} - {n['reason']}" + (f" - {touch}" if touch else ""))
+    if run.get("progress"):
+        import cluster_run_nodes
+        lines += ["", f"Status of the nodes: {cluster_run_nodes.progress_text(run['progress'])}"]
+        lines += [f"  {n['position']}. {n['name']}: {cluster_run_nodes.status_text(n['status'])}" for n in run["nodes"]]
     accepted = ((run.get("settings") or {}).get("accept") or {})
     if accepted.get("vms") or accepted.get("roles") or accepted.get("drivers"):
         lines.append("Accepted at the start: " + ", ".join([f"VM {v}" for v in accepted.get("vms") or []]
@@ -2358,7 +2381,7 @@ def as_text(run: dict) -> str:
             if (queries := queries_text(meta.get("queries"))) is not None:
                 head += f"\n  queries ({len(meta['queries'])}), costliest first: {queries}"
         else:
-            head += " - not evaluated"
+            head += " - not evaluated" if run["mode"] == "pretend" else ""
         lines.append(head)
         for step in node["steps"]:
             lines.append(f"  [{STEP_LABELS.get(step.get('step'), step.get('step'))}] {step.get('decision')} - {step.get('action')}")

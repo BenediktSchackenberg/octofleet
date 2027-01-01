@@ -533,7 +533,7 @@ class RoundThreeTests(unittest.TestCase):
         self.assertEqual(cluster_run.STEP_LABELS["failback"], "Move roles back (failback)")
         self.assertEqual(cluster_run.STEPS.index("update_check"), cluster_run.STEPS.index("wait_healthy") + 1)
         # confirmed runs: also the staged steps (install first, then the rolling restarts)
-        self.assertEqual(set(cluster_run.STEP_LABELS), set(cluster_run.STEPS) | {"stage_install", "stage_health"})
+        self.assertEqual(set(cluster_run.STEP_LABELS), set(cluster_run.STEPS) | {"stage_install", "stage_health", "pre_script", "post_script"})
 
 
 class RelatedTests(unittest.TestCase):

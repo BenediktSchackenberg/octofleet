@@ -5,10 +5,10 @@ import { formatDateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n-context";
 import type { ClusterPart } from "@/lib/clusters";
 
-/** "Read-only. Cluster-aware updates come in steps: pretend runs first." - on every cluster page */
-export function ReadOnlyLine() {
+/** What the page shows and what a run changes: on a cluster's page, and (`list`) on the list, which starts no run */
+export function ReadOnlyLine({ list = false }: { list?: boolean }) {
   const { t } = useI18n();
-  return <p className="text-sm text-muted-foreground" data-testid="cluster-read-only">{t("clusters.readOnly")}</p>;
+  return <p className="text-sm text-muted-foreground" data-testid="cluster-read-only">{t(list ? "clusters.readOnlyList" : "clusters.readOnly")}</p>;
 }
 
 /** When and by which node a part was read: "as of 12.12.2026 09:30 from FSN1" */

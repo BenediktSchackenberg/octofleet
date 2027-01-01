@@ -75,6 +75,8 @@ TEXTS = run_text.register({
     "steps.duration.hours": "{hours} h {minutes} min",
     "steps.duration.minutes": "{minutes} min",
     "steps.estimate.measured": "{duration} (longest turn measured on this cluster {measured} + {margin})",
+    "steps.estimate.measured_last": "{duration} (longest turn measured on this cluster {measured} + {margin} + roles to their first preferred owner after the last node {rebalance})",
+    "steps.estimate.measured_scripts_last": "{duration} (longest turn measured on this cluster {measured} + {margin} + pre/post scripts {scripts} + roles to their first preferred owner after the last node {rebalance})",
     "steps.estimate.measured_scripts": "{duration} (longest turn measured on this cluster {measured} + {margin} + pre/post scripts {scripts})",
     "steps.estimate.limits": "{duration} (no turn measured yet: the sum of the steps' time limits)",
     "steps.window.none_turn": "no maintenance window of {node} is open; its turn needs {estimate}",
@@ -498,11 +500,15 @@ def duration_text(seconds: Optional[float]) -> Tx:
 
 def estimate_text(est: dict) -> Tx:
     if est["source"] == "measured":
-        if est.get("scripts"):
-            return tx("steps.estimate.measured_scripts", duration=duration_text(est["seconds"]), measured=duration_text(est["measured"]),
-                      margin=duration_text(est["margin"]), scripts=duration_text(est["scripts"]))
-        return tx("steps.estimate.measured", duration=duration_text(est["seconds"]), measured=duration_text(est["measured"]),
-                  margin=duration_text(est["margin"]))
+        # every part of the number is named: the scripts' time limits, and after the last node the rebalance
+        parts = {"duration": duration_text(est["seconds"]), "measured": duration_text(est["measured"]), "margin": duration_text(est["margin"])}
+        scripts = {"scripts": duration_text(est["scripts"])} if est.get("scripts") else {}
+        if est.get("rebalance"):
+            last = duration_text(est["rebalance"]["seconds"])
+            if scripts:
+                return tx("steps.estimate.measured_scripts_last", **parts, **scripts, rebalance=last)
+            return tx("steps.estimate.measured_last", **parts, rebalance=last)
+        return tx("steps.estimate.measured_scripts", **parts, **scripts) if scripts else tx("steps.estimate.measured", **parts)
     return tx("steps.estimate.limits", duration=duration_text(est["seconds"]))
 
 

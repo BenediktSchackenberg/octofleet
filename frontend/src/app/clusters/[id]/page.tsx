@@ -83,8 +83,8 @@ export default function ClusterPage() {
 
       <div className="space-y-14">
         {/* C9-5: nodes first, the update run next to them; the runs' controls and history, then the details */}
-        <div className="grid gap-x-10 gap-y-14 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" data-testid="cluster-overview">
-          <div><ClusterNodesStatus t={t} cluster={cluster} now={runNow} /></div>
+        <div className={`grid gap-x-10 gap-y-14 ${runNow.nodes ? "2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"}`} data-testid="cluster-overview">
+          <div><ClusterNodesStatus t={t} locale={locale} cluster={cluster} now={runNow} /></div>
           <div><ClusterRunNow t={t} locale={locale} clusterId={cluster.id} now={runNow} /></div>
         </div>
 

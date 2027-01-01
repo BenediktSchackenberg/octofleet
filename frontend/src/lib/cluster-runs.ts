@@ -49,6 +49,8 @@ export interface PlannedInstall {
  *  measured yet: the sum of the steps' time limits); windowLeft: seconds its windows stay open from now (null: closed) */
 export interface PlannedTurn {
   seconds: number; source: "measured" | "limits"; measured: number | null; margin: number; limits: number; text: string;
+  /** in seconds, part of the time: the scripts' limits (0: none); after the last node the roles to their first preferred owner */
+  scripts?: number; rebalance?: number | null;
   windowLeft: number | null; fitsNow: boolean;
 }
 
@@ -184,7 +186,32 @@ export interface RunResult {
   message: string | null; by: string | null; durationMs: number | null; detail?: StepDone; t?: RunTexts;
 }
 
-export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[]; results?: RunResult[] }
+/** What the server says of a node in a confirmed or automatic run (backend/cluster_run_nodes.py: the only place that works it
+ *  out); shown by lib/run-node-status.ts */
+export interface RunNodeStatus {
+  code: "waiting" | "working" | "waiting_for_you" | "on_hold" | "window" | "staged" | "done" | "nothing_to_do" | "failed" | "stopped"
+    | "skipped" | "not_reached";
+  step?: string | null; phase?: string | null; since?: string | null; endedAt?: string | null;
+  /** how long the run worked on the node, without its waits */
+  seconds?: number | null;
+  updates?: string[]; build?: string | null; restarted?: boolean; nothingInstalled?: boolean;
+  /** the kill switch is off again, the run waits for a person (waiting_for_you) */
+  held?: boolean;
+  /** staged: the run ended before the restart; failed: the run went on with the next node */
+  ended?: boolean; wentOn?: boolean;
+  reason?: string | null; t?: RunTexts;
+}
+
+/** How many nodes are through: installed (a staged run's first part), restarted (its second), or done */
+export interface RunProgress { part: "install" | "restart" | "turn"; count: number; done: number; nothing: number; failed: number }
+
+/** GET /clusters/{id}/run-nodes: the active run, else the newest one (never a pretend run) */
+export interface ClusterRunNodes {
+  run: { id: string; mode: RunMode; state: RunState; outcome: string | null; startedAt: string; finishedAt: string | null } | null;
+  progress: RunProgress | null; nodes: { position: number; name: string; nodeId: string | null; status: RunNodeStatus }[];
+}
+
+export interface RunNode extends PlannedNode { report: NodeReport | null; steps: RunStep[]; results?: RunResult[]; status?: RunNodeStatus | null }
 
 /** The step a confirmed run waits for, with the fresh check the agent just made */
 export interface RunWaiting { position: number; node: string; step: string; at: string; preview: RunStep | null }
@@ -271,7 +298,7 @@ export interface ClusterRun extends ClusterRunSummary {
   guests?: GuestNodes[];
 }
 
-export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[] };
+export type ClusterRunDetail = Omit<ClusterRun, "nodes"> & { nodes: RunNode[]; progress?: RunProgress | null };
 
 export interface TimelineEvent {
   id: number; at: string; nodeId: string | null; node: string | null; position: number | null; step: string | null;

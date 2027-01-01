@@ -4,6 +4,7 @@ import * as Group from "@/lib/cim-codes/mscluster-resource-group";
 import * as Node from "@/lib/cim-codes/mscluster-node";
 import * as DiskStatus from "@/lib/cim-codes/msft-physical-disk";
 import * as Health from "@/lib/cim-codes/storage-health";
+import type { RunMode, RunWhen } from "@/lib/cluster-runs";
 import { formatNumber } from "@/lib/format";
 
 /** A part's state: read; unknown (the node could not read it - the reason in `error`); missing (never reported);
@@ -126,10 +127,21 @@ export interface ClusterParts {
   faults: ClusterPart<HealthFault>;
 }
 
+/** A cluster's run in the list: the active one, or the newest real one when it failed or was stopped. status: what the
+ *  list says of it; since: since when it waits (for a click, the OK to restart, the window) */
+export interface ClusterListRun {
+  id: string; status: "running" | "waiting_for_you" | "window" | "on_hold" | "failed" | "stopped";
+  mode: RunMode; state: string; phase: string | null; step: string | null; node: string | null; position: number | null; nodes: number;
+  startedAt: string; finishedAt: string | null; since: string | null; settings: { when?: RunWhen; staged?: boolean };
+}
+
 export interface ClusterSummary {
   id: string; name: string | null; fqdn: string | null; s2d: boolean | null; idSource: string | null;
   reportedAt: string | null; firstSeen: string | null; members: number;
   parts: ClusterParts;
+  run: ClusterListRun | null;
+  /** the kill switch that is on (the one of all clusters first) */
+  kill: { scope: "cluster" | "global"; by: string | null; at: string | null } | null;
 }
 
 /** A guest cluster link: per guest node (an Octofleet node) the host cluster's node its VM runs on */

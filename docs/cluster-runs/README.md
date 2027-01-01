@@ -43,6 +43,42 @@ After the last node, the run moves the roles to their first preferred owner. The
 | The page of a node | Open the newest run of its cluster |
 | **Settings → Failover clusters** | Kill switch for all clusters, time limits, settings of the health wait, number of confirmed runs before automatic ones |
 
+## See which cluster needs you
+
+**Fleet → Clusters** shows the state of the run in the column **Cluster run**. Clusters with an active run come first. The entry opens the run.
+
+| Cluster run | What to do |
+|---|---|
+| `-` | Nothing. There is no run, or the last one ended well. |
+| *NODE2 (2 of 3): Drain runs.* | Nothing. The run works on this node. |
+| **Waiting for you** | Open the run. A step needs your click, a staged run needs your OK, or a held run needs someone to let it go on. |
+| *… paused before Drain until a maintenance window where it fits* | Nothing, or check the window. |
+| **On hold** | A [kill switch](confirmed-runs.md#kill-switch) is on. |
+| **Last run failed**, **Last run stopped** | Open the run to see where it stopped. Pretend runs do not count. |
+
+The list refreshes every minute.
+
+## The status of each node
+
+During a run and after it, you see how far each node is: on the run page under **Planned order**, and on the cluster page in the table **Nodes**.
+
+| Status | Meaning |
+|---|---|
+| **Waiting for its turn** | The run comes to this node later. |
+| *Installs updates*, *Restarts*, … | The run works on the node since the time shown. |
+| **Waiting for you** | The named step needs your click, or a held run needs someone to let it go on. |
+| **Waiting for a maintenance window** | The run continues by itself in the next window that fits. |
+| **On hold** | A kill switch is on. |
+| **Updates installed, restart pending** | A staged run installed the updates. The restart comes later. |
+| **Updates installed, not restarted by this run** | A staged run ended before the restart. |
+| **Done** | The turn is over, with the number of updates, the build and the duration. |
+| **Nothing to do** | Nothing to install and no restart pending |
+| **Failed**, **Stopped** | The step and the reason |
+| **Skipped: not restarted** | The staged installation failed, and the run went on without this node. |
+| **Not reached** | The run ended before this node. |
+
+The duration does not include waits for a click, a window or a kill switch.
+
 ## Permissions
 
 | To do this | You need |

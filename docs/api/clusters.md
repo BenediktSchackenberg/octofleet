@@ -17,6 +17,8 @@ These requests only read what the nodes report.
 
 A cluster has `id`, `idSource` (`wmi`, `registry`, `name`), `name`, `fqdn`, `s2d`, `reportedAt`, `firstSeen`, `members` and `parts`. The list has a `summary` per part, one cluster has the `items`.
 
+The list puts clusters with an active run first. Each has `run` (the active run, or the last one if it failed or was stopped) and `kill` (the kill switch that is on: `scope`, `by`, `at`). `run.status` is `running`, `waiting_for_you`, `window`, `on_hold`, `failed` or `stopped`.
+
 Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (who read it) and `ms`. The newest report counts.
 
 | Part | Fields of an item |
@@ -41,6 +43,7 @@ Each part has `state` (`read`, `unknown`, `missing`, `not_s2d`), `at`, `node` (w
 |---|---|---|---|
 | GET | `/clusters/{cluster_id}/run-plan` | `inventory:read` | The plan before a start: `mode` (`pretend`, `confirm`, `auto`), `when` (`window`, `now`), `staged` |
 | GET | `/clusters/{cluster_id}/runs` | `inventory:read` | Runs of a cluster, newest first |
+| GET | `/clusters/{cluster_id}/run-nodes` | `inventory:read` | What the active run, else the newest one, did on each node: `run`, `progress`, `nodes`. Never a pretend run. |
 | POST | `/clusters/{cluster_id}/runs` | `clusters:run` | Start a run |
 | GET | `/cluster-runs/{run_id}` | `inventory:read` | One run |
 | GET | `/cluster-runs/{run_id}/timeline` | `inventory:read` | What happened when |
@@ -107,7 +110,8 @@ What they mean and what to do: [Plan a run](../cluster-runs/plan.md).
 | `restartWait` | Staged run between installation and restart: `since`, `waiting`, `ok` (`by`, `at`), `checking`, `checkedAt`, `problems` (`node`, `text`), `nodes` |
 | `currentStep`, `waiting`, `windowWait` | Where the run is and what it waits for |
 | `plan`, `settings`, `guests` | Plan, limits and guest clusters |
-| `nodes` | Per node its `report` with the `steps` (`step`, `action`, `command`, `checks`, `decision`, `reason`, `details`, `untouched`, `ifTouched`) and the `results` |
+| `progress` | `part` (`install`, `restart`, `turn`), `count`, `done`, `nothing`, `failed` |
+| `nodes` | Per node its `report` with the `steps` (`step`, `action`, `command`, `checks`, `decision`, `reason`, `details`, `untouched`, `ifTouched`) and the `results`. Also its `status`: `code` and, where known, `step`, `phase`, `since`, `endedAt`, `seconds`, `updates`, `build`, `restarted`, `reason` |
 | `stopDetail` | Where it stopped, with `manualContinue` and `manualRollback` |
 | `stopRequestedAt`, `stopRequestedBy` | Who stopped it |
 
@@ -122,6 +126,8 @@ What they mean and what to do: [Plan a run](../cluster-runs/plan.md).
 Texts are English. Next to them, `t` has a code and values for translation: `{"c": code, "a": {name: value}}`, a list as `{"j": separator, "i": [...]}`.
 
 The timeline has `at`, `node`, `position`, `step`, `attempt`, `kind`, `result`, `message`, `durationMs` and `by`. Values of `kind`: `start`, `dispatch`, `report`, `step`, `waiting`, `confirm`, `step_result`, `install`, `boot_wait`, `outage`, `stop_request`, `restart_ok`, `restart_check`, `error`, `finish`.
+
+Values of a node's `status.code`: `waiting`, `working`, `waiting_for_you`, `on_hold`, `window`, `staged`, `done`, `nothing_to_do`, `failed`, `stopped`, `skipped`, `not_reached`.
 
 ### Cluster logs
 

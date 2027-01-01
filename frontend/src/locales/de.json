@@ -7683,6 +7683,7 @@
     "title": "Failover-Cluster",
     "description": "Windows-Failover-Cluster, wie ihre Knoten sie melden: Knoten, Rollen, CSVs und der Zustand von Storage Spaces Direct.",
     "readOnly": "Diese Seite zeigt, was die Knoten des Clusters melden. Ein Probelauf unten sagt nur, was ein Clusterlauf tun würde - am Cluster ändert sich nichts. Ein bestätigter Lauf ändert den Cluster Schritt für Schritt, jeden Schritt erst nach einem Klick.",
+    "readOnlyList": "Diese Seite zeigt, was die Knoten der Cluster melden, und zu jedem Cluster, ob ein Clusterlauf arbeitet, auf Sie wartet oder schiefging. Öffnen Sie einen Cluster, um einen Lauf zu starten.",
     "search": "Cluster suchen",
     "loadError": "Die Cluster konnten nicht geladen werden.",
     "notFound": "Dieser Cluster ist nicht bekannt.",
@@ -9459,7 +9460,6 @@
       "restart_ok": "Alle {count} Knoten: Der erste Teil ist fertig. Der Lauf wartet auf das OK zum Neustart.",
       "restart_check": "Alle {count} Knoten werden vor dem ersten Neustart geprüft."
     },
-    "notReached": "nicht erreicht",
     "resultName": {
       "done": "erledigt",
       "skipped": "übersprungen",
@@ -9532,7 +9532,17 @@
       "stays": "- auf {owner}, der nicht angefasst wird: kein Schritt dieses Laufs verschiebt sie nach Plan (trotzdem gefragt: die Prüfung vor jedem Ausgleichen entscheidet neu)."
     },
     "turnLimits": "Durchgang: bis zu {duration} (noch kein Durchgang gemessen: die Summe der Zeitlimits der Schritte).",
-    "turnMeasured": "Durchgang: bis zu {duration} (längster gemessener {measured} + {margin}).",
+    "turnMeasured": "Durchgang: bis zu {duration} (längster gemessener {measured} + {margin}{adds}).",
+    "turnScripts": " + Vorher-/Nachher-Skripte {duration}",
+    "turnRebalance": " + Rollen zum ersten bevorzugten Besitzer nach dem letzten Knoten {duration}",
+    "list": {
+      "column": "Clusterlauf",
+      "waitingForYou": "Wartet auf Sie",
+      "onHold": "Festgehalten",
+      "lastFailed": "Letzter Lauf fehlgeschlagen",
+      "lastStopped": "Letzter Lauf angehalten",
+      "since": "seit {time}"
+    },
     "windowNone": "Kein Fenster jetzt offen: der Lauf wartet auf eines.",
     "windowFits": "Fenster noch {left} offen: passt.",
     "windowShort": "Fenster nur noch {left} offen: der Lauf wartet auf ein Fenster, in das alles passt.",
@@ -9816,7 +9826,70 @@
     },
     "autoBlocked": "Updates warten, aber es ist kein automatischer Lauf gestartet ({time}):",
     "autoHintStaged": "An: Wenn Updates warten, startet Octofleet einen automatischen Lauf (höchstens alle 6 Stunden). Ein angehaltener oder fehlgeschlagener schaltet sie aus.",
-    "autoBlockedShort": "Updates warten, kein Lauf gestartet"
+    "autoBlockedShort": "Updates warten, kein Lauf gestartet",
+    "nodeStatus": {
+      "waiting": "Wartet, bis er an der Reihe ist",
+      "waiting_for_you": "Wartet auf Sie",
+      "on_hold": "Festgehalten",
+      "window": "Wartet auf ein Wartungsfenster",
+      "staged": "Updates installiert, Neustart steht aus",
+      "stagedEnded": "Updates installiert, von diesem Lauf nicht neu gestartet",
+      "done": "Fertig",
+      "nothing_to_do": "Nichts zu tun",
+      "failed": "Fehlgeschlagen",
+      "stopped": "Angehalten",
+      "skipped": "Übersprungen: nicht neu gestartet",
+      "not_reached": "Nicht erreicht",
+      "checksBefore": "Prüfungen vor dem nächsten Schritt",
+      "storageWait": "Wartet, bis Windows die Arbeit am Speicher beendet hat",
+      "letGoOn": "Der Not-Aus ist wieder aus: Lassen Sie den Lauf weitergehen",
+      "nothingInstalled": "Keine Updates zu installieren",
+      "restartedOnly": "Neu gestartet, keine Updates zu installieren",
+      "wentOn": "der Lauf ging weiter",
+      "since": "seit {time}",
+      "ended": "beendet {time}",
+      "took": "Dauer {duration}",
+      "build": "neuer Windows-Build {build}",
+      "updates": {
+        "one": "{count} Update",
+        "other": "{count} Updates"
+      },
+      "doing": {
+        "stage_install": "Installiert Updates",
+        "stage_health": "Prüft den Cluster nach der Installation",
+        "pre_script": "Führt das Vorher-Skript aus",
+        "drain": "Verschiebt seine Rollen auf die anderen Knoten",
+        "maintenance_on": "Startet die Speicherwartung",
+        "install": "Installiert Updates",
+        "restart": "Startet neu",
+        "maintenance_off": "Beendet die Speicherwartung",
+        "resume": "Nimmt den Knoten wieder in den Cluster auf",
+        "wait_healthy": "Wartet, bis der Cluster fehlerfrei ist",
+        "update_check": "Prüft die Updates",
+        "failback": "Verschiebt seine Rollen zurück",
+        "post_script": "Führt das Nachher-Skript aus"
+      },
+      "progress": {
+        "install": {
+          "one": "{done} von {count} Knoten installiert",
+          "other": "{done} von {count} Knoten installiert"
+        },
+        "restart": {
+          "one": "{done} von {count} Knoten neu gestartet",
+          "other": "{done} von {count} Knoten neu gestartet"
+        },
+        "turn": {
+          "one": "{done} von {count} Knoten fertig",
+          "other": "{done} von {count} Knoten fertig"
+        },
+        "nothing": "{count} ohne Arbeit",
+        "failed": "{count} fehlgeschlagen"
+      },
+      "details": "Details",
+      "active": "Clusterlauf: {progress}",
+      "last": "Letzter Clusterlauf ({time}): {progress}",
+      "copy": "Status der Knoten: {progress}"
+    }
   },
   "runText": {
     "cap.and_more": " und {count} weitere",
@@ -10392,6 +10465,8 @@
     "steps.duration.minutes": "{minutes} min",
     "steps.estimate.limits": "{duration} (noch kein Durchgang gemessen: die Summe der Zeitlimits der Schritte)",
     "steps.estimate.measured": "{duration} (längster gemessener Durchgang auf diesem Cluster {measured} + {margin})",
+    "steps.estimate.measured_last": "{duration} (längster gemessener Durchgang auf diesem Cluster {measured} + {margin} + Rollen zum ersten bevorzugten Besitzer nach dem letzten Knoten {rebalance})",
+    "steps.estimate.measured_scripts_last": "{duration} (längster gemessener Durchgang auf diesem Cluster {measured} + {margin} + Vorher-/Nachher-Skripte {scripts} + Rollen zum ersten bevorzugten Besitzer nach dem letzten Knoten {rebalance})",
     "steps.event.boot_wait": "{node} startet neu; seine Prüfungen vor {step} werden in {seconds} s ausgegeben (er muss innerhalb von {minutes} min antworten, nach dem Neustart gebootet)",
     "steps.event.storage_wait": "{node}, {step}: Windows arbeitet noch am Speicher ({what}); erneute Prüfung in {seconds} s (höchstens bis {until})",
     "steps.event.not_back_yet": "{node} ist nach dem Neustart noch nicht zurück ({why}); die Prüfungen vor {step} gehen in {seconds} s erneut raus (höchstens bis {until})",
