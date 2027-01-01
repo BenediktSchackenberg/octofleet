@@ -97,6 +97,7 @@ The API has no general rate limit. Set one in the [reverse proxy](../configurati
 | [Packages and services](packages.md) | Software library, repository, deployments, software baselines, services |
 | [Updates](updates.md) | Update catalog, installations, rings, Linux rules |
 | [Failover clusters](clusters.md) | Cluster state and cluster runs |
+| [Notifications](notifications.md) | The bell and its list |
 | [Vulnerabilities](vulnerabilities.md) | CVEs, scans, sources, mitigations, Auto-Fix |
 | [Security and compliance](security.md) | Events, findings, rules, monitoring, posture, baselines, retention |
 | [Discovery](discovery.md) | Devices without an agent, discovery methods, client push |

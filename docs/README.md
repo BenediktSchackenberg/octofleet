@@ -40,6 +40,7 @@ not describe the current version.
 | <img src="images/icons/layers.svg" width="16" alt=""> | [Content&nbsp;lifecycle](CONTENT-LIFECYCLE.md) | Software repositories, snapshots and promotion from Dev to Prod |
 | <img src="images/icons/chart-column.svg" width="16" alt=""> | [Software&nbsp;metering](SOFTWARE-METERING.md) | Software usage, licenses and true-up reports |
 | <img src="images/icons/terminal.svg" width="16" alt=""> | [Query&nbsp;engine](QUERY-ENGINE.md) | Ask questions about the fleet with a safe query language |
+| <img src="images/icons/bell.svg" width="16" alt=""> | [Notifications](NOTIFICATIONS.md) | The bell and its page: what counts, read, remove |
 | <img src="images/icons/layout-dashboard.svg" width="16" alt=""> | [Dashboard](DASHBOARD.md) | Where each number on the dashboards comes from |
 
 ## Server and development

@@ -17,6 +17,7 @@ Who may call which API route in Octofleet, which routes are open on purpose, and
 | `require_user_permission(p)` | A user (token or personal key) with `p`; the shared agent key gets 403. Used for everything people do in the UI. Shown as "user `p`" in the table. |
 | `require_permission(p)` | Anyone with `p`. Used for the routes the agents call with the shared key (shown as "agent `p`"); for any other permission it acts like `require_user_permission`, because the agent key does not have it. |
 | `require_any_permission(a, b)` | One of them - routes that both the UI (`settings:read`, `packages:read`, ...) and the agents (`jobs:poll`) read. |
+| `require_any_user_permission(a, b)` | A user with one of them; the shared agent key gets 403. For a list of several kinds with a permission each: the answer has only the kinds the user may see (`/notices`). |
 | `require_permission_or_query(p)` | A user with `p` whose token may come as `?token=` - for streams (EventSource sends no headers). |
 | Remote shell and screen WebSockets | The viewer side checks the token and that the session belongs to the user. |
 
@@ -557,6 +558,18 @@ Every API route with its check: "user `p`" = `require_user_permission`, "agent `
 | `/api/v1/nodes/{node_id}/service-assignments` | GET: `settings:read` or `jobs:poll` |
 | `/api/v1/nodes/{node_id}/uninstall` | DELETE: `nodes:delete`<br>POST: `nodes:delete` |
 | `/api/v1/nodes/{node_id}/uninstall/complete` | POST: agent `inventory:write` |
+
+### notices
+
+| Route | Check |
+|---|---|
+| `/api/v1/notices` | GET: user `inventory:read`, `alerts:read` or `discovery:push` |
+| `/api/v1/notices/all` | GET: user `inventory:read`, `alerts:read` or `discovery:push` |
+| `/api/v1/notices/read` | POST: user `inventory:read`, `alerts:read` or `discovery:push` |
+| `/api/v1/notices/remove` | POST: user `inventory:read`, `alerts:read` or `discovery:push` |
+| `/api/v1/notices/opened` | POST: user `inventory:read`, `alerts:read` or `discovery:push` |
+| `/api/v1/notices/read-all` | POST: user `inventory:read`, `alerts:read` or `discovery:push` |
+| `/api/v1/notices/{notice_id}/shown` | POST: user `inventory:read` |
 
 ### onboarding
 

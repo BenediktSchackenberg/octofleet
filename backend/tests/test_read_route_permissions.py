@@ -44,7 +44,7 @@ AGENT_READS = (
 )
 # Pages and widgets of each role (sidebar, dashboard, tasks, notifications, export menu)
 EVERY_ROLE = (
-    "/api/v1/dashboard/summary", "/api/v1/alert-history", "/api/v1/jobs", "/api/v1/jobs/failures",
+    "/api/v1/dashboard/summary", "/api/v1/alert-history", "/api/v1/notices", "/api/v1/jobs", "/api/v1/jobs/failures",
     "/api/v1/pending-nodes", "/api/v1/events/stats", "/api/v1/metrics/summary", "/api/v1/security/dashboard",
     "/api/v1/security/policies", "/api/v1/monitoring/profiles", "/api/v1/monitoring/assignments",
     "/api/v1/monitoring/defaults", "/api/v1/retention", "/api/v1/findings", "/api/v1/security/events",

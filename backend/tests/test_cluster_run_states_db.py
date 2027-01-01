@@ -27,6 +27,7 @@ import cluster_window
 import job_failures
 import job_types
 import update_settings
+import user_notices
 from app.db import group_tree, group_usage
 from routers import inventory, patches
 from routers import jobs as jobs_router
@@ -64,6 +65,7 @@ class RunDb(unittest.IsolatedAsyncioTestCase):
         await cr.ensure_schema(self.pool)  # with the automatic runs' part (cluster_run_auto)
         await cluster_run_logs.ensure_schema(self.pool)  # as main.py: else every upkeep logs "relation cluster_run_logs does not exist"
         await cluster_run_watch.ensure_schema(self.pool)
+        await user_notices.ensure_schema(self.pool)
         await cluster_window.ensure_schema(self.pool)
 
     async def asyncTearDown(self):

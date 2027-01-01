@@ -2069,6 +2069,10 @@
       "pinnedRecentAlerts": {
         "title": "Letzte Alarme",
         "subtitle": "Alarme der letzten 24 h"
+      },
+      "navNotifications": {
+        "title": "Zu den Benachrichtigungen",
+        "subtitle": "Alles aus der Glocke, auch ältere Einträge"
       }
     }
   },
@@ -2111,7 +2115,9 @@
       "title": "Benachrichtigungen",
       "markAllRead": "Alle als gelesen markieren",
       "none": "Keine Benachrichtigungen",
-      "viewAll": "Alle Alarme anzeigen →"
+      "viewAll": "Alle Benachrichtigungen anzeigen",
+      "remove": "Entfernen: {title}",
+      "unread": "Ungelesen"
     },
     "live": {
       "agentOnline": "Agent online",
@@ -4319,7 +4325,8 @@
       "min_nodes": "Erst ab (Nodes)",
       "min_pointsValue": "mindestens {value} Punkte",
       "min_nodesValue": "mindestens {value} Nodes"
-    }
+    },
+    "allNotifications": "Alle Benachrichtigungen"
   },
   "eventlogPage": {
     "title": "Windows-Ereignisprotokoll",
@@ -11058,5 +11065,46 @@
       "leftOut": "Ausgelassen: Octofleet ändert nichts auf den Servern dieser Gruppe und ihrer Untergruppen"
     },
     "warnClusterPage": "{count} Knoten dieses Clusters haben nicht AUOptions 7. Windows kann sie selbst neu starten, während ein anderer Knoten aus ist."
+  },
+  "notices": {
+    "open": "Lauf öffnen",
+    "clusterRun": {
+      "waiting": "Clusterlauf von {cluster} wartet auf Sie",
+      "held": "Clusterlauf von {cluster} ist angehalten",
+      "finished": "Clusterlauf von {cluster} ist fertig",
+      "stopped": "Clusterlauf von {cluster} wurde gestoppt",
+      "failed": "Clusterlauf von {cluster} ist fehlgeschlagen",
+      "stepOn": "{step} auf {node}",
+      "restartOk": "Die Updates sind installiert. Die Neustarts brauchen Ihr OK.",
+      "nothingToDo": "Es gab nichts zu tun.",
+      "allDone": "Alle Knoten sind fertig."
+    },
+    "page": {
+      "description": "Ihre Clusterläufe, gesendete Alarme und was auf Sie wartet",
+      "alerts": "Alarmregeln und Kanäle",
+      "search": "Benachrichtigungen durchsuchen",
+      "tabs": {
+        "all": "Alle",
+        "unread": "Ungelesen"
+      },
+      "kind": "Art",
+      "kinds": {
+        "all": "Alle Arten",
+        "cluster_run": "Clusterläufe",
+        "alert": "Alarme",
+        "host_key": "Freigaben für Host-Schlüssel"
+      },
+      "columns": {
+        "notification": "Benachrichtigung",
+        "about": "Betrifft",
+        "time": "Zeit",
+        "actions": "Aktionen"
+      },
+      "markRead": "Als gelesen markieren: {title}",
+      "waits": "Wartet auf Sie",
+      "empty": "Keine Benachrichtigungen",
+      "noMatch": "Nichts passt zur Suche und zu den Filtern",
+      "loadError": "Die Benachrichtigungen konnten nicht geladen werden"
+    }
   }
 }

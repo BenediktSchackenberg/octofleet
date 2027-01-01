@@ -61,13 +61,18 @@ export async function installed(request: APIRequestContext, job: Job): Promise<v
   await reply(request, job, { installed: kbs, failed: [], outcomes: Object.fromEntries(kbs.map((kb) => [kb, { outcome: 'installed' }])) });
 }
 
+/** Jobs a poll handed out beside the one asked for: a poll gives a node all of its jobs, each once */
+const handedOut = new Map<string, Job[]>();
+
 /** The node's agent: takes its next job of this kind */
 export async function take(request: APIRequestContext, hostname: string, kind: string): Promise<Job> {
   const headers = { ...(await getAuthHeaders()), 'Content-Type': 'application/json' };
   let job: Job | undefined;
   await expect.poll(async () => {
     const res = await request.get(`${API_URL}/api/v1/jobs/pending/${hostname}`, { headers });
-    job = ((await res.json()).jobs as Job[]).find((j) => j.commandType === kind);
+    const all = [...(handedOut.get(hostname) ?? []), ...((await res.json()).jobs as Job[])];
+    job = all.find((j) => j.commandType === kind);
+    handedOut.set(hostname, all.filter((j) => j !== job && j.commandType === 'cluster_events'));
     return !!job;
   }, { timeout: 15_000 }).toBe(true);
   return job!;
@@ -107,8 +112,8 @@ export async function check(request: APIRequestContext, hostname: string, decisi
 }
 
 /** The agent runs the step (cluster_step) and answers with the state before and after */
-export async function act(request: APIRequestContext, hostname: string, result: 'done' | 'failed' = 'done', extra: object = {}) {
-  const job = await take(request, hostname, 'cluster_step');
+export async function act(request: APIRequestContext, hostname: string, result: 'done' | 'failed' = 'done', extra: object = {}, taken?: Job) {
+  const job = taken ?? await take(request, hostname, 'cluster_step');
   const p = JSON.parse(job.commandPayload);
   const before = { nodes: '2 of 2 Up', rolesOnTarget: 1, readAt: new Date().toISOString() };
   const after = { nodes: '2 of 2 Up', rolesOnTarget: result === 'done' ? 0 : 1, readAt: new Date().toISOString() };

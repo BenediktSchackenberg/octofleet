@@ -22,6 +22,10 @@ const source = { id: '00000000-0000-0000-0000-0000000000b1', name: 'Example doma
     + 'controller needs one from a Domain Controller or Kerberos Authentication template of AD CS, or, without a CA, '
     + 'create a self-signed certificate on the DC and pin it under Trusted certificates)' };
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
+/** The bell's answer (GET /notices) with these entries, all unread */
+const bellOf = (notices: { at: string }[]) => ({ active: false, unread: notices.length, until: notices[0]?.at ?? null, notices });
+const alertNotice = (id: string, at: string, event: string, data: object = {}) => ({ id, kind: 'alert', state: 'alert', version: '1', at, read: false, shown: true,
+  data: { event, message: null, nodeId: null, node: null, runId: null, clusterId: null, ...data } });
 
 const ouiSnapshot = { enabled: true, envOff: false, source: 'snapshot', rows: 0, snapshotDate: '2026-12-16', syncedAt: null,
   lastRunAt: '2026-12-16T08:00:00Z', lastError: 'timeout reaching https://standards-oui.ieee.org', running: false };
@@ -2358,10 +2362,9 @@ test('discovery settings: lost-agent detection after 3 days for servers, 30 for 
 test('a lost agent shows in the bell with its whole message and links its node (L1, no alert rule needed)', async ({ page }) => {
   const node = '00000000-0000-0000-0000-0000000000c1';
   const message = 'Agent lost: srv-05.example.com is on the network, its agent stopped reporting (last contact 2026-12-14 08:05 UTC)';
-  await page.route((url) => url.pathname.endsWith('/api/v1/alert-history'), (route) => json(route, [
-    { id: '00000000-0000-0000-0000-0000000000c2', rule_id: null, channel_id: null, event_type: 'agent_lost', status: 'sent',
-      event_data: { message, hostname: 'srv-05.example.com', node, bell: true }, created_at: new Date(Date.now() - 5 * 60000).toISOString() },
-  ]));
+  await page.route((url) => url.pathname.endsWith('/api/v1/notices'), (route) => json(route, bellOf([
+    alertNotice('00000000-0000-0000-0000-0000000000c2', new Date(Date.now() - 5 * 60000).toISOString(), 'agent_lost', { message, nodeId: node, node: 'app-05.example.com' }),
+  ])));
   await page.goto('/settings/discovery');
   await page.getByTestId('notifications-bell').click();
   const item = page.getByTestId('notification-agent_lost');
@@ -2370,25 +2373,25 @@ test('a lost agent shows in the bell with its whole message and links its node (
   await expect(item.getByRole('link')).toHaveAttribute('href', `/nodes/${node}`);
 });
 
-test('the bell names every event, links nodes sent as node_id and signals a new alert when the list is full', async ({ page }) => {
+test('the bell names every event, links their nodes and signals a new alert when the list is full', async ({ page }) => {
   const node = '00000000-0000-0000-0000-0000000000d1';
-  const row = (n: number, event_type: string, event_data: object) => ({ id: `00000000-0000-0000-0000-0000000001${String(n).padStart(2, '0')}`,
-    rule_id: null, channel_id: null, event_type, status: 'sent', event_data, created_at: new Date(Date.now() - n * 60000).toISOString() });
+  const row = (n: number, event: string, data: object) =>
+    alertNotice(`00000000-0000-0000-0000-0000000001${String(n).padStart(2, '0')}`, new Date(Date.now() - n * 60000).toISOString(), event, data);
   const old = [
-    row(10, 'remediation_fix_source_behind', { message: 'Fix source behind: Example App on srv-05', node_id: node }),
+    row(10, 'remediation_fix_source_behind', { message: 'Fix source behind: Example App on app-05', nodeId: node }),
     row(11, 'some_event_of_later', {}),
     ...Array.from({ length: 8 }, (_, i) => row(12 + i, 'job_failed', { message: `Job ${i} failed on srv-05` })),
   ];
   let alerts = old;
   await page.clock.install();
-  await page.route((url) => url.pathname.endsWith('/api/v1/alert-history'), (route) => json(route, alerts));
+  await page.route((url) => url.pathname.endsWith('/api/v1/notices'), (route) => json(route, bellOf(alerts)));
   await page.goto('/settings/discovery');
   const bell = page.getByTestId('notifications-bell');
   await expect(bell).toContainText('9+');
   await expect(bell.locator('svg.animate-pulse')).toHaveCount(0);  // the first read is no news
 
   // still ten rows: the newest came, the oldest left
-  alerts = [row(1, 'node_offline', { message: "Node 'srv-06' went offline", node_id: 'srv-06', node }), ...old.slice(0, 9)];
+  alerts = [row(1, 'node_offline', { message: "Node 'app-06' went offline", node: 'app-06', nodeId: node }), ...old.slice(0, 9)];
   await page.clock.runFor(61_000);
   await expect(bell.locator('svg.animate-pulse')).toHaveCount(1);
 
@@ -2431,6 +2434,8 @@ test('waiting installations: the Discovered row follows its job to the approval,
   await page.route((url) => url.pathname.endsWith('/client-push/waiting'), (route) =>
     json(route, { count: 2, jobs: [{ id: job.id, target: 'srv-01.example.com', fingerprint: job.host_fingerprint, since: job.updated_at },
       { id: '00000000-0000-0000-0000-0000000000f9', target: 'srv-02.example.com', fingerprint: 'SHA256:Other', since: job.updated_at }] }));
+  await page.route((url) => url.pathname.endsWith('/api/v1/notices'), (route) => json(route, { ...bellOf([]), unread: 2, notices: [
+    { id: 'host-keys', kind: 'host_key', state: 'waiting', version: job.id, at: job.updated_at, read: false, shown: true, data: { count: 2, jobId: job.id } }] }));
   await page.route((url) => url.pathname.endsWith('/client-push/jobs'), (route) => json(route, { jobs: [job] }));
   await page.goto('/discovered');
   const state = page.getByTestId(`push-state-${job.id}`);
@@ -2449,8 +2454,9 @@ test('waiting installations: the Discovered row follows its job to the approval,
   // the bell: one entry, to the oldest job's approval dialog
   await page.getByRole('button').filter({ has: page.locator('svg.lucide-bell') }).first().click();
   const entry = page.getByTestId('notifications-host-key-waiting');
-  await expect(entry).toHaveText('2 installations wait for a host key approval');
-  await entry.click();
+  await expect(entry).toContainText('2 installations wait for a host key approval');
+  await expect(entry.getByTestId('notice-remove')).toHaveCount(0);  // it waits: not to be removed
+  await entry.getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/settings/discovery/push\\?approve=${job.id}$`));
   await expect(page.getByTestId('push-host-key-dialog')).toBeVisible();
 

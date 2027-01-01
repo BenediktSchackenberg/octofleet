@@ -147,6 +147,14 @@ export function CommandPalette() {
       category: "Navigation"
     },
     {
+      id: "nav-notifications",
+      title: t("palette.items.navNotifications.title"),
+      subtitle: t("palette.items.navNotifications.subtitle"),
+      icon: <Bell className="h-4 w-4" />,
+      action: () => router.push("/notifications"),
+      category: "Navigation"
+    },
+    {
       id: "nav-alerts",
       title: t("palette.items.navAlerts.title"),
       subtitle: t("palette.items.navAlerts.subtitle"),
