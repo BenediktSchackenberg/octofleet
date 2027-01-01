@@ -109,7 +109,7 @@ For one installation, use `grep 'job=<job id>'`. The job ID is in the name of th
 
 ## Audit log
 
-Open **Admin → Audit** and filter by **Action**. `client_push` finds all entries of client push, `discovery_credential` those of accounts. For one installation, enter its job ID as **Resource ID**.
+Open **Settings → Audit** and filter by **Action**. `client_push` finds all entries of client push, `discovery_credential` those of accounts. For one installation, enter its job ID as **Resource ID**.
 
 | Action | Recorded when |
 |---|---|

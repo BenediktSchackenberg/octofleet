@@ -5,7 +5,8 @@ import { ThemeChoice } from "@/components/ThemeToggle";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Key, Users, Shield, Lock, Bell, BellRing, Clock, Network, Rocket, Bug, ChevronRight, Database, Download, Plus, ScrollText, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ChevronRight, Plus, type LucideIcon } from "lucide-react";
+import { SETTINGS_GROUPS, visiblePages } from "@/lib/navigation";
 import { Button } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
 import { useI18n } from "@/lib/i18n-context";
@@ -27,37 +28,15 @@ export default function SettingsPage() {
     }
   }, [searchParams]);
 
-  // Settings pages by topic (ConfigMgr's Administration workspace and Intune's Tenant administration
-  // group them the same way); inside a group sorted by the title in the user's language.
-  const groups: { title: string; links?: { href: string; icon: LucideIcon; title: string; text: string }[]; content?: React.ReactNode }[] = [
-    { title: t("settingsPage.groups.access"), links: [
-      { href: "/api-keys", icon: Key, title: t("settingsPage.links.apiKeys"), text: t("settingsPage.links.apiKeysText") },
-      { href: "/settings/enrollment", icon: Key, title: t("enrollment.title"), text: t("enrollment.description") },
-      { href: "/settings/security", icon: Lock, title: t("settingsPage.links.security"), text: t("settingsPage.links.securityText") },
-      { href: "/users", icon: Users, title: t("settingsPage.links.users"), text: t("settingsPage.links.usersText") },
-    ] },
-    { title: t("settingsPage.groups.deployment"), links: [
-      // discovery has its own permissions: the card only for those who may read it
-      ...(hasPermission("discovery:read") ? [{ href: "/settings/discovery", icon: Network, title: t("discovery.settingsTitle"), text: t("discovery.settingsDescription") }] : []),
-      { href: "/settings/failover-clusters", icon: Network, title: t("settingsPage.links.failoverClusters"), text: t("settingsPage.links.failoverClustersText") },
-      { href: "/settings/maintenance-windows", icon: Clock, title: t("settingsPage.links.maintenance"), text: t("settingsPage.links.maintenanceText") },
-      { href: "/settings/windows-update", icon: Download, title: t("auOptions.title"), text: t("auOptions.linkText") },
-      { href: "/settings/provisioning", icon: Rocket, title: t("settingsPage.links.provisioning"), text: t("settingsPage.links.provisioningText") },
-    ] },
-    { title: t("settingsPage.groups.vulnerabilities"), links: [
-      { href: "/settings/mitigations", icon: ShieldCheck, title: t("settingsPage.links.mitigations"), text: t("settingsPage.links.mitigationsText") },
-      { href: "/settings/vulnerability-mappings", icon: Bug, title: t("settingsPage.links.vulnMatching"), text: t("settingsPage.links.vulnMatchingText") },
-    ] },
-    { title: t("settingsPage.groups.notifications"), links: [
-      { href: "/alerts", icon: Bell, title: t("settingsPage.links.alerts"), text: t("settingsPage.links.alertsText") },
-      { href: "/settings/device-notifications", icon: BellRing, title: t("settingsPage.links.deviceNotifications"), text: t("settingsPage.links.deviceNotificationsText") },
-    ] },
-    { title: t("settingsPage.groups.data"), links: [
-      { href: "/audit", icon: Shield, title: t("settingsPage.links.audit"), text: t("settingsPage.links.auditText") },
-      { href: "/settings/logging", icon: ScrollText, title: t("settingsPage.links.logging"), text: t("settingsPage.links.loggingText") },
-      { href: "/settings/retention", icon: Database, title: t("settingsPage.links.retention"), text: t("settingsPage.links.retentionText") },
-    ] },
-  ];
+  // The pages by topic (ConfigMgr's Administration workspace and Intune's Tenant administration group them the same way),
+  // from the one definition in lib/navigation.ts: each user sees the pages they may read.
+  const pages = visiblePages({ hasPermission, clustersShown: true });
+  const groups: { title: string; links?: { href: string; icon: LucideIcon; title: string; text: string }[]; content?: React.ReactNode }[] =
+    SETTINGS_GROUPS.map((group) => ({
+      title: t(group.labelKey),
+      links: pages.filter((page) => page.settings === group.id)
+        .map((page) => ({ href: page.path, icon: page.icon!, title: t(page.labelKey), text: page.textKey ? t(page.textKey) : "" })),
+    })).filter((group) => group.links.length > 0);
   groups.push(
     { title: t("settingsPage.appearance"), content: (
       <div className="flex flex-wrap items-center gap-4 border-y py-2 text-sm">

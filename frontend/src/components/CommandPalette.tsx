@@ -1,30 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
-import { 
-  Search, 
-  Monitor, 
-  Settings, 
-  Server, 
-  Terminal, 
-  Shield, 
-  Package, 
-  Database,
-  LayoutDashboard,
-  Plus,
-  ArrowRight,
-  Command as CommandIcon,
-  Circle,
-  FolderTree,
-  Bug,
-  Bell,
-  FileText,
-  Zap,
-  BarChart3,
-  Clock,
-  Star,
-  HelpCircle
-} from "lucide-react";
+import { Search, Monitor, Settings, Shield, Database, Plus, ArrowRight, Circle, Bug, Zap, Clock, Star } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -33,7 +10,9 @@ import {
 import { cn } from "@/lib/utils";
 import { API_URL } from '@/lib/api-config';
 import { useRouter } from "next/navigation";
-import { getAuthHeader } from "@/lib/auth-context";
+import { getAuthHeader, useAuth } from "@/lib/auth-context";
+import { useClusterSetting } from "@/lib/cluster-setting";
+import { NAV_GROUPS, SETTINGS_GROUPS, canOpen, closestPage, findPage, visiblePages } from "@/lib/navigation";
 import { useRecentlyOpened, RecentItem } from "@/hooks/useRecentlyOpened";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useI18n } from "@/lib/i18n-context";
@@ -82,6 +61,8 @@ export function CommandPalette() {
   const { recent } = useRecentlyOpened();
   const { favorites } = useFavorites();
   const { t } = useI18n();
+  const { hasPermission } = useAuth();
+  const { setting: clusterSetting } = useClusterSetting();
 
   // Determine mode from prefix
   const mode: PaletteMode = useMemo(() => {
@@ -95,272 +76,61 @@ export function CommandPalette() {
     return query;
   }, [query, mode]);
 
-  // Navigation commands (jump mode)
-  const navigationCommands: CommandItem[] = useMemo(() => [
-    {
-      id: "nav-dashboard",
-      title: t("palette.items.navDashboard.title"),
-      subtitle: t("palette.items.navDashboard.subtitle"),
-      icon: <LayoutDashboard className="h-4 w-4" />,
-      action: () => router.push("/"),
+  const access = useMemo(() => ({ hasPermission, clustersShown: !!clusterSetting?.shown }), [hasPermission, clusterSetting?.shown]);
+
+  // Navigation (jump mode): every page of the menu and of Settings the user may read, with its place below the name, and the page of the bell
+  const navigationCommands: CommandItem[] = useMemo(() => [...visiblePages(access), findPage("/notifications")!].map((page) => {
+    const Icon = page.icon!;
+    const group = NAV_GROUPS.find((g) => g.id === page.group) ?? SETTINGS_GROUPS.find((g) => g.id === page.settings);
+    return {
+      id: `nav-${page.path}`,
+      title: t(page.labelKey),
+      subtitle: page.settings ? `${t("nav.settings")} - ${t(group!.labelKey)}` : group ? t(group.labelKey) : page.textKey && t(page.textKey),
+      icon: <Icon className="h-4 w-4" />,
+      action: () => router.push(page.path),
       category: "Navigation",
-      shortcut: "G D"
-    },
-    {
-      id: "nav-nodes",
-      title: t("palette.items.navNodes.title"),
-      subtitle: t("palette.items.navNodes.subtitle"),
-      icon: <Server className="h-4 w-4" />,
-      action: () => router.push("/nodes"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-groups",
-      title: t("palette.items.navGroups.title"),
-      subtitle: t("palette.items.navGroups.subtitle"),
-      icon: <FolderTree className="h-4 w-4" />,
-      action: () => router.push("/groups"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-packages",
-      title: t("palette.items.navPackages.title"),
-      subtitle: t("palette.items.navPackages.subtitle"),
-      icon: <Package className="h-4 w-4" />,
-      action: () => router.push("/packages"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-vulnerabilities",
-      title: t("palette.items.navVulnerabilities.title"),
-      subtitle: t("palette.items.navVulnerabilities.subtitle"),
-      icon: <Bug className="h-4 w-4" />,
-      action: () => router.push("/vulnerabilities"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-compliance",
-      title: t("palette.items.navCompliance.title"),
-      subtitle: t("palette.items.navCompliance.subtitle"),
-      icon: <Shield className="h-4 w-4" />,
-      action: () => router.push("/compliance"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-notifications",
-      title: t("palette.items.navNotifications.title"),
-      subtitle: t("palette.items.navNotifications.subtitle"),
-      icon: <Bell className="h-4 w-4" />,
-      action: () => router.push("/notifications"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-alerts",
-      title: t("palette.items.navAlerts.title"),
-      subtitle: t("palette.items.navAlerts.subtitle"),
-      icon: <Bell className="h-4 w-4" />,
-      action: () => router.push("/alerts"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-reports",
-      title: t("palette.items.navReports.title"),
-      subtitle: t("palette.items.navReports.subtitle"),
-      icon: <FileText className="h-4 w-4" />,
-      action: () => router.push("/reports"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-query",
-      title: t("palette.items.navQuery.title"),
-      subtitle: t("palette.items.navQuery.subtitle"),
-      icon: <Database className="h-4 w-4" />,
-      action: () => router.push("/query"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-provisioning",
-      title: t("palette.items.navProvisioning.title"),
-      subtitle: t("palette.items.navProvisioning.subtitle"),
-      icon: <Terminal className="h-4 w-4" />,
-      action: () => router.push("/provisioning"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-mssql",
-      title: t("palette.items.navMssql.title"),
-      subtitle: t("palette.items.navMssql.subtitle"),
-      icon: <Database className="h-4 w-4" />,
-      action: () => router.push("/sql"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-security",
-      title: t("palette.items.navSecurity.title"),
-      subtitle: t("palette.items.navSecurity.subtitle"),
-      icon: <Shield className="h-4 w-4" />,
-      action: () => router.push("/security"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-performance",
-      title: t("palette.items.navPerformance.title"),
-      subtitle: t("palette.items.navPerformance.subtitle"),
-      icon: <BarChart3 className="h-4 w-4" />,
-      action: () => router.push("/performance"),
-      category: "Navigation"
-    },
-    {
-      id: "nav-settings",
-      title: t("palette.items.navSettings.title"),
-      subtitle: t("palette.items.navSettings.subtitle"),
-      icon: <Settings className="h-4 w-4" />,
-      action: () => router.push("/settings"),
-      category: "Navigation"
-    }
-  ], [router, t]);
+    };
+  }), [access, router, t]);
 
-  // Action commands (> prefix)
+  // Actions (> prefix): only those whose page does what the entry says, for users with the permission to do it
   const actionCommands: CommandItem[] = useMemo(() => [
-    {
-      id: "action-add-node",
-      title: t("palette.items.actionAddNode.title"),
-      subtitle: t("palette.items.actionAddNode.subtitle"),
-      icon: <Plus className="h-4 w-4" />,
-      action: () => router.push("/settings?tab=onboarding"),
-      category: "Actions"
-    },
-    {
-      id: "action-create-job",
-      title: t("palette.items.actionCreateJob.title"),
-      subtitle: t("palette.items.actionCreateJob.subtitle"),
-      icon: <Zap className="h-4 w-4" />,
-      action: () => router.push("/jobs?new=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-create-group",
-      title: t("palette.items.actionCreateGroup.title"),
-      subtitle: t("palette.items.actionCreateGroup.subtitle"),
-      icon: <FolderTree className="h-4 w-4" />,
-      action: () => router.push("/groups?new=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-create-deployment",
-      title: t("palette.items.actionCreateDeployment.title"),
-      subtitle: t("palette.items.actionCreateDeployment.subtitle"),
-      icon: <Package className="h-4 w-4" />,
-      action: () => router.push("/deployments?new=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-run-query",
-      title: t("palette.items.actionRunQuery.title"),
-      subtitle: t("palette.items.actionRunQuery.subtitle"),
-      icon: <Database className="h-4 w-4" />,
-      action: () => router.push("/query"),
-      category: "Actions"
-    },
-    {
-      id: "action-create-alert",
-      title: t("palette.items.actionCreateAlert.title"),
-      subtitle: t("palette.items.actionCreateAlert.subtitle"),
-      icon: <Bell className="h-4 w-4" />,
-      action: () => router.push("/alerts?new=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-generate-report",
-      title: t("palette.items.actionGenerateReport.title"),
-      subtitle: t("palette.items.actionGenerateReport.subtitle"),
-      icon: <FileText className="h-4 w-4" />,
-      action: () => router.push("/reports"),
-      category: "Actions"
-    },
-    {
-      id: "action-scan-vulns",
-      title: t("palette.items.actionScanVulns.title"),
-      subtitle: t("palette.items.actionScanVulns.subtitle"),
-      icon: <Bug className="h-4 w-4" />,
-      action: () => router.push("/vulnerabilities?scan=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-open-shell",
-      title: t("palette.items.actionOpenShell.title"),
-      subtitle: t("palette.items.actionOpenShell.subtitle"),
-      icon: <Terminal className="h-4 w-4" />,
-      action: () => router.push("/nodes?action=shell"),
-      category: "Actions"
-    },
-    {
-      id: "action-create-baseline",
-      title: t("palette.items.actionCreateBaseline.title"),
-      subtitle: t("palette.items.actionCreateBaseline.subtitle"),
-      icon: <Shield className="h-4 w-4" />,
-      action: () => router.push("/compliance?new=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-create-patch-ring",
-      title: t("palette.items.actionCreatePatchRing.title"),
-      subtitle: t("palette.items.actionCreatePatchRing.subtitle"),
-      icon: <Shield className="h-4 w-4" />,
-      action: () => router.push("/patches?new-ring=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-export-report",
-      title: t("palette.items.actionExportReport.title"),
-      subtitle: t("palette.items.actionExportReport.subtitle"),
-      icon: <FileText className="h-4 w-4" />,
-      action: () => router.push("/reports?export=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-trigger-remediation",
-      title: t("palette.items.actionTriggerRemediation.title"),
-      subtitle: t("palette.items.actionTriggerRemediation.subtitle"),
-      icon: <Zap className="h-4 w-4" />,
-      action: () => router.push("/remediation?trigger=true"),
-      category: "Actions"
-    },
-    {
-      id: "action-approve-content",
-      title: t("palette.items.actionApproveContent.title"),
-      subtitle: t("palette.items.actionApproveContent.subtitle"),
-      icon: <FileText className="h-4 w-4" />,
-      action: () => router.push("/content?tab=approvals"),
-      category: "Actions"
-    },
-  ], [router, t]);
+    { key: "actionAddNode", icon: Plus, href: "/settings?tab=onboarding", permission: "settings:write" },
+    { key: "actionRunQuery", icon: Database, href: "/query", permission: "query:execute" },
+    { key: "actionCreateBaseline", icon: Shield, href: "/compliance/baselines/new", permission: "settings:write" },
+  ].filter((action) => hasPermission(action.permission)).map(({ key, icon: Icon, href }) => ({
+    id: key,
+    title: t(`palette.items.${key}.title`),
+    subtitle: t(`palette.items.${key}.subtitle`),
+    icon: <Icon className="h-4 w-4" />,
+    action: () => router.push(href),
+    category: "Actions",
+  })), [hasPermission, router, t]);
 
-  // Knowledge commands (? prefix) - built from recent + favorites + pinned
+  // Knowledge commands (? prefix) - pinned lists, favorites and recent pages, as far as the user may read them
   const knowledgeCommands: CommandItem[] = useMemo(() => {
     const items: CommandItem[] = [];
+    const readable = (href: string) => {
+      const page = closestPage(href.split("?")[0]);
+      return !page || canOpen(page, access);
+    };
 
-    // Pinned quick-access items
     const pinnedItems = [
-      { id: "pinned-critical-nodes", title: t("palette.items.pinnedCriticalNodes.title"), subtitle: t("palette.items.pinnedCriticalNodes.subtitle"), icon: <Monitor className="h-4 w-4" />, href: "/nodes?status=critical" },
-      { id: "pinned-failed-jobs", title: t("palette.items.pinnedFailedJobs.title"), subtitle: t("palette.items.pinnedFailedJobs.subtitle"), icon: <Zap className="h-4 w-4" />, href: "/jobs?status=failed" },
-      { id: "pinned-unpatched", title: t("palette.items.pinnedUnpatched.title"), subtitle: t("palette.items.pinnedUnpatched.subtitle"), icon: <Shield className="h-4 w-4" />, href: "/vulnerabilities?severity=critical" },
-      { id: "pinned-recent-alerts", title: t("palette.items.pinnedRecentAlerts.title"), subtitle: t("palette.items.pinnedRecentAlerts.subtitle"), icon: <Bell className="h-4 w-4" />, href: "/alerts?timeRange=24h" },
+      { key: "pinnedFailedJobs", icon: Zap, href: "/jobs?status=failed" },
+      { key: "pinnedUnpatched", icon: Bug, href: "/vulnerabilities?severity=critical" },
     ];
-
-    pinnedItems.forEach(p => {
+    pinnedItems.filter((p) => readable(p.href)).forEach(({ key, icon: Icon, href }) => {
       items.push({
-        id: p.id,
-        title: p.title,
-        subtitle: p.subtitle,
-        icon: p.icon,
-        action: () => router.push(p.href),
+        id: key,
+        title: t(`palette.items.${key}.title`),
+        subtitle: t(`palette.items.${key}.subtitle`),
+        icon: <Icon className="h-4 w-4" />,
+        action: () => router.push(href),
         category: "Pinned"
       });
     });
 
     // Favorites
-    favorites.forEach((fav) => {
+    favorites.filter((fav) => readable(fav.href)).forEach((fav) => {
       items.push({
         id: `fav-${fav.type}-${fav.id}`,
         title: fav.label,
@@ -372,7 +142,7 @@ export function CommandPalette() {
     });
 
     // Recent pages
-    recent.slice(0, 10).forEach((item, i) => {
+    recent.filter((item) => readable(item.href)).slice(0, 10).forEach((item, i) => {
       items.push({
         id: `recent-${i}`,
         title: routeLabel(item.href, t, item.name),
@@ -384,7 +154,7 @@ export function CommandPalette() {
     });
 
     return items;
-  }, [favorites, recent, router, t]);
+  }, [access, favorites, recent, router, t]);
 
   // Keyboard shortcut: Ctrl+K to toggle
   useEffect(() => {
@@ -564,7 +334,7 @@ export function CommandPalette() {
         <div className="max-h-[450px] overflow-y-auto p-2 scrollbar-thin scrollbar-thumb-zinc-800">
           {allItems.length === 0 && !loading && query && (
             <div className="py-12 text-center text-muted-foreground">
-              {t("palette.noResults", { query: effectiveQuery })}
+              {effectiveQuery ? t("palette.noResults", { query: effectiveQuery }) : t("palette.nothingHere")}
             </div>
           )}
 

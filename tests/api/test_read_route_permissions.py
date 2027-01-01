@@ -34,10 +34,6 @@ EVERY_ROLE = [
 ]
 REPORTS = ["/reports/catalog", "/reports/executions", "/reports/executive-dashboard"]
 VIEWER_AND_OPERATOR = ["/packages", "/deployments", "/repo/files", "/alert-rules"]
-# The auditor role (backend/auth.py ROLE_PERMISSIONS) is not created by the backend; a custom role
-# with its permissions stands in for it.
-AUDITOR_PERMISSIONS = ["eventlog:read", "compliance:read", "nodes:read", "inventory:read", "hardware:read",
-                       "vulnerabilities:read", "reports:read", "alerts:read", "jobs:read"]
 
 
 def _user(role=None, permissions=None):
@@ -62,7 +58,7 @@ def _user(role=None, permissions=None):
 @pytest.fixture(scope="module")
 def users():
     created = {"viewer": _user("viewer"), "operator": _user("operator"),
-               "auditor": _user(permissions=AUDITOR_PERMISSIONS)}
+               "auditor": _user("auditor")}
     yield {role: headers for role, (_, headers) in created.items()}
     for user_id, _ in created.values():
         requests.delete(f"{API}/users/{user_id}", headers=ADMIN, timeout=10)

@@ -61,6 +61,7 @@ import agentless_discovery
 import alert_notify
 import au_options
 import audit_query
+import builtin_roles
 import client_ip
 import client_push
 import cluster_guard
@@ -429,6 +430,7 @@ async def lifespan(app: FastAPI):
                 ON CONFLICT (name) DO NOTHING
             """)
             print("Standard roles created")
+        await builtin_roles.add_auditor(conn)
 
     print("✅ Database pool created")
     # FastAPI ignores @app.on_event / @router.on_event handlers once lifespan= is set, so everything that

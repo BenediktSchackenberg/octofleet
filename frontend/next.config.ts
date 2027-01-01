@@ -11,6 +11,20 @@ const nextConfig: NextConfig = {
   experimental: {
     // Enable if needed for Docker
   },
+  // Old addresses of pages that moved or were merged. The query of the old link is kept.
+  async redirects() {
+    return [
+      ["/dashboard", "/"],
+      ["/baselines", "/compliance"],
+      ["/discovered-systems", "/discovered?source=pxe"],
+      ["/without-agent", "/discovered"],
+      ["/eventlog", "/events?source=eventlog"],
+      ["/security/file-audit", "/events?source=file"],
+      ["/security/monitoring", "/security/profiles"],
+      ["/security/retention", "/settings/retention"],
+      ["/security/vulnerabilities", "/vulnerabilities"],
+    ].map(([source, destination]) => ({ source, destination, permanent: false }));
+  },
   async headers() {
     return [
       {

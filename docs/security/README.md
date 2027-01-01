@@ -35,7 +35,7 @@ Related: [Vulnerabilities](../vulnerabilities/README.md), [Auto-Fix](../vulnerab
 |---|---|
 | **Secure → Access Audit** | Who viewed or exported which data |
 | **Secure → Evidence & Export** | A record of each evidence export: when, what and by whom |
-| **Settings → Audit**, for auditors **Admin → Audit** | Who changed what. Filter by user, action and time. |
+| **Settings → Audit** | Who changed what. Filter by user, action and time. |
 
 **New export** only creates the record. Get the data itself with [`GET /security/evidence/export`](../api/security.md#retention-and-evidence): events, file events and findings of the last hours as JSON, for all nodes or one.
 

@@ -30,36 +30,12 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-// FALLBACK ONLY - authoritative source is GET /api/v1/auth/permissions
-// Used when the backend endpoint is unreachable.
-// Do NOT rely on this for access control decisions - always prefer resolvedPermissions from the API.
-const ROLE_PERMISSIONS: Record<string, string[]> = {
-  admin: ["*"],
-  operator: [
-    "nodes:read", "nodes:write", "nodes:assign",
-    "groups:read", "groups:write",
-    "jobs:read", "jobs:create", "jobs:execute", "jobs:cancel",
-    "packages:read", "packages:write", "packages:deploy",
-    "deployments:read", "deployments:write",
-    "alerts:read", "alerts:write",
-    "eventlog:read", "compliance:read",
-    "settings:read"
-  ],
-  viewer: [
-    "nodes:read", "groups:read", "jobs:read", "packages:read",
-    "deployments:read", "alerts:read", "eventlog:read",
-    "compliance:read", "settings:read"
-  ],
-  auditor: [
-    "eventlog:read", "compliance:read", "nodes:read"
-  ]
-};
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [resolvedPermissions, setResolvedPermissions] = useState<string[] | null>(null);
+  // undefined: the server has not answered yet; null: it could not be asked
+  const [resolvedPermissions, setResolvedPermissions] = useState<string[] | null | undefined>(undefined);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -83,23 +59,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Fetch resolved permissions from backend when token is available
   useEffect(() => {
-    if (!token) {
-      setResolvedPermissions(null);
-      return;
-    }
+    setResolvedPermissions(undefined);
+    if (!token) return;
     fetch(`${API_URL}/api/v1/auth/permissions`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.permissions) {
-          setResolvedPermissions(data.permissions);
-        }
-      })
-      .catch(() => {
-        // Fallback: use local ROLE_PERMISSIONS matrix
-        setResolvedPermissions(null);
-      });
+      .then((data) => setResolvedPermissions(data?.permissions ?? null))
+      .catch(() => setResolvedPermissions(null));
   }, [token]);
 
   // Refresh the server's password-change requirement after a page reload or policy change.
@@ -177,6 +144,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) return false;
     if (user.is_superuser) return true;
     
+    // Not answered yet: the menu does not show a link that disappears again
+    if (resolvedPermissions === undefined) return false;
+
     // Use backend-resolved permissions if available
     if (resolvedPermissions) {
       const userPermissions = new Set(resolvedPermissions);
@@ -188,7 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     
     // SECURITY: Backend unreachable - deny all permissions except safe navigation defaults.
-    // Do NOT fall back to ROLE_PERMISSIONS from localStorage, as user.roles can be tampered with.
+    // Do NOT derive permissions from user.roles in localStorage: it can be tampered with.
     // The backend is the only authoritative source for permission checks.
     return SAFE_FALLBACK_PERMISSIONS.has(permission);
   }
