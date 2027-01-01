@@ -9228,6 +9228,12 @@
     "openRun": "Abrir la ejecución",
     "planSettings": "Un nodo cada vez; cada nodo responde en {minutes} min. Valores de una ejecución real: espera del mantenimiento del almacenamiento {seconds} s, espera hasta que el clúster esté en buen estado hasta {wait} min.",
     "startPretend": "Iniciar ejecución de prueba",
+    "startBlocked": {
+      "one": "No se puede iniciar: {reason}",
+      "more": "No se puede iniciar: {reason} ({count} más arriba)",
+      "nothing": "No se puede iniciar: no hay nada que hacer.",
+      "reason": "No se puede iniciar: indique por qué la ejecución se inicia ahora."
+    },
     "nodeLine": "Ejecución de clúster de {cluster}, {time}:",
     "mode": {
       "pretend": "Ejecución de prueba",
@@ -9387,7 +9393,9 @@
       "boot_wait": "Reinicio",
       "storage_wait": "Almacenamiento aún trabajando",
       "outage": "Servidor no disponible",
-      "resume": "Ventana abierta de nuevo"
+      "resume": "Ventana abierta de nuevo",
+      "kill_switch": "Parada de emergencia",
+      "continue": "Sigue"
     },
     "allRuns": {
       "one": "La {count} ejecución",
@@ -9400,7 +9408,7 @@
       "confirm": "Plan de la ejecución confirmada",
       "auto": "Plan de la ejecución automática"
     },
-    "planConfirm": "Un nodo cada vez, un paso cada vez. Antes de cada paso que cambia algo, el agente del nodo vuelve a comprobar en ese momento y la ejecución espera su clic. Una comprobación o un paso fallido detiene la ejecución y deja el nodo como está, con los comandos para continuar a mano. Instalaciones solo dentro de una ventana de mantenimiento.",
+    "planConfirm": "Un nodo cada vez, un paso cada vez. Antes de cada paso que cambia algo, el agente del nodo comprueba de nuevo y la ejecución espera su clic. Una comprobación o un paso fallidos detienen la ejecución y dejan el nodo como está, con los comandos para seguir a mano.",
     "startConfirm": "Iniciar ejecución confirmada",
     "option": {
       "maxRetriesPerNode": "Reintentos por nodo (instalaciones)",
@@ -9427,10 +9435,10 @@
       "global": "¿Activar la parada de emergencia de todos los clústeres?"
     },
     "reasonLabel": "Motivo (auditado)",
-    "killGlobalOn": "La parada de emergencia de todos los clústeres está activada (por {by}): no se ejecuta nada que cambie un clúster.",
+    "killGlobalOn": "La parada de emergencia de todos los clústeres está activada (por {by}): ninguna ejecución cambia un clúster.",
     "killHint": {
-      "cluster": "Activada: una ejecución activa de este clúster se detiene antes de su siguiente paso (no se deshace nada; un paso en curso termina primero) y no empieza ninguna ejecución que cambie el clúster. Las ejecuciones de prueba siguen permitidas.",
-      "global": "Activada: la ejecución activa de cada clúster se detiene antes de su siguiente paso (no se deshace nada; un paso en curso termina primero) y no empieza ninguna ejecución que cambie un clúster. Las ejecuciones de prueba siguen permitidas."
+      "cluster": "Al activarla: la ejecución de este clúster termina el paso en curso y luego espera. No empieza ninguna ejecución nueva. Las ejecuciones de prueba siguen permitidas.",
+      "global": "Al activarla: la ejecución de cada clúster termina el paso en curso y luego espera. No empieza ninguna ejecución nueva. Las ejecuciones de prueba siguen permitidas."
     },
     "killOnToast": "Parada de emergencia activada",
     "killOffToast": "Parada de emergencia desactivada",
@@ -9444,7 +9452,8 @@
       "execute": "{node} ({position} de {count}): {step} en curso.",
       "boot_wait": "{node} ({position} de {count}): reiniciando; después {step}.",
       "window": "{node} ({position} de {count}): en pausa antes de {step} hasta una ventana de mantenimiento en la que quepa.",
-      "storage_wait": "{node} ({position} de {count}): Windows sigue trabajando en el almacenamiento; {step} espera y vuelve a comprobar."
+      "storage_wait": "{node} ({position} de {count}): Windows sigue trabajando en el almacenamiento; {step} espera y vuelve a comprobar.",
+      "held": "{node} ({position} de {count}): retenida antes de {step}."
     },
     "notReached": "no alcanzado",
     "resultName": {
@@ -9568,7 +9577,10 @@
       "waiting_for_confirmation": "esperando confirmación",
       "window": "esperando una ventana",
       "window_open": "ventana abierta",
-      "held": "retenida"
+      "held": "retenida",
+      "asked": "debe esperar",
+      "continued": "sigue",
+      "taken_back": "retirado"
     },
     "copy": {
       "head": "Ejecución de clúster de Octofleet {id} - {mode}",
@@ -9600,7 +9612,8 @@
       "ifTouched": {
         "one": "nada se mueve: el nodo no se toca ({count} línea de lo que haría si se tocara: contraída en la página de la ejecución)",
         "other": "nada se mueve: el nodo no se toca ({count} líneas de lo que haría si se tocara: contraídas en la página de la ejecución)"
-      }
+      },
+      "now": "Cuándo: ahora, fuera de la ventana de mantenimiento - {reason}"
     },
     "installs": {
       "deployment": "Implementación {name}: {updates}",
@@ -9643,7 +9656,7 @@
     "introSummary": "Cómo funciona una ejecución de clúster",
     "autoRun": "Ejecución automática",
     "startedAutoToast": "Ejecución automática iniciada",
-    "planAuto": "Una ejecución confirmada sin los clics: un nodo cada vez, cada comprobación antes de cada paso - una fallida detiene la ejecución, deja el nodo como está y desactiva las ejecuciones automáticas. Solo se tocan los nodos con algo que instalar. Solo dentro de la ventana de mantenimiento.",
+    "planAuto": "Una ejecución confirmada sin clics: un nodo cada vez, cada comprobación antes de cada paso. Una comprobación fallida detiene la ejecución, deja el nodo como está y desactiva las ejecuciones automáticas. Solo se tocan los nodos con algo que instalar.",
     "startAuto": "Iniciar ejecución automática",
     "autoLine": "Ejecución automática: sin clics - cada paso se comprobó justo antes de ejecutarse; el registro de abajo dice qué encontró cada paso antes y después.",
     "autoTitle": "Ejecuciones automáticas",
@@ -9699,7 +9712,58 @@
       "readIntervalSeconds": "Segundos entre lecturas",
       "stuckMinutes": "Una reparación sin progreso durante (minutos) detiene la ejecución"
     },
-    "healthWaitHint": "Para las ejecuciones iniciadas después. La espera mínima y las lecturas deben caber en el límite de tiempo de la espera. Una reparación fallida (un trabajo suspendido o fallido, un disco en mal estado, un disco virtual desconectado o incompleto) detiene la ejecución de inmediato."
+    "healthWaitHint": "Para las ejecuciones iniciadas después. La espera mínima y las lecturas deben caber en el límite de tiempo de la espera. Una reparación fallida (un trabajo suspendido o fallido, un disco en mal estado, un disco virtual desconectado o incompleto) detiene la ejecución de inmediato.",
+    "when": {
+      "title": "¿Cuándo?",
+      "window": "En la ventana de mantenimiento",
+      "windowHint": "La ejecución solo cambia un nodo mientras su ventana de mantenimiento está abierta. Si se cierra, espera a la siguiente.",
+      "now": "Ahora",
+      "nowHint": "La ejecución no espera a una ventana de mantenimiento. Las demás comprobaciones se mantienen. Sigue trabajando nodo por nodo.",
+      "reason": "¿Por qué ahora? (se muestra en la ejecución y en el registro de auditoría)",
+      "short": "ahora, fuera de la ventana",
+      "line": "Esta ejecución no espera a una ventana de mantenimiento.",
+      "lineReason": "Motivo: {reason}"
+    },
+    "outline": {
+      "title": "Qué ocurrirá, en orden",
+      "titlePretend": "Qué haría una ejecución real, en orden",
+      "startsWindow": "El turno de un nodo empieza cuando cabe entero en su ventana de mantenimiento.",
+      "startsNow": "El turno del primer nodo empieza ahora.",
+      "nodeTurn": "Los roles del nodo pasan a los otros nodos. Se instalan sus actualizaciones. Se reinicia. Sus roles vuelven.",
+      "nextNode": "El siguiente nodo empieza solo cuando el clúster vuelve a estar en buen estado.",
+      "rolesBack": "Tras el último nodo, los roles se reparten de nuevo entre los nodos.",
+      "clicks": "Antes de cada paso que cambia algo, la ejecución espera su clic.",
+      "noClicks": "No hay clics. Una comprobación fallida detiene la ejecución y deja el nodo como está."
+    },
+    "held": {
+      "state": "retenida por la parada de emergencia",
+      "title": "La parada de emergencia retiene esta ejecución",
+      "titleSoon": "La parada de emergencia retendrá esta ejecución tras el paso en curso",
+      "waits": "La ejecución espera antes de {step} en {node} desde {time}. Mientras espera, Octofleet no cambia nada en el clúster. No hay límite de tiempo.",
+      "waitsSoon": "{step} en {node} está en curso y termina primero. Después, la ejecución espera.",
+      "by": {
+        "cluster": "{by} activó la parada de emergencia de este clúster a las {time}.",
+        "global": "{by} activó la parada de emergencia de todos los clústeres a las {time}."
+      },
+      "emptied": "{node} está vacío. Sus roles se ejecutan en los otros nodos, así que el clúster tiene un nodo menos. Deje que la ejecución siga pronto. O deténgala y recupere el nodo a mano.",
+      "switchOn": "Una parada de emergencia sigue activada. Desactívela primero:",
+      "next": "Si deja que siga, primero se comprueba de nuevo el nodo. Para terminarla, use Detener.",
+      "continue": "Dejar que la ejecución siga",
+      "continued": "La ejecución sigue",
+      "failed": "La ejecución no pudo seguir",
+      "needsPermission": "Para dejar que la ejecución siga hace falta el permiso de ejecuciones de clúster (clusters:run)."
+    },
+    "killOnNext": "Ninguna ejecución cambia el clúster ahora. Tras desactivarla, una ejecución retenida sigue esperando hasta que alguien la deje seguir, en la página de la ejecución.",
+    "killOffNext": "Las ejecuciones retenidas siguen esperando: deje seguir o detenga cada una en su página.",
+    "killHoldsNone": "No había ninguna ejecución activa.",
+    "killEmptied": "Vacíos ahora: {nodes}.",
+    "autoPaused": "Activadas, pero en pausa (por {by}, {time})",
+    "autoPausedText": "{by} usó la parada de emergencia a las {time}. Ninguna ejecución automática empieza por sí sola hasta que alguien lo permita de nuevo.",
+    "autoContinue": "Permitir de nuevo las ejecuciones automáticas",
+    "killHolds": {
+      "one": "{count} ejecución espera antes de su siguiente paso.",
+      "other": "{count} ejecuciones esperan antes de su siguiente paso."
+    }
   },
   "runText": {
     "cap.and_more": " y {count} más",
@@ -10497,7 +10561,16 @@
     "steps.untouched_auto": "nada que instalar y ningún reinicio pendiente: el nodo no se toca",
     "steps.restart_first": "{node} ya espera un reinicio: {kbs} no se instala ahora - ninguna actualización acumulativa entra antes de ese reinicio. Esta ejecución reinicia el nodo; la instalación va con la próxima ejecución",
     "steps.restart_unknown_install": "instalación de {node} no iniciada: no se sabe si Windows espera un reinicio, y entonces no se instala ninguna actualización acumulativa ({kbs})",
-    "steps.restart_first_stop": "instalación de {node} detenida: Windows espera un reinicio, y antes no se instala ninguna actualización acumulativa"
+    "steps.restart_first_stop": "instalación de {node} detenida: Windows espera un reinicio, y antes no se instala ninguna actualización acumulativa",
+    "event.start_now": {
+      "one": "ejecución ({mode}) iniciada por {by}, ahora - fuera de la ventana de mantenimiento ({reason}): {count} nodo en este orden: {order}",
+      "other": "ejecución ({mode}) iniciada por {by}, ahora - fuera de la ventana de mantenimiento ({reason}): {count} nodos en este orden: {order}"
+    },
+    "hold.event.asked": "parada de emergencia por {by}: la ejecución espera antes de su siguiente paso",
+    "hold.event.asked_because": "parada de emergencia por {by}: la ejecución espera antes de su siguiente paso ({reason})",
+    "hold.event.held": "retenida antes de {step} de {node}: {why}. Sigue cuando alguien lo permita",
+    "hold.event.continued": "{by} dejó seguir la ejecución",
+    "hold.event.taken_back": "{step} de {node} se retiró: ningún agente lo había empezado"
   },
   "clusterRunLogs": {
     "title": "Registros del clúster",

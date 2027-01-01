@@ -1,7 +1,6 @@
 """Cluster runs, confirmed mode (cluster_run_steps.py): one node at a time, one step at a time; before every changing
 step a fresh check (a pretend of that step) and a click; a check that fails stops the run and leaves the node as it is
-with the manual commands; a failed step stops it the same way; the kill switches (per cluster, global) stop between
-steps and refuse a start; no start outside a maintenance window; installs of the cluster held during a run except the
+with the manual commands; a failed step stops it the same way; the kill switches: test_cluster_run_modes; no start outside a maintenance window; installs of the cluster held during a run except the
 node at its install step; retries and max failed nodes; the restart must be followed by a boot; permissions (403 before
 any 409); stale clicks refused; every click audited. The agents are simulated through the agent API (invented names)."""
 import datetime
@@ -324,54 +323,6 @@ def test_clicks_need_the_permission_and_must_match_what_the_run_waits_for(cluste
                         timeout=10).status_code == 403
     assert confirm(run_id, "drain", 1).status_code == 200
     requests.post(f"{API_URL}/api/v1/cluster-runs/{run_id}/stop", headers=HEADERS, json={"reason": "test end"}, timeout=10)
-
-
-def test_the_cluster_kill_switch_stops_between_steps_and_refuses_a_start(cluster):
-    cid, first, _, _ = cluster()
-    run_id = start(cid).json()["id"]
-    job = one(first, "cluster_pretend")
-    answer(job, preview(job))
-    assert run(run_id)["state"] == "waiting"
-    r = requests.put(f"{API_URL}/api/v1/clusters/{cid}/kill-switch", headers=HEADERS, json={"on": True, "reason": "storage alarm"}, timeout=10)
-    assert r.status_code == 200, r.text
-    assert r.json()["runsStopped"][0]["id"] == run_id
-    r = run(run_id)
-    assert r["state"] == "stopped" and "left as it is" in r["reason"]
-    assert confirm(run_id, "drain", 1).status_code == 409
-    refused = start(cid)
-    assert refused.status_code == 409 and "kill_switch" in [x["code"] for x in refused.json()["refusals"]]
-    audit = requests.get(f"{API_URL}/api/v1/audit", headers=HEADERS, params={"action": "cluster_run.kill_switch", "limit": 50}, timeout=10)
-    assert any(e.get("resource_id") == cid for e in audit.json()["entries"]), audit.text
-    state = requests.get(f"{API_URL}/api/v1/clusters/{cid}/run-settings", headers=HEADERS, timeout=10).json()
-    assert state["cluster"]["on"] is True and state["cluster"]["reason"] == "storage alarm"
-    # a pretend run is still allowed: it changes nothing
-    pretend = requests.post(f"{API_URL}/api/v1/clusters/{cid}/runs", headers=HEADERS, json={"mode": "pretend"}, timeout=10)
-    assert pretend.status_code == 200, pretend.text
-    requests.post(f"{API_URL}/api/v1/cluster-runs/{pretend.json()['id']}/stop", headers=HEADERS, timeout=10)
-    assert requests.put(f"{API_URL}/api/v1/clusters/{cid}/kill-switch", headers=HEADERS, json={"on": False}, timeout=10).status_code == 200
-    again = start(cid)
-    assert again.status_code == 200, again.text
-    requests.post(f"{API_URL}/api/v1/cluster-runs/{again.json()['id']}/stop", headers=HEADERS, timeout=10)
-
-
-def test_the_global_kill_switch_stops_a_run_while_it_runs_a_step(cluster):
-    cid, first, _, _ = cluster()
-    run_id = start(cid).json()["id"]
-    job = one(first, "cluster_pretend")
-    answer(job, preview(job))
-    assert confirm(run_id, "drain", 1).status_code == 200
-    step = one(first, "cluster_step")
-    requests.post(f"{API_URL}/api/v1/jobs/instances/{step['instanceId']}/start", headers=AGENT, timeout=10)
-    try:
-        r = requests.put(f"{API_URL}/api/v1/settings/cluster-runs/kill-switch", headers=HEADERS, json={"on": True, "reason": "test"}, timeout=10)
-        assert r.status_code == 200, r.text
-        assert run(run_id)["state"] == "stopping"  # the running step ends first, nothing is cut off
-        answer(step, step_result(step))
-        r = run(run_id)
-        assert r["state"] == "stopped" and "kill" in r["reason"] and jobs(first) == []
-        assert start(cid).status_code == 409
-    finally:
-        requests.put(f"{API_URL}/api/v1/settings/cluster-runs/kill-switch", headers=HEADERS, json={"on": False}, timeout=10)
 
 
 def test_no_confirmed_run_outside_a_maintenance_window_nor_with_old_agents(cluster):
@@ -1158,7 +1109,7 @@ def codes(node) -> set:
 def test_c7_1_a_confirmed_runs_texts_carry_their_codes_and_the_agents(cluster):
     """C7-1 for confirmed runs: every event of the timeline comes with its code, the agent's own codes (a step's reason,
     its reads and values, the state before and after) are kept next to its English, the run's stop reason is coded
-    (also a user's stop and a kill switch) - the run page shows them in the reader's language"""
+    (also a user's stop) - the run page shows them in the reader's language"""
     cid, first, _, _ = cluster()
     run_id = start(cid).json()["id"]
     job = one(first, "cluster_pretend")
@@ -1202,21 +1153,8 @@ def test_c7_1_a_confirmed_runs_texts_carry_their_codes_and_the_agents(cluster):
         [(e["kind"], e["message"]) for e in events if not (e.get("t") or {}).get("message")]
 
 
-def test_c7_1_a_kill_switch_stop_and_a_check_stop_are_coded(cluster):
+def test_c7_1_a_check_stop_is_coded(cluster):
     cid, first, _, _ = cluster()
-    run_id = start(cid).json()["id"]
-    job = one(first, "cluster_pretend")
-    answer(job, preview(job))
-    assert requests.put(f"{API_URL}/api/v1/clusters/{cid}/kill-switch", headers=HEADERS, json={"on": True, "reason": "alarm"},
-                        timeout=10).status_code == 200
-    try:
-        r = run(run_id)
-        # stopped at once (it waited for a click): the kill switch's stop reason is the server's own words - coded
-        assert r["state"] == "stopped" and codes(r["t"]["reason"]) >= {"finish.stopped_step_because", "kill.stop_because"}, r.get("t")
-        assert r["t"]["stopReason"]["c"] == "kill.stop_because" and r["stopReason"] == "kill switch: alarm"
-    finally:
-        assert requests.put(f"{API_URL}/api/v1/clusters/{cid}/kill-switch", headers=HEADERS, json={"on": False},
-                            timeout=10).status_code == 200
     run_id = start(cid).json()["id"]
     job = one(first, "cluster_pretend")
     answer(job, preview(job, "would_stop", "node X is Paused"))

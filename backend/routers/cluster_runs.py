@@ -11,7 +11,7 @@ cluster.
 import json
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query
@@ -20,11 +20,12 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 import client_ip
 import cluster_run
 import cluster_run_auto
+import cluster_run_hold
 import cluster_run_logs
 import cluster_run_steps
 import cluster_window
 import node_ref
-from auth import require_user_permission
+from auth import creator, require_user_permission
 from dependencies import get_db, not_found
 
 router = APIRouter(tags=["clusters"])
@@ -47,11 +48,13 @@ def _user_id(user) -> Optional[uuid.UUID]:
 
 
 @router.get("/api/v1/clusters/{cluster_id}/run-plan", dependencies=_read)
-async def run_plan(cluster_id: str, mode: str = Query("pretend"), db: asyncpg.Pool = Depends(get_db)):
-    """The order a run would take now, the reason per node, and why it may not start (refusals; canStart). One query."""
+async def run_plan(cluster_id: str, mode: str = Query("pretend"), when: Literal["window", "now"] = Query("window"),
+                   db: asyncpg.Pool = Depends(get_db)):
+    """The order a run would take now, the reason per node, and why it may not start (refusals; canStart). `when`: in the
+    maintenance window, or now (an ad hoc run: no window is needed, everything else is checked the same). One query."""
     key = _uuid(cluster_id, "Cluster")
     async with db.acquire() as conn:
-        plan = await cluster_run.preview(conn, key, mode)
+        plan = await cluster_run.preview(conn, key, mode, when=when)
     if plan is None:
         raise not_found("Cluster", cluster_id)
     return plan
@@ -71,7 +74,7 @@ async def list_runs(cluster_id: str, limit: int = Query(20, ge=1, le=200), offse
 async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
                     user=Depends(require_user_permission("clusters:run"))):
     """Starts a run: `{"mode": "pretend" | "confirm", "note": "...", "maxRetriesPerNode": 0, "maxFailedNodes": 0,
-    "staged": false, "stagedOnFail": "stop" | "skip_node",
+    "when": "window" | "now", "whenReason": "...", "staged": false, "stagedOnFail": "stop" | "skip_node",
     "accept": {"vms": ["node/vm"], "roles": ["role"], "drivers": ["node"]}}`. `accept`: the admin's OK for running VMs
     that are no cluster role (they go down with their node's restart), roles that need one (SQL availability group,
     unknown type) and a node's driver, firmware or unknown-kind updates (a confirmed run only) - kept with the run and
@@ -80,7 +83,7 @@ async def start_run(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_
     open, ...). Audited (cluster_run.start)."""
     key = _uuid(cluster_id, "Cluster")
     mode = data.get("mode") if isinstance(data, dict) else None
-    options = {k: data[k] for k in ("maxRetriesPerNode", "maxFailedNodes", "staged", "stagedOnFail")
+    options = {k: data[k] for k in ("maxRetriesPerNode", "maxFailedNodes", "staged", "stagedOnFail", "when", "whenReason")
                if isinstance(data, dict) and k in data}
     note = data.get("note") if isinstance(data, dict) and isinstance(data.get("note"), str) else None
     username = getattr(user, "username", None) or "system"
@@ -321,8 +324,9 @@ async def get_install_hold(cluster_id: str, db: asyncpg.Pool = Depends(get_db)):
 @router.put("/api/v1/clusters/{cluster_id}/kill-switch")
 async def put_cluster_kill(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(get_db),
                            user=Depends(require_user_permission("clusters:run"))):
-    """`{"on": true, "reason": "..."}`: the cluster's kill switch. On: its active run stops before its next step (the
-    node is left as it is) and no confirmed run starts. Audited (cluster_run.kill_switch)."""
+    """`{"on": true, "reason": "..."}`: the cluster's kill switch. On: its active run waits before its next step until
+    someone lets it go on (POST .../continue) or stops it, no run that changes the cluster starts, and its automatic runs do
+    not start by themselves until someone lets them (PUT .../auto). Answers `runsHeld`. Audited (cluster_run.kill_switch)."""
     key = _uuid(cluster_id, "Cluster")
     on, reason = _kill_body(data)
     if on is None:
@@ -366,6 +370,23 @@ async def put_runs_only(cluster_id: str, data: dict, db: asyncpg.Pool = Depends(
                 raise not_found("Cluster", cluster_id)
             return await cluster_run.set_runs_only(conn, key, on, reason, getattr(user, "username", None) or "system",
                                                    _user_id(user), client_ip.current())
+
+
+@router.post("/api/v1/cluster-runs/{run_id}/continue")
+async def continue_run(run_id: str, user=Depends(require_user_permission("clusters:run")), db: asyncpg.Pool = Depends(get_db)):
+    """Lets a run go on that a kill switch held: the checks before its next step are made again. 409 `kill_switch` while a
+    switch is on, 409 `not_held` for any other run. Audited (cluster_run.continue: who; also a refusal)."""
+    key = _uuid(run_id, "Cluster run")
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            try:
+                answer = await cluster_run_hold.continue_run(conn, key, creator(user), _user_id(user), client_ip.current())
+            except LookupError:
+                raise not_found("Cluster run", run_id) from None
+            except cluster_run.Refused as refused:
+                answer = JSONResponse(status_code=409, content={"detail": str(refused), "refusals": refused.refusals})
+    cluster_run_auto.flush_soon(db)
+    return answer
 
 
 @router.get("/api/v1/settings/cluster-runs/kill-switch", dependencies=_read)

@@ -1,6 +1,6 @@
 # When a run stops
 
-A run stops when a check or a step fails, a time limit ends, someone stops it or a kill switch is on. It leaves the node **as it is** and undoes nothing.
+A run stops when a check or a step fails, a time limit ends or someone stops it. A [kill switch](confirmed-runs.md#kill-switch) only holds it. It leaves the node **as it is** and undoes nothing.
 
 ## What to do
 

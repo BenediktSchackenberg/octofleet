@@ -1,4 +1,4 @@
-"""The run's state machine (docs/cluster-runs/how-it-works.md, "Run states") on a real TimescaleDB (TEST_DATABASE_URL must permit
+"""The run's state machine (docs/cluster-runs/how-it-works.md, "Run states"; the kill switch: test_cluster_run_modes_db) on a real TimescaleDB (TEST_DATABASE_URL must permit
 CREATE DATABASE): every state and transition of a pretend, a confirmed and an automatic run with what ends it - the node's
 answer, a click, a stop, a kill switch, the time limit, a result or a click sent twice or late, the server's crash
 while it took a result up, the server away. Each walk counts the jobs a node got: a step is never handed out twice,
@@ -581,36 +581,6 @@ class ConfirmedRunStates(StepRunDb):
                 INSERT INTO job_instances (job_id, node_id, status, queued_at) VALUES ($1, $2, 'pending', NOW()) RETURNING id
             """, job_id, node_id))
 
-    async def test_the_kill_switch_in_each_phase(self):
-        for phase, step, picked, right_after in (("preview", "drain", True, "stopped"), ("confirm", "drain", False, "stopped"),
-                                                 ("execute", "drain", True, "stopping"), ("boot_wait", "maintenance_off", False, "stopped")):
-            with self.subTest(phase=phase, step=step):
-                run_id, plan = await self.confirmed_run(2)
-                run = await self.at(run_id, plan, phase, step, picked=picked)
-                await self.kill(run["cluster_id"])
-                run = await self.row(run_id)
-                self.assertEqual(run["state"], right_after)
-                if right_after == "stopping":
-                    job = await self.pending(run_id)
-                    await self.answer(job["id"], step_result(str(run_id), step))
-                    run = await self.row(run_id)
-                self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"))
-                self.assertIn("alarm", run["reason"])
-                await self.kill(run["cluster_id"], False)
-        # a kill switch that is on when the run gets to its next step or to the click (also one set without the stop)
-        run_id, plan = await self.confirmed_run(2)
-        run = await self.at(run_id, plan, "confirm", "drain")
-        async with self.pool.acquire() as conn:
-            await conn.execute("""
-                INSERT INTO cluster_run_settings (cluster_id, kill, kill_reason, kill_by) VALUES ($1, true, 'alarm', 'admin')
-                ON CONFLICT (cluster_id) DO UPDATE SET kill = true
-            """, run["cluster_id"])
-        answer = await self.click(run_id)
-        self.assertEqual(answer["outcome"], "stopped")
-        run = await self.row(run_id)
-        self.assertEqual((run["state"], run["outcome"]), ("stopped", "stopped"))
-        self.assertEqual([j for j in await self.jobs(run_id) if j["type"] == steps.STEP_JOB], [])
-
     async def test_no_answer_or_no_click_in_time(self):
         """the check or a step without an answer: failed (the node as it is, the manual commands kept); no click: stopped"""
         for phase, step, picked, outcome in (("preview", "drain", False, "failed"), ("preview", "drain", True, "failed"),
@@ -1030,7 +1000,7 @@ class InstallLock(RunDb):
                                    json.dumps({"member": True, "state": "member", "name": name}))
 
     def plan_of(self, cid, plan, name):
-        async def preview(conn, cluster_id, mode, accept=None):
+        async def preview(conn, cluster_id, mode, accept=None, when="window"):
             return {"cluster": name, "refusals": [], "order": [dict(n) for n in plan], "settings": {}, "accept": {},
                     "related": [], "hyperVState": None, "inventoryAt": None, "capacity": None, "driverOks": []}
         return preview
@@ -1044,10 +1014,10 @@ class InstallLock(RunDb):
         release = asyncio.Event()
         real_preview = self.plan_of(cid, plan, name)
 
-        async def held_preview(conn, cluster_id, mode, accept=None):
+        async def held_preview(conn, cluster_id, mode, accept=None, when="window"):
             gate_seen.set()
             await release.wait()   # the start holds the lock here, between its checks and its insert
-            return await real_preview(conn, cluster_id, mode, accept)
+            return await real_preview(conn, cluster_id, mode, accept, when)
 
         async with self.pool.acquire() as a, self.pool.acquire() as b:
             with mock.patch.object(cr, "preview", held_preview):

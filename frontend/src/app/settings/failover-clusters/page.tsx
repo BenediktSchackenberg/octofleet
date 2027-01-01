@@ -9,8 +9,8 @@ import { useI18n } from "@/lib/i18n-context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/facts";
 import { announceClusterSetting, CLUSTER_SETTING_PATH, type ClusterMode, type ClusterSetting } from "@/lib/cluster-setting";
-import { KillSwitchLine } from "@/components/cluster-runs";
-import { HEALTH_WAIT_KEYS, TIMEOUT_KEYS, type KillState, type RunAdminSettings } from "@/lib/cluster-runs";
+import { KillSwitchLine, killToast } from "@/components/cluster-runs";
+import { HEALTH_WAIT_KEYS, TIMEOUT_KEYS, type KillAnswer, type KillState, type RunAdminSettings } from "@/lib/cluster-runs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BusyButton } from "@/components/ui/busy-button";
 
@@ -70,10 +70,10 @@ export default function FailoverClusterSettingPage() {
   }
 
   async function setGlobalKill(on: boolean, reason: string | null) {
-    const res = await apiClient.request(KILL_PATH, {
+    const res = await apiClient.request<KillAnswer>(KILL_PATH, {
       method: "PUT", body: JSON.stringify({ on, reason }), headers: { "Content-Type": "application/json" }, showErrorToast: false,
     });
-    if (res.ok) { toast.success(t(on ? "clusterRuns.killOnToast" : "clusterRuns.killOffToast")); setKillTick((n) => n + 1); }
+    if (res.ok) { killToast(t, on, res.data); setKillTick((n) => n + 1); }
     else toast.error(t("clusterRuns.killFailed"), { description: res.error ?? undefined });
   }
 

@@ -20,7 +20,7 @@ Octofleet checks every minute. A run starts when all of this is true:
 - Installations wait for a node of the cluster.
 - The maintenance windows of all nodes are open.
 - The turn of the first node [fits into its window](confirmed-runs.md#maintenance-window).
-- No other run is active and no kill switch is on.
+- No other run is active. No kill switch is on or has paused the automatic runs.
 - The last automatic start was at least 6 hours ago.
 
 You can also start one yourself with **Automatic run**.
@@ -63,7 +63,7 @@ Create a rule in **Settings → Alerts**, section **Rules**, with one of these e
 
 | Event | When |
 |---|---|
-| `cluster_run_waiting_for_confirmation` | A confirmed run waits for a click |
+| `cluster_run_waiting_for_confirmation` | A confirmed run waits for a click, or a kill switch holds a run for long |
 | `cluster_run_stopped` | A run stopped or failed |
 | `cluster_run_finished` | A run ended successfully |
 

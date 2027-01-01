@@ -3,6 +3,8 @@
 import type { RunTexts } from "@/lib/run-text";
 
 export type RunMode = "pretend" | "confirm" | "auto";
+/** in the nodes' maintenance windows, or now (an ad hoc run, with a reason) */
+export type RunWhen = "window" | "now";
 export type RunState = "running" | "waiting" | "stopping" | "finished" | "stopped" | "failed";
 
 /** One node in the planned order, with why it is there */
@@ -190,6 +192,16 @@ export interface RunWaiting { position: number; node: string; step: string; at: 
 export interface StopDetail { node?: string; nodeId?: string; position?: number; step?: string | null;
   manualContinue?: string[]; manualRollback?: string[] }
 
+/** A run the kill switch asked to wait: who, when, why; since: since when it waits (null: after its running step); the
+ *  emptied node (its roles run on the others); whether a switch is still on (only with GET /cluster-runs/{id}) */
+export interface RunHeld {
+  by: string | null; at: string | null; reason: string | null; scope: "cluster" | "global" | null; since: string | null;
+  emptied: string | null; switchOn?: boolean; switchScope?: "cluster" | "global";
+}
+
+/** PUT .../kill-switch: the runs it holds (held false: after the step that runs now) */
+export interface KillAnswer { on: boolean; runsHeld: { id: string; cluster: string | null; held: boolean; node: string | null; emptied: string | null }[] }
+
 /** GET /clusters/{id}/run-settings: the kill switches */
 export interface KillState { on: boolean; reason: string | null; by: string | null; at: string | null }
 
@@ -199,7 +211,9 @@ export interface ScriptDigest { length: number; sha256: string }
 /** GET /clusters/{id}/run-settings: kill switches, automatic runs and the scripts */
 export interface ClusterRunSettings {
   global: KillState; cluster: KillState;
-  auto: { on: boolean; by: string | null; at: string | null; offReason: string | null; t?: RunTexts };
+  auto: { on: boolean; by: string | null; at: string | null; offReason: string | null; t?: RunTexts;
+    /** the kill switch paused them: none starts by itself until someone lets them */
+    paused?: { by: string | null; at: string | null; reason: string | null } | null };
   confirmedRuns: number; confirmedRunsRequired: number;
   scripts: { pre: ScriptDigest | null; post: ScriptDigest | null; by: string | null; at: string | null };
 }
@@ -225,6 +239,8 @@ export interface ClusterRunSummary {
   id: string; clusterId: string; cluster: string | null; mode: RunMode; state: RunState; outcome: string | null;
   reason: string | null; startedBy: string; startedAt: string; finishedAt: string | null; position: number | null;
   stopRequestedAt: string | null; stopRequestedBy: string | null; nodes?: number;
+  settings?: { when?: RunWhen; whenReason?: string };
+  held?: RunHeld | null;
   /** the reason's code (null: English only) */
   t?: RunTexts;
 }
@@ -233,8 +249,8 @@ export interface ClusterRun extends ClusterRunSummary {
   s2d: boolean | null; plan: PlannedNode[]; nodes: never; eventCount: number; currentStep: string | null;
   stepDeadline: string | null; stopReason: string | null;
   wouldStop: { node: string; position: number; step: string; reason: string | null; t?: RunTexts }[];
-  settings: Record<string, unknown> & { related?: RelatedCluster[]; accept?: RunAccept };
-  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | null;
+  settings: Record<string, unknown> & { when?: RunWhen; whenReason?: string; related?: RelatedCluster[]; accept?: RunAccept };
+  phase: "preview" | "confirm" | "execute" | "boot_wait" | "storage_wait" | "window" | "held" | null;
   confirmedBy: string | null; stopDetail: StopDetail | null; waiting?: RunWaiting | null;
   /** R3-4: paused for the node's maintenance window - why (English, from the server) */
   windowWait?: { position: number | null; node: string | null; step: string | null; at: string | null; message: string | null;

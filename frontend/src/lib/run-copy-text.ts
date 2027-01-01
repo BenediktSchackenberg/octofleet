@@ -40,6 +40,9 @@ export function runAsText(t: T, locale: RunTextLocale, run: ClusterRunDetail): s
     + (run.s2d === true ? t("clusterRuns.copy.s2d") : run.s2d === false ? t("clusterRuns.copy.noS2d") : ""));
   lines.push(t("clusterRuns.copy.started", { time: formatDateTime(run.startedAt), by: run.startedBy }));
   lines.push(t("clusterRuns.copy.state", { state: runStateText(t, run) }) + (run.reason ? ` - ${fieldText(locale, run, "reason")}` : ""));
+  if (run.settings.when === "now") lines.push(t("clusterRuns.copy.now", { reason: run.settings.whenReason ?? "-" }));
+  if (run.held) lines.push(t(`clusterRuns.held.by.${run.held.scope === "global" ? "global" : "cluster"}`, {
+    by: run.held.by ?? "-", time: run.held.at ? formatDateTime(run.held.at) : "-" }) + (run.held.reason ? ` ${t("clusterRuns.when.lineReason", { reason: run.held.reason })}` : ""));
   lines.push("", t("clusterRuns.copy.order"));
   for (const n of run.plan) {
     const touch = n.touch && n.touch !== "unknown" ? ` - ${touchText(t, n)}` : "";

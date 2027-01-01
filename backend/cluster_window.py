@@ -131,7 +131,7 @@ async def agent_run_state(conn, node_uuid) -> dict:
 
 
 RUN_HOLD_SQL = """
-SELECT r.id, r.current_node_id, r.current_step, r.phase FROM cluster_runs r
+SELECT r.id, r.current_node_id, r.current_step, r.phase, r.settings->>'when' AS run_when FROM cluster_runs r
   JOIN failover_cluster_nodes m ON m.cluster_id = r.cluster_id
  WHERE m.node_id = $1::uuid AND r.state IN ('running', 'waiting', 'stopping')
  ORDER BY r.started_at DESC LIMIT 1
@@ -534,7 +534,8 @@ async def gate(conn, node_uuid, cluster, forced: bool = False, updates: bool = T
         held = await health_hold(conn, node_uuid, cluster, updates)
         if held is not None:
             return {**held, **({"forced": True} if forced else {})}
-    if forced:
+    if forced or (run is not None and run["run_when"] == "now"):
+        # the run's own install step (above) of an ad hoc run: started outside the window on purpose, with a reason
         open_windows = []
     else:
         windows = await windows_of(conn, node_uuid)

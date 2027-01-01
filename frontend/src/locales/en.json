@@ -9228,6 +9228,12 @@
     "openRun": "Open the run",
     "planSettings": "One node at a time; each node answers within {minutes} min. Values a real run would use: storage maintenance wait {seconds} s, wait until the cluster is healthy up to {wait} min.",
     "startPretend": "Start pretend run",
+    "startBlocked": {
+      "one": "Cannot start: {reason}",
+      "more": "Cannot start: {reason} ({count} more above)",
+      "nothing": "Cannot start: there is nothing to do.",
+      "reason": "Cannot start: enter why the run starts now."
+    },
     "nodeLine": "Cluster run of {cluster}, {time}:",
     "mode": {
       "pretend": "Pretend run",
@@ -9387,7 +9393,9 @@
       "boot_wait": "Restart",
       "storage_wait": "Storage still working",
       "outage": "Server away",
-      "resume": "Window open again"
+      "resume": "Window open again",
+      "kill_switch": "Kill switch",
+      "continue": "Goes on"
     },
     "allRuns": {
       "one": "The {count} run",
@@ -9400,7 +9408,7 @@
       "confirm": "Plan of the confirmed run",
       "auto": "Plan of the automatic run"
     },
-    "planConfirm": "One node at a time, one step at a time. Before every step that changes something, the node's agent checks again right then and the run waits for your click. A failed check or step stops the run and leaves the node as it is, with the commands to go on by hand. Installs only inside a maintenance window.",
+    "planConfirm": "One node at a time, one step at a time. Before every step that changes something, the node's agent checks again and the run waits for your click. A failed check or step stops the run and leaves the node as it is, with the commands to go on by hand.",
     "startConfirm": "Start confirmed run",
     "option": {
       "maxRetriesPerNode": "Retries per node (installs)",
@@ -9427,10 +9435,10 @@
       "global": "Turn on the kill switch of all clusters?"
     },
     "reasonLabel": "Reason (audited)",
-    "killGlobalOn": "The kill switch of all clusters is on (by {by}): no run that changes a cluster runs.",
+    "killGlobalOn": "The kill switch of all clusters is on (by {by}): no run changes a cluster.",
     "killHint": {
-      "cluster": "On: an active run of this cluster stops before its next step (nothing is undone; a running step ends first) and no run that changes the cluster starts. Pretend runs are still allowed.",
-      "global": "On: every cluster's active run stops before its next step (nothing is undone; a running step ends first) and no run that changes a cluster starts. Pretend runs are still allowed."
+      "cluster": "When you switch it on: the run of this cluster finishes its running step, then waits. No new run starts. Pretend runs are still allowed.",
+      "global": "When you switch it on: the run of every cluster finishes its running step, then waits. No new run starts. Pretend runs are still allowed."
     },
     "killOnToast": "Kill switch on",
     "killOffToast": "Kill switch off",
@@ -9444,7 +9452,8 @@
       "execute": "{node} ({position} of {count}): {step} runs.",
       "boot_wait": "{node} ({position} of {count}): restarting; next {step}.",
       "window": "{node} ({position} of {count}): paused before {step} until a maintenance window where it fits.",
-      "storage_wait": "{node} ({position} of {count}): Windows is still working on the storage; {step} waits and checks again."
+      "storage_wait": "{node} ({position} of {count}): Windows is still working on the storage; {step} waits and checks again.",
+      "held": "{node} ({position} of {count}): held before {step}."
     },
     "notReached": "not reached",
     "resultName": {
@@ -9568,7 +9577,10 @@
       "waiting_for_confirmation": "waiting for confirmation",
       "window": "waiting for a window",
       "window_open": "window open",
-      "held": "held"
+      "held": "held",
+      "asked": "asked to wait",
+      "continued": "goes on",
+      "taken_back": "taken back"
     },
     "copy": {
       "head": "Octofleet cluster run {id} - {mode}",
@@ -9600,7 +9612,8 @@
       "ifTouched": {
         "one": "nothing moves: the node is not touched ({count} line of what it would do if it were touched: collapsed on the run page)",
         "other": "nothing moves: the node is not touched ({count} lines of what it would do if it were touched: collapsed on the run page)"
-      }
+      },
+      "now": "When: now, outside the maintenance window - {reason}"
     },
     "installs": {
       "deployment": "Deployment {name}: {updates}",
@@ -9643,7 +9656,7 @@
     "introSummary": "How a cluster run works",
     "autoRun": "Automatic run",
     "startedAutoToast": "Automatic run started",
-    "planAuto": "A confirmed run without the clicks: one node at a time, every check before every step - a failed one stops the run, leaves the node as it is and switches automatic runs off. Only nodes with something to install are touched. Inside the maintenance window only.",
+    "planAuto": "A confirmed run without the clicks: one node at a time, every check before every step. A failed check stops the run, leaves the node as it is and switches automatic runs off. Only nodes with something to install are touched.",
     "startAuto": "Start automatic run",
     "autoLine": "Automatic run: no clicks - every step was checked right before it ran; the record below says what each step found before and after.",
     "autoTitle": "Automatic runs",
@@ -9699,7 +9712,58 @@
       "readIntervalSeconds": "Seconds between reads",
       "stuckMinutes": "A repair whose progress does not move for (minutes) stops the run"
     },
-    "healthWaitHint": "For runs started afterwards. The minimum wait and the reads must fit in the time limit of the wait. A failed repair (a job suspended or failed, a disk unhealthy, a virtual disk detached or incomplete) stops the run at once."
+    "healthWaitHint": "For runs started afterwards. The minimum wait and the reads must fit in the time limit of the wait. A failed repair (a job suspended or failed, a disk unhealthy, a virtual disk detached or incomplete) stops the run at once.",
+    "when": {
+      "title": "When?",
+      "window": "In the maintenance window",
+      "windowHint": "The run changes a node only while the node's maintenance window is open. When it closes, the run waits for the next one.",
+      "now": "Now",
+      "nowHint": "The run does not wait for a maintenance window. All other checks stay. It still works on one node at a time.",
+      "reason": "Why now? (shown on the run and in the audit log)",
+      "short": "now, outside the window",
+      "line": "This run does not wait for a maintenance window.",
+      "lineReason": "Reason: {reason}"
+    },
+    "outline": {
+      "title": "What will happen, in order",
+      "titlePretend": "What a real run would do, in order",
+      "startsWindow": "A node's turn starts when all of it fits into the node's maintenance window.",
+      "startsNow": "The first node's turn starts now.",
+      "nodeTurn": "The node's roles move to the other nodes. Its updates are installed. It restarts. Its roles move back.",
+      "nextNode": "The next node starts only when the cluster is healthy again.",
+      "rolesBack": "After the last node, the roles are spread over the nodes again.",
+      "clicks": "Before every step that changes something, the run waits for your click.",
+      "noClicks": "There are no clicks. A failed check stops the run and leaves the node as it is."
+    },
+    "held": {
+      "state": "held by the kill switch",
+      "title": "The kill switch holds this run",
+      "titleSoon": "The kill switch holds this run after the running step",
+      "waits": "The run waits before {step} on {node} since {time}. Octofleet changes nothing on the cluster while it waits. There is no time limit.",
+      "waitsSoon": "{step} on {node} runs now and is finished first. Then the run waits.",
+      "by": {
+        "cluster": "{by} switched the kill switch of this cluster on at {time}.",
+        "global": "{by} switched the kill switch of all clusters on at {time}."
+      },
+      "emptied": "{node} is emptied. Its roles run on the other nodes, so the cluster has one node less. Let the run go on soon. Or stop it and bring the node back by hand.",
+      "switchOn": "A kill switch is still on. Switch it off first:",
+      "next": "If you let it go on, the node is checked again first. To end the run, use Stop.",
+      "continue": "Let the run go on",
+      "continued": "The run goes on",
+      "failed": "The run could not go on",
+      "needsPermission": "Letting the run go on needs the permission to run cluster runs (clusters:run)."
+    },
+    "killOnNext": "No run changes the cluster now. After you switch it off, a held run still waits until someone lets it go on, on the run's page.",
+    "killOffNext": "Held runs still wait: let each go on or stop it on its page.",
+    "killHoldsNone": "No run was active.",
+    "killEmptied": "Emptied now: {nodes}.",
+    "autoPaused": "On, but paused (by {by}, {time})",
+    "autoPausedText": "{by} used the kill switch at {time}. No automatic run starts by itself until someone allows it again.",
+    "autoContinue": "Allow automatic runs again",
+    "killHolds": {
+      "one": "{count} run waits before its next step.",
+      "other": "{count} runs wait before their next step."
+    }
   },
   "runText": {
     "cap.and_more": " and {count} more",
@@ -10497,7 +10561,16 @@
     "steps.untouched_auto": "nothing to install and no restart pending: the node is not touched",
     "steps.restart_first": "{node} already waits for a restart: {kbs} not installed now - no cumulative update goes in before that restart. This run restarts the node; the installation goes with the next run",
     "steps.restart_unknown_install": "install of {node} not started: it is not known whether Windows waits for a restart, and no cumulative update ({kbs}) is installed then",
-    "steps.restart_first_stop": "install of {node} stopped: Windows waits for a restart, and no cumulative update is installed before it"
+    "steps.restart_first_stop": "install of {node} stopped: Windows waits for a restart, and no cumulative update is installed before it",
+    "event.start_now": {
+      "one": "{mode} run started by {by}, now - outside the maintenance window ({reason}): {count} node in this order: {order}",
+      "other": "{mode} run started by {by}, now - outside the maintenance window ({reason}): {count} nodes in this order: {order}"
+    },
+    "hold.event.asked": "kill switch by {by}: the run waits before its next step",
+    "hold.event.asked_because": "kill switch by {by}: the run waits before its next step ({reason})",
+    "hold.event.held": "held before {step} of {node}: {why}. It goes on when someone lets it",
+    "hold.event.continued": "{by} let the run go on",
+    "hold.event.taken_back": "{step} of {node} was taken back: no agent had started it"
   },
   "clusterRunLogs": {
     "title": "Cluster logs",

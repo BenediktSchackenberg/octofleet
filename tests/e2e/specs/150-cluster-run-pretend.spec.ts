@@ -296,6 +296,7 @@ test('cluster run: nothing to do is said once in each plan (C9-2)', async ({ pag
   await expect(plan.getByTestId('cluster-run-nothing')).toHaveCount(0);
   expect(await said()).toBe(1);
   await expect(plan.getByTestId('cluster-run-start')).toBeDisabled();
+  await expect(plan.getByTestId('cluster-run-start-blocked')).toHaveText('Cannot start: there is nothing to do.');
 });
 
 // A stop clicked after the run had ended (the page had not read the end yet - its last read is kept here): the page says

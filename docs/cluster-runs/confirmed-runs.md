@@ -51,6 +51,7 @@ The first two options work like `-MaxRetriesPerNode` and `-MaxFailedNodes` of Wi
 - A node's turn starts only if all of it fits into the open window.
 - Every further step needs an open window. A step that has started always finishes.
 - If it does not fit, the run pauses and continues by itself in the next window that fits.
+- If a node is already drained by then, Octofleet sends an alert, and again every 24 hours.
 - Windows that follow each other without a gap (at most 60 seconds) count as one.
 - A change to or from daylight saving time inside a window is not taken into account.
 
@@ -61,17 +62,40 @@ The first two options work like `-MaxRetriesPerNode` and `-MaxFailedNodes` of Wi
 
 Pre and post scripts add their time limits.
 
+## Start now, outside the window
+
+Choose **Now** under *When?* in the start dialog and enter a reason. The run then does not wait for a maintenance window.
+
+*Now* skips only the window. All checks, one node at a time and the kill switch still apply. The reason is shown on the run page and stored in the audit log. A run that Octofleet starts by itself always keeps to the window.
+
 ## Stop a run
 
 | Action | Effect |
 |---|---|
 | **Stop** on the run page | The current step finishes, then the run ends. Waiting steps end at once. |
-| **Kill switch** on the cluster page | Stops the runs of this cluster and prevents new ones |
-| **Kill switch** in **Settings → Failover clusters** | The same for all clusters |
+| [Kill switch](#kill-switch) | The run waits. It does not end. |
 
-Pretend runs are still allowed while a kill switch is on. Nothing is undone.
+Nothing is undone.
 
 If you cancel an installation that the run has started, the run stops too. It does not try the installation again.
+
+## Kill switch
+
+Use it when nothing more may change on a cluster for now. There is one on each cluster page and one for all clusters in **Settings → Failover clusters**.
+
+| When | What happens |
+|---|---|
+| You switch it on | The current step finishes. Then the run waits. No new run that changes a cluster starts. Pretend runs are still allowed. |
+| You switch it off | New runs may start. A held run still waits. |
+| You select **Let the run go on** on the run page | The node is checked again and the run continues. A confirmed run asks for its click again. |
+| You select **Stop** | The run ends and leaves the node as it is. |
+
+A held run has no time limit.
+
+> [!IMPORTANT]
+> A drained node stays drained while the run is held, so the cluster has one node less. Octofleet sends an alert after 1 hour, then every 24 hours. If no node is drained, the first alert comes after 24 hours.
+
+After a kill switch, automatic runs stay paused, even when it is off again. Select **Allow automatic runs again** on each cluster page.
 
 ## Time limits
 

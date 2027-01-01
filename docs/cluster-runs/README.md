@@ -38,7 +38,7 @@ After the last node, the run moves the roles to their first preferred owner. The
 
 | Place | What you do there |
 |---|---|
-| **Fleet → Clusters →** a cluster, section **Cluster runs** | Start runs, see the newest ones, stop everything with the kill switch, set up automatic runs and scripts. **All N runs** opens the full list. |
+| **Fleet → Clusters →** a cluster, section **Cluster runs** | Start runs, see the newest ones, hold everything with the kill switch, set up automatic runs and scripts. **All N runs** opens the full list. |
 | The page of a run | Follow the run, confirm steps, stop it, copy or download the result |
 | The page of a node | Open the newest run of its cluster |
 | **Settings → Failover clusters** | Kill switch for all clusters, time limits, settings of the health wait, number of confirmed runs before automatic ones |
@@ -58,7 +58,7 @@ Of the built-in roles, only `admin` has `clusters:run`.
 - At least two nodes, all of them *Up*, each with a current agent that reports the cluster. The plan names agents that are too old.
 - **Settings → Failover clusters** is not *Off*.
 - Windows Cluster-Aware Updating is not configured on the cluster.
-- For confirmed and automatic runs: a [maintenance window](../patch-management/maintenance-windows.md) for every node.
+- For confirmed and automatic runs: a [maintenance window](../patch-management/maintenance-windows.md) for every node, unless you start the run with [*Now*](confirmed-runs.md#start-now-outside-the-window).
 
 Exchange database availability groups are [not supported](plan.md#exchange).
 
